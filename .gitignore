@@ -1,0 +1,7 @@
+node_modules
+out
+dist
+*.log
+
+# Local cards and review history
+/data/

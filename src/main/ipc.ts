@@ -1,0 +1,79 @@
+import { BrowserWindow, dialog, ipcMain, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
+import { readFileSync, writeFileSync } from 'node:fs'
+import type { CardInput, DeckOptions, ExportResult, ImportResult } from '../shared/api'
+import type { Rating } from '../shared/scheduler'
+import type { Store } from './db'
+import { readApkg } from './apkg'
+import { Service } from './service'
+
+const CSV_FILTER = [{ name: 'Cards (CSV, TSV, text)', extensions: ['csv', 'tsv', 'txt'] }]
+
+const stamp = (): string => new Date().toISOString().slice(0, 10)
+
+export function registerIpc(store: Store): void {
+  const service = new Service(store)
+  const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
+    ipcMain.handle(channel, (_e, ...args) => fn(...(args as A)))
+  }
+
+  handle('decks:list', () => service.decks())
+  handle('decks:create', (name: string) => service.createDeck(name))
+  handle('decks:rename', (id: number, name: string) => service.renameDeck(id, name))
+  handle('decks:delete', (id: number) => service.deleteDeck(id))
+  handle('decks:getOptions', (id: number) => service.getDeckOptions(id))
+  handle('decks:setOptions', (id: number, o: DeckOptions) => service.setDeckOptions(id, o))
+
+  handle('cards:add', (input: CardInput) => service.addCard(input))
+  handle('cards:update', (id: number, input: CardInput) => service.updateCard(id, input))
+  handle('cards:delete', (id: number) => service.deleteCard(id))
+  handle('cards:suspend', (id: number, suspended: boolean) => service.setSuspended(id, suspended))
+  handle('cards:reset', (id: number) => service.resetCard(id))
+  handle('cards:search', (query: string, deckId: number | null) => service.searchCards(query, deckId))
+
+  handle('study:session', (deckId: number) => service.study(deckId))
+  handle('study:answer', (cardId: number, rating: Rating) => service.answer(cardId, rating))
+  handle('study:undo', () => service.undo())
+  handle('stats:get', (deckId: number | null) => service.stats(deckId))
+
+  const win = (): BrowserWindow | undefined => BrowserWindow.getFocusedWindow() ?? undefined
+  const open = (o: OpenDialogOptions) => {
+    const w = win()
+    return w ? dialog.showOpenDialog(w, o) : dialog.showOpenDialog(o)
+  }
+  const save = (o: SaveDialogOptions) => {
+    const w = win()
+    return w ? dialog.showSaveDialog(w, o) : dialog.showSaveDialog(o)
+  }
+
+  handle('data:import', async (deckId: number): Promise<ImportResult | null> => {
+    const r = await open({ properties: ['openFile'], filters: CSV_FILTER })
+    if (r.canceled || r.filePaths.length === 0) return null
+    return service.importText(readFileSync(r.filePaths[0], 'utf8'), deckId)
+  })
+
+  handle('data:importApkg', async (): Promise<ImportResult | null> => {
+    const r = await open({ properties: ['openFile'], filters: [{ name: 'Anki deck package', extensions: ['apkg'] }] })
+    if (r.canceled || !r.filePaths.length) return null
+    const { rows, skipped } = readApkg(readFileSync(r.filePaths[0]))
+    return { ...store.importCards(rows, 0, Date.now()), skipped }
+  })
+
+  handle('data:export', async (deckId: number | null): Promise<ExportResult | null> => {
+    const r = await save({ defaultPath: `brainspace-cards-${stamp()}.csv`, filters: CSV_FILTER })
+    if (r.canceled || !r.filePath) return null
+    const { text, count } = service.exportText(deckId)
+    // BOM so Excel reads the UTF-8 correctly
+    writeFileSync(r.filePath, '﻿' + text, 'utf8')
+    return { count, path: r.filePath }
+  })
+
+  handle('data:backup', async (): Promise<string | null> => {
+    const r = await save({
+      defaultPath: `brainspace-backup-${stamp()}.db`,
+      filters: [{ name: 'BrainSpace database', extensions: ['db'] }]
+    })
+    if (r.canceled || !r.filePath) return null
+    await store.backup(r.filePath)
+    return r.filePath
+  })
+}

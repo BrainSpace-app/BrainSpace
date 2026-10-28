@@ -1,0 +1,7 @@
+allowBuilds:
+  # ships N-API prebuilds; no compile step needed
+  better-sqlite3: false
+  # downloads its binary on first run instead
+  electron: false
+minimumReleaseAgeExclude:
+  - electron@45.1.0

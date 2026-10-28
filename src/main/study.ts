@@ -1,0 +1,178 @@
+import {
+  FSRS,
+  LearningSteps,
+  intervalKind,
+  maybeAsDays,
+  nextStates,
+  reviewStateOf,
+  type CardState,
+  type MemoryState,
+  type Rating,
+  type SchedulingStates,
+  type StateContext
+} from '../shared/scheduler'
+
+export interface DeckConfig {
+  learnSteps: number[]
+  relearnSteps: number[]
+  graduatingIntervalGood: number
+  graduatingIntervalEasy: number
+  initialEase: number
+  hardMultiplier: number
+  easyMultiplier: number
+  intervalMultiplier: number
+  maximumReviewInterval: number
+  leechThreshold: number
+  lapseMultiplier: number
+  minimumLapseInterval: number
+  /** When false, the SM-2 (ease factor) algorithm is used. */
+  fsrs: boolean
+  /** FSRS parameters; empty means defaults. */
+  fsrsParams: number[]
+  desiredRetention: number
+  /** Hour of the day (local time) when a new study day starts. */
+  rolloverHour: number
+  newPerDay: number
+  reviewsPerDay: number
+}
+
+/** Anki's default deck options. */
+export const DEFAULT_CONFIG: DeckConfig = {
+  learnSteps: [1, 10],
+  relearnSteps: [10],
+  graduatingIntervalGood: 1,
+  graduatingIntervalEasy: 4,
+  initialEase: 2.5,
+  hardMultiplier: 1.2,
+  easyMultiplier: 1.3,
+  intervalMultiplier: 1,
+  maximumReviewInterval: 36500,
+  leechThreshold: 8,
+  lapseMultiplier: 0,
+  minimumLapseInterval: 1,
+  fsrs: true,
+  fsrsParams: [],
+  desiredRetention: 0.9,
+  rolloverHour: 4,
+  newPerDay: 20,
+  reviewsPerDay: 200
+}
+
+export interface ScheduledCard {
+  id: number
+  state: CardState
+  reps: number
+  /** Epoch ms of the last answer, or null if never studied. */
+  lastReview: number | null
+}
+
+const DAY_MS = 86_400_000
+
+/** Epoch ms at which the study day containing `now` started. */
+export function dayStart(now: number, rolloverHour: number): number {
+  const shifted = new Date(now - rolloverHour * 3_600_000)
+  return new Date(shifted.getFullYear(), shifted.getMonth(), shifted.getDate(), rolloverHour).getTime()
+}
+
+function daysBetween(fromMs: number, toMs: number, rolloverHour: number): number {
+  return Math.max(Math.round((dayStart(toMs, rolloverHour) - dayStart(fromMs, rolloverHour)) / DAY_MS), 0)
+}
+
+/** Deterministic fuzz factor in [0, 1) per card and repetition (Anki seeds by card id + reps). */
+function fuzzFactor(cardId: number, reps: number): number {
+  let t = (Math.imul(cardId, 0x9e3779b1) ^ Math.imul(reps + 1, 0x85ebca6b)) >>> 0
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
+}
+
+function memoryStateOf(state: CardState): MemoryState | null {
+  if (state.kind === 'new') return null
+  if (state.kind === 'learning') return state.memoryState
+  return reviewStateOf(state)!.memoryState
+}
+
+/** Fill in time elapsed since the last review, as Anki does when loading a card. */
+function withElapsed(card: ScheduledCard, now: number, config: DeckConfig): CardState {
+  const { state, lastReview } = card
+  if (lastReview === null) return state
+  const elapsedSecs = Math.max(Math.trunc((now - lastReview) / 1000), 0)
+  const elapsedDays = daysBetween(lastReview, now, config.rolloverHour)
+  switch (state.kind) {
+    case 'new':
+      return state
+    case 'learning':
+      return { ...state, elapsedSecs }
+    case 'review':
+      return { ...state, elapsedDays }
+    case 'relearning':
+      return {
+        ...state,
+        learning: { ...state.learning, elapsedSecs },
+        review: { ...state.review, elapsedDays }
+      }
+  }
+}
+
+function stateContext(card: ScheduledCard, current: CardState, now: number, config: DeckConfig): StateContext {
+  const fsrs = config.fsrs ? new FSRS(config.fsrsParams) : null
+  const daysElapsed = card.lastReview === null ? 0 : daysBetween(card.lastReview, now, config.rolloverHour)
+  const params = config.fsrsParams
+  return {
+    fuzzFactor: fuzzFactor(card.id, card.reps),
+    fsrsNextStates: fsrs?.nextStates(memoryStateOf(current), config.desiredRetention, daysElapsed) ?? null,
+    fsrsShortTermWithStepsEnabled: false,
+    // Anki allows same-day FSRS intervals for default params, or when w17 and w18 are non-zero
+    fsrsAllowShortTerm:
+      config.fsrs && (params.length === 0 || (params.length >= 19 && params[17] > 0 && params[18] > 0)),
+    steps: new LearningSteps(config.learnSteps),
+    graduatingIntervalGood: config.graduatingIntervalGood,
+    graduatingIntervalEasy: config.graduatingIntervalEasy,
+    initialEaseFactor: config.initialEase,
+    hardMultiplier: config.hardMultiplier,
+    easyMultiplier: config.easyMultiplier,
+    intervalMultiplier: config.intervalMultiplier,
+    maximumReviewInterval: config.maximumReviewInterval,
+    leechThreshold: config.leechThreshold,
+    relearnSteps: new LearningSteps(config.relearnSteps),
+    lapseMultiplier: config.lapseMultiplier,
+    minimumLapseInterval: config.minimumLapseInterval
+  }
+}
+
+export function schedulingStates(card: ScheduledCard, now: number, config: DeckConfig): SchedulingStates {
+  const current = withElapsed(card, now, config)
+  return nextStates(current, stateContext(card, current, now, config))
+}
+
+/** Epoch ms when a card in `state`, answered at `now`, becomes due. */
+export function dueAt(state: CardState, now: number, config: DeckConfig): number {
+  const todayStart = dayStart(now, config.rolloverHour)
+  const secsUntilRollover = Math.trunc((todayStart + DAY_MS - now) / 1000)
+  const kind = maybeAsDays(intervalKind(state), secsUntilRollover)
+  if ('inSecs' in kind) return now + kind.inSecs * 1000
+  const due = new Date(todayStart)
+  due.setDate(due.getDate() + kind.inDays)
+  return due.getTime()
+}
+
+/** Short label for an answer button, e.g. "10m" or "3d". */
+export function describeInterval(state: CardState, now: number, config: DeckConfig): string {
+  const kind = intervalKind(state)
+  if ('inSecs' in kind) {
+    const secs = kind.inSecs
+    if (secs < 60) return '<1m'
+    if (secs < 3600) return `${Math.round(secs / 60)}m`
+    if (secs < 86_400) return `${Math.round(secs / 3600)}h`
+    return `${Math.round(secs / 86_400)}d`
+  }
+  const days = kind.inDays
+  if (days < 30) return `${Math.round(days)}d`
+  if (days < 365) return `${(days / 30).toFixed(1)}mo`
+  return `${(days / 365).toFixed(1)}y`
+}
+
+export const RATING_KEYS = { 1: 'again', 2: 'hard', 3: 'good', 4: 'easy' } as const satisfies Record<
+  Rating,
+  keyof SchedulingStates
+>
