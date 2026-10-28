@@ -20,6 +20,8 @@ const api: BrainSpaceApi = {
   setSuspended: call('cards:suspend'),
   resetCard: call('cards:reset'),
   searchCards: call('cards:search'),
+  saveImage: call('media:saveImage'),
+  convertHeic: call('media:convertHeic'),
 
   study: call('study:session'),
   answer: call('study:answer'),

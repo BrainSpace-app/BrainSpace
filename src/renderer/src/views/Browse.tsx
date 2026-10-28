@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
+import { FieldInput } from '../components/FieldInput'
 import { DangerButton, Modal } from '../components/Modal'
-import { KIND_LABEL, errorMessage, formatDue, type Notify } from '../util'
+import { KIND_LABEL, errorMessage, formatDue, previewText, type Notify } from '../util'
 
 export function Browse({
   decks,
@@ -67,8 +68,8 @@ export function Browse({
             <tbody>
               {cards.map((c) => (
                 <tr key={c.id} className={c.suspended ? 'suspended' : ''} onClick={() => setEditing(c)}>
-                  <td>{c.front}</td>
-                  <td>{c.back}</td>
+                  <td>{previewText(c.front)}</td>
+                  <td>{previewText(c.back)}</td>
                   <td>{c.deckName}</td>
                   <td>
                     <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
@@ -158,14 +159,8 @@ function CardEditor({
       }
     >
       <div className="form-grid">
-        <label>
-          Front
-          <textarea rows={3} value={front} onChange={(e) => setFront(e.target.value)} />
-        </label>
-        <label>
-          Back
-          <textarea rows={3} value={back} onChange={(e) => setBack(e.target.value)} />
-        </label>
+        <FieldInput label="Front" value={front} onChange={setFront} notify={notify} />
+        <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
         <label>
           Tags
           <input value={tags} onChange={(e) => setTags(e.target.value)} />

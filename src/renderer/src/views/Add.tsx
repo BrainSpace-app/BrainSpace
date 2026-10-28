@@ -1,5 +1,7 @@
+import type { LexicalEditor } from 'lexical'
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { DeckInfo } from '../../../shared/api'
+import { FieldInput } from '../components/FieldInput'
 import { errorMessage, type Notify } from '../util'
 
 export function Add({
@@ -19,7 +21,7 @@ export function Add({
   const [back, setBack] = useState('')
   const [tags, setTags] = useState('')
   const [added, setAdded] = useState(0)
-  const frontRef = useRef<HTMLTextAreaElement>(null)
+  const frontRef = useRef<LexicalEditor | null>(null)
 
   const submit = async (e?: FormEvent): Promise<void> => {
     e?.preventDefault()
@@ -57,14 +59,8 @@ export function Add({
             ))}
           </select>
         </label>
-        <label>
-          Front
-          <textarea ref={frontRef} autoFocus rows={3} value={front} onChange={(e) => setFront(e.target.value)} />
-        </label>
-        <label>
-          Back
-          <textarea rows={3} value={back} onChange={(e) => setBack(e.target.value)} />
-        </label>
+        <FieldInput label="Front" value={front} onChange={setFront} notify={notify} editorRef={frontRef} autoFocus />
+        <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
         <label>
           <span>
             Tags <em className="hint">optional, separated by spaces</em>

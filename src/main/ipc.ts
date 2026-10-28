@@ -4,13 +4,15 @@ import type { CardInput, DeckOptions, ExportResult, ImportResult } from '../shar
 import type { Rating } from '../shared/scheduler'
 import type { Store } from './db'
 import { readApkg } from './apkg'
+import { heicToJpeg } from './heic'
+import { renameMediaRefs, type MediaStore } from './media'
 import { Service } from './service'
 
 const CSV_FILTER = [{ name: 'Cards (CSV, TSV, text)', extensions: ['csv', 'tsv', 'txt'] }]
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
-export function registerIpc(store: Store): void {
+export function registerIpc(store: Store, media: MediaStore): void {
   const service = new Service(store)
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
     ipcMain.handle(channel, (_e, ...args) => fn(...(args as A)))
@@ -29,6 +31,8 @@ export function registerIpc(store: Store): void {
   handle('cards:suspend', (id: number, suspended: boolean) => service.setSuspended(id, suspended))
   handle('cards:reset', (id: number) => service.resetCard(id))
   handle('cards:search', (query: string, deckId: number | null) => service.searchCards(query, deckId))
+  handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
+  handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
 
   handle('study:session', (deckId: number) => service.study(deckId))
   handle('study:answer', (cardId: number, rating: Rating) => service.answer(cardId, rating))
@@ -54,8 +58,16 @@ export function registerIpc(store: Store): void {
   handle('data:importApkg', async (): Promise<ImportResult | null> => {
     const r = await open({ properties: ['openFile'], filters: [{ name: 'Anki deck package', extensions: ['apkg'] }] })
     if (r.canceled || !r.filePaths.length) return null
-    const { rows, skipped } = readApkg(readFileSync(r.filePaths[0]))
-    return { ...store.importCards(rows, 0, Date.now()), skipped }
+    const { rows, skipped, media: files } = readApkg(readFileSync(r.filePaths[0]))
+    const renamed = new Map<string, string>()
+    for (const file of files) {
+      const stored = media.save(file.name, file.data)
+      if (stored !== file.name) renamed.set(file.name, stored)
+    }
+    const fixed = renamed.size
+      ? rows.map((row) => ({ ...row, front: renameMediaRefs(row.front, renamed), back: renameMediaRefs(row.back, renamed) }))
+      : rows
+    return { ...store.importCards(fixed, 0, Date.now()), skipped }
   })
 
   handle('data:export', async (deckId: number | null): Promise<ExportResult | null> => {

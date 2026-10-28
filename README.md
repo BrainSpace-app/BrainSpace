@@ -28,6 +28,8 @@ If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and cr
   - `db.ts` - SQLite storage (`decks`, `cards`, and `revlog` for every answer), with schema migrations
   - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electron dependency
   - `ipc.ts` - connects the service to the UI, plus the native file dialogs
+  - `media.ts` - the image folder, served to the UI as `bsmedia://media/<file name>`
+  - `apkg.ts` - Anki package import (note fields and their images)
   - `stats.ts` - statistics
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/preload/` - exposes `window.api` to the UI
@@ -38,7 +40,17 @@ If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and cr
 
 Decks with per-deck options (daily limits, learning steps, FSRS or SM-2, desired retention), study with
 keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards, tags, search, statistics,
-CSV/TSV import and export, and database backup.
+CSV/TSV import and export, Anki `.apkg` import (including images), and database backup.
+
+Card fields use a [Lexical](https://lexical.dev/) rich text editor (bold, italic, underline, lists).
+Formulas use Anki's delimiters, `\( inline \)` and `\[ display \]`, and are typeset with MathJax
+(loaded only when a card contains a formula). The editor shows a preview below a field with a formula.
+
+Cards can show images: use "Image" in the field's toolbar, paste an image, or drop one onto the field.
+Before an image is inserted you can crop it. HEIC/HEIF photos (e.g. from an iPhone) are converted to JPEG
+with macOS's built-in `sips`; on other systems HEIC is not supported.
+Like in Anki, the field stores `<img src="file.png">` and the file is kept in `data/media/`.
+The database backup does not include that folder; copy it separately. Deleting a card leaves its images in place.
 
 Not ported yet: filtered decks, preview mode, the load balancer, and FSRS parameter optimisation.
 Every review is stored in `revlog`, so parameters can be fitted later.

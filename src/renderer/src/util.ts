@@ -8,6 +8,16 @@ export function errorMessage(e: unknown): string {
   return message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }
 
+/** A field's HTML as one line of text for lists; images show as a marker. */
+export function previewText(html: string): string {
+  if (!/[<&]/.test(html)) return html
+  // DOMParser documents are inert: no scripts run and no images load
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  doc.querySelectorAll('img').forEach((img) => img.replaceWith(' [image] '))
+  doc.querySelectorAll('br, p, div, li').forEach((el) => el.append(' '))
+  return (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+
 export function formatIn(ms: number): string {
   const mins = Math.max(Math.ceil(ms / 60_000), 1)
   if (mins < 60) return `${mins} min`
