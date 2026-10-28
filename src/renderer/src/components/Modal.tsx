@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 export function Modal({
   title,
@@ -11,22 +12,32 @@ export function Modal({
   children: ReactNode
   footer?: ReactNode
 }) {
+  const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose()
+      // with a modal opened from a modal, Escape closes only the top one
+      const top = [...document.querySelectorAll('.backdrop')].at(-1)
+      if (e.key === 'Escape' && ref.current === top) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+  return createPortal(
+    // React events bubble out of portals: keep keys (e.g. ⌘ + Enter) from reaching a form behind the modal
+    <div
+      ref={ref}
+      className="backdrop"
+      onKeyDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
       <div className="modal" role="dialog" aria-label={title}>
         <h2>{title}</h2>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 

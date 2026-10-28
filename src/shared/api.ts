@@ -2,6 +2,10 @@ import type { Stats } from '../main/stats'
 import type { Rating } from './scheduler'
 
 export type { Stats }
+/** Card images are served from the media folder at `${MEDIA_SCHEME}://media/<file name>`. */
+export const MEDIA_SCHEME = 'bsmedia'
+export const mediaUrl = (name: string): string => `${MEDIA_SCHEME}://media/${encodeURIComponent(name)}`
+
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
 
 export interface Counts {
@@ -95,6 +99,10 @@ export interface BrainSpaceApi {
   /** Make a card new again; its review history is kept. */
   resetCard(id: number): Promise<void>
   searchCards(query: string, deckId: number | null): Promise<CardRecord[]>
+  /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
+  saveImage(name: string, data: Uint8Array): Promise<string>
+  /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
+  convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }>
 
   study(deckId: number): Promise<StudySession>
   answer(cardId: number, rating: Rating): Promise<void>

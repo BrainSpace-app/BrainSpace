@@ -119,6 +119,52 @@ kbd {
 .form-grid label.check input { width: auto; }
 .form-grid .hint { font-weight: 400; font-style: normal; color: var(--muted); margin-left: 4px; }
 .form-grid .muted.small { font-weight: 400; }
+.field { display: grid; gap: 6px; }
+.field-head { font-weight: 600; font-size: 0.88rem; }
+.editor { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); transition: border-color 0.12s, box-shadow 0.12s; }
+.editor:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
+.editor:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.editor-toolbar { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 4px; border-bottom: 1px solid var(--border); }
+.editor-toolbar button { border: 0; background: none; padding: 3px 9px; font-size: 0.8rem; border-radius: 6px; min-width: 30px; }
+.editor-toolbar button.active { background: var(--accent-soft); color: var(--accent); }
+.editor-toolbar .sep { width: 1px; align-self: stretch; margin: 3px 4px; background: var(--border); }
+.editor-input { min-height: 4.4em; padding: 8px 13px; line-height: 1.45; outline: none; overflow-wrap: anywhere; }
+.editor-input .editor-p { margin: 0; }
+.editor-input ul, .editor-input ol { margin: 0.2em 0; padding-left: 1.4em; }
+.editor-input .editor-u { text-decoration: underline; }
+.editor-input .editor-s { text-decoration: line-through; }
+.editor-input .editor-image img { max-width: 100%; max-height: 180px; vertical-align: middle; border-radius: 6px; }
+.editor-math { cursor: pointer; border-radius: 5px; padding: 0 2px; }
+.editor-math:hover { background: var(--accent-soft); }
+.editor-math.display { display: block; text-align: center; margin: 4px 0; }
+.math-source { font-size: 0.85em; color: var(--muted); }
+.math-empty { font-size: 0.8em; color: var(--muted); font-style: italic; }
+.math-preview { min-height: 64px; display: grid; place-items: center; padding: 14px; border-radius: 10px; background: var(--surface-2); font-size: 1.3rem; overflow-x: auto; }
+.math-preview mjx-container[display='true'] { margin: 0; }
+.tex-input { position: relative; font: 0.95rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.tex-input pre, .tex-input textarea {
+  margin: 0; padding: 10px 13px; border: 1px solid var(--border); border-radius: 9px; font: inherit; letter-spacing: 0;
+  white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; min-height: 6.5em; max-height: 40vh; overflow-y: auto;
+}
+.tex-input pre { position: absolute; inset: 0; pointer-events: none; color: var(--text); background: var(--surface); scrollbar-width: none; }
+.tex-input textarea { position: relative; display: block; width: 100%; resize: none; color: transparent; background: transparent; caret-color: var(--text); }
+.tex-input textarea::placeholder { color: var(--muted); }
+.tex-command { color: var(--accent); font-weight: 600; }
+.tex-brace { color: var(--hard); }
+.tex-operator { color: var(--again); }
+.tex-number { color: var(--good); }
+.tex-comment { color: var(--muted); font-style: italic; }
+.crop-hint { margin: 0 0 10px; }
+.crop-stage { display: grid; place-items: center; background: var(--surface-2); border-radius: 10px; padding: 10px; }
+.crop-area { position: relative; touch-action: none; cursor: crosshair; user-select: none; line-height: 0; overflow: hidden; max-width: 100%; }
+.crop-area img { display: block; max-width: 100%; max-height: 55vh; }
+.crop-rect { position: absolute; cursor: move; outline: 1px dashed #fffc; }
+.crop-rect.cropped { box-shadow: 0 0 0 9999px #0009; outline: 2px solid #fff; }
+.crop-handle { position: absolute; width: 14px; height: 14px; background: #fff; border: 1px solid #0006; border-radius: 3px; }
+.crop-handle.nw { left: -7px; top: -7px; cursor: nwse-resize; }
+.crop-handle.ne { right: -7px; top: -7px; cursor: nesw-resize; }
+.crop-handle.sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
+.crop-handle.se { right: -7px; bottom: -7px; cursor: nwse-resize; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 
 /* surfaces */
@@ -307,3 +353,4 @@ table.cards { min-width: 560px; }
 .face ul, .face ol { text-align: left; width: fit-content; margin-inline: auto; }
 .face pre { white-space: pre-wrap; }
 .face table { margin-inline: auto; max-width: 100%; }
+.face img { max-width: 100%; max-height: 50vh; height: auto; vertical-align: middle; border-radius: 6px; }
