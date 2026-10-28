@@ -1,7 +1,9 @@
 import {
+  $getNodeByKey,
   DecoratorNode,
   type DOMConversionMap,
   type DOMExportOutput,
+  type LexicalEditor,
   type LexicalNode,
   type NodeKey,
   type SerializedLexicalNode,
@@ -69,8 +71,22 @@ export class ImageNode extends DecoratorNode<React.JSX.Element> {
     return true
   }
 
-  decorate(): React.JSX.Element {
-    return <img src={mediaUrl(this.__name)} alt="" draggable={false} />
+  decorate(editor: LexicalEditor): React.JSX.Element {
+    const key = this.__key
+    // The browser cannot put the caret next to an image by clicking it, e.g. between an image and a
+    // formula. A click on the right half puts it after the image, on the left half before it.
+    const onMouseDown = (e: React.MouseEvent<HTMLImageElement>): void => {
+      e.preventDefault()
+      const box = e.currentTarget.getBoundingClientRect()
+      const after = e.clientX > box.left + box.width / 2
+      editor.update(() => {
+        const node = $getNodeByKey(key)
+        if (after) node?.selectNext(0, 0)
+        else node?.selectPrevious()
+      })
+      editor.focus()
+    }
+    return <img src={mediaUrl(this.__name)} alt="" draggable={false} onMouseDown={onMouseDown} />
   }
 }
 

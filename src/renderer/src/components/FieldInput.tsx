@@ -9,25 +9,36 @@ import { DRAG_DROP_PASTE, RichTextExtension } from '@lexical/rich-text'
 import { mergeRegister } from '@lexical/utils'
 import {
   $createParagraphNode,
+  $getNearestNodeFromDOMNode,
+  $getNodeByKey,
   $getRoot,
   $getSelection,
   $insertNodes,
+  $isDecoratorNode,
+  $isElementNode,
   $isRangeSelection,
   $isTextNode,
+  $setSelection,
+  type BaseSelection,
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
   defineExtension,
   FORMAT_TEXT_COMMAND,
+  KEY_ARROW_LEFT_COMMAND,
+  KEY_ARROW_RIGHT_COMMAND,
   KEY_ENTER_COMMAND,
+  type LexicalNode,
   type LexicalEditor,
+  type NodeKey,
   type TextFormatType
 } from 'lexical'
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { $createImageNode, ImageNode } from '../editor/ImageNode'
 import { errorMessage, type Notify } from '../util'
-import { CardContent, hasMath } from './CardContent'
+import { $createMathNode, $isMathNode, MathNode, OPEN_MATH_COMMAND, registerMathTransform } from '../editor/MathNode'
 import { canCrop, CropDialog, type PendingImage } from './CropDialog'
+import { MathDialog } from './MathDialog'
 
 const IMPORT_TAG = 'field-import'
 
@@ -136,13 +147,116 @@ function InputPlugin({ onImages }: { onImages: (files: File[]) => void }) {
   return null
 }
 
+/** Formulas: \( \) text becomes formula nodes; clicking one opens the formula dialog. */
+function MathPlugin({ onOpen }: { onOpen: (key: NodeKey, tex: string, display: boolean) => void }) {
+  const [editor] = useLexicalComposerContext()
+  const onOpenRef = useRef(onOpen)
+  onOpenRef.current = onOpen
+
+  useEffect(
+    () =>
+      mergeRegister(
+        registerMathTransform(editor),
+        editor.registerCommand(
+          OPEN_MATH_COMMAND,
+          ({ key, tex, display }) => {
+            onOpenRef.current(key, tex, display)
+            return true
+          },
+          COMMAND_PRIORITY_LOW
+        )
+      ),
+    [editor]
+  )
+  return null
+}
+
+/** The node directly before or after a collapsed caret, if any. */
+function $nodeBesideCaret(backward: boolean): LexicalNode | null {
+  const sel = $getSelection()
+  if (!$isRangeSelection(sel) || !sel.isCollapsed()) return null
+  const { offset } = sel.anchor
+  const node = sel.anchor.getNode()
+  if ($isElementNode(node)) return node.getChildAtIndex(backward ? offset - 1 : offset)
+  if ($isTextNode(node)) {
+    if (backward) return offset === 0 ? node.getPreviousSibling() : null
+    return offset === node.getTextContentSize() ? node.getNextSibling() : null
+  }
+  return null
+}
+
+/**
+ * The browser cannot put the caret before an image or formula at the start of a line, or after one at
+ * the end, because there is no text there. A click in the empty space beside it does that, and the
+ * arrow keys step over them instead of selecting them (a selected one cannot be typed next to).
+ */
+function CaretPlugin() {
+  const [editor] = useLexicalComposerContext()
+
+  useEffect(() => {
+    const stepOver = (backward: boolean) => (e: KeyboardEvent | null) => {
+      if (e?.shiftKey) return false
+      const node = $nodeBesideCaret(backward)
+      if (!$isDecoratorNode(node) || !node.isInline()) return false
+      e?.preventDefault()
+      if (backward) node.selectPrevious()
+      else node.selectNext(0, 0)
+      return true
+    }
+    return mergeRegister(
+      editor.registerCommand(KEY_ARROW_LEFT_COMMAND, stepOver(true), COMMAND_PRIORITY_LOW),
+      editor.registerCommand(KEY_ARROW_RIGHT_COMMAND, stepOver(false), COMMAND_PRIORITY_LOW)
+    )
+  }, [editor])
+
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent): void => {
+      const root = editor.getRootElement()
+      if (!root || (e.target as Element).closest('[data-lexical-decorator]')) return
+      let best: { el: Element; before: boolean; distance: number } | null = null
+      for (const el of root.querySelectorAll('[data-lexical-decorator]')) {
+        // the inline wrapper is only as tall as the text line; measure its content
+        const box = (el.firstElementChild ?? el).getBoundingClientRect()
+        if (e.clientY < box.top || e.clientY > box.bottom) continue
+        const before = e.clientX < box.left
+        if (!before && e.clientX <= box.right) continue
+        const distance = before ? box.left - e.clientX : e.clientX - box.right
+        if (!best || distance < best.distance) best = { el, before, distance }
+      }
+      if (!best) return
+      const { el, before } = best
+      const handled = editor.read(() => {
+        const node = $getNearestNodeFromDOMNode(el)
+        return !!node && (before ? !node.getPreviousSibling() : !node.getNextSibling())
+      })
+      if (!handled) return
+      e.preventDefault()
+      editor.update(() => {
+        const node = $getNearestNodeFromDOMNode(el)
+        if (before) node?.selectPrevious()
+        else node?.selectNext(0, 0)
+      })
+      editor.focus()
+    }
+    const unregister = editor.registerRootListener((root, prev) => {
+      prev?.removeEventListener('mousedown', onMouseDown)
+      root?.addEventListener('mousedown', onMouseDown)
+    })
+    return () => {
+      unregister()
+      editor.getRootElement()?.removeEventListener('mousedown', onMouseDown)
+    }
+  }, [editor])
+  return null
+}
+
 const FORMATS: { format: TextFormatType; label: ReactNode; title: string }[] = [
   { format: 'bold', label: <b>B</b>, title: 'Bold (⌘/Ctrl + B)' },
   { format: 'italic', label: <i>I</i>, title: 'Italic (⌘/Ctrl + I)' },
   { format: 'underline', label: <u>U</u>, title: 'Underline (⌘/Ctrl + U)' }
 ]
 
-function Toolbar({ onAddImage }: { onAddImage: () => void }) {
+function Toolbar({ onAddImage, onAddMath }: { onAddImage: () => void; onAddMath: () => void }) {
   const [editor] = useLexicalComposerContext()
   const [active, setActive] = useState<ReadonlySet<TextFormatType>>(new Set())
 
@@ -156,22 +270,6 @@ function Toolbar({ onAddImage }: { onAddImage: () => void }) {
       ),
     [editor]
   )
-
-  /** Wraps the selection in \( \), or puts the cursor between them. */
-  const insertMath = (): void => {
-    editor.update(() => {
-      const sel = $getSelection()
-      if (!$isRangeSelection(sel)) return
-      const tex = sel.getTextContent()
-      sel.insertText(`\\(${tex}\\)`)
-      const after = $getSelection()
-      if (tex || !$isRangeSelection(after)) return
-      const node = after.anchor.getNode()
-      const offset = after.anchor.offset - 2
-      if ($isTextNode(node)) node.select(offset, offset)
-    })
-    editor.focus()
-  }
 
   // buttons keep the editor's selection by not taking focus
   const keepFocus = (e: React.MouseEvent): void => e.preventDefault()
@@ -199,7 +297,7 @@ function Toolbar({ onAddImage }: { onAddImage: () => void }) {
         1. List
       </button>
       <span className="sep" />
-      <button type="button" title="Formula: \( inline \) or \[ display \]" onMouseDown={keepFocus} onClick={insertMath}>
+      <button type="button" title="Insert formula (or type \( … \))" onMouseDown={keepFocus} onClick={onAddMath}>
         ∑ Math
       </button>
       <button type="button" title="Add image (or paste or drop one)" onMouseDown={keepFocus} onClick={onAddImage}>
@@ -213,7 +311,7 @@ const FIELD_EXTENSION = defineExtension({
   name: '@brainspace/field',
   namespace: 'BrainSpaceField',
   dependencies: [RichTextExtension, HistoryExtension, ListExtension],
-  nodes: [ImageNode],
+  nodes: [ImageNode, MathNode],
   theme: { paragraph: 'editor-p', text: { underline: 'editor-u', strikethrough: 'editor-s' } },
   onError: (e) => console.error(e)
 })
@@ -247,7 +345,12 @@ export function FieldInput({
       const editor = ref.current
       editor?.update(() => {
         if (!$getSelection()) $getRoot().selectEnd()
-        $insertNodes(names.map($createImageNode))
+        const nodes = names.map($createImageNode)
+        $insertNodes(nodes)
+        // an image at the end of a line: continue on a new line below it
+        const last = nodes.at(-1)!
+        const sel = $getSelection()
+        if (!last.getNextSibling() && $isRangeSelection(sel)) sel.insertParagraph()
       })
       editor?.focus()
     } catch (e) {
@@ -275,6 +378,49 @@ export function FieldInput({
 
   const nextCrop = (): void => setCropQueue((q) => q.slice(1))
 
+  // the formula being edited: an existing node, or a new one for where the selection was
+  const [math, setMath] = useState<{ key?: NodeKey; tex: string; display: boolean; selection: BaseSelection | null } | null>(null)
+
+  const addMath = (): void => {
+    ref.current?.getEditorState().read(() => {
+      const selection = $getSelection()
+      setMath({ tex: selection?.getTextContent() ?? '', display: false, selection: selection?.clone() ?? null })
+    })
+  }
+
+  const saveMath = (tex: string, display: boolean): void => {
+    const editor = ref.current
+    if (!editor || !math) return
+    editor.update(() => {
+      if (math.key) {
+        const node = $getNodeByKey(math.key)
+        if ($isMathNode(node)) node.setFormula(tex, display)
+        return
+      }
+      try {
+        // nodes may have changed while the dialog was open
+        if (math.selection) {
+          math.selection.getNodes()
+          $setSelection(math.selection)
+        }
+      } catch {
+        $setSelection(null)
+      }
+      if (!$getSelection()) $getRoot().selectEnd()
+      const node = $createMathNode(tex, display)
+      $insertNodes([node])
+      node.selectNext(0, 0)
+    })
+    setMath(null)
+    editor.focus()
+  }
+
+  const removeMath = (): void => {
+    const key = math?.key
+    if (key) ref.current?.update(() => $getNodeByKey(key)?.remove())
+    setMath(null)
+  }
+
   return (
     <div className="field">
       <label className="field-head" htmlFor={id}>
@@ -282,11 +428,13 @@ export function FieldInput({
       </label>
       <LexicalExtensionComposer extension={FIELD_EXTENSION} contentEditable={null}>
         <div className="editor">
-          <Toolbar onAddImage={() => fileRef.current?.click()} />
+          <Toolbar onAddImage={() => fileRef.current?.click()} onAddMath={addMath} />
           <ContentEditable id={id} className="editor-input" autoFocus={autoFocus} />
         </div>
         <ValuePlugin value={value} onChange={onChange} />
         <InputPlugin onImages={addImages} />
+        <CaretPlugin />
+        <MathPlugin onOpen={(key, tex, display) => setMath({ key, tex, display, selection: null })} />
         <EditorRefPlugin editorRef={ref} />
       </LexicalExtensionComposer>
       <input
@@ -311,10 +459,15 @@ export function FieldInput({
           }}
         />
       )}
-      {hasMath(value) && (
-        <div className="field-preview">
-          <CardContent content={value} side="front" />
-        </div>
+      {math && (
+        <MathDialog
+          tex={math.tex}
+          display={math.display}
+          isNew={!math.key}
+          onSave={saveMath}
+          onDelete={removeMath}
+          onCancel={() => setMath(null)}
+        />
       )}
     </div>
   )

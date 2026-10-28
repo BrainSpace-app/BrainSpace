@@ -44,7 +44,8 @@ CSV/TSV import and export, Anki `.apkg` import (including images), and database 
 
 Card fields use a [Lexical](https://lexical.dev/) rich text editor (bold, italic, underline, lists).
 Formulas use Anki's delimiters, `\( inline \)` and `\[ display \]`, and are typeset with MathJax
-(loaded only when a card contains a formula). The editor shows a preview below a field with a formula.
+(loaded only when a card contains a formula). In the editor, formulas are shown typeset; "∑ Math" or a click
+on a formula opens a dialog with highlighted TeX and a live preview. Typing `\( … \)` also creates a formula.
 
 Cards can show images: use "Image" in the field's toolbar, paste an image, or drop one onto the field.
 Before an image is inserted you can crop it. HEIC/HEIF photos (e.g. from an iPhone) are converted to JPEG

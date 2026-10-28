@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify'
 import { useEffect, useMemo, useState } from 'react'
 import { mediaUrl } from '../../../shared/api'
+import { loadMath } from './MathView'
 
 // Images refer to files in the media folder by name, like in Anki. Remote and data: URLs are dropped.
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -10,7 +11,7 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   else node.removeAttribute('src')
 })
 
-export const hasMath = (html: string): boolean => /\\\(|\\\[/.test(html)
+const hasMath = (html: string): boolean => /\\\(|\\\[/.test(html)
 
 /** Anki fields contain HTML. Keep text formatting and images without active or remote content. */
 const sanitize = (content: string): string =>
@@ -31,9 +32,11 @@ export function CardContent({ content, side }: { content: string; side: 'front' 
   useEffect(() => {
     if (!hasMath(html)) return
     let live = true
-    import('../math').then(({ renderMath }) => {
-      if (live) setMath({ from: html, html: renderMath(html) })
-    })
+    loadMath()
+      .then(({ renderMath }) => {
+        if (live) setMath({ from: html, html: renderMath(html) })
+      })
+      .catch(() => {})
     return () => {
       live = false
     }

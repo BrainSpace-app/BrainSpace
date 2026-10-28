@@ -24,7 +24,13 @@ export function Modal({
   }, [onClose])
 
   return createPortal(
-    <div ref={ref} className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    // React events bubble out of portals: keep keys (e.g. ⌘ + Enter) from reaching a form behind the modal
+    <div
+      ref={ref}
+      className="backdrop"
+      onKeyDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
       <div className="modal" role="dialog" aria-label={title}>
         <h2>{title}</h2>
         <div className="modal-body">{children}</div>
