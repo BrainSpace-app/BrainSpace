@@ -39,23 +39,14 @@ import { errorMessage, type Notify } from '../util'
 import { $createMathNode, $isMathNode, MathNode, OPEN_MATH_COMMAND, registerMathTransform } from '../editor/MathNode'
 import { canCrop, CropDialog, type PendingImage } from './CropDialog'
 import { MathDialog } from './MathDialog'
+import { imagesOf, readImage } from '../images'
 
 const IMPORT_TAG = 'field-import'
 
 const escapeHtml = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-const isHeic = (name: string): boolean => /\.(heic|heif)$/i.test(name)
-
-/** Image files, including HEIC photos, which the browser gives no image type on some systems. */
-const imagesOf = (files: Iterable<File>): File[] =>
-  [...files].filter((f) => f.type.startsWith('image/') || isHeic(f.name))
-
 let nextImageId = 0
-
-/** Pasted images have no useful name; give them an extension from their type. */
-const fileName = (f: File): string =>
-  /\.\w+$/.test(f.name) ? f.name : `image.${f.type.split('/')[1]?.replace('svg+xml', 'svg') ?? 'png'}`
 
 /** Loads a stored field. Plain text (from CSV or older cards) keeps its line breaks. */
 function $importField(editor: LexicalEditor, value: string): void {
@@ -362,11 +353,7 @@ export function FieldInput({
   const addImages = async (files: File[]): Promise<void> => {
     try {
       const images = await Promise.all(
-        files.map(async (f): Promise<PendingImage> => {
-          const image = { name: fileName(f), data: new Uint8Array(await f.arrayBuffer()) }
-          const converted = isHeic(image.name) ? await window.api.convertHeic(image.name, image.data) : image
-          return { id: nextImageId++, ...converted }
-        })
+        files.map(async (f): Promise<PendingImage> => ({ id: nextImageId++, ...(await readImage(f)) }))
       )
       const direct = images.filter((i) => !canCrop(i.name))
       if (direct.length > 0) await insertImages(direct)

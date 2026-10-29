@@ -1,7 +1,7 @@
-import type { Stats } from '../main/stats'
+import type { Heatmap, Stats } from '../main/stats'
 import type { Rating } from './scheduler'
 
-export type { Stats }
+export type { Heatmap, Stats }
 /** Card images are served from the media folder at `${MEDIA_SCHEME}://media/<file name>`. */
 export const MEDIA_SCHEME = 'bsmedia'
 export const mediaUrl = (name: string): string => `${MEDIA_SCHEME}://media/${encodeURIComponent(name)}`
@@ -14,12 +14,40 @@ export interface Counts {
   review: number
 }
 
+/** A deck. Decks nest: studying, browsing or exporting a deck includes its subdecks. */
 export interface DeckInfo {
   id: number
+  /** The deck's own name, e.g. "Analysis". */
   name: string
-  /** What is left to study today, after the daily limits. */
+  parentId: number | null
+  /** Anki-style full name, e.g. "Semester 1::Math::Analysis". */
+  path: string
+  /** 0 for top-level decks. */
+  depth: number
+  /** An emoji shown next to the name. */
+  icon: string | null
+  /** Media file name of the dashboard's background image. */
+  cover: string | null
+  /** All cards of the deck and its subdecks, by how well they are known. */
+  progress: CardProgress
+  /** What is left to study today in the deck and its subdecks, after the deck's daily limits. */
   counts: Counts
+  /** Cards in the deck and its subdecks. */
   total: number
+}
+
+export interface CardProgress {
+  new: number
+  learning: number
+  /** Review cards with an interval under 21 days. */
+  young: number
+  mature: number
+  suspended: number
+}
+
+export interface DeckLook {
+  icon: string | null
+  cover: string | null
 }
 
 export interface DeckOptions {
@@ -62,6 +90,8 @@ export interface StudyItem {
   card: CardView
   /** Next interval for each button, e.g. "10m", "1d". Order: Again, Hard, Good, Easy. */
   intervals: [string, string, string, string]
+  /** Which of the three counts the card is from. */
+  queue: keyof Counts
 }
 
 export interface StudySession {
@@ -86,18 +116,25 @@ export interface ExportResult {
 /** API the preload script exposes to the renderer as `window.api`. */
 export interface BrainSpaceApi {
   decks(): Promise<DeckInfo[]>
-  createDeck(name: string): Promise<DeckInfo>
+  /** `parentId` null creates a top-level deck. A name like "A::B" creates both levels. */
+  createDeck(name: string, parentId: number | null): Promise<DeckInfo>
   renameDeck(id: number, name: string): Promise<void>
+  moveDeck(id: number, parentId: number | null): Promise<void>
+  /** Icon and dashboard background image (a file name from `saveImage`). */
+  setDeckLook(id: number, look: DeckLook): Promise<void>
   deleteDeck(id: number): Promise<void>
   getDeckOptions(id: number): Promise<DeckOptions>
   setDeckOptions(id: number, options: DeckOptions): Promise<void>
 
   addCard(input: CardInput): Promise<CardView>
   updateCard(id: number, input: CardInput): Promise<void>
-  deleteCard(id: number): Promise<void>
-  setSuspended(id: number, suspended: boolean): Promise<void>
+  // These return a token for `undoCardChange`.
+  deleteCards(ids: number[]): Promise<number>
+  setSuspended(ids: number[], suspended: boolean): Promise<number>
   /** Make a card new again; its review history is kept. */
-  resetCard(id: number): Promise<void>
+  resetCards(ids: number[]): Promise<number>
+  /** Puts the cards back as they were before the change. */
+  undoCardChange(token: number): Promise<void>
   searchCards(query: string, deckId: number | null): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
   saveImage(name: string, data: Uint8Array): Promise<string>
@@ -105,11 +142,18 @@ export interface BrainSpaceApi {
   convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }>
 
   study(deckId: number): Promise<StudySession>
-  answer(cardId: number, rating: Rating): Promise<void>
+  /** `takenMs`: time from showing the card to answering it. */
+  answer(cardId: number, rating: Rating, takenMs: number): Promise<void>
   /** Undo the most recent answer. Returns false when there is nothing to undo. */
   undo(): Promise<boolean>
 
   stats(deckId: number | null): Promise<Stats>
+  /** Every study day, for the dashboard heatmap. */
+  heatmap(deckId: number | null): Promise<Heatmap>
+
+  /** App-wide settings stored in the database, e.g. `appearance` and `dashboard`. */
+  settings(): Promise<Record<string, unknown>>
+  setSetting(key: string, value: unknown): Promise<void>
 
   /** Each of these opens a native file dialog and resolves to null when cancelled. */
   importApkg(): Promise<ImportResult | null>

@@ -1,6 +1,6 @@
 import { BrowserWindow, dialog, ipcMain, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
-import type { CardInput, DeckOptions, ExportResult, ImportResult } from '../shared/api'
+import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportResult } from '../shared/api'
 import type { Rating } from '../shared/scheduler'
 import type { Store } from './db'
 import { readApkg } from './apkg'
@@ -19,25 +19,31 @@ export function registerIpc(store: Store, media: MediaStore): void {
   }
 
   handle('decks:list', () => service.decks())
-  handle('decks:create', (name: string) => service.createDeck(name))
+  handle('decks:create', (name: string, parentId: number | null) => service.createDeck(name, parentId))
   handle('decks:rename', (id: number, name: string) => service.renameDeck(id, name))
+  handle('decks:setLook', (id: number, look: DeckLook) => service.setDeckLook(id, look))
+  handle('decks:move', (id: number, parentId: number | null) => service.moveDeck(id, parentId))
   handle('decks:delete', (id: number) => service.deleteDeck(id))
   handle('decks:getOptions', (id: number) => service.getDeckOptions(id))
   handle('decks:setOptions', (id: number, o: DeckOptions) => service.setDeckOptions(id, o))
 
   handle('cards:add', (input: CardInput) => service.addCard(input))
   handle('cards:update', (id: number, input: CardInput) => service.updateCard(id, input))
-  handle('cards:delete', (id: number) => service.deleteCard(id))
-  handle('cards:suspend', (id: number, suspended: boolean) => service.setSuspended(id, suspended))
-  handle('cards:reset', (id: number) => service.resetCard(id))
+  handle('cards:delete', (ids: number[]) => service.deleteCards(ids))
+  handle('cards:suspend', (ids: number[], suspended: boolean) => service.setSuspended(ids, suspended))
+  handle('cards:reset', (ids: number[]) => service.resetCards(ids))
+  handle('cards:undo', (token: number) => service.undoCardChange(token))
   handle('cards:search', (query: string, deckId: number | null) => service.searchCards(query, deckId))
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
 
   handle('study:session', (deckId: number) => service.study(deckId))
-  handle('study:answer', (cardId: number, rating: Rating) => service.answer(cardId, rating))
+  handle('study:answer', (cardId: number, rating: Rating, takenMs: number) => service.answer(cardId, rating, takenMs))
   handle('study:undo', () => service.undo())
   handle('stats:get', (deckId: number | null) => service.stats(deckId))
+  handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
+  handle('settings:get', () => service.settings())
+  handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))
 
   const win = (): BrowserWindow | undefined => BrowserWindow.getFocusedWindow() ?? undefined
   const open = (o: OpenDialogOptions) => {

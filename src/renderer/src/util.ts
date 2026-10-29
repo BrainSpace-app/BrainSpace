@@ -1,6 +1,10 @@
 import type { CardRecord } from '../../shared/api'
 
-export type Notify = (message: string, kind?: 'ok' | 'error') => void
+/** Shows a toast. With `undo`, the toast has an Undo button that runs it. */
+export type Notify = (message: string, kind?: 'ok' | 'error', undo?: () => Promise<void>) => void
+
+/** "1 card", "3 cards". */
+export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /** Electron wraps main-process errors; show only the original message. */
 export function errorMessage(e: unknown): string {

@@ -1,0 +1,68 @@
+import { mediaUrl, type DeckInfo } from '../../../shared/api'
+import { dueOf } from '../decks'
+import { plural } from '../util'
+import { ProgressBar, knownShare } from './Charts'
+import { DeckIcon, NameForm } from './ui'
+
+/** A subdeck on a dashboard: click to open it, with a Study button while cards are due. */
+export function DeckTile({
+  deck,
+  decks,
+  onOpen,
+  onStudy
+}: {
+  deck: DeckInfo
+  decks: DeckInfo[]
+  onOpen: (id: number) => void
+  onStudy: (id: number) => void
+}) {
+  const due = dueOf(deck)
+  const subdecks = decks.filter((d) => d.parentId === deck.id).length
+  return (
+    <div className="deck-tile" role="button" tabIndex={0} onClick={() => onOpen(deck.id)} onKeyDown={(e) => e.key === 'Enter' && onOpen(deck.id)}>
+      {deck.cover && <div className="tile-cover" style={{ backgroundImage: `url("${mediaUrl(deck.cover)}")` }} />}
+      <div className="tile-body">
+        <div className="tile-head">
+          <DeckIcon deck={deck} className="tile-icon" />
+          <div className="tile-title">
+            <b>{deck.name}</b>
+            <span className="muted small">
+              {subdecks > 0 && `${plural(subdecks, 'subdeck')} · `}
+              {plural(deck.total, 'card')} · {knownShare(deck.progress)}% learned
+            </span>
+          </div>
+          {due > 0 && (
+            <button
+              className="primary small-button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onStudy(deck.id)
+              }}
+            >
+              Study {due}
+            </button>
+          )}
+        </div>
+        <ProgressBar progress={deck.progress} />
+      </div>
+    </div>
+  )
+}
+
+export const NewDeckTile = ({
+  parent,
+  onCreate,
+  onCancel
+}: {
+  parent: DeckInfo | null | undefined
+  onCreate: (name: string) => void
+  onCancel: () => void
+}) => (
+  <NameForm
+    className="deck-tile new"
+    placeholder={parent ? `New subdeck in ${parent.name}` : 'New deck name'}
+    submitLabel="Create"
+    onSubmit={onCreate}
+    onCancel={onCancel}
+  />
+)

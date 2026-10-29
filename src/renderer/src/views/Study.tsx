@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
+import { changeCards } from '../data'
 import { errorMessage, formatIn, type Notify } from '../util'
 
 const BUTTONS: { rating: Rating; label: string }[] = [
@@ -14,13 +15,14 @@ const BUTTONS: { rating: Rating; label: string }[] = [
 
 export function Study({
   deckId,
-  deckName,
+  deckPath,
   onDone,
   onChanged,
   notify
 }: {
   deckId: number
-  deckName: string
+  /** Anki-style full name; the parent decks are shown above the title. */
+  deckPath: string
   onDone: () => void
   /** Called after cards were answered so deck counts can be refreshed. */
   onChanged: () => void
@@ -66,8 +68,13 @@ export function Study({
   )
 
   const item = session?.item ?? null
+  // answer time, from showing the question to answering
+  const shownAt = useRef(Date.now())
+  useEffect(() => {
+    shownAt.current = Date.now()
+  }, [item?.card.id])
   const answer = (rating: Rating): void => {
-    if (item) act(() => window.api.answer(item.card.id, rating))
+    if (item) act(() => window.api.answer(item.card.id, rating, Date.now() - shownAt.current))
   }
   const undo = (): void => {
     act(async () => {
@@ -76,10 +83,12 @@ export function Study({
   }
   const suspend = (): void => {
     if (!item) return
-    act(async () => {
-      await window.api.setSuspended(item.card.id, true)
-      notify('Card suspended')
-    })
+    act(() =>
+      changeCards(() => window.api.setSuspended([item.card.id], true), 'Card suspended', notify, async () => {
+        await load()
+        onChanged()
+      })
+    )
   }
 
   useEffect(() => {
@@ -102,6 +111,8 @@ export function Study({
   if (!session) return <div className="page" />
 
   const { counts } = session
+  const parents = deckPath.split('::')
+  const name = parents.pop()
   const left = counts.new + counts.learning + counts.review
   peak.current = Math.max(peak.current, left)
   const progress = peak.current === 0 ? 1 : 1 - left / peak.current
@@ -109,8 +120,9 @@ export function Study({
     <div className="page study">
       <header className="study-header">
         <div>
-          <h1>{deckName}</h1>
-          <CountChips counts={counts} />
+          {parents.length > 0 && <div className="muted small crumbs">{parents.join(' › ')}</div>}
+          <h1>{name}</h1>
+          <CountChips counts={counts} active={item?.queue} />
         </div>
         <div className="row-actions">
           <button onClick={undo} title="Undo last answer (Z)">Undo</button>
@@ -178,7 +190,7 @@ export function Study({
             <p className="muted">Nothing left to study in this deck. Come back tomorrow.</p>
           )}
           <button className="primary" onClick={onDone}>
-            Back to decks
+            Back to deck
           </button>
         </div>
       )}

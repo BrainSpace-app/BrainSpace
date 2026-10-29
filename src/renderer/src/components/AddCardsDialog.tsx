@@ -1,0 +1,85 @@
+import type { LexicalEditor } from 'lexical'
+import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import type { DeckInfo } from '../../../shared/api'
+import { useRun } from '../hooks'
+import { plural, type Notify } from '../util'
+import { DeckSelect } from './DeckSelect'
+import { FieldInput } from './FieldInput'
+import { Modal } from './Modal'
+
+const FORM_ID = 'add-cards-form'
+
+/** Adds cards one after another over the current page; the deck can be switched in between. */
+export function AddCardsDialog({
+  decks,
+  deckId: initialDeckId,
+  onAdded,
+  onClose,
+  notify
+}: {
+  decks: DeckInfo[]
+  deckId: number
+  /** Called after each added card, so counts can be refreshed. */
+  onAdded: () => void
+  onClose: () => void
+  notify: Notify
+}) {
+  const [deckId, setDeckId] = useState(initialDeckId)
+  const [front, setFront] = useState('')
+  const [back, setBack] = useState('')
+  const [tags, setTags] = useState('')
+  const [added, setAdded] = useState(0)
+  const frontRef = useRef<LexicalEditor | null>(null)
+  const run = useRun(notify)
+  const ready = front.trim() !== '' && back.trim() !== ''
+
+  const submit = (e?: FormEvent): void => {
+    e?.preventDefault()
+    if (!ready) return
+    void run(async () => {
+      await window.api.addCard({ deckId, front, back, tags })
+      setFront('')
+      setBack('')
+      setAdded((n) => n + 1)
+      onAdded()
+      frontRef.current?.focus()
+    })
+  }
+
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
+  }
+
+  return (
+    <Modal
+      title="Add cards"
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          <span className="muted small">{added > 0 ? `${plural(added, 'card')} added` : '⌘/Ctrl + Enter adds the card'}</span>
+          <span className="spacer" />
+          <button onClick={onClose}>Done</button>
+          <button type="submit" form={FORM_ID} className="primary" disabled={!ready}>
+            Add card
+          </button>
+        </>
+      }
+    >
+      <form id={FORM_ID} className="form-grid" onSubmit={submit} onKeyDown={onKeyDown}>
+        <label>
+          Deck
+          <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />
+        </label>
+        <FieldInput label="Front" value={front} onChange={setFront} notify={notify} editorRef={frontRef} autoFocus />
+        <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
+        <label>
+          <span>
+            Tags <em className="hint">optional, separated by spaces</em>
+          </span>
+          <input value={tags} onChange={(e) => setTags(e.target.value)} />
+        </label>
+      </form>
+    </Modal>
+  )
+}

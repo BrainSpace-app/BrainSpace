@@ -7,7 +7,7 @@ The scheduler is a TypeScript port of Anki's.
 
 ```sh
 pnpm install
-pnpm dev        # run the app with hot reload
+pnpm dev        # run the app; the UI hot-reloads, main and preload changes restart it
 pnpm test       # scheduler tests (ported from Anki and fsrs-rs)
 pnpm typecheck
 pnpm build
@@ -33,7 +33,12 @@ If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and cr
   - `stats.ts` - statistics
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/preload/` - exposes `window.api` to the UI
-- `src/renderer/` - React UI (Decks, Study, Add, Browse, Stats)
+- `src/renderer/` - React UI
+  - `views/` - the pages: deck dashboards, Study, Settings
+  - `components/` - dialogs (add cards, edit card, deck options), the sidebar, dashboard sections, and
+    `ui.tsx` with small shared controls (icon button, segmented control, color swatches, name field, dialog buttons)
+  - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
+    `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`
 - `reference/` - the original Rust sources the port was made from
 
 ## Features
@@ -41,6 +46,22 @@ If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and cr
 Decks with per-deck options (daily limits, learning steps, FSRS or SM-2, desired retention), study with
 keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards, tags, search, statistics,
 CSV/TSV import and export, Anki `.apkg` import (including images), and database backup.
+
+The sidebar is a deck navigator: search (⌘K) finds decks and cards, decks fold open, + adds a deck, and
+dragging a deck onto another nests it (onto "All decks" makes it top-level). Each deck opens a dashboard with
+its progress, today's counts, statistics, subdecks and cards, plus buttons to study and add cards. A deck can
+have an emoji icon and a background image for its dashboard (click the deck's icon). Dashboard sections (today,
+progress, activity heatmap, subdecks, statistics, cards) can be folded, dragged into another order, set to half
+or full width, and hidden; the layout is stored in the database, like the appearance settings. The activity
+heatmap shows a year of study days with the daily average, share of days learned and streaks; answer times are
+recorded from this version on. Settings has the theme,
+a background tint, the accent color, the layout (sidebar side and width, content width, subdecks as tiles or a
+list, density), and import, export and backup.
+
+Decks nest to any depth, e.g. degree › semester › subject. Studying, browsing, counting or exporting a deck
+includes its subdecks, within the selected deck's daily limits. As in Anki, a full deck name is written `Parent::Child`: import and export
+use it, and typing `Semester 1::Math` as a new deck name creates both levels. Databases from before subdecks
+existed are upgraded: deck names containing `::` (from earlier Anki imports) become real subdecks.
 
 Card fields use a [Lexical](https://lexical.dev/) rich text editor (bold, italic, underline, lists).
 Formulas use Anki's delimiters, `\( inline \)` and `\[ display \]`, and are typeset with MathJax

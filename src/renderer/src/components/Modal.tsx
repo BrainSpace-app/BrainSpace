@@ -5,9 +5,12 @@ export function Modal({
   title,
   onClose,
   children,
-  footer
+  footer,
+  wide
 }: {
   title: string
+  /** For forms with editors, e.g. adding cards. */
+  wide?: boolean
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
@@ -31,7 +34,7 @@ export function Modal({
       onKeyDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="modal" role="dialog" aria-label={title}>
+      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-label={title}>
         <h2>{title}</h2>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}

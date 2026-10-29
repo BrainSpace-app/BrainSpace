@@ -55,6 +55,83 @@ describe('decks', () => {
   })
 })
 
+describe('subdecks', () => {
+  const paths = () => service.decks().map((d) => d.path)
+
+  it('nests decks in tree order, with names unique only among siblings', () => {
+    const sem1 = service.createDeck('Semester 1')
+    service.createDeck('Math', sem1.id)
+    service.createDeck('Semester 2::Math')
+    service.createDeck('Semester 10')
+    expect(paths()).toEqual([
+      'Default',
+      'Semester 1',
+      'Semester 1::Math',
+      'Semester 2',
+      'Semester 2::Math',
+      'Semester 10'
+    ])
+    expect(service.decks().find((d) => d.path === 'Semester 1::Math')).toMatchObject({
+      name: 'Math',
+      parentId: sem1.id,
+      depth: 1
+    })
+    expect(() => service.createDeck('math', sem1.id)).toThrow('already exists')
+    expect(() => service.renameDeck(sem1.id, 'A::B')).toThrow('cannot contain')
+  })
+
+  it('studies, counts and searches a deck together with its subdecks', () => {
+    const school = service.createDeck('School')
+    const bio = service.createDeck('Biology', school.id)
+    add('Zelle', 'cell', bio.id)
+    add('Hund')
+    const decks = service.decks()
+    expect(decks.find((d) => d.id === school.id)).toMatchObject({ total: 1, counts: { new: 1 } })
+    expect(service.study(school.id).item?.card.front).toBe('Zelle')
+    expect(service.searchCards('', school.id).map((c) => [c.front, c.deckName])).toEqual([['Zelle', 'School::Biology']])
+    expect(service.stats(school.id).total).toBe(1)
+  })
+
+  it('keeps an icon, a background image and the learning progress per deck', () => {
+    const d = service.createDeck('Bio')
+    service.setDeckLook(d.id, { icon: ' 🧬 ', cover: 'cell.jpg' })
+    add('a', 'b', d.id)
+    expect(service.decks().find((x) => x.id === d.id)).toMatchObject({
+      icon: '🧬',
+      cover: 'cell.jpg',
+      progress: { new: 1, learning: 0, young: 0, mature: 0, suspended: 0 }
+    })
+    expect(() => service.setDeckLook(d.id, { icon: 'abc', cover: null })).toThrow('single emoji')
+    service.setDeckLook(d.id, { icon: '', cover: null })
+    expect(service.decks().find((x) => x.id === d.id)).toMatchObject({ icon: null, cover: null })
+  })
+
+  it('moves decks, but not into themselves', () => {
+    const a = service.createDeck('A')
+    const b = service.createDeck('B', a.id)
+    const c = service.createDeck('C')
+    service.moveDeck(a.id, c.id)
+    expect(paths()).toEqual(['C', 'C::A', 'C::A::B', 'Default'])
+    expect(() => service.moveDeck(c.id, b.id)).toThrow('into itself')
+    service.moveDeck(b.id, null)
+    expect(paths()).toEqual(['B', 'C', 'C::A', 'Default'])
+    service.createDeck('B', c.id)
+    expect(() => service.moveDeck(b.id, c.id)).toThrow('already exists')
+  })
+
+  it('deletes a deck with its subdecks and their cards, but never every deck', () => {
+    const a = service.createDeck('A')
+    const b = service.createDeck('B', a.id)
+    add('x', 'y', b.id)
+    service.deleteDeck(a.id)
+    expect(paths()).toEqual(['Default'])
+    expect(service.searchCards('x', null)).toHaveLength(0)
+    const root = service.createDeck('Root')
+    service.moveDeck(1, root.id)
+    expect(() => service.deleteDeck(root.id)).toThrow('last deck')
+  })
+})
+
 describe('cards', () => {
   it('adds, searches, edits, suspends, resets and deletes', () => {
     const card = add('Hund', 'dog')
@@ -63,18 +140,42 @@ describe('cards', () => {
     expect(service.searchCards('nomatch', null)).toHaveLength(0)
     expect(service.searchCards('100%', null)).toHaveLength(0) // LIKE wildcards are escaped
 
-    service.setSuspended(card.id, true)
+    service.setSuspended([card.id], true)
     expect(service.study(1).item).toBeNull()
-    service.setSuspended(card.id, false)
-    expect(service.study(1).item?.card.id).toBe(card.id)
+    service.setSuspended([card.id], false)
+    expect(service.study(1).item).toMatchObject({ card: { id: card.id }, queue: 'new' })
 
     service.answer(card.id, 3)
     expect(service.searchCards('', null)[0].kind).toBe('learning')
-    service.resetCard(card.id)
+    service.resetCards([card.id])
     expect(service.searchCards('', null)[0]).toMatchObject({ kind: 'new', reps: 0 })
 
-    service.deleteCard(card.id)
+    service.deleteCards([card.id])
     expect(service.searchCards('', null)).toHaveLength(0)
+  })
+
+  it('undoes deleting, suspending and resetting, for several cards at once', () => {
+    const a = add('a')
+    const b = add('b')
+    service.answer(a.id, 3)
+    const learning = service.searchCards('a', null)[0]
+
+    const suspended = service.setSuspended([a.id, b.id], true)
+    expect(service.searchCards('', null).every((c) => c.suspended)).toBe(true)
+    service.undoCardChange(suspended)
+    expect(service.searchCards('', null).some((c) => c.suspended)).toBe(false)
+
+    const reset = service.resetCards([a.id])
+    service.undoCardChange(reset)
+    expect(service.searchCards('a', null)[0]).toEqual(learning)
+
+    const deleted = service.deleteCards([a.id, b.id])
+    expect(service.searchCards('', null)).toHaveLength(0)
+    add('c') // must not take a deleted card's id
+    service.undoCardChange(deleted)
+    expect(service.searchCards('', null).map((c) => c.front).sort()).toEqual(['a', 'b', 'c'])
+    expect(service.searchCards('a', null)[0]).toEqual(learning)
+    expect(() => service.undoCardChange(deleted)).toThrow('no longer')
   })
 
   it('rejects empty fronts and backs', () => {
@@ -204,8 +305,37 @@ describe('stats', () => {
 
   it('counts suspended cards separately', () => {
     const a = add('a')
-    service.setSuspended(a.id, true)
+    service.setSuspended([a.id], true)
     expect(service.stats(null)).toMatchObject({ total: 1, suspended: 1, newCards: 0 })
+  })
+})
+
+describe('heatmap', () => {
+  it('counts answers and time per day, with streaks', () => {
+    const a = add('a')
+    service.answer(a.id, 4, 5_000) // day 1
+    now += DAY
+    service.answer(a.id, 3, 999_999) // day 2, capped at a minute
+    now += 3 * DAY
+    const map = service.heatmap(null)
+    expect(map.days.map((d) => [d.count, d.ms])).toEqual([
+      [1, 5_000],
+      [1, 60_000]
+    ])
+    expect(map).toMatchObject({ today: { count: 0, ms: 0 }, dailyAverage: 1, longestStreak: 2, currentStreak: 0 })
+    expect(map.daysLearned).toBeCloseTo(2 / 5)
+    service.answer(a.id, 3, 1_000)
+    expect(service.heatmap(null)).toMatchObject({ today: { count: 1, ms: 1_000 }, currentStreak: 1 })
+  })
+})
+
+describe('settings', () => {
+  it('stores app-wide settings as JSON', () => {
+    expect(service.settings()).toEqual({})
+    service.setSetting('dashboard', [{ id: 'cards', collapsed: true }])
+    service.setSetting('dashboard', [{ id: 'cards', collapsed: false }])
+    expect(service.settings()).toEqual({ dashboard: [{ id: 'cards', collapsed: false }] })
+    expect(() => service.setSetting('drop table', 1)).toThrow('invalid')
   })
 })
 
@@ -229,6 +359,22 @@ describe('import / export', () => {
       ['Katze', 'cat', 'animals', 'German']
     ])
     other.close()
+  })
+
+  it('reads and writes Anki deck paths like Parent::Child', () => {
+    const r = service.importText('front,back,tags,deck\nZelle,cell,,School::Biology\nAtom,atom,,School::Chemistry\n', 1)
+    expect(r).toMatchObject({ added: 2, decksCreated: 3 })
+    expect(service.decks().map((d) => [d.path, d.depth])).toEqual([
+      ['Default', 0],
+      ['School', 0],
+      ['School::Biology', 1],
+      ['School::Chemistry', 1]
+    ])
+    const school = service.decks().find((d) => d.name === 'School')!
+    expect(service.exportText(school.id).text.trim().split('\n').slice(1)).toEqual([
+      'Zelle,cell,,School::Biology',
+      'Atom,atom,,School::Chemistry'
+    ])
   })
 
   it('imports tab-separated text without a header into the chosen deck', () => {
@@ -265,6 +411,36 @@ describe('migration', () => {
     const s = new Service(old, () => now)
     expect(s.decks()).toMatchObject([{ name: 'Default', total: 1, counts: { new: 1 } }])
     expect(s.searchCards('', null)[0]).toMatchObject({ front: 'Hund', deckName: 'Default' })
+    // ids continue after the highest one ever used, also across deleting the newest card
+    const hund = s.searchCards('', null)[0]
+    const katze = s.addCard({ deckId: 1, front: 'Katze', back: 'cat', tags: '' })
+    expect(katze.id).toBe(hund.id + 1)
+    s.deleteCards([katze.id])
+    expect(s.addCard({ deckId: 1, front: 'Maus', back: 'mouse', tags: '' }).id).toBe(katze.id + 1)
+    old.close()
+  })
+
+  it('turns flat "Parent::Child" deck names from earlier Anki imports into subdecks', () => {
+    const file = join(dir, 'v2.db')
+    new Store(file).close()
+    const db = new Database(file)
+    db.exec(`
+      DROP TABLE decks;
+      DROP TABLE settings;
+      ALTER TABLE revlog DROP COLUMN taken_ms;
+      CREATE TABLE decks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        config TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
+      INSERT INTO decks (id, name, created_at) VALUES (1, 'Default', 0), (2, 'Uni::Math', 0), (3, 'Uni', 0),
+        (4, 'Uni::Math::Algebra', 0), (5, ' Uni :: Math ', 0);
+      INSERT INTO cards (deck_id, front, back, state, due, created_at)
+        VALUES (4, 'Ring', 'r', '{"kind":"new","position":0}', 0, 0), (5, 'Sum', 's', '{"kind":"new","position":1}', 0, 0);
+      PRAGMA user_version = 2;
+    `)
+    db.close()
+    const old = new Store(file)
+    const s = new Service(old, () => now)
+    expect(s.decks().map((d) => d.path)).toEqual(['Default', 'Uni', 'Uni::Math', 'Uni::Math::Algebra'])
+    expect(s.searchCards('', null).map((c) => c.deckName).sort()).toEqual(['Uni::Math', 'Uni::Math::Algebra'])
     old.close()
   })
 })

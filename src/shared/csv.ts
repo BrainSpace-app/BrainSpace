@@ -68,7 +68,7 @@ export interface ImportRow {
   front: string
   back: string
   tags: string
-  /** Deck name from a `deck` column, if there is one. */
+  /** Deck from a `deck` column, if there is one; `::` separates subdecks, as in Anki. */
   deck: string | null
 }
 

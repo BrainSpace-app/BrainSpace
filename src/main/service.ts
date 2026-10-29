@@ -3,6 +3,7 @@ import type {
   CardRecord,
   CardView,
   DeckInfo,
+  DeckLook,
   DeckOptions,
   ExportResult,
   ImportResult,
@@ -10,8 +11,8 @@ import type {
 } from '../shared/api'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
 import type { Rating } from '../shared/scheduler'
-import { Store, kindOf, lapsesOf, type StoredCard } from './db'
-import { computeStats, type Stats } from './stats'
+import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardSnapshot, type DeckRow, type StoredCard } from './db'
+import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
 import {
   DEFAULT_CONFIG,
   RATING_KEYS,
@@ -22,6 +23,8 @@ import {
 } from './study'
 
 const SEARCH_LIMIT = 500
+const MAX_ANSWER_MS = 60_000
+const UNDO_LIMIT = 50
 
 const cleanName = (name: string): string => {
   const trimmed = name.trim()
@@ -58,6 +61,9 @@ const record = (card: StoredCard): CardRecord => ({
 
 /** The app's operations, independent of Electron so they can be tested. */
 export class Service {
+  private readonly undoStack = new Map<number, CardSnapshot[]>()
+  private lastToken = 0
+
   constructor(
     private readonly store: Store,
     private readonly clock: () => number = Date.now
@@ -65,26 +71,60 @@ export class Service {
 
   // --- decks ---
 
+  /** Every deck in tree order: each deck is followed by its subdecks, siblings sorted by name. */
   decks(): DeckInfo[] {
     const now = this.clock()
-    return this.store.listDecks().map(({ id, name }) => {
-      const config = this.store.deckConfig(id)
-      return {
-        id,
-        name,
-        counts: this.store.deckCounts(id, now, dayStart(now, config.rolloverHour), config),
-        total: this.store.cardCount(id)
+    const children = new Map<number | null, DeckRow[]>()
+    for (const deck of this.store.listDecks()) {
+      children.set(deck.parentId, [...(children.get(deck.parentId) ?? []), deck])
+    }
+    const out: DeckInfo[] = []
+    const visit = (parentId: number | null, parentPath: string, depth: number): void => {
+      const siblings = (children.get(parentId) ?? []).sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+      )
+      for (const { id, name, icon, cover } of siblings) {
+        const config = this.store.deckConfig(id)
+        const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
+        out.push({
+          id,
+          name,
+          parentId,
+          path,
+          depth,
+          icon,
+          cover,
+          progress: this.store.deckProgress(id),
+          counts: this.store.deckCounts(id, now, dayStart(now, config.rolloverHour), config),
+          total: this.store.cardCount(id)
+        })
+        visit(id, path, depth + 1)
       }
-    })
+    }
+    visit(null, '', 0)
+    return out
   }
 
-  createDeck(name: string): DeckInfo {
-    const deck = this.guardDuplicate(() => this.store.createDeck(cleanName(name), this.clock()))
+  /** Creates a deck, below `parentId` if given. `Semester 1::Math` creates both levels, like in Anki. */
+  createDeck(name: string, parentId: number | null = null): DeckInfo {
+    const deck = this.guardDuplicate(() => this.store.createPath(cleanName(name), parentId, this.clock()))
     return this.decks().find((d) => d.id === deck.id)!
   }
 
   renameDeck(id: number, name: string): void {
+    if (name.includes(PATH_SEPARATOR)) throw new Error(`Deck names cannot contain "${PATH_SEPARATOR}"`)
     this.guardDuplicate(() => this.store.renameDeck(id, cleanName(name)))
+  }
+
+  setDeckLook(id: number, look: DeckLook): void {
+    const icon = look.icon?.trim() || null
+    if (icon && [...new Intl.Segmenter().segment(icon)].length > 2) throw new Error('Choose a single emoji as icon')
+    this.store.setDeckLook(id, icon, look.cover || null)
+  }
+
+  /** Moves a deck with everything in it below another deck, or to the top level. */
+  moveDeck(id: number, parentId: number | null): void {
+    this.guardDuplicate(() => this.store.moveDeck(id, parentId))
   }
 
   deleteDeck(id: number): void {
@@ -124,7 +164,7 @@ export class Service {
       return fn()
     } catch (e) {
       if (e instanceof Error && 'code' in e && e.code === 'SQLITE_CONSTRAINT_UNIQUE')
-        throw new Error('A deck with that name already exists')
+        throw new Error('A deck with that name already exists here')
       throw e
     }
   }
@@ -139,16 +179,36 @@ export class Service {
     this.store.updateCard(id, cleanCard(input))
   }
 
-  deleteCard(id: number): void {
-    this.store.deleteCard(id)
+  // Deleting, suspending and resetting return a token that `undoCardChange` takes to put the cards back.
+
+  deleteCards(ids: number[]): number {
+    return this.undoable(ids, () => this.store.deleteCards(ids))
   }
 
-  setSuspended(id: number, suspended: boolean): void {
-    this.store.setSuspended(id, suspended)
+  setSuspended(ids: number[], suspended: boolean): number {
+    return this.undoable(ids, () => this.store.setSuspended(ids, suspended))
   }
 
-  resetCard(id: number): void {
-    this.store.resetCard(id, this.clock())
+  resetCards(ids: number[]): number {
+    return this.undoable(ids, () => {
+      for (const id of ids) this.store.resetCard(id, this.clock())
+    })
+  }
+
+  undoCardChange(token: number): void {
+    const rows = this.undoStack.get(token)
+    if (!rows) throw new Error('This change can no longer be undone')
+    this.store.restoreCards(rows)
+    this.undoStack.delete(token)
+  }
+
+  private undoable(ids: number[], change: () => void): number {
+    const token = ++this.lastToken
+    this.undoStack.set(token, this.store.snapshot(ids))
+    // the last changes are enough to undo from a toast
+    if (this.undoStack.size > UNDO_LIMIT) this.undoStack.delete(this.undoStack.keys().next().value!)
+    change()
+    return token
   }
 
   searchCards(query: string, deckId: number | null): CardRecord[] {
@@ -168,7 +228,8 @@ export class Service {
       const label = (key: keyof typeof states): string => describeInterval(states[key], now, config)
       item = {
         card: view(card),
-        intervals: [label('again'), label('hard'), label('good'), label('easy')]
+        intervals: [label('again'), label('hard'), label('good'), label('easy')],
+        queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning'
       }
     }
     return {
@@ -178,13 +239,15 @@ export class Service {
     }
   }
 
-  answer(cardId: number, rating: Rating): void {
+  /** `takenMs` is how long the answer took; like Anki, at most a minute counts. */
+  answer(cardId: number, rating: Rating, takenMs = 0): void {
     const now = this.clock()
     const card = this.store.getCard(cardId)
     if (!card) throw new Error(`card ${cardId} not found`)
     const config = this.store.deckConfig(card.deckId)
     const next = schedulingStates(card, now, config)[RATING_KEYS[rating]]
-    this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now)
+    const taken = Math.min(Math.max(Math.round(takenMs) || 0, 0), MAX_ANSWER_MS)
+    this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken)
   }
 
   undo(): boolean {
@@ -201,6 +264,21 @@ export class Service {
       now,
       rolloverHour
     )
+  }
+
+  heatmap(deckId: number | null): Heatmap {
+    return computeHeatmap(this.store.heatmapRows(deckId), this.clock(), DEFAULT_CONFIG.rolloverHour)
+  }
+
+  // --- settings ---
+
+  settings(): Record<string, unknown> {
+    return this.store.settings()
+  }
+
+  setSetting(key: string, value: unknown): void {
+    if (!/^[a-z][a-zA-Z]*$/.test(key)) throw new Error(`invalid setting ${key}`)
+    this.store.setSetting(key, value)
   }
 
   // --- import / export ---

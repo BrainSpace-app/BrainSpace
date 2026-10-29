@@ -1,21 +1,48 @@
 import type { Counts } from '../../../shared/api'
 
-/** New / learning / due numbers with labels, so the colors are not a guessing game. */
-export function CountChips({ counts }: { counts: Counts }) {
+const QUEUES: { key: keyof Counts; label: string; title: string }[] = [
+  { key: 'new', label: 'New', title: 'New cards left today' },
+  { key: 'learning', label: 'Learning', title: 'Cards in learning' },
+  { key: 'review', label: 'Due', title: 'Reviews due' }
+]
+
+/**
+ * New / learning / due numbers with labels, so the colors are not a guessing game.
+ * `active` underlines the queue the current card comes from, as Anki does while studying.
+ */
+export function CountChips({ counts, active }: { counts: Counts; active?: keyof Counts }) {
   return (
     <div className="counts">
-      <div className="count new" title="New cards left today">
-        <b>{counts.new}</b>
-        <span>New</span>
-      </div>
-      <div className="count learning" title="Cards in learning">
-        <b>{counts.learning}</b>
-        <span>Learning</span>
-      </div>
-      <div className="count review" title="Reviews due">
-        <b>{counts.review}</b>
-        <span>Due</span>
-      </div>
+      {QUEUES.map(({ key, label, title }) => (
+        <div key={key} className={`count ${key} ${active === key ? 'active' : ''}`} title={title}>
+          <b>{counts[key]}</b>
+          <span>{label}</span>
+        </div>
+      ))}
     </div>
+  )
+}
+
+/** The same three numbers, small and without labels, for lists such as the deck tree. Zeros are greyed out. */
+export function QueueCounts({ counts }: { counts: Counts }) {
+  return (
+    <span className="queue-counts">
+      {QUEUES.map(({ key, title }) => (
+        <span key={key} className={counts[key] ? key : 'zero'} title={title}>
+          {counts[key]}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** Column labels to put above a list of `QueueCounts`. */
+export function QueueCountsHeader() {
+  return (
+    <span className="queue-counts head">
+      {QUEUES.map(({ key, label }) => (
+        <span key={key}>{label === 'Learning' ? 'Learn' : label}</span>
+      ))}
+    </span>
   )
 }
