@@ -83,6 +83,20 @@ export interface ExportResult {
   path: string
 }
 
+/** What a click in the application menu asks the UI to do. */
+export type MenuCommand =
+  | 'decks'
+  | 'study'
+  | 'add'
+  | 'browse'
+  | 'stats'
+  | 'newDeck'
+  | 'importApkg'
+  | 'importCsv'
+  | 'exportDeck'
+  | 'exportAll'
+  | 'backup'
+
 /** API the preload script exposes to the renderer as `window.api`. */
 export interface BrainSpaceApi {
   decks(): Promise<DeckInfo[]>
@@ -116,4 +130,7 @@ export interface BrainSpaceApi {
   importCsv(deckId: number): Promise<ImportResult | null>
   exportCsv(deckId: number | null): Promise<ExportResult | null>
   backup(): Promise<string | null>
+
+  /** Subscribe to application menu clicks. Returns the unsubscribe function. */
+  onMenu(handler: (command: MenuCommand) => void): () => void
 }

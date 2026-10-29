@@ -1,23 +1,32 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { DeckInfo, DeckOptions } from '../../../shared/api'
 import { CountChips } from '../components/CountChips'
 import { DangerButton, Modal } from '../components/Modal'
+import { backup, exportCsv, importApkg, importCsv } from '../data'
 import { errorMessage, type Notify } from '../util'
 
 export function Decks({
   decks,
   onStudy,
   reload,
-  notify
+  notify,
+  focusNewDeck
 }: {
   decks: DeckInfo[]
   onStudy: (id: number) => void
   reload: () => Promise<void>
   notify: Notify
+  /** Changes whenever the "New Deck" menu item is used. */
+  focusNewDeck: number
 }) {
   const [importing, setImporting] = useState(false)
   const [name, setName] = useState('')
   const [editing, setEditing] = useState<DeckInfo | null>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (focusNewDeck) nameInput.current?.focus()
+  }, [focusNewDeck])
 
   const run = async (fn: () => Promise<void>): Promise<void> => {
     try {
@@ -37,32 +46,15 @@ export function Decks({
     })
   }
 
-  const importInto = (deck: DeckInfo): void => {
-    run(async () => {
-      const r = await window.api.importCsv(deck.id)
-      if (!r) return
-      const parts = [`${r.added} cards added`]
-      if (r.duplicates) parts.push(`${r.duplicates} duplicates skipped`)
-      if (r.skipped) parts.push(`${r.skipped} invalid rows skipped`)
-      if (r.decksCreated) parts.push(`${r.decksCreated} decks created`)
-      notify(parts.join(', '))
-      await reload()
-    })
-  }
-
-  const exportDecks = (deckId: number | null): void => {
-    run(async () => {
-      const r = await window.api.exportCsv(deckId)
-      if (r) notify(`Exported ${r.count} cards`)
-    })
-  }
+  const importInto = (deck: DeckInfo): void => void run(() => importCsv(deck.id, notify, reload))
+  const exportDecks = (deckId: number | null): void => void run(() => exportCsv(deckId, notify))
 
   return (
     <div className="page">
       <header className="page-header">
         <h1>Decks</h1>
         <form className="inline-form" onSubmit={create}>
-          <input placeholder="New deck name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input ref={nameInput} placeholder="New deck name" value={name} onChange={(e) => setName(e.target.value)} />
           <button type="submit" className="primary" disabled={!name.trim()}>
             Create
           </button>
@@ -101,11 +93,7 @@ export function Decks({
           setImporting(true)
           void run(async () => {
             try {
-              const result = await window.api.importApkg()
-              if (result) {
-                notify(`${result.added} cards imported, ${result.duplicates} duplicates, ${result.skipped} skipped`)
-                await reload()
-              }
+              await importApkg(notify, reload)
             } finally { setImporting(false) }
           })
         }}>{importing ? 'Importing…' : 'Import Anki package (.apkg)'}</button>
@@ -116,16 +104,7 @@ export function Decks({
         </p>
         <div className="row-actions left">
           <button onClick={() => exportDecks(null)}>Export all cards (CSV)</button>
-          <button
-            onClick={() =>
-              run(async () => {
-                const path = await window.api.backup()
-                if (path) notify('Backup saved')
-              })
-            }
-          >
-            Back up database
-          </button>
+          <button onClick={() => run(() => backup(notify))}>Back up database</button>
         </div>
         <p className="muted small">
           CSV export contains the cards only. A database backup also keeps scheduling and review history.

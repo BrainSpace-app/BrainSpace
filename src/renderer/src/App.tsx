@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { DeckInfo } from '../../shared/api'
+import type { DeckInfo, MenuCommand } from '../../shared/api'
 import { AddIcon, BrowseIcon, DecksIcon, Logo, StatsIcon, StudyIcon } from './components/Icons'
+import { backup, exportCsv, importApkg, importCsv } from './data'
 import { Add } from './views/Add'
 import { Browse } from './views/Browse'
 import { Decks } from './views/Decks'
@@ -30,6 +31,7 @@ export function App() {
   const [deckId, setDeckId] = useState<number | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const toastId = useRef(0)
+  const [focusNewDeck, setFocusNewDeck] = useState(0)
 
   const notify = useCallback<Notify>((message, kind = 'ok') => {
     const id = ++toastId.current
@@ -49,6 +51,32 @@ export function App() {
   useEffect(() => {
     reload().catch((e) => notify(errorMessage(e), 'error'))
   }, [reload, notify])
+
+  useEffect(() => {
+    const actions: Record<MenuCommand, () => void | Promise<void>> = {
+      decks: () => setView('decks'),
+      study: () => setView('study'),
+      add: () => setView('add'),
+      browse: () => setView('browse'),
+      stats: () => setView('stats'),
+      newDeck: () => {
+        setView('decks')
+        setFocusNewDeck((n) => n + 1)
+      },
+      importApkg: () => importApkg(notify, reload),
+      importCsv: () => (deckId === null ? notify('Create a deck first', 'error') : importCsv(deckId, notify, reload)),
+      exportDeck: () => (deckId === null ? notify('Create a deck first', 'error') : exportCsv(deckId, notify)),
+      exportAll: () => exportCsv(null, notify),
+      backup: () => backup(notify)
+    }
+    return window.api.onMenu(async (command) => {
+      try {
+        await actions[command]()
+      } catch (e) {
+        notify(errorMessage(e), 'error')
+      }
+    })
+  }, [deckId, notify, reload])
 
   const current = decks.find((d) => d.id === deckId)
   const dueOf = (d: DeckInfo): number => d.counts.new + d.counts.learning + d.counts.review
@@ -100,7 +128,7 @@ export function App() {
       </aside>
 
       <main>
-        {view === 'decks' && <Decks decks={decks} onStudy={studyDeck} reload={reload} notify={notify} />}
+        {view === 'decks' && <Decks decks={decks} onStudy={studyDeck} reload={reload} notify={notify} focusNewDeck={focusNewDeck} />}
         {view === 'study' &&
           (current ? (
             <Study

@@ -6,6 +6,7 @@ import Database from 'better-sqlite3'
 import { MEDIA_SCHEME } from '../shared/api'
 import { Store } from './db'
 import { registerIpc } from './ipc'
+import { buildMenu, iconPath } from './menu'
 import { MediaStore } from './media'
 
 let store: Store | undefined
@@ -33,6 +34,7 @@ function createWindow(): void {
     minWidth: 760,
     minHeight: 520,
     title: 'BrainSpace',
+    icon: iconPath(),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: { preload: join(__dirname, '../preload/index.js') }
   })
@@ -63,6 +65,7 @@ app.whenReady().then(async () => {
   const media = new MediaStore(join(dataDir, 'media'))
   serveMedia(media)
   registerIpc(store, media)
+  buildMenu()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

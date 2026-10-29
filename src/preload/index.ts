@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BrainSpaceApi } from '../shared/api'
+import type { BrainSpaceApi, MenuCommand } from '../shared/api'
 
 const call =
   (channel: string) =>
@@ -31,7 +31,13 @@ const api: BrainSpaceApi = {
   importApkg: call('data:importApkg'),
   importCsv: call('data:import'),
   exportCsv: call('data:export'),
-  backup: call('data:backup')
+  backup: call('data:backup'),
+
+  onMenu: (handler) => {
+    const listener = (_: unknown, command: MenuCommand): void => handler(command)
+    ipcRenderer.on('menu', listener)
+    return () => ipcRenderer.removeListener('menu', listener)
+  }
 }
 
 contextBridge.exposeInMainWorld('api', api)

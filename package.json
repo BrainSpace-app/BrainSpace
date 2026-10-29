@@ -1,5 +1,6 @@
 {
   "name": "brainspace",
+  "productName": "BrainSpace",
   "version": "0.1.0",
   "private": true,
   "description": "Spaced-repetition flashcards (Anki scheduler + FSRS, ported to TypeScript)",
