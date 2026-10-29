@@ -78,6 +78,12 @@ export const ResetIcon = () => (
     <path d="M3 3v5h5" />
   </Svg>
 )
+export const EditIcon = () => (
+  <Svg>
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z" />
+  </Svg>
+)
 export const ChevronIcon = () => (
   <Svg>
     <path d="m9 6 6 6-6 6" />

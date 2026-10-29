@@ -24,7 +24,9 @@ import {
   COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
   defineExtension,
+  FORMAT_ELEMENT_COMMAND,
   FORMAT_TEXT_COMMAND,
+  type ElementFormatType,
   KEY_ARROW_LEFT_COMMAND,
   KEY_ARROW_RIGHT_COMMAND,
   KEY_ENTER_COMMAND,
@@ -46,6 +48,24 @@ import { imagesOf, readImage } from '../images'
 
 const IMPORT_TAG = 'field-import'
 
+/** Paragraph alignments; text without one is centered, as on the cards. */
+const ALIGNMENTS: [align: ElementFormatType, title: string, icon: ReactNode][] = [
+  ['left', 'Align left', <AlignIcon key="l" lines={['M4 6h16', 'M4 10h10', 'M4 14h16', 'M4 18h10']} />],
+  ['center', 'Center', <AlignIcon key="c" lines={['M4 6h16', 'M7 10h10', 'M4 14h16', 'M7 18h10']} />],
+  ['right', 'Align right', <AlignIcon key="r" lines={['M4 6h16', 'M10 10h10', 'M4 14h16', 'M10 18h10']} />],
+  ['justify', 'Justify', <AlignIcon key="j" lines={['M4 6h16', 'M4 10h16', 'M4 14h16', 'M4 18h16']} />]
+]
+
+function AlignIcon({ lines }: { lines: string[] }) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      {lines.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  )
+}
+
 const escapeHtml = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -55,6 +75,15 @@ let nextImageId = 0
 function $importField(editor: LexicalEditor, value: string): void {
   const html = /<[a-z!/]/i.test(value) ? normalizeCode(value) : escapeHtml(value).replace(/\r?\n/g, '<br>')
   const dom = new DOMParser().parseFromString(html, 'text/html')
+  // Anki writes aligned lines as <div style="text-align: …">; the editor keeps alignment on paragraphs
+  for (const div of [...dom.querySelectorAll('div')]) {
+    const align = div.style.textAlign
+    if (!ALIGNMENTS.some(([a]) => a === align) || div.querySelector('div, p, ul, ol, pre, table')) continue
+    const p = dom.createElement('p')
+    p.setAttribute('style', `text-align: ${align}`)
+    p.append(...div.childNodes)
+    div.replaceWith(p)
+  }
   const root = $getRoot()
   root.clear()
   const paragraph = $createParagraphNode()
@@ -68,16 +97,21 @@ function $exportField(editor: LexicalEditor): string {
   const doc = new DOMParser().parseFromString($generateHtmlFromNodes(editor), 'text/html')
   const body = doc.body
   for (const el of body.querySelectorAll('*')) {
+    // Lexical writes a paragraph's alignment as style="text-align: …": that is kept, other styles are not
+    const align = (el as HTMLElement).style.textAlign
     for (const { name } of [...el.attributes]) {
-      const keep = (el.tagName === 'IMG' && name === 'src') || (el.tagName === 'PRE' && name === 'data-language')
+      const keep =
+        (el.tagName === 'IMG' && (name === 'src' || name === 'width')) || (el.tagName === 'PRE' && name === 'data-language')
       if (!keep) el.removeAttribute(name)
     }
+    if (ALIGNMENTS.some(([a]) => a === align) && el.matches('p, li, h1, h2, h3')) el.setAttribute('style', `text-align: ${align}`)
   }
   // Lexical writes bold text as <b><strong>…</strong></b>
   for (const el of body.querySelectorAll('span, b strong, i em')) el.replaceWith(...el.childNodes)
   if (!body.textContent?.trim() && !body.querySelector('img')) return ''
   const only = body.children.length === 1 && body.firstElementChild
-  return (only && only.tagName === 'P' ? only.innerHTML : body.innerHTML).trim()
+  // a single paragraph is stored as its content, unless it is aligned
+  return (only && only.tagName === 'P' && !only.hasAttribute('style') ? only.innerHTML : body.innerHTML).trim()
 }
 
 /** Keeps the editor and the field value in sync, in both directions. */
@@ -282,6 +316,7 @@ function Toolbar({
 }) {
   const [editor] = useLexicalComposerContext()
   const [active, setActive] = useState<ReadonlySet<TextFormatType>>(new Set())
+  const [align, setAlign] = useState<ElementFormatType>('')
 
   useEffect(
     () =>
@@ -289,6 +324,10 @@ function Toolbar({
         editorState.read(() => {
           const sel = $getSelection()
           setActive(new Set($isRangeSelection(sel) ? FORMATS.map((f) => f.format).filter((f) => sel.hasFormat(f)) : []))
+          // the block the caret is in: its top-level element, or the list item it is in
+          const node = $isRangeSelection(sel) ? sel.anchor.getNode() : null
+          const block = node && ($isElementNode(node) && !node.isInline() ? node : node.getParents().find((p) => !p.isInline()))
+          setAlign(block && $isElementNode(block) ? block.getFormatType() : '')
         })
       ),
     [editor]
@@ -319,6 +358,20 @@ function Toolbar({
         onClick={() => editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)}>
         1. List
       </button>
+      <span className="sep" />
+      {ALIGNMENTS.map(([a, title, icon]) => (
+        <button
+          key={a}
+          type="button"
+          title={title}
+          // unaligned text shows centered, like on the cards
+          className={(align || 'center') === a ? 'active' : ''}
+          onMouseDown={keepFocus}
+          onClick={() => editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, a)}
+        >
+          {icon}
+        </button>
+      ))}
       <span className="sep" />
       <button type="button" title="Insert formula (or type \( … \))" onMouseDown={keepFocus} onClick={onAddMath}>
         ∑ Math

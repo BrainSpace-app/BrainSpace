@@ -84,10 +84,14 @@ export function normalizeCode(html: string): string {
 
 type Highlighter = typeof import('./highlighter')
 let loading: Promise<Highlighter> | null = null
+let loaded: Highlighter | null = null
+
+/** highlight.js once it has loaded, to highlight right away instead of waiting a frame. */
+export const loadedHighlighter = (): Highlighter | null => loaded
 
 /** highlight.js with all its languages; loaded on first use. */
 export function loadHighlighter(): Promise<Highlighter> {
-  loading ??= import('./highlighter').catch((e) => {
+  loading ??= import('./highlighter').then((m) => (loaded = m)).catch((e) => {
     loading = null
     console.error('Could not load highlight.js', e)
     throw e

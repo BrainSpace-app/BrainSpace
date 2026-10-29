@@ -239,6 +239,14 @@ export function DeckOptionsModal({
             </label>
           </div>
           <label className="check">
+            <input
+              type="checkbox"
+              checked={options.showQuestionWithAnswer}
+              onChange={(e) => set('showQuestionWithAnswer', e.target.checked)}
+            />
+            Show the question together with the answer (otherwise only the answer)
+          </label>
+          <label className="check">
             <input type="checkbox" checked={options.fsrs} onChange={(e) => set('fsrs', e.target.checked)} />
             Use FSRS (otherwise classic SM-2)
           </label>

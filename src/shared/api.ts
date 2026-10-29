@@ -25,6 +25,8 @@ export interface DeckInfo {
   path: string
   /** 0 for top-level decks. */
   depth: number
+  /** The deck's option: keep the question in view when the answer shows. */
+  showQuestionWithAnswer: boolean
   /** An emoji shown next to the name. */
   icon: string | null
   /** Media file name of the dashboard's background image. */
@@ -60,6 +62,8 @@ export interface DeckOptions {
   relearnSteps: number[]
   /** FSRS when true, the classic SM-2 ease-factor algorithm when false. */
   fsrs: boolean
+  /** Show the question above the answer once it is revealed; otherwise only the answer. */
+  showQuestionWithAnswer: boolean
 }
 
 export interface CardView {
@@ -100,6 +104,8 @@ export interface StudySession {
   counts: Counts
   /** Epoch ms when the next learning card becomes due, if any. */
   nextLearningAt: number | null
+  /** The studied deck's option: keep the question in view when the answer shows. */
+  showQuestionWithAnswer: boolean
 }
 
 export interface ImportResult {

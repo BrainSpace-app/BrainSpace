@@ -6,7 +6,9 @@ import { KIND_LABEL, errorMessage, formatDue, plural, previewText, type Notify }
 import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
 import { Modal } from './Modal'
-import { MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
+import { CardContent } from './CardContent'
+import { EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
+import { RowMenu, type MenuItem } from './RowMenu'
 import { DialogButtons, IconButton } from './ui'
 
 const PAGE = 200
@@ -32,7 +34,9 @@ export function CardList({
   notify: Notify
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
-  const [editing, setEditing] = useState<CardRecord | null>(null)
+  /** The card shown in the viewer, while it is open. */
+  const [viewing, setViewing] = useState<number | null>(null)
+  const closeViewer = useCallback(() => setViewing(null), [])
   const [now, setNow] = useState(Date.now())
   const [selected, setSelected] = useState<Set<number>>(new Set())
   /** The card clicked last, where a Shift-click range starts. */
@@ -118,8 +122,8 @@ export function CardList({
   // ⌘A selects every card in the list, Escape clears the selection (not while typing somewhere)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const target = e.target as HTMLElement
-      if (target.closest('input, textarea, select, [contenteditable="true"], .modal')) return
+      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], .modal')) return
+      if (document.querySelector('.modal')) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && cards.length) {
         e.preventDefault()
         setSelected(new Set(cards.map((c) => c.id)))
@@ -190,6 +194,7 @@ export function CardList({
                     onChange={() => setSelected(allChosen ? new Set() : new Set(cards.map((c) => c.id)))}
                   />
                 </th>
+                <th className="col-num">#</th>
                 <th>Front</th>
                 <th>Back</th>
                 <th className="col-status">Status</th>
@@ -202,7 +207,7 @@ export function CardList({
                   key={c.id}
                   className={`${c.suspended ? 'suspended' : ''} ${selected.has(c.id) ? 'selected' : ''}`}
                   onClick={(e) => {
-                    if (!select(i, e, false)) setEditing(c)
+                    if (!select(i, e, false)) setViewing(c.id)
                   }}
                 >
                   <td
@@ -216,6 +221,7 @@ export function CardList({
                   >
                     <input type="checkbox" checked={selected.has(c.id)} readOnly />
                   </td>
+                  <td className="col-num">{i + 1}</td>
                   <td>{previewText(c.front)}</td>
                   <td>{previewText(c.back)}</td>
                   <td>
@@ -253,23 +259,23 @@ export function CardList({
         />
       )}
 
-      {editing && (
-        <CardEditor
-          card={editing}
+      {viewing !== null && (
+        <CardViewer
+          cards={cards}
+          startId={viewing}
           decks={decks}
           notify={notify}
-          onClose={() => setEditing(null)}
-          onChanged={async () => {
-            setEditing(null)
-            await refresh()
-          }}
+          onClose={closeViewer}
+          onChanged={refresh}
+          onNeedMore={() => more && setLimit(cards.length + PAGE)}
         />
       )}
     </>
   )
 }
 
-export function CardEditor({
+/** Edits one card in a dialog (e.g. from the sidebar search). */
+export const CardEditor = ({
   card,
   decks,
   notify,
@@ -281,67 +287,186 @@ export function CardEditor({
   notify: Notify
   onClose: () => void
   onChanged: () => Promise<void>
+}) => <CardViewer cards={[card]} startId={card.id} editOnly decks={decks} notify={notify} onClose={onClose} onChanged={onChanged} />
+
+/**
+ * Shows cards one at a time as they look when studying, to click through with ‹ › or the arrow keys,
+ * and edits the shown card in the same overlay ("Edit", top right). With `editOnly` it only edits.
+ */
+export function CardViewer({
+  cards,
+  startId,
+  editOnly = false,
+  decks,
+  notify,
+  onClose,
+  onChanged,
+  onNeedMore
+}: {
+  cards: CardRecord[]
+  startId: number
+  editOnly?: boolean
+  decks: DeckInfo[]
+  notify: Notify
+  onClose: () => void
+  /** Reloads the cards after a change. */
+  onChanged: () => Promise<void>
+  /** Asks for more cards when the last loaded one is shown. */
+  onNeedMore?: () => void
+}) {
+  const [id, setId] = useState(startId)
+  const [editing, setEditing] = useState(editOnly)
+  const run = useRun(notify)
+  // the card shown; after it was deleted, the one that took its place
+  const lastIndex = useRef(0)
+  const found = cards.findIndex((c) => c.id === id)
+  const index = found >= 0 ? found : Math.min(lastIndex.current, cards.length - 1)
+  lastIndex.current = index
+  const card = cards[index]
+
+  const go = (by: -1 | 1): void => {
+    const next = cards[index + by]
+    if (next) setId(next.id)
+    if (index + by >= cards.length - 1) onNeedMore?.()
+  }
+
+  // ← → step through the cards, E edits; not while editing or typing
+  useEffect(() => {
+    if (editing) return
+    const onKey = (e: KeyboardEvent): void => {
+      const typing = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')
+      if (e.metaKey || e.ctrlKey || e.altKey || typing) return
+      if (e.key === 'ArrowLeft') go(-1)
+      else if (e.key === 'ArrowRight') go(1)
+      else if (e.key.toLowerCase() === 'e') setEditing(true)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  useEffect(() => {
+    if (!card) onClose()
+  }, [card, onClose])
+  if (!card) return null
+
+  /** Changes the toast can undo; deleting moves on to the next card. */
+  const undoable = (change: () => Promise<number>, message: string): Promise<void> =>
+    run(() => changeCards(change, message, notify, onChanged))
+
+  const position = cards.length > 1 ? `${index + 1} / ${cards.length.toLocaleString()}` : 'Card'
+  const suspendItem: MenuItem = [
+    card.suspended ? 'Unsuspend' : 'Suspend',
+    () => undoable(() => window.api.setSuspended([card.id], !card.suspended), card.suspended ? 'Card unsuspended' : 'Card suspended')
+  ]
+  return (
+    <Modal
+      title={editing ? (editOnly ? 'Edit card' : `Edit · ${position}`) : position}
+      wide
+      className={editOnly ? '' : 'viewer'}
+      onClose={onClose}
+      actions={
+        !editing && (
+          <>
+            {cards.length > 1 && (
+              <>
+                <IconButton small className="step" icon="‹" title="Previous card (←)" disabled={index === 0} onClick={() => go(-1)} />
+                <IconButton small className="step" icon="›" title="Next card (→)" disabled={index >= cards.length - 1} onClick={() => go(1)} />
+              </>
+            )}
+            <RowMenu items={[suspendItem, ['Delete', () => undoable(() => window.api.deleteCards([card.id]), 'Card deleted'), true]]} />
+            <button className="primary with-icon" onClick={() => setEditing(true)} title="Edit this card (E) · Esc closes">
+              <EditIcon /> Edit
+            </button>
+          </>
+        )
+      }
+    >
+      {editing ? (
+        <CardForm
+          key={card.id}
+          card={card}
+          decks={decks}
+          notify={notify}
+          onCancel={() => (editOnly ? onClose() : setEditing(false))}
+          onSaved={async () => {
+            await onChanged()
+            if (editOnly) onClose()
+            else setEditing(false)
+          }}
+          onUndoable={undoable}
+        />
+      ) : (
+        // the card as it looks when studying: question, a line, answer
+        <div className="card-preview">
+          {(decks.find((d) => d.id === card.deckId)?.showQuestionWithAnswer ?? true) && (
+            <>
+              <CardContent content={card.front} side="front" />
+              <hr />
+            </>
+          )}
+          <CardContent content={card.back} side="back" />
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+/** The fields of a card, with its other actions; saving returns to where the editor was opened. */
+function CardForm({
+  card,
+  decks,
+  notify,
+  onCancel,
+  onSaved,
+  onUndoable
+}: {
+  card: CardRecord
+  decks: DeckInfo[]
+  notify: Notify
+  onCancel: () => void
+  onSaved: () => Promise<void>
+  onUndoable: (change: () => Promise<number>, message: string) => Promise<void>
 }) {
   const [front, setFront] = useState(card.front)
   const [back, setBack] = useState(card.back)
   const [tags, setTags] = useState(card.tags)
   const [deckId, setDeckId] = useState(card.deckId)
-
-  const runAction = useRun(notify)
-  /** Changes the card, then closes the editor. */
-  const run = (change: () => Promise<void>): Promise<void> =>
-    runAction(async () => {
-      await change()
-      await onChanged()
+  const run = useRun(notify)
+  const save = (): Promise<void> =>
+    run(async () => {
+      await window.api.updateCard(card.id, { deckId, front, back, tags })
+      await onSaved()
     })
-  /** The same, for changes the toast can undo. */
-  const undoable = (change: () => Promise<number>, message: string): Promise<void> =>
-    runAction(() => changeCards(change, message, notify, onChanged))
 
   return (
-    <Modal
-      title="Edit card"
-      onClose={onClose}
-      footer={
-        <>
-          <button className="danger" onClick={() => undoable(() => window.api.deleteCards([card.id]), 'Card deleted')}>
-            Delete
+    <div className="form-grid">
+      <FieldInput label="Front" value={front} onChange={setFront} notify={notify} />
+      <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
+      <label>
+        Tags
+        <input value={tags} onChange={(e) => setTags(e.target.value)} />
+      </label>
+      <label>
+        Deck
+        <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />
+      </label>
+      <p className="muted small">
+        Reviewed {card.reps} times{card.lapses > 0 ? `, forgotten ${card.lapses} times` : ''}.
+      </p>
+      <div className="row-actions form-actions">
+        <button className="danger" onClick={() => onUndoable(() => window.api.deleteCards([card.id]), 'Card deleted')}>
+          Delete
+        </button>
+        {card.kind !== 'new' && (
+          <button title="Make the card new again" onClick={() => onUndoable(() => window.api.resetCards([card.id]), 'Progress reset')}>
+            Reset progress
           </button>
-          <button
-            onClick={() =>
-              undoable(
-                () => window.api.setSuspended([card.id], !card.suspended),
-                card.suspended ? 'Card unsuspended' : 'Card suspended'
-              )
-            }
-          >
-            {card.suspended ? 'Unsuspend' : 'Suspend'}
-          </button>
-          {card.kind !== 'new' && (
-            <button title="Make the card new again" onClick={() => undoable(() => window.api.resetCards([card.id]), 'Progress reset')}>
-              Reset progress
-            </button>
-          )}
-          <DialogButtons onCancel={onClose} onConfirm={() => run(() => window.api.updateCard(card.id, { deckId, front, back, tags }))} />
-        </>
-      }
-    >
-      <div className="form-grid">
-        <FieldInput label="Front" value={front} onChange={setFront} notify={notify} />
-        <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
-        <label>
-          Tags
-          <input value={tags} onChange={(e) => setTags(e.target.value)} />
-        </label>
-        <label>
-          Deck
-          <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />
-        </label>
-        <p className="muted small">
-          Reviewed {card.reps} times{card.lapses > 0 ? `, forgotten ${card.lapses} times` : ''}.
-        </p>
+        )}
+        <DialogButtons onCancel={onCancel} onConfirm={save} />
       </div>
-    </Modal>
+    </div>
   )
 }
 

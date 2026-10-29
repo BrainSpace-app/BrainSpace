@@ -111,6 +111,24 @@ it('lets an assistant add, find, study, delete and restore cards', async () => {
   expect(service.searchCards('arithmetic', null)).toHaveLength(1)
 
   expect(await call(client, 'get_stats')).toMatchObject({ total: 2, reviewsToday: 1 })
+
+  // all cards of a deck, page by page, oldest first
+  await call(client, 'add_cards', { deck: 'Semester 1::Math', cards: [{ front: 'third', back: '3' }] })
+  const page1 = (await call(client, 'list_cards', { deck_id: math.id, limit: 2 })) as { total: number; cards: { front: string }[]; next_offset: number | null }
+  expect(page1).toMatchObject({ total: 3, next_offset: 2 })
+  expect(page1.cards.map((c) => c.front)).toEqual(['What is 2 + 2?', 'What is \\(\\sqrt{9}\\)?'])
+  const page2 = (await call(client, 'list_cards', { deck_id: math.id, offset: 2, limit: 2 })) as typeof page1
+  expect(page2).toMatchObject({ total: 3, next_offset: null, cards: [{ front: 'third' }] })
+
+  // deleting a deck takes its subdecks and cards along, and can be undone
+  const semester = decks.find((d) => d.path === 'Semester 1')!
+  const removed = (await call(client, 'delete_deck', { deck_id: semester.id })) as { cards: number; undo_token: number }
+  expect(removed.cards).toBe(3)
+  expect(service.decks().map((d) => d.path)).toEqual(['Default'])
+  await call(client, 'undo_change', { token: removed.undo_token })
+  expect(service.decks().map((d) => d.path)).toEqual(['Default', 'Semester 1', 'Semester 1::Math'])
+  await expect(call(client, 'delete_deck', { deck_id: 1 })).resolves.toBeTruthy()
+  await expect(call(client, 'delete_deck', { deck_id: semester.id })).rejects.toThrow('last deck')
   await expect(call(client, 'update_card', { id: 999999, back: 'x' })).rejects.toThrow('no card')
   await client.close()
 })

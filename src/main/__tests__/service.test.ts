@@ -299,6 +299,15 @@ describe('studying', () => {
     expect(service.study(1).nextLearningAt).toBe(now + 20 * MIN)
   })
 
+  it('can show only the answer, per deck', () => {
+    add('Hund')
+    expect(service.study(1).showQuestionWithAnswer).toBe(true)
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), showQuestionWithAnswer: false })
+    expect(service.getDeckOptions(1).showQuestionWithAnswer).toBe(false)
+    expect(service.study(1).showQuestionWithAnswer).toBe(false)
+    expect(service.decks()[0].showQuestionWithAnswer).toBe(false)
+  })
+
   it('works with the SM-2 algorithm too', () => {
     service.setDeckOptions(1, { ...service.getDeckOptions(1), fsrs: false })
     const card = add('x')

@@ -100,6 +100,7 @@ export class Service {
           parentId,
           path,
           depth,
+          showQuestionWithAnswer: config.showQuestionWithAnswer,
           icon,
           cover,
           progress: this.store.deckProgress(id),
@@ -150,7 +151,8 @@ export class Service {
       desiredRetention: c.desiredRetention,
       learnSteps: c.learnSteps,
       relearnSteps: c.relearnSteps,
-      fsrs: c.fsrs
+      fsrs: c.fsrs,
+      showQuestionWithAnswer: c.showQuestionWithAnswer
     }
   }
 
@@ -166,7 +168,8 @@ export class Service {
       desiredRetention: o.desiredRetention,
       learnSteps: cleanSteps(o.learnSteps),
       relearnSteps: cleanSteps(o.relearnSteps),
-      fsrs: o.fsrs
+      fsrs: o.fsrs,
+      showQuestionWithAnswer: o.showQuestionWithAnswer !== false
     })
   }
 
@@ -259,6 +262,14 @@ export class Service {
     return { ...this.store.importCards(rows.map((r) => ({ ...r, deck: deckPath })), 0, this.clock()), skipped: 0 }
   }
 
+  /** A page of the cards of a deck and its subdecks (or of all decks), oldest first, with the total. */
+  listCards(deckId: number | null, offset: number, limit: number): { total: number; cards: CardRecord[] } {
+    const total = deckId === null ? this.store.cardStatRows(null).length : this.store.cardCount(deckId)
+    const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
+    const start = Math.max(Math.trunc(offset) || 0, 0)
+    return { total, cards: this.store.search('', deckId, n, start, true).map(record) }
+  }
+
   /** The newest cards matching `query`, at most `limit`. */
   searchCards(query: string, deckId: number | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
@@ -285,7 +296,8 @@ export class Service {
     return {
       item,
       counts: this.store.deckCounts(deckId, now, todayStart, config),
-      nextLearningAt: this.store.nextLearningAt(deckId, now)
+      nextLearningAt: this.store.nextLearningAt(deckId, now),
+      showQuestionWithAnswer: config.showQuestionWithAnswer
     }
   }
 

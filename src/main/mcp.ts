@@ -73,6 +73,35 @@ function buildServer(service: Service, changed: () => void): McpServer {
   )
 
   server.registerTool(
+    'delete_deck',
+    { description: description('delete_deck'), inputSchema: { deck_id: deckId }, annotations: { destructiveHint: true } },
+    ({ deck_id }) => {
+      const deck = service.decks().find((d) => d.id === deck_id)
+      if (!deck) throw new Error(`There is no deck ${deck_id}`)
+      const token = changing(() => service.deleteDeck(deck_id))
+      return text({ deleted: deck.path, cards: deck.total, undo_token: token })
+    }
+  )
+
+  server.registerTool(
+    'list_cards',
+    {
+      description: description('list_cards'),
+      inputSchema: {
+        deck_id: deckId.optional().describe('Leave out for all decks'),
+        offset: z.number().int().min(0).default(0).describe('Cards to skip; the next page starts at offset + limit'),
+        limit: z.number().int().min(1).max(500).default(100)
+      },
+      annotations: { readOnlyHint: true }
+    },
+    ({ deck_id, offset, limit }) => {
+      const { total, cards } = service.listCards(deck_id ?? null, offset, limit)
+      const next = offset + cards.length
+      return text({ total, offset, cards: cards.map(cardSummary), next_offset: next < total ? next : null })
+    }
+  )
+
+  server.registerTool(
     'search_cards',
     {
       description: description('search_cards'),

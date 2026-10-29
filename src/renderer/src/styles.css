@@ -217,7 +217,7 @@ kbd {
 .editor-input ul, .editor-input ol { margin: 0.2em 0; padding-left: 1.4em; }
 .editor-input .editor-u { text-decoration: underline; }
 .editor-input .editor-s { text-decoration: line-through; }
-.editor-input .editor-image img { max-width: 100%; max-height: 180px; vertical-align: middle; border-radius: 6px; }
+.editor-input .editor-image img { max-width: 100%; max-height: 360px; vertical-align: middle; border-radius: 6px; }
 .editor-math { cursor: pointer; border-radius: 5px; padding: 0 2px; }
 .editor-math:hover { background: var(--accent-soft); }
 .editor-math.display { display: block; text-align: center; margin: 4px 0; }
@@ -459,7 +459,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .flashcard hr { width: 100%; border: 0; border-top: 1px dashed var(--border); margin: 6px 0 12px; }
 .reveal { display: grid; gap: 14px; animation: fade-in 0.18s ease-out; }
 .face { margin: 0; font-size: 1.7rem; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; letter-spacing: -0.01em; }
-.face.back { color: var(--accent); }
+
 .answer-buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 .answer {
   display: grid; justify-items: center; gap: 2px; min-width: 124px; padding: 11px 14px;
@@ -486,7 +486,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 table.cards { width: 100%; border-collapse: collapse; table-layout: fixed; }
 table.cards th { text-align: left; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; padding: 11px 14px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
 table.cards td { padding: 11px 14px; border-bottom: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-table.cards td:nth-child(2) { color: var(--text); font-weight: 600; }
+table.cards td:nth-child(3) { color: var(--text); font-weight: 600; }
 table.cards tr:last-child td { border-bottom: 0; }
 table.cards tbody tr { cursor: pointer; transition: background 0.1s; }
 table.cards tbody tr:hover { background: var(--accent-soft); }
@@ -516,7 +516,9 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .backdrop { position: fixed; inset: 0; background: #0a0c1088; backdrop-filter: blur(3px); display: grid; place-items: center; padding: 24px; z-index: 10; animation: fade-in 0.12s ease-out; }
 .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; width: min(560px, 100%); max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 24px 80px #0006; }
 .modal.wide { width: min(760px, 100%); }
-.modal h2 { padding: 20px 22px 0; font-size: 1.15rem; }
+.modal h2 { padding: 0; margin: 0; font-size: 1.15rem; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 22px 0; min-height: 38px; }
+.modal-actions { display: flex; gap: 8px; }
 .modal-body { padding: 16px 22px; overflow-y: auto; }
 .modal-footer { display: flex; gap: 8px; align-items: center; padding: 14px 22px; border-top: 1px solid var(--border); flex-wrap: wrap; }
 
@@ -713,3 +715,33 @@ table.cards thead th { position: sticky; top: 0; z-index: 1; }
 .switch input:checked + .switch-track { background: var(--good); }
 .switch input:checked + .switch-track::after { transform: translateX(16px); }
 .switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* row numbers in the card list */
+table.cards .col-num { width: 52px; text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.8rem; }
+
+/* the viewer keeps one size while stepping through cards: a short card sits in the middle, a long one scrolls */
+.modal.viewer { height: min(86vh, 820px); }
+.modal.viewer .modal-body { flex: 1; min-height: 0; display: grid; align-content: safe center; }
+/* card preview: just the card, question above the line and answer below */
+.card-preview { display: grid; gap: 18px; padding: 10px 6px 18px; text-align: center; }
+.card-preview hr { width: 100%; border: 0; border-top: 1px dashed var(--border); margin: 0; }
+.card-preview .face { font-size: 1.25rem; }
+.modal-actions .step { font-size: 20px; border-color: transparent; background: none; color: var(--muted); }
+.modal-actions .step:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
+.modal-actions .row-menu .icon-button { width: 34px; height: 34px; border-color: transparent; background: none; color: var(--muted); }
+.form-actions { display: flex; align-items: center; gap: 8px; padding-top: 4px; border-top: 1px solid var(--border); margin-top: 4px; padding-top: 14px; }
+
+/* text in the editor is centered unless aligned, as on the cards; lists stay left-aligned blocks */
+.editor-input { text-align: center; }
+.editor-input ul, .editor-input ol { text-align: left; width: fit-content; margin-inline: auto; }
+.editor-toolbar button svg { display: block; }
+
+/* images: a resized image keeps its width (the height follows); the corner handle resizes it in the editor */
+.face img[width] { max-height: none; height: auto; }
+.image-frame { position: relative; display: inline-block; line-height: 0; max-width: 100%; vertical-align: middle; }
+.image-frame img { max-width: 100%; height: auto; }
+.image-resize {
+  position: absolute; right: -5px; bottom: -5px; width: 14px; height: 14px; border-radius: 4px; cursor: nwse-resize;
+  background: var(--accent); border: 2px solid var(--surface); opacity: 0; transition: opacity 0.1s;
+}
+.image-frame:hover .image-resize { opacity: 1; }

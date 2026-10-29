@@ -565,16 +565,17 @@ export class Store {
       .run(JSON.stringify(state), now, id)
   }
 
-  search(query: string, deckId: number | null, limit: number): StoredCard[] {
+  /** Matching cards, newest first (or oldest first, e.g. to go through a deck page by page). */
+  search(query: string, deckId: number | null, limit: number, offset = 0, oldestFirst = false): StoredCard[] {
     const like = `%${escapeLike(query.trim())}%`
     const rows = this.db
       .prepare(
         `${CARD_SELECT}
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})
            AND (c.front LIKE ? ESCAPE '\\' OR c.back LIKE ? ESCAPE '\\' OR c.tags LIKE ? ESCAPE '\\')
-         ORDER BY c.id DESC LIMIT ?`
+         ORDER BY c.id ${oldestFirst ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?`
       )
-      .all(deckId, this.scopeOrNull(deckId), like, like, like, limit) as CardRow[]
+      .all(deckId, this.scopeOrNull(deckId), like, like, like, limit, offset) as CardRow[]
     return rows.map(toCard)
   }
 

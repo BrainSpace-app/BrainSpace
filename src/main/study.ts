@@ -34,6 +34,8 @@ export interface DeckConfig {
   rolloverHour: number
   newPerDay: number
   reviewsPerDay: number
+  /** When the answer is shown, the question stays above it (like Anki's {{FrontSide}}); else only the answer shows. */
+  showQuestionWithAnswer: boolean
 }
 
 /** Anki's default deck options. */
@@ -55,7 +57,8 @@ export const DEFAULT_CONFIG: DeckConfig = {
   desiredRetention: 0.9,
   rolloverHour: 4,
   newPerDay: 20,
-  reviewsPerDay: 200
+  reviewsPerDay: 200,
+  showQuestionWithAnswer: true
 }
 
 export interface ScheduledCard {

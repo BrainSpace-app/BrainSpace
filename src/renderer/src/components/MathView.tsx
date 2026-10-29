@@ -2,10 +2,14 @@ import { useEffect, useState } from 'react'
 
 type MathModule = typeof import('../math')
 let loading: Promise<MathModule> | null = null
+let loaded: MathModule | null = null
+
+/** MathJax once it has loaded, to typeset right away instead of waiting a frame. */
+export const loadedMath = (): MathModule | null => loaded
 
 /** MathJax is large, so it is loaded the first time a formula is shown. */
 export function loadMath(): Promise<MathModule> {
-  loading ??= import('../math').catch((e) => {
+  loading ??= import('../math').then((m) => (loaded = m)).catch((e) => {
     loading = null
     console.error('Could not load MathJax', e)
     throw e

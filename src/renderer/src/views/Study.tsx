@@ -141,11 +141,16 @@ export function Study({
       {item ? (
         <>
           <div className="flashcard">
-            <span className="side-label">Question</span>
-            <CardContent content={item.card.front} side="front" />
+            {/* with "only the answer", the question goes away once the answer shows */}
+            {(!revealed || session.showQuestionWithAnswer) && (
+              <>
+                <span className="side-label">Question</span>
+                <CardContent content={item.card.front} side="front" />
+              </>
+            )}
             {revealed && (
               <div className="reveal">
-                <hr />
+                {session.showQuestionWithAnswer && <hr />}
                 <span className="side-label">Answer</span>
                 <CardContent content={item.card.back} side="back" />
               </div>
