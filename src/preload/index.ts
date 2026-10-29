@@ -21,6 +21,8 @@ const api: BrainSpaceApi = {
   deleteCards: call('cards:delete'),
   setSuspended: call('cards:suspend'),
   resetCards: call('cards:reset'),
+  moveCards: call('cards:move'),
+  forgetDeck: call('decks:forget'),
   undoChange: call('undo:change'),
   searchCards: call('cards:search'),
   saveImage: call('media:saveImage'),

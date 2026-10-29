@@ -8,7 +8,7 @@ import { DEFAULT_LAYOUT, Section, readLayout, titleOf, type SectionId, type Sect
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
-import { PlusIcon, StudyIcon } from '../components/Icons'
+import { PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon } from '../components/ui'
 import { exportCsv, importApkg, importCsv } from '../data'
@@ -27,6 +27,7 @@ export function Dashboard({
   onStudy,
   onAdd,
   onDeleteDeck,
+  onForgetDeck,
   reload,
   notify
 }: {
@@ -39,6 +40,7 @@ export function Dashboard({
   onStudy: (id: number) => void
   onAdd: (deckId: number | null) => void
   onDeleteDeck: (deck: DeckInfo) => void
+  onForgetDeck: (deck: DeckInfo) => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -47,7 +49,7 @@ export function Dashboard({
   const [addingSub, setAddingSub] = useState(false)
   const [dialog, setDialog] = useState<'options' | 'look' | null>(null)
   const [cardQuery, setCardQuery] = useState('')
-  const [cardCount, setCardCount] = useState(0)
+  const [cardCount, setCardCount] = useState({ count: 0, more: false })
   const [sections, setSections] = useSetting('dashboard', readLayout)
   const [dragged, setDragged] = useState<SectionId | null>(null)
   const [drop, setDrop] = useState<{ id: SectionId; after: boolean } | null>(null)
@@ -115,6 +117,7 @@ export function Dashboard({
           ['Options…', () => setDialog('options')],
           ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
           ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
+          ['Forget & relearn…', () => onForgetDeck(deck)],
           ['Delete deck…', () => onDeleteDeck(deck), true]
         ]
       : [
@@ -139,7 +142,16 @@ export function Dashboard({
       )
     },
     progress: {
-      extra: <span className="muted">{knownShare(progress)}% learned</span>,
+      extra: (
+        <>
+          <span className="muted">{knownShare(progress)}% learned</span>
+          {deck && progress.new < deck.total && (
+            <button className="with-icon small-button" title="Make all cards of this deck new again" onClick={() => onForgetDeck(deck)}>
+              <ResetIcon /> Forget & relearn
+            </button>
+          )}
+        </>
+      ),
       body: <ProgressBar progress={progress} legend />
     },
     heatmap: { body: <Heatmap deckId={deckId} version={version} notify={notify} /> },
@@ -170,6 +182,7 @@ export function Dashboard({
                   context.show(e, [
                     ['Open', () => onOpen(d.id)],
                     ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem] : []),
+                    ['Forget & relearn…', () => onForgetDeck(d)],
                     ['Delete…', () => onDeleteDeck(d), true]
                   ])
                 }
@@ -238,7 +251,10 @@ export function Dashboard({
     cards: {
       extra: (
         <>
-          <span className="muted">{cardCount >= 500 ? '500+' : cardCount}</span>
+          <span className="muted">
+            {/* without a filter, the deck's own count is exact */}
+            {cardQuery ? `${cardCount.count.toLocaleString()}${cardCount.more ? '+' : ''}` : total.toLocaleString()}
+          </span>
           <input
             type="search"
             placeholder="Filter front, back or tags"
@@ -253,8 +269,7 @@ export function Dashboard({
           deckId={deckId}
           query={cardQuery}
           version={version}
-          showDeck={children.length > 0}
-          onCount={setCardCount}
+          onCount={(count, more) => setCardCount({ count, more })}
           onChanged={() => void reload()}
           notify={notify}
         />

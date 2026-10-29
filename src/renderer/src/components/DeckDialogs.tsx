@@ -305,3 +305,37 @@ export function DeleteDeckDialog({
     </Modal>
   )
 }
+
+/** Confirms "forget": all cards of the deck and its subdecks start again as new cards. */
+export function ForgetDeckDialog({
+  deck,
+  onConfirm,
+  onClose
+}: {
+  deck: DeckInfo
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  const studied = deck.total - deck.progress.new
+  return (
+    <Modal
+      title={`Forget “${deck.name}” and relearn it?`}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="spacer" />
+          <button onClick={onClose}>Cancel</button>
+          <button className="danger-solid" autoFocus onClick={onConfirm}>
+            Forget and relearn
+          </button>
+        </>
+      }
+    >
+      <p className="dialog-text">
+        All <b>{plural(deck.total, 'card')}</b> of this deck and its subdecks start again as new cards
+        {studied > 0 && <> ({studied} of them have been studied)</>}. Their review history stays for the statistics.
+        You can undo this right afterwards.
+      </p>
+    </Modal>
+  )
+}

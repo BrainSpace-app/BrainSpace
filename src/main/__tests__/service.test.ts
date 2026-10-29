@@ -210,6 +210,27 @@ describe('cards', () => {
     expect(service.heatmap(null).today.count).toBe(1)
   })
 
+  it('moves cards to another deck, and forgets a deck with its subdecks; both can be undone', () => {
+    const parent = service.createDeck('Parent')
+    const child = service.createDeck('Child', parent.id)
+    const a = add('a', 'x', parent.id)
+    const b = add('b', 'x', child.id)
+    const moved = service.moveCards([a.id, b.id], 1)
+    expect(service.searchCards('', 1).map((c) => c.front).sort()).toEqual(['a', 'b'])
+    service.undoChange(moved)
+    expect(service.searchCards('', child.id).map((c) => c.front)).toEqual(['b'])
+    expect(() => service.moveCards([a.id], 999)).toThrow('does not exist')
+
+    service.answer(a.id, 4)
+    service.answer(b.id, 4)
+    const forgot = service.forgetDeck(parent.id)!
+    expect(service.searchCards('', parent.id).map((c) => [c.kind, c.reps])).toEqual([['new', 0], ['new', 0]])
+    expect(service.heatmap(null).today.count).toBe(2) // the history stays
+    service.undoChange(forgot)
+    expect(service.searchCards('', parent.id).every((c) => c.kind === 'review')).toBe(true)
+    expect(service.forgetDeck(service.createDeck('Empty').id)).toBeNull()
+  })
+
   it('rejects empty fronts and backs', () => {
     expect(() => add('  ', 'x')).toThrow('empty')
   })

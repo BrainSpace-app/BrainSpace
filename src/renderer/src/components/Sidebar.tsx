@@ -25,6 +25,7 @@ export function Sidebar({
   onOpenCard,
   onSettings,
   onDeleteDeck,
+  onForgetDeck,
   settingsOpen,
   reload,
   notify,
@@ -38,6 +39,8 @@ export function Sidebar({
   onSettings: () => void
   /** Asks to delete a deck, with its subdecks and cards. */
   onDeleteDeck: (deck: DeckInfo) => void
+  /** Asks to make all cards of a deck new again. */
+  onForgetDeck: (deck: DeckInfo) => void
   settingsOpen: boolean
   reload: () => Promise<void>
   notify: Notify
@@ -286,6 +289,7 @@ export function Sidebar({
                           setAdding(deck.id)
                         }
                       ],
+                      ['Forget & relearn…', () => onForgetDeck(deck)],
                       ['Delete…', () => onDeleteDeck(deck), true]
                     ])
                   }

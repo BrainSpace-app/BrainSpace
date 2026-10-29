@@ -66,6 +66,18 @@ export const SidebarIcon = () => (
     <path d="M9 4v16" />
   </Svg>
 )
+export const MoveIcon = () => (
+  <Svg>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+    <path d="M10 13h6M13 10l3 3-3 3" />
+  </Svg>
+)
+export const ResetIcon = () => (
+  <Svg>
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5" />
+  </Svg>
+)
 export const ChevronIcon = () => (
   <Svg>
     <path d="m9 6 6 6-6 6" />

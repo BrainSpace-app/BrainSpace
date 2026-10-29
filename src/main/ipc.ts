@@ -32,8 +32,10 @@ export function registerIpc(store: Store, media: MediaStore): void {
   handle('cards:delete', (ids: number[]) => service.deleteCards(ids))
   handle('cards:suspend', (ids: number[], suspended: boolean) => service.setSuspended(ids, suspended))
   handle('cards:reset', (ids: number[]) => service.resetCards(ids))
+  handle('cards:move', (ids: number[], deckId: number) => service.moveCards(ids, deckId))
+  handle('decks:forget', (deckId: number) => service.forgetDeck(deckId))
   handle('undo:change', (token: number) => service.undoChange(token))
-  handle('cards:search', (query: string, deckId: number | null) => service.searchCards(query, deckId))
+  handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
 

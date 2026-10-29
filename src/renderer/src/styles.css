@@ -491,7 +491,9 @@ table.cards tr:last-child td { border-bottom: 0; }
 table.cards tbody tr { cursor: pointer; transition: background 0.1s; }
 table.cards tbody tr:hover { background: var(--accent-soft); }
 table.cards tr.suspended td { opacity: 0.5; }
-table.cards th.col-narrow { width: 132px; }
+table.cards th.col-deck { width: 120px; }
+table.cards th.col-status { width: 190px; }
+table.cards .due { margin-left: 8px; font-size: 0.82rem; }
 table.cards .col-check { width: 40px; padding-right: 0; }
 table.cards .col-check input { margin: 0; cursor: pointer; }
 table.cards .col-actions { width: 70px; padding: 0 8px; }
@@ -609,7 +611,10 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .flashcard { min-height: 320px; }
 .table-wrap { overflow-x: auto; }
 table.cards { min-width: 560px; }
-.table-note { padding: 10px 14px; margin: 0; }
+.table-note { padding: 10px 14px; margin: 0; text-align: center; }
+/* the card list scrolls in its own box; its header row and the selection bar stay in view */
+.table-scroll { max-height: min(70vh, 760px); overflow: auto; overscroll-behavior: contain; }
+table.cards thead th { position: sticky; top: 0; z-index: 1; }
 
 .face p { margin: 0 0 0.65em; }
 .face p:last-child { margin-bottom: 0; }

@@ -540,6 +540,16 @@ export class Store {
     this.db.prepare(`DELETE FROM cards WHERE id IN (SELECT value FROM json_each(?))`).run(JSON.stringify(ids))
   }
 
+  moveCards(ids: readonly number[], deckId: number): void {
+    this.db.prepare(`UPDATE cards SET deck_id = ? WHERE id IN (SELECT value FROM json_each(?))`).run(deckId, JSON.stringify(ids))
+  }
+
+  /** The ids of all cards in the deck and its subdecks. */
+  cardIds(deckId: number): number[] {
+    const rows = this.db.prepare(`SELECT id FROM cards WHERE deck_id ${IN_SCOPE}`).all(this.scope(deckId)) as { id: number }[]
+    return rows.map((r) => r.id)
+  }
+
   setSuspended(ids: readonly number[], suspended: boolean): void {
     this.db
       .prepare(`UPDATE cards SET suspended = ? WHERE id IN (SELECT value FROM json_each(?))`)

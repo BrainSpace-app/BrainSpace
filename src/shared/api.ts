@@ -143,9 +143,13 @@ export interface BrainSpaceApi {
   setSuspended(ids: number[], suspended: boolean): Promise<number>
   /** Make a card new again; its review history is kept. */
   resetCards(ids: number[]): Promise<number>
+  moveCards(ids: number[], deckId: number): Promise<number>
+  /** Makes every card of the deck and its subdecks new again; null when it has no cards. */
+  forgetDeck(deckId: number): Promise<number | null>
   /** Undoes a change to cards, or deleting a deck: puts everything back as it was. */
   undoChange(token: number): Promise<void>
-  searchCards(query: string, deckId: number | null): Promise<CardRecord[]>
+  /** The newest matches first; `limit` defaults to 200. */
+  searchCards(query: string, deckId: number | null, limit?: number): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
   saveImage(name: string, data: Uint8Array): Promise<string>
   /** Convert a HEIC/HEIF photo to JPEG (macOS only). */

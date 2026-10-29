@@ -22,7 +22,9 @@ import {
   schedulingStates
 } from './study'
 
-const SEARCH_LIMIT = 500
+/** Cards per search; the list asks for more as it scrolls. */
+const SEARCH_LIMIT = 200
+const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
 const UNDO_LIMIT = 50
 
@@ -205,6 +207,20 @@ export class Service {
   }
 
   /** Undoes a change to cards, or deleting a deck. */
+  moveCards(ids: number[], deckId: number): number {
+    if (!this.store.listDecks().some((d) => d.id === deckId)) throw new Error('That deck does not exist')
+    return this.undoable(ids, () => this.store.moveCards(ids, deckId))
+  }
+
+  /**
+   * "Forget": every card of the deck and its subdecks starts again as a new card, as in Anki.
+   * The review history stays, for the statistics. Returns a token for `undoChange` (null without cards).
+   */
+  forgetDeck(deckId: number): number | null {
+    const ids = this.store.cardIds(deckId)
+    return ids.length ? this.resetCards(ids) : null
+  }
+
   undoChange(token: number): void {
     const snapshot = this.undoStack.get(token)
     if (!snapshot) throw new Error('This change can no longer be undone')
@@ -227,8 +243,10 @@ export class Service {
     return token
   }
 
-  searchCards(query: string, deckId: number | null): CardRecord[] {
-    return this.store.search(query, deckId, SEARCH_LIMIT).map(record)
+  /** The newest cards matching `query`, at most `limit`. */
+  searchCards(query: string, deckId: number | null, limit = SEARCH_LIMIT): CardRecord[] {
+    const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
+    return this.store.search(query, deckId, n).map(record)
   }
 
   // --- studying ---

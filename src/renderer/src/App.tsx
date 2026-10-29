@@ -4,7 +4,7 @@ import { useAppearance } from './appearance'
 import { hasChildren, subtreeIds } from './decks'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
-import { DeleteDeckDialog } from './components/DeckDialogs'
+import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { HomeIcon, GearIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
@@ -41,6 +41,8 @@ export function App() {
   const [addingTo, setAddingTo] = useState<number | null>(null)
   /** The deck waiting for the user to confirm deleting it. */
   const [deleting, setDeleting] = useState<DeckInfo | null>(null)
+  /** The deck waiting for the user to confirm forgetting its progress. */
+  const [forgetting, setForgetting] = useState<DeckInfo | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const toastId = useRef(0)
 
@@ -120,6 +122,28 @@ export function App() {
       notify(errorMessage(e), 'error')
     }
   }
+  /** Asks before making all cards of a deck new again. */
+  const askForget = (deck: DeckInfo): void => {
+    if (deck.total === 0) return notify(`“${deck.name}” has no cards`)
+    if (deck.total === deck.progress.new) return notify(`All cards in “${deck.name}” are new already`)
+    setForgetting(deck)
+  }
+
+  const forgetDeck = async (deck: DeckInfo): Promise<void> => {
+    setForgetting(null)
+    try {
+      const token = await window.api.forgetDeck(deck.id)
+      await reload()
+      if (token === null) return
+      notify(`“${deck.name}” starts over: all cards are new`, 'ok', async () => {
+        await window.api.undoChange(token)
+        await reload()
+      })
+    } catch (e) {
+      notify(errorMessage(e), 'error')
+    }
+  }
+
   const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
 
   // where the page is: All decks › parent decks › the deck (› Study)
@@ -150,6 +174,7 @@ export function App() {
         // from "All decks", cards go into the first deck until another is chosen
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
+        onForgetDeck={askForget}
         reload={reload}
         notify={notify}
       />
@@ -179,6 +204,7 @@ export function App() {
         onOpenCard={setEditingCard}
         onSettings={() => go({ page: 'settings' })}
         onDeleteDeck={askDelete}
+        onForgetDeck={askForget}
         settingsOpen={route.page === 'settings'}
         reload={reload}
         notify={notify}
@@ -212,6 +238,10 @@ export function App() {
 
       {deleting && (
         <DeleteDeckDialog deck={deleting} decks={decks} onConfirm={() => void removeDeck(deleting)} onClose={() => setDeleting(null)} />
+      )}
+
+      {forgetting && (
+        <ForgetDeckDialog deck={forgetting} onConfirm={() => void forgetDeck(forgetting)} onClose={() => setForgetting(null)} />
       )}
 
       {editingCard && (
