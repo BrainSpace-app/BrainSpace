@@ -11,3 +11,4 @@ dist
 
 # compiled native helpers
 /build/
+.DS_Store

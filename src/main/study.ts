@@ -23,6 +23,8 @@ export interface DeckConfig {
   intervalMultiplier: number
   maximumReviewInterval: number
   leechThreshold: number
+  /** What happens to a leech (a card forgotten again and again): it gets the tag "leech", and may be suspended. */
+  leechAction: 'tag' | 'suspend'
   lapseMultiplier: number
   minimumLapseInterval: number
   /** When false, the SM-2 (ease factor) algorithm is used. */
@@ -50,6 +52,7 @@ export const DEFAULT_CONFIG: DeckConfig = {
   intervalMultiplier: 1,
   maximumReviewInterval: 36500,
   leechThreshold: 8,
+  leechAction: 'tag',
   lapseMultiplier: 0,
   minimumLapseInterval: 1,
   fsrs: true,

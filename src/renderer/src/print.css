@@ -90,7 +90,7 @@
 }
 
 /* card fields: the study view's look, sized for paper */
-.print-sheet .face { font-size: 8.5pt; line-height: 1.35; letter-spacing: 0; text-align: left; white-space: pre-wrap; }
+.print-sheet .face { font-size: 8.5pt; line-height: 1.35; letter-spacing: 0; text-align: left; white-space: pre-line; }
 .print-sheet .face.front { font-weight: 600; font-size: 9pt; }
 .print-sheet .face p { margin: 0 0 0.4em; }
 .print-sheet .face ul, .print-sheet .face ol { margin: 0.2em 0; padding-left: 4.5mm; }

@@ -241,7 +241,8 @@ export function Dialog({
         language.current = q.language
         const r = await askCard(token, card, q)
         if (r === null || !alive()) return
-        await window.api.answer(card.card.id, r, Date.now() - shownAt)
+        const { leech } = await window.api.answer(card.card.id, r, Date.now() - shownAt)
+        if (leech) notify('Leech: this card keeps being forgotten, so it got the tag “leech”.')
         questions.current.delete(card.card.id)
         onChanged()
       }

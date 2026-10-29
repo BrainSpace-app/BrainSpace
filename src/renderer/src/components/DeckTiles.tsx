@@ -11,10 +11,13 @@ export function DeckTile({
   decks,
   onOpen,
   onStudy,
-  onContextMenu
+  onContextMenu,
+  showParents
 }: {
   deck: DeckInfo
   decks: DeckInfo[]
+  /** Shows where the deck is, e.g. "Semester 3 › AFE", for tiles away from their parent. */
+  showParents?: boolean
   onOpen: (id: number) => void
   onStudy: (id: number) => void
   onContextMenu: (e: MouseEvent) => void
@@ -28,6 +31,7 @@ export function DeckTile({
         <div className="tile-head">
           <DeckIcon deck={deck} className="tile-icon" />
           <div className="tile-title">
+            {showParents && deck.depth > 0 && <span className="muted small tile-path">{deck.path.split('::').slice(0, -1).join(' › ')}</span>}
             <b>{deck.name}</b>
             <span className="muted small">
               {subdecks > 0 && `${plural(subdecks, 'subdeck')} · `}

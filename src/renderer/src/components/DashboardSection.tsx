@@ -5,7 +5,8 @@ import { RowMenu, type MenuItem } from './RowMenu'
 
 // --- the dashboard layout: which sections show, in which order, how wide, and whether they are folded ---
 
-export type SectionId = 'today' | 'progress' | 'heatmap' | 'subdecks' | 'stats' | 'cards'
+/** "recent" shows on the All decks page only. */
+export type SectionId = 'recent' | 'today' | 'progress' | 'heatmap' | 'subdecks' | 'stats' | 'cards'
 
 export interface SectionState {
   id: SectionId
@@ -16,6 +17,7 @@ export interface SectionState {
 }
 
 export const DEFAULT_LAYOUT: SectionState[] = [
+  { id: 'recent', half: false, collapsed: false, hidden: false },
   { id: 'today', half: true, collapsed: false, hidden: false },
   { id: 'progress', half: true, collapsed: false, hidden: false },
   { id: 'subdecks', half: false, collapsed: false, hidden: false },
@@ -25,6 +27,7 @@ export const DEFAULT_LAYOUT: SectionState[] = [
 ]
 
 const TITLES: Record<SectionId, string> = {
+  recent: 'Recently studied',
   today: 'Today',
   progress: 'Progress',
   heatmap: 'Activity',
@@ -33,14 +36,20 @@ const TITLES: Record<SectionId, string> = {
   cards: 'Cards'
 }
 
-/** The stored layout, with sections added in later versions appended and unknown ones dropped. */
+/**
+ * The stored layout, unknown sections dropped. Sections added in later versions go where they are in the
+ * default layout, e.g. "recent" at the top.
+ */
 export function readLayout(stored: unknown): SectionState[] {
   const saved = Array.isArray(stored) ? (stored as Partial<SectionState>[]) : []
   const known = saved
     .filter((s) => s && DEFAULT_LAYOUT.some((d) => d.id === s.id))
     .map((s) => ({ ...DEFAULT_LAYOUT.find((d) => d.id === s.id)!, ...s }) as SectionState)
-  const unique = known.filter((s, i) => known.findIndex((k) => k.id === s.id) === i)
-  return [...unique, ...DEFAULT_LAYOUT.filter((d) => !unique.some((s) => s.id === d.id))]
+  const layout = known.filter((s, i) => known.findIndex((k) => k.id === s.id) === i)
+  DEFAULT_LAYOUT.forEach((d, i) => {
+    if (!layout.some((s) => s.id === d.id)) layout.splice(Math.min(i, layout.length), 0, d)
+  })
+  return layout
 }
 
 export const titleOf = (id: SectionId, deck: DeckInfo | null | undefined): string =>

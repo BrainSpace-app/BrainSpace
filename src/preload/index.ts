@@ -9,6 +9,7 @@ const call =
 
 const api: BrainSpaceApi = {
   decks: call('decks:list'),
+  recentDecks: call('decks:recent'),
   createDeck: call('decks:create'),
   renameDeck: call('decks:rename'),
   moveDeck: call('decks:move'),

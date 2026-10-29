@@ -54,7 +54,7 @@ async function compactImage(img: HTMLImageElement, maxWidth: number): Promise<vo
 }
 
 /**
- * Fields keep their line breaks (white-space: pre-wrap), so the line breaks between a field's lists and
+ * Fields keep their line breaks (white-space: pre-line), so the line breaks between a field's lists and
  * paragraphs in its HTML would show as empty lines on paper.
  */
 function dropBlankLines(root: HTMLElement): void {

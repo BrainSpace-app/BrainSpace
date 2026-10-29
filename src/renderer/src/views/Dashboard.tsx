@@ -60,6 +60,7 @@ export function Dashboard({
   const [drop, setDrop] = useState<{ id: SectionId; after: boolean } | null>(null)
 
   const stats = useLoad(() => window.api.stats(deckId), [deckId, version], notify)
+  const recent = useLoad(() => (deckId === null ? window.api.recentDecks() : Promise.resolve([])), [deckId, version], notify)
   const run = useRun(notify)
   const context = useContextMenu()
 
@@ -80,7 +81,9 @@ export function Dashboard({
       const at = rest.findIndex((s) => s.id === target) + (after ? 1 : 0)
       return [...rest.slice(0, at), moving, ...rest.slice(at)]
     })
-  const visible = sections.filter((s) => !s.hidden)
+  // "recently studied" belongs to the All decks page
+  const shown = (s: SectionState): boolean => s.id !== 'recent' || !deck
+  const visible = sections.filter((s) => !s.hidden && shown(s))
   const step = (id: SectionId, by: -1 | 1): void => {
     const i = visible.findIndex((s) => s.id === id)
     const other = visible[i + by]
@@ -113,7 +116,7 @@ export function Dashboard({
   const { counts, progress, due, total } = deck ? summaryOf(deck) : totals(decks)
 
 
-  const hidden = sections.filter((s) => s.hidden)
+  const hidden = sections.filter((s) => s.hidden && shown(s))
   const menu: MenuItem[] = [
     ...((deck
       ? [
@@ -135,7 +138,33 @@ export function Dashboard({
     ['Reset dashboard layout', () => setSections(DEFAULT_LAYOUT)]
   ]
 
+  const recentDecks = (recent ?? []).map((id) => decks.find((d) => d.id === id)).filter((d): d is DeckInfo => !!d)
   const content: Record<SectionId, { extra?: ReactNode; body: ReactNode }> = {
+    recent: {
+      body:
+        recentDecks.length === 0 ? (
+          <p className="muted empty-small">The decks you study show up here, to get back to them quickly.</p>
+        ) : (
+          <div className={`deck-tiles ${layout}`}>
+            {recentDecks.map((d) => (
+              <DeckTile
+                key={d.id}
+                deck={d}
+                decks={decks}
+                showParents
+                onOpen={onOpen}
+                onStudy={onStudy}
+                onContextMenu={(e) =>
+                  context.show(e, [
+                    ['Open', () => onOpen(d.id)],
+                    ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem, ['Talk', () => onTalk(d.id)] as MenuItem] : [])
+                  ])
+                }
+              />
+            ))}
+          </div>
+        )
+    },
     today: {
       body: (
         <>

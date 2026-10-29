@@ -65,6 +65,8 @@ export interface DeckOptions {
   fsrs: boolean
   /** Show the question above the answer once it is revealed; otherwise only the answer. */
   showQuestionWithAnswer: boolean
+  /** A leech (forgotten 8 times, then every 4 more) is tagged "leech"; "suspend" also takes it out of studying. */
+  leechAction: 'tag' | 'suspend'
 }
 
 export interface CardView {
@@ -152,6 +154,8 @@ export type MenuCommand =
 /** API the preload script exposes to the renderer as `window.api`. */
 export interface BrainSpaceApi {
   decks(): Promise<DeckInfo[]>
+  /** The ids of the decks studied last, newest first. */
+  recentDecks(): Promise<number[]>
   /** `parentId` null creates a top-level deck. A name like "A::B" creates both levels. */
   createDeck(name: string, parentId: number | null): Promise<DeckInfo>
   renameDeck(id: number, name: string): Promise<void>
@@ -186,7 +190,8 @@ export interface BrainSpaceApi {
 
   study(deckId: number): Promise<StudySession>
   /** `takenMs`: time from showing the card to answering it. */
-  answer(cardId: number, rating: Rating, takenMs: number): Promise<void>
+  /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
+  answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>
   /** Undo the most recent answer. Returns false when there is nothing to undo. */
   undo(): Promise<boolean>
 

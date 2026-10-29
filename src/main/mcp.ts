@@ -216,8 +216,8 @@ function buildServer(service: Service, changed: () => void): McpServer {
       inputSchema: { card_id: z.number().int(), rating: z.number().int().min(1).max(4) }
     },
     ({ card_id, rating }) => {
-      changing(() => service.answer(card_id, rating as Rating))
-      return text('Answered.')
+      const { leech } = changing(() => service.answer(card_id, rating as Rating))
+      return text(leech ? 'Answered. The card is now a leech (forgotten again and again) and was tagged "leech".' : 'Answered.')
     }
   )
 

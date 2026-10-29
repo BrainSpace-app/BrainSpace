@@ -243,9 +243,11 @@ describe('studying', () => {
 
     service.answer(card.id, 3) // 1m -> 10m step
     let s = service.study(1)
-    expect(s.item).toBeNull()
-    expect(s.nextLearningAt).toBe(now + 10 * MIN)
-    expect(s.counts).toEqual({ new: 0, learning: 0, review: 0 })
+    // as in Anki, a learning card due within the learn ahead limit (20 minutes) counts, and with nothing
+    // else left it is shown early instead of waiting for it
+    expect(s.counts).toEqual({ new: 0, learning: 1, review: 0 })
+    expect(s.item?.card.id).toBe(card.id)
+    expect(s.nextLearningAt).toBeNull()
 
     now += 10 * MIN
     s = service.study(1)
@@ -294,9 +296,13 @@ describe('studying', () => {
     expect(() => service.setDeckOptions(1, { ...opts, desiredRetention: 0.2 })).toThrow('retention')
     expect(() => service.setDeckOptions(1, { ...opts, learnSteps: [-1] })).toThrow('Steps')
     const card = add('x')
-    service.setDeckOptions(1, { ...opts, learnSteps: [2, 20] })
+    // a step beyond the learn ahead limit is waited for
+    service.setDeckOptions(1, { ...opts, learnSteps: [2, 30] })
     service.answer(card.id, 3)
-    expect(service.study(1).nextLearningAt).toBe(now + 20 * MIN)
+    const s = service.study(1)
+    expect(s.item).toBeNull()
+    expect(s.counts.learning).toBe(0)
+    expect(s.nextLearningAt).toBe(now + 30 * MIN)
   })
 
   it('can show only the answer, per deck', () => {
@@ -543,5 +549,112 @@ describe('migration', () => {
     expect(s.decks().map((d) => d.path)).toEqual(['Default', 'Uni', 'Uni::Math', 'Uni::Math::Algebra'])
     expect(s.searchCards('', null).map((c) => c.deckName).sort()).toEqual(['Uni::Math', 'Uni::Math::Algebra'])
     old.close()
+  })
+})
+
+describe('recently studied decks', () => {
+  it('lists the decks studying started in, newest first, a parent standing for its subdecks', () => {
+    const semester = service.createDeck('Semester 3')
+    const afe = service.createDeck('AFE', semester.id)
+    const german = service.createDeck('German')
+    const card = add('q', 'a', afe.id)
+    add('Hund', 'dog', german.id)
+    expect(service.recentDecks()).toEqual([])
+
+    // answered before starting decks was recorded: the card's own deck
+    service.answer(card.id, 3)
+    expect(service.recentDecks()).toEqual([afe.id])
+
+    now += 5 * MIN
+    service.study(german.id)
+    now += 5 * MIN
+    service.study(semester.id)
+    service.answer(service.study(semester.id).item!.card.id, 3)
+    // Semester 3 covers the answers in AFE
+    expect(service.recentDecks()).toEqual([semester.id, german.id])
+
+    service.deleteDeck(german.id)
+    expect(service.recentDecks()).toEqual([semester.id])
+  })
+})
+
+describe('daily limits and order, as in Anki v3', () => {
+  /** Makes `n` review cards in the deck, due today. */
+  const reviews = (n: number, deckId = 1): void => {
+    for (let i = 0; i < n; i++) service.answer(add(`r${i}`, 'x', deckId).id, 4)
+    now += 30 * DAY
+  }
+
+  it('spreads new cards evenly between the reviews', () => {
+    reviews(6)
+    for (let i = 0; i < 2; i++) add(`n${i}`)
+    const order: string[] = []
+    for (let s = service.study(1); s.item; s = service.study(1)) {
+      order.push(s.item.queue)
+      service.answer(s.item.card.id, 4)
+    }
+    expect(order).toEqual(['review', 'review', 'review', 'new', 'review', 'review', 'review', 'new'])
+  })
+
+  it('lets the review limit cap new cards', () => {
+    reviews(3)
+    for (let i = 0; i < 5; i++) add(`n${i}`)
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), reviewsPerDay: 5, newPerDay: 20 })
+    expect(service.study(1).counts).toMatchObject({ review: 3, new: 2 })
+  })
+
+  it("applies each subdeck's limits when studying its parent", () => {
+    const parent = service.createDeck('Parent')
+    const a = service.createDeck('A', parent.id)
+    const b = service.createDeck('B', parent.id)
+    for (let i = 0; i < 5; i++) add(`a${i}`, 'x', a.id)
+    for (let i = 0; i < 5; i++) add(`b${i}`, 'x', b.id)
+    service.setDeckOptions(a.id, { ...service.getDeckOptions(a.id), newPerDay: 2 })
+    service.setDeckOptions(parent.id, { ...service.getDeckOptions(parent.id), newPerDay: 6 })
+    // decks are gathered in order: 2 from A (its own limit), then 4 from B (what is left of the parent's 6)
+    expect(service.study(parent.id).counts.new).toBe(6)
+    const seen: number[] = []
+    for (let s = service.study(parent.id); s.item; s = service.study(parent.id)) {
+      seen.push(service.getCard(s.item.card.id).deckId)
+      service.answer(s.item.card.id, 4)
+    }
+    expect(seen).toEqual([a.id, a.id, b.id, b.id, b.id, b.id])
+    // A on its own still has its limit of 2, used up today
+    expect(service.study(a.id).counts.new).toBe(0)
+  })
+
+  it('shows the reviews of a day in a random order that stays the same that day', () => {
+    reviews(12)
+    const first = service.study(1).item!.card.front
+    expect(service.study(1).item!.card.front).toBe(first)
+    const fronts: string[] = []
+    for (let s = service.study(1); s.item; s = service.study(1)) {
+      fronts.push(s.item.card.front)
+      service.answer(s.item.card.id, 3)
+    }
+    expect(fronts).toHaveLength(12)
+    expect(fronts).not.toEqual([...fronts].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))))
+  })
+
+  it('tags a leech after 8 lapses, and suspends it when the deck says so', () => {
+    const card = add('hard one')
+    service.answer(card.id, 4)
+    const lapse = (): { leech: boolean } => {
+      now = service.getCard(card.id).due
+      const r = service.answer(card.id, 1)
+      // relearn, back to review
+      now += 11 * 60_000
+      service.answer(card.id, 3)
+      return r
+    }
+    const leeches = Array.from({ length: 8 }, lapse).map((r) => r.leech)
+    expect(leeches).toEqual([false, false, false, false, false, false, false, true])
+    expect(service.getCard(card.id)).toMatchObject({ tags: 'leech', suspended: false })
+
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), leechAction: 'suspend' })
+    for (let i = 0; i < 3; i++) lapse()
+    now = service.getCard(card.id).due
+    expect(service.answer(card.id, 1).leech).toBe(true) // the 12th lapse
+    expect(service.getCard(card.id).suspended).toBe(true)
   })
 })

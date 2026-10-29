@@ -29,6 +29,21 @@ export interface StoredCard extends ScheduledCard {
   due: number
 }
 
+/** A card in a study queue: only what choosing it needs. */
+interface QueueRow {
+  id: number
+  deckId: number
+}
+
+/** See `Store.queueData`. */
+export interface QueueData {
+  reviews: QueueRow[]
+  fresh: QueueRow[]
+  /** Learning cards due within the learn ahead limit, by deck. */
+  learning: Map<number, number>
+  answered: { deckId: number; kind: CardKind; n: number }[]
+}
+
 export interface DeckRow {
   id: number
   name: string
@@ -74,6 +89,11 @@ const CARD_SELECT = `SELECT c.*, p.path AS deck_name FROM cards c JOIN deck_path
 /** Matches a deck and its subdecks; the parameter is a JSON array of deck ids (see `scope`). */
 const IN_SCOPE = `IN (SELECT value FROM json_each(?))`
 const LEARNING = `('learning', 'relearning')`
+/**
+ * Anki's "learn ahead limit" (20 minutes by default): learning cards due this soon already count as due, and
+ * are shown early when nothing else is left, instead of waiting for them.
+ */
+export const LEARN_AHEAD_MS = 20 * 60_000
 const DECK_COLUMNS = `id, name, parent_id AS parentId, icon, cover`
 const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover`
 
@@ -550,6 +570,13 @@ export class Store {
     return rows.map((r) => r.id)
   }
 
+  /** Adds a tag to the card, unless it has it already. */
+  addTag(id: number, tag: string): void {
+    const row = this.db.prepare(`SELECT tags FROM cards WHERE id = ?`).get(id) as { tags: string } | undefined
+    if (!row || row.tags.split(/\s+/).includes(tag)) return
+    this.db.prepare(`UPDATE cards SET tags = ? WHERE id = ?`).run(`${row.tags} ${tag}`.trim(), id)
+  }
+
   setSuspended(ids: readonly number[], suspended: boolean): void {
     this.db
       .prepare(`UPDATE cards SET suspended = ? WHERE id IN (SELECT value FROM json_each(?))`)
@@ -647,6 +674,16 @@ export class Store {
   }
 
   /** Cards in the deck and its subdecks. */
+  /** The decks of the latest answers made here (not imported), newest first, with the time of the last one. */
+  recentlyReviewedDecks(limit: number): { deckId: number; at: number }[] {
+    return this.db
+      .prepare(
+        `SELECT c.deck_id AS deckId, MAX(r.reviewed_at) AS at FROM revlog r JOIN cards c ON c.id = r.card_id
+         WHERE r.imported = 0 GROUP BY c.deck_id ORDER BY at DESC LIMIT ?`
+      )
+      .all(limit) as { deckId: number; at: number }[]
+  }
+
   cardCount(deckId: number): number {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards WHERE deck_id ${IN_SCOPE}`).get(this.scope(deckId)) as {
       n: number
@@ -659,16 +696,153 @@ export class Store {
   }
 
   // --- studying ---
-  // A deck is studied together with its subdecks, within the deck's own daily limits.
+  // A deck is studied together with its subdecks. As in Anki's v3 scheduler, cards are gathered in order and a
+  // card is only taken while its own deck and every deck above it, up to the one studied, have room left in
+  // their daily limits; the review limit also caps new cards. Learning cards have no limit.
 
-  private countToday(scope: string, since: number, kind: CardKind): number {
-    const { n } = this.db
+  /** The decks' hierarchy and options, read once for many `studyQueue` calls (e.g. one per deck in the list). */
+  deckTree(): {
+    parentOf: Map<number, number | null>
+    /** The deck and its subdecks, in tree order (siblings by name). */
+    subtree: (id: number) => number[]
+    config: (id: number) => DeckConfig
+  } {
+    const decks = [...this.listDecks()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+    const parentOf = new Map(decks.map((d) => [d.id, d.parentId]))
+    const children = new Map<number, number[]>()
+    for (const d of decks) if (d.parentId !== null) children.set(d.parentId, [...(children.get(d.parentId) ?? []), d.id])
+    const subtree = (id: number): number[] => [id, ...(children.get(id) ?? []).flatMap(subtree)]
+    const configs = new Map<number, DeckConfig>()
+    const config = (id: number): DeckConfig => {
+      if (!configs.has(id)) configs.set(id, this.deckConfig(id))
+      return configs.get(id)!
+    }
+    return { parentOf, subtree, config }
+  }
+
+  /**
+   * What a study queue is built from, for the decks in `scope` (a JSON list of deck ids) or all decks: the due
+   * reviews (by due day, in random order within a day), the new cards (in the order they were added), the
+   * learning cards due within the learn ahead limit per deck, and today's answers per deck and card kind.
+   */
+  queueData(scope: string | null, now: number, todayStart: number): QueueData {
+    const where = `(? IS NULL OR deck_id ${IN_SCOPE}) AND suspended = 0`
+    const reviews = this.db
       .prepare(
-        `SELECT COUNT(*) AS n FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE c.deck_id ${IN_SCOPE} AND r.reviewed_at >= ? AND json_extract(r.state_before, '$.kind') = ?`
+        `SELECT id, deck_id AS deckId FROM cards WHERE ${where} AND kind = 'review' AND due <= ?
+         ORDER BY due / 86400000, ((id % 1000003) * 7919 + ?) % 1000003`
       )
-      .get(scope, since, kind) as { n: number }
-    return n
+      .all(scope, scope, now, Math.floor(todayStart / 86_400_000)) as QueueRow[]
+    const fresh = this.db
+      .prepare(`SELECT id, deck_id AS deckId FROM cards WHERE ${where} AND kind = 'new' ORDER BY id`)
+      .all(scope, scope) as QueueRow[]
+    const learning = this.db
+      .prepare(`SELECT deck_id AS deckId, COUNT(*) AS n FROM cards WHERE ${where} AND kind IN ${LEARNING} AND due <= ? GROUP BY deck_id`)
+      .all(scope, scope, now + LEARN_AHEAD_MS) as { deckId: number; n: number }[]
+    const answered = this.db
+      .prepare(
+        `SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind, COUNT(*) AS n
+         FROM revlog r JOIN cards c ON c.id = r.card_id
+         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
+         GROUP BY c.deck_id, kind`
+      )
+      .all(scope, scope, todayStart) as { deckId: number; kind: CardKind; n: number }[]
+    return { reviews, fresh, learning: new Map(learning.map((l) => [l.deckId, l.n])), answered }
+  }
+
+  /**
+   * What is left to study in a deck today, and the next card. As in Anki's v3 scheduler, reviews and then new
+   * cards are taken in order while the card's deck and every deck above it have room in their daily limits;
+   * the review limit also caps new cards, and new cards are taken deck by deck in tree order. New cards are
+   * spread evenly between the reviews. A learning card due within the learn ahead limit is shown when nothing
+   * else is left. Pass `tree` and `data` to count many decks with one read (see `queueData`).
+   */
+  studyQueue(
+    deckId: number,
+    now: number,
+    todayStart: number,
+    tree = this.deckTree(),
+    data?: QueueData
+  ): { counts: Counts; card: StoredCard | null } {
+    const ids = tree.subtree(deckId)
+    const inScope = new Set(ids)
+    const own = data === undefined
+    data ??= this.queueData(JSON.stringify(ids), now, todayStart)
+    const { parentOf } = tree
+    /** The deck and the decks above it, up to the studied one. */
+    const pathOf = (id: number): number[] => {
+      const path: number[] = []
+      for (let d: number | null | undefined = id; d != null && inScope.has(d); d = d === deckId ? null : parentOf.get(d)) path.push(d)
+      return path
+    }
+
+    const newLeft = new Map<number, number>()
+    const reviewLeft = new Map<number, number>()
+    for (const id of ids) {
+      const config = tree.config(id)
+      newLeft.set(id, config.newPerDay)
+      reviewLeft.set(id, config.reviewsPerDay)
+    }
+    let newDone = 0
+    let reviewDone = 0
+    for (const { deckId: id, kind, n } of data.answered) {
+      if (!inScope.has(id) || (kind !== 'new' && kind !== 'review')) continue
+      if (kind === 'new') newDone += n
+      else reviewDone += n
+      for (const d of pathOf(id)) {
+        if (kind === 'new') newLeft.set(d, newLeft.get(d)! - n)
+        // new cards studied count against the review limit too
+        reviewLeft.set(d, reviewLeft.get(d)! - n)
+      }
+    }
+    const fits = (path: number[], limits: Map<number, number>[]): boolean => path.every((d) => limits.every((l) => l.get(d)! > 0))
+    const take = (path: number[], limits: Map<number, number>[]): void => {
+      for (const d of path) for (const l of limits) l.set(d, l.get(d)! - 1)
+    }
+
+    const reviews: QueueRow[] = []
+    for (const row of data.reviews) {
+      if (reviewLeft.get(deckId)! <= 0) break
+      if (!inScope.has(row.deckId)) continue
+      const path = pathOf(row.deckId)
+      if (!fits(path, [reviewLeft])) continue
+      take(path, [reviewLeft])
+      reviews.push(row)
+    }
+    // new cards deck by deck in tree order, each deck's in the order they were added
+    const position = new Map(ids.map((id, i) => [id, i]))
+    const candidates = data.fresh.filter((r) => inScope.has(r.deckId)).sort((a, b) => position.get(a.deckId)! - position.get(b.deckId)!)
+    const fresh: QueueRow[] = []
+    for (const row of candidates) {
+      if (newLeft.get(deckId)! <= 0 || reviewLeft.get(deckId)! <= 0) break
+      const path = pathOf(row.deckId)
+      if (!fits(path, [newLeft, reviewLeft])) continue
+      take(path, [newLeft, reviewLeft])
+      fresh.push(row)
+    }
+
+    const counts: Counts = {
+      new: fresh.length,
+      learning: ids.reduce((n, id) => n + (data.learning.get(id) ?? 0), 0),
+      review: reviews.length
+    }
+    if (!own) return { counts, card: null }
+
+    const scope = JSON.stringify(ids)
+    const learning = (until: number): StoredCard | null => {
+      const row = this.db
+        .prepare(`SELECT id FROM cards WHERE deck_id ${IN_SCOPE} AND suspended = 0 AND kind IN ${LEARNING} AND due <= ? ORDER BY due, id LIMIT 1`)
+        .get(scope, until) as { id: number } | undefined
+      return row ? this.getCard(row.id) : null
+    }
+    // the next new card comes when as large a share of today's new cards as of its reviews is done, so new
+    // cards are spread over the reviews (Anki's "mix with reviews")
+    const newTotal = newDone + fresh.length
+    const reviewTotal = reviewDone + reviews.length
+    const newTurn = fresh.length > 0 && (reviews.length === 0 || (newDone + 1) * reviewTotal < (reviewDone + 1) * newTotal)
+    const pick = newTurn ? fresh[0] : (reviews[0] ?? fresh[0])
+    const card = learning(now) ?? (pick ? this.getCard(pick.id) : null) ?? learning(now + LEARN_AHEAD_MS)
+    return { counts, card }
   }
 
   private count(scope: string, where: string, ...params: number[]): number {
@@ -678,44 +852,14 @@ export class Store {
     return n
   }
 
-  /** What is left to study today, after the deck's daily limits. */
-  deckCounts(deckId: number, now: number, todayStart: number, config: DeckConfig): Counts {
-    const scope = this.scope(deckId)
-    const newLeft = Math.max(config.newPerDay - this.countToday(scope, todayStart, 'new'), 0)
-    const reviewsLeft = Math.max(config.reviewsPerDay - this.countToday(scope, todayStart, 'review'), 0)
-    return {
-      new: Math.min(this.count(scope, `kind = 'new'`), newLeft),
-      learning: this.count(scope, `kind IN ${LEARNING} AND due <= ?`, now),
-      review: Math.min(this.count(scope, `kind = 'review' AND due <= ?`, now), reviewsLeft)
-    }
-  }
-
-  /** Next card to study: learning cards first, then reviews, then new cards. */
-  nextCard(deckId: number, now: number, todayStart: number, config: DeckConfig): StoredCard | null {
-    const scope = this.scope(deckId)
-    const first = (where: string, order: string, ...params: number[]): StoredCard | null => {
-      const row = this.db
-        .prepare(
-          `${CARD_SELECT} WHERE c.deck_id ${IN_SCOPE} AND c.suspended = 0 AND ${where} ORDER BY ${order} LIMIT 1`
-        )
-        .get(scope, ...params) as CardRow | undefined
-      return row ? toCard(row) : null
-    }
-    const counts = this.deckCounts(deckId, now, todayStart, config)
-    return (
-      first(`c.kind IN ${LEARNING} AND c.due <= ?`, 'c.due, c.id', now) ??
-      (counts.review > 0 ? first(`c.kind = 'review' AND c.due <= ?`, 'c.due, c.id', now) : null) ??
-      (counts.new > 0 ? first(`c.kind = 'new'`, 'c.id') : null)
-    )
-  }
-
+  /** When the next learning card beyond the learn ahead limit becomes due, to wait for it. */
   nextLearningAt(deckId: number, now: number): number | null {
     const row = this.db
       .prepare(
         `SELECT MIN(due) AS due FROM cards
          WHERE deck_id ${IN_SCOPE} AND suspended = 0 AND kind IN ${LEARNING} AND due > ?`
       )
-      .get(this.scope(deckId), now) as { due: number | null }
+      .get(this.scope(deckId), now + LEARN_AHEAD_MS) as { due: number | null }
     return row.due
   }
 

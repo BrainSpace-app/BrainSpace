@@ -30,7 +30,8 @@ export function Study({
   const [session, setSession] = useState<StudySession | null>(null)
   const [revealed, setRevealed] = useState(false)
   const busy = useRef(false)
-  const peak = useRef(0)
+  /** Answers given in this session, for the progress bar. */
+  const answered = useRef(0)
 
   const load = useCallback(async () => {
     setSession(await window.api.study(deckId))
@@ -72,21 +73,52 @@ export function Study({
   useEffect(() => {
     shownAt.current = Date.now()
   }, [item?.card.id])
+  /** What Undo takes back: answers, and suspending a card, latest first. */
+  const done = useRef<({ kind: 'answer' } | { kind: 'suspend'; token: number })[]>([])
   const answer = (rating: Rating): void => {
-    if (item) act(() => window.api.answer(item.card.id, rating, Date.now() - shownAt.current))
+    if (!item) return
+    act(async () => {
+      const { leech, suspended } = await window.api.answer(item.card.id, rating, Date.now() - shownAt.current)
+      if (leech)
+        notify(
+          `Leech: this card keeps being forgotten, so it got the tag “leech”${suspended ? ' and was suspended' : ''}. Consider rewriting it.`
+        )
+      done.current.push({ kind: 'answer' })
+      answered.current++
+    })
   }
   const undo = (): void => {
     act(async () => {
-      if (!(await window.api.undo())) notify('Nothing to undo')
+      for (let last = done.current.pop(); last?.kind === 'suspend'; last = done.current.pop()) {
+        try {
+          await window.api.undoChange(last.token)
+          notify('Card unsuspended')
+          return
+        } catch {
+          // already undone from the toast: take back what came before
+        }
+      }
+      if (await window.api.undo()) answered.current = Math.max(answered.current - 1, 0)
+      else notify('Nothing to undo')
     })
   }
+  /** Takes the card out of studying, until it is unsuspended in the deck's card list; Undo brings it back. */
   const suspend = (): void => {
     if (!item) return
     act(() =>
-      changeCards(() => window.api.setSuspended([item.card.id], true), 'Card suspended', notify, async () => {
-        await load()
-        onChanged()
-      })
+      changeCards(
+        async () => {
+          const token = await window.api.setSuspended([item.card.id], true)
+          done.current.push({ kind: 'suspend', token })
+          return token
+        },
+        'Card suspended: it no longer comes up until you unsuspend it',
+        notify,
+        async () => {
+          await load()
+          onChanged()
+        }
+      )
     )
   }
 
@@ -112,8 +144,9 @@ export function Study({
 
   const { counts } = session
   const left = counts.new + counts.learning + counts.review
-  peak.current = Math.max(peak.current, left)
-  const progress = peak.current === 0 ? 1 : 1 - left / peak.current
+  // answers so far against answers plus cards left: it grows with every answer, also while learning cards
+  // come back (each counts once in "left", however many steps it still has)
+  const progress = left === 0 ? 1 : answered.current / (answered.current + left)
   return (
     <div className="page study">
       <header className="study-header">
@@ -124,7 +157,7 @@ export function Study({
         <div className="row-actions">
           <button onClick={undo} title="Undo last answer (Z)">Undo</button>
           {item && (
-            <button onClick={suspend} title="Stop showing this card">
+            <button onClick={suspend} title="Take this card out of studying (its progress is kept); Undo (Z) or the deck's card list brings it back">
               Suspend
             </button>
           )}
@@ -143,15 +176,11 @@ export function Study({
           <div className="flashcard">
             {/* with "only the answer", the question goes away once the answer shows */}
             {(!revealed || session.showQuestionWithAnswer) && (
-              <>
-                <span className="side-label">Question</span>
-                <CardContent content={item.card.front} side="front" />
-              </>
+              <CardContent content={item.card.front} side="front" />
             )}
             {revealed && (
               <div className="reveal">
                 {session.showQuestionWithAnswer && <hr />}
-                <span className="side-label">Answer</span>
                 <CardContent content={item.card.back} side="back" />
               </div>
             )}

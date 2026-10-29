@@ -247,6 +247,13 @@ export function DeckOptionsModal({
             />
             Show the question together with the answer (otherwise only the answer)
           </label>
+          <label>
+            A card forgotten 8 times (a “leech”)
+            <select value={options.leechAction} onChange={(e) => set('leechAction', e.target.value as 'tag' | 'suspend')}>
+              <option value="tag">gets the tag “leech”</option>
+              <option value="suspend">gets the tag “leech” and is suspended</option>
+            </select>
+          </label>
           <label className="check">
             <input type="checkbox" checked={options.fsrs} onChange={(e) => set('fsrs', e.target.checked)} />
             Use FSRS (otherwise classic SM-2)

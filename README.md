@@ -55,7 +55,8 @@ answers at the end of each topic. It is the app's own page, printed by Chromium 
 is involved; images are scaled down to print size first (`src/renderer/src/components/PrintDialog.tsx`, `print.css`).
 
 A bar at the top shows where you are (All decks › … › deck) and has back and forward (⌘[ ⌘]) and a button to hide the sidebar (⌘\\). The sidebar's edge can be dragged to change its width. The sidebar is a deck navigator: search (⌘K) finds decks and cards, decks fold open, + adds a deck, and
-dragging a deck onto another nests it (onto "All decks" makes it top-level). Each deck opens a dashboard with
+dragging a deck onto another nests it (onto "All decks" makes it top-level). The All decks page starts with the decks studied last (the deck studying was started in, so a parent deck stands
+for its subdecks), to jump back in. Each deck opens a dashboard with
 its progress, today's counts, statistics, subdecks and cards, plus buttons to study and add cards. A deck can
 have an emoji icon and a background image for its dashboard (click the deck's icon); photos are scaled down to 2600 pixels wide when chosen. Dashboard sections (today,
 progress, activity heatmap, subdecks, statistics, cards) can be folded, dragged into another order, set to half
@@ -66,7 +67,7 @@ a background tint, the accent color, the layout (sidebar side and width, content
 list, density), and import, export and backup.
 
 Decks nest to any depth, e.g. degree › semester › subject. Studying, browsing, counting or exporting a deck
-includes its subdecks, within the selected deck's daily limits. As in Anki, a full deck name is written `Parent::Child`: import and export
+includes its subdecks. As in Anki, a full deck name is written `Parent::Child`: import and export
 use it, and typing `Semester 1::Math` as a new deck name creates both levels. Databases from before subdecks
 existed are upgraded: deck names containing `::` (from earlier Anki imports) become real subdecks.
 
@@ -102,6 +103,14 @@ Before an image is inserted you can crop it. HEIC/HEIF photos (e.g. from an iPho
 with macOS's built-in `sips`; on other systems HEIC is not supported.
 Like in Anki, the field stores `<img src="file.png">` and the file is kept in `data/media/`.
 The database backup does not include that folder; copy it separately. Deleting a card leaves its images in place.
+
+Studying follows Anki's v3 scheduler: learning cards due within the learn ahead limit (20 minutes) count as due,
+and are shown early when nothing else is left. Reviews are taken by due day, in random order within a day; new cards
+deck by deck in tree order, spread evenly between the reviews. A card is only taken while its own deck and every deck
+above it (up to the one studied) have room in their daily limits, and the review limit also caps new cards. A card
+forgotten 8 times, then every 4 more, is a leech: it gets the tag "leech" and, if the deck's options say so, is
+suspended. Suspending a card while studying takes it out until it is unsuspended in the deck's card list;
+Undo (Z) takes back suspending as well as answers.
 
 Not ported yet: filtered decks, preview mode, the load balancer, and FSRS parameter optimisation.
 Every review is stored in `revlog`, so parameters can be fitted later.

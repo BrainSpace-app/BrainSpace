@@ -23,6 +23,8 @@ import {
 } from './study'
 
 /** Cards per search; the list asks for more as it scrolls. */
+/** The decks studying was started in, newest first. */
+const RECENT_SETTING = 'recentDecks'
 const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
@@ -87,12 +89,15 @@ export class Service {
       children.set(deck.parentId, [...(children.get(deck.parentId) ?? []), deck])
     }
     const out: DeckInfo[] = []
+    // one read for all decks' counts
+    const tree = this.store.deckTree()
+    const queues = this.store.queueData(null, now, dayStart(now, DEFAULT_CONFIG.rolloverHour))
     const visit = (parentId: number | null, parentPath: string, depth: number): void => {
       const siblings = (children.get(parentId) ?? []).sort((a, b) =>
         a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
       )
       for (const { id, name, icon, cover } of siblings) {
-        const config = this.store.deckConfig(id)
+        const config = tree.config(id)
         const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
         out.push({
           id,
@@ -104,7 +109,7 @@ export class Service {
           icon,
           cover,
           progress: this.store.deckProgress(id),
-          counts: this.store.deckCounts(id, now, dayStart(now, config.rolloverHour), config),
+          counts: this.store.studyQueue(id, now, dayStart(now, config.rolloverHour), tree, queues).counts,
           total: this.store.cardCount(id)
         })
         visit(id, path, depth + 1)
@@ -152,7 +157,8 @@ export class Service {
       learnSteps: c.learnSteps,
       relearnSteps: c.relearnSteps,
       fsrs: c.fsrs,
-      showQuestionWithAnswer: c.showQuestionWithAnswer
+      showQuestionWithAnswer: c.showQuestionWithAnswer,
+      leechAction: c.leechAction
     }
   }
 
@@ -169,7 +175,8 @@ export class Service {
       learnSteps: cleanSteps(o.learnSteps),
       relearnSteps: cleanSteps(o.relearnSteps),
       fsrs: o.fsrs,
-      showQuestionWithAnswer: o.showQuestionWithAnswer !== false
+      showQuestionWithAnswer: o.showQuestionWithAnswer !== false,
+      leechAction: o.leechAction === 'suspend' ? 'suspend' : 'tag'
     })
   }
 
@@ -283,11 +290,40 @@ export class Service {
 
   // --- studying ---
 
+  /**
+   * The decks studied last, newest first: the decks studying was started in (a parent deck stands for its
+   * subdecks), then, for answers from before that was recorded, the decks of the cards answered.
+   */
+  recentDecks(limit = 6): number[] {
+    const decks = this.store.listDecks()
+    const parentOf = new Map(decks.map((d) => [d.id, d.parentId]))
+    const within = (id: number, ancestor: number): boolean => {
+      for (let d: number | null | undefined = id; d != null; d = parentOf.get(d)) if (d === ancestor) return true
+      return false
+    }
+    const started = ((this.settings()[RECENT_SETTING] as { id: number; at: number }[] | undefined) ?? []).filter((r) => parentOf.has(r.id))
+    const answered = this.store.recentlyReviewedDecks(limit * 3).filter((r) => !started.some((s) => within(r.deckId, s.id)))
+    return [...started, ...answered.map((r) => ({ id: r.deckId, at: r.at }))]
+      .sort((a, b) => b.at - a.at)
+      .map((r) => r.id)
+      .filter((id, i, all) => all.indexOf(id) === i)
+      .slice(0, limit)
+  }
+
+  /** Remembers that studying started in this deck, for `recentDecks`. */
+  private noteStudied(deckId: number, now: number): void {
+    const list = (this.settings()[RECENT_SETTING] as { id: number; at: number }[] | undefined) ?? []
+    // once a minute is enough: study() runs for every card
+    if (list[0]?.id === deckId && now - list[0].at < 60_000) return
+    this.setSetting(RECENT_SETTING, [{ id: deckId, at: now }, ...list.filter((r) => r.id !== deckId)].slice(0, 20))
+  }
+
   study(deckId: number): StudySession {
     const now = this.clock()
+    this.noteStudied(deckId, now)
     const config = this.store.deckConfig(deckId)
     const todayStart = dayStart(now, config.rolloverHour)
-    const card = this.store.nextCard(deckId, now, todayStart, config)
+    const { counts, card } = this.store.studyQueue(deckId, now, todayStart)
     let item: StudySession['item'] = null
     if (card) {
       const states = schedulingStates(card, now, config)
@@ -300,14 +336,17 @@ export class Service {
     }
     return {
       item,
-      counts: this.store.deckCounts(deckId, now, todayStart, config),
+      counts,
       nextLearningAt: this.store.nextLearningAt(deckId, now),
       showQuestionWithAnswer: config.showQuestionWithAnswer
     }
   }
 
-  /** `takenMs` is how long the answer took; like Anki, at most a minute counts. */
-  answer(cardId: number, rating: Rating, takenMs = 0): void {
+  /**
+   * `takenMs` is how long the answer took; like Anki, at most a minute counts. Returns whether the card just
+   * became a leech: forgotten as often as the leech threshold (8, then every 4 more lapses), as in Anki.
+   */
+  answer(cardId: number, rating: Rating, takenMs = 0): { leech: boolean; suspended: boolean } {
     const now = this.clock()
     const card = this.store.getCard(cardId)
     if (!card) throw new Error(`card ${cardId} not found`)
@@ -315,6 +354,12 @@ export class Service {
     const next = schedulingStates(card, now, config)[RATING_KEYS[rating]]
     const taken = Math.min(Math.max(Math.round(takenMs) || 0, 0), MAX_ANSWER_MS)
     this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken)
+    const review = next.kind === 'relearning' ? next.review : next.kind === 'review' ? next : null
+    const leech = rating === 1 && review !== null && review.leeched
+    const suspended = leech && config.leechAction === 'suspend'
+    if (leech) this.store.addTag(card.id, 'leech')
+    if (suspended) this.store.setSuspended([card.id], true)
+    return { leech, suspended }
   }
 
   undo(): boolean {

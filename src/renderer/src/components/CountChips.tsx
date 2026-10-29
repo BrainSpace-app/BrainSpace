@@ -2,7 +2,11 @@ import type { Counts } from '../../../shared/api'
 
 const QUEUES: { key: keyof Counts; label: string; title: string }[] = [
   { key: 'new', label: 'New', title: 'New cards left today' },
-  { key: 'learning', label: 'Learning', title: 'Cards in learning' },
+  {
+    key: 'learning',
+    label: 'Learning',
+    title: 'Cards in learning, due within 20 minutes. A card counts once until it passes its last learning step.'
+  },
   { key: 'review', label: 'Due', title: 'Reviews due' }
 ]
 
