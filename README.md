@@ -28,6 +28,7 @@ If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and cr
   - `db.ts` - SQLite storage (`decks`, `cards`, and `revlog` for every answer), with schema migrations
   - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electron dependency
   - `ipc.ts` - connects the service to the UI, plus the native file dialogs
+  - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
   - `media.ts` - the image folder, served to the UI as `bsmedia://media/<file name>`
   - `apkg.ts` - Anki package import (note fields and their images)
   - `stats.ts` - statistics
@@ -62,6 +63,12 @@ Decks nest to any depth, e.g. degree › semester › subject. Studying, browsin
 includes its subdecks, within the selected deck's daily limits. As in Anki, a full deck name is written `Parent::Child`: import and export
 use it, and typing `Semester 1::Math` as a new deck name creates both levels. Databases from before subdecks
 existed are upgraded: deck names containing `::` (from earlier Anki imports) become real subdecks.
+
+An MCP server ([Model Context Protocol](https://modelcontextprotocol.io)) lets AI assistants such as Claude
+work with your cards: list decks, search, add and edit cards, suspend or delete them (with undo), read
+statistics, and study (next card, answer). It is off until switched on in Settings, listens only on
+`127.0.0.1` while the app runs, and needs a bearer token; Settings shows the setup for Claude Code, Claude
+Desktop and other clients. Changes made through it show in the window right away. See `src/main/mcp.ts`.
 
 Card fields use a [Lexical](https://lexical.dev/) rich text editor (bold, italic, underline, lists).
 Code blocks ("</> Code" in the toolbar) are highlighted with [highlight.js](https://highlightjs.org/), which

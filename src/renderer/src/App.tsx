@@ -62,6 +62,19 @@ export function App() {
     reload().catch((e) => notify(errorMessage(e), 'error'))
   }, [reload, notify])
 
+  // an AI assistant changed cards through MCP: show it (a burst of changes reloads once)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const off = window.api.onDataChanged(() => {
+      clearTimeout(timer)
+      timer = setTimeout(() => reload().catch(() => {}), 300)
+    })
+    return () => {
+      clearTimeout(timer)
+      off()
+    }
+  }, [reload])
+
   // the open deck was deleted: go back to the overview
   const routeId = 'id' in route ? route.id : null
   useEffect(() => {

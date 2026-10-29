@@ -6,9 +6,12 @@ import Database from 'better-sqlite3'
 import { MEDIA_SCHEME } from '../shared/api'
 import { Store } from './db'
 import { registerIpc } from './ipc'
+import { McpController } from './mcp'
 import { MediaStore } from './media'
+import { Service } from './service'
 
 let store: Store | undefined
+let mcp: McpController | undefined
 
 protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true } }])
 
@@ -62,7 +65,13 @@ app.whenReady().then(async () => {
   store = new Store(databasePath)
   const media = new MediaStore(join(dataDir, 'media'))
   serveMedia(media)
-  registerIpc(store, media)
+  const service = new Service(store)
+  // tell the windows when an AI assistant changed something through MCP, so they reload
+  mcp = new McpController(service, () => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send('data:changed')
+  })
+  registerIpc(service, store, media, mcp)
+  if (mcp.config().enabled) await mcp.start()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -73,4 +82,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('will-quit', () => store?.close())
+app.on('will-quit', () => {
+  void mcp?.stop()
+  store?.close()
+})

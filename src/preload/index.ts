@@ -41,6 +41,15 @@ const api: BrainSpaceApi = {
   exportCsv: call('data:export'),
   backup: call('data:backup'),
 
+  mcpStatus: call('mcp:status'),
+  mcpConfigure: call('mcp:configure'),
+  mcpNewToken: call('mcp:newToken'),
+  onDataChanged: (handler) => {
+    const listener = (): void => handler()
+    ipcRenderer.on('data:changed', listener)
+    return () => ipcRenderer.removeListener('data:changed', listener)
+  },
+
   onImportProgress: (handler) => {
     const listener = (_: unknown, progress: ImportProgress): void => handler(progress)
     ipcRenderer.on('import:progress', listener)

@@ -243,6 +243,22 @@ export class Service {
     return token
   }
 
+  getCard(id: number): CardRecord {
+    const card = this.store.getCard(id)
+    if (!card) throw new Error(`There is no card ${id}`)
+    return record(card)
+  }
+
+  /**
+   * Adds cards to the deck at `deckPath` (e.g. "Semester 1::Math"), creating its levels if needed.
+   * Cards that are there already (same deck, front and back) are skipped.
+   */
+  addCards(deckPath: string, cards: { front: string; back: string; tags?: string }[]): ImportResult {
+    if (!deckPath.trim()) throw new Error('Name a deck')
+    const rows = cards.map((c) => cleanCard({ deckId: 0, front: c.front, back: c.back, tags: c.tags ?? '' }))
+    return { ...this.store.importCards(rows.map((r) => ({ ...r, deck: deckPath })), 0, this.clock()), skipped: 0 }
+  }
+
   /** The newest cards matching `query`, at most `limit`. */
   searchCards(query: string, deckId: number | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)

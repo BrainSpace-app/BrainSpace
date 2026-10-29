@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
+import { McpSettings } from '../components/McpSettings'
 import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
 import { backup, exportCsv, importApkg } from '../data'
 import { useRun } from '../hooks'
@@ -104,6 +105,8 @@ export function Settings({
           />
         </Row>
       </section>
+
+      <McpSettings notify={notify} />
 
       <section className="panel">
         <h2>Your data</h2>

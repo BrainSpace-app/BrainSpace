@@ -1,4 +1,5 @@
 import type { Heatmap, Stats } from '../main/stats'
+import type { McpConfig, McpStatus } from './mcpTools'
 import type { Rating } from './scheduler'
 
 export type { Heatmap, Stats }
@@ -174,6 +175,14 @@ export interface BrainSpaceApi {
   importCsv(deckId: number): Promise<ImportResult | null>
   exportCsv(deckId: number | null): Promise<ExportResult | null>
   backup(): Promise<string | null>
+  mcpStatus(): Promise<McpStatus>
+  /** Switches the MCP server on or off, or changes its port; it restarts as needed. */
+  mcpConfigure(change: Partial<McpConfig>): Promise<McpStatus>
+  /** Replaces the token; clients need the new one. */
+  mcpNewToken(): Promise<McpStatus>
+  /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
+  onDataChanged(handler: () => void): () => void
+
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void
 }

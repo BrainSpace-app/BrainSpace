@@ -6,14 +6,16 @@ import type { Store } from './db'
 import { importApkgFile } from './importApkg'
 import { heicToJpeg } from './heic'
 import type { MediaStore } from './media'
-import { Service } from './service'
+import { newToken, type McpController } from './mcp'
+import type { McpConfig } from '../shared/mcpTools'
+import type { Service } from './service'
 
 const CSV_FILTER = [{ name: 'Cards (CSV, TSV, text)', extensions: ['csv', 'tsv', 'txt'] }]
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
-export function registerIpc(store: Store, media: MediaStore): void {
-  const service = new Service(store)
+/** Connects the UI to the service (shared with the MCP server, so undo works across both). */
+export function registerIpc(service: Service, store: Store, media: MediaStore, mcp: McpController): void {
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
     ipcMain.handle(channel, (_e, ...args) => fn(...(args as A)))
   }
@@ -45,6 +47,9 @@ export function registerIpc(store: Store, media: MediaStore): void {
   handle('stats:get', (deckId: number | null) => service.stats(deckId))
   handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
   handle('settings:get', () => service.settings())
+  handle('mcp:status', () => mcp.status())
+  handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
+  handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
   handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))
 
   const win = (): BrowserWindow | undefined => BrowserWindow.getFocusedWindow() ?? undefined
