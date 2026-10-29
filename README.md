@@ -45,16 +45,16 @@ If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and cr
 
 Decks with per-deck options (daily limits, learning steps, FSRS or SM-2, desired retention), study with
 keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards, tags, search, statistics,
-CSV/TSV import and export, Anki `.apkg` import (including images), and database backup.
+CSV/TSV import and export, Anki `.apkg` import (including images, the learning progress and the review history; large packages show a progress bar), and database backup.
 
-The sidebar is a deck navigator: search (⌘K) finds decks and cards, decks fold open, + adds a deck, and
+A bar at the top shows where you are (All decks › … › deck) and has back and forward (⌘[ ⌘]) and a button to hide the sidebar (⌘\\). The sidebar's edge can be dragged to change its width. The sidebar is a deck navigator: search (⌘K) finds decks and cards, decks fold open, + adds a deck, and
 dragging a deck onto another nests it (onto "All decks" makes it top-level). Each deck opens a dashboard with
 its progress, today's counts, statistics, subdecks and cards, plus buttons to study and add cards. A deck can
 have an emoji icon and a background image for its dashboard (click the deck's icon). Dashboard sections (today,
 progress, activity heatmap, subdecks, statistics, cards) can be folded, dragged into another order, set to half
 or full width, and hidden; the layout is stored in the database, like the appearance settings. The activity
 heatmap shows a year of study days with the daily average, share of days learned and streaks; answer times are
-recorded from this version on. Settings has the theme,
+recorded from this version on. Importing an Anki package again gives cards that were imported before, and never studied here, their Anki progress. Settings has the theme,
 a background tint, the accent color, the layout (sidebar side and width, content width, subdecks as tiles or a
 list, density), and import, export and backup.
 
@@ -64,6 +64,9 @@ use it, and typing `Semester 1::Math` as a new deck name creates both levels. Da
 existed are upgraded: deck names containing `::` (from earlier Anki imports) become real subdecks.
 
 Card fields use a [Lexical](https://lexical.dev/) rich text editor (bold, italic, underline, lists).
+Code blocks ("</> Code" in the toolbar) are highlighted with [highlight.js](https://highlightjs.org/), which
+detects the language unless one is chosen; it loads only when a card shows code. Code from Anki's syntax
+highlighting add-on (a table of line numbers next to the code) becomes a plain code block.
 Formulas use Anki's delimiters, `\( inline \)` and `\[ display \]`, and are typeset with MathJax
 (loaded only when a card contains a formula). In the editor, formulas are shown typeset; "∑ Math" or a click
 on a formula opens a dialog with highlighted TeX and a live preview. Typing `\( … \)` also creates a formula.

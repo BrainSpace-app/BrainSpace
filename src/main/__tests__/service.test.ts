@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ImportedProgress } from '../../shared/csv'
 import { Store } from '../db'
 import { Service } from '../service'
 
@@ -119,6 +120,35 @@ describe('subdecks', () => {
     expect(() => service.moveDeck(b.id, c.id)).toThrow('already exists')
   })
 
+  it('undoes deleting a deck, with its subdecks, cards, options, icon and history', () => {
+    const a = service.createDeck('A')
+    const b = service.createDeck('B', a.id)
+    service.setDeckOptions(b.id, { ...service.getDeckOptions(b.id), newPerDay: 7 })
+    service.setDeckLook(a.id, { icon: '📚', cover: null })
+    const card = add('x', 'y', b.id)
+    service.answer(card.id, 3)
+    const before = service.decks()
+    const cardBefore = service.searchCards('x', null)
+
+    const token = service.deleteDeck(a.id)
+    expect(paths()).toEqual(['Default'])
+    service.createDeck('C') // gets a new id, not A's
+    service.undoChange(token)
+    expect(service.decks().filter((d) => d.name !== 'C')).toEqual(before)
+    expect(service.getDeckOptions(b.id).newPerDay).toBe(7)
+    expect(service.searchCards('x', null)).toEqual(cardBefore)
+    expect(service.heatmap(null).today.count).toBe(1)
+  })
+
+  it('restores a subdeck at the top level when its parent is gone meanwhile', () => {
+    const a = service.createDeck('A')
+    const b = service.createDeck('B', a.id)
+    const token = service.deleteDeck(b.id)
+    service.deleteDeck(a.id)
+    service.undoChange(token)
+    expect(paths()).toEqual(['B', 'Default'])
+  })
+
   it('deletes a deck with its subdecks and their cards, but never every deck', () => {
     const a = service.createDeck('A')
     const b = service.createDeck('B', a.id)
@@ -162,20 +192,22 @@ describe('cards', () => {
 
     const suspended = service.setSuspended([a.id, b.id], true)
     expect(service.searchCards('', null).every((c) => c.suspended)).toBe(true)
-    service.undoCardChange(suspended)
+    service.undoChange(suspended)
     expect(service.searchCards('', null).some((c) => c.suspended)).toBe(false)
 
     const reset = service.resetCards([a.id])
-    service.undoCardChange(reset)
+    service.undoChange(reset)
     expect(service.searchCards('a', null)[0]).toEqual(learning)
 
     const deleted = service.deleteCards([a.id, b.id])
     expect(service.searchCards('', null)).toHaveLength(0)
     add('c') // must not take a deleted card's id
-    service.undoCardChange(deleted)
+    service.undoChange(deleted)
     expect(service.searchCards('', null).map((c) => c.front).sort()).toEqual(['a', 'b', 'c'])
     expect(service.searchCards('a', null)[0]).toEqual(learning)
-    expect(() => service.undoCardChange(deleted)).toThrow('no longer')
+    expect(() => service.undoChange(deleted)).toThrow('no longer')
+    // the answer to card a is part of the history again
+    expect(service.heatmap(null).today.count).toBe(1)
   })
 
   it('rejects empty fronts and backs', () => {
@@ -351,8 +383,8 @@ describe('import / export', () => {
 
     const other = new Store(join(dir, 'other.db'))
     const target = new Service(other, () => now)
-    expect(target.importText(text, 1)).toEqual({ added: 2, duplicates: 0, skipped: 0, decksCreated: 1 })
-    expect(target.importText(text, 1)).toEqual({ added: 0, duplicates: 2, skipped: 0, decksCreated: 0 })
+    expect(target.importText(text, 1)).toEqual({ added: 2, updated: 0, duplicates: 0, skipped: 0, decksCreated: 1 })
+    expect(target.importText(text, 1)).toEqual({ added: 0, updated: 0, duplicates: 2, skipped: 0, decksCreated: 0 })
     const cards = target.searchCards('', null)
     expect(cards.map((c) => [c.front, c.back, c.tags, c.deckName]).sort()).toEqual([
       ['Hund', 'dog, "the"', '', 'Default'],
@@ -375,6 +407,27 @@ describe('import / export', () => {
       'Zelle,cell,,School::Biology',
       'Atom,atom,,School::Chemistry'
     ])
+  })
+
+  it('takes over learning progress from Anki, also for cards imported before but never studied', () => {
+    const progress: ImportedProgress = {
+      state: { kind: 'review', scheduledDays: 10, elapsedDays: 0, easeFactor: 2.5, lapses: 0, leeched: false, memoryState: null },
+      due: now + 3 * DAY,
+      reps: 4,
+      lastReview: now - 7 * DAY,
+      suspended: false,
+      reviews: [{ reviewedAt: now - 7 * DAY, rating: 3, takenMs: 5000, kindBefore: 'review', due: now + 3 * DAY }]
+    }
+    const row = { front: 'Katze', back: 'cat', tags: '', deck: 'Tiere' }
+    // first imported without progress (as before this version), then again with it
+    expect(store.importCards([row], 1, now)).toMatchObject({ added: 1 })
+    expect(store.importCards([{ ...row, progress }], 1, now)).toMatchObject({ added: 0, updated: 1, duplicates: 0 })
+    expect(service.searchCards('Katze', null)[0]).toMatchObject({ kind: 'review', reps: 4, due: now + 3 * DAY })
+    expect(service.stats(null).history.at(-8)?.count).toBe(1)
+    // the imported answer is history, not something to undo
+    expect(service.undo()).toBe(false)
+    // studied since: a later import does not overwrite it
+    expect(store.importCards([{ ...row, progress }], 1, now)).toMatchObject({ updated: 0, duplicates: 1 })
   })
 
   it('imports tab-separated text without a header into the chosen deck', () => {
@@ -420,6 +473,23 @@ describe('migration', () => {
     old.close()
   })
 
+  it('keeps the review history when migrations rebuild the cards and decks tables', () => {
+    const file = join(dir, 'history.db')
+    const first = new Store(file)
+    const s1 = new Service(first, () => now)
+    const card = s1.addCard({ deckId: 1, front: 'Hund', back: 'dog', tags: '' })
+    s1.answer(card.id, 3)
+    s1.answer(card.id, 3)
+    first.close()
+    const raw = new Database(file)
+    raw.exec('ALTER TABLE revlog DROP COLUMN imported')
+    raw.pragma('user_version = 5') // run the table rebuilds of versions 6 and 7 again
+    raw.close()
+    const again = new Store(file)
+    expect(new Service(again, () => now).heatmap(null).today.count).toBe(2)
+    again.close()
+  })
+
   it('turns flat "Parent::Child" deck names from earlier Anki imports into subdecks', () => {
     const file = join(dir, 'v2.db')
     new Store(file).close()
@@ -428,6 +498,7 @@ describe('migration', () => {
       DROP TABLE decks;
       DROP TABLE settings;
       ALTER TABLE revlog DROP COLUMN taken_ms;
+      ALTER TABLE revlog DROP COLUMN imported;
       CREATE TABLE decks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
         config TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
       INSERT INTO decks (id, name, created_at) VALUES (1, 'Default', 0), (2, 'Uni::Math', 0), (3, 'Uni', 0),

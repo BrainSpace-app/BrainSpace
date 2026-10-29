@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import { displayPath, hasChildren, subtreeIds, totals } from '../decks'
 import { useRun } from '../hooks'
@@ -6,6 +6,7 @@ import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
 import { ChevronIcon, GearIcon, HomeIcon, Logo, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
+import { useContextMenu } from './RowMenu'
 import { DeckIcon, IconButton, NameForm } from './ui'
 
 const CARD_RESULTS = 12
@@ -23,9 +24,11 @@ export function Sidebar({
   onOpen,
   onOpenCard,
   onSettings,
+  onDeleteDeck,
   settingsOpen,
   reload,
-  notify
+  notify,
+  resizer
 }: {
   decks: DeckInfo[]
   /** The deck whose dashboard is shown; null for "All decks", undefined for other pages. */
@@ -33,9 +36,13 @@ export function Sidebar({
   onOpen: (id: number | null) => void
   onOpenCard: (card: CardRecord) => void
   onSettings: () => void
+  /** Asks to delete a deck, with its subdecks and cards. */
+  onDeleteDeck: (deck: DeckInfo) => void
   settingsOpen: boolean
   reload: () => Promise<void>
   notify: Notify
+  /** The handle on the sidebar's edge to change its width. */
+  resizer: ReactNode
 }) {
   const [query, setQuery] = useState('')
   const [cards, setCards] = useState<CardRecord[]>([])
@@ -46,6 +53,7 @@ export function Sidebar({
   const [dropTarget, setDropTarget] = useState<number | 'top' | null>(null)
   const expandTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const searchInput = useRef<HTMLInputElement>(null)
+  const context = useContextMenu()
 
   const run = useRun(notify)
 
@@ -166,6 +174,7 @@ export function Sidebar({
 
   return (
     <aside className="sidebar">
+      {resizer}
       <div className="brand">
         <Logo />
         BrainSpace
@@ -267,8 +276,22 @@ export function Sidebar({
                   title={displayPath(deck.path)}
                   draggable
                   onClick={() => onOpen(deck.id)}
+                  onContextMenu={(e) =>
+                    context.show(e, [
+                      ['Open', () => onOpen(deck.id)],
+                      [
+                        'New subdeck',
+                        () => {
+                          setOpen([deck.id], true)
+                          setAdding(deck.id)
+                        }
+                      ],
+                      ['Delete…', () => onDeleteDeck(deck), true]
+                    ])
+                  }
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') onOpen(deck.id)
+                    if (e.key === 'Delete' || e.key === 'Backspace') onDeleteDeck(deck)
                     if (parent && e.key === 'ArrowRight') setOpen([deck.id], true)
                     if (parent && e.key === 'ArrowLeft') setOpen([deck.id], false)
                   }}
@@ -319,6 +342,8 @@ export function Sidebar({
           )}
         </nav>
       )}
+
+      {context.menu}
 
       <div className="sidebar-foot">
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>

@@ -15,14 +15,13 @@ const BUTTONS: { rating: Rating; label: string }[] = [
 
 export function Study({
   deckId,
-  deckPath,
+  deckName,
   onDone,
   onChanged,
   notify
 }: {
   deckId: number
-  /** Anki-style full name; the parent decks are shown above the title. */
-  deckPath: string
+  deckName: string
   onDone: () => void
   /** Called after cards were answered so deck counts can be refreshed. */
   onChanged: () => void
@@ -96,6 +95,7 @@ export function Study({
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (e.key === 'Escape') return onDone()
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
       if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
@@ -111,8 +111,6 @@ export function Study({
   if (!session) return <div className="page" />
 
   const { counts } = session
-  const parents = deckPath.split('::')
-  const name = parents.pop()
   const left = counts.new + counts.learning + counts.review
   peak.current = Math.max(peak.current, left)
   const progress = peak.current === 0 ? 1 : 1 - left / peak.current
@@ -120,8 +118,7 @@ export function Study({
     <div className="page study">
       <header className="study-header">
         <div>
-          {parents.length > 0 && <div className="muted small crumbs">{parents.join(' › ')}</div>}
-          <h1>{name}</h1>
+          <h1>{deckName}</h1>
           <CountChips counts={counts} active={item?.queue} />
         </div>
         <div className="row-actions">
@@ -131,6 +128,9 @@ export function Study({
               Suspend
             </button>
           )}
+          <button onClick={onDone} title="Stop studying and go back to the deck (Esc)">
+            End
+          </button>
         </div>
       </header>
 

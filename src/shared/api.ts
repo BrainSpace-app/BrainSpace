@@ -103,9 +103,18 @@ export interface StudySession {
 
 export interface ImportResult {
   added: number
+  /** Cards that were there already, never studied, and got their progress from the package. */
+  updated: number
   duplicates: number
   skipped: number
   decksCreated: number
+}
+
+/** Sent while an Anki package is imported. `done` stops it; the import has then finished or failed. */
+export interface ImportProgress {
+  phase: 'reading' | 'images' | 'cards' | 'done'
+  done: number
+  total: number
 }
 
 export interface ExportResult {
@@ -122,19 +131,20 @@ export interface BrainSpaceApi {
   moveDeck(id: number, parentId: number | null): Promise<void>
   /** Icon and dashboard background image (a file name from `saveImage`). */
   setDeckLook(id: number, look: DeckLook): Promise<void>
-  deleteDeck(id: number): Promise<void>
+  /** Deletes the deck with its subdecks and cards. Returns a token for `undoChange`. */
+  deleteDeck(id: number): Promise<number>
   getDeckOptions(id: number): Promise<DeckOptions>
   setDeckOptions(id: number, options: DeckOptions): Promise<void>
 
   addCard(input: CardInput): Promise<CardView>
   updateCard(id: number, input: CardInput): Promise<void>
-  // These return a token for `undoCardChange`.
+  // These return a token for `undoChange`.
   deleteCards(ids: number[]): Promise<number>
   setSuspended(ids: number[], suspended: boolean): Promise<number>
   /** Make a card new again; its review history is kept. */
   resetCards(ids: number[]): Promise<number>
-  /** Puts the cards back as they were before the change. */
-  undoCardChange(token: number): Promise<void>
+  /** Undoes a change to cards, or deleting a deck: puts everything back as it was. */
+  undoChange(token: number): Promise<void>
   searchCards(query: string, deckId: number | null): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
   saveImage(name: string, data: Uint8Array): Promise<string>
@@ -160,4 +170,6 @@ export interface BrainSpaceApi {
   importCsv(deckId: number): Promise<ImportResult | null>
   exportCsv(deckId: number | null): Promise<ExportResult | null>
   backup(): Promise<string | null>
+  /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
+  onImportProgress(handler: (progress: ImportProgress) => void): () => void
 }

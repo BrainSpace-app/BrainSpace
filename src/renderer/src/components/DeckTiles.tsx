@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react'
 import { mediaUrl, type DeckInfo } from '../../../shared/api'
 import { dueOf } from '../decks'
 import { plural } from '../util'
@@ -9,17 +10,19 @@ export function DeckTile({
   deck,
   decks,
   onOpen,
-  onStudy
+  onStudy,
+  onContextMenu
 }: {
   deck: DeckInfo
   decks: DeckInfo[]
   onOpen: (id: number) => void
   onStudy: (id: number) => void
+  onContextMenu: (e: MouseEvent) => void
 }) {
   const due = dueOf(deck)
   const subdecks = decks.filter((d) => d.parentId === deck.id).length
   return (
-    <div className="deck-tile" role="button" tabIndex={0} onClick={() => onOpen(deck.id)} onKeyDown={(e) => e.key === 'Enter' && onOpen(deck.id)}>
+    <div className="deck-tile" role="button" tabIndex={0} onClick={() => onOpen(deck.id)} onKeyDown={(e) => e.key === 'Enter' && onOpen(deck.id)} onContextMenu={onContextMenu}>
       {deck.cover && <div className="tile-cover" style={{ backgroundImage: `url("${mediaUrl(deck.cover)}")` }} />}
       <div className="tile-body">
         <div className="tile-head">

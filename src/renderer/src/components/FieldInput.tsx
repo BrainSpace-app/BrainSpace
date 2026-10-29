@@ -39,6 +39,9 @@ import { errorMessage, type Notify } from '../util'
 import { $createMathNode, $isMathNode, MathNode, OPEN_MATH_COMMAND, registerMathTransform } from '../editor/MathNode'
 import { canCrop, CropDialog, type PendingImage } from './CropDialog'
 import { MathDialog } from './MathDialog'
+import { CodeDialog } from './CodeDialog'
+import { $createCodeNode, $isCodeNode, CodeNode, OPEN_CODE_COMMAND } from '../editor/CodeNode'
+import { normalizeCode } from '../code'
 import { imagesOf, readImage } from '../images'
 
 const IMPORT_TAG = 'field-import'
@@ -50,7 +53,7 @@ let nextImageId = 0
 
 /** Loads a stored field. Plain text (from CSV or older cards) keeps its line breaks. */
 function $importField(editor: LexicalEditor, value: string): void {
-  const html = /<[a-z!/]/i.test(value) ? value : escapeHtml(value).replace(/\r?\n/g, '<br>')
+  const html = /<[a-z!/]/i.test(value) ? normalizeCode(value) : escapeHtml(value).replace(/\r?\n/g, '<br>')
   const dom = new DOMParser().parseFromString(html, 'text/html')
   const root = $getRoot()
   root.clear()
@@ -66,7 +69,8 @@ function $exportField(editor: LexicalEditor): string {
   const body = doc.body
   for (const el of body.querySelectorAll('*')) {
     for (const { name } of [...el.attributes]) {
-      if (!(el.tagName === 'IMG' && name === 'src')) el.removeAttribute(name)
+      const keep = (el.tagName === 'IMG' && name === 'src') || (el.tagName === 'PRE' && name === 'data-language')
+      if (!keep) el.removeAttribute(name)
     }
   }
   // Lexical writes bold text as <b><strong>…</strong></b>
@@ -162,6 +166,26 @@ function MathPlugin({ onOpen }: { onOpen: (key: NodeKey, tex: string, display: b
   return null
 }
 
+/** Clicking a code block opens the code dialog. */
+function CodePlugin({ onOpen }: { onOpen: (key: NodeKey, code: string, language: string) => void }) {
+  const [editor] = useLexicalComposerContext()
+  const onOpenRef = useRef(onOpen)
+  onOpenRef.current = onOpen
+  useEffect(
+    () =>
+      editor.registerCommand(
+        OPEN_CODE_COMMAND,
+        ({ key, code, language }) => {
+          onOpenRef.current(key, code, language)
+          return true
+        },
+        COMMAND_PRIORITY_LOW
+      ),
+    [editor]
+  )
+  return null
+}
+
 /** The node directly before or after a collapsed caret, if any. */
 function $nodeBesideCaret(backward: boolean): LexicalNode | null {
   const sel = $getSelection()
@@ -247,7 +271,15 @@ const FORMATS: { format: TextFormatType; label: ReactNode; title: string }[] = [
   { format: 'underline', label: <u>U</u>, title: 'Underline (⌘/Ctrl + U)' }
 ]
 
-function Toolbar({ onAddImage, onAddMath }: { onAddImage: () => void; onAddMath: () => void }) {
+function Toolbar({
+  onAddImage,
+  onAddMath,
+  onAddCode
+}: {
+  onAddImage: () => void
+  onAddMath: () => void
+  onAddCode: () => void
+}) {
   const [editor] = useLexicalComposerContext()
   const [active, setActive] = useState<ReadonlySet<TextFormatType>>(new Set())
 
@@ -291,6 +323,9 @@ function Toolbar({ onAddImage, onAddMath }: { onAddImage: () => void; onAddMath:
       <button type="button" title="Insert formula (or type \( … \))" onMouseDown={keepFocus} onClick={onAddMath}>
         ∑ Math
       </button>
+      <button type="button" title="Insert a code block, highlighted for its language" onMouseDown={keepFocus} onClick={onAddCode}>
+        {'</>'} Code
+      </button>
       <button type="button" title="Add image (or paste or drop one)" onMouseDown={keepFocus} onClick={onAddImage}>
         Image
       </button>
@@ -302,7 +337,7 @@ const FIELD_EXTENSION = defineExtension({
   name: '@brainspace/field',
   namespace: 'BrainSpaceField',
   dependencies: [RichTextExtension, HistoryExtension, ListExtension],
-  nodes: [ImageNode, MathNode],
+  nodes: [ImageNode, MathNode, CodeNode],
   theme: { paragraph: 'editor-p', text: { underline: 'editor-u', strikethrough: 'editor-s' } },
   onError: (e) => console.error(e)
 })
@@ -402,6 +437,50 @@ export function FieldInput({
     editor.focus()
   }
 
+  // the code block being edited: an existing node, or a new one for where the selection was
+  const [code, setCode] = useState<{ key?: NodeKey; code: string; language: string; selection: BaseSelection | null } | null>(null)
+
+  const addCode = (): void => {
+    ref.current?.getEditorState().read(() => {
+      const selection = $getSelection()
+      setCode({ code: selection?.getTextContent() ?? '', language: '', selection: selection?.clone() ?? null })
+    })
+  }
+
+  const saveCode = (text: string, language: string): void => {
+    const editor = ref.current
+    if (!editor || !code) return
+    editor.update(() => {
+      if (code.key) {
+        const node = $getNodeByKey(code.key)
+        if ($isCodeNode(node)) node.setCode(text, language)
+        return
+      }
+      try {
+        if (code.selection) {
+          code.selection.getNodes()
+          $setSelection(code.selection)
+        }
+      } catch {
+        $setSelection(null)
+      }
+      if (!$getSelection()) $getRoot().selectEnd()
+      const node = $createCodeNode(text, language)
+      $insertNodes([node])
+      // keep a line to type on below the block
+      if (!node.getNextSibling()) node.insertAfter($createParagraphNode())
+      node.selectNext(0, 0)
+    })
+    setCode(null)
+    editor.focus()
+  }
+
+  const removeCode = (): void => {
+    const key = code?.key
+    if (key) ref.current?.update(() => $getNodeByKey(key)?.remove())
+    setCode(null)
+  }
+
   const removeMath = (): void => {
     const key = math?.key
     if (key) ref.current?.update(() => $getNodeByKey(key)?.remove())
@@ -415,13 +494,14 @@ export function FieldInput({
       </label>
       <LexicalExtensionComposer extension={FIELD_EXTENSION} contentEditable={null}>
         <div className="editor">
-          <Toolbar onAddImage={() => fileRef.current?.click()} onAddMath={addMath} />
+          <Toolbar onAddImage={() => fileRef.current?.click()} onAddMath={addMath} onAddCode={addCode} />
           <ContentEditable id={id} className="editor-input" autoFocus={autoFocus} />
         </div>
         <ValuePlugin value={value} onChange={onChange} />
         <InputPlugin onImages={addImages} />
         <CaretPlugin />
         <MathPlugin onOpen={(key, tex, display) => setMath({ key, tex, display, selection: null })} />
+        <CodePlugin onOpen={(key, text, language) => setCode({ key, code: text, language, selection: null })} />
         <EditorRefPlugin editorRef={ref} />
       </LexicalExtensionComposer>
       <input
@@ -444,6 +524,16 @@ export function FieldInput({
             nextCrop()
             insertImages([image])
           }}
+        />
+      )}
+      {code && (
+        <CodeDialog
+          code={code.code}
+          language={code.language}
+          isNew={!code.key}
+          onSave={saveCode}
+          onDelete={removeCode}
+          onCancel={() => setCode(null)}
         />
       )}
       {math && (

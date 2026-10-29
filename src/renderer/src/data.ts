@@ -6,6 +6,7 @@ import { plural, type Notify } from './util'
 
 function importSummary(r: ImportResult): string {
   const parts = [`${plural(r.added, 'card')} added`]
+  if (r.updated) parts.push(`${plural(r.updated, 'card')} updated with their Anki progress`)
   if (r.duplicates) parts.push(`${plural(r.duplicates, 'duplicate')} skipped`)
   if (r.skipped) parts.push(`${plural(r.skipped, 'invalid row')} skipped`)
   if (r.decksCreated) parts.push(`${plural(r.decksCreated, 'deck')} created`)
@@ -49,7 +50,7 @@ export async function changeCards(
   const token = await change()
   await refresh()
   notify(message, 'ok', async () => {
-    await window.api.undoCardChange(token)
+    await window.api.undoChange(token)
     await refresh()
   })
 }

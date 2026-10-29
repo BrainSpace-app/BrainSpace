@@ -6,7 +6,7 @@ import { useRun } from '../hooks'
 import { readImage } from '../images'
 import { plural, type Notify } from '../util'
 import { DeckSelect } from './DeckSelect'
-import { DangerButton, Modal } from './Modal'
+import { Modal } from './Modal'
 import { DialogButtons } from './ui'
 
 /** Icons to pick from; any other emoji can be typed. */
@@ -127,13 +127,16 @@ export function DeckOptionsModal({
   decks,
   notify,
   onClose,
-  onSaved
+  onSaved,
+  onDelete
 }: {
   deck: DeckInfo
   decks: DeckInfo[]
   notify: Notify
   onClose: () => void
   onSaved: () => Promise<void>
+  /** Asks to delete the deck (see `DeleteDeckDialog`). */
+  onDelete: () => void
 }) {
   const [name, setName] = useState(deck.name)
   const [parentId, setParentId] = useState(deck.parentId)
@@ -169,11 +172,6 @@ export function DeckOptionsModal({
       await onSaved()
     })
 
-  const remove = (): Promise<void> =>
-    run(async () => {
-      await window.api.deleteDeck(deck.id)
-      await onSaved()
-    })
 
   const set = <K extends keyof DeckOptions>(key: K, value: DeckOptions[K]): void =>
     setOptions((o) => (o ? { ...o, [key]: value } : o))
@@ -185,10 +183,9 @@ export function DeckOptionsModal({
       footer={
         <>
           {canDelete && (
-            <DangerButton
-              label={subdecks ? `Delete with ${plural(subdecks, 'subdeck')}` : 'Delete deck'}
-              onConfirm={remove}
-            />
+            <button className="danger" onClick={onDelete}>
+              {subdecks ? `Delete with ${plural(subdecks, 'subdeck')}…` : 'Delete deck…'}
+            </button>
           )}
           <DialogButtons onCancel={onClose} onConfirm={save} disabled={!options} />
         </>
@@ -263,6 +260,48 @@ export function DeckOptionsModal({
           )}
         </div>
       )}
+    </Modal>
+  )
+}
+
+/** Confirms deleting a deck, saying what goes with it. The toast afterwards can undo it. */
+export function DeleteDeckDialog({
+  deck,
+  decks,
+  onConfirm,
+  onClose
+}: {
+  deck: DeckInfo
+  decks: DeckInfo[]
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  const subdecks = subtreeIds(decks, deck.id).size - 1
+  const parts = [subdecks > 0 && plural(subdecks, 'subdeck'), deck.total > 0 && plural(deck.total, 'card')].filter(Boolean)
+  return (
+    <Modal
+      title={`Delete “${deck.name}”?`}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="spacer" />
+          <button onClick={onClose}>Cancel</button>
+          <button className="danger-solid" autoFocus onClick={onConfirm}>
+            Delete
+          </button>
+        </>
+      }
+    >
+      <p className="dialog-text">
+        {parts.length > 0 ? (
+          <>
+            This also deletes <b>{parts.join(' and ')}</b>, with their review history.
+          </>
+        ) : (
+          'The deck is empty.'
+        )}{' '}
+        You can undo this right afterwards.
+      </p>
     </Modal>
   )
 }

@@ -1,11 +1,11 @@
 import { BrowserWindow, dialog, ipcMain, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
-import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportResult } from '../shared/api'
+import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult } from '../shared/api'
 import type { Rating } from '../shared/scheduler'
 import type { Store } from './db'
-import { readApkg } from './apkg'
+import { importApkgFile } from './importApkg'
 import { heicToJpeg } from './heic'
-import { renameMediaRefs, type MediaStore } from './media'
+import type { MediaStore } from './media'
 import { Service } from './service'
 
 const CSV_FILTER = [{ name: 'Cards (CSV, TSV, text)', extensions: ['csv', 'tsv', 'txt'] }]
@@ -32,7 +32,7 @@ export function registerIpc(store: Store, media: MediaStore): void {
   handle('cards:delete', (ids: number[]) => service.deleteCards(ids))
   handle('cards:suspend', (ids: number[], suspended: boolean) => service.setSuspended(ids, suspended))
   handle('cards:reset', (ids: number[]) => service.resetCards(ids))
-  handle('cards:undo', (token: number) => service.undoCardChange(token))
+  handle('undo:change', (token: number) => service.undoChange(token))
   handle('cards:search', (query: string, deckId: number | null) => service.searchCards(query, deckId))
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
@@ -61,19 +61,17 @@ export function registerIpc(store: Store, media: MediaStore): void {
     return service.importText(readFileSync(r.filePaths[0], 'utf8'), deckId)
   })
 
-  handle('data:importApkg', async (): Promise<ImportResult | null> => {
+  ipcMain.handle('data:importApkg', async (event): Promise<ImportResult | null> => {
     const r = await open({ properties: ['openFile'], filters: [{ name: 'Anki deck package', extensions: ['apkg'] }] })
     if (r.canceled || !r.filePaths.length) return null
-    const { rows, skipped, media: files } = readApkg(readFileSync(r.filePaths[0]))
-    const renamed = new Map<string, string>()
-    for (const file of files) {
-      const stored = media.save(file.name, file.data)
-      if (stored !== file.name) renamed.set(file.name, stored)
+    const send = (progress: ImportProgress): void => {
+      if (!event.sender.isDestroyed()) event.sender.send('import:progress', progress)
     }
-    const fixed = renamed.size
-      ? rows.map((row) => ({ ...row, front: renameMediaRefs(row.front, renamed), back: renameMediaRefs(row.back, renamed) }))
-      : rows
-    return { ...store.importCards(fixed, 0, Date.now()), skipped }
+    try {
+      return await importApkgFile(r.filePaths[0], store, media, send)
+    } finally {
+      send({ phase: 'done', done: 1, total: 1 })
+    }
   })
 
   handle('data:export', async (deckId: number | null): Promise<ExportResult | null> => {

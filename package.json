@@ -23,6 +23,7 @@
     "dompurify": "^3.4.17",
     "fflate": "^0.8.3",
     "fzstd": "^0.1.1",
+    "highlight.js": "^11.11.1",
     "lexical": "^0.52.0",
     "mathjax-full": "^3.2.2",
     "react": "^19.3.1",

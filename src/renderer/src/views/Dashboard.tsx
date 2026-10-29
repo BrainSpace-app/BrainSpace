@@ -9,10 +9,10 @@ import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
 import { PlusIcon, StudyIcon } from '../components/Icons'
-import { RowMenu, type MenuItem } from '../components/RowMenu'
+import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon } from '../components/ui'
-import { exportCsv, importCsv } from '../data'
-import { summaryOf, totals } from '../decks'
+import { exportCsv, importApkg, importCsv } from '../data'
+import { dueOf, summaryOf, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
@@ -26,6 +26,7 @@ export function Dashboard({
   onOpen,
   onStudy,
   onAdd,
+  onDeleteDeck,
   reload,
   notify
 }: {
@@ -37,6 +38,7 @@ export function Dashboard({
   onOpen: (id: number | null) => void
   onStudy: (id: number) => void
   onAdd: (deckId: number | null) => void
+  onDeleteDeck: (deck: DeckInfo) => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -52,6 +54,7 @@ export function Dashboard({
 
   const stats = useLoad(() => window.api.stats(deckId), [deckId, version], notify)
   const run = useRun(notify)
+  const context = useContextMenu()
 
   useEffect(() => {
     setAddingSub(false)
@@ -102,13 +105,6 @@ export function Dashboard({
 
   const { counts, progress, due, total } = deck ? summaryOf(deck) : totals(decks)
 
-  const ancestors: DeckInfo[] = []
-  for (let p = deck?.parentId; p != null; ) {
-    const parent = decks.find((d) => d.id === p)
-    if (!parent) break
-    ancestors.unshift(parent)
-    p = parent.parentId
-  }
 
   const hidden = sections.filter((s) => s.hidden)
   const menu: MenuItem[] = [
@@ -118,10 +114,12 @@ export function Dashboard({
           ['Icon & background…', () => setDialog('look')],
           ['Options…', () => setDialog('options')],
           ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
-          ['Export CSV…', () => run(() => exportCsv(deck.id, notify))]
+          ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
+          ['Delete deck…', () => onDeleteDeck(deck), true]
         ]
       : [
           ['New deck', openSubdeckForm],
+          ['Import Anki package…', () => run(() => importApkg(notify, reload))],
           ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))]
         ]) as MenuItem[]),
     ...hidden.map((s): MenuItem => [`Show “${titleOf(s.id, deck)}”`, () => change(s.id, { hidden: false })]),
@@ -162,7 +160,20 @@ export function Dashboard({
           )}
           <div className={`deck-tiles ${layout}`}>
             {children.map((d) => (
-              <DeckTile key={d.id} deck={d} decks={decks} onOpen={onOpen} onStudy={onStudy} />
+              <DeckTile
+                key={d.id}
+                deck={d}
+                decks={decks}
+                onOpen={onOpen}
+                onStudy={onStudy}
+                onContextMenu={(e) =>
+                  context.show(e, [
+                    ['Open', () => onOpen(d.id)],
+                    ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem] : []),
+                    ['Delete…', () => onDeleteDeck(d), true]
+                  ])
+                }
+              />
             ))}
             {addingSub && (
               <NewDeckTile
@@ -257,19 +268,6 @@ export function Dashboard({
       <div className="page wide">
         <header className="dash-header">
           <div className="dash-title">
-            <nav className="crumbs small" aria-label="Breadcrumb">
-              <button className="link" onClick={() => onOpen(null)}>
-                All decks
-              </button>
-              {ancestors.map((a) => (
-                <span key={a.id}>
-                  {' › '}
-                  <button className="link" onClick={() => onOpen(a.id)}>
-                    {a.name}
-                  </button>
-                </span>
-              ))}
-            </nav>
             <h1>
               {deck ? (
                 <button className="big-icon" title="Change icon & background" onClick={() => setDialog('look')}>
@@ -320,6 +318,7 @@ export function Dashboard({
             </Section>
           ))}
         </div>
+        {context.menu}
         {hidden.length > 0 && (
           <p className="muted small hidden-note">
             Hidden:{' '}
@@ -344,6 +343,10 @@ export function Dashboard({
           onSaved={async () => {
             setDialog(null)
             await reload()
+          }}
+          onDelete={() => {
+            setDialog(null)
+            onDeleteDeck(deck)
           }}
         />
       )}

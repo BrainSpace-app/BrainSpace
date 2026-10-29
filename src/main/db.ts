@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
-import type { ImportRow } from '../shared/csv'
+import type { ImportedProgress, ImportRow } from '../shared/csv'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
 import { DEFAULT_CONFIG, type DeckConfig, type ScheduledCard } from './study'
@@ -75,8 +75,26 @@ const CARD_SELECT = `SELECT c.*, p.path AS deck_name FROM cards c JOIN deck_path
 const IN_SCOPE = `IN (SELECT value FROM json_each(?))`
 const LEARNING = `('learning', 'relearning')`
 const DECK_COLUMNS = `id, name, parent_id AS parentId, icon, cover`
+const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover`
+
+export interface DeckSnapshot {
+  id: number
+  parent_id: number | null
+  name: string
+  config: string
+  created_at: number
+  icon: string | null
+  cover: string | null
+}
+
 /** Every stored column of a card (`kind` is computed from `state`). */
 const SNAPSHOT_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
+
+export interface CardsSnapshot {
+  cards: CardSnapshot[]
+  /** Their rows in `revlog`, as stored. */
+  reviews: Record<string, unknown>[]
+}
 
 export interface CardSnapshot {
   id: number
@@ -102,7 +120,33 @@ export class Store {
     this.migrate()
   }
 
+  /**
+   * Migrations rebuild tables (create a new one, copy, drop the old one). better-sqlite3 enforces
+   * foreign keys, and dropping `cards` would then delete every review in `revlog` through
+   * ON DELETE CASCADE. So, as SQLite's docs advise, foreign keys are off while migrating and are
+   * checked before they are turned back on.
+   */
   private migrate(): void {
+    this.db.pragma('foreign_keys = OFF')
+    try {
+      this.migrateTables()
+      const broken = this.db.pragma('foreign_key_check') as unknown[]
+      if (broken.length) throw new Error(`database migration left ${broken.length} broken references`)
+    } finally {
+      this.db.pragma('foreign_keys = ON')
+    }
+    this.db.exec(`
+      CREATE TEMP VIEW IF NOT EXISTS deck_paths AS
+        WITH RECURSIVE paths (id, path) AS (
+          SELECT id, name FROM decks WHERE parent_id IS NULL
+          UNION ALL
+          SELECT d.id, p.path || '${PATH_SEPARATOR}' || d.name FROM decks d JOIN paths p ON d.parent_id = p.id
+        )
+        SELECT id, path FROM paths
+    `)
+  }
+
+  private migrateTables(): void {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS cards (
         id          INTEGER PRIMARY KEY,
@@ -215,7 +259,7 @@ export class Store {
     if (version < 6) {
       this.db.transaction(() => {
         // AUTOINCREMENT: a deleted card's id is never given to a new card, so the deleted card can be
-        // restored, and its review history (which is kept) never ends up on another card.
+        // restored with its id (and its review history, see `snapshot`).
         this.db.exec(`
           CREATE TABLE cards_new (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -244,15 +288,36 @@ export class Store {
         this.db.pragma('user_version = 6')
       })()
     }
-    this.db.exec(`
-      CREATE TEMP VIEW IF NOT EXISTS deck_paths AS
-        WITH RECURSIVE paths (id, path) AS (
-          SELECT id, name FROM decks WHERE parent_id IS NULL
-          UNION ALL
-          SELECT d.id, p.path || '${PATH_SEPARATOR}' || d.name FROM decks d JOIN paths p ON d.parent_id = p.id
-        )
-        SELECT id, path FROM paths
-    `)
+    if (version < 7) {
+      this.db.transaction(() => {
+        // the same for decks, so a deleted deck can be restored with its id
+        this.db.exec(`
+          CREATE TABLE decks_new (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            parent_id  INTEGER REFERENCES decks (id),
+            name       TEXT    NOT NULL COLLATE NOCASE,
+            config     TEXT    NOT NULL DEFAULT '{}', -- overrides of DEFAULT_CONFIG as JSON
+            created_at INTEGER NOT NULL,
+            icon       TEXT,                          -- an emoji
+            cover      TEXT                           -- media file name of the dashboard's background image
+          );
+          INSERT INTO decks_new (${DECK_SNAPSHOT_COLUMNS}) SELECT ${DECK_SNAPSHOT_COLUMNS} FROM decks;
+          DROP TABLE decks;
+          ALTER TABLE decks_new RENAME TO decks;
+          CREATE UNIQUE INDEX decks_name ON decks (IFNULL(parent_id, 0), name COLLATE NOCASE);
+          DELETE FROM sqlite_sequence WHERE name = 'decks';
+          INSERT INTO sqlite_sequence (name, seq) SELECT 'decks', IFNULL(MAX(id), 0) FROM decks;
+        `)
+        this.db.pragma('user_version = 7')
+      })()
+    }
+    if (version < 8) {
+      this.db.transaction(() => {
+        // answers taken over from Anki: part of the history, but not something to undo
+        this.db.exec(`ALTER TABLE revlog ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;`)
+        this.db.pragma('user_version = 8')
+      })()
+    }
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */
@@ -354,6 +419,33 @@ export class Store {
     this.db.prepare(`UPDATE decks SET parent_id = ? WHERE id = ?`).run(parentId, id)
   }
 
+  /** The deck with its subdecks (parents first) and all their cards, to restore them after deleting. */
+  deckSnapshot(id: number): { decks: DeckSnapshot[]; cards: CardsSnapshot } {
+    const ids = this.subtree(id)
+    const rows = this.db
+      .prepare(`SELECT ${DECK_SNAPSHOT_COLUMNS} FROM decks WHERE id IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify(ids)) as DeckSnapshot[]
+    const cardIds = (
+      this.db.prepare(`SELECT id FROM cards WHERE deck_id ${IN_SCOPE}`).all(JSON.stringify(ids)) as { id: number }[]
+    ).map((r) => r.id)
+    return { decks: ids.map((i) => rows.find((r) => r.id === i)!), cards: this.snapshot(cardIds) }
+  }
+
+  /** Puts deleted decks and their cards back. A deck whose parent is gone since goes to the top level. */
+  restoreDecks(decks: readonly DeckSnapshot[], cards: CardsSnapshot): void {
+    const exists = this.db.prepare(`SELECT 1 FROM decks WHERE id = ?`)
+    const insert = this.db.prepare(
+      `INSERT INTO decks (${DECK_SNAPSHOT_COLUMNS}) VALUES (${DECK_SNAPSHOT_COLUMNS.split(',').map(() => '?').join(', ')})`
+    )
+    this.db.transaction(() => {
+      for (const d of decks) {
+        const parent = d.parent_id !== null && exists.get(d.parent_id) ? d.parent_id : null
+        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover)
+      }
+      this.restoreCards(cards)
+    })()
+  }
+
   /** Deletes the deck, its subdecks and their cards. The last deck cannot be deleted. */
   deleteDeck(id: number): void {
     this.db.transaction(() => {
@@ -408,24 +500,42 @@ export class Store {
       .run(fields.deckId, fields.front, fields.back, fields.tags, id)
   }
 
-  /** The stored rows of these cards, to undo a change by putting them back with `restoreCards`. */
-  snapshot(ids: readonly number[]): CardSnapshot[] {
-    return this.db
-      .prepare(`SELECT ${SNAPSHOT_COLUMNS} FROM cards WHERE id IN (SELECT value FROM json_each(?))`)
-      .all(JSON.stringify(ids)) as CardSnapshot[]
+  /**
+   * The stored rows of these cards and of their reviews, to undo a change with `restoreCards`.
+   * The reviews are needed because deleting a card deletes them too (ON DELETE CASCADE).
+   */
+  snapshot(ids: readonly number[]): CardsSnapshot {
+    const json = JSON.stringify(ids)
+    return {
+      cards: this.db
+        .prepare(`SELECT ${SNAPSHOT_COLUMNS} FROM cards WHERE id IN (SELECT value FROM json_each(?))`)
+        .all(json) as CardSnapshot[],
+      reviews: this.db
+        .prepare(`SELECT * FROM revlog WHERE card_id IN (SELECT value FROM json_each(?))`)
+        .all(json) as Record<string, unknown>[]
+    }
   }
 
-  /** Puts cards back as they were in the snapshot, whether they were changed or deleted since. */
-  restoreCards(rows: readonly CardSnapshot[]): void {
-    const insert = this.db.prepare(
-      `INSERT OR REPLACE INTO cards (${SNAPSHOT_COLUMNS}) VALUES (${SNAPSHOT_COLUMNS.split(',').map(() => '?').join(', ')})`
+  /** Puts cards and their reviews back as they were, whether the cards were changed or deleted since. */
+  restoreCards(snapshot: CardsSnapshot): void {
+    const columns = SNAPSHOT_COLUMNS.split(',').map((c) => c.trim() as keyof CardSnapshot)
+    // an update, not INSERT OR REPLACE: replacing deletes the row first, which would delete its reviews
+    const upsert = this.db.prepare(
+      `INSERT INTO cards (${SNAPSHOT_COLUMNS}) VALUES (${columns.map(() => '?').join(', ')})
+       ON CONFLICT (id) DO UPDATE SET ${columns.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`).join(', ')}`
     )
     this.db.transaction(() => {
-      for (const row of rows) insert.run(...SNAPSHOT_COLUMNS.split(',').map((c) => row[c.trim() as keyof CardSnapshot]))
+      for (const row of snapshot.cards) upsert.run(...columns.map((c) => row[c]))
+      for (const review of snapshot.reviews) {
+        const keys = Object.keys(review)
+        this.db
+          .prepare(`INSERT OR IGNORE INTO revlog (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`)
+          .run(...keys.map((k) => review[k]))
+      }
     })()
   }
 
-  /** Deletes the cards; their review history stays, so they can be restored. */
+  /** Deletes the cards, and with them their reviews. */
   deleteCards(ids: readonly number[]): void {
     this.db.prepare(`DELETE FROM cards WHERE id IN (SELECT value FROM json_each(?))`).run(JSON.stringify(ids))
   }
@@ -466,16 +576,21 @@ export class Store {
     return rows.map(toCard)
   }
 
-  /** Imports into `deckId`, or into the deck named by each row (an Anki-style path). Exact duplicates are skipped. */
+  /**
+   * Imports into `deckId`, or into the deck named by each row (an Anki-style path). Exact duplicates
+   * are skipped, except that a duplicate never studied here takes over the row's learning progress.
+   */
   importCards(
     rows: readonly ImportRow[],
     deckId: number,
     now: number
-  ): { added: number; duplicates: number; decksCreated: number } {
-    const exists = this.db.prepare(
-      `SELECT 1 FROM cards WHERE deck_id = ? AND front = ? AND back = ? LIMIT 1`
+  ): { added: number; updated: number; duplicates: number; decksCreated: number } {
+    const existing = this.db.prepare(
+      `SELECT id, reps, (SELECT COUNT(*) FROM revlog WHERE card_id = cards.id) AS answers
+       FROM cards WHERE deck_id = ? AND front = ? AND back = ? LIMIT 1`
     )
     let added = 0
+    let updated = 0
     let duplicates = 0
     let decksCreated = 0
     this.db.transaction(() => {
@@ -486,15 +601,38 @@ export class Store {
           target = deck.id
           decksCreated += created
         }
-        if (exists.get(target, row.front, row.back)) {
-          duplicates++
+        const found = existing.get(target, row.front, row.back) as { id: number; reps: number; answers: number } | undefined
+        if (found) {
+          if (row.progress && found.reps === 0 && found.answers === 0) {
+            this.applyProgress(found.id, row.progress)
+            updated++
+          } else duplicates++
           continue
         }
-        this.addCard({ deckId: target, front: row.front, back: row.back, tags: row.tags }, now)
+        const card = this.addCard({ deckId: target, front: row.front, back: row.back, tags: row.tags }, now)
+        if (row.progress) this.applyProgress(card.id, row.progress)
         added++
       }
     })()
-    return { added, duplicates, decksCreated }
+    return { added, updated, duplicates, decksCreated }
+  }
+
+  /** Sets a card's schedule and adds its answers, as taken over from another app. */
+  private applyProgress(cardId: number, p: ImportedProgress): void {
+    if (p.state.kind !== 'new' || p.reps > 0) {
+      this.db
+        .prepare(`UPDATE cards SET state = ?, due = COALESCE(?, due), reps = ?, last_review = ? WHERE id = ?`)
+        .run(JSON.stringify(p.state), p.due, p.reps, p.lastReview, cardId)
+    }
+    if (p.suspended) this.db.prepare(`UPDATE cards SET suspended = 1 WHERE id = ?`).run(cardId)
+    const insert = this.db.prepare(
+      `INSERT INTO revlog (card_id, rating, reviewed_at, state_before, state_after, due, taken_ms, imported)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
+    )
+    for (const r of p.reviews) {
+      // only the kind is known for imported answers; it is all the statistics use
+      insert.run(cardId, r.rating, r.reviewedAt, JSON.stringify({ kind: r.kindBefore }), JSON.stringify({ kind: p.state.kind }), r.due, r.takenMs)
+    }
   }
 
   /** Cards in the deck and its subdecks. */
@@ -597,7 +735,7 @@ export class Store {
   /** Revert the most recent answer. Returns the card it belonged to, or null if there is none. */
   undoLast(): { cardId: number; deckId: number } | null {
     return this.db.transaction(() => {
-      const row = this.db.prepare(`SELECT * FROM revlog ORDER BY id DESC LIMIT 1`).get() as
+      const row = this.db.prepare(`SELECT * FROM revlog WHERE imported = 0 ORDER BY id DESC LIMIT 1`).get() as
         | {
             id: number
             card_id: number

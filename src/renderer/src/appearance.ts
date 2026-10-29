@@ -8,7 +8,9 @@ export interface Appearance {
   background: string | null
   accent: string | null
   sidebarSide: 'left' | 'right'
-  sidebarWidth: 'narrow' | 'normal' | 'wide'
+  /** In pixels; the sidebar's edge can be dragged. */
+  sidebarWidth: number
+  sidebarHidden: boolean
   density: 'comfortable' | 'compact'
   /** Dashboard content: centered column or the full window width. */
   width: 'centered' | 'full'
@@ -20,7 +22,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   background: null,
   accent: null,
   sidebarSide: 'left',
-  sidebarWidth: 'normal',
+  sidebarWidth: 264,
+  sidebarHidden: false,
   density: 'comfortable',
   width: 'centered',
   subdecks: 'grid'
@@ -46,7 +49,9 @@ export const ACCENTS: [label: string, color: string | null][] = [
   ['Purple', '#9333ea']
 ]
 
-const SIDEBAR_WIDTH = { narrow: '220px', normal: '264px', wide: '320px' }
+export const SIDEBAR_PRESETS = { narrow: 220, normal: 264, wide: 340 }
+export const SIDEBAR_MIN = 200
+export const SIDEBAR_MAX = 520
 /** Earlier versions kept the appearance in localStorage. */
 const LEGACY_KEY = 'brainspace.appearance'
 
@@ -59,7 +64,11 @@ function read(stored: unknown): Appearance {
       saved = {}
     }
   }
-  return { ...DEFAULT_APPEARANCE, ...(saved as Partial<Appearance>) }
+  const a = { ...DEFAULT_APPEARANCE, ...(saved as Partial<Appearance>) }
+  // earlier versions stored 'narrow' | 'normal' | 'wide'
+  if (typeof a.sidebarWidth !== 'number')
+    a.sidebarWidth = SIDEBAR_PRESETS[a.sidebarWidth as keyof typeof SIDEBAR_PRESETS] ?? DEFAULT_APPEARANCE.sidebarWidth
+  return a
 }
 
 function apply(a: Appearance): void {
@@ -68,7 +77,8 @@ function apply(a: Appearance): void {
   root.dataset.density = a.density
   root.dataset.sidebar = a.sidebarSide
   root.dataset.width = a.width
-  root.style.setProperty('--sidebar-w', SIDEBAR_WIDTH[a.sidebarWidth])
+  root.style.setProperty('--sidebar-w', `${a.sidebarWidth}px`)
+  root.toggleAttribute('data-sidebar-hidden', a.sidebarHidden)
   if (a.background) root.style.setProperty('--tint', a.background)
   else root.style.removeProperty('--tint')
   root.toggleAttribute('data-tinted', a.background !== null)

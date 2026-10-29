@@ -60,6 +60,12 @@ export const PlayIcon = () => (
     <path d="m8 5 11 7-11 7V5Z" />
   </Svg>
 )
+export const SidebarIcon = () => (
+  <Svg>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M9 4v16" />
+  </Svg>
+)
 export const ChevronIcon = () => (
   <Svg>
     <path d="m9 6 6 6-6 6" />

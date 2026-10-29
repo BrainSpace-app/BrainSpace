@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BrainSpaceApi } from '../shared/api'
+import type { BrainSpaceApi, ImportProgress } from '../shared/api'
 
 const call =
   (channel: string) =>
@@ -21,7 +21,7 @@ const api: BrainSpaceApi = {
   deleteCards: call('cards:delete'),
   setSuspended: call('cards:suspend'),
   resetCards: call('cards:reset'),
-  undoCardChange: call('cards:undo'),
+  undoChange: call('undo:change'),
   searchCards: call('cards:search'),
   saveImage: call('media:saveImage'),
   convertHeic: call('media:convertHeic'),
@@ -37,7 +37,13 @@ const api: BrainSpaceApi = {
   importApkg: call('data:importApkg'),
   importCsv: call('data:import'),
   exportCsv: call('data:export'),
-  backup: call('data:backup')
+  backup: call('data:backup'),
+
+  onImportProgress: (handler) => {
+    const listener = (_: unknown, progress: ImportProgress): void => handler(progress)
+    ipcRenderer.on('import:progress', listener)
+    return () => ipcRenderer.removeListener('import:progress', listener)
+  }
 }
 
 contextBridge.exposeInMainWorld('api', api)

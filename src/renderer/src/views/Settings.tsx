@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, type Appearance } from '../appearance'
+import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
 import { backup, exportCsv, importApkg } from '../data'
 import { useRun } from '../hooks'
@@ -63,14 +63,15 @@ export function Settings({
             onChange={(sidebarSide) => onChange({ sidebarSide })}
           />
           <Segmented
-            value={appearance.sidebarWidth}
+            value={(Object.entries(SIDEBAR_PRESETS).find(([, px]) => px === appearance.sidebarWidth)?.[0] ?? '') as keyof typeof SIDEBAR_PRESETS}
             options={[
               ['narrow', 'Narrow'],
               ['normal', 'Normal'],
               ['wide', 'Wide']
             ]}
-            onChange={(sidebarWidth) => onChange({ sidebarWidth })}
+            onChange={(size) => onChange({ sidebarWidth: SIDEBAR_PRESETS[size] })}
           />
+          <span className="muted small">or drag its edge</span>
         </Row>
         <Row label="Content width">
           <Segmented

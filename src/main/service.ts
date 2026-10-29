@@ -11,7 +11,7 @@ import type {
 } from '../shared/api'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
 import type { Rating } from '../shared/scheduler'
-import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardSnapshot, type DeckRow, type StoredCard } from './db'
+import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
 import {
   DEFAULT_CONFIG,
@@ -59,9 +59,15 @@ const record = (card: StoredCard): CardRecord => ({
   lapses: lapsesOf(card)
 })
 
+/** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks. */
+interface Snapshot {
+  cards: CardsSnapshot
+  decks?: DeckSnapshot[]
+}
+
 /** The app's operations, independent of Electron so they can be tested. */
 export class Service {
-  private readonly undoStack = new Map<number, CardSnapshot[]>()
+  private readonly undoStack = new Map<number, Snapshot>()
   private lastToken = 0
 
   constructor(
@@ -127,8 +133,11 @@ export class Service {
     this.guardDuplicate(() => this.store.moveDeck(id, parentId))
   }
 
-  deleteDeck(id: number): void {
+  /** Deletes the deck with its subdecks and cards; returns a token for `undoChange`. */
+  deleteDeck(id: number): number {
+    const snapshot = this.store.deckSnapshot(id)
     this.store.deleteDeck(id)
+    return this.remember(snapshot)
   }
 
   getDeckOptions(id: number): DeckOptions {
@@ -179,7 +188,7 @@ export class Service {
     this.store.updateCard(id, cleanCard(input))
   }
 
-  // Deleting, suspending and resetting return a token that `undoCardChange` takes to put the cards back.
+  // Deleting, suspending and resetting return a token that `undoChange` takes to put the cards back.
 
   deleteCards(ids: number[]): number {
     return this.undoable(ids, () => this.store.deleteCards(ids))
@@ -195,19 +204,26 @@ export class Service {
     })
   }
 
-  undoCardChange(token: number): void {
-    const rows = this.undoStack.get(token)
-    if (!rows) throw new Error('This change can no longer be undone')
-    this.store.restoreCards(rows)
+  /** Undoes a change to cards, or deleting a deck. */
+  undoChange(token: number): void {
+    const snapshot = this.undoStack.get(token)
+    if (!snapshot) throw new Error('This change can no longer be undone')
+    if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
+    else this.store.restoreCards(snapshot.cards)
     this.undoStack.delete(token)
   }
 
   private undoable(ids: number[], change: () => void): number {
+    const token = this.remember({ cards: this.store.snapshot(ids) })
+    change()
+    return token
+  }
+
+  private remember(snapshot: Snapshot): number {
     const token = ++this.lastToken
-    this.undoStack.set(token, this.store.snapshot(ids))
+    this.undoStack.set(token, snapshot)
     // the last changes are enough to undo from a toast
     if (this.undoStack.size > UNDO_LIMIT) this.undoStack.delete(this.undoStack.keys().next().value!)
-    change()
     return token
   }
 
