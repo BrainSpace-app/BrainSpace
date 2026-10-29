@@ -1,3 +1,4 @@
+import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQuestion, DialogStatus, ListenEvent } from './dialog'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { Rating } from './scheduler'
@@ -129,6 +130,25 @@ export interface ExportResult {
   path: string
 }
 
+/** What a click in the application menu asks the UI to do. */
+export type MenuCommand =
+  | 'addCards'
+  | 'newDeck'
+  | 'importApkg'
+  | 'importCsv'
+  | 'exportDeck'
+  | 'exportAll'
+  | 'print'
+  | 'backup'
+  | 'settings'
+  | 'toggleSidebar'
+  | 'allDecks'
+  | 'back'
+  | 'forward'
+  | 'search'
+  | 'study'
+  | 'talk'
+
 /** API the preload script exposes to the renderer as `window.api`. */
 export interface BrainSpaceApi {
   decks(): Promise<DeckInfo[]>
@@ -157,6 +177,8 @@ export interface BrainSpaceApi {
   undoChange(token: number): Promise<void>
   /** The newest matches first; `limit` defaults to 200. */
   searchCards(query: string, deckId: number | null, limit?: number): Promise<CardRecord[]>
+  /** Every card of the deck and its subdecks, oldest first. */
+  printCards(deckId: number): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
   saveImage(name: string, data: Uint8Array): Promise<string>
   /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
@@ -181,13 +203,44 @@ export interface BrainSpaceApi {
   importCsv(deckId: number): Promise<ImportResult | null>
   exportCsv(deckId: number | null): Promise<ExportResult | null>
   backup(): Promise<string | null>
+  /** Prints the window with its print styles to a PDF, opens it, and returns its path. `footer` is shown on every page. */
+  savePdf(name: string, footer: string): Promise<string | null>
   mcpStatus(): Promise<McpStatus>
   /** Switches the MCP server on or off, or changes its port; it restarts as needed. */
   mcpConfigure(change: Partial<McpConfig>): Promise<McpStatus>
   /** Replaces the token; clients need the new one. */
   mcpNewToken(): Promise<McpStatus>
+  /** Subscribe to application menu clicks. Returns the unsubscribe function. */
+  onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
   onDataChanged(handler: () => void): () => void
+
+  /** The dialog mode's settings; the API key itself stays in the main process. */
+  dialogStatus(): Promise<DialogStatus>
+  dialogConfigure(change: Partial<DialogConfig>): Promise<DialogStatus>
+  /** Stores the OpenAI API key; an empty one removes it. */
+  dialogSetKey(key: string): Promise<DialogStatus>
+  /**
+   * The card's front worded as a spoken question, in the language of `deckId` (the deck being studied);
+   * `history`, the session's cards so far, lets it lead over from the last one.
+   */
+  dialogQuestion(cardId: number, deckId: number, history: DialogExchange[]): Promise<DialogQuestion>
+  /** The deck's own language for the dialog mode; null when it uses its parent's or the default. */
+  dialogDeckLanguage(deckId: number): Promise<DialogLanguage | null>
+  dialogSetDeckLanguage(deckId: number, language: DialogLanguage | null): Promise<void>
+  /** Grades a spoken answer to the card. */
+  dialogGrade(cardId: number, question: string, answer: string): Promise<DialogGrade>
+  /** Listens with macOS speech recognition until the speaker pauses; resolves to what was said. */
+  dialogListen(locale: string): Promise<string>
+  /** Ends `dialogListen` early, with what was understood so far. */
+  dialogStopListening(): Promise<void>
+  /** The text spoken by OpenAI's text to speech, as MP3. */
+  dialogVoice(text: string): Promise<Uint8Array>
+  /** Says the text with the macOS system voice (can be Siri's); resolves when done or stopped. */
+  dialogSay(text: string, rate: number): Promise<void>
+  dialogStopSaying(): Promise<void>
+  /** Partial text while `dialogListen` runs. Returns the unsubscribe function. */
+  onDialogListening(handler: (event: ListenEvent) => void): () => void
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void

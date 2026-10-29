@@ -1,17 +1,27 @@
 {
   "name": "brainspace",
+  "productName": "BrainSpace",
   "version": "0.1.0",
   "private": true,
   "description": "Spaced-repetition flashcards (Anki scheduler + FSRS, ported to TypeScript)",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev --watch",
+    "dev": "sh native/speech/build.sh && electron-vite dev --watch",
+    "speech": "sh native/speech/build.sh",
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dist": "sh native/speech/build.sh && electron-vite build && electron-builder --mac"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "better-sqlite3": "^13.0.3",
+    "fflate": "^0.8.3",
+    "fzstd": "^0.1.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
     "@lexical/history": "^0.52.0",
     "@lexical/html": "^0.52.0",
     "@lexical/list": "^0.52.0",
@@ -19,28 +29,68 @@
     "@lexical/rich-text": "^0.52.0",
     "@lexical/selection": "^0.52.0",
     "@lexical/utils": "^0.52.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "better-sqlite3": "^13.0.3",
-    "dompurify": "^3.4.17",
-    "fflate": "^0.8.3",
-    "fzstd": "^0.1.1",
-    "highlight.js": "^11.11.1",
-    "lexical": "^0.52.0",
-    "mathjax-full": "^3.2.2",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "dompurify": "^3.4.17",
     "electron": "^45.1.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "highlight.js": "^11.11.1",
+    "lexical": "^0.52.0",
+    "mathjax-full": "^3.2.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitest": "^5.0.5"
+  },
+  "build": {
+    "appId": "com.brainspace.app",
+    "productName": "BrainSpace",
+    "directories": {
+      "output": "dist",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**/*",
+      "resources/icon.png",
+      "package.json",
+      "!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node",
+      "!node_modules/better-sqlite3/{src,deps,docs,benchmark}/**"
+    ],
+    "npmRebuild": false,
+    "electronLanguages": ["en", "de"],
+    "extraResources": [
+      {
+        "from": "build/speech",
+        "to": "speech"
+      }
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "mac": {
+      "icon": "resources/icon.png",
+      "category": "public.app-category.education",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "BrainSpace listens to your answers in the dialog mode.",
+        "NSSpeechRecognitionUsageDescription": "BrainSpace turns your spoken answers into text in the dialog mode."
+      },
+      "target": [
+        {
+          "target": "dir"
+        },
+        {
+          "target": "dmg"
+        }
+      ],
+      "identity": null
+    },
+    "dmg": {
+      "title": "BrainSpace"
+    }
   }
 }

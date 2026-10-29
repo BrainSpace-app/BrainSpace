@@ -7,8 +7,8 @@ import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
 import { Modal } from './Modal'
 import { CardContent } from './CardContent'
-import { EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
-import { RowMenu, type MenuItem } from './RowMenu'
+import { ChevronIcon, EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
+import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
 import { DialogButtons, IconButton } from './ui'
 
 const PAGE = 200
@@ -35,8 +35,9 @@ export function CardList({
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
   /** The card shown in the viewer, while it is open. */
-  const [viewing, setViewing] = useState<number | null>(null)
+  const [viewing, setViewing] = useState<{ id: number; edit: boolean } | null>(null)
   const closeViewer = useCallback(() => setViewing(null), [])
+  const context = useContextMenu()
   const [now, setNow] = useState(Date.now())
   const [selected, setSelected] = useState<Set<number>>(new Set())
   /** The card clicked last, where a Shift-click range starts. */
@@ -135,6 +136,33 @@ export function CardList({
   const chosen = cards.filter((c) => selected.has(c.id))
   const allChosen = cards.length > 0 && chosen.length === cards.length
 
+  /**
+   * The right-click menu. As in Finder, it acts on the selection when the card is part of it;
+   * otherwise the card becomes the selection.
+   */
+  const menuFor = (card: CardRecord): MenuItem[] => {
+    const group = selected.has(card.id) ? chosen : [card]
+    if (!selected.has(card.id)) {
+      setSelected(new Set([card.id]))
+      anchor.current = cards.indexOf(card)
+    }
+    const ids = group.map((c) => c.id)
+    const n = group.length === 1 ? '' : ` ${plural(group.length, 'card')}`
+    return [
+      ...(group.length === 1
+        ? ([
+            ['Open', () => setViewing({ id: card.id, edit: false })],
+            ['Edit', () => setViewing({ id: card.id, edit: true })]
+          ] as MenuItem[])
+        : []),
+      ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
+      ...(group.some((c) => c.suspended) ? [[`Unsuspend${n}`, () => act(ids, 'unsuspend')] as MenuItem] : []),
+      [`Move${n} to deck…`, () => setMoving(ids)],
+      ...(group.some((c) => c.kind !== 'new') ? [[`Reset${n} to new`, () => act(ids, 'reset')] as MenuItem] : []),
+      [`Delete${n}`, () => act(ids, 'delete'), true]
+    ]
+  }
+
   return (
     <>
       {cards.length === 0 ? (
@@ -207,8 +235,9 @@ export function CardList({
                   key={c.id}
                   className={`${c.suspended ? 'suspended' : ''} ${selected.has(c.id) ? 'selected' : ''}`}
                   onClick={(e) => {
-                    if (!select(i, e, false)) setViewing(c.id)
+                    if (!select(i, e, false)) setViewing({ id: c.id, edit: false })
                   }}
+                  onContextMenu={(e) => context.show(e, menuFor(c))}
                 >
                   <td
                     className="col-check"
@@ -262,7 +291,8 @@ export function CardList({
       {viewing !== null && (
         <CardViewer
           cards={cards}
-          startId={viewing}
+          startId={viewing.id}
+          startEditing={viewing.edit}
           decks={decks}
           notify={notify}
           onClose={closeViewer}
@@ -270,6 +300,7 @@ export function CardList({
           onNeedMore={() => more && setLimit(cards.length + PAGE)}
         />
       )}
+      {context.menu}
     </>
   )
 }
@@ -297,6 +328,7 @@ export function CardViewer({
   cards,
   startId,
   editOnly = false,
+  startEditing = false,
   decks,
   notify,
   onClose,
@@ -306,6 +338,8 @@ export function CardViewer({
   cards: CardRecord[]
   startId: number
   editOnly?: boolean
+  /** Opens with the card's editor; Cancel goes on to the card itself. */
+  startEditing?: boolean
   decks: DeckInfo[]
   notify: Notify
   onClose: () => void
@@ -315,7 +349,7 @@ export function CardViewer({
   onNeedMore?: () => void
 }) {
   const [id, setId] = useState(startId)
-  const [editing, setEditing] = useState(editOnly)
+  const [editing, setEditing] = useState(editOnly || startEditing)
   const run = useRun(notify)
   // the card shown; after it was deleted, the one that took its place
   const lastIndex = useRef(0)
@@ -371,8 +405,8 @@ export function CardViewer({
           <>
             {cards.length > 1 && (
               <>
-                <IconButton small className="step" icon="‹" title="Previous card (←)" disabled={index === 0} onClick={() => go(-1)} />
-                <IconButton small className="step" icon="›" title="Next card (→)" disabled={index >= cards.length - 1} onClick={() => go(1)} />
+                <IconButton small className="step" icon={<ChevronIcon left />} title="Previous card (←)" disabled={index === 0} onClick={() => go(-1)} />
+                <IconButton small className="step" icon={<ChevronIcon />} title="Next card (→)" disabled={index >= cards.length - 1} onClick={() => go(1)} />
               </>
             )}
             <RowMenu items={[suspendItem, ['Delete', () => undoable(() => window.api.deleteCards([card.id]), 'Card deleted'), true]]} />

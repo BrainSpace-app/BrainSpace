@@ -270,6 +270,11 @@ export class Service {
     return { total, cards: this.store.search('', deckId, n, start, true).map(record) }
   }
 
+  /** Every card of a deck and its subdecks, in creation order, for printing. */
+  printCards(deckId: number): CardRecord[] {
+    return this.store.cardsForExport(deckId).map(record)
+  }
+
   /** The newest cards matching `query`, at most `limit`. */
   searchCards(query: string, deckId: number | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)

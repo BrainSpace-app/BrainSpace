@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BrainSpaceApi, ImportProgress } from '../shared/api'
+import type { BrainSpaceApi, ImportProgress, MenuCommand } from '../shared/api'
+import type { ListenEvent } from '../shared/dialog'
 
 const call =
   (channel: string) =>
@@ -25,6 +26,7 @@ const api: BrainSpaceApi = {
   forgetDeck: call('decks:forget'),
   undoChange: call('undo:change'),
   searchCards: call('cards:search'),
+  printCards: call('cards:print'),
   saveImage: call('media:saveImage'),
   convertHeic: call('media:convertHeic'),
 
@@ -40,10 +42,33 @@ const api: BrainSpaceApi = {
   importCsv: call('data:import'),
   exportCsv: call('data:export'),
   backup: call('data:backup'),
+  savePdf: call('data:savePdf'),
 
   mcpStatus: call('mcp:status'),
   mcpConfigure: call('mcp:configure'),
   mcpNewToken: call('mcp:newToken'),
+  dialogStatus: call('dialog:status'),
+  dialogConfigure: call('dialog:configure'),
+  dialogSetKey: call('dialog:setKey'),
+  dialogQuestion: call('dialog:question'),
+  dialogDeckLanguage: call('dialog:deckLanguage'),
+  dialogSetDeckLanguage: call('dialog:setDeckLanguage'),
+  dialogGrade: call('dialog:grade'),
+  dialogListen: call('dialog:listen'),
+  dialogStopListening: call('dialog:stopListening'),
+  dialogVoice: call('dialog:voice'),
+  dialogSay: call('dialog:say'),
+  dialogStopSaying: call('dialog:stopSaying'),
+  onDialogListening: (handler) => {
+    const listener = (_: unknown, e: ListenEvent): void => handler(e)
+    ipcRenderer.on('dialog:listening', listener)
+    return () => ipcRenderer.removeListener('dialog:listening', listener)
+  },
+  onMenu: (handler) => {
+    const listener = (_: unknown, command: MenuCommand): void => handler(command)
+    ipcRenderer.on('menu', listener)
+    return () => ipcRenderer.removeListener('menu', listener)
+  },
   onDataChanged: (handler) => {
     const listener = (): void => handler()
     ipcRenderer.on('data:changed', listener)

@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult } from '../shared/api'
 import type { Rating } from '../shared/scheduler'
@@ -7,6 +7,8 @@ import { importApkgFile } from './importApkg'
 import { heicToJpeg } from './heic'
 import type { MediaStore } from './media'
 import { newToken, type McpController } from './mcp'
+import { PRIVATE_SETTINGS, type DialogController } from './dialog'
+import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dialog'
 import type { McpConfig } from '../shared/mcpTools'
 import type { Service } from './service'
 
@@ -14,8 +16,15 @@ const CSV_FILTER = [{ name: 'Cards (CSV, TSV, text)', extensions: ['csv', 'tsv',
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
+const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+/** Chromium draws it in each page's bottom margin; it sees none of the page's styles. */
+const pageFooter = (text: string): string =>
+  `<div style="width:100%;margin:0 11mm;display:flex;justify-content:space-between;font:8px -apple-system,system-ui,sans-serif;color:#9b8fb5">` +
+  `<span>${escapeHtml(text)}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`
+
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
-export function registerIpc(service: Service, store: Store, media: MediaStore, mcp: McpController): void {
+export function registerIpc(service: Service, store: Store, media: MediaStore, mcp: McpController, voice: DialogController): void {
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
     ipcMain.handle(channel, (_e, ...args) => fn(...(args as A)))
   }
@@ -37,6 +46,7 @@ export function registerIpc(service: Service, store: Store, media: MediaStore, m
   handle('cards:move', (ids: number[], deckId: number) => service.moveCards(ids, deckId))
   handle('decks:forget', (deckId: number) => service.forgetDeck(deckId))
   handle('undo:change', (token: number) => service.undoChange(token))
+  handle('cards:print', (deckId: number) => service.printCards(deckId))
   handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
@@ -46,7 +56,28 @@ export function registerIpc(service: Service, store: Store, media: MediaStore, m
   handle('study:undo', () => service.undo())
   handle('stats:get', (deckId: number | null) => service.stats(deckId))
   handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
-  handle('settings:get', () => service.settings())
+  // without the OpenAI key, which only the main process uses
+  handle('settings:get', () => {
+    const settings = service.settings()
+    for (const key of PRIVATE_SETTINGS) delete settings[key]
+    return settings
+  })
+  handle('dialog:status', () => voice.status())
+  handle('dialog:configure', (change: Partial<DialogConfig>) => voice.configure(change))
+  handle('dialog:setKey', (key: string) => voice.setKey(key))
+  handle('dialog:question', (cardId: number, deckId: number, history: DialogExchange[]) => voice.question(cardId, deckId, history))
+  handle('dialog:deckLanguage', (deckId: number) => voice.deckLanguage(deckId))
+  handle('dialog:setDeckLanguage', (deckId: number, language: DialogLanguage | null) => voice.setDeckLanguage(deckId, language))
+  handle('dialog:grade', (cardId: number, question: string, answer: string) => voice.grade(cardId, question, answer))
+  handle('dialog:stopListening', () => voice.stopListening())
+  handle('dialog:voice', (text: string) => voice.voice(text))
+  handle('dialog:say', (text: string, rate: number) => voice.say(text, rate))
+  handle('dialog:stopSaying', () => voice.stopSaying())
+  ipcMain.handle('dialog:listen', (event, locale: string) =>
+    voice.listen(locale, (e) => {
+      if (!event.sender.isDestroyed()) event.sender.send('dialog:listening', e)
+    })
+  )
   handle('mcp:status', () => mcp.status())
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
@@ -97,6 +128,22 @@ export function registerIpc(service: Service, store: Store, media: MediaStore, m
     })
     if (r.canceled || !r.filePath) return null
     await store.backup(r.filePath)
+    return r.filePath
+  })
+
+  ipcMain.handle('data:savePdf', async (event, name: string, footer: string): Promise<string | null> => {
+    const r = await save({ defaultPath: `${name.replace(/[/\\:]/g, '-')}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] })
+    if (r.canceled || !r.filePath) return null
+    const pdf = await event.sender.printToPDF({
+      printBackground: true,
+      // page size and margins come from the print styles' @page rule
+      preferCSSPageSize: true,
+      displayHeaderFooter: true,
+      headerTemplate: '<span></span>',
+      footerTemplate: pageFooter(footer)
+    })
+    writeFileSync(r.filePath, pdf)
+    void shell.openPath(r.filePath)
     return r.filePath
   })
 }

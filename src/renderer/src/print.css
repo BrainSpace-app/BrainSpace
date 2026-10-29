@@ -1,0 +1,138 @@
+/* The printed study sheet (see PrintDialog.tsx). It is hidden on screen and the only thing in print. */
+
+@media screen {
+  .print-sheet { display: none; }
+}
+
+@page { size: A4; margin: 10mm 11mm 13mm; }
+
+@media print {
+  body > :not(.print-sheet) { display: none !important; }
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+}
+
+.print-sheet {
+  /* always light, whatever the app's theme */
+  color-scheme: light;
+  --ink: #2b2340; --soft-ink: #6f6787; --paper: #fffdf8;
+  --text: var(--ink); --muted: var(--soft-ink); --border: #e9e3f3;
+  --code-bg: #f6f8fa; --code-text: #1f2328; --code-keyword: #cf222e; --code-type: #8250df; --code-string: #0a3069;
+  --code-number: #0550ae; --code-comment: #6e7781; --code-title: #8250df; --code-attr: #0550ae; --code-meta: #953800;
+  color: var(--ink);
+  font: 9pt/1.4 -apple-system, system-ui, sans-serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.print-sheet h1, .print-sheet h2, .print-sheet h3, .print-sheet .card-number, .print-sheet .cover-chips, .print-end {
+  font-family: ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif;
+}
+
+/* --- cover page --- */
+.print-cover {
+  position: relative; overflow: hidden; break-after: page;
+  height: 270mm; box-sizing: border-box; padding: 26mm 18mm 18mm; border-radius: 10mm;
+  background: linear-gradient(150deg, #fff4c9 0%, #ffe0ec 48%, #e6dcff 100%);
+  display: flex; flex-direction: column; align-items: flex-start;
+}
+.blob { position: absolute; border-radius: 50%; opacity: 0.55; }
+.blob.one { width: 90mm; height: 90mm; right: -22mm; top: -20mm; background: #ffc857; }
+.blob.two { width: 60mm; height: 60mm; right: 30mm; bottom: -18mm; background: #7ee0b5; }
+.blob.three { width: 34mm; height: 34mm; left: -10mm; bottom: 46mm; background: #8ec5ff; }
+.print-cover > :not(.blob) { position: relative; }
+.cover-emoji {
+  font-size: 46pt; line-height: 1; width: 30mm; height: 30mm; display: grid; place-items: center;
+  background: #fff; border-radius: 9mm; border: 0.6mm solid #9b5de533; margin-bottom: 9mm; transform: rotate(-6deg);
+}
+.cover-path { margin: 0 0 2mm; color: var(--soft-ink); font-size: 11pt; font-weight: 600; }
+.print-cover h1 { margin: 0; font-size: 38pt; line-height: 1.05; letter-spacing: -0.01em; font-weight: 800; }
+.cover-cheer { margin: 4mm 0 8mm; font-size: 15pt; font-weight: 600; color: #9b5de5; }
+.cover-chips { display: flex; flex-wrap: wrap; gap: 3mm; }
+.cover-chips span { background: #fff; border-radius: 99px; padding: 2mm 5mm; font-weight: 700; font-size: 11pt; }
+.cover-topics {
+  list-style: none; margin: 10mm 0 0; padding: 5mm 6mm; width: 100%; box-sizing: border-box;
+  background: #ffffffb8; border-radius: 6mm; columns: 2; column-gap: 8mm;
+}
+.cover-topics li { display: flex; align-items: center; gap: 2.5mm; padding: 1.4mm 0; break-inside: avoid; font-weight: 600; }
+.cover-topics .dot { width: 3mm; height: 3mm; border-radius: 50%; background: var(--c); flex-shrink: 0; }
+.cover-topics .count { margin-left: auto; color: var(--soft-ink); font-variant-numeric: tabular-nums; }
+.cover-how {
+  margin-top: auto; background: #fff; border-radius: 6mm; padding: 5mm 6mm; max-width: 120mm;
+  border: 0.6mm dashed #9b5de5; color: var(--soft-ink);
+}
+.cover-how b { display: block; color: var(--ink); margin-bottom: 1mm; }
+
+/* --- one topic per deck --- */
+.print-topic { margin-bottom: 5mm; }
+.topic-head {
+  display: flex; align-items: center; gap: 3mm; padding: 2.5mm 4mm; margin-bottom: 2.5mm; border-radius: 3.5mm;
+  background: color-mix(in srgb, var(--c) 16%, #fff); border-left: 1.5mm solid var(--c); break-after: avoid;
+}
+.topic-emoji { font-size: 14pt; line-height: 1; }
+.topic-head h2 { margin: 0; font-size: 12pt; font-weight: 800; }
+.topic-head p { margin: 0; font-size: 7.5pt; color: var(--soft-ink); font-weight: 600; }
+.topic-count { margin-left: auto; background: var(--c); color: #fff; border-radius: 99px; padding: 0.6mm 2.5mm; font-weight: 700; font-size: 7.5pt; white-space: nowrap; }
+
+/* number, question and answer, tick boxes: one compact row each */
+.print-card {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 2.5mm; align-items: start;
+  border: 0.3mm solid color-mix(in srgb, var(--c) 35%, #fff); border-radius: 3mm; padding: 2mm 3mm;
+  margin-bottom: 2mm; background: var(--paper); break-inside: avoid;
+}
+.card-body { min-width: 0; }
+.card-number {
+  display: inline-grid; place-items: center; min-width: 5mm; height: 5mm; padding: 0 1mm; box-sizing: border-box;
+  border-radius: 99px; background: var(--c, #9b5de5); color: #fff; font-weight: 800; font-size: 7pt; margin-top: 0.3mm;
+}
+.ticks { display: flex; gap: 1mm; margin-top: 0.6mm; }
+.ticks i { width: 3mm; height: 3mm; border: 0.3mm solid color-mix(in srgb, var(--c) 60%, #fff); border-radius: 0.8mm; }
+.card-a {
+  margin-top: 1.5mm; padding: 1.2mm 2.5mm; border-radius: 2mm;
+  background: color-mix(in srgb, var(--c) 9%, #fff); border-left: 0.6mm solid color-mix(in srgb, var(--c) 55%, #fff);
+}
+
+/* card fields: the study view's look, sized for paper */
+.print-sheet .face { font-size: 8.5pt; line-height: 1.35; letter-spacing: 0; text-align: left; white-space: pre-wrap; }
+.print-sheet .face.front { font-weight: 600; font-size: 9pt; }
+.print-sheet .face p { margin: 0 0 0.4em; }
+.print-sheet .face ul, .print-sheet .face ol { margin: 0.2em 0; padding-left: 4.5mm; }
+.print-sheet .face img { max-height: 55mm; max-width: 100%; }
+.print-sheet .face pre { font-size: 7pt; line-height: 1.4; padding: 1.5mm 2.5mm; margin: 1mm 0; border-radius: 1.5mm; white-space: pre-wrap; overflow: visible; break-inside: avoid; }
+.print-sheet .face table { margin-inline: 0; }
+
+/* --- answers at the end of a topic --- */
+.answer-key { margin-top: 3mm; padding: 2.5mm 4mm; border-radius: 3mm; background: color-mix(in srgb, var(--c) 9%, #fff); }
+.answer-key h3 { margin: 0 0 1.5mm; font-size: 10.5pt; color: var(--c); }
+.key-row { display: flex; gap: 2.5mm; align-items: flex-start; padding: 1.2mm 0; border-top: 0.3mm dashed color-mix(in srgb, var(--c) 40%, #fff); break-inside: avoid; }
+.key-row:first-of-type { border-top: 0; }
+.key-row .face { flex: 1; }
+
+.print-end { text-align: center; font-size: 11pt; font-weight: 700; color: #9b5de5; margin: 6mm 0 0; }
+/* the detected language is a guess; on paper the code speaks for itself */
+.print-sheet .face pre::after { display: none; }
+
+/* --- black and white: no colored areas, grey lines, images and emoji in greyscale --- */
+.print-sheet.bw { --c: #444 !important; --paper: #fff; --soft-ink: #555; }
+.print-sheet.bw .print-cover { background: #fff; border: 0.5mm solid #222; }
+.print-sheet.bw .blob { display: none; }
+.print-sheet.bw .cover-emoji, .print-sheet.bw .cover-chips span { border: 0.4mm solid #222; }
+.print-sheet.bw .cover-cheer { color: #222; }
+.print-sheet.bw .cover-topics { background: none; border: 0.3mm solid #999; }
+.print-sheet.bw .cover-how { border-color: #222; }
+.print-sheet.bw .topic-head { background: #fff; border: 0.3mm solid #222; border-left-width: 1.5mm; }
+.print-sheet.bw .topic-count, .print-sheet.bw .card-number { background: #222; }
+.print-sheet.bw .print-card { border-color: #999; }
+.print-sheet.bw .ticks i { border-color: #555; }
+.print-sheet.bw .card-a, .print-sheet.bw .answer-key { background: #fff; border-color: #999; }
+.print-sheet.bw .answer-key { border: 0.3mm solid #999; }
+.print-sheet.bw .key-row { border-color: #bbb; }
+.print-sheet.bw .answer-key h3, .print-sheet.bw .print-end { color: #222; }
+.print-sheet .emoji { font-style: normal; }
+/* only on images and emoji: a filter turns what it covers into pixels, text would print blurred */
+.print-sheet.bw img, .print-sheet.bw .cover-emoji, .print-sheet.bw .topic-emoji, .print-sheet.bw .emoji { filter: grayscale(1); }
+/* code: black text on white; keywords bold and comments italic keep it readable */
+.print-sheet.bw {
+  --code-bg: #fff; --code-text: #111; --code-keyword: #111; --code-type: #111; --code-string: #444;
+  --code-number: #111; --code-comment: #666; --code-title: #111; --code-attr: #111; --code-meta: #444;
+}
+.print-sheet.bw .face pre { border-color: #999; }
+.print-sheet.bw .hljs-keyword, .print-sheet.bw .hljs-built_in, .print-sheet.bw .hljs-type { font-weight: 700; }
+.print-sheet.bw .card-a { border-radius: 0; }

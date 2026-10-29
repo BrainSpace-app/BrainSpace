@@ -26,10 +26,13 @@ export function Sidebar({
   onSettings,
   onDeleteDeck,
   onForgetDeck,
+  onPrintDeck,
   settingsOpen,
   reload,
   notify,
-  resizer
+  resizer,
+  newDeckRequest,
+  searchRequest
 }: {
   decks: DeckInfo[]
   /** The deck whose dashboard is shown; null for "All decks", undefined for other pages. */
@@ -41,11 +44,17 @@ export function Sidebar({
   onDeleteDeck: (deck: DeckInfo) => void
   /** Asks to make all cards of a deck new again. */
   onForgetDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to print a deck as a PDF. */
+  onPrintDeck: (deck: DeckInfo) => void
   settingsOpen: boolean
   reload: () => Promise<void>
   notify: Notify
   /** The handle on the sidebar's edge to change its width. */
   resizer: ReactNode
+  /** Bumped by the menu's New Deck… */
+  newDeckRequest: number
+  /** Bumped by the menu's Search (⌘K). */
+  searchRequest: number
 }) {
   const [query, setQuery] = useState('')
   const [cards, setCards] = useState<CardRecord[]>([])
@@ -82,18 +91,15 @@ export function Sidebar({
     if (ancestors.some((id) => !expanded.has(id))) setOpen(ancestors, true)
   }, [activeId, decks])
 
-  // ⌘K / Ctrl+K focuses the search
+  // from the menu: New Deck… opens the name field, Search (⌘K) focuses the search
   useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        searchInput.current?.focus()
-        searchInput.current?.select()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+    if (newDeckRequest) setAdding('top')
+  }, [newDeckRequest])
+  useEffect(() => {
+    if (!searchRequest) return
+    searchInput.current?.focus()
+    searchInput.current?.select()
+  }, [searchRequest])
 
   useEffect(() => {
     if (!query.trim()) return setCards([])
@@ -289,6 +295,7 @@ export function Sidebar({
                           setAdding(deck.id)
                         }
                       ],
+                      ['Print as PDF…', () => onPrintDeck(deck)],
                       ['Forget & relearn…', () => onForgetDeck(deck)],
                       ['Delete…', () => onDeleteDeck(deck), true]
                     ])

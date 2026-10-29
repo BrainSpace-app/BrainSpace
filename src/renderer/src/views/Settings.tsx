@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
+import { DialogSettings } from '../components/DialogSettings'
 import { McpSettings } from '../components/McpSettings'
 import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
 import { backup, exportCsv, importApkg } from '../data'
@@ -105,6 +106,8 @@ export function Settings({
           />
         </Row>
       </section>
+
+      <DialogSettings notify={notify} />
 
       <McpSettings notify={notify} />
 

@@ -10,7 +10,8 @@ pnpm install
 pnpm dev        # run the app; the UI hot-reloads, main and preload changes restart it
 pnpm test       # scheduler tests (ported from Anki and fsrs-rs)
 pnpm typecheck
-pnpm build
+pnpm build      # compile into out/ (no app yet)
+pnpm dist       # build BrainSpace.app and a .dmg into dist/ (macOS, unsigned)
 ```
 
 If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and crashes
@@ -48,10 +49,15 @@ Decks with per-deck options (daily limits, learning steps, FSRS or SM-2, desired
 keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards, tags, search, statistics,
 CSV/TSV import and export, Anki `.apkg` import (including images, the learning progress and the review history; large packages show a progress bar), and database backup.
 
+"Print as PDF…" (in a deck's ⋯ menu, its right-click menu, or File › ⌘P) saves the deck with its subdecks as a
+study sheet: a cover page with the topics, then every card with its answer below it or, to test yourself, the
+answers at the end of each topic. It is the app's own page, printed by Chromium (`printToPDF`), so no PDF library
+is involved; images are scaled down to print size first (`src/renderer/src/components/PrintDialog.tsx`, `print.css`).
+
 A bar at the top shows where you are (All decks › … › deck) and has back and forward (⌘[ ⌘]) and a button to hide the sidebar (⌘\\). The sidebar's edge can be dragged to change its width. The sidebar is a deck navigator: search (⌘K) finds decks and cards, decks fold open, + adds a deck, and
 dragging a deck onto another nests it (onto "All decks" makes it top-level). Each deck opens a dashboard with
 its progress, today's counts, statistics, subdecks and cards, plus buttons to study and add cards. A deck can
-have an emoji icon and a background image for its dashboard (click the deck's icon). Dashboard sections (today,
+have an emoji icon and a background image for its dashboard (click the deck's icon); photos are scaled down to 2600 pixels wide when chosen. Dashboard sections (today,
 progress, activity heatmap, subdecks, statistics, cards) can be folded, dragged into another order, set to half
 or full width, and hidden; the layout is stored in the database, like the appearance settings. The activity
 heatmap shows a year of study days with the daily average, share of days learned and streaks; answer times are
@@ -63,6 +69,19 @@ Decks nest to any depth, e.g. degree › semester › subject. Studying, browsin
 includes its subdecks, within the selected deck's daily limits. As in Anki, a full deck name is written `Parent::Child`: import and export
 use it, and typing `Semester 1::Math` as a new deck name creates both levels. Databases from before subdecks
 existed are upgraded: deck names containing `::` (from earlier Anki imports) become real subdecks.
+
+The dialog mode ("Talk" on a deck, ⇧⌘D) quizzes you by voice: an OpenAI model (default `gpt-5.4-nano`) words
+each due card as a spoken question, a voice reads it (OpenAI's `gpt-4o-mini-tts` by default; or the macOS system
+voice through `say`, which can be a Siri voice; or the plain macOS voices), macOS speech recognition listens to your answer, and
+the model grades it, says what was missing, and the card is scheduled with that grade (which the buttons can change).
+The model sees the session's last cards (questions, answers, grades), so each question leads on from the one before.
+Say "repeat" or "stop", or type the answer instead. Images on the front show while it asks, and the card with its
+images shows after each answer. When the back has an image, the question asks you to describe it; the model only sees
+images if "Card images" is on in Settings, otherwise you grade yourself (say again, hard, good or easy, or click). Each deck can have its own language, chosen in the dialog; its
+subdecks use it too. The API key is entered in Settings › Dialog mode, stored in the local database, and only used in
+the main process (`src/main/dialog.ts`). The speech recognition is a small Swift program (`native/speech/`), built
+into `build/speech/` by `pnpm speech` (also run by `pnpm dev` and `pnpm dist`; needs the Xcode command line tools).
+macOS asks once for the microphone and speech recognition, for "BrainSpace Speech".
 
 An MCP server ([Model Context Protocol](https://modelcontextprotocol.io)) lets AI assistants such as Claude
 work with your cards: list decks, search, add and edit cards, suspend or delete them (with undo), read
@@ -93,4 +112,12 @@ The files in `src/shared/scheduler/` other than `fsrs.ts` are ported from Anki, 
 Code derived from them must also be AGPL-licensed if you distribute it.
 `fsrs.ts` is ported from fsrs-rs (BSD-3-Clause).
 
-The local SQLite database is stored in `data/brainspace.db` inside the project (excluded from Git). On first launch after this change, the previous database in Electron’s user data folder is copied using SQLite backup; the original is retained. Restart the app to switch database locations.
+Data: run from the project (`pnpm dev`, `pnpm start`), the SQLite database and the images are in `data/`
+inside the project (excluded from Git). The packaged app keeps them in `~/Library/Application Support/BrainSpace`,
+since it cannot write inside its own bundle. `BRAINSPACE_DATA_DIR=/some/folder` overrides both. The two
+locations are separate copies; copy `brainspace.db` and `media/` across to move data between them.
+
+The `.app` from `pnpm dist` is not signed (there is no Apple developer certificate). macOS opens it after a
+right-click › Open the first time. `better-sqlite3` ships ready-made N-API binaries, so nothing is rebuilt
+for Electron (`npmRebuild: false`); only the main process's packages are `dependencies`, the UI's are bundled
+by Vite and listed as `devDependencies`.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { MoreIcon } from './Icons'
 
 export type MenuItem = [label: string, action: () => void, danger?: boolean]
@@ -85,10 +86,15 @@ export function useContextMenu(): { show: (e: MouseEvent, items: MenuItem[]) => 
     // keep the menu inside the window
     setState({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 40 * items.length - 16), items })
   }
-  const menu = state && (
-    <div ref={ref} className="menu context-menu" role="menu" style={{ left: state.x, top: state.y }}>
-      <MenuList items={state.items} onPick={close} />
-    </div>
-  )
+  // on the body, so no scroll box or section around the clicked element covers or clips it
+  const menu =
+    state &&
+    createPortal(
+      // React passes a portal's clicks on to the component that rendered it; keep them from reaching e.g. a row
+      <div ref={ref} className="menu context-menu" role="menu" style={{ left: state.x, top: state.y }} onClick={(e) => e.stopPropagation()}>
+        <MenuList items={state.items} onPick={close} />
+      </div>,
+      document.body
+    )
   return { show, menu }
 }

@@ -84,9 +84,10 @@ export const EditIcon = () => (
     <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z" />
   </Svg>
 )
-export const ChevronIcon = () => (
+/** Points right, or left with `left`. */
+export const ChevronIcon = ({ left }: { left?: boolean }) => (
   <Svg>
-    <path d="m9 6 6 6-6 6" />
+    <path d={left ? 'm15 6-6 6 6 6' : 'm9 6 6 6-6 6'} />
   </Svg>
 )
 export const PlusIcon = () => (
@@ -114,4 +115,10 @@ export const Logo = () => (
     <rect x="8" y="9.5" width="12" height="9" rx="2" fill="#fff" fillOpacity="0.4" transform="rotate(-8 14 14)" />
     <rect x="8" y="9.5" width="12" height="9" rx="2" fill="#fff" />
   </svg>
+)
+export const MicIcon = () => (
+  <Svg>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+  </Svg>
 )

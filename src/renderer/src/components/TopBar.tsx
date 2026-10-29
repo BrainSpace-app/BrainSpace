@@ -36,7 +36,7 @@ export function TopBar({
     <header className="topbar">
       <div className="topbar-nav">
         <IconButton small icon={<SidebarIcon />} title={sidebarHidden ? 'Show sidebar (⌘\\)' : 'Hide sidebar (⌘\\)'} onClick={onToggleSidebar} />
-        <IconButton small className="back" icon={<ChevronIcon />} title="Back (⌘[)" disabled={!canBack} onClick={onBack} />
+        <IconButton small icon={<ChevronIcon left />} title="Back (⌘[)" disabled={!canBack} onClick={onBack} />
         <IconButton small icon={<ChevronIcon />} title="Forward (⌘])" disabled={!canForward} onClick={onForward} />
       </div>
       <nav className="topbar-crumbs" aria-label="Breadcrumb">

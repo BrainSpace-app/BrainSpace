@@ -8,7 +8,7 @@ import { DEFAULT_LAYOUT, Section, readLayout, titleOf, type SectionId, type Sect
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
-import { PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
+import { MicIcon, PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon } from '../components/ui'
 import { exportCsv, importApkg, importCsv } from '../data'
@@ -25,9 +25,11 @@ export function Dashboard({
   layout,
   onOpen,
   onStudy,
+  onTalk,
   onAdd,
   onDeleteDeck,
   onForgetDeck,
+  onPrintDeck,
   reload,
   notify
 }: {
@@ -38,9 +40,12 @@ export function Dashboard({
   layout: Appearance['subdecks']
   onOpen: (id: number | null) => void
   onStudy: (id: number) => void
+  /** Studies the deck by voice, in the dialog mode. */
+  onTalk: (id: number) => void
   onAdd: (deckId: number | null) => void
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
+  onPrintDeck: (deck: DeckInfo) => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -117,6 +122,7 @@ export function Dashboard({
           ['Options…', () => setDialog('options')],
           ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
           ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
+          ['Print as PDF…', () => onPrintDeck(deck)],
           ['Forget & relearn…', () => onForgetDeck(deck)],
           ['Delete deck…', () => onDeleteDeck(deck), true]
         ]
@@ -142,17 +148,20 @@ export function Dashboard({
       )
     },
     progress: {
-      extra: (
+      extra: <span className="muted">{knownShare(progress)}% learned</span>,
+      // below the bar: in a half-width section the header has no room for a button
+      body: (
         <>
-          <span className="muted">{knownShare(progress)}% learned</span>
+          <ProgressBar progress={progress} legend />
           {deck && progress.new < deck.total && (
-            <button className="with-icon small-button" title="Make all cards of this deck new again" onClick={() => onForgetDeck(deck)}>
-              <ResetIcon /> Forget & relearn
-            </button>
+            <div>
+              <button className="with-icon small-button" title="Make all cards of this deck new again" onClick={() => onForgetDeck(deck)}>
+                <ResetIcon /> Forget & relearn
+              </button>
+            </div>
           )}
         </>
-      ),
-      body: <ProgressBar progress={progress} legend />
+      )
     },
     heatmap: { body: <Heatmap deckId={deckId} version={version} notify={notify} /> },
     subdecks: {
@@ -279,7 +288,7 @@ export function Dashboard({
 
   return (
     <div className={`dashboard ${deck?.cover ? 'has-cover' : ''}`}>
-      {deck?.cover && <div className="cover" style={{ backgroundImage: `url("${mediaUrl(deck.cover)}")` }} />}
+      {deck?.cover && <Cover key={deck.cover} file={deck.cover} />}
       <div className="page wide">
         <header className="dash-header">
           <div className="dash-title">
@@ -300,6 +309,11 @@ export function Dashboard({
             {deck && (
               <button className="primary with-icon" disabled={due === 0} onClick={() => onStudy(deck.id)}>
                 <StudyIcon /> Study{due > 0 ? ` (${due})` : ''}
+              </button>
+            )}
+            {deck && (
+              <button className="with-icon" disabled={due === 0} onClick={() => onTalk(deck.id)} title="Study by voice: the app asks, you answer out loud (⇧⌘D)">
+                <MicIcon /> Talk
               </button>
             )}
             <button className={`with-icon ${deck ? '' : 'primary'}`} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
@@ -380,3 +394,20 @@ export function Dashboard({
   )
 }
 
+/** The dashboard's background image; it fades in once decoded instead of building up piece by piece. */
+function Cover({ file }: { file: string }) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    let live = true
+    const image = new Image()
+    image.src = mediaUrl(file)
+    image.decode().then(
+      () => live && setReady(true),
+      () => live && setReady(true)
+    )
+    return () => {
+      live = false
+    }
+  }, [file])
+  return <div className={`cover ${ready ? 'ready' : ''}`} style={{ backgroundImage: ready ? `url("${mediaUrl(file)}")` : undefined }} />
+}

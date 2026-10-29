@@ -3,7 +3,7 @@ import type { DeckInfo, DeckOptions } from '../../../shared/api'
 import { mediaUrl } from '../../../shared/api'
 import { subtreeIds } from '../decks'
 import { useRun } from '../hooks'
-import { readImage } from '../images'
+import { readImage, shrinkImage } from '../images'
 import { plural, type Notify } from '../util'
 import { DeckSelect } from './DeckSelect'
 import { Modal } from './Modal'
@@ -39,7 +39,8 @@ export function DeckLookModal({
   const upload = (file: File): void => {
     setUploading(true)
     void run(async () => {
-      const image = await readImage(file)
+      // the dashboard shows it at most about 1300 pixels wide; twice that stays sharp on Retina screens
+      const image = await shrinkImage(await readImage(file), 2600)
       setCover(await window.api.saveImage(image.name, image.data))
     }).finally(() => setUploading(false))
   }
