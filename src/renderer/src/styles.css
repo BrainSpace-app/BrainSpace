@@ -872,3 +872,5 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 @container (max-width: 30rem) {
   .dash-section.w1, .dash-section.w2, .dash-section.w3 { grid-column: span 4; }
 }
+.dash-section.headless:not(.editing):not(.bare) > .section-body { padding: var(--pad); }
+.block-text .face { font-size: 1.05rem; line-height: 1.55; }

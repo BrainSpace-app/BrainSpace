@@ -117,6 +117,7 @@ export function DashboardBlock({
   onDragStart,
   onDragEnd,
   dropProps,
+  headless,
   bare,
   children
 }: {
@@ -131,7 +132,9 @@ export function DashboardBlock({
   onDragStart: () => void
   onDragEnd: () => void
   dropProps: { onDragOver: (e: DragEvent<HTMLElement>) => void; onDrop: (e: DragEvent) => void }
-  /** Text and image blocks: no heading, outside the edit mode. */
+  /** No heading outside the edit mode: a text block (on a card) or, with `bare`, an image (without one). */
+  headless?: boolean
+  /** Without the card around it, outside the edit mode. */
   bare?: boolean
   children: ReactNode
 }) {
@@ -142,6 +145,7 @@ export function DashboardBlock({
         'dash-section',
         `w${block.w}`,
         bare ? 'bare' : '',
+        headless || bare ? 'headless' : '',
         editing ? 'editing' : '',
         collapsed ? 'collapsed' : '',
         dragging ? 'dragging' : '',
@@ -178,6 +182,7 @@ export function DashboardBlock({
           </button>
         </div>
       ) : (
+        !headless &&
         !bare && (
           <div className="section-head">
             <button

@@ -432,7 +432,8 @@ export function Dashboard({
                 block={b}
                 title={titleOf(b, deck)}
                 extra={section?.extra}
-                bare={!section || b.kind === 'about'}
+                headless={b.kind === 'text' || b.kind === 'about'}
+                bare={b.kind === 'image'}
                 editing={editing}
                 dragging={dragged === b.id}
                 drop={drop?.id === b.id ? (drop.after ? 'after' : 'before') : null}
