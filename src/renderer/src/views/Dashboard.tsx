@@ -1,16 +1,29 @@
-import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, type DeckInfo } from '../../../shared/api'
 import type { Appearance } from '../appearance'
 import { CardList } from '../components/Cards'
 import { Chart, ProgressBar, Tile, knownShare } from '../components/Charts'
 import { CountChips } from '../components/CountChips'
-import { DEFAULT_LAYOUT, Section, readLayout, titleOf, type SectionId, type SectionState } from '../components/DashboardSection'
+import { CardContent } from '../components/CardContent'
+import {
+  COLUMNS,
+  DashboardBlock,
+  DEFAULT_LAYOUT,
+  belongsOn,
+  isSection,
+  readLayout,
+  titleOf,
+  type Block,
+  type SectionId
+} from '../components/DashboardSection'
+import { FieldInput } from '../components/FieldInput'
+import { readImage, shrinkImage } from '../images'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
-import { MicIcon, PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
+import { EditIcon, MicIcon, PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
-import { DeckIcon } from '../components/ui'
+import { DeckIcon, IconButton } from '../components/ui'
 import { exportCsv, importApkg, importCsv } from '../data'
 import { dueOf, summaryOf, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
@@ -55,9 +68,13 @@ export function Dashboard({
   const [dialog, setDialog] = useState<'options' | 'look' | null>(null)
   const [cardQuery, setCardQuery] = useState('')
   const [cardCount, setCardCount] = useState({ count: 0, more: false })
-  const [sections, setSections] = useSetting('dashboard', readLayout)
-  const [dragged, setDragged] = useState<SectionId | null>(null)
-  const [drop, setDrop] = useState<{ id: SectionId; after: boolean } | null>(null)
+  // All decks has the default layout (a setting); a deck its own once it was edited there
+  const [defaultBlocks, setDefaultBlocks] = useSetting('dashboard', readLayout)
+  const [ownBlocks, setOwnBlocks] = useState<Block[] | null>(() => (deck?.dashboard ? readLayout(deck.dashboard) : null))
+  const blocks = (deck && ownBlocks) ?? defaultBlocks
+  const [editing, setEditing] = useState(false)
+  const [dragged, setDragged] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
 
   const stats = useLoad(() => window.api.stats(deckId), [deckId, version], notify)
   const recent = useLoad(() => (deckId === null ? window.api.recentDecks() : Promise.resolve([])), [deckId, version], notify)
@@ -68,39 +85,54 @@ export function Dashboard({
     setAddingSub(false)
     setDialog(null)
     setCardQuery('')
+    setEditing(false)
+    setOwnBlocks(deck?.dashboard ? readLayout(deck.dashboard) : null)
   }, [deckId])
 
   // --- layout changes ---
 
-  const change = (id: SectionId, patch: Partial<SectionState>): void =>
-    setSections((all) => all.map((s) => (s.id === id ? { ...s, ...patch } : s)))
-  const move = (id: SectionId, target: SectionId, after: boolean): void =>
-    setSections((all) => {
-      const moving = all.find((s) => s.id === id)!
-      const rest = all.filter((s) => s.id !== id)
-      const at = rest.findIndex((s) => s.id === target) + (after ? 1 : 0)
+  const setBlocks = (update: (all: Block[]) => Block[]): void => {
+    if (!deck) return setDefaultBlocks(update)
+    const next = update(blocks)
+    setOwnBlocks(next)
+    void run(() => window.api.setDeckDashboard(deck.id, next))
+  }
+  const change = (id: string, patch: Partial<Block>): void => setBlocks((all) => all.map((b) => (b.id === id ? { ...b, ...patch } : b)))
+  const remove = (block: Block): void =>
+    setBlocks((all) => (isSection(block.kind) ? all.map((b) => (b.id === block.id ? { ...b, hidden: true } : b)) : all.filter((b) => b.id !== block.id)))
+  const add = (block: Block): void => setBlocks((all) => [...all.filter((b) => b.id !== block.id), { ...block, hidden: false, collapsed: false }])
+  /** A new text or image block goes first, where it is seen; drag it from there. */
+  const addNew = (kind: 'text' | 'image'): void =>
+    setBlocks((all) => [
+      { id: `${kind}-${Date.now().toString(36)}`, kind, w: kind === 'image' ? 2 : COLUMNS, collapsed: false, hidden: false, ...(kind === 'text' ? { html: '' } : { size: 'medium' as const }) },
+      ...all
+    ])
+  const resetLayout = (): void => {
+    if (!deck) return setDefaultBlocks(DEFAULT_LAYOUT)
+    setOwnBlocks(null)
+    void run(() => window.api.setDeckDashboard(deck.id, null))
+  }
+  const move = (id: string, target: string, after: boolean): void =>
+    setBlocks((all) => {
+      const moving = all.find((b) => b.id === id)!
+      const rest = all.filter((b) => b.id !== id)
+      const at = rest.findIndex((b) => b.id === target) + (after ? 1 : 0)
       return [...rest.slice(0, at), moving, ...rest.slice(at)]
     })
-  // "recently studied" belongs to the All decks page
-  const shown = (s: SectionState): boolean => s.id !== 'recent' || !deck
-  const visible = sections.filter((s) => !s.hidden && shown(s))
-  const step = (id: SectionId, by: -1 | 1): void => {
-    const i = visible.findIndex((s) => s.id === id)
-    const other = visible[i + by]
-    if (other) move(id, other.id, by === 1)
-  }
+  const visible = blocks.filter((b) => !b.hidden && belongsOn(b.kind, deck))
+  const offBoard = blocks.filter((b) => b.hidden && belongsOn(b.kind, deck))
   const openSubdeckForm = (): void => {
     change('subdecks', { hidden: false, collapsed: false })
     setAddingSub(true)
   }
 
-  const dropProps = (target: SectionState) => ({
+  const dropProps = (target: Block) => ({
     onDragOver: (e: DragEvent<HTMLElement>): void => {
       if (!dragged || dragged === target.id) return
       e.preventDefault()
       const box = e.currentTarget.getBoundingClientRect()
-      // side by side sections split left/right, full-width ones top/bottom
-      const after = target.half ? e.clientX > box.left + box.width / 2 : e.clientY > box.top + box.height / 2
+      // blocks next to others split left/right, full-width ones top/bottom
+      const after = target.w < COLUMNS ? e.clientX > box.left + box.width / 2 : e.clientY > box.top + box.height / 2
       if (drop?.id !== target.id || drop.after !== after) setDrop({ id: target.id, after })
     },
     onDrop: (e: DragEvent): void => {
@@ -116,12 +148,12 @@ export function Dashboard({
   const { counts, progress, due, total } = deck ? summaryOf(deck) : totals(decks)
 
 
-  const hidden = sections.filter((s) => s.hidden && shown(s))
   const menu: MenuItem[] = [
+    ['Edit dashboard', () => setEditing(true)],
     ...((deck
       ? [
           ['New subdeck', openSubdeckForm],
-          ['Icon, background & description…', () => setDialog('look')],
+          ['Icon & background…', () => setDialog('look')],
           ['Options…', () => setDialog('options')],
           ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
           ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
@@ -134,12 +166,20 @@ export function Dashboard({
           ['Import Anki package…', () => run(() => importApkg(notify, reload))],
           ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))]
         ]) as MenuItem[]),
-    ...hidden.map((s): MenuItem => [`Show “${titleOf(s.id, deck)}”`, () => change(s.id, { hidden: false })]),
-    ['Reset dashboard layout', () => setSections(DEFAULT_LAYOUT)]
   ]
 
   const recentDecks = (recent ?? []).map((id) => decks.find((d) => d.id === id)).filter((d): d is DeckInfo => !!d)
   const content: Record<SectionId, { extra?: ReactNode; body: ReactNode }> = {
+    about: {
+      body: editing && deck ? (
+        <AboutEditor deck={deck} onSave={(description) => run(async () => {
+          await window.api.setDeckLook(deck.id, { icon: deck.icon, cover: deck.cover, description })
+          await reload()
+        })} />
+      ) : (
+        <p className="deck-description">{deck?.description}</p>
+      )
+    },
     recent: {
       body:
         recentDecks.length === 0 ? (
@@ -333,11 +373,6 @@ export function Dashboard({
               {children.length > 0 && `${plural(children.length, deck ? 'subdeck' : 'deck')} · `}
               {plural(total, 'card')}
             </span>
-            {deck?.description && (
-              <p className="deck-description" title="Edit in ⋯ › Icon, background & description" onDoubleClick={() => setDialog('look')}>
-                {deck.description}
-              </p>
-            )}
           </div>
           <div className="row-actions dash-actions">
             {deck && (
@@ -353,48 +388,81 @@ export function Dashboard({
             <button className={`with-icon ${deck ? '' : 'primary'}`} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
               <PlusIcon /> Add cards
             </button>
+            <IconButton icon={<EditIcon />} title="Edit the dashboard: arrange blocks, add text and images" className={editing ? 'active' : ''} onClick={() => setEditing(!editing)} />
             <RowMenu items={menu} />
           </div>
         </header>
 
-        <div className="dash-grid">
-          {visible.map((s, i) => (
-            <Section
-              key={s.id}
-              state={s}
-              title={titleOf(s.id, deck)}
-              extra={content[s.id].extra}
-              first={i === 0}
-              last={i === visible.length - 1}
-              dragging={dragged === s.id}
-              drop={drop?.id === s.id ? (drop.after ? 'after' : 'before') : null}
-              onChange={(patch) => change(s.id, patch)}
-              onStep={(by) => step(s.id, by)}
-              onDragStart={() => setDragged(s.id)}
-              onDragEnd={() => {
-                setDragged(null)
-                setDrop(null)
-              }}
-              dropProps={dropProps(s)}
-            >
-              {content[s.id].body}
-            </Section>
-          ))}
+        {editing && (
+          <div className="edit-bar">
+            <span>
+              <b>Editing the dashboard</b>
+              <span className="muted">
+                {' '}
+                · drag blocks by their bar, set their width{deck ? ' · this deck gets its own layout' : ''}
+              </span>
+            </span>
+            <span className="spacer" />
+            <button className="with-icon" onClick={() => addNew('text')}>
+              <PlusIcon /> Text
+            </button>
+            <button className="with-icon" onClick={() => addNew('image')}>
+              <PlusIcon /> Image
+            </button>
+            {offBoard.length > 0 && (
+              <RowMenu label={<span className="with-icon"><PlusIcon /> Section</span>} items={offBoard.map((b): MenuItem => [titleOf(b, deck), () => add(b)])} />
+            )}
+            <button onClick={resetLayout} title={deck ? 'Use the default layout again' : 'Back to the original layout'}>
+              Reset
+            </button>
+            <button className="primary" onClick={() => setEditing(false)}>
+              Done
+            </button>
+          </div>
+        )}
+
+        <div className={`dash-grid ${editing ? 'editing' : ''}`}>
+          {visible.map((b) => {
+            const section = isSection(b.kind) ? content[b.kind] : null
+            // an empty description is left out, except while editing
+            if (b.kind === 'about' && !deck?.description && !editing) return null
+            return (
+              <DashboardBlock
+                key={b.id}
+                block={b}
+                title={titleOf(b, deck)}
+                extra={section?.extra}
+                bare={!section || b.kind === 'about'}
+                editing={editing}
+                dragging={dragged === b.id}
+                drop={drop?.id === b.id ? (drop.after ? 'after' : 'before') : null}
+                onChange={(patch) => change(b.id, patch)}
+                onRemove={() => remove(b)}
+                onDragStart={() => setDragged(b.id)}
+                onDragEnd={() => {
+                  setDragged(null)
+                  setDrop(null)
+                }}
+                dropProps={dropProps(b)}
+              >
+                {section ? (
+                  section.body
+                ) : b.kind === 'text' ? (
+                  editing ? (
+                    <FieldInput label="Text" value={b.html ?? ''} onChange={(html) => change(b.id, { html })} notify={notify} />
+                  ) : (
+                    <div className="block-text">
+                      <CardContent content={b.html ?? ''} side="back" />
+                    </div>
+                  )
+                ) : (
+                  <ImageBlock block={b} editing={editing} notify={notify} onChange={(patch) => change(b.id, patch)} />
+                )}
+              </DashboardBlock>
+            )
+          })}
         </div>
         {context.menu}
-        {hidden.length > 0 && (
-          <p className="muted small hidden-note">
-            Hidden:{' '}
-            {hidden.map((s, i) => (
-              <span key={s.id}>
-                {i > 0 && ', '}
-                <button className="link" onClick={() => change(s.id, { hidden: false })}>
-                  {titleOf(s.id, deck)}
-                </button>
-              </span>
-            ))}
-          </p>
-        )}
       </div>
 
       {deck && dialog === 'options' && (
@@ -444,4 +512,71 @@ function Cover({ file }: { file: string }) {
     }
   }, [file])
   return <div className={`cover ${ready ? 'ready' : ''}`} style={{ backgroundImage: ready ? `url("${mediaUrl(file)}")` : undefined }} />
+}
+
+/** The deck's description, edited in place in the edit mode; saved when the field loses focus. */
+function AboutEditor({ deck, onSave }: { deck: DeckInfo; onSave: (description: string) => void }) {
+  const [text, setText] = useState(deck.description)
+  return (
+    <textarea
+      className="deck-description-input"
+      value={text}
+      rows={3}
+      placeholder="What this deck is about, e.g. the lecture, the exam date, or how to study it"
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => text !== deck.description && onSave(text)}
+    />
+  )
+}
+
+const IMAGE_HEIGHTS: Record<NonNullable<Block['size']>, string> = { small: '10rem', medium: '16rem', large: '26rem' }
+
+/** A picture on the dashboard; in the edit mode, choose it and its height. */
+function ImageBlock({ block, editing, notify, onChange }: { block: Block; editing: boolean; notify: Notify; onChange: (patch: Partial<Block>) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const run = useRun(notify)
+  const choose = (file: File): Promise<void> =>
+    run(async () => {
+      const image = await shrinkImage(await readImage(file), 2400)
+      onChange({ image: await window.api.saveImage(image.name, image.data) })
+    })
+  const size = block.size ?? 'medium'
+  return (
+    <div className="block-image">
+      {block.image ? (
+        <img src={mediaUrl(block.image)} alt="" style={{ height: IMAGE_HEIGHTS[size] }} draggable={false} />
+      ) : (
+        editing && (
+          <button className="block-image-empty" onClick={() => input.current?.click()} style={{ height: IMAGE_HEIGHTS[size] }}>
+            Choose an image…
+          </button>
+        )
+      )}
+      {editing && (
+        <div className="row-actions">
+          <button className="small-button" onClick={() => input.current?.click()}>
+            {block.image ? 'Other image…' : 'Choose image…'}
+          </button>
+          <div className="segmented small" role="radiogroup" aria-label="Height">
+            {(['small', 'medium', 'large'] as const).map((s) => (
+              <button key={s} role="radio" aria-checked={size === s} className={size === s ? 'on' : ''} onClick={() => onChange({ size: s })}>
+                {s[0].toUpperCase() + s.slice(1)}
+              </button>
+            ))}
+          </div>
+          <input
+            ref={input}
+            type="file"
+            accept="image/*,.heic,.heif"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              if (file) void choose(file)
+              e.target.value = ''
+            }}
+          />
+        </div>
+      )}
+    </div>
+  )
 }

@@ -34,6 +34,8 @@ export interface DeckInfo {
   cover: string | null
   /** What the deck is about, shown on its dashboard; '' for none. */
   description: string
+  /** The deck's own dashboard layout (see DashboardSection.tsx), or null for the default one. */
+  dashboard: unknown
   /** All cards of the deck and its subdecks, by how well they are known. */
   progress: CardProgress
   /** What is left to study today in the deck and its subdecks, after the deck's daily limits. */
@@ -166,6 +168,8 @@ export interface BrainSpaceApi {
   moveDeck(id: number, parentId: number | null): Promise<void>
   /** Icon and dashboard background image (a file name from `saveImage`). */
   setDeckLook(id: number, look: DeckLook): Promise<void>
+  /** Stores the deck's own dashboard layout; null goes back to the default one. */
+  setDeckDashboard(id: number, layout: unknown): Promise<void>
   /** Deletes the deck with its subdecks and cards. Returns a token for `undoChange`. */
   deleteDeck(id: number): Promise<number>
   getDeckOptions(id: number): Promise<DeckOptions>

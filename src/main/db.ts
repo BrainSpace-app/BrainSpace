@@ -51,6 +51,8 @@ export interface DeckRow {
   icon: string | null
   cover: string | null
   description: string
+  /** The deck's own dashboard layout as JSON, or null for the default one. */
+  dashboard: string | null
 }
 
 /** Anki's separator between deck levels, e.g. `Semester 1::Math::Analysis`. */
@@ -95,8 +97,8 @@ const LEARNING = `('learning', 'relearning')`
  * are shown early when nothing else is left, instead of waiting for them.
  */
 export const LEARN_AHEAD_MS = 20 * 60_000
-const DECK_COLUMNS = `id, name, parent_id AS parentId, icon, cover, description`
-const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover, description`
+const DECK_COLUMNS = `id, name, parent_id AS parentId, icon, cover, description, dashboard`
+const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover, description, dashboard`
 
 export interface DeckSnapshot {
   id: number
@@ -107,6 +109,7 @@ export interface DeckSnapshot {
   icon: string | null
   cover: string | null
   description: string
+  dashboard: string | null
 }
 
 /** Every stored column of a card (`kind` is computed from `state`). */
@@ -349,6 +352,13 @@ export class Store {
         this.db.pragma('user_version = 9')
       })()
     }
+    if (version < 10) {
+      this.db.transaction(() => {
+        // the deck's own dashboard layout (JSON), when it has one
+        this.db.exec(`ALTER TABLE decks ADD COLUMN dashboard TEXT;`)
+        this.db.pragma('user_version = 10')
+      })()
+    }
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */
@@ -396,6 +406,10 @@ export class Store {
   }
 
   /** Sets the deck's icon and dashboard background; null removes them. */
+  setDeckDashboard(id: number, layout: string | null): void {
+    this.db.prepare(`UPDATE decks SET dashboard = ? WHERE id = ?`).run(layout, id)
+  }
+
   setDeckLook(id: number, icon: string | null, cover: string | null, description: string): void {
     this.db.prepare(`UPDATE decks SET icon = ?, cover = ?, description = ? WHERE id = ?`).run(icon, cover, description, id)
   }
@@ -420,7 +434,7 @@ export class Store {
     const { lastInsertRowid } = this.db
       .prepare(`INSERT INTO decks (parent_id, name, created_at) VALUES (?, ?, ?)`)
       .run(parentId, name, now)
-    return { id: Number(lastInsertRowid), name, parentId, icon: null, cover: null, description: '' }
+    return { id: Number(lastInsertRowid), name, parentId, icon: null, cover: null, description: '', dashboard: null }
   }
 
   /** Finds or creates the deck at an Anki-style path like `Semester 1::Math`. */
@@ -471,7 +485,7 @@ export class Store {
     this.db.transaction(() => {
       for (const d of decks) {
         const parent = d.parent_id !== null && exists.get(d.parent_id) ? d.parent_id : null
-        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover, d.description ?? '')
+        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover, d.description ?? '', d.dashboard ?? null)
       }
       this.restoreCards(cards)
     })()

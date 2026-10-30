@@ -96,7 +96,7 @@ export class Service {
       const siblings = (children.get(parentId) ?? []).sort((a, b) =>
         a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
       )
-      for (const { id, name, icon, cover, description } of siblings) {
+      for (const { id, name, icon, cover, description, dashboard } of siblings) {
         const config = tree.config(id)
         const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
         out.push({
@@ -109,6 +109,7 @@ export class Service {
           icon,
           cover,
           description,
+          dashboard: dashboard ? (JSON.parse(dashboard) as unknown) : null,
           progress: this.store.deckProgress(id),
           counts: this.store.studyQueue(id, now, dayStart(now, config.rolloverHour), tree, queues).counts,
           total: this.store.cardCount(id)
@@ -137,6 +138,13 @@ export class Service {
     const description = (look.description ?? '').trim()
     if (description.length > 5000) throw new Error('The description is too long (5000 characters at most)')
     this.store.setDeckLook(id, icon, look.cover || null, description)
+  }
+
+  /** The deck's own dashboard layout; null goes back to the default one. */
+  setDeckDashboard(id: number, layout: unknown): void {
+    const json = layout === null || layout === undefined ? null : JSON.stringify(layout)
+    if (json && json.length > 1_000_000) throw new Error('The dashboard layout is too large')
+    this.store.setDeckDashboard(id, json)
   }
 
   /** Moves a deck with everything in it below another deck, or to the top level. */

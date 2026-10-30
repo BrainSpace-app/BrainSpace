@@ -14,6 +14,7 @@ const api: BrainSpaceApi = {
   renameDeck: call('decks:rename'),
   moveDeck: call('decks:move'),
   setDeckLook: call('decks:setLook'),
+  setDeckDashboard: call('decks:setDashboard'),
   deleteDeck: call('decks:delete'),
   getDeckOptions: call('decks:getOptions'),
   setDeckOptions: call('decks:setOptions'),

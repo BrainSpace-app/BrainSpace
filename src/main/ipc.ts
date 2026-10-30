@@ -34,6 +34,7 @@ export function registerIpc(service: Service, store: Store, media: MediaStore, m
   handle('decks:create', (name: string, parentId: number | null) => service.createDeck(name, parentId))
   handle('decks:rename', (id: number, name: string) => service.renameDeck(id, name))
   handle('decks:setLook', (id: number, look: DeckLook) => service.setDeckLook(id, look))
+  handle('decks:setDashboard', (id: number, layout: unknown) => service.setDeckDashboard(id, layout))
   handle('decks:move', (id: number, parentId: number | null) => service.moveDeck(id, parentId))
   handle('decks:delete', (id: number) => service.deleteDeck(id))
   handle('decks:getOptions', (id: number) => service.getDeckOptions(id))

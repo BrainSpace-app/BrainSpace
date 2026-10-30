@@ -59,8 +59,11 @@ dragging a deck onto another nests it (onto "All decks" makes it top-level). The
 for its subdecks), to jump back in. Each deck opens a dashboard with
 its progress, today's counts, statistics, subdecks and cards, plus buttons to study and add cards. A deck can
 have a description, an emoji icon and a background image for its dashboard (click the deck's icon); photos are scaled down to 2600 pixels wide when chosen. Dashboard sections (today,
-progress, activity heatmap, subdecks, statistics, cards) can be folded, dragged into another order, set to half
-or full width, and hidden; the layout is stored in the database, like the appearance settings. The activity
+progress, activity heatmap, subdecks, statistics, cards) can be folded. The pencil button (or ⋯ › Edit dashboard)
+starts an edit mode: blocks sit on a grid of four columns, are dragged into place and set to ¼, ½, ¾ or full width,
+taken off and added back, and text blocks (written with the card editor) and image blocks can be placed anywhere.
+The description is the "About" block. A deck edited this way keeps its own layout (stored with the deck); the
+others, and All decks, use the default one. The activity
 heatmap shows a year of study days with the daily average, share of days learned and streaks; answer times are
 recorded from this version on. Importing an Anki package again gives cards that were imported before, and never studied here, their Anki progress. Settings has the theme,
 a background tint, the accent color, the layout (sidebar side and width, content width, subdecks as tiles or a
