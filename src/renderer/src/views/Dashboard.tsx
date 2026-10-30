@@ -121,7 +121,7 @@ export function Dashboard({
     ...((deck
       ? [
           ['New subdeck', openSubdeckForm],
-          ['Icon & background…', () => setDialog('look')],
+          ['Icon, background & description…', () => setDialog('look')],
           ['Options…', () => setDialog('options')],
           ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
           ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
@@ -333,6 +333,11 @@ export function Dashboard({
               {children.length > 0 && `${plural(children.length, deck ? 'subdeck' : 'deck')} · `}
               {plural(total, 'card')}
             </span>
+            {deck?.description && (
+              <p className="deck-description" title="Edit in ⋯ › Icon, background & description" onDoubleClick={() => setDialog('look')}>
+                {deck.description}
+              </p>
+            )}
           </div>
           <div className="row-actions dash-actions">
             {deck && (

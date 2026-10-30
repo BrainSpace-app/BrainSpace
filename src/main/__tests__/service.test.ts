@@ -95,15 +95,16 @@ describe('subdecks', () => {
 
   it('keeps an icon, a background image and the learning progress per deck', () => {
     const d = service.createDeck('Bio')
-    service.setDeckLook(d.id, { icon: ' 🧬 ', cover: 'cell.jpg' })
+    service.setDeckLook(d.id, { icon: ' 🧬 ', cover: 'cell.jpg', description: ' Cells and genes.\nExam in July. ' })
     add('a', 'b', d.id)
     expect(service.decks().find((x) => x.id === d.id)).toMatchObject({
       icon: '🧬',
       cover: 'cell.jpg',
+      description: 'Cells and genes.\nExam in July.',
       progress: { new: 1, learning: 0, young: 0, mature: 0, suspended: 0 }
     })
-    expect(() => service.setDeckLook(d.id, { icon: 'abc', cover: null })).toThrow('single emoji')
-    service.setDeckLook(d.id, { icon: '', cover: null })
+    expect(() => service.setDeckLook(d.id, { icon: 'abc', cover: null, description: '' })).toThrow('single emoji')
+    service.setDeckLook(d.id, { icon: '', cover: null, description: '' })
     expect(service.decks().find((x) => x.id === d.id)).toMatchObject({ icon: null, cover: null })
   })
 
@@ -124,7 +125,7 @@ describe('subdecks', () => {
     const a = service.createDeck('A')
     const b = service.createDeck('B', a.id)
     service.setDeckOptions(b.id, { ...service.getDeckOptions(b.id), newPerDay: 7 })
-    service.setDeckLook(a.id, { icon: '📚', cover: null })
+    service.setDeckLook(a.id, { icon: '📚', cover: null, description: '' })
     const card = add('x', 'y', b.id)
     service.answer(card.id, 3)
     const before = service.decks()

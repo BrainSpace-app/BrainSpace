@@ -50,6 +50,7 @@ export interface DeckRow {
   parentId: number | null
   icon: string | null
   cover: string | null
+  description: string
 }
 
 /** Anki's separator between deck levels, e.g. `Semester 1::Math::Analysis`. */
@@ -94,8 +95,8 @@ const LEARNING = `('learning', 'relearning')`
  * are shown early when nothing else is left, instead of waiting for them.
  */
 export const LEARN_AHEAD_MS = 20 * 60_000
-const DECK_COLUMNS = `id, name, parent_id AS parentId, icon, cover`
-const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover`
+const DECK_COLUMNS = `id, name, parent_id AS parentId, icon, cover, description`
+const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover, description`
 
 export interface DeckSnapshot {
   id: number
@@ -105,6 +106,7 @@ export interface DeckSnapshot {
   created_at: number
   icon: string | null
   cover: string | null
+  description: string
 }
 
 /** Every stored column of a card (`kind` is computed from `state`). */
@@ -321,7 +323,9 @@ export class Store {
             icon       TEXT,                          -- an emoji
             cover      TEXT                           -- media file name of the dashboard's background image
           );
-          INSERT INTO decks_new (${DECK_SNAPSHOT_COLUMNS}) SELECT ${DECK_SNAPSHOT_COLUMNS} FROM decks;
+          -- the columns as they were then (later versions add more)
+          INSERT INTO decks_new (id, parent_id, name, config, created_at, icon, cover)
+            SELECT id, parent_id, name, config, created_at, icon, cover FROM decks;
           DROP TABLE decks;
           ALTER TABLE decks_new RENAME TO decks;
           CREATE UNIQUE INDEX decks_name ON decks (IFNULL(parent_id, 0), name COLLATE NOCASE);
@@ -336,6 +340,13 @@ export class Store {
         // answers taken over from Anki: part of the history, but not something to undo
         this.db.exec(`ALTER TABLE revlog ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;`)
         this.db.pragma('user_version = 8')
+      })()
+    }
+    if (version < 9) {
+      this.db.transaction(() => {
+        // what the deck is about, shown on its dashboard
+        this.db.exec(`ALTER TABLE decks ADD COLUMN description TEXT NOT NULL DEFAULT '';`)
+        this.db.pragma('user_version = 9')
       })()
     }
   }
@@ -385,8 +396,8 @@ export class Store {
   }
 
   /** Sets the deck's icon and dashboard background; null removes them. */
-  setDeckLook(id: number, icon: string | null, cover: string | null): void {
-    this.db.prepare(`UPDATE decks SET icon = ?, cover = ? WHERE id = ?`).run(icon, cover, id)
+  setDeckLook(id: number, icon: string | null, cover: string | null, description: string): void {
+    this.db.prepare(`UPDATE decks SET icon = ?, cover = ?, description = ? WHERE id = ?`).run(icon, cover, description, id)
   }
 
   /** Cards of the deck and its subdecks by how well they are known. */
@@ -409,7 +420,7 @@ export class Store {
     const { lastInsertRowid } = this.db
       .prepare(`INSERT INTO decks (parent_id, name, created_at) VALUES (?, ?, ?)`)
       .run(parentId, name, now)
-    return { id: Number(lastInsertRowid), name, parentId, icon: null, cover: null }
+    return { id: Number(lastInsertRowid), name, parentId, icon: null, cover: null, description: '' }
   }
 
   /** Finds or creates the deck at an Anki-style path like `Semester 1::Math`. */
@@ -460,7 +471,7 @@ export class Store {
     this.db.transaction(() => {
       for (const d of decks) {
         const parent = d.parent_id !== null && exists.get(d.parent_id) ? d.parent_id : null
-        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover)
+        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover, d.description ?? '')
       }
       this.restoreCards(cards)
     })()

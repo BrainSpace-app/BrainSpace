@@ -33,6 +33,7 @@ export function DeckTile({
           <div className="tile-title">
             {showParents && deck.depth > 0 && <span className="muted small tile-path">{deck.path.split('::').slice(0, -1).join(' › ')}</span>}
             <b>{deck.name}</b>
+            {deck.description && <span className="tile-description">{deck.description}</span>}
             <span className="muted small">
               {subdecks > 0 && `${plural(subdecks, 'subdeck')} · `}
               {plural(deck.total, 'card')} · {knownShare(deck.progress)}% learned

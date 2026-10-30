@@ -31,6 +31,7 @@ export function DeckLookModal({
 }) {
   const [icon, setIcon] = useState(deck.icon ?? '')
   const [cover, setCover] = useState(deck.cover)
+  const [description, setDescription] = useState(deck.description)
   const [uploading, setUploading] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -47,7 +48,7 @@ export function DeckLookModal({
 
   const save = (): Promise<void> =>
     run(async () => {
-      await window.api.setDeckLook(deck.id, { icon: icon || null, cover })
+      await window.api.setDeckLook(deck.id, { icon: icon || null, cover, description })
       await onSaved()
     })
 
@@ -60,6 +61,16 @@ export function DeckLookModal({
       }
     >
       <div className="form-grid">
+        <label className="field">
+          <span className="field-head">Description</span>
+          <textarea
+            className="deck-description-input"
+            value={description}
+            placeholder="What this deck is about, e.g. the lecture, the exam date, or how to study it"
+            rows={3}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </label>
         <div className="field">
           <span className="field-head">Icon</span>
           <div className="icon-grid">

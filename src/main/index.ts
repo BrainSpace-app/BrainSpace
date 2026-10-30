@@ -81,7 +81,7 @@ app.whenReady().then(async () => {
   serveMedia(media)
   const service = new Service(store)
   // tell the windows when an AI assistant changed something through MCP, so they reload
-  mcp = new McpController(service, () => {
+  mcp = new McpController(service, media, () => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send('data:changed')
   })
   dialog = new DialogController(service, media)

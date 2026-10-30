@@ -96,7 +96,7 @@ export class Service {
       const siblings = (children.get(parentId) ?? []).sort((a, b) =>
         a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
       )
-      for (const { id, name, icon, cover } of siblings) {
+      for (const { id, name, icon, cover, description } of siblings) {
         const config = tree.config(id)
         const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
         out.push({
@@ -108,6 +108,7 @@ export class Service {
           showQuestionWithAnswer: config.showQuestionWithAnswer,
           icon,
           cover,
+          description,
           progress: this.store.deckProgress(id),
           counts: this.store.studyQueue(id, now, dayStart(now, config.rolloverHour), tree, queues).counts,
           total: this.store.cardCount(id)
@@ -133,7 +134,9 @@ export class Service {
   setDeckLook(id: number, look: DeckLook): void {
     const icon = look.icon?.trim() || null
     if (icon && [...new Intl.Segmenter().segment(icon)].length > 2) throw new Error('Choose a single emoji as icon')
-    this.store.setDeckLook(id, icon, look.cover || null)
+    const description = (look.description ?? '').trim()
+    if (description.length > 5000) throw new Error('The description is too long (5000 characters at most)')
+    this.store.setDeckLook(id, icon, look.cover || null, description)
   }
 
   /** Moves a deck with everything in it below another deck, or to the top level. */

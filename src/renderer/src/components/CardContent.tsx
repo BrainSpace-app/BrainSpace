@@ -12,12 +12,22 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   else node.removeAttribute('src')
 })
 
-// Of inline styles, only a paragraph's alignment (set in the editor) is kept.
+/** A plain color: #hex, rgb()/rgba()/hsl()/hsla(), or a name. */
+const COLOR = /^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([\d\s.,%/]+\)|[a-z]+)$/i
+
+// Of inline styles, a block's alignment (set in the editor, or from Anki) and text and background colors are kept.
 DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
   if (data.attrName !== 'style') return
-  // e.g. from Anki: style="text-align: justify;" or with other declarations next to it
-  const align = /(?:^|;)\s*text-align:\s*(left|center|right|justify)\b/i.exec(data.attrValue)
-  if (align && /^(P|LI|H1|H2|H3|DIV)$/.test(node.nodeName)) data.attrValue = `text-align: ${align[1].toLowerCase()}`
+  const kept: string[] = []
+  for (const declaration of data.attrValue.split(';')) {
+    const [property, ...rest] = declaration.split(':')
+    const name = property.trim().toLowerCase()
+    const value = rest.join(':').trim()
+    if (name === 'text-align' && /^(left|center|right|justify)$/i.test(value) && /^(P|LI|H3|H4|DIV|TD|TH)$/.test(node.nodeName))
+      kept.push(`text-align: ${value.toLowerCase()}`)
+    else if ((name === 'color' || name === 'background-color') && COLOR.test(value)) kept.push(`${name}: ${value}`)
+  }
+  if (kept.length) data.attrValue = kept.join('; ')
   else data.keepAttr = false
 })
 
@@ -28,7 +38,9 @@ const sanitize = (content: string): string =>
   DOMPurify.sanitize(content, {
     ALLOWED_TAGS: ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'br', 'p', 'div', 'span',
       'ul', 'ol', 'li', 'sub', 'sup', 'ruby', 'rt', 'rp', 'pre', 'code', 'blockquote',
-      'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'img'],
+      'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'img',
+      // headings, highlights, side notes, and a hint to fold open
+      'h3', 'h4', 'mark', 'small', 'details', 'summary'],
     // data-language: the language of a code block (see code.ts)
     ALLOWED_ATTR: ['src', 'alt', 'width', 'height', 'data-language', 'style'],
     ALLOW_DATA_ATTR: false,

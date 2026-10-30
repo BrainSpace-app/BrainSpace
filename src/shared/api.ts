@@ -32,6 +32,8 @@ export interface DeckInfo {
   icon: string | null
   /** Media file name of the dashboard's background image. */
   cover: string | null
+  /** What the deck is about, shown on its dashboard; '' for none. */
+  description: string
   /** All cards of the deck and its subdecks, by how well they are known. */
   progress: CardProgress
   /** What is left to study today in the deck and its subdecks, after the deck's daily limits. */
@@ -52,6 +54,8 @@ export interface CardProgress {
 export interface DeckLook {
   icon: string | null
   cover: string | null
+  /** What the deck is about; plain text, line breaks kept. */
+  description: string
 }
 
 export interface DeckOptions {

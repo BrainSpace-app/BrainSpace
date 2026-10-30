@@ -58,7 +58,7 @@ A bar at the top shows where you are (All decks › … › deck) and has back a
 dragging a deck onto another nests it (onto "All decks" makes it top-level). The All decks page starts with the decks studied last (the deck studying was started in, so a parent deck stands
 for its subdecks), to jump back in. Each deck opens a dashboard with
 its progress, today's counts, statistics, subdecks and cards, plus buttons to study and add cards. A deck can
-have an emoji icon and a background image for its dashboard (click the deck's icon); photos are scaled down to 2600 pixels wide when chosen. Dashboard sections (today,
+have a description, an emoji icon and a background image for its dashboard (click the deck's icon); photos are scaled down to 2600 pixels wide when chosen. Dashboard sections (today,
 progress, activity heatmap, subdecks, statistics, cards) can be folded, dragged into another order, set to half
 or full width, and hidden; the layout is stored in the database, like the appearance settings. The activity
 heatmap shows a year of study days with the daily average, share of days learned and streaks; answer times are
@@ -86,7 +86,10 @@ macOS asks once for the microphone and speech recognition, for "BrainSpace Speec
 
 An MCP server ([Model Context Protocol](https://modelcontextprotocol.io)) lets AI assistants such as Claude
 work with your cards: list decks, search, add and edit cards, suspend or delete them (with undo), read
-statistics, and study (next card, answer). It is off until switched on in Settings, listens only on
+statistics, and study (next card, answer). Assistants are told how cards can be designed (headings, highlights,
+colors, tables, foldable hints, formulas, code) and can shape whole decks (`create_deck`, `get_deck`, `update_deck` for name, place in the tree, description, icon,
+background and study options, `move_cards`) and put images on cards: `add_image` stores a picture from a web
+address, a file on the Mac or base64, and returns the `<img>` to use. It is off until switched on in Settings, listens only on
 `127.0.0.1` while the app runs, and needs a bearer token; Settings shows the setup for Claude Code, Claude
 Desktop and other clients. Changes made through it show in the window right away. See `src/main/mcp.ts`.
 

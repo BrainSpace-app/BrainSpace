@@ -1,11 +1,12 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { MCP_TOOLS } from '../../shared/mcpTools'
 import { Store } from '../db'
+import { MediaStore } from '../media'
 import { McpController } from '../mcp'
 import { Service } from '../service'
 
@@ -13,6 +14,7 @@ let dir: string
 let store: Store
 let service: Service
 let mcp: McpController
+let media: MediaStore
 let changes: number
 // a port per test: fetch keeps connections to a port open across tests
 const firstPort = 40000 + Math.floor(Math.random() * 20000)
@@ -25,7 +27,8 @@ beforeEach(async () => {
   service = new Service(store)
   changes = 0
   port = firstPort + tests++
-  mcp = new McpController(service, () => changes++)
+  media = new MediaStore(join(dir, 'media'))
+  mcp = new McpController(service, media, () => changes++)
 })
 afterEach(async () => {
   await mcp.stop()
@@ -130,5 +133,68 @@ it('lets an assistant add, find, study, delete and restore cards', async () => {
   await expect(call(client, 'delete_deck', { deck_id: 1 })).resolves.toBeTruthy()
   await expect(call(client, 'delete_deck', { deck_id: semester.id })).rejects.toThrow('last deck')
   await expect(call(client, 'update_card', { id: 999999, back: 'x' })).rejects.toThrow('no card')
+  await client.close()
+})
+
+// a 1×1 PNG
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+
+it('tells assistants how cards can look, and stores images for them', async () => {
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  expect(client.getInstructions()).toContain('<mark>')
+
+  const fromData = (await call(client, 'add_image', { data: PNG, file_name: 'dot.png', width: 120 })) as { file_name: string; img: string }
+  expect(fromData).toEqual({ file_name: 'dot.png', img: '<img src="dot.png" width="120" alt="">' })
+  expect(existsSync(join(dir, 'media', 'dot.png'))).toBe(true)
+
+  const file = join(dir, 'chart.png')
+  writeFileSync(file, Buffer.from(PNG, 'base64'))
+  expect(await call(client, 'add_image', { path: file })).toMatchObject({ file_name: 'chart.png' })
+  await expect(call(client, 'add_image', { path: join(dir, 'notes.txt') })).rejects.toThrow('Not an image')
+  await expect(call(client, 'add_image', { data: PNG })).rejects.toThrow('file_name')
+
+  await call(client, 'add_cards', { deck: 'Pictures', cards: [{ front: 'What is this?', back: `<mark>A dot</mark> ${fromData.img}` }] })
+  expect(service.searchCards('dot', null)[0].back).toContain('<img src="dot.png"')
+  await client.close()
+})
+
+it('lets an assistant shape decks: structure, description, look, options and moving cards', async () => {
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  const course = (await call(client, 'create_deck', { name: 'Biology', description: 'Lecture by Prof. X', icon: '🧬' })) as { id: number }
+  const topic = (await call(client, 'create_deck', { name: 'Cells', parent_id: course.id })) as { id: number }
+  const loose = (await call(client, 'create_deck', { name: 'Loose' })) as { id: number }
+  await call(client, 'add_cards', { deck: 'Loose', cards: [{ front: 'Mitochondria?', back: 'Powerhouse' }] })
+
+  await call(client, 'add_image', { data: PNG, file_name: 'cell.png' })
+  const updated = (await call(client, 'update_deck', {
+    deck_id: topic.id,
+    name: 'Cell biology',
+    description: 'Organelles and membranes',
+    background_image: 'cell.png',
+    options: { new_per_day: 5, learn_steps_minutes: [1, 5, 15] }
+  })) as Record<string, unknown>
+  expect(updated).toMatchObject({
+    path: 'Biology::Cell biology',
+    description: 'Organelles and membranes',
+    background_image: 'cell.png',
+    options: { new_per_day: 5, reviews_per_day: 200, learn_steps_minutes: [1, 5, 15] }
+  })
+
+  // move a deck into the course, then its card into the topic, and take the move back
+  await call(client, 'update_deck', { deck_id: loose.id, parent_id: course.id })
+  const [card] = service.searchCards('Mitochondria', null)
+  const moved = (await call(client, 'move_cards', { ids: [card.id], deck_id: topic.id })) as { undo_token: number; to: string }
+  expect(moved.to).toBe('Biology::Cell biology')
+  expect(service.getCard(card.id).deckId).toBe(topic.id)
+  await call(client, 'undo_change', { token: moved.undo_token })
+  expect(service.getCard(card.id).deckId).toBe(loose.id)
+
+  const details = (await call(client, 'get_deck', { deck_id: course.id })) as { icon: string; description: string; subdecks: { name: string }[] }
+  expect(details).toMatchObject({ icon: '🧬', description: 'Lecture by Prof. X' })
+  expect(details.subdecks.map((d) => d.name)).toEqual(['Cell biology', 'Loose'])
+  await call(client, 'update_deck', { deck_id: loose.id, parent_id: null })
+  expect(service.decks().find((d) => d.id === loose.id)?.parentId).toBeNull()
   await client.close()
 })
