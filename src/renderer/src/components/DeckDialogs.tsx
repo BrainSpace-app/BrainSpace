@@ -8,6 +8,7 @@ import { plural, type Notify } from '../util'
 import { DeckSelect } from './DeckSelect'
 import { Modal } from './Modal'
 import { DialogButtons } from './ui'
+import { isMac } from '../platform'
 
 /** Icons to pick from; any other emoji can be typed. */
 export const ICONS = [
@@ -75,7 +76,7 @@ export function DeckLookModal({
           <label className="inline-label">
             <span className="muted small">Or any emoji:</span>
             <input className="emoji-input" value={icon} onChange={(e) => setIcon(e.target.value)} placeholder="🙂" />
-            <span className="muted small">(macOS: Ctrl + ⌘ + Space)</span>
+            <span className="muted small">({isMac ? 'Ctrl + ⌘ + Space' : navigator.userAgent.includes('Windows') ? 'Windows + .' : 'emoji picker of your system'})</span>
           </label>
         </div>
         <div className="field">

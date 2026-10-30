@@ -8,6 +8,7 @@ import { ChevronIcon, GearIcon, HomeIcon, Logo, PlusIcon, SearchIcon } from './I
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { useContextMenu } from './RowMenu'
 import { DeckIcon, IconButton, NameForm } from './ui'
+import { keys } from '../platform'
 
 const CARD_RESULTS = 12
 
@@ -205,7 +206,7 @@ export function Sidebar({
             }
           }}
         />
-        <kbd>⌘K</kbd>
+        <kbd>{keys('⌘K')}</kbd>
       </label>
 
       {q ? (

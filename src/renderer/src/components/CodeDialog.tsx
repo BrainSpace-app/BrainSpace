@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from 'react'
 import { LANGUAGES } from '../code'
 import { CodeView } from './CodeView'
 import { Modal } from './Modal'
+import { keys } from '../platform'
 
 /** Edits one code block: the code, its language, and the highlighted result as you type. */
 export function CodeDialog({
@@ -56,7 +57,7 @@ export function CodeDialog({
           </button>
           <button type="button" className="primary" onClick={save}>
             {isNew ? 'Insert' : 'Save'}
-            <kbd>⌘↵</kbd>
+            <kbd>{keys('⌘↵')}</kbd>
           </button>
         </>
       }

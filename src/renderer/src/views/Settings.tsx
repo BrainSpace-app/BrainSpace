@@ -6,6 +6,7 @@ import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
 import { backup, exportCsv, importApkg } from '../data'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
+import { isMac } from '../platform'
 
 export function Settings({
   appearance,
@@ -107,7 +108,8 @@ export function Settings({
         </Row>
       </section>
 
-      <DialogSettings notify={notify} />
+      {/* the dialog mode listens with macOS's speech recognition */}
+      {isMac && <DialogSettings notify={notify} />}
 
       <McpSettings notify={notify} />
 

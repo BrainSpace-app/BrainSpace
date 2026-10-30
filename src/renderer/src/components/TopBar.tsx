@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ChevronIcon, SidebarIcon } from './Icons'
 import { IconButton } from './ui'
+import { keys } from '../platform'
 
 export interface Crumb {
   label: string
@@ -35,9 +36,9 @@ export function TopBar({
   return (
     <header className="topbar">
       <div className="topbar-nav">
-        <IconButton small icon={<SidebarIcon />} title={sidebarHidden ? 'Show sidebar (⌘\\)' : 'Hide sidebar (⌘\\)'} onClick={onToggleSidebar} />
-        <IconButton small icon={<ChevronIcon left />} title="Back (⌘[)" disabled={!canBack} onClick={onBack} />
-        <IconButton small icon={<ChevronIcon />} title="Forward (⌘])" disabled={!canForward} onClick={onForward} />
+        <IconButton small icon={<SidebarIcon />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />
+        <IconButton small icon={<ChevronIcon left />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
+        <IconButton small icon={<ChevronIcon />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />
       </div>
       <nav className="topbar-crumbs" aria-label="Breadcrumb">
         {crumbs.map((c, i) => (

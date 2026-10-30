@@ -29,6 +29,7 @@ import { dueOf, summaryOf, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
+import { isMac } from '../platform'
 
 /** The page for one deck, or for all decks when `deckId` is null. */
 export function Dashboard({
@@ -197,7 +198,7 @@ export function Dashboard({
                 onContextMenu={(e) =>
                   context.show(e, [
                     ['Open', () => onOpen(d.id)],
-                    ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem, ['Talk', () => onTalk(d.id)] as MenuItem] : [])
+                    ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem, ...(isMac ? [['Talk', () => onTalk(d.id)] as MenuItem] : [])] : [])
                   ])
                 }
               />
@@ -380,7 +381,8 @@ export function Dashboard({
                 <StudyIcon /> Study{due > 0 ? ` (${due})` : ''}
               </button>
             )}
-            {deck && (
+            {/* the dialog mode listens with macOS's speech recognition */}
+            {deck && isMac && (
               <button className="with-icon" disabled={due === 0} onClick={() => onTalk(deck.id)} title="Study by voice: the app asks, you answer out loud (⇧⌘D)">
                 <MicIcon /> Talk
               </button>

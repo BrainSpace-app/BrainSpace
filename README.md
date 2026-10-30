@@ -12,6 +12,8 @@ pnpm test       # scheduler tests (ported from Anki and fsrs-rs)
 pnpm typecheck
 pnpm build      # compile into out/ (no app yet)
 pnpm dist       # build BrainSpace.app and a .dmg into dist/ (macOS, unsigned)
+pnpm dist:win   # Windows installer and zip (x64, arm64)
+pnpm dist:linux # Linux AppImage and .deb (x64, arm64)
 ```
 
 If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and crashes
@@ -135,6 +137,12 @@ Data: run from the project (`pnpm dev`, `pnpm start`), the SQLite database and t
 inside the project (excluded from Git). The packaged app keeps them in `~/Library/Application Support/BrainSpace`,
 since it cannot write inside its own bundle. `BRAINSPACE_DATA_DIR=/some/folder` overrides both. The two
 locations are separate copies; copy `brainspace.db` and `media/` across to move data between them.
+
+BrainSpace runs on macOS, Windows and Linux. Three things are macOS only for now and are hidden elsewhere: the
+dialog mode (it listens with macOS's speech recognition), the "System voice (Siri)" option, and inserting HEIC
+photos (converted with macOS's `sips`). Shortcuts show as ⌘ on the Mac and Ctrl elsewhere. Each package carries only
+its own system's SQLite binary. Build the Windows and Linux packages on those systems (or in CI): the AppImage tool
+does not run on Apple Silicon Macs, and the Windows executable is not signed.
 
 The `.app` from `pnpm dist` is not signed (there is no Apple developer certificate). macOS opens it after a
 right-click › Open the first time. `better-sqlite3` ships ready-made N-API binaries, so nothing is rebuilt

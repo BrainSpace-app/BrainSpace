@@ -58,6 +58,7 @@ import { $createCodeNode, $isCodeNode, CodeNode, OPEN_CODE_COMMAND } from '../ed
 import { normalizeCode } from '../code'
 import { imagesOf, readImage } from '../images'
 import { BACKGROUND_COLORS, cleanStyle, TEXT_COLORS } from '../../../shared/cardHtml'
+import { keys } from '../platform'
 
 const IMPORT_TAG = 'field-import'
 
@@ -337,9 +338,9 @@ function CaretPlugin() {
 }
 
 const FORMATS: { format: TextFormatType; label: ReactNode; title: string }[] = [
-  { format: 'bold', label: <b>B</b>, title: 'Bold (⌘/Ctrl + B)' },
-  { format: 'italic', label: <i>I</i>, title: 'Italic (⌘/Ctrl + I)' },
-  { format: 'underline', label: <u>U</u>, title: 'Underline (⌘/Ctrl + U)' },
+  { format: 'bold', label: <b>B</b>, title: `Bold (${keys('⌘B')})` },
+  { format: 'italic', label: <i>I</i>, title: `Italic (${keys('⌘I')})` },
+  { format: 'underline', label: <u>U</u>, title: `Underline (${keys('⌘U')})` },
   { format: 'strikethrough', label: <s>S</s>, title: 'Strikethrough' },
   { format: 'highlight', label: <mark className="tool-mark">H</mark>, title: 'Highlight' },
   { format: 'subscript', label: <span>x<sub>2</sub></span>, title: 'Subscript' },

@@ -96,7 +96,8 @@ export function buildMenu(): void {
         { type: 'separator' },
         item('Search Decks & Cards', 'search', 'CmdOrCtrl+K'),
         item('Study Current Deck', 'study', 'CmdOrCtrl+Shift+S'),
-        item('Study Current Deck by Voice', 'talk', 'CmdOrCtrl+Shift+D')
+        // the dialog mode listens with macOS's speech recognition
+        ...(isMac ? [item('Study Current Deck by Voice', 'talk', 'CmdOrCtrl+Shift+D')] : [])
       ]
     },
     { role: 'windowMenu' }
