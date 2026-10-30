@@ -10,6 +10,7 @@ import { MCP_TOOLS, type McpConfig, type McpStatus, type McpToolName } from '../
 import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
+import { toEditorHtml } from '../shared/cardHtml'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -55,23 +56,21 @@ const cardSummary = (c: CardRecord) => ({
  * free to design them: a well-made card is easier to remember.
  */
 export const CARD_GUIDE = `BrainSpace cards are yours to design. Front and back are HTML, shown centered on a card in light or dark mode.
-Make each card clear and memorable: one idea per card, the question short, the answer structured. Use whatever helps:
+Make each card clear and memorable: one idea per card, the question short, the answer structured. You can use all
+the formatting the user has in the card editor, and nothing beyond it (anything else is removed):
 
-- Text: <b>, <i>, <u>, <s>, <sub>/<sup>, <small> for side notes, <mark> to highlight the key word.
-- Structure: <p>, <br>, <h3>/<h4> headings, <ul>/<ol>/<li> lists, <blockquote>, <hr>,
-  tables (<table><tr><th>…</th></tr><tr><td>…</td></tr></table>), and
-  <details><summary>Hint</summary>…</details> for a hint that is folded until clicked.
-- Layout: style="text-align: left|center|right|justify" on p, div, li, h3, h4, td, th (text is centered by default;
-  left-align longer explanations and lists).
-- Color: style="color: …" and style="background-color: …" (hex, rgb(), hsl() or a name) on any element; choose
-  colors readable on both light and dark backgrounds, e.g. #e5484d red, #30a46c green, #0090ff blue, #f5a524 amber.
+- Text: <b>, <i>, <u>, <s>, <sub>, <sup>, and <mark> to highlight the key word.
+- Colors: <span style="color: …"> for text and <span style="background-color: …"> behind it. The editor's colors,
+  readable in light and dark mode: red #e5484d, orange #f76b15, amber #f5a524, green #30a46c, teal #12a594,
+  blue #0090ff, purple #8e4ec6, pink #d6409f, grey #8b8d98 (as backgrounds with 33 appended, e.g. #30a46c33).
+- Blocks: <p>, <br>, <h3> heading, <h4> subheading, <blockquote>, <ul>/<ol> with <li>.
+- Alignment: style="text-align: left|center|right|justify" on p, h3, h4, li, blockquote, td, th. Text is centered
+  by default; left-align longer explanations and lists.
+- Tables: <table><tr><th>…</th></tr><tr><td>…</td></tr></table>, e.g. to compare things.
 - Formulas (MathJax): \\( inline \\) and \\[ display \\], LaTeX inside.
 - Code: <pre data-language="python"><code>…</code></pre> (escape < > & inside); highlighted, language optional.
 - Images: store one with add_image, then put the <img> it returns into the card, e.g. on the back to show a diagram,
   or on the front to ask about a picture. width="…" (pixels) sizes it; several images are fine.
-  Images are kept with the cards and work offline.
-
-Everything else (scripts, links, iframes, other styles) is removed. Line breaks in plain text are kept.
 
 Decks are yours to shape too: build a structure of subdecks (create_deck with "Course::Topic", or update_deck to
 rename and move decks), give each deck a description of what it covers, an emoji icon and a background image
@@ -261,7 +260,8 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
           .max(500)
       }
     },
-    ({ deck, cards }) => text(changing(() => service.addCards(deck, cards)))
+    ({ deck, cards }) =>
+      text(changing(() => service.addCards(deck, cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back) })))))
   )
 
   server.registerTool(
@@ -321,8 +321,8 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
       changing(() =>
         service.updateCard(id, {
           deckId: deck_id ?? card.deckId,
-          front: front ?? card.front,
-          back: back ?? card.back,
+          front: front === undefined ? card.front : toEditorHtml(front),
+          back: back === undefined ? card.back : toEditorHtml(back),
           tags: tags ?? card.tags
         })
       )

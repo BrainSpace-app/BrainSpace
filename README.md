@@ -93,7 +93,11 @@ address, a file on the Mac or base64, and returns the `<img>` to use. It is off 
 `127.0.0.1` while the app runs, and needs a bearer token; Settings shows the setup for Claude Code, Claude
 Desktop and other clients. Changes made through it show in the window right away. See `src/main/mcp.ts`.
 
-Card fields use a [Lexical](https://lexical.dev/) rich text editor (bold, italic, underline, lists).
+Card fields use a [Lexical](https://lexical.dev/) rich text editor. Its toolbar groups the formatting in menus:
+paragraph style (text, heading, subheading, quote), bold, italic and underline, more (strikethrough, highlight,
+subscript, superscript), text and background colors, lists, alignment, and insert (tables, formulas, code blocks,
+images); inside a table its rows and columns can be added and removed. "HTML" shows the field's HTML to edit
+directly. `src/shared/cardHtml.ts` lists this formatting: the MCP server accepts exactly that and removes the rest.
 Code blocks ("</> Code" in the toolbar) are highlighted with [highlight.js](https://highlightjs.org/), which
 detects the language unless one is chosen; it loads only when a card shows code. Code from Anki's syntax
 highlighting add-on (a table of line numbers next to the code) becomes a plain code block.

@@ -28,6 +28,7 @@
     "@lexical/react": "^0.52.0",
     "@lexical/rich-text": "^0.52.0",
     "@lexical/selection": "^0.52.0",
+    "@lexical/table": "0.52.0",
     "@lexical/utils": "^0.52.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.5",
@@ -62,7 +63,10 @@
       "!node_modules/better-sqlite3/{src,deps,docs,benchmark}/**"
     ],
     "npmRebuild": false,
-    "electronLanguages": ["en", "de"],
+    "electronLanguages": [
+      "en",
+      "de"
+    ],
     "extraResources": [
       {
         "from": "build/speech",
