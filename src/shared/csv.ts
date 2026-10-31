@@ -1,3 +1,5 @@
+import type { CardKind } from './api'
+import type { CardState, Rating } from './scheduler'
 /** Minimal CSV/TSV reader and writer for card import and export. */
 
 export function detectDelimiter(text: string): string {
@@ -68,8 +70,30 @@ export interface ImportRow {
   front: string
   back: string
   tags: string
-  /** Deck name from a `deck` column, if there is one. */
+  /** Deck from a `deck` column, if there is one; `::` separates subdecks, as in Anki. */
   deck: string | null
+  /** Learning progress from an Anki package; without it the card is new. */
+  progress?: ImportedProgress
+}
+
+/** A card's schedule and answers, as taken over from Anki. */
+export interface ImportedProgress {
+  state: CardState
+  /** Epoch ms; null for a new card. */
+  due: number | null
+  reps: number
+  lastReview: number | null
+  suspended: boolean
+  reviews: ImportedReview[]
+}
+
+export interface ImportedReview {
+  reviewedAt: number
+  rating: Rating
+  takenMs: number
+  kindBefore: CardKind
+  /** When the answer made the card due next, epoch ms. */
+  due: number
 }
 
 /** Tags are stored space-separated, like Anki. */

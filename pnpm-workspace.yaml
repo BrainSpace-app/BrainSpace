@@ -1,7 +1,9 @@
 allowBuilds:
   # ships N-API prebuilds; no compile step needed
   better-sqlite3: false
-  # downloads its binary on first run instead
-  electron: false
+  # its install script downloads the Electron binary that `pnpm dev` starts
+  electron: true
+  # only for Windows installers
+  electron-winstaller: false
 minimumReleaseAgeExclude:
   - electron@45.1.0

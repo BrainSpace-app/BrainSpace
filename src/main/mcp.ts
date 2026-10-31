@@ -1,0 +1,500 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { readFileSync, statSync } from 'node:fs'
+import { createServer, type IncomingMessage, type Server } from 'node:http'
+import { basename, extname } from 'node:path'
+import { z } from 'zod'
+import type { CardRecord, DeckInfo } from '../shared/api'
+import { MCP_TOOLS, type McpConfig, type McpStatus, type McpToolName } from '../shared/mcpTools'
+import type { Rating } from '../shared/scheduler'
+import { heicToJpeg, isHeic } from './heic'
+import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
+import { toEditorHtml } from '../shared/cardHtml'
+import type { Service } from './service'
+
+// An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
+// add cards, look things up, and quiz the user. It listens on 127.0.0.1 only, while the app runs and the
+// user has switched it on in Settings, and every request needs the token shown there.
+
+export const DEFAULT_MCP: McpConfig = { enabled: false, port: 3917, token: '' }
+const SETTING = 'mcp'
+const PATH = '/mcp'
+
+export const newToken = (): string => randomBytes(24).toString('base64url')
+
+const description = (name: McpToolName): string => MCP_TOOLS.find((t) => t.name === name)!.description
+const text = (value: unknown) => ({
+  content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
+})
+
+const deckSummary = (d: DeckInfo) => ({
+  id: d.id,
+  path: d.path,
+  parent_id: d.parentId,
+  ...(d.icon ? { icon: d.icon } : {}),
+  ...(d.description ? { description: d.description } : {}),
+  cards: d.total,
+  due_today: d.counts,
+  learned_percent: d.total ? Math.round(((d.progress.young + d.progress.mature) / d.total) * 100) : 0
+})
+
+const cardSummary = (c: CardRecord) => ({
+  id: c.id,
+  deck: c.deckName,
+  front: c.front,
+  back: c.back,
+  tags: c.tags,
+  status: c.suspended ? 'suspended' : c.kind,
+  due: c.kind === 'new' || c.suspended ? null : new Date(c.due).toISOString(),
+  reviews: c.reps,
+  lapses: c.lapses
+})
+
+/**
+ * How cards can look; told to the assistant when it connects, and in the tools that write cards. It should feel
+ * free to design them: a well-made card is easier to remember.
+ */
+export const CARD_GUIDE = `BrainSpace cards are yours to design. Front and back are HTML, shown centered on a card in light or dark mode.
+Make each card clear and memorable: one idea per card, the question short, the answer structured. You can use all
+the formatting the user has in the card editor, and nothing beyond it (anything else is removed):
+
+- Text: <b>, <i>, <u>, <s>, <sub>, <sup>, and <mark> to highlight the key word.
+- Colors: <span style="color: …"> for text and <span style="background-color: …"> behind it. The editor's colors,
+  readable in light and dark mode: red #e5484d, orange #f76b15, amber #f5a524, green #30a46c, teal #12a594,
+  blue #0090ff, purple #8e4ec6, pink #d6409f, grey #8b8d98 (as backgrounds with 33 appended, e.g. #30a46c33).
+- Blocks: <p>, <br>, <h3> heading, <h4> subheading, <blockquote>, <ul>/<ol> with <li>.
+- Alignment: style="text-align: left|center|right|justify" on p, h3, h4, li, blockquote, td, th. Text is centered
+  by default; left-align longer explanations and lists.
+- Tables: <table><tr><th>…</th></tr><tr><td>…</td></tr></table>, e.g. to compare things.
+- Formulas (MathJax): \\( inline \\) and \\[ display \\], LaTeX inside.
+- Code: <pre data-language="python"><code>…</code></pre> (escape < > & inside); highlighted, language optional.
+- Images: store one with add_image, then put the <img> it returns into the card, e.g. on the back to show a diagram,
+  or on the front to ask about a picture. width="…" (pixels) sizes it; several images are fine.
+
+Decks are yours to shape too: build a structure of subdecks (create_deck with "Course::Topic", or update_deck to
+rename and move decks), give each deck a description of what it covers, an emoji icon and a background image
+(add_image, then update_deck), set its study options, and move cards where they belong (move_cards).
+Look at the existing decks first (list_decks, get_deck) and keep to their style and language.`
+
+/** The tools, on a fresh server per request (the HTTP transport runs stateless). */
+function buildServer(service: Service, media: MediaStore, changed: () => void): McpServer {
+  const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: CARD_GUIDE })
+  const deckId = z.number().int().describe('A deck id, from list_decks')
+  const ids = z.array(z.number().int()).min(1).max(1000).describe('Card ids, from search_cards')
+  // each change is shown in the app right away
+  const changing = <T>(fn: () => T): T => {
+    const result = fn()
+    changed()
+    return result
+  }
+
+  server.registerTool('list_decks', { description: description('list_decks'), annotations: { readOnlyHint: true } }, () =>
+    text(service.decks().map(deckSummary))
+  )
+
+  const deckById = (id: number): DeckInfo => {
+    const deck = service.decks().find((d) => d.id === id)
+    if (!deck) throw new Error(`There is no deck ${id}`)
+    return deck
+  }
+  const deckDetails = (id: number) => {
+    const deck = deckById(id)
+    const o = service.getDeckOptions(id)
+    return {
+      ...deckSummary(deck),
+      icon: deck.icon,
+      description: deck.description,
+      background_image: deck.cover,
+      options: {
+        new_per_day: o.newPerDay,
+        reviews_per_day: o.reviewsPerDay,
+        learn_steps_minutes: o.learnSteps,
+        relearn_steps_minutes: o.relearnSteps,
+        fsrs: o.fsrs,
+        desired_retention: o.desiredRetention,
+        show_question_with_answer: o.showQuestionWithAnswer,
+        leech_action: o.leechAction
+      },
+      subdecks: service
+        .decks()
+        .filter((d) => d.parentId === id)
+        .map((d) => ({ id: d.id, name: d.name, cards: d.total }))
+    }
+  }
+  const look = {
+    description: z.string().max(5000).optional().describe('What the deck is about, shown on its dashboard; plain text, line breaks kept'),
+    icon: z.string().nullable().optional().describe('One emoji, e.g. "🧬"; null removes it')
+  }
+
+  server.registerTool(
+    'create_deck',
+    {
+      description: description('create_deck'),
+      inputSchema: { name: z.string().min(1).describe('Name, or a path like "Parent::Child"'), parent_id: deckId.optional(), ...look }
+    },
+    ({ name, parent_id, description: about, icon }) =>
+      text(
+        deckSummary(
+          changing(() => {
+            const deck = service.createDeck(name, parent_id ?? null)
+            if (about !== undefined || icon !== undefined)
+              service.setDeckLook(deck.id, { icon: icon ?? null, cover: null, description: about ?? '' })
+            return deckById(deck.id)
+          })
+        )
+      )
+  )
+
+  server.registerTool('get_deck', { description: description('get_deck'), inputSchema: { deck_id: deckId }, annotations: { readOnlyHint: true } }, ({ deck_id }) =>
+    text(deckDetails(deck_id))
+  )
+
+  server.registerTool(
+    'update_deck',
+    {
+      description: `${description('update_deck')} Only what you give is changed. To build up a deck's structure, combine it with create_deck (subdecks), move_cards and update_card.`,
+      inputSchema: {
+        deck_id: deckId,
+        name: z.string().min(1).optional().describe('New name for this level (no "::")'),
+        parent_id: deckId.nullable().optional().describe('Move the deck, with its subdecks and cards, below this deck; null for the top level'),
+        ...look,
+        background_image: z.string().nullable().optional().describe("An image file name from add_image, shown behind the deck's dashboard; null removes it"),
+        options: z
+          .object({
+            new_per_day: z.number().int().min(0).optional(),
+            reviews_per_day: z.number().int().min(0).optional(),
+            learn_steps_minutes: z.array(z.number().positive()).optional().describe('e.g. [1, 10]'),
+            relearn_steps_minutes: z.array(z.number().positive()).optional().describe('e.g. [10]'),
+            fsrs: z.boolean().optional().describe('FSRS when true, SM-2 when false'),
+            desired_retention: z.number().min(0.7).max(0.99).optional(),
+            show_question_with_answer: z.boolean().optional(),
+            leech_action: z.enum(['tag', 'suspend']).optional()
+          })
+          .optional()
+          .describe('Study options; only the ones given change')
+      },
+      annotations: { idempotentHint: true }
+    },
+    ({ deck_id, name, parent_id, description: about, icon, background_image, options }) => {
+      const deck = deckById(deck_id)
+      changing(() => {
+        if (name !== undefined && name !== deck.name) service.renameDeck(deck_id, name)
+        if (parent_id !== undefined && parent_id !== deck.parentId) service.moveDeck(deck_id, parent_id)
+        if (about !== undefined || icon !== undefined || background_image !== undefined)
+          service.setDeckLook(deck_id, {
+            icon: icon === undefined ? deck.icon : icon,
+            cover: background_image === undefined ? deck.cover : background_image,
+            description: about ?? deck.description
+          })
+        if (options) {
+          const o = service.getDeckOptions(deck_id)
+          service.setDeckOptions(deck_id, {
+            newPerDay: options.new_per_day ?? o.newPerDay,
+            reviewsPerDay: options.reviews_per_day ?? o.reviewsPerDay,
+            learnSteps: options.learn_steps_minutes ?? o.learnSteps,
+            relearnSteps: options.relearn_steps_minutes ?? o.relearnSteps,
+            fsrs: options.fsrs ?? o.fsrs,
+            desiredRetention: options.desired_retention ?? o.desiredRetention,
+            showQuestionWithAnswer: options.show_question_with_answer ?? o.showQuestionWithAnswer,
+            leechAction: options.leech_action ?? o.leechAction
+          })
+        }
+      })
+      return text(deckDetails(deck_id))
+    }
+  )
+
+  server.registerTool(
+    'delete_deck',
+    { description: description('delete_deck'), inputSchema: { deck_id: deckId }, annotations: { destructiveHint: true } },
+    ({ deck_id }) => {
+      const deck = service.decks().find((d) => d.id === deck_id)
+      if (!deck) throw new Error(`There is no deck ${deck_id}`)
+      const token = changing(() => service.deleteDeck(deck_id))
+      return text({ deleted: deck.path, cards: deck.total, undo_token: token })
+    }
+  )
+
+  server.registerTool(
+    'list_cards',
+    {
+      description: description('list_cards'),
+      inputSchema: {
+        deck_id: deckId.optional().describe('Leave out for all decks'),
+        offset: z.number().int().min(0).default(0).describe('Cards to skip; the next page starts at offset + limit'),
+        limit: z.number().int().min(1).max(500).default(100)
+      },
+      annotations: { readOnlyHint: true }
+    },
+    ({ deck_id, offset, limit }) => {
+      const { total, cards } = service.listCards(deck_id ?? null, offset, limit)
+      const next = offset + cards.length
+      return text({ total, offset, cards: cards.map(cardSummary), next_offset: next < total ? next : null })
+    }
+  )
+
+  server.registerTool(
+    'search_cards',
+    {
+      description: description('search_cards'),
+      inputSchema: {
+        query: z.string().default('').describe('Text in the front, back or tags; empty for all'),
+        deck_id: deckId.optional().describe('Only this deck and its subdecks'),
+        limit: z.number().int().min(1).max(500).default(50)
+      },
+      annotations: { readOnlyHint: true }
+    },
+    ({ query, deck_id, limit }) => text(service.searchCards(query, deck_id ?? null, limit).map(cardSummary))
+  )
+
+  server.registerTool(
+    'add_cards',
+    {
+      description: `${description('add_cards')}\n\n${CARD_GUIDE}`,
+      inputSchema: {
+        deck: z.string().min(1).describe('Deck path like "Semester 1::Math"; missing levels are created'),
+        cards: z
+          .array(z.object({ front: z.string().min(1), back: z.string().min(1), tags: z.string().optional().describe('Space-separated') }))
+          .min(1)
+          .max(500)
+      }
+    },
+    ({ deck, cards }) =>
+      text(changing(() => service.addCards(deck, cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back) })))))
+  )
+
+  server.registerTool(
+    'add_image',
+    {
+      description: `${description('add_image')} Returns the file name and the <img> tag to put into a card's front or back with add_cards or update_card.`,
+      inputSchema: {
+        url: z.string().url().optional().describe('An http(s) address of an image to download'),
+        path: z.string().optional().describe('An image file on this Mac, e.g. /Users/me/Desktop/diagram.png'),
+        data: z.string().optional().describe('The image as base64 (no data: prefix); needs file_name'),
+        file_name: z.string().optional().describe('Name to store it under, with extension, e.g. "krebs-zyklus.png"'),
+        width: z.number().int().min(16).max(2000).optional().describe('Display width in pixels for the returned <img>')
+      }
+    },
+    async ({ url, path, data, file_name, width }) => {
+      if ([url, path, data].filter(Boolean).length !== 1) throw new Error('Give exactly one of url, path or data')
+      let name = file_name
+      let bytes: Uint8Array
+      if (url) {
+        const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+        if (!res.ok) throw new Error(`Could not download the image: ${res.status} ${res.statusText}`)
+        bytes = new Uint8Array(await res.arrayBuffer())
+        const type = res.headers.get('content-type')?.match(/^image\/([a-z+]+)/)?.[1]?.replace('svg+xml', 'svg').replace('jpeg', 'jpg')
+        name ??= basename(new URL(url).pathname) || 'image'
+        if (!extname(name) && type) name += `.${type}`
+      } else if (path) {
+        if (!IMAGE_EXTENSIONS.includes(extname(path).slice(1).toLowerCase()) && !isHeic(path))
+          throw new Error(`Not an image file: ${path}`)
+        if (statSync(path).size > 50 * 1024 * 1024) throw new Error('The image is larger than 50 MB')
+        bytes = readFileSync(path)
+        name ??= basename(path)
+      } else {
+        if (!name) throw new Error('file_name is needed with data')
+        bytes = Buffer.from(data!, 'base64')
+      }
+      if (isHeic(name!)) ({ name, data: bytes } = await heicToJpeg(name!, bytes))
+      const stored = media.saveImage(name!, bytes)
+      const img = `<img src="${escapeAttr(stored)}"${width ? ` width="${width}"` : ''} alt="">`
+      return text({ file_name: stored, img })
+    }
+  )
+
+  server.registerTool(
+    'update_card',
+    {
+      description: `${description('update_card')} Front and back take the same HTML as add_cards: formatting, colors, tables, formulas, code and images (see add_cards).`,
+      inputSchema: {
+        id: z.number().int(),
+        front: z.string().min(1).optional(),
+        back: z.string().min(1).optional(),
+        tags: z.string().optional(),
+        deck_id: deckId.optional()
+      }
+    },
+    ({ id, front, back, tags, deck_id }) => {
+      const card = service.getCard(id)
+      changing(() =>
+        service.updateCard(id, {
+          deckId: deck_id ?? card.deckId,
+          front: front === undefined ? card.front : toEditorHtml(front),
+          back: back === undefined ? card.back : toEditorHtml(back),
+          tags: tags ?? card.tags
+        })
+      )
+      return text(cardSummary(service.getCard(id)))
+    }
+  )
+
+  server.registerTool(
+    'suspend_cards',
+    { description: description('suspend_cards'), inputSchema: { ids, suspended: z.boolean().default(true) } },
+    ({ ids: cardIds, suspended }) => text({ undo_token: changing(() => service.setSuspended(cardIds, suspended)) })
+  )
+
+  server.registerTool(
+    'move_cards',
+    { description: description('move_cards'), inputSchema: { ids, deck_id: deckId } },
+    ({ ids: cardIds, deck_id }) => {
+      const target = deckById(deck_id)
+      return text({ moved: cardIds.length, to: target.path, undo_token: changing(() => service.moveCards(cardIds, deck_id)) })
+    }
+  )
+
+  server.registerTool(
+    'delete_cards',
+    { description: description('delete_cards'), inputSchema: { ids }, annotations: { destructiveHint: true } },
+    ({ ids: cardIds }) => text({ deleted: cardIds.length, undo_token: changing(() => service.deleteCards(cardIds)) })
+  )
+
+  server.registerTool(
+    'undo_change',
+    { description: description('undo_change'), inputSchema: { token: z.number().int() } },
+    ({ token }) => {
+      const { relocated } = changing(() => service.undoChange(token))
+      return text(
+        relocated
+          ? `Undone, except that ${relocated} card${relocated === 1 ? '' : 's'} could not go back to a deck that was deleted meanwhile; they are in a deck that exists.`
+          : 'Undone.'
+      )
+    }
+  )
+
+  server.registerTool(
+    'get_stats',
+    {
+      description: description('get_stats'),
+      inputSchema: { deck_id: deckId.optional().describe('Leave out for all decks') },
+      annotations: { readOnlyHint: true }
+    },
+    ({ deck_id }) => {
+      const { history: _history, forecast, ...stats } = service.stats(deck_id ?? null)
+      const { days: _days, ...heatmap } = service.heatmap(deck_id ?? null)
+      return text({ ...stats, due_next_7_days: forecast.slice(0, 7), ...heatmap })
+    }
+  )
+
+  server.registerTool(
+    'study_next',
+    { description: description('study_next'), inputSchema: { deck_id: deckId }, annotations: { readOnlyHint: true } },
+    ({ deck_id }) => {
+      const session = service.study(deck_id)
+      if (!session.item) return text({ done: true, left_today: session.counts, next_learning_card_at: session.nextLearningAt })
+      const [again, hard, good, easy] = session.item.intervals
+      return text({
+        card_id: session.item.card.id,
+        front: session.item.card.front,
+        back: session.item.card.back,
+        queue: session.item.queue,
+        next_interval_if: { again, hard, good, easy },
+        left_today: session.counts
+      })
+    }
+  )
+
+  server.registerTool(
+    'answer_card',
+    {
+      description: description('answer_card'),
+      inputSchema: { card_id: z.number().int(), rating: z.number().int().min(1).max(4) }
+    },
+    ({ card_id, rating }) => {
+      const { leech } = changing(() => service.answer(card_id, rating as Rating))
+      return text(leech ? 'Answered. The card is now a leech (forgotten again and again) and was tagged "leech".' : 'Answered.')
+    }
+  )
+
+  return server
+}
+
+/** Same length and content, without leaking where it differs. */
+function tokenMatches(request: IncomingMessage, token: string): boolean {
+  const sent = Buffer.from((request.headers.authorization ?? '').replace(/^Bearer\s+/i, ''))
+  const expected = Buffer.from(token)
+  return token.length > 0 && sent.length === expected.length && timingSafeEqual(sent, expected)
+}
+
+/** Starts, stops and reconfigures the MCP server; the configuration is kept in the settings table. */
+export class McpController {
+  private server: Server | null = null
+  private error: string | null = null
+
+  constructor(
+    private readonly service: Service,
+    private readonly media: MediaStore,
+    private readonly onChange: () => void
+  ) {}
+
+  config(): McpConfig {
+    const stored = this.service.settings()[SETTING] as Partial<McpConfig> | undefined
+    return { ...DEFAULT_MCP, ...stored }
+  }
+
+  status(): McpStatus {
+    const c = this.config()
+    return { ...c, running: this.server !== null, url: `http://127.0.0.1:${c.port}${PATH}`, error: this.error }
+  }
+
+  /** Applies and stores a change (switching on creates a token if there is none), then restarts. */
+  async configure(change: Partial<McpConfig>): Promise<McpStatus> {
+    const next = { ...this.config(), ...change }
+    if (!Number.isInteger(next.port) || next.port < 1024 || next.port > 65535) throw new Error('Choose a port from 1024 to 65535')
+    if (next.enabled && !next.token) next.token = newToken()
+    this.service.setSetting(SETTING, next)
+    await this.stop()
+    if (next.enabled) await this.start()
+    return this.status()
+  }
+
+  async start(): Promise<void> {
+    const { port, token } = this.config()
+    this.error = null
+    const http = createServer(async (req, res) => {
+      if (!req.url?.startsWith(PATH)) return void res.writeHead(404).end()
+      if (!tokenMatches(req, token)) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('Missing or wrong token')
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+        // refuses requests from web pages that pretend to be localhost (DNS rebinding)
+        enableDnsRebindingProtection: true,
+        allowedHosts: [`127.0.0.1:${port}`, `localhost:${port}`]
+      })
+      const mcp = buildServer(this.service, this.media, this.onChange)
+      res.on('close', () => {
+        void transport.close()
+        void mcp.close()
+      })
+      try {
+        await mcp.connect(transport)
+        await transport.handleRequest(req, res)
+      } catch (e) {
+        console.error('MCP request failed', e)
+        if (!res.headersSent) res.writeHead(500).end()
+      }
+    })
+    await new Promise<void>((resolve) => {
+      http.once('error', (e: NodeJS.ErrnoException) => {
+        this.error = e.code === 'EADDRINUSE' ? `Port ${port} is in use by another program` : e.message
+        resolve()
+      })
+      http.listen(port, '127.0.0.1', () => {
+        this.server = http
+        resolve()
+      })
+    })
+  }
+
+  async stop(): Promise<void> {
+    const server = this.server
+    this.server = null
+    if (!server) return
+    // also drop open keep-alive connections, so clients reconnect to whatever runs on the port next
+    const closed = new Promise((resolve) => server.close(resolve))
+    server.closeAllConnections()
+    await closed
+  }
+}

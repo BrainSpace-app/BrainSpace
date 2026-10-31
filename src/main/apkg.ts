@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ImportRow } from '../shared/csv'
+import { progressFromAnki, type AnkiCard, type AnkiReview } from './ankiSchedule'
 import { mediaRefs, safeMediaName } from './media'
 
 export interface MediaFile {
@@ -69,8 +70,17 @@ function mediaEntries(raw: Uint8Array | undefined): Map<string, string> {
   return new Map(protobufMediaNames(bytes).map((name, i) => [name, String(i)]))
 }
 
-/** Import text fields as new cards, with the images they show; Anki templates and scheduling are not executed. */
+/** Import text fields as cards with their learning progress and the images they show; Anki templates are not executed. */
 export function readApkg(data: Uint8Array): { rows: ImportRow[]; skipped: number; media: MediaFile[] } {
+  const { rows, skipped, media } = readCollection(data)
+  return { rows, skipped, media: readMediaFiles(data, media) }
+}
+
+/**
+ * The notes of a package as rows, and the images they show: zip entry -> file name.
+ * The images themselves are read with `readMediaFiles`, which can be done in batches.
+ */
+export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: number; media: Map<string, string> } {
   const entries = unzipSync(data, { filter: (entry) => {
     if (entry.name === 'media') return true
     if (!['collection.anki2', 'collection.anki21', 'collection.anki21b'].includes(entry.name)) return false
@@ -92,24 +102,40 @@ export function readApkg(data: Uint8Array): { rows: ImportRow[]; skipped: number
     const decks: Record<string, { name: string }> = modern
       ? Object.fromEntries((db.prepare('SELECT id, name FROM decks').all() as { id: number; name: string }[]).map(d => [String(d.id), { name: d.name.replaceAll('\x1f', '::') }]))
       : JSON.parse((db.prepare('SELECT decks FROM col').get() as { decks: string }).decks)
-    const notes = db.prepare('SELECT DISTINCT n.id, n.flds, n.tags, c.did FROM notes n JOIN cards c ON c.nid = n.id').all() as { flds: string; tags: string; did: number }[]
+    // one card per note: the first one (a note can have more, e.g. a reversed card)
+    const notes = db
+      .prepare(
+        `SELECT n.flds, n.tags, c.id AS cid, c.did, c.type, c.queue, c.due, c.ivl, c.factor, c.reps, c.lapses, c.left, c.odue, c.odid
+         FROM notes n JOIN cards c ON c.nid = n.id
+         WHERE c.ord = (SELECT MIN(ord) FROM cards WHERE nid = n.id)
+         GROUP BY n.id`
+      )
+      .all() as ({ flds: string; tags: string; cid: number; did: number } & AnkiCard)[]
+    const reviews = new Map<number, AnkiReview[]>()
+    for (const r of db.prepare('SELECT id, cid, ease, ivl, lastIvl, time, type FROM revlog ORDER BY id').all() as (AnkiReview & { cid: number })[]) {
+      reviews.set(r.cid, [...(reviews.get(r.cid) ?? []), r])
+    }
+    const crt = (db.prepare('SELECT crt FROM col').get() as { crt: number } | undefined)?.crt ?? 0
     const rows: ImportRow[] = []
     let skipped = 0
     for (const note of notes) {
       const [front, ...rest] = note.flds.split('\x1f')
       const back = rest.join('\n\n')
       if (!front?.trim() || !back.trim()) { skipped++; continue }
-      rows.push({ front, back, tags: note.tags.trim(), deck: decks[String(note.did)]?.name ?? 'Imported Anki' })
+      // a card in a filtered deck belongs to its original deck
+      const deckId = note.odid || note.did
+      const progress = progressFromAnki(note, reviews.get(note.cid) ?? [], crt) ?? undefined
+      rows.push({ front, back, tags: note.tags.trim(), deck: decks[String(deckId)]?.name ?? 'Imported Anki', progress })
     }
-    return { rows, skipped, media: readMedia(data, entries.media, rows) }
+    return { rows, skipped, media: wantedMedia(entries.media, rows) }
   } finally {
     db?.close()
     rmSync(dir, { recursive: true, force: true })
   }
 }
 
-/** The package's image files that the imported cards refer to. */
-function readMedia(data: Uint8Array, list: Uint8Array | undefined, rows: readonly ImportRow[]): MediaFile[] {
+/** The package's image files that the imported cards refer to, as zip entry -> file name. */
+function wantedMedia(list: Uint8Array | undefined, rows: readonly ImportRow[]): Map<string, string> {
   const byName = mediaEntries(list)
   const wanted = new Map<string, string>()
   for (const row of rows) {
@@ -118,6 +144,11 @@ function readMedia(data: Uint8Array, list: Uint8Array | undefined, rows: readonl
       if (entry !== undefined && safeMediaName(name)) wanted.set(entry, name)
     }
   }
+  return wanted
+}
+
+/** Reads these image files (zip entry -> file name) from the package. */
+export function readMediaFiles(data: Uint8Array, wanted: ReadonlyMap<string, string>): MediaFile[] {
   if (wanted.size === 0) return []
   const files = unzipSync(data, { filter: (e) => wanted.has(e.name) && e.originalSize <= MAX_MEDIA_FILE })
   return Object.entries(files).map(([entry, bytes]) => ({

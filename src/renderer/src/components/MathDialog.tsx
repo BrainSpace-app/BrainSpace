@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { MathView } from './MathView'
 import { Modal } from './Modal'
+import { keys } from '../platform'
 
 const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -88,7 +89,7 @@ export function MathDialog({
           </button>
           <button type="button" className="primary" onClick={save}>
             {isNew ? 'Insert' : 'Save'}
-            <kbd>⌘↵</kbd>
+            <kbd>{keys('⌘↵')}</kbd>
           </button>
         </>
       }

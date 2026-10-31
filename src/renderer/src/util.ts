@@ -1,6 +1,10 @@
 import type { CardRecord } from '../../shared/api'
 
-export type Notify = (message: string, kind?: 'ok' | 'error') => void
+/** Shows a toast. With `undo`, the toast has an Undo button that runs it. */
+export type Notify = (message: string, kind?: 'ok' | 'error', undo?: () => Promise<void>) => void
+
+/** "1 card", "3 cards". */
+export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /** Electron wraps main-process errors; show only the original message. */
 export function errorMessage(e: unknown): string {
@@ -27,7 +31,7 @@ export function formatIn(ms: number): string {
 
 export function formatDue(card: CardRecord, now: number): string {
   if (card.kind === 'new') return 'New'
-  if (card.due <= now) return 'Due'
+  if (card.due <= now) return 'due now'
   const days = Math.round((card.due - now) / 86_400_000)
   if (days < 1) return `in ${formatIn(card.due - now)}`
   return new Date(card.due).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })

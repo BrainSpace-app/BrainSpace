@@ -5,9 +5,15 @@ dist
 
 # Local cards and review history
 /data/
-
 # Claude Code worktrees (spec-to-pr workflow)
 /.claude/worktrees/
 /.claude/settings.local.json
 
 /.pnpm-store/
+
+# Anki packages to import
+*.apkg
+
+# compiled native helpers
+/build/
+.DS_Store

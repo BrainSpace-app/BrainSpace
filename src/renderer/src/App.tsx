@@ -1,127 +1,353 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { DeckInfo } from '../../shared/api'
-import { AddIcon, BrowseIcon, DecksIcon, Logo, StatsIcon, StudyIcon } from './components/Icons'
-import { Add } from './views/Add'
-import { Browse } from './views/Browse'
-import { Decks } from './views/Decks'
-import { Stats } from './views/Stats'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CardRecord, DeckInfo, MenuCommand } from '../../shared/api'
+import { useAppearance } from './appearance'
+import { backup, exportCsv, importApkg, importCsv } from './data'
+import { hasChildren, subtreeIds } from './decks'
+import { useRun } from './hooks'
+import { AddCardsDialog } from './components/AddCardsDialog'
+import { CardEditor } from './components/Cards'
+import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
+import { ImportProgressOverlay } from './components/ImportProgress'
+import { PrintDialog } from './components/PrintDialog'
+import { HomeIcon, GearIcon, MicIcon, StudyIcon } from './components/Icons'
+import { Sidebar } from './components/Sidebar'
+import { SidebarResizer } from './components/SidebarResizer'
+import { TopBar, type Crumb } from './components/TopBar'
+import { Dashboard } from './views/Dashboard'
+import { Settings } from './views/Settings'
 import { Study } from './views/Study'
+import { Dialog } from './views/Dialog'
 import { errorMessage, type Notify } from './util'
 
-type View = 'decks' | 'study' | 'add' | 'browse' | 'stats'
-
-const NAV: { view: View; label: string; icon: () => ReactNode }[] = [
-  { view: 'decks', label: 'Decks', icon: DecksIcon },
-  { view: 'study', label: 'Study', icon: StudyIcon },
-  { view: 'add', label: 'Add', icon: AddIcon },
-  { view: 'browse', label: 'Browse', icon: BrowseIcon },
-  { view: 'stats', label: 'Stats', icon: StatsIcon }
-]
+/** What the main area shows. A null deck id stands for "All decks". */
+type Route =
+  | { page: 'deck'; id: number | null }
+  | { page: 'study'; id: number }
+  /** The dialog mode: studying by voice. */
+  | { page: 'talk'; id: number }
+  | { page: 'settings' }
 
 interface Toast {
   id: number
   message: string
   kind: 'ok' | 'error'
+  undo?: () => Promise<void>
 }
 
 export function App() {
-  const [view, setView] = useState<View>('decks')
+  const [appearance, setAppearance] = useAppearance()
+  // pages visited, for back and forward
+  const [history, setHistory] = useState<{ stack: Route[]; at: number }>({ stack: [{ page: 'deck', id: null }], at: 0 })
+  const route = history.stack[history.at]
   const [decks, setDecks] = useState<DeckInfo[]>([])
-  const [deckId, setDeckId] = useState<number | null>(null)
+  /** Bumped on every reload, so pages refetch their cards and statistics. */
+  const [version, setVersion] = useState(0)
+  const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
+  /** The deck the "Add cards" dialog opens with, while it is open. */
+  const [addingTo, setAddingTo] = useState<number | null>(null)
+  /** The deck waiting for the user to confirm deleting it. */
+  const [deleting, setDeleting] = useState<DeckInfo | null>(null)
+  /** The deck waiting for the user to confirm forgetting its progress. */
+  const [forgetting, setForgetting] = useState<DeckInfo | null>(null)
+  /** The deck whose print dialog is open. */
+  const [printing, setPrinting] = useState<DeckInfo | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const toastId = useRef(0)
 
-  const notify = useCallback<Notify>((message, kind = 'ok') => {
+  const notify = useCallback<Notify>((message, kind = 'ok', undo) => {
     const id = ++toastId.current
-    setToast({ id, message, kind })
-    setTimeout(() => setToast((t) => (t?.id === id ? null : t)), 3500)
+    setToast({ id, message, kind, undo })
+    // leave time to reach the Undo button
+    setTimeout(() => setToast((t) => (t?.id === id ? null : t)), undo ? 7000 : 3500)
   }, [])
 
   const reload = useCallback(async () => {
-    const list = await window.api.decks()
-    setDecks(list)
-    setDeckId((current) => {
-      if (current !== null && list.some((d) => d.id === current)) return current
-      return (list.find((d) => d.counts.new + d.counts.learning + d.counts.review > 0) ?? list[0])?.id ?? null
-    })
+    setDecks(await window.api.decks())
+    setVersion((v) => v + 1)
   }, [])
 
   useEffect(() => {
     reload().catch((e) => notify(errorMessage(e), 'error'))
   }, [reload, notify])
 
-  const current = decks.find((d) => d.id === deckId)
-  const dueOf = (d: DeckInfo): number => d.counts.new + d.counts.learning + d.counts.review
-  const totalDue = decks.reduce((sum, d) => sum + dueOf(d), 0)
+  // an AI assistant changed cards through MCP: show it (a burst of changes reloads once)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const off = window.api.onDataChanged(() => {
+      clearTimeout(timer)
+      timer = setTimeout(() => reload().catch(() => {}), 300)
+    })
+    return () => {
+      clearTimeout(timer)
+      off()
+    }
+  }, [reload])
 
-  const studyDeck = (id: number): void => {
-    setDeckId(id)
-    setView('study')
+  // the open deck was deleted: go back to the overview
+  const routeId = 'id' in route ? route.id : null
+  useEffect(() => {
+    if (routeId !== null && decks.length > 0 && !decks.some((d) => d.id === routeId)) go({ page: 'deck', id: null })
+  }, [decks, routeId])
+
+  const go = (next: Route): void =>
+    setHistory(({ stack, at }) => {
+      if (JSON.stringify(stack[at]) === JSON.stringify(next)) return { stack, at }
+      const kept = [...stack.slice(0, at + 1), next].slice(-100)
+      return { stack: kept, at: kept.length - 1 }
+    })
+  const step = (by: -1 | 1): void =>
+    setHistory(({ stack, at }) => ({ stack, at: Math.min(Math.max(at + by, 0), stack.length - 1) }))
+  const open = (id: number | null): void => go({ page: 'deck', id })
+  const toggleSidebar = (): void => setAppearance({ sidebarHidden: !appearance.sidebarHidden })
+
+  // the mouse's back and forward buttons move through the history (⌘[ and ⌘] are in the Go menu)
+  useEffect(() => {
+    const onMouse = (e: MouseEvent): void => {
+      if (e.button === 3) step(-1)
+      if (e.button === 4) step(1)
+    }
+    window.addEventListener('mouseup', onMouse)
+    return () => window.removeEventListener('mouseup', onMouse)
+  })
+
+  // the menu bar; its shortcuts (⌘N, ⌘K, ⌘[, …) arrive here too
+  const [newDeckRequest, setNewDeckRequest] = useState(0)
+  const [searchRequest, setSearchRequest] = useState(0)
+  const run = useRun(notify)
+  const onMenu = useRef<(command: MenuCommand) => void>(() => {})
+  onMenu.current = (command) => {
+    // the deck that is open, if any, for the commands about "the current deck"
+    const current = route.page === 'settings' ? null : route.id
+    const showSidebar = (): void => {
+      if (appearance.sidebarHidden) setAppearance({ sidebarHidden: false })
+    }
+    const actions: Record<MenuCommand, () => void> = {
+      addCards: () => setAddingTo(current ?? decks[0]?.id ?? null),
+      newDeck: () => {
+        showSidebar()
+        setNewDeckRequest((n) => n + 1)
+      },
+      importApkg: () => void run(() => importApkg(notify, reload)),
+      importCsv: () =>
+        current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
+      exportDeck: () => void run(() => exportCsv(current, notify)),
+      exportAll: () => void run(() => exportCsv(null, notify)),
+      print: () => {
+        const deck = current === null ? undefined : deckOf(current)
+        if (deck) setPrinting(deck)
+        else notify('Open the deck to print first')
+      },
+      backup: () => void run(() => backup(notify)),
+      settings: () => go({ page: 'settings' }),
+      toggleSidebar,
+      allDecks: () => open(null),
+      back: () => step(-1),
+      forward: () => step(1),
+      search: () => {
+        showSidebar()
+        setSearchRequest((n) => n + 1)
+      },
+      study: () => (current === null ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
+      talk: () => (current === null ? notify('Open a deck to study first') : go({ page: 'talk', id: current }))
+    }
+    actions[command]()
+  }
+  useEffect(() => window.api.onMenu((command) => onMenu.current(command)), [])
+
+  /** Asks before deleting a deck that has cards or subdecks; an empty one goes right away. */
+  const askDelete = (deck: DeckInfo): void => {
+    if (subtreeIds(decks, deck.id).size === decks.length) return notify('The last deck cannot be deleted', 'error')
+    if (deck.total === 0 && !hasChildren(decks, deck.id)) void removeDeck(deck)
+    else setDeleting(deck)
+  }
+
+  const removeDeck = async (deck: DeckInfo): Promise<void> => {
+    setDeleting(null)
+    try {
+      const token = await window.api.deleteDeck(deck.id)
+      await reload()
+      notify(`Deleted “${deck.name}”`, 'ok', async () => {
+        await window.api.undoChange(token)
+        await reload()
+        open(deck.id)
+      })
+    } catch (e) {
+      notify(errorMessage(e), 'error')
+    }
+  }
+  /** Asks before making all cards of a deck new again. */
+  const askForget = (deck: DeckInfo): void => {
+    if (deck.total === 0) return notify(`“${deck.name}” has no cards`)
+    if (deck.total === deck.progress.new) return notify(`All cards in “${deck.name}” are new already`)
+    setForgetting(deck)
+  }
+
+  const forgetDeck = async (deck: DeckInfo): Promise<void> => {
+    setForgetting(null)
+    try {
+      const token = await window.api.forgetDeck(deck.id)
+      await reload()
+      if (token === null) return
+      notify(`“${deck.name}” starts over: all cards are new`, 'ok', async () => {
+        await window.api.undoChange(token)
+        await reload()
+      })
+    } catch (e) {
+      notify(errorMessage(e), 'error')
+    }
+  }
+
+  const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
+
+  // where the page is: All decks › parent decks › the deck (› Study)
+  const crumbs: Crumb[] = []
+  if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
+  else {
+    const deck = deckOf(route.id)
+    const path: DeckInfo[] = []
+    for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
+    const last = route.page === 'deck' ? path.length - 1 : path.length
+    crumbs.push({ label: 'All decks', icon: <HomeIcon />, onClick: last >= 0 ? () => open(null) : undefined })
+    path.forEach((d, i) =>
+      crumbs.push({ label: d.name, icon: d.icon ? <span className="crumb-emoji">{d.icon}</span> : undefined, onClick: i < last ? () => open(d.id) : undefined })
+    )
+    if (route.page === 'study') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
+    if (route.page === 'talk') crumbs.push({ label: 'Dialog', icon: <MicIcon /> })
+  }
+
+  let content = null
+  if (route.page === 'deck') {
+    content = (
+      <Dashboard
+        decks={decks}
+        deckId={route.id}
+        version={version}
+        layout={appearance.subdecks}
+        onOpen={open}
+        onStudy={(id) => go({ page: 'study', id })}
+        onTalk={(id) => go({ page: 'talk', id })}
+        // from "All decks", cards go into the first deck until another is chosen
+        onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
+        onDeleteDeck={askDelete}
+        onForgetDeck={askForget}
+        onPrintDeck={setPrinting}
+        reload={reload}
+        notify={notify}
+      />
+    )
+  } else if (route.page === 'study') {
+    const deck = deckOf(route.id)
+    content = deck && (
+      <Study
+        key={deck.id}
+        deckId={deck.id}
+        deckName={deck.name}
+        onDone={() => open(deck.id)}
+        onChanged={() => void reload()}
+        notify={notify}
+      />
+    )
+  } else if (route.page === 'talk') {
+    const deck = deckOf(route.id)
+    content = deck && (
+      <Dialog
+        key={deck.id}
+        deckId={deck.id}
+        deckName={deck.name}
+        onDone={() => open(deck.id)}
+        onSettings={() => go({ page: 'settings' })}
+        onChanged={() => void reload()}
+        notify={notify}
+      />
+    )
+  } else {
+    content = <Settings appearance={appearance} onChange={setAppearance} reload={reload} notify={notify} />
   }
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <Logo />
-          BrainSpace
-        </div>
-        {decks.length > 0 && (
-          <label className="deck-picker">
-            <span className="muted small">Current deck</span>
-            <select value={deckId ?? ''} onChange={(e) => setDeckId(Number(e.target.value))}>
-              {decks.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <nav>
-          {NAV.map(({ view: v, label, icon: Icon }) => (
-            <button key={v} className={`nav ${view === v ? 'active' : ''}`} onClick={() => setView(v)}>
-              <Icon />
-              <span className="nav-label">{label}</span>
-              {v === 'study' && current && dueOf(current) > 0 && <span className="badge">{dueOf(current)}</span>}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-foot">
-          {totalDue > 0 ? (
-            <>
-              <b>{totalDue}</b> cards waiting
-              <span className="muted small"> across {decks.filter((d) => dueOf(d) > 0).length} decks</span>
-            </>
-          ) : (
-            <span className="muted">All caught up</span>
-          )}
-        </div>
-      </aside>
+      <Sidebar
+        decks={decks}
+        activeId={route.page === 'settings' ? undefined : route.id}
+        onOpen={open}
+        onOpenCard={setEditingCard}
+        onSettings={() => go({ page: 'settings' })}
+        onDeleteDeck={askDelete}
+        onForgetDeck={askForget}
+        onPrintDeck={setPrinting}
+        settingsOpen={route.page === 'settings'}
+        reload={reload}
+        notify={notify}
+        newDeckRequest={newDeckRequest}
+        searchRequest={searchRequest}
+        resizer={
+          <SidebarResizer side={appearance.sidebarSide} onResize={(sidebarWidth) => setAppearance({ sidebarWidth })} />
+        }
+      />
 
-      <main>
-        {view === 'decks' && <Decks decks={decks} onStudy={studyDeck} reload={reload} notify={notify} />}
-        {view === 'study' &&
-          (current ? (
-            <Study
-              key={current.id}
-              deckId={current.id}
-              deckName={current.name}
-              onDone={() => setView('decks')}
-              onChanged={() => void reload()}
-              notify={notify}
-            />
-          ) : null)}
-        {view === 'add' && current && (
-          <Add decks={decks} deckId={current.id} onDeckChange={setDeckId} onAdded={() => void reload()} notify={notify} />
-        )}
-        {view === 'browse' && <Browse decks={decks} onChanged={() => void reload()} notify={notify} />}
-        {view === 'stats' && <Stats decks={decks} notify={notify} />}
-      </main>
+      <div className="content">
+        <TopBar
+          crumbs={crumbs}
+          canBack={history.at > 0}
+          canForward={history.at < history.stack.length - 1}
+          onBack={() => step(-1)}
+          onForward={() => step(1)}
+          onToggleSidebar={toggleSidebar}
+          sidebarHidden={appearance.sidebarHidden}
+        />
+        <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
+      </div>
+
+      {addingTo !== null && (
+        <AddCardsDialog
+          decks={decks}
+          deckId={addingTo}
+          onAdded={() => void reload()}
+          onClose={() => setAddingTo(null)}
+          notify={notify}
+        />
+      )}
+
+      {deleting && (
+        <DeleteDeckDialog deck={deleting} decks={decks} onConfirm={() => void removeDeck(deleting)} onClose={() => setDeleting(null)} />
+      )}
+
+      {forgetting && (
+        <ForgetDeckDialog deck={forgetting} onConfirm={() => void forgetDeck(forgetting)} onClose={() => setForgetting(null)} />
+      )}
+
+      {printing && <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />}
+
+      {editingCard && (
+        <CardEditor
+          card={editingCard}
+          decks={decks}
+          notify={notify}
+          onClose={() => setEditingCard(null)}
+          onChanged={async () => {
+            setEditingCard(null)
+            await reload()
+          }}
+        />
+      )}
+
+      <ImportProgressOverlay />
 
       {toast && (
         <div className={`toast ${toast.kind}`} role="status">
           {toast.message}
+          {toast.undo && (
+            <button
+              className="toast-undo"
+              onClick={() => {
+                const undo = toast.undo!
+                setToast(null)
+                undo().catch((e) => notify(errorMessage(e), 'error'))
+              }}
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
     </div>

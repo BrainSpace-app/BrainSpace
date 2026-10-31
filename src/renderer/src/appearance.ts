@@ -1,0 +1,94 @@
+import { useEffect } from 'react'
+import { useSetting } from './settings'
+
+/** How the app looks. Stored in the database with the other settings. */
+export interface Appearance {
+  theme: 'system' | 'light' | 'dark'
+  /** Tint mixed into the background, or null for the plain background. */
+  background: string | null
+  accent: string | null
+  sidebarSide: 'left' | 'right'
+  /** In pixels; the sidebar's edge can be dragged. */
+  sidebarWidth: number
+  sidebarHidden: boolean
+  density: 'comfortable' | 'compact'
+  /** Dashboard content: centered column or the full window width. */
+  width: 'centered' | 'full'
+  subdecks: 'grid' | 'list'
+}
+
+export const DEFAULT_APPEARANCE: Appearance = {
+  theme: 'system',
+  background: null,
+  accent: null,
+  sidebarSide: 'left',
+  sidebarWidth: 264,
+  sidebarHidden: false,
+  density: 'comfortable',
+  width: 'centered',
+  subdecks: 'grid'
+}
+
+export const BACKGROUNDS: [label: string, color: string | null][] = [
+  ['Plain', null],
+  ['Sand', '#e0a458'],
+  ['Rose', '#e86a92'],
+  ['Lavender', '#9b7be8'],
+  ['Sky', '#4a9be8'],
+  ['Mint', '#3fbf8f'],
+  ['Slate', '#64748b']
+]
+
+export const ACCENTS: [label: string, color: string | null][] = [
+  ['Indigo', null],
+  ['Blue', '#2f7cf6'],
+  ['Teal', '#0d9488'],
+  ['Green', '#16a34a'],
+  ['Orange', '#ea7317'],
+  ['Pink', '#db2777'],
+  ['Purple', '#9333ea']
+]
+
+export const SIDEBAR_PRESETS = { narrow: 220, normal: 264, wide: 340 }
+export const SIDEBAR_MIN = 200
+export const SIDEBAR_MAX = 520
+/** Earlier versions kept the appearance in localStorage. */
+const LEGACY_KEY = 'brainspace.appearance'
+
+function read(stored: unknown): Appearance {
+  let saved = stored
+  if (saved === undefined) {
+    try {
+      saved = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? '{}')
+    } catch {
+      saved = {}
+    }
+  }
+  const a = { ...DEFAULT_APPEARANCE, ...(saved as Partial<Appearance>) }
+  // earlier versions stored 'narrow' | 'normal' | 'wide'
+  if (typeof a.sidebarWidth !== 'number')
+    a.sidebarWidth = SIDEBAR_PRESETS[a.sidebarWidth as keyof typeof SIDEBAR_PRESETS] ?? DEFAULT_APPEARANCE.sidebarWidth
+  return a
+}
+
+function apply(a: Appearance): void {
+  const root = document.documentElement
+  root.dataset.theme = a.theme
+  root.dataset.density = a.density
+  root.dataset.sidebar = a.sidebarSide
+  root.dataset.width = a.width
+  root.style.setProperty('--sidebar-w', `${a.sidebarWidth}px`)
+  root.toggleAttribute('data-sidebar-hidden', a.sidebarHidden)
+  if (a.background) root.style.setProperty('--tint', a.background)
+  else root.style.removeProperty('--tint')
+  root.toggleAttribute('data-tinted', a.background !== null)
+  if (a.accent) root.style.setProperty('--accent', a.accent)
+  else root.style.removeProperty('--accent')
+  root.toggleAttribute('data-custom-accent', a.accent !== null)
+}
+
+export function useAppearance(): [Appearance, (change: Partial<Appearance>) => void] {
+  const [appearance, setAppearance] = useSetting('appearance', read)
+  useEffect(() => apply(appearance), [appearance])
+  return [appearance, (change) => setAppearance((a) => ({ ...a, ...change }))]
+}
