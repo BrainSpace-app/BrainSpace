@@ -1,0 +1,14 @@
+# Agent instructions
+
+## Project
+
+Electron + React + TypeScript + SQLite flashcard app. See `README.md` for layout.
+
+- `pnpm typecheck` and `pnpm test` must pass before you finish a change.
+- If your shell sets `ELECTRON_RUN_AS_NODE=1`, run `unset ELECTRON_RUN_AS_NODE` before `pnpm dev`.
+
+## spec-to-pr workflow
+
+`/spec-to-pr specs/<name>.md` is a Claude Code workflow (`.claude/workflows/spec-to-pr.js`). It implements the spec in its own worktree, has a second agent run typecheck and tests and review the diff, then opens a draft PR on `spec/<name>`. Specs follow `specs/TEMPLATE.md`.
+
+When the user gives a plan as text, write it to `specs/<name>.md` using the template first. From Codex or a terminal, start it with `claude --bg "/spec-to-pr specs/<name>.md"`.
