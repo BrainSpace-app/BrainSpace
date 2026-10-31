@@ -162,4 +162,7 @@ function ResizeHandle({ onResize }: { onResize: (width: number | null) => void }
 
 export const $createImageNode = (name: string, width: number | null = null): ImageNode => new ImageNode(name, width)
 
+/** Image nodes at their own size. (Not `names.map($createImageNode)`: map would pass the list position as the width.) */
+export const $createImageNodes = (names: readonly string[]): ImageNode[] => names.map((name) => $createImageNode(name))
+
 export const $isImageNode = (node: LexicalNode | null | undefined): node is ImageNode => node instanceof ImageNode

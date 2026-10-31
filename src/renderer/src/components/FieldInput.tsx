@@ -48,7 +48,7 @@ import {
   type TextFormatType
 } from 'lexical'
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { $createImageNode, ImageNode } from '../editor/ImageNode'
+import { $createImageNodes, ImageNode } from '../editor/ImageNode'
 import { errorMessage, type Notify } from '../util'
 import { $createMathNode, $isMathNode, MathNode, OPEN_MATH_COMMAND, registerMathTransform } from '../editor/MathNode'
 import { canCrop, CropDialog, type PendingImage } from './CropDialog'
@@ -685,7 +685,7 @@ export function FieldInput({
       const editor = ref.current
       editor?.update(() => {
         if (!$getSelection()) $getRoot().selectEnd()
-        const nodes = names.map($createImageNode)
+        const nodes = $createImageNodes(names)
         $insertNodes(nodes)
         // an image at the end of a line: continue on a new line below it
         const last = nodes.at(-1)!
