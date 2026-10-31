@@ -23,6 +23,8 @@ export interface DeckConfig {
   intervalMultiplier: number
   maximumReviewInterval: number
   leechThreshold: number
+  /** What happens to a leech (a card forgotten again and again): it gets the tag "leech", and may be suspended. */
+  leechAction: 'tag' | 'suspend'
   lapseMultiplier: number
   minimumLapseInterval: number
   /** When false, the SM-2 (ease factor) algorithm is used. */
@@ -34,6 +36,8 @@ export interface DeckConfig {
   rolloverHour: number
   newPerDay: number
   reviewsPerDay: number
+  /** When the answer is shown, the question stays above it (like Anki's {{FrontSide}}); else only the answer shows. */
+  showQuestionWithAnswer: boolean
 }
 
 /** Anki's default deck options. */
@@ -48,6 +52,7 @@ export const DEFAULT_CONFIG: DeckConfig = {
   intervalMultiplier: 1,
   maximumReviewInterval: 36500,
   leechThreshold: 8,
+  leechAction: 'tag',
   lapseMultiplier: 0,
   minimumLapseInterval: 1,
   fsrs: true,
@@ -55,7 +60,8 @@ export const DEFAULT_CONFIG: DeckConfig = {
   desiredRetention: 0.9,
   rolloverHour: 4,
   newPerDay: 20,
-  reviewsPerDay: 200
+  reviewsPerDay: 200,
+  showQuestionWithAnswer: true
 }
 
 export interface ScheduledCard {

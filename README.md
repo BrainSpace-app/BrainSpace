@@ -7,10 +7,13 @@ The scheduler is a TypeScript port of Anki's.
 
 ```sh
 pnpm install
-pnpm dev        # run the app with hot reload
+pnpm dev        # run the app; the UI hot-reloads, main and preload changes restart it
 pnpm test       # scheduler tests (ported from Anki and fsrs-rs)
 pnpm typecheck
-pnpm build
+pnpm build      # compile into out/ (no app yet)
+pnpm dist       # build BrainSpace.app and a .dmg into dist/ (macOS, unsigned)
+pnpm dist:win   # Windows installer and zip (x64, arm64)
+pnpm dist:linux # Linux AppImage and .deb (x64, arm64)
 ```
 
 If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and crashes
@@ -28,21 +31,81 @@ If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and cr
   - `db.ts` - SQLite storage (`decks`, `cards`, and `revlog` for every answer), with schema migrations
   - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electron dependency
   - `ipc.ts` - connects the service to the UI, plus the native file dialogs
+  - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
   - `media.ts` - the image folder, served to the UI as `bsmedia://media/<file name>`
   - `apkg.ts` - Anki package import (note fields and their images)
   - `stats.ts` - statistics
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/preload/` - exposes `window.api` to the UI
-- `src/renderer/` - React UI (Decks, Study, Add, Browse, Stats)
+- `src/renderer/` - React UI
+  - `views/` - the pages: deck dashboards, Study, Settings
+  - `components/` - dialogs (add cards, edit card, deck options), the sidebar, dashboard sections, and
+    `ui.tsx` with small shared controls (icon button, segmented control, color swatches, name field, dialog buttons)
+  - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
+    `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`
 - `reference/` - the original Rust sources the port was made from
 
 ## Features
 
 Decks with per-deck options (daily limits, learning steps, FSRS or SM-2, desired retention), study with
 keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards, tags, search, statistics,
-CSV/TSV import and export, Anki `.apkg` import (including images), and database backup.
+CSV/TSV import and export, Anki `.apkg` import (including images, the learning progress and the review history; large packages show a progress bar), and database backup.
 
-Card fields use a [Lexical](https://lexical.dev/) rich text editor (bold, italic, underline, lists).
+"Print as PDF…" (in a deck's ⋯ menu, its right-click menu, or File › ⌘P) saves the deck with its subdecks as a
+study sheet: a cover page with the topics, then every card with its answer below it or, to test yourself, the
+answers at the end of each topic. It is the app's own page, printed by Chromium (`printToPDF`), so no PDF library
+is involved; images are scaled down to print size first (`src/renderer/src/components/PrintDialog.tsx`, `print.css`).
+
+A bar at the top shows where you are (All decks › … › deck) and has back and forward (⌘[ ⌘]) and a button to hide the sidebar (⌘\\). The sidebar's edge can be dragged to change its width. The sidebar is a deck navigator: search (⌘K) finds decks and cards, decks fold open, + adds a deck, and
+dragging a deck onto another nests it (onto "All decks" makes it top-level). The All decks page starts with the decks studied last (the deck studying was started in, so a parent deck stands
+for its subdecks), to jump back in. Each deck opens a dashboard with
+its progress, today's counts, statistics, subdecks and cards, plus buttons to study and add cards. A deck can
+have a description, an emoji icon and a background image for its dashboard (click the deck's icon); photos are scaled down to 2600 pixels wide when chosen. Dashboard sections (today,
+progress, activity heatmap, subdecks, statistics, cards) can be folded. The pencil button (or ⋯ › Edit dashboard)
+starts an edit mode: blocks sit on a grid of four columns, are dragged into place and set to ¼, ½, ¾ or full width,
+taken off and added back, and text blocks (written with the card editor) and image blocks can be placed anywhere.
+The description is the "About" block. A deck edited this way keeps its own layout (stored with the deck); the
+others, and All decks, use the default one. The activity
+heatmap shows a year of study days with the daily average, share of days learned and streaks; answer times are
+recorded from this version on. Importing an Anki package again gives cards that were imported before, and never studied here, their Anki progress. Settings has the theme,
+a background tint, the accent color, the layout (sidebar side and width, content width, subdecks as tiles or a
+list, density), and import, export and backup.
+
+Decks nest to any depth, e.g. degree › semester › subject. Studying, browsing, counting or exporting a deck
+includes its subdecks. As in Anki, a full deck name is written `Parent::Child`: import and export
+use it, and typing `Semester 1::Math` as a new deck name creates both levels. Databases from before subdecks
+existed are upgraded: deck names containing `::` (from earlier Anki imports) become real subdecks.
+
+The dialog mode ("Talk" on a deck, ⇧⌘D) quizzes you by voice: an OpenAI model (default `gpt-5.4-nano`) words
+each due card as a spoken question, a voice reads it (OpenAI's `gpt-4o-mini-tts` by default; or the macOS system
+voice through `say`, which can be a Siri voice; or the plain macOS voices), macOS speech recognition listens to your answer, and
+the model grades it, says what was missing, and the card is scheduled with that grade (which the buttons can change).
+The model sees the session's last cards (questions, answers, grades), so each question leads on from the one before.
+Say "repeat" or "stop", or type the answer instead. Images on the front show while it asks, and the card with its
+images shows after each answer. When the back has an image, the question asks you to describe it; the model only sees
+images if "Card images" is on in Settings, otherwise you grade yourself (say again, hard, good or easy, or click). Each deck can have its own language, chosen in the dialog; its
+subdecks use it too. The API key is entered in Settings › Dialog mode, stored in the local database, and only used in
+the main process (`src/main/dialog.ts`). The speech recognition is a small Swift program (`native/speech/`), built
+into `build/speech/` by `pnpm speech` (also run by `pnpm dev` and `pnpm dist`; needs the Xcode command line tools).
+macOS asks once for the microphone and speech recognition, for "BrainSpace Speech".
+
+An MCP server ([Model Context Protocol](https://modelcontextprotocol.io)) lets AI assistants such as Claude
+work with your cards: list decks, search, add and edit cards, suspend or delete them (with undo), read
+statistics, and study (next card, answer). Assistants are told how cards can be designed (headings, highlights,
+colors, tables, foldable hints, formulas, code) and can shape whole decks (`create_deck`, `get_deck`, `update_deck` for name, place in the tree, description, icon,
+background and study options, `move_cards`) and put images on cards: `add_image` stores a picture from a web
+address, a file on the Mac or base64, and returns the `<img>` to use. It is off until switched on in Settings, listens only on
+`127.0.0.1` while the app runs, and needs a bearer token; Settings shows the setup for Claude Code, Claude
+Desktop and other clients. Changes made through it show in the window right away. See `src/main/mcp.ts`.
+
+Card fields use a [Lexical](https://lexical.dev/) rich text editor. Its toolbar groups the formatting in menus:
+paragraph style (text, heading, subheading, quote), bold, italic and underline, more (strikethrough, highlight,
+subscript, superscript), text and background colors, lists, alignment, and insert (tables, formulas, code blocks,
+images); inside a table its rows and columns can be added and removed. "HTML" shows the field's HTML to edit
+directly. `src/shared/cardHtml.ts` lists this formatting: the MCP server accepts exactly that and removes the rest.
+Code blocks ("</> Code" in the toolbar) are highlighted with [highlight.js](https://highlightjs.org/), which
+detects the language unless one is chosen; it loads only when a card shows code. Code from Anki's syntax
+highlighting add-on (a table of line numbers next to the code) becomes a plain code block.
 Formulas use Anki's delimiters, `\( inline \)` and `\[ display \]`, and are typeset with MathJax
 (loaded only when a card contains a formula). In the editor, formulas are shown typeset; "∑ Math" or a click
 on a formula opens a dialog with highlighted TeX and a live preview. Typing `\( … \)` also creates a formula.
@@ -53,6 +116,14 @@ with macOS's built-in `sips`; on other systems HEIC is not supported.
 Like in Anki, the field stores `<img src="file.png">` and the file is kept in `data/media/`.
 The database backup does not include that folder; copy it separately. Deleting a card leaves its images in place.
 
+Studying follows Anki's v3 scheduler: learning cards due within the learn ahead limit (20 minutes) count as due,
+and are shown early when nothing else is left. Reviews are taken by due day, in random order within a day; new cards
+deck by deck in tree order, spread evenly between the reviews. A card is only taken while its own deck and every deck
+above it (up to the one studied) have room in their daily limits, and the review limit also caps new cards. A card
+forgotten 8 times, then every 4 more, is a leech: it gets the tag "leech" and, if the deck's options say so, is
+suspended. Suspending a card while studying takes it out until it is unsuspended in the deck's card list;
+Undo (Z) takes back suspending as well as answers.
+
 Not ported yet: filtered decks, preview mode, the load balancer, and FSRS parameter optimisation.
 Every review is stored in `revlog`, so parameters can be fitted later.
 
@@ -62,4 +133,18 @@ The files in `src/shared/scheduler/` other than `fsrs.ts` are ported from Anki, 
 Code derived from them must also be AGPL-licensed if you distribute it.
 `fsrs.ts` is ported from fsrs-rs (BSD-3-Clause).
 
-The local SQLite database is stored in `data/brainspace.db` inside the project (excluded from Git). On first launch after this change, the previous database in Electron’s user data folder is copied using SQLite backup; the original is retained. Restart the app to switch database locations.
+Data: run from the project (`pnpm dev`, `pnpm start`), the SQLite database and the images are in `data/`
+inside the project (excluded from Git). The packaged app keeps them in `~/Library/Application Support/BrainSpace`,
+since it cannot write inside its own bundle. `BRAINSPACE_DATA_DIR=/some/folder` overrides both. The two
+locations are separate copies; copy `brainspace.db` and `media/` across to move data between them.
+
+BrainSpace runs on macOS, Windows and Linux. Three things are macOS only for now and are hidden elsewhere: the
+dialog mode (it listens with macOS's speech recognition), the "System voice (Siri)" option, and inserting HEIC
+photos (converted with macOS's `sips`). Shortcuts show as ⌘ on the Mac and Ctrl elsewhere. Each package carries only
+its own system's SQLite binary. Build the Windows and Linux packages on those systems (or in CI): the AppImage tool
+does not run on Apple Silicon Macs, and the Windows executable is not signed.
+
+The `.app` from `pnpm dist` is not signed (there is no Apple developer certificate). macOS opens it after a
+right-click › Open the first time. `better-sqlite3` ships ready-made N-API binaries, so nothing is rebuilt
+for Electron (`npmRebuild: false`); only the main process's packages are `dependencies`, the UI's are bundled
+by Vite and listed as `devDependencies`.

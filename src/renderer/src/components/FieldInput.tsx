@@ -5,8 +5,19 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { EditorRefPlugin } from '@lexical/react/LexicalEditorRefPlugin'
 import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer'
-import { DRAG_DROP_PASTE, RichTextExtension } from '@lexical/rich-text'
-import { mergeRegister } from '@lexical/utils'
+import { $createHeadingNode, $createQuoteNode, $isHeadingNode, $isQuoteNode, DRAG_DROP_PASTE, RichTextExtension } from '@lexical/rich-text'
+import { $patchStyleText, $setBlocksType } from '@lexical/selection'
+import {
+  $deleteTableColumnAtSelection,
+  $deleteTableRowAtSelection,
+  $insertTableColumnAtSelection,
+  $insertTableRowAtSelection,
+  $isTableCellNode,
+  $isTableNode,
+  INSERT_TABLE_COMMAND,
+  TableExtension
+} from '@lexical/table'
+import { $findMatchingParent, mergeRegister } from '@lexical/utils'
 import {
   $createParagraphNode,
   $getNearestNodeFromDOMNode,
@@ -20,11 +31,14 @@ import {
   $isTextNode,
   $setSelection,
   type BaseSelection,
+  type DOMConversionMap,
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
   defineExtension,
+  FORMAT_ELEMENT_COMMAND,
   FORMAT_TEXT_COMMAND,
+  type ElementFormatType,
   KEY_ARROW_LEFT_COMMAND,
   KEY_ARROW_RIGHT_COMMAND,
   KEY_ENTER_COMMAND,
@@ -34,33 +48,66 @@ import {
   type TextFormatType
 } from 'lexical'
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { $createImageNode, ImageNode } from '../editor/ImageNode'
+import { $createImageNodes, ImageNode } from '../editor/ImageNode'
 import { errorMessage, type Notify } from '../util'
 import { $createMathNode, $isMathNode, MathNode, OPEN_MATH_COMMAND, registerMathTransform } from '../editor/MathNode'
 import { canCrop, CropDialog, type PendingImage } from './CropDialog'
 import { MathDialog } from './MathDialog'
+import { CodeDialog } from './CodeDialog'
+import { $createCodeNode, $isCodeNode, CodeNode, OPEN_CODE_COMMAND } from '../editor/CodeNode'
+import { normalizeCode } from '../code'
+import { imagesOf, readImage } from '../images'
+import { BACKGROUND_COLORS, cleanStyle, TEXT_COLORS } from '../../../shared/cardHtml'
+import { keys } from '../platform'
 
 const IMPORT_TAG = 'field-import'
+
+/** Paragraph alignments; text without one is centered, as on the cards. */
+const ALIGNMENTS: [align: ElementFormatType, title: string, icon: ReactNode][] = [
+  ['left', 'Align left', <AlignIcon key="l" lines={['M4 6h16', 'M4 10h10', 'M4 14h16', 'M4 18h10']} />],
+  ['center', 'Center', <AlignIcon key="c" lines={['M4 6h16', 'M7 10h10', 'M4 14h16', 'M7 18h10']} />],
+  ['right', 'Align right', <AlignIcon key="r" lines={['M4 6h16', 'M10 10h10', 'M4 14h16', 'M10 18h10']} />],
+  ['justify', 'Justify', <AlignIcon key="j" lines={['M4 6h16', 'M4 10h16', 'M4 14h16', 'M4 18h16']} />]
+]
+
+function AlignIcon({ lines }: { lines: string[] }) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      {lines.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  )
+}
 
 const escapeHtml = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-const isHeic = (name: string): boolean => /\.(heic|heif)$/i.test(name)
-
-/** Image files, including HEIC photos, which the browser gives no image type on some systems. */
-const imagesOf = (files: Iterable<File>): File[] =>
-  [...files].filter((f) => f.type.startsWith('image/') || isHeic(f.name))
-
 let nextImageId = 0
-
-/** Pasted images have no useful name; give them an extension from their type. */
-const fileName = (f: File): string =>
-  /\.\w+$/.test(f.name) ? f.name : `image.${f.type.split('/')[1]?.replace('svg+xml', 'svg') ?? 'png'}`
 
 /** Loads a stored field. Plain text (from CSV or older cards) keeps its line breaks. */
 function $importField(editor: LexicalEditor, value: string): void {
-  const html = /<[a-z!/]/i.test(value) ? value : escapeHtml(value).replace(/\r?\n/g, '<br>')
+  const html = /<[a-z!/]/i.test(value) ? normalizeCode(value) : escapeHtml(value).replace(/\r?\n/g, '<br>')
   const dom = new DOMParser().parseFromString(html, 'text/html')
+  // Anki writes aligned lines as <div style="text-align: …">; the editor keeps alignment on paragraphs
+  for (const div of [...dom.querySelectorAll('div')]) {
+    const align = div.style.textAlign
+    if (!ALIGNMENTS.some(([a]) => a === align) || div.querySelector('div, p, ul, ol, pre, table')) continue
+    const p = dom.createElement('p')
+    p.setAttribute('style', `text-align: ${align}`)
+    p.append(...div.childNodes)
+    div.replaceWith(p)
+  }
+  // the editor keeps colors on text: move them from other elements (e.g. <b style="color: …">) onto a span inside
+  for (const el of [...dom.body.querySelectorAll<HTMLElement>('[style]')]) {
+    if (el.tagName === 'SPAN') continue
+    const colors = cleanStyle(el.getAttribute('style') ?? '', 'span')
+    if (!colors) continue
+    const span = dom.createElement('span')
+    span.setAttribute('style', colors)
+    span.append(...el.childNodes)
+    el.append(span)
+  }
   const root = $getRoot()
   root.clear()
   const paragraph = $createParagraphNode()
@@ -73,16 +120,36 @@ function $importField(editor: LexicalEditor, value: string): void {
 function $exportField(editor: LexicalEditor): string {
   const doc = new DOMParser().parseFromString($generateHtmlFromNodes(editor), 'text/html')
   const body = doc.body
+  // Lexical's table layout (column widths) is not part of the card
+  for (const el of body.querySelectorAll('colgroup')) el.remove()
   for (const el of body.querySelectorAll('*')) {
+    // of Lexical's styles, a block's alignment and text and background colors are kept (see cardHtml.ts)
+    const style = cleanStyle(el.getAttribute('style') ?? '', el.tagName)
     for (const { name } of [...el.attributes]) {
-      if (!(el.tagName === 'IMG' && name === 'src')) el.removeAttribute(name)
+      const keep =
+        (el.tagName === 'IMG' && (name === 'src' || name === 'width')) ||
+        (el.tagName === 'PRE' && name === 'data-language') ||
+        (/^T[DH]$/.test(el.tagName) && (name === 'colspan' || name === 'rowspan') && el.getAttribute(name) !== '1')
+      if (!keep) el.removeAttribute(name)
+    }
+    if (style) el.setAttribute('style', style)
+  }
+  // Lexical writes bold text as <b><strong>…</strong></b>, and plain text in spans
+  for (const el of body.querySelectorAll('span:not([style]), b strong, i em')) {
+    const style = el.getAttribute('style')
+    if (!style || el.tagName === 'SPAN') el.replaceWith(...el.childNodes)
+    else {
+      // the colors of bold or italic text stay on a span inside
+      const span = doc.createElement('span')
+      span.setAttribute('style', style)
+      span.append(...el.childNodes)
+      el.replaceWith(span)
     }
   }
-  // Lexical writes bold text as <b><strong>…</strong></b>
-  for (const el of body.querySelectorAll('span, b strong, i em')) el.replaceWith(...el.childNodes)
   if (!body.textContent?.trim() && !body.querySelector('img')) return ''
   const only = body.children.length === 1 && body.firstElementChild
-  return (only && only.tagName === 'P' ? only.innerHTML : body.innerHTML).trim()
+  // a single paragraph is stored as its content, unless it is aligned
+  return (only && only.tagName === 'P' && !only.hasAttribute('style') ? only.innerHTML : body.innerHTML).trim()
 }
 
 /** Keeps the editor and the field value in sync, in both directions. */
@@ -171,6 +238,26 @@ function MathPlugin({ onOpen }: { onOpen: (key: NodeKey, tex: string, display: b
   return null
 }
 
+/** Clicking a code block opens the code dialog. */
+function CodePlugin({ onOpen }: { onOpen: (key: NodeKey, code: string, language: string) => void }) {
+  const [editor] = useLexicalComposerContext()
+  const onOpenRef = useRef(onOpen)
+  onOpenRef.current = onOpen
+  useEffect(
+    () =>
+      editor.registerCommand(
+        OPEN_CODE_COMMAND,
+        ({ key, code, language }) => {
+          onOpenRef.current(key, code, language)
+          return true
+        },
+        COMMAND_PRIORITY_LOW
+      ),
+    [editor]
+  )
+  return null
+}
+
 /** The node directly before or after a collapsed caret, if any. */
 function $nodeBesideCaret(backward: boolean): LexicalNode | null {
   const sel = $getSelection()
@@ -251,14 +338,85 @@ function CaretPlugin() {
 }
 
 const FORMATS: { format: TextFormatType; label: ReactNode; title: string }[] = [
-  { format: 'bold', label: <b>B</b>, title: 'Bold (⌘/Ctrl + B)' },
-  { format: 'italic', label: <i>I</i>, title: 'Italic (⌘/Ctrl + I)' },
-  { format: 'underline', label: <u>U</u>, title: 'Underline (⌘/Ctrl + U)' }
+  { format: 'bold', label: <b>B</b>, title: `Bold (${keys('⌘B')})` },
+  { format: 'italic', label: <i>I</i>, title: `Italic (${keys('⌘I')})` },
+  { format: 'underline', label: <u>U</u>, title: `Underline (${keys('⌘U')})` },
+  { format: 'strikethrough', label: <s>S</s>, title: 'Strikethrough' },
+  { format: 'highlight', label: <mark className="tool-mark">H</mark>, title: 'Highlight' },
+  { format: 'subscript', label: <span>x<sub>2</sub></span>, title: 'Subscript' },
+  { format: 'superscript', label: <span>x<sup>2</sup></span>, title: 'Superscript' }
 ]
 
-function Toolbar({ onAddImage, onAddMath }: { onAddImage: () => void; onAddMath: () => void }) {
+type Block = 'paragraph' | 'h3' | 'h4' | 'quote'
+const BLOCKS: [Block, string][] = [
+  ['paragraph', 'Text'],
+  ['h3', 'Heading'],
+  ['h4', 'Subheading'],
+  ['quote', 'Quote']
+]
+
+/** A toolbar button that opens a small panel below it, e.g. the colors. */
+function ToolMenu({
+  label,
+  title,
+  wide,
+  children
+}: {
+  label: ReactNode
+  title: string
+  /** For a label that changes, e.g. the paragraph style: a fixed width, so the toolbar does not jump. */
+  wide?: boolean
+  children: (close: () => void) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [open])
+  return (
+    <span className="tool-menu" ref={ref}>
+      <button
+        type="button"
+        title={title}
+        className={`tool-menu-button ${wide ? 'wide' : ''} ${open ? 'active' : ''}`}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen(!open)}
+      >
+        {label}
+        <svg className="tool-chevron" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div className="tool-panel" onMouseDown={(e) => e.preventDefault()}>
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+function Toolbar({
+  onAddImage,
+  onAddMath,
+  onAddCode,
+  onShowHtml
+}: {
+  onAddImage: () => void
+  onAddMath: () => void
+  onAddCode: () => void
+  onShowHtml: () => void
+}) {
   const [editor] = useLexicalComposerContext()
   const [active, setActive] = useState<ReadonlySet<TextFormatType>>(new Set())
+  const [align, setAlign] = useState<ElementFormatType>('')
+  const [block, setBlock] = useState<Block>('paragraph')
+  const [inTable, setInTable] = useState(false)
 
   useEffect(
     () =>
@@ -266,6 +424,13 @@ function Toolbar({ onAddImage, onAddMath }: { onAddImage: () => void; onAddMath:
         editorState.read(() => {
           const sel = $getSelection()
           setActive(new Set($isRangeSelection(sel) ? FORMATS.map((f) => f.format).filter((f) => sel.hasFormat(f)) : []))
+          // the block the caret is in: its top-level element, or the list item it is in
+          const node = $isRangeSelection(sel) ? sel.anchor.getNode() : null
+          const block = node && ($isElementNode(node) && !node.isInline() ? node : node.getParents().find((p) => !p.isInline()))
+          setAlign(block && $isElementNode(block) ? block.getFormatType() : '')
+          const top = node?.getTopLevelElement()
+          setBlock($isHeadingNode(top) ? (top.getTag() === 'h4' ? 'h4' : 'h3') : $isQuoteNode(top) ? 'quote' : 'paragraph')
+          setInTable(!!node && !!$findMatchingParent(node, $isTableCellNode))
         })
       ),
     [editor]
@@ -273,46 +438,219 @@ function Toolbar({ onAddImage, onAddMath }: { onAddImage: () => void; onAddMath:
 
   // buttons keep the editor's selection by not taking focus
   const keepFocus = (e: React.MouseEvent): void => e.preventDefault()
+  const setBlockType = (type: Block): void =>
+    editor.update(() => {
+      const selection = $getSelection()
+      if (!$isRangeSelection(selection)) return
+      $setBlocksType(selection, () =>
+        type === 'paragraph' ? $createParagraphNode() : type === 'quote' ? $createQuoteNode() : $createHeadingNode(type)
+      )
+    })
+  /** Colors the selected text; null removes the color. */
+  const color = (property: 'color' | 'background-color', value: string | null): void =>
+    editor.update(() => {
+      const selection = $getSelection()
+      if ($isRangeSelection(selection)) $patchStyleText(selection, { [property]: value })
+    })
+  const table = (change: () => void): void => editor.update(change)
+
+  const formatButton = ({ format, label, title }: (typeof FORMATS)[number]): ReactNode => (
+    <button
+      key={format}
+      type="button"
+      title={title}
+      className={active.has(format) ? 'active' : ''}
+      onMouseDown={keepFocus}
+      onClick={() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, format)}
+    >
+      {label}
+    </button>
+  )
+  const currentAlign = ALIGNMENTS.find(([a]) => a === (align || 'center'))!
+
   return (
     <div className="editor-toolbar">
-      {FORMATS.map(({ format, label, title }) => (
-        <button
-          key={format}
-          type="button"
-          title={title}
-          className={active.has(format) ? 'active' : ''}
-          onMouseDown={keepFocus}
-          onClick={() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, format)}
-        >
-          {label}
-        </button>
-      ))}
+      <ToolMenu label={BLOCKS.find(([b]) => b === block)![1]} title="Paragraph style" wide>
+        {(close) => (
+          <div className="tool-list">
+            {BLOCKS.map(([b, label]) => (
+              <button key={b} type="button" className={`block-${b} ${block === b ? 'active' : ''}`} onClick={() => (setBlockType(b), close())}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </ToolMenu>
       <span className="sep" />
-      <button type="button" title="Bulleted list" onMouseDown={keepFocus}
-        onClick={() => editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)}>
-        • List
-      </button>
-      <button type="button" title="Numbered list" onMouseDown={keepFocus}
-        onClick={() => editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)}>
-        1. List
-      </button>
+      {FORMATS.slice(0, 3).map(formatButton)}
+      <ToolMenu label="More" title="Strikethrough, highlight, subscript and superscript">
+        {() => <div className="tool-row">{FORMATS.slice(3).map(formatButton)}</div>}
+      </ToolMenu>
+      <ToolMenu label={<span className="tool-color">A</span>} title="Text and background color">
+        {(close) => (
+          <>
+            <span className="tool-panel-label">Text</span>
+            <div className="tool-swatches">
+              <button type="button" className="swatch none" title="Default" onClick={() => (color('color', null), close())} />
+              {TEXT_COLORS.map(([name, value]) => (
+                <button key={name} type="button" className="swatch" title={name} style={{ background: value }} onClick={() => (color('color', value), close())} />
+              ))}
+            </div>
+            <span className="tool-panel-label">Background</span>
+            <div className="tool-swatches">
+              <button type="button" className="swatch none" title="None" onClick={() => (color('background-color', null), close())} />
+              {BACKGROUND_COLORS.map(([name, value]) => (
+                <button key={name} type="button" className="swatch" title={name} style={{ background: value }} onClick={() => (color('background-color', value), close())} />
+              ))}
+            </div>
+          </>
+        )}
+      </ToolMenu>
       <span className="sep" />
-      <button type="button" title="Insert formula (or type \( … \))" onMouseDown={keepFocus} onClick={onAddMath}>
-        ∑ Math
-      </button>
-      <button type="button" title="Add image (or paste or drop one)" onMouseDown={keepFocus} onClick={onAddImage}>
-        Image
+      <ToolMenu label="• List" title="Lists">
+        {(close) => (
+          <div className="tool-list">
+            <button type="button" onClick={() => (editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined), close())}>
+              • Bulleted list
+            </button>
+            <button type="button" onClick={() => (editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined), close())}>
+              1. Numbered list
+            </button>
+          </div>
+        )}
+      </ToolMenu>
+      <ToolMenu label={currentAlign[2]} title="Alignment">
+        {(close) => (
+          <div className="tool-row">
+            {ALIGNMENTS.map(([a, title, icon]) => (
+              <button
+                key={a}
+                type="button"
+                title={title}
+                // unaligned text shows centered, like on the cards
+                className={(align || 'center') === a ? 'active' : ''}
+                onClick={() => (editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, a), close())}
+              >
+                {icon}
+              </button>
+            ))}
+          </div>
+        )}
+      </ToolMenu>
+      <span className="sep" />
+      <ToolMenu label="+ Insert" title="Insert a table, formula, code block or image">
+        {(close) => (
+          <div className="tool-list">
+            {[
+              [2, 2],
+              [3, 3],
+              [4, 3]
+            ].map(([rows, columns]) => (
+              <button
+                key={`${rows}x${columns}`}
+                type="button"
+                onClick={() => {
+                  editor.dispatchCommand(INSERT_TABLE_COMMAND, { rows: String(rows), columns: String(columns), includeHeaders: { rows: true, columns: false } })
+                  close()
+                }}
+              >
+                ▦ Table, {rows} × {columns}
+              </button>
+            ))}
+            <hr />
+            <button type="button" title="Or type \( … \)" onClick={() => (onAddMath(), close())}>
+              ∑ Formula
+            </button>
+            <button type="button" onClick={() => (onAddCode(), close())}>
+              {'</>'} Code block
+            </button>
+            <button type="button" title="Or paste or drop one" onClick={() => (onAddImage(), close())}>
+              ▣ Image
+            </button>
+          </div>
+        )}
+      </ToolMenu>
+      {inTable && (
+        <ToolMenu label="Table" title="Rows and columns of this table">
+          {(close) => (
+            <div className="tool-list">
+              <button type="button" onClick={() => (table(() => $insertTableRowAtSelection(true)), close())}>Add row below</button>
+              <button type="button" onClick={() => (table(() => $insertTableColumnAtSelection(true)), close())}>Add column right</button>
+              <button type="button" onClick={() => (table(() => $deleteTableRowAtSelection()), close())}>Delete row</button>
+              <button type="button" onClick={() => (table(() => $deleteTableColumnAtSelection()), close())}>Delete column</button>
+              <hr />
+              <button
+                type="button"
+                className="danger-item"
+                onClick={() => {
+                  table(() => {
+                    const node = $getSelection()?.getNodes()[0]
+                    if (node) $findMatchingParent(node, $isTableNode)?.remove()
+                  })
+                  close()
+                }}
+              >
+                Delete table
+              </button>
+            </div>
+          )}
+        </ToolMenu>
+      )}
+      <span className="spacer" />
+      <button type="button" className="tool-html" title="Show and edit the field's HTML" onMouseDown={keepFocus} onClick={onShowHtml}>
+        HTML
       </button>
     </div>
   )
 }
 
+/**
+ * Text in a <span style="…">: its colors, and the formats Lexical reads from such spans (bold, italic, …),
+ * which this replaces for spans.
+ */
+const SPAN_IMPORT: DOMConversionMap = {
+  span: () => ({
+    priority: 1,
+    conversion: (dom) => {
+      const style = (dom as HTMLElement).style
+      const colors = cleanStyle(dom.getAttribute('style') ?? '', 'span')
+      const decoration = style.textDecoration
+      const formats: TextFormatType[] = [
+        ...(style.fontWeight === '700' || style.fontWeight === 'bold' ? (['bold'] as const) : []),
+        ...(style.fontStyle === 'italic' ? (['italic'] as const) : []),
+        ...(decoration.includes('underline') ? (['underline'] as const) : []),
+        ...(decoration.includes('line-through') ? (['strikethrough'] as const) : []),
+        ...(style.verticalAlign === 'sub' ? (['subscript'] as const) : []),
+        ...(style.verticalAlign === 'super' ? (['superscript'] as const) : [])
+      ]
+      return {
+        node: null,
+        forChild: (node) => {
+          if (!$isTextNode(node)) return node
+          for (const f of formats) if (!node.hasFormat(f)) node.toggleFormat(f)
+          if (colors) node.setStyle([node.getStyle(), colors].filter(Boolean).join('; '))
+          return node
+        }
+      }
+    }
+  })
+}
+
 const FIELD_EXTENSION = defineExtension({
   name: '@brainspace/field',
   namespace: 'BrainSpaceField',
-  dependencies: [RichTextExtension, HistoryExtension, ListExtension],
-  nodes: [ImageNode, MathNode],
-  theme: { paragraph: 'editor-p', text: { underline: 'editor-u', strikethrough: 'editor-s' } },
+  dependencies: [RichTextExtension, HistoryExtension, ListExtension, TableExtension],
+  nodes: [ImageNode, MathNode, CodeNode],
+  html: { import: SPAN_IMPORT },
+  theme: {
+    paragraph: 'editor-p',
+    heading: { h3: 'editor-h3', h4: 'editor-h4' },
+    quote: 'editor-quote',
+    table: 'editor-table',
+    tableCell: 'editor-cell',
+    tableCellHeader: 'editor-cell-head',
+    text: { underline: 'editor-u', strikethrough: 'editor-s', highlight: 'editor-mark' }
+  },
   onError: (e) => console.error(e)
 })
 
@@ -338,6 +676,8 @@ export function FieldInput({
   const fileRef = useRef<HTMLInputElement>(null)
   // images waiting for the crop dialog, one at a time
   const [cropQueue, setCropQueue] = useState<PendingImage[]>([])
+  /** The field's HTML in a text box instead of the editor. */
+  const [source, setSource] = useState(false)
 
   const insertImages = async (images: PendingImage[]): Promise<void> => {
     try {
@@ -345,7 +685,7 @@ export function FieldInput({
       const editor = ref.current
       editor?.update(() => {
         if (!$getSelection()) $getRoot().selectEnd()
-        const nodes = names.map($createImageNode)
+        const nodes = $createImageNodes(names)
         $insertNodes(nodes)
         // an image at the end of a line: continue on a new line below it
         const last = nodes.at(-1)!
@@ -362,11 +702,7 @@ export function FieldInput({
   const addImages = async (files: File[]): Promise<void> => {
     try {
       const images = await Promise.all(
-        files.map(async (f): Promise<PendingImage> => {
-          const image = { name: fileName(f), data: new Uint8Array(await f.arrayBuffer()) }
-          const converted = isHeic(image.name) ? await window.api.convertHeic(image.name, image.data) : image
-          return { id: nextImageId++, ...converted }
-        })
+        files.map(async (f): Promise<PendingImage> => ({ id: nextImageId++, ...(await readImage(f)) }))
       )
       const direct = images.filter((i) => !canCrop(i.name))
       if (direct.length > 0) await insertImages(direct)
@@ -415,6 +751,50 @@ export function FieldInput({
     editor.focus()
   }
 
+  // the code block being edited: an existing node, or a new one for where the selection was
+  const [code, setCode] = useState<{ key?: NodeKey; code: string; language: string; selection: BaseSelection | null } | null>(null)
+
+  const addCode = (): void => {
+    ref.current?.getEditorState().read(() => {
+      const selection = $getSelection()
+      setCode({ code: selection?.getTextContent() ?? '', language: '', selection: selection?.clone() ?? null })
+    })
+  }
+
+  const saveCode = (text: string, language: string): void => {
+    const editor = ref.current
+    if (!editor || !code) return
+    editor.update(() => {
+      if (code.key) {
+        const node = $getNodeByKey(code.key)
+        if ($isCodeNode(node)) node.setCode(text, language)
+        return
+      }
+      try {
+        if (code.selection) {
+          code.selection.getNodes()
+          $setSelection(code.selection)
+        }
+      } catch {
+        $setSelection(null)
+      }
+      if (!$getSelection()) $getRoot().selectEnd()
+      const node = $createCodeNode(text, language)
+      $insertNodes([node])
+      // keep a line to type on below the block
+      if (!node.getNextSibling()) node.insertAfter($createParagraphNode())
+      node.selectNext(0, 0)
+    })
+    setCode(null)
+    editor.focus()
+  }
+
+  const removeCode = (): void => {
+    const key = code?.key
+    if (key) ref.current?.update(() => $getNodeByKey(key)?.remove())
+    setCode(null)
+  }
+
   const removeMath = (): void => {
     const key = math?.key
     if (key) ref.current?.update(() => $getNodeByKey(key)?.remove())
@@ -428,13 +808,36 @@ export function FieldInput({
       </label>
       <LexicalExtensionComposer extension={FIELD_EXTENSION} contentEditable={null}>
         <div className="editor">
-          <Toolbar onAddImage={() => fileRef.current?.click()} onAddMath={addMath} />
-          <ContentEditable id={id} className="editor-input" autoFocus={autoFocus} />
+          {source ? (
+            <>
+              <div className="editor-toolbar">
+                <span className="muted small tool-note">HTML of the field. The editor shows what its toolbar can make.</span>
+                <span className="spacer" />
+                <button type="button" onClick={() => setSource(false)}>
+                  Editor
+                </button>
+              </div>
+              <textarea
+                id={id}
+                className="editor-html"
+                value={value}
+                spellCheck={false}
+                autoFocus
+                onChange={(e) => onChange(e.target.value)}
+              />
+            </>
+          ) : (
+            <>
+              <Toolbar onAddImage={() => fileRef.current?.click()} onAddMath={addMath} onAddCode={addCode} onShowHtml={() => setSource(true)} />
+              <ContentEditable id={id} className="editor-input" autoFocus={autoFocus} />
+            </>
+          )}
         </div>
         <ValuePlugin value={value} onChange={onChange} />
         <InputPlugin onImages={addImages} />
         <CaretPlugin />
         <MathPlugin onOpen={(key, tex, display) => setMath({ key, tex, display, selection: null })} />
+        <CodePlugin onOpen={(key, text, language) => setCode({ key, code: text, language, selection: null })} />
         <EditorRefPlugin editorRef={ref} />
       </LexicalExtensionComposer>
       <input
@@ -457,6 +860,16 @@ export function FieldInput({
             nextCrop()
             insertImages([image])
           }}
+        />
+      )}
+      {code && (
+        <CodeDialog
+          code={code.code}
+          language={code.language}
+          isNew={!code.key}
+          onSave={saveCode}
+          onDelete={removeCode}
+          onCancel={() => setCode(null)}
         />
       )}
       {math && (

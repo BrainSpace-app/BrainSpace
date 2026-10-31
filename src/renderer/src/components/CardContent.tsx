@@ -1,7 +1,9 @@
 import DOMPurify from 'dompurify'
 import { useEffect, useMemo, useState } from 'react'
 import { mediaUrl } from '../../../shared/api'
-import { loadMath } from './MathView'
+import { cleanStyle } from '../../../shared/cardHtml'
+import { loadedHighlighter, loadHighlighter, normalizeCode } from '../code'
+import { loadedMath, loadMath } from './MathView'
 
 // Images refer to files in the media folder by name, like in Anki. Remote and data: URLs are dropped.
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -11,6 +13,14 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   else node.removeAttribute('src')
 })
 
+// Of inline styles, a block's alignment and text and background colors are kept (see cardHtml.ts).
+DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+  if (data.attrName !== 'style') return
+  const style = cleanStyle(data.attrValue, node.nodeName)
+  if (style) data.attrValue = style
+  else data.keepAttr = false
+})
+
 const hasMath = (html: string): boolean => /\\\(|\\\[/.test(html)
 
 /** Anki fields contain HTML. Keep text formatting and images without active or remote content. */
@@ -18,30 +28,49 @@ const sanitize = (content: string): string =>
   DOMPurify.sanitize(content, {
     ALLOWED_TAGS: ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'br', 'p', 'div', 'span',
       'ul', 'ol', 'li', 'sub', 'sup', 'ruby', 'rt', 'rp', 'pre', 'code', 'blockquote',
-      'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'img'],
-    ALLOWED_ATTR: ['src', 'alt', 'width', 'height'],
+      'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'img',
+      // what the editor makes (cardHtml.ts), plus small text and foldable hints from imports
+      'h1', 'h2', 'h3', 'h4', 'mark', 'small', 'details', 'summary'],
+    // data-language: the language of a code block (see code.ts)
+    ALLOWED_ATTR: ['src', 'alt', 'width', 'height', 'data-language', 'style', 'colspan', 'rowspan'],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false
   })
 
-/** Shows a field; formulas in \( \) and \[ \] are typeset with MathJax, which loads on first use. */
+/** Highlights code and typesets formulas, if the libraries for what the HTML contains are loaded. */
+function renderNow(html: string, code: boolean, math: boolean): string | null {
+  const highlighter = code ? loadedHighlighter() : null
+  const mathjax = math ? loadedMath() : null
+  if ((code && !highlighter) || (math && !mathjax)) return null
+  let out = html
+  if (highlighter) out = highlighter.highlightHtml(out)
+  if (mathjax) out = mathjax.renderMath(out)
+  return out
+}
+
+/**
+ * Shows a field. Code blocks are highlighted with highlight.js and formulas in \( \) and \[ \]
+ * typeset with MathJax. Each library loads on first use and the plain HTML shows until then;
+ * after that, cards render in one go, so stepping through them does not flicker.
+ */
 export function CardContent({ content, side }: { content: string; side: 'front' | 'back' }) {
-  const html = useMemo(() => sanitize(content), [content])
-  const [math, setMath] = useState<{ from: string; html: string } | null>(null)
+  const html = useMemo(() => sanitize(normalizeCode(content)), [content])
+  const code = html.includes('<pre')
+  const math = hasMath(html)
+  // bumped when a library has finished loading, to render again
+  const [loads, setLoaded] = useState(0)
+  const shown = useMemo(() => (code || math ? renderNow(html, code, math) : html), [html, code, math, loads])
 
   useEffect(() => {
-    if (!hasMath(html)) return
+    if (shown !== null) return
     let live = true
-    loadMath()
-      .then(({ renderMath }) => {
-        if (live) setMath({ from: html, html: renderMath(html) })
-      })
+    Promise.all([code && loadHighlighter(), math && loadMath()])
+      .then(() => live && setLoaded((n) => n + 1))
       .catch(() => {})
     return () => {
       live = false
     }
-  }, [html])
+  }, [shown, code, math])
 
-  const shown = math?.from === html ? math.html : html
-  return <div className={`face ${side}`} dangerouslySetInnerHTML={{ __html: shown }} />
+  return <div className={`face ${side}`} dangerouslySetInnerHTML={{ __html: shown ?? html }} />
 }

@@ -1,7 +1,9 @@
-import type { Stats } from '../main/stats'
+import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQuestion, DialogStatus, ListenEvent } from './dialog'
+import type { Heatmap, Stats } from '../main/stats'
+import type { McpConfig, McpStatus } from './mcpTools'
 import type { Rating } from './scheduler'
 
-export type { Stats }
+export type { Heatmap, Stats }
 /** Card images are served from the media folder at `${MEDIA_SCHEME}://media/<file name>`. */
 export const MEDIA_SCHEME = 'bsmedia'
 export const mediaUrl = (name: string): string => `${MEDIA_SCHEME}://media/${encodeURIComponent(name)}`
@@ -14,12 +16,48 @@ export interface Counts {
   review: number
 }
 
+/** A deck. Decks nest: studying, browsing or exporting a deck includes its subdecks. */
 export interface DeckInfo {
   id: number
+  /** The deck's own name, e.g. "Analysis". */
   name: string
-  /** What is left to study today, after the daily limits. */
+  parentId: number | null
+  /** Anki-style full name, e.g. "Semester 1::Math::Analysis". */
+  path: string
+  /** 0 for top-level decks. */
+  depth: number
+  /** The deck's option: keep the question in view when the answer shows. */
+  showQuestionWithAnswer: boolean
+  /** An emoji shown next to the name. */
+  icon: string | null
+  /** Media file name of the dashboard's background image. */
+  cover: string | null
+  /** What the deck is about, shown on its dashboard; '' for none. */
+  description: string
+  /** The deck's own dashboard layout (see DashboardSection.tsx), or null for the default one. */
+  dashboard: unknown
+  /** All cards of the deck and its subdecks, by how well they are known. */
+  progress: CardProgress
+  /** What is left to study today in the deck and its subdecks, after the deck's daily limits. */
   counts: Counts
+  /** Cards in the deck and its subdecks. */
   total: number
+}
+
+export interface CardProgress {
+  new: number
+  learning: number
+  /** Review cards with an interval under 21 days. */
+  young: number
+  mature: number
+  suspended: number
+}
+
+export interface DeckLook {
+  icon: string | null
+  cover: string | null
+  /** What the deck is about; plain text, line breaks kept. */
+  description: string
 }
 
 export interface DeckOptions {
@@ -31,6 +69,10 @@ export interface DeckOptions {
   relearnSteps: number[]
   /** FSRS when true, the classic SM-2 ease-factor algorithm when false. */
   fsrs: boolean
+  /** Show the question above the answer once it is revealed; otherwise only the answer. */
+  showQuestionWithAnswer: boolean
+  /** A leech (forgotten 8 times, then every 4 more) is tagged "leech"; "suspend" also takes it out of studying. */
+  leechAction: 'tag' | 'suspend'
 }
 
 export interface CardView {
@@ -62,6 +104,8 @@ export interface StudyItem {
   card: CardView
   /** Next interval for each button, e.g. "10m", "1d". Order: Again, Hard, Good, Easy. */
   intervals: [string, string, string, string]
+  /** Which of the three counts the card is from. */
+  queue: keyof Counts
 }
 
 export interface StudySession {
@@ -69,13 +113,24 @@ export interface StudySession {
   counts: Counts
   /** Epoch ms when the next learning card becomes due, if any. */
   nextLearningAt: number | null
+  /** The studied deck's option: keep the question in view when the answer shows. */
+  showQuestionWithAnswer: boolean
 }
 
 export interface ImportResult {
   added: number
+  /** Cards that were there already, never studied, and got their progress from the package. */
+  updated: number
   duplicates: number
   skipped: number
   decksCreated: number
+}
+
+/** Sent while an Anki package is imported. `done` stops it; the import has then finished or failed. */
+export interface ImportProgress {
+  phase: 'reading' | 'images' | 'cards' | 'done'
+  done: number
+  total: number
 }
 
 export interface ExportResult {
@@ -83,37 +138,124 @@ export interface ExportResult {
   path: string
 }
 
+/** What a click in the application menu asks the UI to do. */
+export type MenuCommand =
+  | 'addCards'
+  | 'newDeck'
+  | 'importApkg'
+  | 'importCsv'
+  | 'exportDeck'
+  | 'exportAll'
+  | 'print'
+  | 'backup'
+  | 'settings'
+  | 'toggleSidebar'
+  | 'allDecks'
+  | 'back'
+  | 'forward'
+  | 'search'
+  | 'study'
+  | 'talk'
+
 /** API the preload script exposes to the renderer as `window.api`. */
 export interface BrainSpaceApi {
   decks(): Promise<DeckInfo[]>
-  createDeck(name: string): Promise<DeckInfo>
+  /** The ids of the decks studied last, newest first. */
+  recentDecks(): Promise<number[]>
+  /** `parentId` null creates a top-level deck. A name like "A::B" creates both levels. */
+  createDeck(name: string, parentId: number | null): Promise<DeckInfo>
   renameDeck(id: number, name: string): Promise<void>
-  deleteDeck(id: number): Promise<void>
+  moveDeck(id: number, parentId: number | null): Promise<void>
+  /** Icon and dashboard background image (a file name from `saveImage`). */
+  setDeckLook(id: number, look: DeckLook): Promise<void>
+  /** Stores the deck's own dashboard layout; null goes back to the default one. */
+  setDeckDashboard(id: number, layout: unknown): Promise<void>
+  /** Deletes the deck with its subdecks and cards. Returns a token for `undoChange`. */
+  deleteDeck(id: number): Promise<number>
   getDeckOptions(id: number): Promise<DeckOptions>
   setDeckOptions(id: number, options: DeckOptions): Promise<void>
 
   addCard(input: CardInput): Promise<CardView>
   updateCard(id: number, input: CardInput): Promise<void>
-  deleteCard(id: number): Promise<void>
-  setSuspended(id: number, suspended: boolean): Promise<void>
+  // These return a token for `undoChange`.
+  deleteCards(ids: number[]): Promise<number>
+  setSuspended(ids: number[], suspended: boolean): Promise<number>
   /** Make a card new again; its review history is kept. */
-  resetCard(id: number): Promise<void>
-  searchCards(query: string, deckId: number | null): Promise<CardRecord[]>
+  resetCards(ids: number[]): Promise<number>
+  moveCards(ids: number[], deckId: number): Promise<number>
+  /** Makes every card of the deck and its subdecks new again; null when it has no cards. */
+  forgetDeck(deckId: number): Promise<number | null>
+  /** Undoes a change to cards, or deleting a deck: puts everything back as it was. */
+  /** `relocated`: cards that could not go back to their deck, because it was deleted meanwhile; they stay or go elsewhere. */
+  undoChange(token: number): Promise<{ relocated: number }>
+  /** The newest matches first; `limit` defaults to 200. */
+  searchCards(query: string, deckId: number | null, limit?: number): Promise<CardRecord[]>
+  /** Every card of the deck and its subdecks, oldest first. */
+  printCards(deckId: number): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
   saveImage(name: string, data: Uint8Array): Promise<string>
   /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
   convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }>
 
   study(deckId: number): Promise<StudySession>
-  answer(cardId: number, rating: Rating): Promise<void>
+  /** `takenMs`: time from showing the card to answering it. */
+  /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
+  answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>
   /** Undo the most recent answer. Returns false when there is nothing to undo. */
   undo(): Promise<boolean>
 
   stats(deckId: number | null): Promise<Stats>
+  /** Every study day, for the dashboard heatmap. */
+  heatmap(deckId: number | null): Promise<Heatmap>
+
+  /** App-wide settings stored in the database, e.g. `appearance` and `dashboard`. */
+  settings(): Promise<Record<string, unknown>>
+  setSetting(key: string, value: unknown): Promise<void>
 
   /** Each of these opens a native file dialog and resolves to null when cancelled. */
   importApkg(): Promise<ImportResult | null>
   importCsv(deckId: number): Promise<ImportResult | null>
   exportCsv(deckId: number | null): Promise<ExportResult | null>
   backup(): Promise<string | null>
+  /** Prints the window with its print styles to a PDF, opens it, and returns its path. `footer` is shown on every page. */
+  savePdf(name: string, footer: string): Promise<string | null>
+  mcpStatus(): Promise<McpStatus>
+  /** Switches the MCP server on or off, or changes its port; it restarts as needed. */
+  mcpConfigure(change: Partial<McpConfig>): Promise<McpStatus>
+  /** Replaces the token; clients need the new one. */
+  mcpNewToken(): Promise<McpStatus>
+  /** Subscribe to application menu clicks. Returns the unsubscribe function. */
+  onMenu(handler: (command: MenuCommand) => void): () => void
+  /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
+  onDataChanged(handler: () => void): () => void
+
+  /** The dialog mode's settings; the API key itself stays in the main process. */
+  dialogStatus(): Promise<DialogStatus>
+  dialogConfigure(change: Partial<DialogConfig>): Promise<DialogStatus>
+  /** Stores the OpenAI API key; an empty one removes it. */
+  dialogSetKey(key: string): Promise<DialogStatus>
+  /**
+   * The card's front worded as a spoken question, in the language of `deckId` (the deck being studied);
+   * `history`, the session's cards so far, lets it lead over from the last one.
+   */
+  dialogQuestion(cardId: number, deckId: number, history: DialogExchange[]): Promise<DialogQuestion>
+  /** The deck's own language for the dialog mode; null when it uses its parent's or the default. */
+  dialogDeckLanguage(deckId: number): Promise<DialogLanguage | null>
+  dialogSetDeckLanguage(deckId: number, language: DialogLanguage | null): Promise<void>
+  /** Grades a spoken answer to the card. */
+  dialogGrade(cardId: number, question: string, answer: string): Promise<DialogGrade>
+  /** Listens with macOS speech recognition until the speaker pauses; resolves to what was said. */
+  dialogListen(locale: string): Promise<string>
+  /** Ends `dialogListen` early, with what was understood so far. */
+  dialogStopListening(): Promise<void>
+  /** The text spoken by OpenAI's text to speech, as MP3. */
+  dialogVoice(text: string): Promise<Uint8Array>
+  /** Says the text with the macOS system voice (can be Siri's); resolves when done or stopped. */
+  dialogSay(text: string, rate: number): Promise<void>
+  dialogStopSaying(): Promise<void>
+  /** Partial text while `dialogListen` runs. Returns the unsubscribe function. */
+  onDialogListening(handler: (event: ListenEvent) => void): () => void
+
+  /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
+  onImportProgress(handler: (progress: ImportProgress) => void): () => void
 }

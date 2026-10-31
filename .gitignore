@@ -5,3 +5,10 @@ dist
 
 # Local cards and review history
 /data/
+
+# Anki packages to import
+*.apkg
+
+# compiled native helpers
+/build/
+.DS_Store

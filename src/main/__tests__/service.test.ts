@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ImportedProgress } from '../../shared/csv'
 import { Store } from '../db'
 import { Service } from '../service'
 
@@ -55,6 +56,113 @@ describe('decks', () => {
   })
 })
 
+describe('subdecks', () => {
+  const paths = () => service.decks().map((d) => d.path)
+
+  it('nests decks in tree order, with names unique only among siblings', () => {
+    const sem1 = service.createDeck('Semester 1')
+    service.createDeck('Math', sem1.id)
+    service.createDeck('Semester 2::Math')
+    service.createDeck('Semester 10')
+    expect(paths()).toEqual([
+      'Default',
+      'Semester 1',
+      'Semester 1::Math',
+      'Semester 2',
+      'Semester 2::Math',
+      'Semester 10'
+    ])
+    expect(service.decks().find((d) => d.path === 'Semester 1::Math')).toMatchObject({
+      name: 'Math',
+      parentId: sem1.id,
+      depth: 1
+    })
+    expect(() => service.createDeck('math', sem1.id)).toThrow('already exists')
+    expect(() => service.renameDeck(sem1.id, 'A::B')).toThrow('cannot contain')
+  })
+
+  it('studies, counts and searches a deck together with its subdecks', () => {
+    const school = service.createDeck('School')
+    const bio = service.createDeck('Biology', school.id)
+    add('Zelle', 'cell', bio.id)
+    add('Hund')
+    const decks = service.decks()
+    expect(decks.find((d) => d.id === school.id)).toMatchObject({ total: 1, counts: { new: 1 } })
+    expect(service.study(school.id).item?.card.front).toBe('Zelle')
+    expect(service.searchCards('', school.id).map((c) => [c.front, c.deckName])).toEqual([['Zelle', 'School::Biology']])
+    expect(service.stats(school.id).total).toBe(1)
+  })
+
+  it('keeps an icon, a background image and the learning progress per deck', () => {
+    const d = service.createDeck('Bio')
+    service.setDeckLook(d.id, { icon: ' 🧬 ', cover: 'cell.jpg', description: ' Cells and genes.\nExam in July. ' })
+    add('a', 'b', d.id)
+    expect(service.decks().find((x) => x.id === d.id)).toMatchObject({
+      icon: '🧬',
+      cover: 'cell.jpg',
+      description: 'Cells and genes.\nExam in July.',
+      progress: { new: 1, learning: 0, young: 0, mature: 0, suspended: 0 }
+    })
+    expect(() => service.setDeckLook(d.id, { icon: 'abc', cover: null, description: '' })).toThrow('single emoji')
+    service.setDeckLook(d.id, { icon: '', cover: null, description: '' })
+    expect(service.decks().find((x) => x.id === d.id)).toMatchObject({ icon: null, cover: null })
+  })
+
+  it('moves decks, but not into themselves', () => {
+    const a = service.createDeck('A')
+    const b = service.createDeck('B', a.id)
+    const c = service.createDeck('C')
+    service.moveDeck(a.id, c.id)
+    expect(paths()).toEqual(['C', 'C::A', 'C::A::B', 'Default'])
+    expect(() => service.moveDeck(c.id, b.id)).toThrow('into itself')
+    service.moveDeck(b.id, null)
+    expect(paths()).toEqual(['B', 'C', 'C::A', 'Default'])
+    service.createDeck('B', c.id)
+    expect(() => service.moveDeck(b.id, c.id)).toThrow('already exists')
+  })
+
+  it('undoes deleting a deck, with its subdecks, cards, options, icon and history', () => {
+    const a = service.createDeck('A')
+    const b = service.createDeck('B', a.id)
+    service.setDeckOptions(b.id, { ...service.getDeckOptions(b.id), newPerDay: 7 })
+    service.setDeckLook(a.id, { icon: '📚', cover: null, description: '' })
+    const card = add('x', 'y', b.id)
+    service.answer(card.id, 3)
+    const before = service.decks()
+    const cardBefore = service.searchCards('x', null)
+
+    const token = service.deleteDeck(a.id)
+    expect(paths()).toEqual(['Default'])
+    service.createDeck('C') // gets a new id, not A's
+    service.undoChange(token)
+    expect(service.decks().filter((d) => d.name !== 'C')).toEqual(before)
+    expect(service.getDeckOptions(b.id).newPerDay).toBe(7)
+    expect(service.searchCards('x', null)).toEqual(cardBefore)
+    expect(service.heatmap(null).today.count).toBe(1)
+  })
+
+  it('restores a subdeck at the top level when its parent is gone meanwhile', () => {
+    const a = service.createDeck('A')
+    const b = service.createDeck('B', a.id)
+    const token = service.deleteDeck(b.id)
+    service.deleteDeck(a.id)
+    service.undoChange(token)
+    expect(paths()).toEqual(['B', 'Default'])
+  })
+
+  it('deletes a deck with its subdecks and their cards, but never every deck', () => {
+    const a = service.createDeck('A')
+    const b = service.createDeck('B', a.id)
+    add('x', 'y', b.id)
+    service.deleteDeck(a.id)
+    expect(paths()).toEqual(['Default'])
+    expect(service.searchCards('x', null)).toHaveLength(0)
+    const root = service.createDeck('Root')
+    service.moveDeck(1, root.id)
+    expect(() => service.deleteDeck(root.id)).toThrow('last deck')
+  })
+})
+
 describe('cards', () => {
   it('adds, searches, edits, suspends, resets and deletes', () => {
     const card = add('Hund', 'dog')
@@ -63,18 +171,65 @@ describe('cards', () => {
     expect(service.searchCards('nomatch', null)).toHaveLength(0)
     expect(service.searchCards('100%', null)).toHaveLength(0) // LIKE wildcards are escaped
 
-    service.setSuspended(card.id, true)
+    service.setSuspended([card.id], true)
     expect(service.study(1).item).toBeNull()
-    service.setSuspended(card.id, false)
-    expect(service.study(1).item?.card.id).toBe(card.id)
+    service.setSuspended([card.id], false)
+    expect(service.study(1).item).toMatchObject({ card: { id: card.id }, queue: 'new' })
 
     service.answer(card.id, 3)
     expect(service.searchCards('', null)[0].kind).toBe('learning')
-    service.resetCard(card.id)
+    service.resetCards([card.id])
     expect(service.searchCards('', null)[0]).toMatchObject({ kind: 'new', reps: 0 })
 
-    service.deleteCard(card.id)
+    service.deleteCards([card.id])
     expect(service.searchCards('', null)).toHaveLength(0)
+  })
+
+  it('undoes deleting, suspending and resetting, for several cards at once', () => {
+    const a = add('a')
+    const b = add('b')
+    service.answer(a.id, 3)
+    const learning = service.searchCards('a', null)[0]
+
+    const suspended = service.setSuspended([a.id, b.id], true)
+    expect(service.searchCards('', null).every((c) => c.suspended)).toBe(true)
+    service.undoChange(suspended)
+    expect(service.searchCards('', null).some((c) => c.suspended)).toBe(false)
+
+    const reset = service.resetCards([a.id])
+    service.undoChange(reset)
+    expect(service.searchCards('a', null)[0]).toEqual(learning)
+
+    const deleted = service.deleteCards([a.id, b.id])
+    expect(service.searchCards('', null)).toHaveLength(0)
+    add('c') // must not take a deleted card's id
+    service.undoChange(deleted)
+    expect(service.searchCards('', null).map((c) => c.front).sort()).toEqual(['a', 'b', 'c'])
+    expect(service.searchCards('a', null)[0]).toEqual(learning)
+    expect(() => service.undoChange(deleted)).toThrow('no longer')
+    // the answer to card a is part of the history again
+    expect(service.heatmap(null).today.count).toBe(1)
+  })
+
+  it('moves cards to another deck, and forgets a deck with its subdecks; both can be undone', () => {
+    const parent = service.createDeck('Parent')
+    const child = service.createDeck('Child', parent.id)
+    const a = add('a', 'x', parent.id)
+    const b = add('b', 'x', child.id)
+    const moved = service.moveCards([a.id, b.id], 1)
+    expect(service.searchCards('', 1).map((c) => c.front).sort()).toEqual(['a', 'b'])
+    service.undoChange(moved)
+    expect(service.searchCards('', child.id).map((c) => c.front)).toEqual(['b'])
+    expect(() => service.moveCards([a.id], 999)).toThrow('does not exist')
+
+    service.answer(a.id, 4)
+    service.answer(b.id, 4)
+    const forgot = service.forgetDeck(parent.id)!
+    expect(service.searchCards('', parent.id).map((c) => [c.kind, c.reps])).toEqual([['new', 0], ['new', 0]])
+    expect(service.heatmap(null).today.count).toBe(2) // the history stays
+    service.undoChange(forgot)
+    expect(service.searchCards('', parent.id).every((c) => c.kind === 'review')).toBe(true)
+    expect(service.forgetDeck(service.createDeck('Empty').id)).toBeNull()
   })
 
   it('rejects empty fronts and backs', () => {
@@ -89,9 +244,11 @@ describe('studying', () => {
 
     service.answer(card.id, 3) // 1m -> 10m step
     let s = service.study(1)
-    expect(s.item).toBeNull()
-    expect(s.nextLearningAt).toBe(now + 10 * MIN)
-    expect(s.counts).toEqual({ new: 0, learning: 0, review: 0 })
+    // as in Anki, a learning card due within the learn ahead limit (20 minutes) counts, and with nothing
+    // else left it is shown early instead of waiting for it
+    expect(s.counts).toEqual({ new: 0, learning: 1, review: 0 })
+    expect(s.item?.card.id).toBe(card.id)
+    expect(s.nextLearningAt).toBeNull()
 
     now += 10 * MIN
     s = service.study(1)
@@ -140,9 +297,22 @@ describe('studying', () => {
     expect(() => service.setDeckOptions(1, { ...opts, desiredRetention: 0.2 })).toThrow('retention')
     expect(() => service.setDeckOptions(1, { ...opts, learnSteps: [-1] })).toThrow('Steps')
     const card = add('x')
-    service.setDeckOptions(1, { ...opts, learnSteps: [2, 20] })
+    // a step beyond the learn ahead limit is waited for
+    service.setDeckOptions(1, { ...opts, learnSteps: [2, 30] })
     service.answer(card.id, 3)
-    expect(service.study(1).nextLearningAt).toBe(now + 20 * MIN)
+    const s = service.study(1)
+    expect(s.item).toBeNull()
+    expect(s.counts.learning).toBe(0)
+    expect(s.nextLearningAt).toBe(now + 30 * MIN)
+  })
+
+  it('can show only the answer, per deck', () => {
+    add('Hund')
+    expect(service.study(1).showQuestionWithAnswer).toBe(true)
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), showQuestionWithAnswer: false })
+    expect(service.getDeckOptions(1).showQuestionWithAnswer).toBe(false)
+    expect(service.study(1).showQuestionWithAnswer).toBe(false)
+    expect(service.decks()[0].showQuestionWithAnswer).toBe(false)
   })
 
   it('works with the SM-2 algorithm too', () => {
@@ -204,8 +374,37 @@ describe('stats', () => {
 
   it('counts suspended cards separately', () => {
     const a = add('a')
-    service.setSuspended(a.id, true)
+    service.setSuspended([a.id], true)
     expect(service.stats(null)).toMatchObject({ total: 1, suspended: 1, newCards: 0 })
+  })
+})
+
+describe('heatmap', () => {
+  it('counts answers and time per day, with streaks', () => {
+    const a = add('a')
+    service.answer(a.id, 4, 5_000) // day 1
+    now += DAY
+    service.answer(a.id, 3, 999_999) // day 2, capped at a minute
+    now += 3 * DAY
+    const map = service.heatmap(null)
+    expect(map.days.map((d) => [d.count, d.ms])).toEqual([
+      [1, 5_000],
+      [1, 60_000]
+    ])
+    expect(map).toMatchObject({ today: { count: 0, ms: 0 }, dailyAverage: 1, longestStreak: 2, currentStreak: 0 })
+    expect(map.daysLearned).toBeCloseTo(2 / 5)
+    service.answer(a.id, 3, 1_000)
+    expect(service.heatmap(null)).toMatchObject({ today: { count: 1, ms: 1_000 }, currentStreak: 1 })
+  })
+})
+
+describe('settings', () => {
+  it('stores app-wide settings as JSON', () => {
+    expect(service.settings()).toEqual({})
+    service.setSetting('dashboard', [{ id: 'cards', collapsed: true }])
+    service.setSetting('dashboard', [{ id: 'cards', collapsed: false }])
+    expect(service.settings()).toEqual({ dashboard: [{ id: 'cards', collapsed: false }] })
+    expect(() => service.setSetting('drop table', 1)).toThrow('invalid')
   })
 })
 
@@ -221,14 +420,51 @@ describe('import / export', () => {
 
     const other = new Store(join(dir, 'other.db'))
     const target = new Service(other, () => now)
-    expect(target.importText(text, 1)).toEqual({ added: 2, duplicates: 0, skipped: 0, decksCreated: 1 })
-    expect(target.importText(text, 1)).toEqual({ added: 0, duplicates: 2, skipped: 0, decksCreated: 0 })
+    expect(target.importText(text, 1)).toEqual({ added: 2, updated: 0, duplicates: 0, skipped: 0, decksCreated: 1 })
+    expect(target.importText(text, 1)).toEqual({ added: 0, updated: 0, duplicates: 2, skipped: 0, decksCreated: 0 })
     const cards = target.searchCards('', null)
     expect(cards.map((c) => [c.front, c.back, c.tags, c.deckName]).sort()).toEqual([
       ['Hund', 'dog, "the"', '', 'Default'],
       ['Katze', 'cat', 'animals', 'German']
     ])
     other.close()
+  })
+
+  it('reads and writes Anki deck paths like Parent::Child', () => {
+    const r = service.importText('front,back,tags,deck\nZelle,cell,,School::Biology\nAtom,atom,,School::Chemistry\n', 1)
+    expect(r).toMatchObject({ added: 2, decksCreated: 3 })
+    expect(service.decks().map((d) => [d.path, d.depth])).toEqual([
+      ['Default', 0],
+      ['School', 0],
+      ['School::Biology', 1],
+      ['School::Chemistry', 1]
+    ])
+    const school = service.decks().find((d) => d.name === 'School')!
+    expect(service.exportText(school.id).text.trim().split('\n').slice(1)).toEqual([
+      'Zelle,cell,,School::Biology',
+      'Atom,atom,,School::Chemistry'
+    ])
+  })
+
+  it('takes over learning progress from Anki, also for cards imported before but never studied', () => {
+    const progress: ImportedProgress = {
+      state: { kind: 'review', scheduledDays: 10, elapsedDays: 0, easeFactor: 2.5, lapses: 0, leeched: false, memoryState: null },
+      due: now + 3 * DAY,
+      reps: 4,
+      lastReview: now - 7 * DAY,
+      suspended: false,
+      reviews: [{ reviewedAt: now - 7 * DAY, rating: 3, takenMs: 5000, kindBefore: 'review', due: now + 3 * DAY }]
+    }
+    const row = { front: 'Katze', back: 'cat', tags: '', deck: 'Tiere' }
+    // first imported without progress (as before this version), then again with it
+    expect(store.importCards([row], 1, now)).toMatchObject({ added: 1 })
+    expect(store.importCards([{ ...row, progress }], 1, now)).toMatchObject({ added: 0, updated: 1, duplicates: 0 })
+    expect(service.searchCards('Katze', null)[0]).toMatchObject({ kind: 'review', reps: 4, due: now + 3 * DAY })
+    expect(service.stats(null).history.at(-8)?.count).toBe(1)
+    // the imported answer is history, not something to undo
+    expect(service.undo()).toBe(false)
+    // studied since: a later import does not overwrite it
+    expect(store.importCards([{ ...row, progress }], 1, now)).toMatchObject({ updated: 0, duplicates: 1 })
   })
 
   it('imports tab-separated text without a header into the chosen deck', () => {
@@ -265,6 +501,296 @@ describe('migration', () => {
     const s = new Service(old, () => now)
     expect(s.decks()).toMatchObject([{ name: 'Default', total: 1, counts: { new: 1 } }])
     expect(s.searchCards('', null)[0]).toMatchObject({ front: 'Hund', deckName: 'Default' })
+    // ids continue after the highest one ever used, also across deleting the newest card
+    const hund = s.searchCards('', null)[0]
+    const katze = s.addCard({ deckId: 1, front: 'Katze', back: 'cat', tags: '' })
+    expect(katze.id).toBe(hund.id + 1)
+    s.deleteCards([katze.id])
+    expect(s.addCard({ deckId: 1, front: 'Maus', back: 'mouse', tags: '' }).id).toBe(katze.id + 1)
     old.close()
+  })
+
+  it('keeps the review history when migrations rebuild the cards and decks tables', () => {
+    const file = join(dir, 'history.db')
+    const first = new Store(file)
+    const s1 = new Service(first, () => now)
+    const card = s1.addCard({ deckId: 1, front: 'Hund', back: 'dog', tags: '' })
+    s1.answer(card.id, 3)
+    s1.answer(card.id, 3)
+    first.close()
+    const raw = new Database(file)
+    raw.exec('ALTER TABLE revlog DROP COLUMN imported')
+    raw.pragma('user_version = 5') // run the table rebuilds of versions 6 and 7 again
+    raw.close()
+    const again = new Store(file)
+    expect(new Service(again, () => now).heatmap(null).today.count).toBe(2)
+    again.close()
+  })
+
+  it('turns flat "Parent::Child" deck names from earlier Anki imports into subdecks', () => {
+    const file = join(dir, 'v2.db')
+    new Store(file).close()
+    const db = new Database(file)
+    db.exec(`
+      DROP TABLE decks;
+      DROP TABLE settings;
+      ALTER TABLE revlog DROP COLUMN taken_ms;
+      ALTER TABLE revlog DROP COLUMN imported;
+      CREATE TABLE decks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        config TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL);
+      INSERT INTO decks (id, name, created_at) VALUES (1, 'Default', 0), (2, 'Uni::Math', 0), (3, 'Uni', 0),
+        (4, 'Uni::Math::Algebra', 0), (5, ' Uni :: Math ', 0);
+      INSERT INTO cards (deck_id, front, back, state, due, created_at)
+        VALUES (4, 'Ring', 'r', '{"kind":"new","position":0}', 0, 0), (5, 'Sum', 's', '{"kind":"new","position":1}', 0, 0);
+      PRAGMA user_version = 2;
+    `)
+    db.close()
+    const old = new Store(file)
+    const s = new Service(old, () => now)
+    expect(s.decks().map((d) => d.path)).toEqual(['Default', 'Uni', 'Uni::Math', 'Uni::Math::Algebra'])
+    expect(s.searchCards('', null).map((c) => c.deckName).sort()).toEqual(['Uni::Math', 'Uni::Math::Algebra'])
+    old.close()
+  })
+})
+
+describe('recently studied decks', () => {
+  it('lists the decks studying started in, newest first, a parent standing for its subdecks', () => {
+    const semester = service.createDeck('Semester 3')
+    const afe = service.createDeck('AFE', semester.id)
+    const german = service.createDeck('German')
+    const card = add('q', 'a', afe.id)
+    add('Hund', 'dog', german.id)
+    expect(service.recentDecks()).toEqual([])
+
+    // answered before starting decks was recorded: the card's own deck
+    service.answer(card.id, 3)
+    expect(service.recentDecks()).toEqual([afe.id])
+
+    now += 5 * MIN
+    service.study(german.id)
+    now += 5 * MIN
+    service.study(semester.id)
+    service.answer(service.study(semester.id).item!.card.id, 3)
+    // Semester 3 covers the answers in AFE
+    expect(service.recentDecks()).toEqual([semester.id, german.id])
+
+    service.deleteDeck(german.id)
+    expect(service.recentDecks()).toEqual([semester.id])
+  })
+})
+
+describe('daily limits and order, as in Anki v3', () => {
+  /** Makes `n` review cards in the deck, due today. */
+  const reviews = (n: number, deckId = 1): void => {
+    for (let i = 0; i < n; i++) service.answer(add(`r${i}`, 'x', deckId).id, 4)
+    now += 30 * DAY
+  }
+
+  it('spreads new cards evenly between the reviews', () => {
+    reviews(6)
+    for (let i = 0; i < 2; i++) add(`n${i}`)
+    const order: string[] = []
+    for (let s = service.study(1); s.item; s = service.study(1)) {
+      order.push(s.item.queue)
+      service.answer(s.item.card.id, 4)
+    }
+    expect(order).toEqual(['review', 'review', 'review', 'new', 'review', 'review', 'review', 'new'])
+  })
+
+  it('lets the review limit cap new cards', () => {
+    reviews(3)
+    for (let i = 0; i < 5; i++) add(`n${i}`)
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), reviewsPerDay: 5, newPerDay: 20 })
+    expect(service.study(1).counts).toMatchObject({ review: 3, new: 2 })
+  })
+
+  it("applies each subdeck's limits when studying its parent", () => {
+    const parent = service.createDeck('Parent')
+    const a = service.createDeck('A', parent.id)
+    const b = service.createDeck('B', parent.id)
+    for (let i = 0; i < 5; i++) add(`a${i}`, 'x', a.id)
+    for (let i = 0; i < 5; i++) add(`b${i}`, 'x', b.id)
+    service.setDeckOptions(a.id, { ...service.getDeckOptions(a.id), newPerDay: 2 })
+    service.setDeckOptions(parent.id, { ...service.getDeckOptions(parent.id), newPerDay: 6 })
+    // decks are gathered in order: 2 from A (its own limit), then 4 from B (what is left of the parent's 6)
+    expect(service.study(parent.id).counts.new).toBe(6)
+    const seen: number[] = []
+    for (let s = service.study(parent.id); s.item; s = service.study(parent.id)) {
+      seen.push(service.getCard(s.item.card.id).deckId)
+      service.answer(s.item.card.id, 4)
+    }
+    expect(seen).toEqual([a.id, a.id, b.id, b.id, b.id, b.id])
+    // A on its own still has its limit of 2, used up today
+    expect(service.study(a.id).counts.new).toBe(0)
+  })
+
+  it('shows the reviews of a day in a random order that stays the same that day', () => {
+    reviews(12)
+    const first = service.study(1).item!.card.front
+    expect(service.study(1).item!.card.front).toBe(first)
+    const fronts: string[] = []
+    for (let s = service.study(1); s.item; s = service.study(1)) {
+      fronts.push(s.item.card.front)
+      service.answer(s.item.card.id, 3)
+    }
+    expect(fronts).toHaveLength(12)
+    expect(fronts).not.toEqual([...fronts].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))))
+  })
+
+  it('tags a leech after 8 lapses, and suspends it when the deck says so', () => {
+    const card = add('hard one')
+    service.answer(card.id, 4)
+    const lapse = (): { leech: boolean } => {
+      now = service.getCard(card.id).due
+      const r = service.answer(card.id, 1)
+      // relearn, back to review
+      now += 11 * 60_000
+      service.answer(card.id, 3)
+      return r
+    }
+    const leeches = Array.from({ length: 8 }, lapse).map((r) => r.leech)
+    expect(leeches).toEqual([false, false, false, false, false, false, false, true])
+    expect(service.getCard(card.id)).toMatchObject({ tags: 'leech', suspended: false })
+
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), leechAction: 'suspend' })
+    for (let i = 0; i < 3; i++) lapse()
+    now = service.getCard(card.id).due
+    expect(service.answer(card.id, 1).leech).toBe(true) // the 12th lapse
+    expect(service.getCard(card.id).suspended).toBe(true)
+  })
+})
+
+describe('review findings of PR #8', () => {
+  const revlogCount = (cardId?: number): number => {
+    const db = new Database(join(dir, 'test.db'), { readonly: true })
+    const row = db.prepare(`SELECT COUNT(*) AS n FROM revlog WHERE (? IS NULL OR card_id = ?)`).get(cardId ?? null, cardId ?? null) as { n: number }
+    db.close()
+    return row.n
+  }
+
+  it('never gives a deleted review its id to another one, so undoing a deletion keeps the history', () => {
+    const a = add('A')
+    const b = add('B')
+    service.answer(a.id, 3)
+    const token = service.deleteCards([a.id])
+    service.answer(b.id, 3)
+    service.undoChange(token)
+    expect(revlogCount(a.id)).toBe(1)
+    expect(revlogCount(b.id)).toBe(1)
+  })
+
+  it('keeps the history of a database that already reused ids, and starts the numbering after the highest', () => {
+    const file = join(dir, 'reuse.db')
+    const first = new Store(file)
+    const s1 = new Service(first, () => now)
+    const c = s1.addCard({ deckId: 1, front: 'x', back: 'y', tags: '' })
+    s1.answer(c.id, 3)
+    s1.answer(c.id, 3)
+    first.close()
+    // as before the fix: ids without AUTOINCREMENT, and no sequence
+    const raw = new Database(file)
+    raw.exec(`
+      CREATE TABLE revlog_old AS SELECT * FROM revlog;
+      DROP TABLE revlog;
+      CREATE TABLE revlog (id INTEGER PRIMARY KEY, card_id INTEGER NOT NULL REFERENCES cards (id) ON DELETE CASCADE,
+        rating INTEGER NOT NULL, reviewed_at INTEGER NOT NULL, state_before TEXT NOT NULL, state_after TEXT NOT NULL,
+        due INTEGER NOT NULL, prev_due INTEGER, prev_last_review INTEGER, taken_ms INTEGER NOT NULL DEFAULT 0,
+        imported INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO revlog SELECT id, card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, imported FROM revlog_old;
+      DROP TABLE revlog_old;
+      CREATE INDEX revlog_card ON revlog (card_id);
+    `)
+    raw.pragma('user_version = 10')
+    raw.close()
+    const again = new Store(file)
+    const s2 = new Service(again, () => now)
+    expect(s2.heatmap(null).today.count).toBe(2)
+    const token = s2.deleteCards([c.id])
+    const d = s2.addCard({ deckId: 1, front: 'z', back: 'z', tags: '' })
+    s2.answer(d.id, 3)
+    s2.undoChange(token)
+    expect(s2.heatmap(null).today.count).toBe(3)
+    again.close()
+  })
+
+  it('puts a leech back as it was when its answer is undone', () => {
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), leechAction: 'suspend' })
+    const card = add('hard one')
+    service.answer(card.id, 4)
+    const lapse = (): { leech: boolean } => {
+      now = service.getCard(card.id).due
+      const r = service.answer(card.id, 1)
+      if (!r.leech) {
+        now += 11 * MIN
+        service.answer(card.id, 3)
+      }
+      return r
+    }
+    for (let i = 0; i < 7; i++) lapse()
+    now = service.getCard(card.id).due
+    expect(service.answer(card.id, 1)).toEqual({ leech: true, suspended: true })
+    expect(service.getCard(card.id)).toMatchObject({ suspended: true, tags: 'leech' })
+    expect(service.undo()).toBe(true)
+    // back in the study queue, without the tag the answer added
+    expect(service.getCard(card.id)).toMatchObject({ suspended: false, tags: '' })
+    expect(service.study(1).item?.card.id).toBe(card.id)
+  })
+
+  it('leaves a leech tag and a suspension alone that were not made by the undone answer', () => {
+    const card = add('x')
+    service.updateCard(card.id, { deckId: 1, front: 'x', back: 'a', tags: 'leech other' })
+    service.answer(card.id, 3)
+    service.undo()
+    expect(service.getCard(card.id).tags).toBe('leech other')
+  })
+
+  it('shows intervals with the options of the card\'s own deck when studying its parent', () => {
+    const parent = service.createDeck('Parent')
+    const child = service.createDeck('Child', parent.id)
+    service.setDeckOptions(child.id, { ...service.getDeckOptions(child.id), learnSteps: [60, 120] })
+    const card = add('q', 'a', child.id)
+    const shown = service.study(parent.id).item!
+    expect(shown.card.id).toBe(card.id)
+    // Good moves on to the second step, 2 hours, as answering will really do
+    expect(shown.intervals[2]).toBe('2h')
+    service.answer(card.id, 3)
+    expect(service.getCard(card.id).due).toBe(now + 120 * MIN)
+  })
+
+  it('refuses to move a card to a deck that does not exist, and leaves it where it was', () => {
+    const card = add('x')
+    expect(() => service.updateCard(card.id, { deckId: 9999, front: 'x', back: 'y', tags: '' })).toThrow('does not exist')
+    expect(service.getCard(card.id)).toMatchObject({ deckId: 1, back: 'x' })
+  })
+
+  it('keeps a moved card visible when undoing the move after its old deck was deleted', () => {
+    const a = service.createDeck('A')
+    const b = service.createDeck('B')
+    const card = add('x', 'y', a.id)
+    const token = service.moveCards([card.id], b.id)
+    service.deleteDeck(a.id)
+    const { relocated } = service.undoChange(token)
+    // the old deck is gone, so the card stays where it is, and shows up in lists and in study
+    expect(relocated).toBe(1)
+    expect(service.getCard(card.id).deckId).toBe(b.id)
+    expect(service.searchCards('x', null)).toHaveLength(1)
+    expect(service.study(b.id).counts.new).toBe(1)
+  })
+
+  it('restores a deleted card into a deck that exists when its deck was deleted meanwhile', () => {
+    const gone = service.createDeck('Gone')
+    const card = add('x', 'y', gone.id)
+    const token = service.deleteCards([card.id])
+    service.deleteDeck(gone.id)
+    expect(service.undoChange(token).relocated).toBe(1)
+    const restored = service.searchCards('x', null)
+    expect(restored).toHaveLength(1)
+    expect(service.decks().some((d) => d.id === restored[0].deckId)).toBe(true)
+  })
+
+  it('does not relocate cards whose deck still exists', () => {
+    const card = add('x')
+    const token = service.setSuspended([card.id], true)
+    expect(service.undoChange(token).relocated).toBe(0)
   })
 })
