@@ -47,6 +47,7 @@ builds for the system it runs on; build the Windows and Linux apps there (or in 
     `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`
 - `reference/` - the original Rust sources the port was made from
 - `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, native helpers, Info.plist and the About window's `resources/Credits.html`)
+- `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode
 - `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 
 ## Features

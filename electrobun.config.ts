@@ -1,7 +1,22 @@
+import { execFileSync } from 'node:child_process'
 import type { ElectrobunConfig } from 'electrobun'
 
 // The desktop app: Electrobun runs src/main in Bun and shows the window (built by Vite into out/renderer) in the
 // system's webview. `pnpm build` builds both; see README.md.
+
+/**
+ * The macOS icon. resources/BrainSpace.icon (Icon Composer) has its own look for the dark and tinted icon
+ * styles of macOS 26, which would otherwise turn the icon black and white; it needs Xcode's actool to build.
+ * Without Xcode, the plain icon set made from resources/icon.png (scripts/pre-build.ts).
+ */
+function macIcon(): string {
+  try {
+    execFileSync('xcrun', ['--find', 'actool'], { stdio: 'ignore' })
+    return 'resources/BrainSpace.icon'
+  } catch {
+    return 'build/icon.iconset'
+  }
+}
 
 export default {
   app: {
@@ -25,7 +40,7 @@ export default {
     buildFolder: 'out/app',
     artifactFolder: 'dist',
     mac: {
-      icons: 'build/icon.iconset'
+      icons: process.platform === 'darwin' ? macIcon() : 'build/icon.iconset'
     },
     win: { icon: 'resources/icon.png' },
     linux: { icon: 'resources/icon.png' }
