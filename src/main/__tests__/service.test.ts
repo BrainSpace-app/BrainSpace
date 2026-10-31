@@ -659,3 +659,107 @@ describe('daily limits and order, as in Anki v3', () => {
     expect(service.getCard(card.id).suspended).toBe(true)
   })
 })
+
+describe('review findings of PR #8', () => {
+  const revlogCount = (cardId?: number): number => {
+    const db = new Database(join(dir, 'test.db'), { readonly: true })
+    const row = db.prepare(`SELECT COUNT(*) AS n FROM revlog WHERE (? IS NULL OR card_id = ?)`).get(cardId ?? null, cardId ?? null) as { n: number }
+    db.close()
+    return row.n
+  }
+
+  it('never gives a deleted review its id to another one, so undoing a deletion keeps the history', () => {
+    const a = add('A')
+    const b = add('B')
+    service.answer(a.id, 3)
+    const token = service.deleteCards([a.id])
+    service.answer(b.id, 3)
+    service.undoChange(token)
+    expect(revlogCount(a.id)).toBe(1)
+    expect(revlogCount(b.id)).toBe(1)
+  })
+
+  it('keeps the history of a database that already reused ids, and starts the numbering after the highest', () => {
+    const file = join(dir, 'reuse.db')
+    const first = new Store(file)
+    const s1 = new Service(first, () => now)
+    const c = s1.addCard({ deckId: 1, front: 'x', back: 'y', tags: '' })
+    s1.answer(c.id, 3)
+    s1.answer(c.id, 3)
+    first.close()
+    // as before the fix: ids without AUTOINCREMENT, and no sequence
+    const raw = new Database(file)
+    raw.exec(`
+      CREATE TABLE revlog_old AS SELECT * FROM revlog;
+      DROP TABLE revlog;
+      CREATE TABLE revlog (id INTEGER PRIMARY KEY, card_id INTEGER NOT NULL REFERENCES cards (id) ON DELETE CASCADE,
+        rating INTEGER NOT NULL, reviewed_at INTEGER NOT NULL, state_before TEXT NOT NULL, state_after TEXT NOT NULL,
+        due INTEGER NOT NULL, prev_due INTEGER, prev_last_review INTEGER, taken_ms INTEGER NOT NULL DEFAULT 0,
+        imported INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO revlog SELECT id, card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, imported FROM revlog_old;
+      DROP TABLE revlog_old;
+      CREATE INDEX revlog_card ON revlog (card_id);
+    `)
+    raw.pragma('user_version = 10')
+    raw.close()
+    const again = new Store(file)
+    const s2 = new Service(again, () => now)
+    expect(s2.heatmap(null).today.count).toBe(2)
+    const token = s2.deleteCards([c.id])
+    const d = s2.addCard({ deckId: 1, front: 'z', back: 'z', tags: '' })
+    s2.answer(d.id, 3)
+    s2.undoChange(token)
+    expect(s2.heatmap(null).today.count).toBe(3)
+    again.close()
+  })
+
+  it('puts a leech back as it was when its answer is undone', () => {
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), leechAction: 'suspend' })
+    const card = add('hard one')
+    service.answer(card.id, 4)
+    const lapse = (): { leech: boolean } => {
+      now = service.getCard(card.id).due
+      const r = service.answer(card.id, 1)
+      if (!r.leech) {
+        now += 11 * MIN
+        service.answer(card.id, 3)
+      }
+      return r
+    }
+    for (let i = 0; i < 7; i++) lapse()
+    now = service.getCard(card.id).due
+    expect(service.answer(card.id, 1)).toEqual({ leech: true, suspended: true })
+    expect(service.getCard(card.id)).toMatchObject({ suspended: true, tags: 'leech' })
+    expect(service.undo()).toBe(true)
+    // back in the study queue, without the tag the answer added
+    expect(service.getCard(card.id)).toMatchObject({ suspended: false, tags: '' })
+    expect(service.study(1).item?.card.id).toBe(card.id)
+  })
+
+  it('leaves a leech tag and a suspension alone that were not made by the undone answer', () => {
+    const card = add('x')
+    service.updateCard(card.id, { deckId: 1, front: 'x', back: 'a', tags: 'leech other' })
+    service.answer(card.id, 3)
+    service.undo()
+    expect(service.getCard(card.id).tags).toBe('leech other')
+  })
+
+  it('shows intervals with the options of the card\'s own deck when studying its parent', () => {
+    const parent = service.createDeck('Parent')
+    const child = service.createDeck('Child', parent.id)
+    service.setDeckOptions(child.id, { ...service.getDeckOptions(child.id), learnSteps: [60, 120] })
+    const card = add('q', 'a', child.id)
+    const shown = service.study(parent.id).item!
+    expect(shown.card.id).toBe(card.id)
+    // Good moves on to the second step, 2 hours, as answering will really do
+    expect(shown.intervals[2]).toBe('2h')
+    service.answer(card.id, 3)
+    expect(service.getCard(card.id).due).toBe(now + 120 * MIN)
+  })
+
+  it('refuses to move a card to a deck that does not exist, and leaves it where it was', () => {
+    const card = add('x')
+    expect(() => service.updateCard(card.id, { deckId: 9999, front: 'x', back: 'y', tags: '' })).toThrow('does not exist')
+    expect(service.getCard(card.id)).toMatchObject({ deckId: 1, back: 'x' })
+  })
+})

@@ -359,6 +359,38 @@ export class Store {
         this.db.pragma('user_version = 10')
       })()
     }
+    if (version < 11) {
+      this.db.transaction(() => {
+        // AUTOINCREMENT, like cards and decks: without it SQLite hands the id of a deleted newest review to the
+        // next answer, and undoing a deletion then collides with it. Also what an answer's leech handling changed
+        // (the tag, the suspension), so undoing the answer can take exactly that back.
+        this.db.exec(`
+          CREATE TABLE revlog_new (
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            card_id          INTEGER NOT NULL REFERENCES cards (id) ON DELETE CASCADE,
+            rating           INTEGER NOT NULL, -- 1 again, 2 hard, 3 good, 4 easy
+            reviewed_at      INTEGER NOT NULL, -- epoch ms
+            state_before     TEXT    NOT NULL,
+            state_after      TEXT    NOT NULL,
+            due              INTEGER NOT NULL,
+            prev_due         INTEGER,
+            prev_last_review INTEGER,
+            taken_ms         INTEGER NOT NULL DEFAULT 0,
+            imported         INTEGER NOT NULL DEFAULT 0,
+            leech_tagged     INTEGER NOT NULL DEFAULT 0, -- the answer added the "leech" tag
+            leech_suspended  INTEGER NOT NULL DEFAULT 0  -- the answer suspended the card
+          );
+          INSERT INTO revlog_new (id, card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, imported)
+            SELECT id, card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, imported FROM revlog;
+          DROP TABLE revlog;
+          ALTER TABLE revlog_new RENAME TO revlog;
+          CREATE INDEX revlog_card ON revlog (card_id);
+          DELETE FROM sqlite_sequence WHERE name = 'revlog';
+          INSERT INTO sqlite_sequence (name, seq) SELECT 'revlog', IFNULL(MAX(id), 0) FROM revlog;
+        `)
+        this.db.pragma('user_version = 11')
+      })()
+    }
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */
@@ -571,10 +603,15 @@ export class Store {
     )
     this.db.transaction(() => {
       for (const row of snapshot.cards) upsert.run(...columns.map((c) => row[c]))
+      const holder = this.db.prepare(`SELECT card_id, reviewed_at FROM revlog WHERE id = ?`)
       for (const review of snapshot.reviews) {
-        const keys = Object.keys(review)
+        const taken = holder.get(review.id) as { card_id: number; reviewed_at: number } | undefined
+        // the same review is already there: nothing to do. Another review has its id (databases from before the
+        // ids were never reused): the restored one gets a new id instead of being dropped.
+        if (taken && taken.card_id === review.card_id && taken.reviewed_at === review.reviewed_at) continue
+        const keys = Object.keys(review).filter((k) => !(taken && k === 'id'))
         this.db
-          .prepare(`INSERT OR IGNORE INTO revlog (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`)
+          .prepare(`INSERT INTO revlog (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`)
           .run(...keys.map((k) => review[k]))
       }
     })()
@@ -595,11 +632,24 @@ export class Store {
     return rows.map((r) => r.id)
   }
 
-  /** Adds a tag to the card, unless it has it already. */
-  addTag(id: number, tag: string): void {
+  /** Adds a tag to the card, unless it has it already. Returns whether it was added. */
+  addTag(id: number, tag: string): boolean {
     const row = this.db.prepare(`SELECT tags FROM cards WHERE id = ?`).get(id) as { tags: string } | undefined
-    if (!row || row.tags.split(/\s+/).includes(tag)) return
+    if (!row || row.tags.split(/\s+/).includes(tag)) return false
     this.db.prepare(`UPDATE cards SET tags = ? WHERE id = ?`).run(`${row.tags} ${tag}`.trim(), id)
+    return true
+  }
+
+  removeTag(id: number, tag: string): void {
+    const row = this.db.prepare(`SELECT tags FROM cards WHERE id = ?`).get(id) as { tags: string } | undefined
+    if (!row) return
+    const tags = row.tags.split(/\s+/).filter((t) => t && t !== tag).join(' ')
+    this.db.prepare(`UPDATE cards SET tags = ? WHERE id = ?`).run(tags, id)
+  }
+
+  /** Whether a deck with this id exists. */
+  deckExists(id: number): boolean {
+    return this.db.prepare(`SELECT 1 FROM decks WHERE id = ?`).get(id) !== undefined
   }
 
   setSuspended(ids: readonly number[], suspended: boolean): void {
@@ -888,15 +938,30 @@ export class Store {
     return row.due
   }
 
-  saveAnswer(card: StoredCard, rating: Rating, next: CardState, due: number, now: number, takenMs: number): void {
+  /**
+   * Saves an answer: the card's new state and a review. For a leech (`leech` says what to do with it) the tag and the
+   * suspension are part of the same change, and the review records them, so `undoLast` takes back exactly those.
+   */
+  saveAnswer(
+    card: StoredCard,
+    rating: Rating,
+    next: CardState,
+    due: number,
+    now: number,
+    takenMs: number,
+    leech: 'tag' | 'suspend' | null = null
+  ): void {
     this.db.transaction(() => {
       this.db
         .prepare(`UPDATE cards SET state = ?, due = ?, reps = reps + 1, last_review = ? WHERE id = ?`)
         .run(JSON.stringify(next), due, now, card.id)
+      const tagged = leech !== null && this.addTag(card.id, 'leech')
+      const suspended = leech === 'suspend' && !card.suspended
+      if (suspended) this.setSuspended([card.id], true)
       this.db
         .prepare(
-          `INSERT INTO revlog (card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO revlog (card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, leech_tagged, leech_suspended)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           card.id,
@@ -907,7 +972,9 @@ export class Store {
           due,
           card.due,
           card.lastReview,
-          takenMs
+          takenMs,
+          tagged ? 1 : 0,
+          suspended ? 1 : 0
         )
     })()
   }
@@ -923,6 +990,8 @@ export class Store {
             state_before: string
             prev_due: number | null
             prev_last_review: number | null
+            leech_tagged: number
+            leech_suspended: number
           }
         | undefined
       if (!row) return null
@@ -931,6 +1000,9 @@ export class Store {
           `UPDATE cards SET state = ?, due = ?, reps = MAX(reps - 1, 0), last_review = ? WHERE id = ?`
         )
         .run(row.state_before, row.prev_due ?? row.reviewed_at, row.prev_last_review, row.card_id)
+      // a leech: the tag and the suspension this answer made go too, so the card is back in the study queue
+      if (row.leech_tagged) this.removeTag(row.card_id, 'leech')
+      if (row.leech_suspended) this.setSuspended([row.card_id], false)
       this.db.prepare(`DELETE FROM revlog WHERE id = ?`).run(row.id)
       const card = this.getCard(row.card_id)!
       return { cardId: card.id, deckId: card.deckId }

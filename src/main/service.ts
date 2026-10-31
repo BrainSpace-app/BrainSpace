@@ -208,6 +208,8 @@ export class Service {
   }
 
   updateCard(id: number, input: CardInput): void {
+    // a card moved to a deck that does not exist would drop out of every list
+    if (!this.store.deckExists(input.deckId)) throw new Error('That deck does not exist')
     this.store.updateCard(id, cleanCard(input))
   }
 
@@ -337,8 +339,11 @@ export class Service {
     const { counts, card } = this.store.studyQueue(deckId, now, todayStart)
     let item: StudySession['item'] = null
     if (card) {
-      const states = schedulingStates(card, now, config)
-      const label = (key: keyof typeof states): string => describeInterval(states[key], now, config)
+      // answer() schedules with the options of the card's own deck, which may be a subdeck of the one studied:
+      // the intervals shown must come from the same options
+      const own = card.deckId === deckId ? config : this.store.deckConfig(card.deckId)
+      const states = schedulingStates(card, now, own)
+      const label = (key: keyof typeof states): string => describeInterval(states[key], now, own)
       item = {
         card: view(card),
         intervals: [label('again'), label('hard'), label('good'), label('easy')],
@@ -364,13 +369,10 @@ export class Service {
     const config = this.store.deckConfig(card.deckId)
     const next = schedulingStates(card, now, config)[RATING_KEYS[rating]]
     const taken = Math.min(Math.max(Math.round(takenMs) || 0, 0), MAX_ANSWER_MS)
-    this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken)
     const review = next.kind === 'relearning' ? next.review : next.kind === 'review' ? next : null
     const leech = rating === 1 && review !== null && review.leeched
-    const suspended = leech && config.leechAction === 'suspend'
-    if (leech) this.store.addTag(card.id, 'leech')
-    if (suspended) this.store.setSuspended([card.id], true)
-    return { leech, suspended }
+    this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken, leech ? config.leechAction : null)
+    return { leech, suspended: leech && config.leechAction === 'suspend' }
   }
 
   undo(): boolean {

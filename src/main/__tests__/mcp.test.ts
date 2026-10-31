@@ -198,3 +198,16 @@ it('lets an assistant shape decks: structure, description, look, options and mov
   expect(service.decks().find((d) => d.id === loose.id)?.parentId).toBeNull()
   await client.close()
 })
+
+it('refuses update_card for a deck that does not exist, without changing the card', async () => {
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  await call(client, 'add_cards', { deck: 'Default', cards: [{ front: 'Q', back: 'A' }] })
+  const [card] = service.searchCards('Q', null)
+  const changesBefore = changes
+  await expect(call(client, 'update_card', { id: card.id, deck_id: 424242, back: 'changed' })).rejects.toThrow('does not exist')
+  // still there, in its deck, unchanged, and nothing was announced to the window
+  expect(service.searchCards('Q', null)).toMatchObject([{ id: card.id, back: 'A' }])
+  expect(changes).toBe(changesBefore)
+  await client.close()
+})
