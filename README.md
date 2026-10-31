@@ -32,7 +32,7 @@ builds for the system it runs on; build the Windows and Linux apps there (or in 
   - `db.ts` - SQLite storage (through `sqlite.ts`: Bun's built-in SQLite in the app, better-sqlite3 in the tests) (`decks`, `cards`, and `revlog` for every answer), with schema migrations
   - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electrobun dependency
   - `handlers.ts` - what the UI can call, by channel, plus the native file dialogs
-  - `menu.ts` - the application menu (macOS and Windows; Linux has none, everything is in the window too)
+  - `menu.ts` - the application menu (macOS and Windows; Linux has none), with the shortcuts from `src/shared/shortcuts.ts`
   - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
   - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token
   - `apkg.ts` - Anki package import (note fields and their images)
@@ -153,7 +153,7 @@ locations are separate copies; copy `brainspace.db` and `media/` across to move 
 BrainSpace runs on macOS, Windows and Linux. Three things are macOS only for now and are hidden elsewhere: the
 dialog mode (it listens with macOS's speech recognition), the "System voice (Siri)" option, and inserting HEIC
 photos (converted with macOS's `sips`). Shortcuts show as ⌘ on the Mac and Ctrl elsewhere. Linux has no
-application menu; its commands are in the window as well.
+application menu: the window catches the same shortcuts itself, and its commands are in the window as well.
 
 The `.app` from `pnpm dist` is not signed (there is no Apple developer certificate). macOS opens it after a
 right-click › Open the first time. Electrobun bundles the main process with its packages, so the app needs no

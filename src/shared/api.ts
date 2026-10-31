@@ -2,6 +2,7 @@ import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQ
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { Rating } from './scheduler'
+import type { WindowAction } from './shortcuts'
 
 export type { Heatmap, Stats }
 /**
@@ -254,6 +255,8 @@ export interface BrainSpaceApi {
   mcpConfigure(change: Partial<McpConfig>): Promise<McpStatus>
   /** Replaces the token; clients need the new one. */
   mcpNewToken(): Promise<McpStatus>
+  /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */
+  windowAction(action: WindowAction): Promise<void>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
