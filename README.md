@@ -12,6 +12,9 @@ pnpm test       # tests (the scheduler's are ported from Anki and fsrs-rs)
 pnpm typecheck
 pnpm build      # a development build of the app into out/app/
 pnpm dist       # the release build: the app, a .dmg and an update archive into dist/ (unsigned)
+pnpm dist:packages      # the release packages from dist/ into dist/release/ (scripts/package.mjs)
+pnpm smoke <package>    # start check of a packaged app (scripts/smoke.mjs)
+pnpm check:binaries <package>  # only this system's binaries in a package (scripts/check-binaries.mjs)
 ```
 
 The main process runs in [Bun](https://bun.sh), the window in the system's webview (WebKit on macOS and
@@ -19,6 +22,39 @@ Linux, WebView2 on Windows), so the app is small: about 33 MB as a .dmg. Electro
 installed by the `electrobun` package into `~/.hutch`; `electrobun prepare`, run by the scripts, puts its SDK
 into `.hutch/devkit/` (not in Git), where `electrobun/main` and `electrobun/view` are imported from. `pnpm dist`
 builds for the system it runs on; build the Windows and Linux apps there (or in CI).
+
+## Packages and CI
+
+`pnpm dist` builds with Electrobun for the system and architecture it runs on. `pnpm dist:packages` then makes
+the release packages in `dist/release/`:
+
+| System  | Packages |
+| ------- | -------- |
+| macOS   | `BrainSpace-<version>-macos-<arch>.dmg` (Electrobun's) |
+| Windows | `BrainSpace-<version>-win-<arch>-Setup.zip` (Electrobun's installer, a Setup.exe with its payload), `BrainSpace-<version>-win-<arch>.zip` (the app itself, runs from any folder) |
+| Linux   | `brainspace_<version>_<amd64\|arm64>.deb` (installs to `/opt/BrainSpace`, starts as `brainspace`), `BrainSpace-<version>-linux-<arch>.AppImage` |
+
+Electrobun's stable build in `out/app/` is only a launcher that unpacks the app from an archive on first start
+(into `~/.local/share/com.brainspace.app` on Linux); the .deb, the AppImage and the Windows .zip are made from
+Electrobun's update archive `dist/stable-<os>-<arch>-BrainSpace.tar.zst`, which holds the whole app. The .deb needs
+`dpkg-deb`, the AppImage [appimagetool](https://github.com/AppImage/appimagetool) (`$APPIMAGETOOL` or on the
+PATH; `pnpm dist:packages --no-appimage` skips it). The Linux packages use the system's WebKitGTK and GTK
+(`libwebkit2gtk-4.1-0`, `libgtk-3-0t64`, `libsoup-3.0-0`, `libayatana-appindicator3-1`), which the .deb depends on.
+Electrobun's own Linux installer (`*-Setup.tar.gz`) and the update files are not released: the app has no
+`release.baseUrl`, so it does not update itself.
+
+`pnpm smoke <package>` starts a packaged app (a .deb, .zip, .tar.zst or AppImage, an app folder or the launcher)
+with `BRAINSPACE_SMOKE_TEST=1` and an empty `BRAINSPACE_DATA_DIR`: once the window has loaded, the app asks it
+whether it rendered without errors, checks that the database was created, writes `smoke-result.json` into the data
+folder and quits with exit code 0 or 1 (`src/main/smoke.ts`, `src/renderer/src/smoke.ts`). On Linux it runs
+under `xvfb-run` when that is installed. `pnpm check:binaries <package>` checks that a package holds exactly one
+Bun (whose `bun:sqlite` is the app's SQLite) and only executables and libraries for its own system and
+architecture, and no better-sqlite3 or other Node addon (only the tests use better-sqlite3).
+
+`.github/workflows/ci.yml` runs on pull requests: typecheck, tests, `pnpm dist`, `pnpm dist:packages`, the start
+check and the binary check on Linux, Windows and macOS, each on x64 and arm64. A tag `v<version>` (it must match
+`version` in package.json, which electrobun.config.ts uses too) also creates a GitHub release with the packages.
+pnpm's version is pinned by `packageManager` in package.json; Bun comes with Electrobun (in `~/.hutch`).
 
 ## Layout
 
@@ -46,7 +82,7 @@ builds for the system it runs on; build the Windows and Linux apps there (or in 
   - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
     `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`
 - `reference/` - the original Rust sources the port was made from
-- `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, native helpers, Info.plist and the About window's `resources/Credits.html`)
+- `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, native helpers, Info.plist and the About window's `resources/Credits.html`), and the packages, start check and binary check (see Packages and CI)
 - `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode
 - `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 

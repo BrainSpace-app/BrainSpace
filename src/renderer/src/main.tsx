@@ -1,3 +1,5 @@
+// first, so the start check sees errors from the start (smoke.ts)
+import './smoke'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { setMediaBase } from '../../shared/api'

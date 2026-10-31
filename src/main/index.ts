@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
+import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { DialogController } from './dialog'
@@ -12,6 +13,7 @@ import { MediaStore } from './media'
 import { startMediaServer } from './mediaServer'
 import { buildMenu, type WindowAction } from './menu'
 import { Service } from './service'
+import { smokeReport, smokeTest, startSmokeTest, watchSmokeTest } from './smoke'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images, and connects
 // the window to the service through RPC.
@@ -32,6 +34,9 @@ function appDataDirectory(): string {
   return process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')
 }
 
+// the start check for CI (smoke.ts) watches for errors from here on
+if (smokeTest) startSmokeTest()
+
 /**
  * Where the database and the images are kept: BRAINSPACE_DATA_DIR if set (`pnpm dev` sets it to the project's
  * data/ folder), else the system's folder for app data, e.g. ~/Library/Application Support/BrainSpace.
@@ -39,7 +44,8 @@ function appDataDirectory(): string {
 const dataDir = process.env.BRAINSPACE_DATA_DIR || join(appDataDirectory(), 'BrainSpace')
 mkdirSync(dataDir, { recursive: true })
 
-const store = new Store(join(dataDir, 'brainspace.db'))
+const databasePath = join(dataDir, 'brainspace.db')
+const store = new Store(databasePath)
 const media = new MediaStore(join(dataDir, 'media'))
 const mediaServer = await startMediaServer(media)
 const service = new Service(store)
@@ -53,6 +59,8 @@ const emit = (name: string, payload?: unknown): void => {
 const mcp = new McpController(service, media, () => emit('data:changed'))
 const voice = new DialogController(service, media)
 const handlers: Handlers = createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base }, emit)
+// the window's answer to the start check
+if (smokeTest) handlers[SMOKE_REPORT_CHANNEL] = smokeReport
 
 const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
   maxRequestTime: MAX_REQUEST_TIME,
@@ -83,6 +91,7 @@ win = new BrowserWindow({
   titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
   rpc
 })
+if (smokeTest) watchSmokeTest(win.webview, databasePath)
 
 const zoomSteps = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
 const zoom = (by: -1 | 0 | 1): void => {

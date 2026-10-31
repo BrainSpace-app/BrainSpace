@@ -3,6 +3,7 @@
   "productName": "BrainSpace",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@10.34.7",
   "description": "Spaced-repetition flashcards (Anki scheduler + FSRS, ported to TypeScript)",
   "scripts": {
     "dev": "electrobun prepare && node native/build.mjs && node scripts/dev.mjs",
@@ -10,7 +11,10 @@
     "build": "electrobun prepare && vite build && electrobun build",
     "typecheck": "electrobun prepare && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
-    "dist": "electrobun prepare && vite build && electrobun build --env=stable"
+    "dist": "electrobun prepare && vite build && electrobun build --env=stable",
+    "dist:packages": "node scripts/package.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "check:binaries": "node scripts/check-binaries.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

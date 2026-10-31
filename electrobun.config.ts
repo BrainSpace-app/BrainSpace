@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import type { ElectrobunConfig } from 'electrobun'
 
 // The desktop app: Electrobun runs src/main in Bun and shows the window (built by Vite into out/renderer) in the
@@ -18,11 +19,14 @@ function macIcon(): string {
   }
 }
 
+// one version for the app, its packages and the release tag: package.json's
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+
 export default {
   app: {
     name: 'BrainSpace',
     identifier: 'com.brainspace.app',
-    version: '0.1.0',
+    version,
     description: 'Spaced-repetition flashcards'
   },
   build: {

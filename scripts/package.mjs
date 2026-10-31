@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+// Makes the release packages from `pnpm dist`'s output in dist/ and puts them into dist/release/, for this
+// system and architecture:
+//
+//   macOS    BrainSpace-<version>-macos-<arch>.dmg            Electrobun's .dmg, renamed
+//   Windows  BrainSpace-<version>-win-<arch>-Setup.zip        Electrobun's installer (Setup.exe and its payload)
+//            BrainSpace-<version>-win-<arch>.zip              the app itself, to run from any folder
+//   Linux    brainspace_<version>_<amd64|arm64>.deb           the app in /opt/BrainSpace, started as `brainspace`
+//            BrainSpace-<version>-linux-<arch>.AppImage       the app in one file (needs appimagetool)
+//
+// Electrobun's own Linux installer (a .tar.gz with a self-extracting `installer`) and its update files
+// (.tar.zst, update.json; the app has no release.baseUrl, so nothing updates from them) are not release packages.
+// The .deb, the AppImage and the Windows .zip are made from the update archive dist/stable-<os>-<arch>-*.tar.zst,
+// which holds the whole app (the folder in out/app/ is only a launcher that unpacks it on first start).
+//
+//   node scripts/package.mjs [--no-appimage]
+//
+// appimagetool is taken from $APPIMAGETOOL or the PATH (https://github.com/AppImage/appimagetool); --no-appimage
+// skips the AppImage where it is not installed. The .deb needs dpkg-deb.
+import { execFileSync } from 'node:child_process'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { parseArgs } from 'node:util'
+import { zipSync } from 'fflate'
+import { extractTarZst } from './lib/archive.mjs'
+
+const { values } = parseArgs({ options: { 'no-appimage': { type: 'boolean', default: false } } })
+const root = join(import.meta.dirname, '..')
+const dist = join(root, 'dist')
+const release = join(dist, 'release')
+const work = join(root, 'out', 'package')
+const { version, description } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const os = { darwin: 'macos', win32: 'win', linux: 'linux' }[process.platform]
+const arch = process.arch
+if (!os || !['x64', 'arm64'].includes(arch)) throw new Error(`unsupported system ${process.platform}-${arch}`)
+const name = (suffix) => `BrainSpace-${version}-${os}-${arch}${suffix}`
+
+/** The one file in dist/ whose name matches, else an error. */
+function distFile(pattern) {
+  const found = existsSync(dist) ? readdirSync(dist).filter((f) => pattern.test(f)) : []
+  if (found.length !== 1) throw new Error(`expected one file like ${pattern} in dist/, found ${found.length} (run pnpm dist)`)
+  return join(dist, found[0])
+}
+
+/** The app unpacked from the update archive into out/package/app; returns the app's folder. */
+function unpackApp() {
+  const dir = join(work, 'app')
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir, { recursive: true })
+  extractTarZst(distFile(new RegExp(`^stable-${os}-${arch}-.*\\.tar\\.zst$`)), dir)
+  const [app] = readdirSync(dir)
+  return join(dir, app)
+}
+
+const run = (cmd, args, env = {}) => execFileSync(cmd, args, { stdio: 'inherit', env: { ...process.env, ...env } })
+
+function walk(dir, out = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) walk(full, out)
+    else out.push(full)
+  }
+  return out
+}
+
+/** 755 for folders and executables, 644 for the rest, as a package installed by root should have them. */
+function normalizeModes(dir) {
+  chmodSync(dir, 0o755)
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) normalizeModes(full)
+    else if (entry.isFile()) chmodSync(full, statSync(full).mode & 0o111 ? 0o755 : 0o644)
+  }
+}
+
+/** The app's .desktop entry, for the .deb and the AppImage. */
+const desktopEntry = (exec) => `[Desktop Entry]
+Type=Application
+Name=BrainSpace
+Comment=${description}
+Exec=${exec} %U
+Icon=brainspace
+Terminal=false
+StartupWMClass=BrainSpace
+Categories=Education;
+`
+
+function deb(app) {
+  const debArch = { x64: 'amd64', arm64: 'arm64' }[arch]
+  const pkg = join(work, 'deb')
+  rmSync(pkg, { recursive: true, force: true })
+  cpSync(app, join(pkg, 'opt/BrainSpace'), { recursive: true, verbatimSymlinks: true })
+  mkdirSync(join(pkg, 'usr/bin'), { recursive: true })
+  // a script, not a symlink: Electrobun's launcher finds the app from the path it was started as
+  writeFileSync(join(pkg, 'usr/bin/brainspace'), '#!/bin/sh\nexec /opt/BrainSpace/bin/launcher "$@"\n')
+  chmodSync(join(pkg, 'usr/bin/brainspace'), 0o755)
+  mkdirSync(join(pkg, 'usr/share/applications'), { recursive: true })
+  writeFileSync(join(pkg, 'usr/share/applications/brainspace.desktop'), desktopEntry('brainspace'))
+  mkdirSync(join(pkg, 'usr/share/pixmaps'), { recursive: true })
+  copyFileSync(join(root, 'resources/icon.png'), join(pkg, 'usr/share/pixmaps/brainspace.png'))
+  normalizeModes(pkg)
+  const kib = Math.ceil(walk(pkg).reduce((sum, f) => sum + statSync(f).size, 0) / 1024)
+  mkdirSync(join(pkg, 'DEBIAN'))
+  // the system webview and GTK, which Electrobun's libNativeWrapper.so links against (t64: Ubuntu 24.04 and later)
+  writeFileSync(
+    join(pkg, 'DEBIAN/control'),
+    `Package: brainspace
+Version: ${version}
+Architecture: ${debArch}
+Maintainer: BrainSpace <noreply@brainspace.invalid>
+Installed-Size: ${kib}
+Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libsoup-3.0-0, libayatana-appindicator3-1
+Section: education
+Priority: optional
+Homepage: https://github.com/JulianWer/BrainSpace
+Description: ${description}
+`
+  )
+  const out = join(release, `brainspace_${version}_${debArch}.deb`)
+  run('dpkg-deb', ['--build', '--root-owner-group', '-Zxz', pkg, out])
+  return out
+}
+
+function appImage(app) {
+  const tool = process.env.APPIMAGETOOL || 'appimagetool'
+  const appDir = join(work, 'BrainSpace.AppDir')
+  rmSync(appDir, { recursive: true, force: true })
+  cpSync(app, join(appDir, 'usr/lib/BrainSpace'), { recursive: true, verbatimSymlinks: true })
+  writeFileSync(
+    join(appDir, 'AppRun'),
+    '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/lib/BrainSpace/bin/launcher" "$@"\n'
+  )
+  chmodSync(join(appDir, 'AppRun'), 0o755)
+  writeFileSync(join(appDir, 'brainspace.desktop'), desktopEntry('BrainSpace'))
+  copyFileSync(join(root, 'resources/icon.png'), join(appDir, 'brainspace.png'))
+  copyFileSync(join(root, 'resources/icon.png'), join(appDir, '.DirIcon'))
+  normalizeModes(appDir)
+  const out = join(release, name('.AppImage'))
+  // APPIMAGE_EXTRACT_AND_RUN: appimagetool is an AppImage itself, and CI runners have no FUSE
+  run(tool, ['--no-appstream', appDir, out], {
+    ARCH: { x64: 'x86_64', arm64: 'aarch64' }[arch],
+    APPIMAGE_EXTRACT_AND_RUN: '1'
+  })
+  return out
+}
+
+function zip(app) {
+  const files = {}
+  for (const file of walk(app)) files[relative(join(app, '..'), file).split('\\').join('/')] = readFileSync(file)
+  const out = join(release, name('.zip'))
+  writeFileSync(out, zipSync(files, { level: 6 }))
+  return out
+}
+
+rmSync(release, { recursive: true, force: true })
+mkdirSync(release, { recursive: true })
+const made = []
+if (os === 'macos') {
+  made.push(join(release, name('.dmg')))
+  copyFileSync(distFile(/\.dmg$/), made[0])
+} else if (os === 'win') {
+  made.push(join(release, name('-Setup.zip')))
+  copyFileSync(distFile(/-Setup\.zip$/), made[0])
+  made.push(zip(unpackApp()))
+} else {
+  const app = unpackApp()
+  made.push(deb(app))
+  if (values['no-appimage']) console.log('AppImage skipped (--no-appimage)')
+  else made.push(appImage(app))
+}
+for (const file of made) console.log(`${relative(root, file)}  ${(statSync(file).size / 1e6).toFixed(1)} MB`)
