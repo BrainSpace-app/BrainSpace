@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardRecord, DeckInfo, MenuCommand } from '../../shared/api'
-import { isShortcut, isWindowAction, SHORTCUTS, type WindowAction } from '../../shared/shortcuts'
+import { isWindowAction, linuxShortcut } from '../../shared/shortcuts'
 import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
@@ -160,11 +160,8 @@ export function App() {
   useEffect(() => {
     if (!isLinux) return
     const onKey = (e: KeyboardEvent): void => {
-      const hit = Object.entries(SHORTCUTS).find(([, accelerator]) => isShortcut(accelerator, e))
-      if (!hit) return
-      const action = hit[0] as MenuCommand | WindowAction
-      // the dialog mode is macOS only
-      if (action === 'talk') return
+      const action = linuxShortcut(e)
+      if (!action) return
       e.preventDefault()
       if (isWindowAction(action)) void window.api.windowAction(action)
       else onMenu.current(action)

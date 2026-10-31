@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
-import { isWindowAction, type WindowAction } from '../shared/shortcuts'
+import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { DialogController } from './dialog'
@@ -107,7 +107,7 @@ buildMenu(dev, (action) => {
 })
 // the same from the window's own shortcuts, on Linux, which has no application menu
 handlers['window:action'] = (action: WindowAction) => {
-  if (isWindowAction(action) && (dev || (action !== 'reload' && action !== 'devTools'))) windowActions[action]()
+  if (allowedWindowAction(action, dev)) windowActions[action]()
 }
 
 if (mcp.config().enabled) await mcp.start()
