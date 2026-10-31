@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
+import { decodeEntities, IMG_SRC, imageRefs } from '../shared/cardHtml'
 
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp']
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024
@@ -12,21 +13,13 @@ export function safeMediaName(name: string): string | null {
   return clean
 }
 
-// Card fields reference images like Anki does: <img src="file name.png">
-const IMG_SRC = /(<img\b[^>]*?\bsrc\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
-
-const decodeEntities = (s: string): string =>
-  s.replace(/&(amp|quot|#39|apos|lt|gt);/g, (_m, e: string) =>
-    ({ amp: '&', quot: '"', '#39': "'", apos: "'", lt: '<', gt: '>' })[e]!
-  )
+// Card fields reference images like Anki does: <img src="file name.png"> (see IMG_SRC in cardHtml.ts)
 
 export const escapeAttr = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 /** File names of the images a field refers to. */
-export function mediaRefs(html: string): string[] {
-  return [...html.matchAll(IMG_SRC)].map((m) => decodeEntities(m[2] ?? m[3] ?? m[4]))
-}
+export const mediaRefs = imageRefs
 
 /** Point image references at new file names. */
 export function renameMediaRefs(html: string, renamed: ReadonlyMap<string, string>): string {

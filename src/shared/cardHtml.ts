@@ -99,3 +99,15 @@ const HTML_TAGS = new Set(
     'noscript object optgroup option output param picture portal progress q rp rt ruby samp script search section ' +
     'select slot small source strike style summary svg template textarea tfoot time title track tt var video wbr').split(' ')
 )
+
+// Card fields refer to images like Anki does: <img src="file name.png">. Imported fields also write
+// <img src='file.png'> or <img src=file.png>.
+export const IMG_SRC = /(<img\b[^>]*?\bsrc\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
+
+export const decodeEntities = (s: string): string =>
+  s.replace(/&(amp|quot|#39|apos|lt|gt);/g, (_m, e: string) => ({ amp: '&', quot: '"', '#39': "'", apos: "'", lt: '<', gt: '>' })[e]!)
+
+/** The file names of the images a field refers to. */
+export function imageRefs(html: string): string[] {
+  return [...html.matchAll(IMG_SRC)].map((m) => decodeEntities(m[2] ?? m[3] ?? m[4]))
+}

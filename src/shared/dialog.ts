@@ -1,3 +1,5 @@
+import { imageRefs } from './cardHtml'
+
 /** The dialog mode: the app asks each card aloud, listens to the answer and grades it with an OpenAI model. */
 
 /** Offered in Settings; any other model id can be entered there too. */
@@ -78,8 +80,8 @@ export interface DialogConfig {
   sendImages: boolean
 }
 
-/** The image files in a card field. */
-export const imagesIn = (html: string): string[] => [...html.matchAll(/<img[^>]*\ssrc="([^"]+)"/gi)].map((m) => m[1])
+/** The image files in a card field, however their src is written. */
+export const imagesIn = imageRefs
 
 /** What the UI sees: never the key itself. */
 export interface DialogStatus extends DialogConfig {
