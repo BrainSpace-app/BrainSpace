@@ -46,7 +46,8 @@ export default {
     mac: {
       icons: process.platform === 'darwin' ? macIcon() : 'build/icon.iconset'
     },
-    win: { icon: 'resources/icon.png' },
+    // Windows makes an .ico from it, whose PNG images may be at most 256 px
+    win: { icon: 'resources/icon-256.png' },
     linux: { icon: 'resources/icon.png' }
   },
   scripts: {

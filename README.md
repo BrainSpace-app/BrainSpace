@@ -87,7 +87,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   Its plugins are in the workspace package `tools/eslint/` with their own TypeScript 6: typescript-eslint needs
   TypeScript's JavaScript API, which TypeScript 7 (the project's `tsc`) no longer has
 - `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, native helpers, Info.plist and the About window's `resources/Credits.html`), and the packages, start check and binary check (see Packages and CI)
-- `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode
+- `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode, `icon-256.png` for Windows (its .ico takes at most 256 px)
 - `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 
 ## Features
