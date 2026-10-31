@@ -158,7 +158,7 @@ export function Dashboard({
           ['Options…', () => setDialog('options')],
           ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
           ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
-          ['Print…', () => onPrintDeck(deck)],
+          [isMac ? 'Print as PDF…' : 'Print…', () => onPrintDeck(deck)],
           ['Forget & relearn…', () => onForgetDeck(deck)],
           ['Delete deck…', () => onDeleteDeck(deck), true]
         ]

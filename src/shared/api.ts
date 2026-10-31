@@ -139,6 +139,12 @@ export interface ImportProgress {
   total: number
 }
 
+/** A printed study sheet: a PDF (macOS), or a page opened in the browser to print there. */
+export interface PrintResult {
+  path: string
+  pdf: boolean
+}
+
 export interface ExportResult {
   count: number
   path: string
@@ -231,10 +237,11 @@ export interface BrainSpaceApi {
   exportCsv(deckId: number | null): Promise<ExportResult | null>
   backup(): Promise<string | null>
   /**
-   * Saves a printable study sheet (a whole HTML page) and opens it in the default browser, where it is printed or
-   * saved as a PDF. Returns the file's path.
+   * Prints a study sheet (a whole HTML page) with `footer` and the page numbers at the bottom of each page. On
+   * macOS it asks where to save the PDF and opens it (null when cancelled); elsewhere the page opens in the
+   * default browser, which prints it or saves it as a PDF.
    */
-  openStudySheet(name: string, html: string): Promise<string>
+  printSheet(name: string, html: string, footer: string): Promise<PrintResult | null>
   mcpStatus(): Promise<McpStatus>
   /** Switches the MCP server on or off, or changes its port; it restarts as needed. */
   mcpConfigure(change: Partial<McpConfig>): Promise<McpStatus>

@@ -46,7 +46,8 @@ builds for the system it runs on; build the Windows and Linux apps there (or in 
   - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
     `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`
 - `reference/` - the original Rust sources the port was made from
-- `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, speech helper, Info.plist)
+- `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, native helpers, Info.plist and the About window's `resources/Credits.html`)
+- `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 
 ## Features
 
@@ -55,11 +56,13 @@ keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards,
 CSV/TSV import and export (there is no save dialog in Electrobun: exports ask for a folder, save there under a
 free name and show the file), Anki `.apkg` import (including images, the learning progress and the review history; large packages show a progress bar), and database backup.
 
-"Print…" (in a deck's ⋯ menu, its right-click menu, or File › ⌘P) makes the deck with its subdecks a study
-sheet: a cover page with the topics, then every card with its answer below it or, to test yourself, the answers at
-the end of each topic. The sheet is saved as a web page and opens in the default browser, which prints it or saves
-it as a PDF (Electrobun cannot print by itself), so no PDF library is involved; images are scaled down to print size
-and put into the page first (`src/renderer/src/components/PrintDialog.tsx`, `print.css`).
+"Print as PDF…" (in a deck's ⋯ menu, its right-click menu, or File › ⌘P) saves the deck with its subdecks as a
+study sheet: a cover page with the topics, then every card with its answer below it or, to test yourself, the
+answers at the end of each topic. The sheet is the app's own page, saved with its styles; images are scaled down to
+print size and put into the page first (`src/renderer/src/components/PrintDialog.tsx`, `print.css`). On macOS a
+small Swift program (`native/pdf/`) prints that page with WebKit into an A4 PDF and adds the footer with the page
+numbers, so no PDF library is involved. Electrobun cannot print by itself, so on Windows and Linux the page opens in
+the default browser instead, which prints it or saves it as a PDF.
 
 A bar at the top shows where you are (All decks › … › deck) and has back and forward (⌘[ ⌘]) and a button to hide the sidebar (⌘\\). The sidebar's edge can be dragged to change its width. The sidebar is a deck navigator: search (⌘K) finds decks and cards, decks fold open, + adds a deck, and
 dragging a deck onto another nests it (onto "All decks" makes it top-level). The All decks page starts with the decks studied last (the deck studying was started in, so a parent deck stands
@@ -91,7 +94,7 @@ images shows after each answer. When the back has an image, the question asks yo
 images if "Card images" is on in Settings, otherwise you grade yourself (say again, hard, good or easy, or click). Each deck can have its own language, chosen in the dialog; its
 subdecks use it too. The API key is entered in Settings › Dialog mode, stored in the local database, and only used in
 the main process (`src/main/dialog.ts`). The speech recognition is a small Swift program (`native/speech/`), built
-into `build/speech/` by `pnpm speech` (also run by `pnpm dev` and `pnpm dist`; needs the Xcode command line tools).
+into `build/speech/` by `pnpm native` (with the PDF helper; also run by `pnpm dev` and `pnpm build`; needs the Xcode command line tools).
 macOS asks once for the microphone and speech recognition, for "BrainSpace Speech".
 
 An MCP server ([Model Context Protocol](https://modelcontextprotocol.io)) lets AI assistants such as Claude

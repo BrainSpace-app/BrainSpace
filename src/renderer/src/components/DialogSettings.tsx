@@ -209,7 +209,7 @@ export function DialogSettings({ notify }: { notify: Notify }) {
           'Nicer voices: System Settings › Accessibility › Spoken Content › System voice › Manage Voices, e.g. a “Premium” one. Restart BrainSpace afterwards.'}
       </p>
       {!status.speechAvailable && (
-        <p className="dialog-error small">Speech recognition is missing: it needs macOS and the Xcode command line tools (run pnpm speech).</p>
+        <p className="dialog-error small">Speech recognition is missing: it needs macOS and the Xcode command line tools (run pnpm native).</p>
       )}
     </section>
   )

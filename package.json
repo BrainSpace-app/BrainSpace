@@ -5,8 +5,8 @@
   "private": true,
   "description": "Spaced-repetition flashcards (Anki scheduler + FSRS, ported to TypeScript)",
   "scripts": {
-    "dev": "electrobun prepare && node native/speech/build.mjs && node scripts/dev.mjs",
-    "speech": "node native/speech/build.mjs",
+    "dev": "electrobun prepare && node native/build.mjs && node scripts/dev.mjs",
+    "native": "node native/build.mjs",
     "build": "electrobun prepare && vite build && electrobun build",
     "typecheck": "electrobun prepare && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",

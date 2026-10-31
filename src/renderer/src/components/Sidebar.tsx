@@ -8,7 +8,7 @@ import { ChevronIcon, GearIcon, HomeIcon, Logo, PlusIcon, SearchIcon } from './I
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { useContextMenu } from './RowMenu'
 import { DeckIcon, IconButton, NameForm } from './ui'
-import { keys } from '../platform'
+import { isMac, keys } from '../platform'
 
 const CARD_RESULTS = 12
 
@@ -45,7 +45,7 @@ export function Sidebar({
   onDeleteDeck: (deck: DeckInfo) => void
   /** Asks to make all cards of a deck new again. */
   onForgetDeck: (deck: DeckInfo) => void
-  /** Opens the dialog to print a deck as a study sheet. */
+  /** Opens the dialog to print a deck as a PDF study sheet. */
   onPrintDeck: (deck: DeckInfo) => void
   settingsOpen: boolean
   reload: () => Promise<void>
@@ -296,7 +296,7 @@ export function Sidebar({
                           setAdding(deck.id)
                         }
                       ],
-                      ['Print…', () => onPrintDeck(deck)],
+                      [isMac ? 'Print as PDF…' : 'Print…', () => onPrintDeck(deck)],
                       ['Forget & relearn…', () => onForgetDeck(deck)],
                       ['Delete…', () => onDeleteDeck(deck), true]
                     ])

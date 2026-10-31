@@ -1,9 +1,9 @@
-import Electrobun from 'electrobun/main'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { imagesIn, LANGUAGE_NAMES, type DialogConfig, type DialogExchange, type DialogGrade, type DialogLanguage, type DialogQuestion, type DialogStatus, type ListenEvent } from '../shared/dialog'
 import type { MediaStore } from './media'
+import { helperPath } from './native'
 import type { Service } from './service'
 
 // The dialog mode's two outside parts: an OpenAI model words each card as a spoken question and grades the
@@ -59,17 +59,7 @@ Then give spoken feedback in the language of the question asked, one to three sh
 was right; if not fully, say the missing or correct answer briefly. Vary your phrasing; do not ask a new question.
 Reply as JSON: {"rating": 1-4, "feedback": "..."}`
 
-/**
- * The speech helper: copied into the app's resources by the build (electrobun.config.ts), also for `pnpm dev`;
- * BRAINSPACE_PROJECT_DIR, set by the dev script, finds it in the project when it was built after the app.
- */
-function helperPath(): string {
-  const candidates = [
-    join(Electrobun.PATHS.RESOURCES_FOLDER, 'app', 'speech', 'brainspace-speech'),
-    ...(process.env.BRAINSPACE_PROJECT_DIR ? [join(process.env.BRAINSPACE_PROJECT_DIR, 'build', 'speech', 'brainspace-speech')] : [])
-  ]
-  return candidates.find((file) => existsSync(file)) ?? candidates[0]
-}
+const speechHelper = (): string | null => helperPath('speech', 'brainspace-speech')
 
 export class DialogController {
   private listening: ChildProcess | null = null
@@ -94,7 +84,7 @@ export class DialogController {
       ...this.config(),
       hasKey: key.length > 0,
       keyEnd: key ? key.slice(-4) : null,
-      speechAvailable: process.platform === 'darwin' && existsSync(helperPath())
+      speechAvailable: process.platform === 'darwin' && speechHelper() !== null
     }
   }
 
@@ -297,9 +287,10 @@ export class DialogController {
    */
   listen(locale: string, onEvent: (e: ListenEvent) => void): Promise<string> {
     this.stopListening()
-    if (!existsSync(helperPath())) return Promise.reject(new Error('Speech recognition is not built (run pnpm speech)'))
+    const helper = speechHelper()
+    if (!helper) return Promise.reject(new Error('Speech recognition is not built (run pnpm native)'))
     return new Promise((resolve, reject) => {
-      const child = spawn(helperPath(), [locale, '40'], { stdio: ['pipe', 'pipe', 'inherit'] })
+      const child = spawn(helper, [locale, '40'], { stdio: ['pipe', 'pipe', 'inherit'] })
       this.listening = child
       let text = ''
       let failed: string | null = null

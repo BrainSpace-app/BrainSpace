@@ -1,13 +1,16 @@
 import { Utils } from 'electrobun/main'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
-import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult } from '../shared/api'
+import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult, PrintResult } from '../shared/api'
 import type { Rating } from '../shared/scheduler'
 import type { Store } from './db'
 import { importApkgFile } from './importApkg'
 import { heicToJpeg } from './heic'
 import type { MediaStore } from './media'
+import { helperPath } from './native'
+import { pageFooterCss } from './studySheet'
 import { newToken, type McpController } from './mcp'
 import { PRIVATE_SETTINGS, type DialogController } from './dialog'
 import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dialog'
@@ -170,14 +173,31 @@ export function createHandlers(
     return path
   })
 
-  // printed from the browser: the system webview cannot make PDFs itself
-  handle('data:openStudySheet', (name: string, html: string): string => {
+  handle('data:printSheet', async (name: string, html: string, footer: string): Promise<PrintResult | null> => {
     const folder = join(tmpdir(), 'BrainSpace study sheets')
     mkdirSync(folder, { recursive: true })
-    const path = join(folder, `${basename(safeFileName(name))}.html`)
-    writeFileSync(path, html, 'utf8')
+    const page = join(folder, `${basename(safeFileName(name))}.html`)
+    const pdfHelper = helperPath('pdf', 'brainspace-pdf')
+    if (!pdfHelper) {
+      // no helper (Windows, Linux): the browser prints it, with the footer from the @page rule
+      writeFileSync(page, html.replace('</head>', `<style>${pageFooterCss(footer)}</style></head>`), 'utf8')
+      Utils.openPath(page)
+      return { path: page, pdf: false }
+    }
+    const path = await chooseSavePath(`${safeFileName(name)}.pdf`)
+    if (!path) return null
+    writeFileSync(page, html, 'utf8')
+    try {
+      await new Promise<void>((resolve, reject) => {
+        execFile(pdfHelper, [page, path, footer], { timeout: 120_000 }, (error, _out, err) =>
+          error ? reject(new Error(`Could not save the PDF: ${err.trim() || error.message}`)) : resolve()
+        )
+      })
+    } finally {
+      rmSync(page, { force: true })
+    }
     Utils.openPath(path)
-    return path
+    return { path, pdf: true }
   })
 
   return handlers

@@ -18,8 +18,9 @@ export default {
     },
     copy: {
       'out/renderer': 'views/mainview',
-      // the dialog mode's speech helper (macOS), built by native/speech/build.mjs
-      'build/speech': 'speech'
+      // the native helpers (macOS): speech recognition for the dialog mode, and PDFs; see native/build.mjs
+      'build/speech': 'speech',
+      'build/pdf': 'pdf'
     },
     buildFolder: 'out/app',
     artifactFolder: 'dist',

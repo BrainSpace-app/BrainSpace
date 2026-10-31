@@ -5,9 +5,8 @@ import { join } from 'node:path'
 
 const root = join(import.meta.dirname, '..')
 
-// the dialog mode's speech helper; macOS only, the folder stays empty elsewhere
-mkdirSync(join(root, 'build/speech'), { recursive: true })
-execFileSync(process.execPath, [join(root, 'native/speech/build.mjs')], { stdio: 'inherit' })
+// the native helpers (speech recognition, PDF); macOS only, their folders stay empty elsewhere
+execFileSync(process.execPath, [join(root, 'native/build.mjs')], { stdio: 'inherit' })
 
 // macOS takes the app icon as an .iconset, made here from resources/icon.png (1024 px)
 const icon = join(root, 'resources/icon.png')
