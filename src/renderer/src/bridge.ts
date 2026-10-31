@@ -85,6 +85,7 @@ export const api: BrainSpaceApi = {
   importCsv: call('data:import'),
   exportCsv: call('data:export'),
   backup: call('data:backup'),
+  printTarget: call('data:printTarget'),
   printSheet: call('data:printSheet'),
 
   mcpStatus: call('mcp:status'),

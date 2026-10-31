@@ -8,7 +8,7 @@ import { ChevronIcon, GearIcon, HomeIcon, Logo, PlusIcon, SearchIcon } from './I
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { useContextMenu } from './RowMenu'
 import { DeckIcon, IconButton, NameForm } from './ui'
-import { isMac, keys } from '../platform'
+import { keys } from '../platform'
 
 const CARD_RESULTS = 12
 
@@ -296,7 +296,7 @@ export function Sidebar({
                           setAdding(deck.id)
                         }
                       ],
-                      [isMac ? 'Print as PDF…' : 'Print…', () => onPrintDeck(deck)],
+                      ['Print as PDF…', () => onPrintDeck(deck)],
                       ['Forget & relearn…', () => onForgetDeck(deck)],
                       ['Delete…', () => onDeleteDeck(deck), true]
                     ])

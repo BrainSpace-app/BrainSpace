@@ -59,10 +59,13 @@ free name and show the file), Anki `.apkg` import (including images, the learnin
 "Print as PDF…" (in a deck's ⋯ menu, its right-click menu, or File › ⌘P) saves the deck with its subdecks as a
 study sheet: a cover page with the topics, then every card with its answer below it or, to test yourself, the
 answers at the end of each topic. The sheet is the app's own page, saved with its styles; images are scaled down to
-print size and put into the page first (`src/renderer/src/components/PrintDialog.tsx`, `print.css`). On macOS a
-small Swift program (`native/pdf/`) prints that page with WebKit into an A4 PDF and adds the footer with the page
-numbers, so no PDF library is involved. Electrobun cannot print by itself, so on Windows and Linux the page opens in
-the default browser instead, which prints it or saves it as a PDF.
+print size and put into the page first (`src/renderer/src/components/PrintDialog.tsx`, `print.css`). Electrobun
+cannot print by itself, so no PDF library is involved: on macOS a small Swift program (`native/pdf/`) prints the
+page with WebKit into an A4 PDF and adds the footer with the page numbers; on Windows and Linux a Chromium browser
+does it headless (Edge, which every Windows has, or Chrome, Chromium, Edge or Brave on Linux;
+`BRAINSPACE_CHROMIUM=/path/to/browser` names another), with the footer from the page's `@page` rule. Where there
+is none, the page opens in the default browser to be printed there. A progress bar shows the steps, as when
+importing a package.
 
 A bar at the top shows where you are (All decks › … › deck) and has back and forward (⌘[ ⌘]) and a button to hide the sidebar (⌘\\). The sidebar's edge can be dragged to change its width. The sidebar is a deck navigator: search (⌘K) finds decks and cards, decks fold open, + adds a deck, and
 dragging a deck onto another nests it (onto "All decks" makes it top-level). The All decks page starts with the decks studied last (the deck studying was started in, so a parent deck stands

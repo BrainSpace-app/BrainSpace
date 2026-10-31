@@ -139,7 +139,10 @@ export interface ImportProgress {
   total: number
 }
 
-/** A printed study sheet: a PDF (macOS), or a page opened in the browser to print there. */
+/** Where a study sheet goes: a PDF at this path, or the browser, where it is printed (no PDF maker here). */
+export type PrintTarget = { pdf: string } | { browser: true }
+
+/** A printed study sheet: a PDF, or a page opened in the browser to print there. */
 export interface PrintResult {
   path: string
   pdf: boolean
@@ -237,11 +240,15 @@ export interface BrainSpaceApi {
   exportCsv(deckId: number | null): Promise<ExportResult | null>
   backup(): Promise<string | null>
   /**
-   * Prints a study sheet (a whole HTML page) with `footer` and the page numbers at the bottom of each page. On
-   * macOS it asks where to save the PDF and opens it (null when cancelled); elsewhere the page opens in the
-   * default browser, which prints it or saves it as a PDF.
+   * Asks where to save a study sheet's PDF (null when cancelled). Without a way to make PDFs (no Chromium browser
+   * on Linux), the sheet will open in the browser instead.
    */
-  printSheet(name: string, html: string, footer: string): Promise<PrintResult | null>
+  printTarget(name: string): Promise<PrintTarget | null>
+  /**
+   * Prints a study sheet (a whole HTML page) with `footer` and the page numbers at the bottom of each page into
+   * the PDF and opens it: with WebKit on macOS (native/pdf), with Edge or Chrome on Windows and Linux.
+   */
+  printSheet(name: string, html: string, footer: string, target: PrintTarget): Promise<PrintResult>
   mcpStatus(): Promise<McpStatus>
   /** Switches the MCP server on or off, or changes its port; it restarts as needed. */
   mcpConfigure(change: Partial<McpConfig>): Promise<McpStatus>

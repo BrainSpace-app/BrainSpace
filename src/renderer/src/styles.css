@@ -413,11 +413,56 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .dialog-text { margin: 0; line-height: 1.5; }
 
 /* import progress */
+/* print dialog: the four designs, each with a small page showing its look */
+.design-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6667rem; margin-bottom: 1.2rem; }
+.design-choice {
+  display: grid; justify-items: center; align-content: start; gap: 0.1333rem; text-align: center;
+  padding: 0.8rem 0.4rem 0.7333rem; border-radius: 0.8rem; font-weight: 400;
+}
+.design-choice b { font-weight: 600; margin-top: 0.4rem; }
+.design-choice .small { line-height: 1.25; }
+.design-choice.selected { border-color: var(--accent); box-shadow: 0 0 0 0.1333rem var(--accent-soft); background: var(--accent-soft); }
+.design-thumb {
+  position: relative; width: 3.8667rem; aspect-ratio: 210 / 297; box-sizing: border-box; overflow: hidden;
+  display: grid; align-content: start; gap: 0.2667rem; padding: 0.6rem 0.4667rem;
+  border-radius: 0.2rem; background: #fff; box-shadow: 0 0.0667rem 0.4rem rgba(0, 0, 0, 0.22);
+}
+.design-thumb i { display: block; height: 0.1867rem; border-radius: 0.1rem; background: #d8d8d8; }
+.design-thumb i:first-child { width: 72%; height: 0.4667rem; margin-bottom: 0.1333rem; }
+.design-thumb i:last-child { width: 80%; }
+.design-thumb.bw { filter: grayscale(1); }
+.thumb-playful { background: linear-gradient(150deg, #fff4c9, #ffe0ec 48%, #e6dcff); }
+.thumb-playful::after { content: ''; position: absolute; right: -0.6rem; top: -0.6rem; width: 1.8667rem; height: 1.8667rem; border-radius: 50%; background: #ffc857; opacity: 0.75; }
+.thumb-playful i { position: relative; z-index: 1; background: #ff7a59; }
+.thumb-playful i:first-child { background: #2b2340; }
+.thumb-playful i:last-child { background: #22b07d; }
+.thumb-clean { border-top: 0.2rem solid #222; }
+.thumb-clean i { height: 0.1rem; background: #c8c8c8; }
+.thumb-clean i:first-child { background: #222; }
+.thumb-notebook {
+  padding-left: 0.9333rem;
+  background:
+    linear-gradient(90deg, transparent 0.6rem, #f0a3a3 0.6rem 0.6667rem, transparent 0.6667rem),
+    repeating-linear-gradient(#fffef6 0 0.4rem, #d3e2f5 0.4rem 0.4667rem);
+}
+.thumb-notebook i { background: #1f4ea3; }
+.thumb-notebook i:first-child { background: linear-gradient(#23324d 0 45%, #fff07a 45%); }
+.thumb-classic { background: #fbf8f1; border: 0.2rem double #7a1f2b; justify-items: center; padding-top: 0.8rem; }
+.thumb-classic i { height: 0.1rem; background: #7a1f2b; }
+.thumb-classic i:first-child { width: 60%; background: #1d1a16; }
+
 .import-progress { width: min(29.3333rem, 100%); }
 .import-progress .modal-body { display: grid; gap: 1.0667rem; padding-bottom: 1.4667rem; }
 .import-progress p { margin: 0; }
-.import-bar { height: 0.5333rem; border-radius: 66.6rem; background: var(--surface-2); overflow: hidden; }
+.import-bar { position: relative; height: 0.5333rem; border-radius: 66.6rem; background: var(--surface-2); overflow: hidden; }
 .import-bar > div { height: 100%; border-radius: 66.6rem; background: var(--accent); transition: width 0.25s ease; }
+/* a step that cannot tell how far it is: a light sweeping through its part of the bar */
+.import-bar > .import-bar-wait {
+  position: absolute; top: 0; border-radius: 0; transition: none;
+  background: linear-gradient(90deg, transparent, var(--accent) 50%, transparent) no-repeat;
+  background-size: 40% 100%; opacity: 0.55; animation: bar-wait 1.2s ease-in-out infinite;
+}
+@keyframes bar-wait { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 .import-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5333rem; }
 .import-steps li { display: flex; align-items: center; gap: 0.6667rem; color: var(--muted); }
 .import-steps li.step-active { color: var(--text); font-weight: 600; }

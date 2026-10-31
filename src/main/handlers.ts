@@ -1,16 +1,17 @@
 import { Utils } from 'electrobun/main'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
-import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult, PrintResult } from '../shared/api'
+import { pathToFileURL } from 'node:url'
+import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
 import type { Rating } from '../shared/scheduler'
 import type { Store } from './db'
 import { importApkgFile } from './importApkg'
 import { heicToJpeg } from './heic'
 import type { MediaStore } from './media'
 import { helperPath } from './native'
-import { pageFooterCss } from './studySheet'
+import { chromiumCandidates, chromiumPdfArgs, pageFooterCss } from './studySheet'
 import { newToken, type McpController } from './mcp'
 import { PRIVATE_SETTINGS, type DialogController } from './dialog'
 import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dialog'
@@ -33,6 +34,27 @@ function freePath(path: string): string {
   for (let n = 2; existsSync(candidate); n++) candidate = `${stem} (${n})${ext}`
   return candidate
 }
+
+/**
+ * What makes PDFs here: the macOS helper (native/pdf, WebKit), else a Chromium browser printing headless (Edge on
+ * Windows, Chrome or Chromium on Linux), else nothing, and the sheet opens in the browser to be printed there.
+ * BRAINSPACE_CHROMIUM names a Chromium browser to use instead.
+ */
+function pdfMaker(): { kind: 'webkit' | 'chromium'; path: string } | null {
+  const chromium = chromiumCandidates(process.platform, process.env).find((file) => existsSync(file))
+  if (process.env.BRAINSPACE_CHROMIUM && chromium) return { kind: 'chromium', path: chromium }
+  const helper = helperPath('pdf', 'brainspace-pdf')
+  if (helper) return { kind: 'webkit', path: helper }
+  return chromium ? { kind: 'chromium', path: chromium } : null
+}
+
+/** Runs a program to its end; its error output becomes the error. */
+const run = (file: string, args: string[]): Promise<void> =>
+  new Promise((resolve, reject) => {
+    execFile(file, args, { timeout: 120_000 }, (error, _out, err) =>
+      error ? reject(new Error(`Could not save the PDF: ${err.trim().split('\n').at(-1) || error.message}`)) : resolve()
+    )
+  })
 
 const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
 
@@ -173,29 +195,43 @@ export function createHandlers(
     return path
   })
 
-  handle('data:printSheet', async (name: string, html: string, footer: string): Promise<PrintResult | null> => {
+  handle('data:printTarget', async (name: string): Promise<PrintTarget | null> => {
+    if (!pdfMaker()) return { browser: true }
+    const path = await chooseSavePath(`${safeFileName(name)}.pdf`)
+    return path ? { pdf: path } : null
+  })
+
+  handle('data:printSheet', async (name: string, html: string, footer: string, target: PrintTarget): Promise<PrintResult> => {
     const folder = join(tmpdir(), 'BrainSpace study sheets')
     mkdirSync(folder, { recursive: true })
     const page = join(folder, `${basename(safeFileName(name))}.html`)
-    const pdfHelper = helperPath('pdf', 'brainspace-pdf')
-    if (!pdfHelper) {
-      // no helper (Windows, Linux): the browser prints it, with the footer from the @page rule
-      writeFileSync(page, html.replace('</head>', `<style>${pageFooterCss(footer)}</style></head>`), 'utf8')
+    // for browsers: the footer from the @page rule (the macOS helper draws its own)
+    const withFooter = html.replace('</head>', `<style>${pageFooterCss(footer)}</style></head>`)
+    const maker = pdfMaker()
+    if ('browser' in target || !maker) {
+      writeFileSync(page, withFooter, 'utf8')
       Utils.openPath(page)
       return { path: page, pdf: false }
     }
-    const path = await chooseSavePath(`${safeFileName(name)}.pdf`)
-    if (!path) return null
-    writeFileSync(page, html, 'utf8')
+    const path = target.pdf
+    rmSync(path, { force: true })
     try {
-      await new Promise<void>((resolve, reject) => {
-        execFile(pdfHelper, [page, path, footer], { timeout: 120_000 }, (error, _out, err) =>
-          error ? reject(new Error(`Could not save the PDF: ${err.trim() || error.message}`)) : resolve()
-        )
-      })
+      if (maker.kind === 'webkit') {
+        writeFileSync(page, html, 'utf8')
+        await run(maker.path, [page, path, footer])
+      } else {
+        writeFileSync(page, withFooter, 'utf8')
+        const profile = mkdtempSync(join(tmpdir(), 'brainspace-pdf-'))
+        try {
+          await run(maker.path, chromiumPdfArgs(pathToFileURL(page).href, path, profile))
+        } finally {
+          rmSync(profile, { recursive: true, force: true })
+        }
+      }
     } finally {
       rmSync(page, { force: true })
     }
+    if (!existsSync(path)) throw new Error('Could not save the PDF')
     Utils.openPath(path)
     return { path, pdf: true }
   })

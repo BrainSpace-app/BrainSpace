@@ -54,7 +54,7 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
         item('Export All Cards as CSV…', 'exportAll', 'CommandOrControl+Shift+E'),
         item('Back Up Database…', 'backup', 'CommandOrControl+Shift+B'),
         separator,
-        item(isMac ? 'Print Current Deck as PDF…' : 'Print Current Deck…', 'print', 'CommandOrControl+P'),
+        item('Print Current Deck as PDF…', 'print', 'CommandOrControl+P'),
         separator,
         ...(isMac ? [role('close')] : ([item('Settings…', 'settings', 'Control+,'), role('quit')] as Item[]))
       ]
