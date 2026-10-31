@@ -10,6 +10,8 @@ window.api = api
 
 // the window's own buttons sit in the top left corner on macOS (see the top bar's styles)
 if (navigator.userAgent.includes('Mac')) document.documentElement.dataset.mac = ''
+// Linux draws the window with WebKitGTK, which scrolls slowly under blur and large shadows (see styles.css)
+else if (navigator.userAgent.includes('Linux')) document.documentElement.dataset.linux = ''
 import './styles.css'
 
 // A file dropped outside an editor would otherwise open in the window
