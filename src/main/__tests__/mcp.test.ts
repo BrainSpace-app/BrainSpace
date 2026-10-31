@@ -211,3 +211,20 @@ it('refuses update_card for a deck that does not exist, without changing the car
   expect(changes).toBe(changesBefore)
   await client.close()
 })
+
+it('undoes a move after the old deck was deleted without hiding the card', async () => {
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  await call(client, 'add_cards', { deck: 'A', cards: [{ front: 'Hidden?', back: 'No' }] })
+  const b = (await call(client, 'create_deck', { name: 'B' })) as { id: number }
+  const a = service.decks().find((d) => d.name === 'A')!
+  const [card] = service.searchCards('Hidden', null)
+  const moved = (await call(client, 'move_cards', { ids: [card.id], deck_id: b.id })) as { undo_token: number }
+  await call(client, 'delete_deck', { deck_id: a.id })
+  const result = await call(client, 'undo_change', { token: moved.undo_token })
+  expect(result).toContain('could not go back')
+  // still in lists and in the study queue, in the deck it was moved to
+  expect(service.searchCards('Hidden', null)).toMatchObject([{ id: card.id, deckId: b.id }])
+  expect(service.study(b.id).counts.new).toBe(1)
+  await client.close()
+})

@@ -593,16 +593,32 @@ export class Store {
     }
   }
 
-  /** Puts cards and their reviews back as they were, whether the cards were changed or deleted since. */
-  restoreCards(snapshot: CardsSnapshot): void {
+  /**
+   * Puts cards and their reviews back as they were, whether the cards were changed or deleted since. A card whose
+   * old deck is gone is not written into it, as it would drop out of every list: it stays in the deck it is in now,
+   * or, if it was deleted, goes to the first deck. Returns how many cards could not go back to their deck.
+   */
+  restoreCards(snapshot: CardsSnapshot): number {
     const columns = SNAPSHOT_COLUMNS.split(',').map((c) => c.trim() as keyof CardSnapshot)
     // an update, not INSERT OR REPLACE: replacing deletes the row first, which would delete its reviews
     const upsert = this.db.prepare(
       `INSERT INTO cards (${SNAPSHOT_COLUMNS}) VALUES (${columns.map(() => '?').join(', ')})
        ON CONFLICT (id) DO UPDATE SET ${columns.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`).join(', ')}`
     )
+    let relocated = 0
     this.db.transaction(() => {
-      for (const row of snapshot.cards) upsert.run(...columns.map((c) => row[c]))
+      const deckExists = this.db.prepare(`SELECT 1 FROM decks WHERE id = ?`)
+      const currentDeck = this.db.prepare(`SELECT deck_id FROM cards WHERE id = ?`)
+      const firstDeck = this.db.prepare(`SELECT id FROM decks ORDER BY id LIMIT 1`)
+      for (const row of snapshot.cards) {
+        let deckId = row.deck_id
+        if (!deckExists.get(deckId)) {
+          relocated++
+          const now = currentDeck.get(row.id) as { deck_id: number } | undefined
+          deckId = now && deckExists.get(now.deck_id) ? now.deck_id : (firstDeck.get() as { id: number }).id
+        }
+        upsert.run(...columns.map((c) => (c === 'deck_id' ? deckId : row[c])))
+      }
       const holder = this.db.prepare(`SELECT card_id, reviewed_at FROM revlog WHERE id = ?`)
       for (const review of snapshot.reviews) {
         const taken = holder.get(review.id) as { card_id: number; reviewed_at: number } | undefined
@@ -615,6 +631,7 @@ export class Store {
           .run(...keys.map((k) => review[k]))
       }
     })()
+    return relocated
   }
 
   /** Deletes the cards, and with them their reviews. */

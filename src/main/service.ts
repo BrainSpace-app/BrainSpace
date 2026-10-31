@@ -244,12 +244,15 @@ export class Service {
     return ids.length ? this.resetCards(ids) : null
   }
 
-  undoChange(token: number): void {
+  /** Returns how many cards could not go back to their deck, because it was deleted meanwhile. */
+  undoChange(token: number): { relocated: number } {
     const snapshot = this.undoStack.get(token)
     if (!snapshot) throw new Error('This change can no longer be undone')
+    let relocated = 0
     if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
-    else this.store.restoreCards(snapshot.cards)
+    else relocated = this.store.restoreCards(snapshot.cards)
     this.undoStack.delete(token)
+    return { relocated }
   }
 
   private undoable(ids: number[], change: () => void): number {

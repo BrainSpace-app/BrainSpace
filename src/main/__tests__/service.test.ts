@@ -762,4 +762,35 @@ describe('review findings of PR #8', () => {
     expect(() => service.updateCard(card.id, { deckId: 9999, front: 'x', back: 'y', tags: '' })).toThrow('does not exist')
     expect(service.getCard(card.id)).toMatchObject({ deckId: 1, back: 'x' })
   })
+
+  it('keeps a moved card visible when undoing the move after its old deck was deleted', () => {
+    const a = service.createDeck('A')
+    const b = service.createDeck('B')
+    const card = add('x', 'y', a.id)
+    const token = service.moveCards([card.id], b.id)
+    service.deleteDeck(a.id)
+    const { relocated } = service.undoChange(token)
+    // the old deck is gone, so the card stays where it is, and shows up in lists and in study
+    expect(relocated).toBe(1)
+    expect(service.getCard(card.id).deckId).toBe(b.id)
+    expect(service.searchCards('x', null)).toHaveLength(1)
+    expect(service.study(b.id).counts.new).toBe(1)
+  })
+
+  it('restores a deleted card into a deck that exists when its deck was deleted meanwhile', () => {
+    const gone = service.createDeck('Gone')
+    const card = add('x', 'y', gone.id)
+    const token = service.deleteCards([card.id])
+    service.deleteDeck(gone.id)
+    expect(service.undoChange(token).relocated).toBe(1)
+    const restored = service.searchCards('x', null)
+    expect(restored).toHaveLength(1)
+    expect(service.decks().some((d) => d.id === restored[0].deckId)).toBe(true)
+  })
+
+  it('does not relocate cards whose deck still exists', () => {
+    const card = add('x')
+    const token = service.setSuspended([card.id], true)
+    expect(service.undoChange(token).relocated).toBe(0)
+  })
 })

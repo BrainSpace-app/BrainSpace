@@ -50,7 +50,8 @@ export async function changeCards(
   const token = await change()
   await refresh()
   notify(message, 'ok', async () => {
-    await window.api.undoChange(token)
+    const { relocated } = await window.api.undoChange(token)
     await refresh()
+    if (relocated) notify(`${plural(relocated, 'card')} could not go back to a deck that was deleted, and stay in another one`, 'error')
   })
 }

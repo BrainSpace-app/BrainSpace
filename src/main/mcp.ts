@@ -355,8 +355,12 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     'undo_change',
     { description: description('undo_change'), inputSchema: { token: z.number().int() } },
     ({ token }) => {
-      changing(() => service.undoChange(token))
-      return text('Undone.')
+      const { relocated } = changing(() => service.undoChange(token))
+      return text(
+        relocated
+          ? `Undone, except that ${relocated} card${relocated === 1 ? '' : 's'} could not go back to a deck that was deleted meanwhile; they are in a deck that exists.`
+          : 'Undone.'
+      )
     }
   )
 

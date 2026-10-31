@@ -186,7 +186,8 @@ export interface BrainSpaceApi {
   /** Makes every card of the deck and its subdecks new again; null when it has no cards. */
   forgetDeck(deckId: number): Promise<number | null>
   /** Undoes a change to cards, or deleting a deck: puts everything back as it was. */
-  undoChange(token: number): Promise<void>
+  /** `relocated`: cards that could not go back to their deck, because it was deleted meanwhile; they stay or go elsewhere. */
+  undoChange(token: number): Promise<{ relocated: number }>
   /** The newest matches first; `limit` defaults to 200. */
   searchCards(query: string, deckId: number | null, limit?: number): Promise<CardRecord[]>
   /** Every card of the deck and its subdecks, oldest first. */
