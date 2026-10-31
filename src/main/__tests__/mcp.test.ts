@@ -21,7 +21,7 @@ const firstPort = 40000 + Math.floor(Math.random() * 20000)
 let tests = 0
 let port: number
 
-beforeEach(async () => {
+beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-mcp-'))
   store = new Store(join(dir, 'test.db'))
   service = new Service(store)

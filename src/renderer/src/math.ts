@@ -1,3 +1,4 @@
+import type { LiteElement } from 'mathjax-full/js/adaptors/lite/Element.js'
 import { liteAdaptor } from 'mathjax-full/js/adaptors/liteAdaptor.js'
 import { RegisterHTMLHandler } from 'mathjax-full/js/handlers/html.js'
 import { TeX } from 'mathjax-full/js/input/tex.js'
@@ -35,7 +36,7 @@ export function renderMath(html: string): string {
   }
   return html.replace(MATH, (match, inline?: string, display?: string) => {
     try {
-      const node = doc.convert(texOf(inline ?? display ?? ''), { display: display !== undefined })
+      const node = doc.convert(texOf(inline ?? display ?? ''), { display: display !== undefined }) as LiteElement
       return adaptor.outerHTML(node)
     } catch {
       return match

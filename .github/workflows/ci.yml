@@ -103,6 +103,11 @@ jobs:
 
       - run: pnpm typecheck
 
+      # the same on every system, so once
+      - name: Lint
+        if: matrix.os == 'linux' && matrix.arch == 'x64'
+        run: pnpm lint
+
       - run: pnpm test
 
       # the release build: Vite, then electrobun build --env=stable into out/app/ and dist/. Its pre-build hook

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckInfo, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
@@ -215,7 +215,7 @@ export function App() {
     if (route.page === 'talk') crumbs.push({ label: 'Dialog', icon: <MicIcon /> })
   }
 
-  let content = null
+  let content: ReactNode
   if (route.page === 'deck') {
     content = (
       <Dashboard

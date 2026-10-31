@@ -163,7 +163,7 @@ export function dueAt(state: CardState, now: number, config: DeckConfig): number
 }
 
 /** Short label for an answer button, e.g. "10m" or "3d". */
-export function describeInterval(state: CardState, now: number, config: DeckConfig): string {
+export function describeInterval(state: CardState, _now: number, _config: DeckConfig): string {
   const kind = intervalKind(state)
   if ('inSecs' in kind) {
     const secs = kind.inSecs

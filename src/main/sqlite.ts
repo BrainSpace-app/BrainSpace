@@ -75,9 +75,11 @@ function openBun(file: string, options: OpenOptions): SqliteDatabase {
       return row ? Object.values(row)[0] : undefined
     },
     transaction: (fn) => db.transaction(fn),
-    backup: async (target) => {
+    // a promise, as better-sqlite3's backup returns one; VACUUM INTO finishes right away
+    backup: (target) => {
       rmSync(target, { force: true })
       db.prepare('VACUUM INTO ?').run(target)
+      return Promise.resolve()
     },
     close: () => db.close()
   }
