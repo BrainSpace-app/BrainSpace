@@ -18,6 +18,19 @@ for (const type of ['dragover', 'drop'])
     if ((e as DragEvent).dataTransfer?.types.includes('Files')) e.preventDefault()
   })
 
+// WKWebView passes keys the page does not mark as handled on to macOS, which answers with the system beep (e.g.
+// 1–4 or Escape while studying). Outside text fields, letters, digits and Escape count as handled, as in
+// Chromium; keys with their own effect (space, tab, arrows, Enter on a button) keep it.
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey) return
+  const target = e.target as HTMLElement
+  if (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
+  const plain = (e.key.length === 1 && e.key !== ' ') || e.key === 'Escape'
+  // Enter on a button or link presses it; with nothing focused it has nothing to do
+  if (plain || (e.key === 'Enter' && target === document.body)) e.preventDefault()
+  // capture: dialogs stop their keys from reaching the window
+}, true)
+
 // card images are served by the main process; where, it says first
 void Promise.all([api.mediaBase().then(setMediaBase), loadSettings()]).then(() =>
   createRoot(document.getElementById('root')!).render(
