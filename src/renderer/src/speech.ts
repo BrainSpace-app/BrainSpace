@@ -5,13 +5,19 @@ import type { DialogConfig } from '../../shared/dialog'
 
 let voices: SpeechSynthesisVoice[] = []
 
+/** Each voice once: WebKit lists some several times under the same name, and voices are chosen by name. */
+const systemVoices = (): SpeechSynthesisVoice[] => {
+  const seen = new Set<string>()
+  return speechSynthesis.getVoices().filter((v) => !seen.has(v.name) && seen.add(v.name))
+}
+
 /** The system voices; the list fills in shortly after start. */
 export function loadVoices(): Promise<SpeechSynthesisVoice[]> {
-  voices = speechSynthesis.getVoices()
+  voices = systemVoices()
   if (voices.length) return Promise.resolve(voices)
   return new Promise((resolve) => {
     const done = (): void => {
-      voices = speechSynthesis.getVoices()
+      voices = systemVoices()
       resolve(voices)
     }
     speechSynthesis.addEventListener('voiceschanged', done, { once: true })
