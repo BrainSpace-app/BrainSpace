@@ -130,10 +130,10 @@ export function Study({
       if (e.key === 'Escape') return onDone()
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
-      if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
-        e.preventDefault()
-        setRevealed(true)
-      } else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
+      // handled, also for WebKit: it would scroll, or beep when there is nothing to scroll
+      if (e.key === ' ' || e.key === 'Enter') e.preventDefault()
+      if (!revealed && (e.key === ' ' || e.key === 'Enter')) setRevealed(true)
+      else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
       else if (revealed && (e.key === ' ' || e.key === 'Enter')) answer(3)
     }
     window.addEventListener('keydown', onKey)

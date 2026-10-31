@@ -332,7 +332,7 @@ export function Dialog({
           )}
           {!status.speechAvailable && (
             <p className="muted">
-              Speech recognition uses macOS's own. Its helper is built with the Xcode command line tools (pnpm speech).
+              Speech recognition uses macOS's own. Its helper is built with the Xcode command line tools (pnpm native).
             </p>
           )}
           <div className="row-actions">

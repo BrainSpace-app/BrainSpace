@@ -17,3 +17,7 @@ dist
 # compiled native helpers
 /build/
 .DS_Store
+
+# Electrobun: the projected SDK (`electrobun prepare`)
+/.hutch/
+/.cottontail-tmp/

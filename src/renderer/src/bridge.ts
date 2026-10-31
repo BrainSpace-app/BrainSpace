@@ -1,0 +1,111 @@
+import { Electroview, type RPCSchema } from 'electrobun/view'
+import type { BrainSpaceApi, ImportProgress, MenuCommand } from '../../shared/api'
+import type { ListenEvent } from '../../shared/dialog'
+import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
+import { fromWire, toWire } from '../../shared/wire'
+
+// `window.api`: the main process's API, called through Electrobun's RPC (see main/index.ts and main/handlers.ts).
+
+type BrainSpaceRPC = {
+  bun: RPCSchema<{ requests: { invoke: { params: CallRequest; response: CallResponse } }; messages: {} }>
+  webview: RPCSchema<{ requests: {}; messages: { event: EventMessage } }>
+}
+
+/** Handlers of the main process's events, by event name. */
+const listeners = new Map<string, Set<(payload: unknown) => void>>()
+
+const rpc = Electroview.defineRPC<BrainSpaceRPC>({
+  maxRequestTime: MAX_REQUEST_TIME,
+  handlers: {
+    requests: {},
+    messages: {
+      event: ({ name, payload }: EventMessage) => {
+        for (const handler of listeners.get(name) ?? []) handler(fromWire(payload))
+      }
+    }
+  }
+})
+new Electroview({ rpc })
+
+const call =
+  (channel: string) =>
+  async (...args: unknown[]): Promise<never> => {
+    const response = await rpc.request.invoke({ channel, args: toWire(args) as unknown[] })
+    if (!response.ok) throw new Error(response.error)
+    return fromWire(response.value) as never
+  }
+
+const on =
+  <T>(name: string) =>
+  (handler: (payload: T) => void): (() => void) => {
+    const set = listeners.get(name) ?? new Set()
+    const listener = handler as (payload: unknown) => void
+    set.add(listener)
+    listeners.set(name, set)
+    return () => set.delete(listener)
+  }
+
+export const api: BrainSpaceApi = {
+  mediaBase: call('app:mediaBase'),
+  copyText: call('app:copyText'),
+
+  decks: call('decks:list'),
+  recentDecks: call('decks:recent'),
+  createDeck: call('decks:create'),
+  renameDeck: call('decks:rename'),
+  moveDeck: call('decks:move'),
+  setDeckLook: call('decks:setLook'),
+  setDeckDashboard: call('decks:setDashboard'),
+  deleteDeck: call('decks:delete'),
+  getDeckOptions: call('decks:getOptions'),
+  setDeckOptions: call('decks:setOptions'),
+
+  addCard: call('cards:add'),
+  updateCard: call('cards:update'),
+  deleteCards: call('cards:delete'),
+  setSuspended: call('cards:suspend'),
+  resetCards: call('cards:reset'),
+  moveCards: call('cards:move'),
+  forgetDeck: call('decks:forget'),
+  undoChange: call('undo:change'),
+  searchCards: call('cards:search'),
+  printCards: call('cards:print'),
+  saveImage: call('media:saveImage'),
+  convertHeic: call('media:convertHeic'),
+
+  study: call('study:session'),
+  answer: call('study:answer'),
+  undo: call('study:undo'),
+  stats: call('stats:get'),
+  heatmap: call('stats:heatmap'),
+  settings: call('settings:get'),
+  setSetting: call('settings:set'),
+
+  importApkg: call('data:importApkg'),
+  importCsv: call('data:import'),
+  exportCsv: call('data:export'),
+  backup: call('data:backup'),
+  printTarget: call('data:printTarget'),
+  printSheet: call('data:printSheet'),
+
+  mcpStatus: call('mcp:status'),
+  mcpConfigure: call('mcp:configure'),
+  mcpNewToken: call('mcp:newToken'),
+  dialogStatus: call('dialog:status'),
+  dialogConfigure: call('dialog:configure'),
+  dialogSetKey: call('dialog:setKey'),
+  dialogQuestion: call('dialog:question'),
+  dialogDeckLanguage: call('dialog:deckLanguage'),
+  dialogSetDeckLanguage: call('dialog:setDeckLanguage'),
+  dialogGrade: call('dialog:grade'),
+  dialogListen: call('dialog:listen'),
+  dialogStopListening: call('dialog:stopListening'),
+  dialogVoice: call('dialog:voice'),
+  dialogSay: call('dialog:say'),
+  dialogStopSaying: call('dialog:stopSaying'),
+
+  onDialogListening: on<ListenEvent>('dialog:listening'),
+  onMenu: on<MenuCommand>('menu'),
+  onDataChanged: on<void>('data:changed'),
+  onImportProgress: on<ImportProgress>('import:progress')
+}

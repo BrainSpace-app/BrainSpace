@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3'
+import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
@@ -137,16 +137,16 @@ export interface CardSnapshot {
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 
 export class Store {
-  private readonly db: Database.Database
+  private readonly db: SqliteDatabase
 
   constructor(file: string) {
-    this.db = new Database(file)
+    this.db = openDatabase(file)
     this.db.pragma('journal_mode = WAL')
     this.migrate()
   }
 
   /**
-   * Migrations rebuild tables (create a new one, copy, drop the old one). better-sqlite3 enforces
+   * Migrations rebuild tables (create a new one, copy, drop the old one). The connection enforces
    * foreign keys, and dropping `cards` would then delete every review in `revlog` through
    * ON DELETE CASCADE. So, as SQLite's docs advise, foreign keys are off while migrating and are
    * checked before they are turned back on.
@@ -1076,7 +1076,7 @@ export class Store {
   // --- data ---
 
   /** Copy the whole database to `file` (consistent even while the app is running). */
-  backup(file: string): Promise<unknown> {
+  backup(file: string): Promise<void> {
     return this.db.backup(file)
   }
 

@@ -109,6 +109,106 @@
 /* the detected language is a guess; on paper the code speaks for itself */
 .print-sheet .face pre::after { display: none; }
 
+/* --- designs (chosen in the print dialog); "playful" is the look above. Black and white comes after them,
+   so it works with each. --- */
+
+/* clean: white paper, fine black lines, color only in the numbers */
+.print-sheet.design-clean { --paper: #fff; }
+.print-sheet.design-clean h1, .print-sheet.design-clean h2, .print-sheet.design-clean h3,
+.print-sheet.design-clean .card-number, .print-sheet.design-clean .cover-chips, .print-sheet.design-clean .print-end {
+  font-family: -apple-system, 'Helvetica Neue', 'Segoe UI', Arial, sans-serif;
+}
+.design-clean .print-cover { background: #fff; border-radius: 0; border-top: 2.5mm solid var(--ink); padding: 34mm 4mm 8mm; }
+.design-clean .blob { display: none; }
+.design-clean .cover-emoji { background: none; border: 0; transform: none; width: auto; height: auto; font-size: 30pt; margin-bottom: 6mm; }
+.design-clean .print-cover h1 { font-size: 42pt; font-weight: 700; letter-spacing: -0.025em; }
+.design-clean .cover-cheer { color: var(--soft-ink); font-weight: 400; font-size: 12pt; }
+.design-clean .cover-chips span { background: none; border: 0.3mm solid #d6d6d6; border-radius: 1mm; font-weight: 500; font-size: 9.5pt; }
+.design-clean .cover-topics { background: none; border-radius: 0; border-block: 0.3mm solid var(--ink); padding: 3mm 0; }
+.design-clean .cover-how { background: none; border: 0; border-left: 0.8mm solid var(--ink); border-radius: 0; padding: 1mm 0 1mm 4mm; }
+.design-clean .topic-head { background: none; border: 0; border-bottom: 0.4mm solid var(--ink); border-radius: 0; padding: 0 0 1.5mm; }
+.design-clean .topic-emoji { display: none; }
+.design-clean .topic-head h2 { font-weight: 700; }
+.design-clean .topic-count { background: none; color: var(--soft-ink); padding: 0; font-weight: 500; }
+.design-clean .print-card { border: 0; border-bottom: 0.2mm solid #e4e4e4; border-radius: 0; background: none; padding: 2mm 0; margin: 0; }
+.design-clean .card-number { background: none; color: var(--c); padding: 0; min-width: 5mm; justify-content: start; font-weight: 700; font-size: 8pt; }
+.design-clean .ticks i { border-color: #bbb; border-radius: 50%; }
+.design-clean .card-a { background: none; border-left: 0.4mm solid #d0d0d0; border-radius: 0; color: #3a3a3a; }
+.design-clean .answer-key { background: none; border-top: 0.4mm solid var(--ink); border-radius: 0; padding: 2.5mm 0; }
+.design-clean .answer-key h3 { color: var(--ink); }
+.design-clean .key-row { border-top-style: solid; border-color: #e4e4e4; }
+.design-clean .print-end { color: var(--ink); font-weight: 600; }
+
+/* notebook: ruled paper with a red margin, highlighter, blue ink for the answers, a sticky note. Its gradients
+   have no transparent stops: WebKit prints those black. */
+.print-sheet.design-notebook { --paper: #fffef6; --ink: #23324d; --soft-ink: #5b6680; --rule: #d3e2f5; --margin: #f0a3a3; }
+.print-sheet.design-notebook h1, .print-sheet.design-notebook h2, .print-sheet.design-notebook h3,
+.print-sheet.design-notebook .card-number, .print-sheet.design-notebook .cover-chips, .print-sheet.design-notebook .print-end,
+.print-sheet.design-notebook .cover-cheer, .print-sheet.design-notebook .cover-how b {
+  font-family: 'Chalkboard SE', 'Marker Felt', 'Segoe Print', 'Comic Sans MS', cursive;
+}
+.design-notebook .print-cover {
+  border-radius: 0; padding-left: 32mm;
+  background: repeating-linear-gradient(var(--paper) 0 8mm, var(--rule) 8mm 8.35mm);
+}
+.design-notebook .print-cover::before { content: ''; position: absolute; top: 0; bottom: 0; left: 22mm; width: 0.5mm; background: var(--margin); }
+.design-notebook .blob { display: none; }
+.design-notebook .cover-emoji { background: none; border: 0; }
+.design-notebook .print-cover h1 { background: linear-gradient(var(--paper) 55%, #fff07a 55% 92%, var(--paper) 92%); padding: 0 1mm; }
+.design-notebook .cover-cheer { color: #e0553f; }
+.design-notebook .cover-chips span { background: #fff; border: 0.3mm dashed var(--ink); border-radius: 1.5mm; }
+.design-notebook .cover-topics { background: #fffffff0; border: 0.3mm solid var(--rule); border-radius: 1mm; }
+.design-notebook .cover-how {
+  background: #fff6b8; border: 0; border-radius: 0.5mm; transform: rotate(-1.2deg);
+  box-shadow: 0 1.2mm 2.5mm rgba(60, 50, 0, 0.18); color: var(--ink);
+}
+.design-notebook .topic-head { background: none; border: 0; border-radius: 0; padding: 1mm 0; }
+.design-notebook .topic-head h2 { background: linear-gradient(#fff 50%, color-mix(in srgb, var(--c) 35%, #fff) 50% 95%, #fff 95%); padding: 0 1mm; }
+.design-notebook .topic-count { background: none; color: var(--c); border: 0.4mm solid var(--c); }
+.design-notebook .print-card { background: var(--paper); border: 0.3mm solid #dfe6f0; border-left: 0.7mm solid var(--margin); border-radius: 0.8mm; }
+.design-notebook .card-number { background: none; color: var(--c); border: 0.4mm solid var(--c); }
+.design-notebook .ticks i { border-color: var(--ink); border-radius: 50%; }
+.design-notebook .card-a { background: none; border: 0; border-top: 0.3mm dashed var(--rule); border-radius: 0; padding: 1.2mm 0 0; color: #1f4ea3; }
+.design-notebook .answer-key { background: #fff6b8; border-radius: 0.5mm; box-shadow: 0 1mm 2mm rgba(60, 50, 0, 0.14); }
+.design-notebook .answer-key h3 { color: var(--ink); }
+.design-notebook .key-row { color: #1f4ea3; border-color: #e6d88a; }
+.design-notebook .print-end { color: #e0553f; }
+
+/* classic: a book: serif type, a framed title page, one dark red */
+.print-sheet.design-classic { --paper: #fff; --ink: #1d1a16; --soft-ink: #6b6152; --wine: #7a1f2b; }
+.print-sheet.design-classic, .print-sheet.design-classic h1, .print-sheet.design-classic h2, .print-sheet.design-classic h3,
+.print-sheet.design-classic .card-number, .print-sheet.design-classic .cover-chips, .print-sheet.design-classic .print-end {
+  font-family: 'New York', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif;
+}
+.design-classic .print-topic { --c: var(--wine) !important; }
+.design-classic .print-cover {
+  background: #fbf8f1; border: 1.8mm double var(--wine); border-radius: 0;
+  align-items: center; text-align: center; padding-top: 48mm;
+}
+.design-classic .blob, .design-classic .cover-chips .emoji, .design-classic .topic-emoji { display: none; }
+.design-classic .cover-emoji { background: none; border: 0; transform: none; font-size: 28pt; width: auto; height: auto; }
+.design-classic .cover-path { font-variant: small-caps; letter-spacing: 0.08em; }
+.design-classic .print-cover h1 { font-weight: 600; font-size: 40pt; }
+.design-classic .cover-cheer { color: var(--wine); font-style: italic; font-weight: 400; }
+.design-classic .cover-chips { justify-content: center; gap: 0; }
+.design-classic .cover-chips span { background: none; border-radius: 0; padding: 0 4mm; font-weight: 400; font-size: 10.5pt; }
+.design-classic .cover-chips span + span { border-left: 0.3mm solid #b9ad97; }
+.design-classic .cover-topics { background: none; border-radius: 0; border-block: 0.3mm solid var(--wine); text-align: left; }
+.design-classic .cover-topics .dot { background: var(--wine); width: 1.5mm; height: 1.5mm; }
+.design-classic .cover-how { background: none; border: 0.3mm solid #b9ad97; border-radius: 0; font-style: italic; text-align: left; margin-inline: auto; }
+.design-classic .topic-head { background: none; border: 0; border-bottom: 0.3mm solid var(--ink); border-radius: 0; padding: 0 0 1.5mm; }
+.design-classic .topic-head h2 { font-weight: 600; font-size: 13pt; font-variant: small-caps; letter-spacing: 0.04em; }
+.design-classic .topic-count { background: none; color: var(--wine); font-style: italic; font-weight: 400; padding: 0 0.5mm 0 0; font-size: 9pt; }
+.design-classic .print-card { background: none; border: 0; border-bottom: 0.2mm solid #e6dfd1; border-radius: 0; padding: 2mm 0; margin: 0; }
+.design-classic .card-number { display: inline-block; background: none; color: var(--wine); font-weight: 600; font-size: 9pt; padding: 0; height: auto; }
+.design-classic .card-number::after { content: '.'; }
+.design-classic .ticks i { border-color: #8a7f6d; border-radius: 0; }
+.design-classic .card-a { background: none; border-left: 0.3mm solid var(--wine); border-radius: 0; color: #3b352c; }
+.design-classic .answer-key { background: none; border-top: 1.2mm double var(--wine); border-radius: 0; padding: 2.5mm 0; }
+.design-classic .answer-key h3 { color: var(--wine); font-variant: small-caps; letter-spacing: 0.04em; }
+.design-classic .key-row { border-top-style: solid; border-color: #e6dfd1; }
+.design-classic .print-end { color: var(--wine); font-style: italic; font-weight: 400; }
+
 /* --- black and white: no colored areas, grey lines, images and emoji in greyscale --- */
 .print-sheet.bw { --c: #444 !important; --paper: #fff; --soft-ink: #555; }
 .print-sheet.bw .print-cover { background: #fff; border: 0.5mm solid #222; }

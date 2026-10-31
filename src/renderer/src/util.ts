@@ -6,10 +6,9 @@ export type Notify = (message: string, kind?: 'ok' | 'error', undo?: () => Promi
 /** "1 card", "3 cards". */
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
-/** Electron wraps main-process errors; show only the original message. */
+/** The message of an error, e.g. one the main process sent back (see bridge.ts). */
 export function errorMessage(e: unknown): string {
-  const message = e instanceof Error ? e.message : String(e)
-  return message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  return e instanceof Error ? e.message : String(e)
 }
 
 /** A field's HTML as one line of text for lists; images show as a marker. */

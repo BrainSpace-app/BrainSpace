@@ -7,8 +7,8 @@
 // or {"type":"error","message":…}. It stops after a pause in speaking, at the time limit, or when stdin is closed.
 //
 // macOS asks for the microphone and speech recognition permissions on behalf of the app that started a
-// program, and that app (Electron) does not declare speech recognition. So the program starts itself again
-// as its own "responsible" process; macOS then uses the Info.plist built into this binary (see build.sh).
+// program, and that app may not declare speech recognition (in development it is Electrobun's). So the program starts itself again
+// as its own "responsible" process; macOS then uses the Info.plist built into this binary (see native/build.mjs).
 
 import AVFoundation
 import Foundation

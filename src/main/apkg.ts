@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3'
+import { openDatabase, type SqliteDatabase } from './sqlite'
 import { strFromU8, unzipSync } from 'fflate'
 import { decompress } from 'fzstd'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
@@ -93,11 +93,11 @@ export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: 
   if (!bytes) throw new Error('This package does not contain an Anki collection.')
   if (bytes.length > 256 * 1024 * 1024) throw new Error('Anki collection is too large.')
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-apkg-'))
-  let db: Database.Database | undefined
+  let db: SqliteDatabase | undefined
   try {
     const path = join(dir, 'collection.db')
     writeFileSync(path, bytes)
-    db = new Database(path, { readonly: true, fileMustExist: true })
+    db = openDatabase(path, { readonly: true, fileMustExist: true })
     const modern = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='decks'").get()
     const decks: Record<string, { name: string }> = modern
       ? Object.fromEntries((db.prepare('SELECT id, name FROM decks').all() as { id: number; name: string }[]).map(d => [String(d.id), { name: d.name.replaceAll('\x1f', '::') }]))

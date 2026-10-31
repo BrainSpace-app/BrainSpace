@@ -174,6 +174,12 @@ button, input, select, textarea {
   border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.5333rem 0.8667rem;
   transition: background 0.12s, border-color 0.12s, filter 0.12s, box-shadow 0.12s;
 }
+/* WebKit draws a native pop-up button for <select>; this one looks like the other fields, with a chevron */
+select {
+  -webkit-appearance: none; appearance: none; padding-right: 2.2rem; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238b8798' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 0.8rem;
+}
 input:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 0.2rem var(--accent-soft); }
 button { cursor: pointer; font-weight: 500; }
@@ -310,8 +316,9 @@ kbd {
 /* dashboard sections: cards in a two-column grid that can be folded, resized, hidden and dragged */
 .with-icon { display: inline-flex; align-items: center; gap: 0.4rem; }
 .with-icon svg { width: 1.0667rem; height: 1.0667rem; }
-/* four columns; each block spans one to four of them, and gaps fill with later blocks that fit */
-.dash-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: row dense; gap: var(--gap) 1.6rem; align-items: start; container-type: inline-size; }
+/* four columns; each block spans one to four of them, and gaps fill with later blocks that fit. Blocks side by
+   side are as tall as the tallest of them. */
+.dash-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: row dense; gap: var(--gap) 1.6rem; align-items: stretch; container-type: inline-size; }
 .dash-section {
   grid-column: 1 / -1; position: relative; min-width: 0;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
@@ -407,11 +414,56 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .dialog-text { margin: 0; line-height: 1.5; }
 
 /* import progress */
+/* print dialog: the four designs, each with a small page showing its look */
+.design-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6667rem; margin-bottom: 1.2rem; }
+.design-choice {
+  display: grid; justify-items: center; align-content: start; gap: 0.1333rem; text-align: center;
+  padding: 0.8rem 0.4rem 0.7333rem; border-radius: 0.8rem; font-weight: 400;
+}
+.design-choice b { font-weight: 600; margin-top: 0.4rem; }
+.design-choice .small { line-height: 1.25; }
+.design-choice.selected { border-color: var(--accent); box-shadow: 0 0 0 0.1333rem var(--accent-soft); background: var(--accent-soft); }
+.design-thumb {
+  position: relative; width: 3.8667rem; aspect-ratio: 210 / 297; box-sizing: border-box; overflow: hidden;
+  display: grid; align-content: start; gap: 0.2667rem; padding: 0.6rem 0.4667rem;
+  border-radius: 0.2rem; background: #fff; box-shadow: 0 0.0667rem 0.4rem rgba(0, 0, 0, 0.22);
+}
+.design-thumb i { display: block; height: 0.1867rem; border-radius: 0.1rem; background: #d8d8d8; }
+.design-thumb i:first-child { width: 72%; height: 0.4667rem; margin-bottom: 0.1333rem; }
+.design-thumb i:last-child { width: 80%; }
+.design-thumb.bw { filter: grayscale(1); }
+.thumb-playful { background: linear-gradient(150deg, #fff4c9, #ffe0ec 48%, #e6dcff); }
+.thumb-playful::after { content: ''; position: absolute; right: -0.6rem; top: -0.6rem; width: 1.8667rem; height: 1.8667rem; border-radius: 50%; background: #ffc857; opacity: 0.75; }
+.thumb-playful i { position: relative; z-index: 1; background: #ff7a59; }
+.thumb-playful i:first-child { background: #2b2340; }
+.thumb-playful i:last-child { background: #22b07d; }
+.thumb-clean { border-top: 0.2rem solid #222; }
+.thumb-clean i { height: 0.1rem; background: #c8c8c8; }
+.thumb-clean i:first-child { background: #222; }
+.thumb-notebook {
+  padding-left: 0.9333rem;
+  background:
+    linear-gradient(90deg, transparent 0.6rem, #f0a3a3 0.6rem 0.6667rem, transparent 0.6667rem),
+    repeating-linear-gradient(#fffef6 0 0.4rem, #d3e2f5 0.4rem 0.4667rem);
+}
+.thumb-notebook i { background: #1f4ea3; }
+.thumb-notebook i:first-child { background: linear-gradient(#23324d 0 45%, #fff07a 45%); }
+.thumb-classic { background: #fbf8f1; border: 0.2rem double #7a1f2b; justify-items: center; padding-top: 0.8rem; }
+.thumb-classic i { height: 0.1rem; background: #7a1f2b; }
+.thumb-classic i:first-child { width: 60%; background: #1d1a16; }
+
 .import-progress { width: min(29.3333rem, 100%); }
 .import-progress .modal-body { display: grid; gap: 1.0667rem; padding-bottom: 1.4667rem; }
 .import-progress p { margin: 0; }
-.import-bar { height: 0.5333rem; border-radius: 66.6rem; background: var(--surface-2); overflow: hidden; }
+.import-bar { position: relative; height: 0.5333rem; border-radius: 66.6rem; background: var(--surface-2); overflow: hidden; }
 .import-bar > div { height: 100%; border-radius: 66.6rem; background: var(--accent); transition: width 0.25s ease; }
+/* a step that cannot tell how far it is: a light sweeping through its part of the bar */
+.import-bar > .import-bar-wait {
+  position: absolute; top: 0; border-radius: 0; transition: none;
+  background: linear-gradient(90deg, transparent, var(--accent) 50%, transparent) no-repeat;
+  background-size: 40% 100%; opacity: 0.55; animation: bar-wait 1.2s ease-in-out infinite;
+}
+@keyframes bar-wait { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 .import-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5333rem; }
 .import-steps li { display: flex; align-items: center; gap: 0.6667rem; color: var(--muted); }
 .import-steps li.step-active { color: var(--text); font-weight: 600; }

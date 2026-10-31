@@ -45,7 +45,7 @@ export function Sidebar({
   onDeleteDeck: (deck: DeckInfo) => void
   /** Asks to make all cards of a deck new again. */
   onForgetDeck: (deck: DeckInfo) => void
-  /** Opens the dialog to print a deck as a PDF. */
+  /** Opens the dialog to print a deck as a PDF study sheet. */
   onPrintDeck: (deck: DeckInfo) => void
   settingsOpen: boolean
   reload: () => Promise<void>

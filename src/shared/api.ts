@@ -4,9 +4,15 @@ import type { McpConfig, McpStatus } from './mcpTools'
 import type { Rating } from './scheduler'
 
 export type { Heatmap, Stats }
-/** Card images are served from the media folder at `${MEDIA_SCHEME}://media/<file name>`. */
-export const MEDIA_SCHEME = 'bsmedia'
-export const mediaUrl = (name: string): string => `${MEDIA_SCHEME}://media/${encodeURIComponent(name)}`
+/**
+ * Card images are served from the media folder by a small server of the main process, on 127.0.0.1 with a
+ * secret token in the path: `<base>/<file name>`. The window learns the base when it starts (`mediaBase`).
+ */
+let mediaBase = ''
+export const setMediaBase = (base: string): void => {
+  mediaBase = base
+}
+export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURIComponent(name)}`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
 
@@ -133,6 +139,15 @@ export interface ImportProgress {
   total: number
 }
 
+/** Where a study sheet goes: a PDF at this path, or the browser, where it is printed (no PDF maker here). */
+export type PrintTarget = { pdf: string } | { browser: true }
+
+/** A printed study sheet: a PDF, or a page opened in the browser to print there. */
+export interface PrintResult {
+  path: string
+  pdf: boolean
+}
+
 export interface ExportResult {
   count: number
   path: string
@@ -157,8 +172,12 @@ export type MenuCommand =
   | 'study'
   | 'talk'
 
-/** API the preload script exposes to the renderer as `window.api`. */
+/** The main process's API, as `window.api` in the window (see bridge.ts and handlers.ts). */
 export interface BrainSpaceApi {
+  /** Where card images are served, see `mediaUrl`. */
+  mediaBase(): Promise<string>
+  /** Puts text on the clipboard (the window's own clipboard API is not available to it). */
+  copyText(text: string): Promise<void>
   decks(): Promise<DeckInfo[]>
   /** The ids of the decks studied last, newest first. */
   recentDecks(): Promise<number[]>
@@ -212,13 +231,24 @@ export interface BrainSpaceApi {
   settings(): Promise<Record<string, unknown>>
   setSetting(key: string, value: unknown): Promise<void>
 
-  /** Each of these opens a native file dialog and resolves to null when cancelled. */
+  /**
+   * Each of these opens a native file dialog and resolves to null when cancelled. Exports ask for the folder
+   * to save in (there is no native save dialog), save there under a new name, and show the file.
+   */
   importApkg(): Promise<ImportResult | null>
   importCsv(deckId: number): Promise<ImportResult | null>
   exportCsv(deckId: number | null): Promise<ExportResult | null>
   backup(): Promise<string | null>
-  /** Prints the window with its print styles to a PDF, opens it, and returns its path. `footer` is shown on every page. */
-  savePdf(name: string, footer: string): Promise<string | null>
+  /**
+   * Asks where to save a study sheet's PDF (null when cancelled). Without a way to make PDFs (no Chromium browser
+   * on Linux), the sheet will open in the browser instead.
+   */
+  printTarget(name: string): Promise<PrintTarget | null>
+  /**
+   * Prints a study sheet (a whole HTML page) with `footer` and the page numbers at the bottom of each page into
+   * the PDF and opens it: with WebKit on macOS (native/pdf), with Edge or Chrome on Windows and Linux.
+   */
+  printSheet(name: string, html: string, footer: string, target: PrintTarget): Promise<PrintResult>
   mcpStatus(): Promise<McpStatus>
   /** Switches the MCP server on or off, or changes its port; it restarts as needed. */
   mcpConfigure(change: Partial<McpConfig>): Promise<McpStatus>

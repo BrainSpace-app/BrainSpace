@@ -48,7 +48,7 @@ export function McpSettings({ notify }: { notify: Notify }) {
 
   const copy = (value: string, what: string): void =>
     void run(async () => {
-      await navigator.clipboard.writeText(value)
+      await window.api.copyText(value)
       notify(`${what} copied`)
     })
 

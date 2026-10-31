@@ -69,7 +69,7 @@ interface Snapshot {
   decks?: DeckSnapshot[]
 }
 
-/** The app's operations, independent of Electron so they can be tested. */
+/** The app's operations, independent of Electrobun so they can be tested. */
 export class Service {
   private readonly undoStack = new Map<number, Snapshot>()
   private lastToken = 0

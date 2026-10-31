@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
 import type { ImportProgress } from '../../../shared/api'
+import { ProgressSteps } from './ProgressSteps'
 
-const STEPS: { phase: Exclude<ImportProgress['phase'], 'done'>; label: string; weight: number }[] = [
-  { phase: 'reading', label: 'Reading the package', weight: 10 },
-  { phase: 'images', label: 'Copying images', weight: 50 },
-  { phase: 'cards', label: 'Adding cards', weight: 40 }
+const PHASES: Exclude<ImportProgress['phase'], 'done'>[] = ['reading', 'images', 'cards']
+const STEPS = [
+  { label: 'Reading the package', weight: 10 },
+  { label: 'Copying images', weight: 50 },
+  { label: 'Adding cards', weight: 40 }
 ]
 
 /**
@@ -21,37 +22,15 @@ export function ImportProgressOverlay() {
   )
 
   if (!progress) return null
-  const current = STEPS.findIndex((s) => s.phase === progress.phase)
-  const share = progress.total ? progress.done / progress.total : 0
-  const percent = Math.round(
-    STEPS.slice(0, current).reduce((sum, s) => sum + s.weight, 0) + STEPS[current].weight * share
-  )
-
-  return createPortal(
-    <div className="backdrop">
-      <div className="modal import-progress" role="dialog" aria-label="Importing Anki package" aria-busy="true">
-        <h2>Importing Anki package</h2>
-        <div className="modal-body">
-          <div className="import-bar" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
-            <div style={{ width: `${percent}%` }} />
-          </div>
-          <ol className="import-steps">
-            {STEPS.map((step, i) => (
-              <li key={step.phase} className={i < current ? 'step-done' : i === current ? 'step-active' : ''}>
-                <span className="step-mark">{i < current ? '✓' : i === current ? <span className="spinner" /> : ''}</span>
-                <span className="step-label">{step.label}</span>
-                {i === current && progress.total > 1 && (
-                  <span className="muted small step-count">
-                    {progress.done.toLocaleString()} / {progress.total.toLocaleString()}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ol>
-          <p className="muted small">Large packages take a few seconds. Please keep the app open.</p>
-        </div>
-      </div>
-    </div>,
-    document.body
+  return (
+    <ProgressSteps
+      title="Importing Anki package"
+      steps={STEPS}
+      current={PHASES.indexOf(progress.phase as (typeof PHASES)[number])}
+      done={progress.done}
+      // a step with a total of 0 or 1 has nothing to count, but still moves on when it is done
+      total={Math.max(progress.total, 1)}
+      note="Large packages take a few seconds. Please keep the app open."
+    />
   )
 }

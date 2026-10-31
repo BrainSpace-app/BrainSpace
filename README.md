@@ -1,60 +1,72 @@
 # BrainSpace
 
-Spaced-repetition flashcards built with Electron, React, TypeScript and SQLite.
+Spaced-repetition flashcards built with [Electrobun](https://electrobun.dev), React, TypeScript and SQLite.
 The scheduler is a TypeScript port of Anki's.
 
 ## Commands
 
 ```sh
 pnpm install
-pnpm dev        # run the app; the UI hot-reloads, main and preload changes restart it
-pnpm test       # scheduler tests (ported from Anki and fsrs-rs)
+pnpm dev        # run the app; the UI hot-reloads, main process changes restart it
+pnpm test       # tests (the scheduler's are ported from Anki and fsrs-rs)
 pnpm typecheck
-pnpm build      # compile into out/ (no app yet)
-pnpm dist       # build BrainSpace.app and a .dmg into dist/ (macOS, unsigned)
-pnpm dist:win   # Windows installer and zip (x64, arm64)
-pnpm dist:linux # Linux AppImage and .deb (x64, arm64)
+pnpm build      # a development build of the app into out/app/
+pnpm dist       # the release build: the app, a .dmg and an update archive into dist/ (unsigned)
 ```
 
-If your shell sets `ELECTRON_RUN_AS_NODE=1`, the app starts as plain Node and crashes
-(`Cannot read properties of undefined (reading 'whenReady')`). Run `unset ELECTRON_RUN_AS_NODE` first.
+The main process runs in [Bun](https://bun.sh), the window in the system's webview (WebKit on macOS and
+Linux, WebView2 on Windows), so the app is small: about 33 MB as a .dmg. Electrobun's toolchain (Hutch) is
+installed by the `electrobun` package into `~/.hutch`; `electrobun prepare`, run by the scripts, puts its SDK
+into `.hutch/devkit/` (not in Git), where `electrobun/main` and `electrobun/view` are imported from. `pnpm dist`
+builds for the system it runs on; build the Windows and Linux apps there (or in CI).
 
 ## Layout
 
-- `src/shared/scheduler/` - the algorithm, pure TypeScript with no Electron dependency
+- `src/shared/scheduler/` - the algorithm, pure TypeScript with no Electrobun dependency
   - `fsrs.ts` - FSRS-6 memory model (stability, difficulty, forgetting curve), ported from fsrs-rs v6.6.2
   - `types.ts`, `steps.ts`, `fuzz.ts`, `learning.ts`, `review.ts`, `relearning.ts` - Anki's card state machine
     (new -> learning -> review -> relearning), ported from `rslib/src/scheduler/states/`
   - `index.ts` - `nextStates(state, ctx)` returns the next state for each answer button
-- `src/main/` - Electron main process
+- `src/main/` - the main process (Bun); `index.ts` opens the window and connects it through RPC
   - `study.ts` - deck options, study-day handling, fuzz seed, and due dates (the glue Anki keeps in `scheduler/answering/`)
-  - `db.ts` - SQLite storage (`decks`, `cards`, and `revlog` for every answer), with schema migrations
-  - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electron dependency
-  - `ipc.ts` - connects the service to the UI, plus the native file dialogs
+  - `db.ts` - SQLite storage (through `sqlite.ts`: Bun's built-in SQLite in the app, better-sqlite3 in the tests) (`decks`, `cards`, and `revlog` for every answer), with schema migrations
+  - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electrobun dependency
+  - `handlers.ts` - what the UI can call, by channel, plus the native file dialogs
+  - `menu.ts` - the application menu (macOS and Windows; Linux has none, everything is in the window too)
   - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
-  - `media.ts` - the image folder, served to the UI as `bsmedia://media/<file name>`
+  - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token
   - `apkg.ts` - Anki package import (note fields and their images)
   - `stats.ts` - statistics
 - `src/shared/csv.ts` - CSV/TSV import and export
-- `src/preload/` - exposes `window.api` to the UI
-- `src/renderer/` - React UI
+- `src/shared/rpc.ts`, `wire.ts` - the messages between the main process and the window (bytes as base64)
+- `src/renderer/` - React UI; `bridge.ts` makes `window.api` from the RPC
   - `views/` - the pages: deck dashboards, Study, Settings
   - `components/` - dialogs (add cards, edit card, deck options), the sidebar, dashboard sections, and
     `ui.tsx` with small shared controls (icon button, segmented control, color swatches, name field, dialog buttons)
   - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
     `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`
 - `reference/` - the original Rust sources the port was made from
+- `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, native helpers, Info.plist and the About window's `resources/Credits.html`)
+- `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode
+- `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 
 ## Features
 
 Decks with per-deck options (daily limits, learning steps, FSRS or SM-2, desired retention), study with
 keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards, tags, search, statistics,
-CSV/TSV import and export, Anki `.apkg` import (including images, the learning progress and the review history; large packages show a progress bar), and database backup.
+CSV/TSV import and export (there is no save dialog in Electrobun: exports ask for a folder, save there under a
+free name and show the file), Anki `.apkg` import (including images, the learning progress and the review history; large packages show a progress bar), and database backup.
 
 "Print as PDF…" (in a deck's ⋯ menu, its right-click menu, or File › ⌘P) saves the deck with its subdecks as a
 study sheet: a cover page with the topics, then every card with its answer below it or, to test yourself, the
-answers at the end of each topic. It is the app's own page, printed by Chromium (`printToPDF`), so no PDF library
-is involved; images are scaled down to print size first (`src/renderer/src/components/PrintDialog.tsx`, `print.css`).
+answers at the end of each topic. The sheet is the app's own page, saved with its styles; images are scaled down to
+print size and put into the page first (`src/renderer/src/components/PrintDialog.tsx`, `print.css`). Electrobun
+cannot print by itself, so no PDF library is involved: on macOS a small Swift program (`native/pdf/`) prints the
+page with WebKit into an A4 PDF and adds the footer with the page numbers; on Windows and Linux a Chromium browser
+does it headless (Edge, which every Windows has, or Chrome, Chromium, Edge or Brave on Linux;
+`BRAINSPACE_CHROMIUM=/path/to/browser` names another), with the footer from the page's `@page` rule. Where there
+is none, the page opens in the default browser to be printed there. A progress bar shows the steps, as when
+importing a package.
 
 A bar at the top shows where you are (All decks › … › deck) and has back and forward (⌘[ ⌘]) and a button to hide the sidebar (⌘\\). The sidebar's edge can be dragged to change its width. The sidebar is a deck navigator: search (⌘K) finds decks and cards, decks fold open, + adds a deck, and
 dragging a deck onto another nests it (onto "All decks" makes it top-level). The All decks page starts with the decks studied last (the deck studying was started in, so a parent deck stands
@@ -86,7 +98,7 @@ images shows after each answer. When the back has an image, the question asks yo
 images if "Card images" is on in Settings, otherwise you grade yourself (say again, hard, good or easy, or click). Each deck can have its own language, chosen in the dialog; its
 subdecks use it too. The API key is entered in Settings › Dialog mode, stored in the local database, and only used in
 the main process (`src/main/dialog.ts`). The speech recognition is a small Swift program (`native/speech/`), built
-into `build/speech/` by `pnpm speech` (also run by `pnpm dev` and `pnpm dist`; needs the Xcode command line tools).
+into `build/speech/` by `pnpm native` (with the PDF helper; also run by `pnpm dev` and `pnpm build`; needs the Xcode command line tools).
 macOS asks once for the microphone and speech recognition, for "BrainSpace Speech".
 
 An MCP server ([Model Context Protocol](https://modelcontextprotocol.io)) lets AI assistants such as Claude
@@ -133,18 +145,17 @@ The files in `src/shared/scheduler/` other than `fsrs.ts` are ported from Anki, 
 Code derived from them must also be AGPL-licensed if you distribute it.
 `fsrs.ts` is ported from fsrs-rs (BSD-3-Clause).
 
-Data: run from the project (`pnpm dev`, `pnpm start`), the SQLite database and the images are in `data/`
+Data: run from the project (`pnpm dev`), the SQLite database and the images are in `data/`
 inside the project (excluded from Git). The packaged app keeps them in `~/Library/Application Support/BrainSpace`,
 since it cannot write inside its own bundle. `BRAINSPACE_DATA_DIR=/some/folder` overrides both. The two
 locations are separate copies; copy `brainspace.db` and `media/` across to move data between them.
 
 BrainSpace runs on macOS, Windows and Linux. Three things are macOS only for now and are hidden elsewhere: the
 dialog mode (it listens with macOS's speech recognition), the "System voice (Siri)" option, and inserting HEIC
-photos (converted with macOS's `sips`). Shortcuts show as ⌘ on the Mac and Ctrl elsewhere. Each package carries only
-its own system's SQLite binary. Build the Windows and Linux packages on those systems (or in CI): the AppImage tool
-does not run on Apple Silicon Macs, and the Windows executable is not signed.
+photos (converted with macOS's `sips`). Shortcuts show as ⌘ on the Mac and Ctrl elsewhere. Linux has no
+application menu; its commands are in the window as well.
 
 The `.app` from `pnpm dist` is not signed (there is no Apple developer certificate). macOS opens it after a
-right-click › Open the first time. `better-sqlite3` ships ready-made N-API binaries, so nothing is rebuilt
-for Electron (`npmRebuild: false`); only the main process's packages are `dependencies`, the UI's are bundled
-by Vite and listed as `devDependencies`.
+right-click › Open the first time. Electrobun bundles the main process with its packages, so the app needs no
+`node_modules`; only the main process's packages are `dependencies`, the UI's are bundled by Vite and listed as
+`devDependencies` (with better-sqlite3, which only the tests use).
