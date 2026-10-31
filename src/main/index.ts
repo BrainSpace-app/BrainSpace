@@ -1,106 +1,116 @@
-import { app, BrowserWindow, net, protocol } from 'electron'
+import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrobun/main'
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { existsSync, mkdirSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
-import Database from 'better-sqlite3'
-import { MEDIA_SCHEME } from '../shared/api'
+import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
+import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
-import { registerIpc } from './ipc'
 import { DialogController } from './dialog'
+import { createHandlers, type Handlers } from './handlers'
 import { McpController } from './mcp'
-import { buildMenu, iconPath } from './menu'
 import { MediaStore } from './media'
+import { startMediaServer } from './mediaServer'
+import { buildMenu, type WindowAction } from './menu'
 import { Service } from './service'
 
-let store: Store | undefined
-let mcp: McpController | undefined
-let dialog: DialogController | undefined
+// The main process (Electrobun, running in Bun): opens the database, serves the card images, and connects
+// the window to the service through RPC.
 
-protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
-
-/** Serves the media folder to the UI, so card images can be shown by file name. */
-function serveMedia(media: MediaStore): void {
-  protocol.handle(MEDIA_SCHEME, async (request) => {
-    let file: string | null = null
-    try {
-      file = media.path(decodeURIComponent(new URL(request.url).pathname.slice(1)))
-    } catch {
-      // malformed escape sequence
-    }
-    if (!file || !existsSync(file)) return new Response(null, { status: 404 })
-    // readable by the page's own scripts too, e.g. to scale images down for printing
-    const res = await net.fetch(pathToFileURL(file).toString())
-    return new Response(res.body, { headers: { 'Content-Type': res.headers.get('Content-Type') ?? '', 'Access-Control-Allow-Origin': '*' } })
-  })
+/**
+ * The RPC's messages, see shared/rpc.ts. The request must not be called `call`: Electrobun's `rpc.request` is a
+ * function, so `rpc.request.call` would be Function.prototype.call.
+ */
+export type BrainSpaceRPC = {
+  bun: RPCSchema<{ requests: { invoke: { params: CallRequest; response: CallResponse } }; messages: {} }>
+  webview: RPCSchema<{ requests: {}; messages: { event: EventMessage } }>
 }
 
-function createWindow(): void {
-  const win = new BrowserWindow({
-    width: 1040,
-    height: 720,
-    minWidth: 760,
-    minHeight: 520,
-    title: 'BrainSpace',
-    icon: iconPath(),
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    webPreferences: { preload: join(__dirname, '../preload/index.js') }
-  })
-  // the app is a single page; never navigate away from it (e.g. to a dropped file)
-  win.webContents.on('will-navigate', (e) => e.preventDefault())
-  if (process.env.ELECTRON_RENDERER_URL) {
-    win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+/** The folder the app keeps its data in, where Electron versions of BrainSpace kept it too. */
+function appDataDirectory(): string {
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support')
+  if (process.platform === 'win32') return process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming')
+  return process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')
 }
 
 /**
- * Where the database and the images are kept. Run from the project (pnpm dev / start), that is the
- * project's data/ folder; the packaged app cannot write inside its bundle and uses
- * ~/Library/Application Support/BrainSpace. BRAINSPACE_DATA_DIR overrides both.
+ * Where the database and the images are kept: BRAINSPACE_DATA_DIR if set (`pnpm dev` sets it to the project's
+ * data/ folder), else the system's folder for app data, e.g. ~/Library/Application Support/BrainSpace.
  */
-const dataDirectory = (): string =>
-  process.env.BRAINSPACE_DATA_DIR || (app.isPackaged ? app.getPath('userData') : join(app.getAppPath(), 'data'))
+const dataDir = process.env.BRAINSPACE_DATA_DIR || join(appDataDirectory(), 'BrainSpace')
+mkdirSync(dataDir, { recursive: true })
 
-app.whenReady().then(async () => {
-  const dataDir = dataDirectory()
-  mkdirSync(dataDir, { recursive: true })
-  const databasePath = join(dataDir, 'brainspace.db')
-  const previousPath = join(app.getPath('userData'), 'brainspace.db')
-  if (!existsSync(databasePath) && previousPath !== databasePath && existsSync(previousPath)) {
-    // SQLite backup includes committed WAL changes, even if another connection is open.
-    const previous = new Database(previousPath, { readonly: true, fileMustExist: true })
-    try {
-      await previous.backup(databasePath)
-    } finally {
-      previous.close()
-    }
+const store = new Store(join(dataDir, 'brainspace.db'))
+const media = new MediaStore(join(dataDir, 'media'))
+const mediaServer = await startMediaServer(media)
+const service = new Service(store)
+
+let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
+const emit = (name: string, payload?: unknown): void => {
+  win?.webview.rpc?.send.event({ name, payload: toWire(payload) })
+}
+
+// tell the window when an AI assistant changed something through MCP, so it reloads
+const mcp = new McpController(service, media, () => emit('data:changed'))
+const voice = new DialogController(service, media)
+const handlers: Handlers = createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base }, emit)
+
+const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
+  maxRequestTime: MAX_REQUEST_TIME,
+  handlers: {
+    requests: {
+      invoke: async ({ channel, args }: CallRequest): Promise<CallResponse> => {
+        const handler = handlers[channel]
+        if (!handler) return { ok: false, error: `Unknown request ${channel}` }
+        try {
+          const value = await (handler as (...a: unknown[]) => unknown)(...(fromWire(args) as unknown[]))
+          return { ok: true, value: toWire(value) }
+        } catch (e) {
+          return { ok: false, error: e instanceof Error ? e.message : String(e) }
+        }
+      }
+    },
+    messages: {}
   }
-  store = new Store(databasePath)
-  const media = new MediaStore(join(dataDir, 'media'))
-  serveMedia(media)
-  const service = new Service(store)
-  // tell the windows when an AI assistant changed something through MCP, so they reload
-  mcp = new McpController(service, media, () => {
-    for (const win of BrowserWindow.getAllWindows()) win.webContents.send('data:changed')
-  })
-  dialog = new DialogController(service, media)
-  registerIpc(service, store, media, mcp, dialog)
-  if (mcp.config().enabled) await mcp.start()
-  buildMenu()
-  createWindow()
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
 })
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+const dev = !Electrobun.BuildConfig.getSync().isPackaged
+
+win = new BrowserWindow({
+  title: 'BrainSpace',
+  frame: { width: 1040, height: 720 },
+  // the Vite dev server while developing (scripts/dev.mjs), else the built window
+  url: process.env.BRAINSPACE_RENDERER_URL || 'views://mainview/index.html',
+  titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+  rpc
 })
 
-app.on('will-quit', () => {
-  void mcp?.stop()
-  dialog?.stopListening()
-  dialog?.stopSaying()
-  store?.close()
+const zoomSteps = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
+const zoom = (by: -1 | 0 | 1): void => {
+  const view = win?.webview
+  if (!view) return
+  const now = view.getPageZoom()
+  const at = zoomSteps.findIndex((z) => z >= now - 0.001)
+  view.setPageZoom(by === 0 ? 1 : zoomSteps[Math.min(Math.max((at < 0 ? 5 : at) + by, 0), zoomSteps.length - 1)])
+}
+const windowActions: Record<WindowAction, () => void> = {
+  reload: () => win?.webview.executeJavascript('location.reload()'),
+  devTools: () => win?.webview.toggleDevTools(),
+  zoomIn: () => zoom(1),
+  zoomOut: () => zoom(-1),
+  resetZoom: () => zoom(0)
+}
+buildMenu(dev, (action) => {
+  if (action in windowActions) windowActions[action as WindowAction]()
+  // the window knows the open deck and page
+  else emit('menu', action)
+})
+
+if (mcp.config().enabled) await mcp.start()
+
+Electrobun.events.on('before-quit', () => {
+  void mcp.stop()
+  void mediaServer.close()
+  voice.stopListening()
+  voice.stopSaying()
+  store.close()
 })

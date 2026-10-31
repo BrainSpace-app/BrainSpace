@@ -4,21 +4,16 @@
   "version": "0.1.0",
   "private": true,
   "description": "Spaced-repetition flashcards (Anki scheduler + FSRS, ported to TypeScript)",
-  "main": "./out/main/index.js",
   "scripts": {
-    "dev": "node native/speech/build.mjs && electron-vite dev --watch",
+    "dev": "electrobun prepare && node native/speech/build.mjs && node scripts/dev.mjs",
     "speech": "node native/speech/build.mjs",
-    "build": "electron-vite build",
-    "start": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "build": "electrobun prepare && vite build && electrobun build",
+    "typecheck": "electrobun prepare && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
-    "dist": "node native/speech/build.mjs && electron-vite build && electron-builder --mac",
-    "dist:win": "electron-vite build && electron-builder --win",
-    "dist:linux": "electron-vite build && electron-builder --linux"
+    "dist": "electrobun prepare && vite build && electrobun build --env=stable"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "better-sqlite3": "^13.0.3",
     "fflate": "^0.8.3",
     "fzstd": "^0.1.1",
     "zod": "^4.6.7"
@@ -33,14 +28,14 @@
     "@lexical/table": "0.52.0",
     "@lexical/utils": "^0.52.0",
     "@types/better-sqlite3": "^9.6.0",
+    "@types/bun": "^1.4.4",
     "@types/node": "^26.6.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "better-sqlite3": "^13.0.3",
     "dompurify": "^3.4.17",
-    "electron": "^45.1.0",
-    "electron-builder": "^26.18.0",
-    "electron-vite": "^6.0.0",
+    "electrobun": "2.0.5",
     "highlight.js": "^11.11.1",
     "lexical": "^0.52.0",
     "mathjax-full": "^3.2.2",
@@ -50,117 +45,5 @@
     "vite": "^8.3.5",
     "vitest": "^5.0.5"
   },
-  "build": {
-    "appId": "com.brainspace.app",
-    "productName": "BrainSpace",
-    "directories": {
-      "output": "dist",
-      "buildResources": "resources"
-    },
-    "npmRebuild": false,
-    "electronLanguages": [
-      "en",
-      "en-US",
-      "de"
-    ],
-    "asarUnpack": [
-      "**/*.node"
-    ],
-    "mac": {
-      "icon": "resources/icon.png",
-      "category": "public.app-category.education",
-      "extendInfo": {
-        "NSMicrophoneUsageDescription": "BrainSpace listens to your answers in the dialog mode.",
-        "NSSpeechRecognitionUsageDescription": "BrainSpace turns your spoken answers into text in the dialog mode."
-      },
-      "target": [
-        {
-          "target": "dir"
-        },
-        {
-          "target": "dmg"
-        }
-      ],
-      "identity": null,
-      "files": [
-        "out/**/*",
-        "resources/icon.png",
-        "package.json",
-        "!node_modules/better-sqlite3/{src,deps,docs,benchmark}/**",
-        "!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node"
-      ],
-      "extraResources": [
-        {
-          "from": "build/speech",
-          "to": "speech"
-        }
-      ]
-    },
-    "dmg": {
-      "title": "BrainSpace"
-    },
-    "win": {
-      "icon": "resources/icon.png",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
-      ],
-      "files": [
-        "out/**/*",
-        "resources/icon.png",
-        "package.json",
-        "!node_modules/better-sqlite3/{src,deps,docs,benchmark}/**",
-        "!node_modules/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}-*.node"
-      ],
-      "signAndEditExecutable": false
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "artifactName": "BrainSpace-Setup-${version}-${arch}.${ext}"
-    },
-    "linux": {
-      "icon": "resources/icon.png",
-      "category": "Education",
-      "synopsis": "Spaced-repetition flashcards",
-      "target": [
-        {
-          "target": "AppImage",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        },
-        {
-          "target": "deb",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
-      ],
-      "files": [
-        "out/**/*",
-        "resources/icon.png",
-        "package.json",
-        "!node_modules/better-sqlite3/{src,deps,docs,benchmark}/**",
-        "!node_modules/better-sqlite3/prebuilds/{darwin,win32}-*.node"
-      ]
-    },
-    "deb": {
-      "maintainer": "BrainSpace"
-    }
-  }
+  "type": "module"
 }

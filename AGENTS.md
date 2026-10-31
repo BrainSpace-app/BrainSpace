@@ -2,10 +2,10 @@
 
 ## Project
 
-Electron + React + TypeScript + SQLite flashcard app. See `README.md` for layout.
+Electrobun (Bun main process, system webview) + React + TypeScript + SQLite flashcard app. See `README.md` for layout.
 
 - `pnpm typecheck` and `pnpm test` must pass before you finish a change.
-- If your shell sets `ELECTRON_RUN_AS_NODE=1`, run `unset ELECTRON_RUN_AS_NODE` before `pnpm dev`.
+- The tests run in Node (Vitest): modules they import must not import `electrobun/main`.
 
 ## spec-to-pr workflow
 

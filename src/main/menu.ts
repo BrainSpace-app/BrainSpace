@@ -1,106 +1,112 @@
-import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
-import { join } from 'node:path'
+import { ApplicationMenu, type ApplicationMenuItemConfig } from 'electrobun/main'
 import type { MenuCommand } from '../shared/api'
 
 const isMac = process.platform === 'darwin'
 
-/** Forwards a menu click to the UI, which knows the open deck and page. */
-const send = (command: MenuCommand) => (): void => {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  win?.webContents.send('menu', command)
-}
+/** What a menu item does in the main process itself; the other items are passed to the window. */
+export type WindowAction = 'reload' | 'devTools' | 'zoomIn' | 'zoomOut' | 'resetZoom'
 
-const item = (label: string, command: MenuCommand, accelerator?: string): MenuItemConstructorOptions => ({
+type Item = ApplicationMenuItemConfig
+const separator: Item = { type: 'separator' }
+const role = (name: string): Item => ({ role: name })
+
+const item = (label: string, action: MenuCommand | WindowAction, accelerator?: string): ApplicationMenuItemConfig => ({
   label,
-  accelerator,
-  click: send(command)
+  action,
+  accelerator
 })
 
-/** The app icon; inside the packaged app it is part of the bundle as well. */
-export const iconPath = (): string => join(app.getAppPath(), 'resources/icon.png')
-
-/** The menu bar, and the About window's contents. */
-export function buildMenu(): void {
-  app.setAboutPanelOptions({
-    applicationName: app.name,
-    applicationVersion: app.getVersion(),
-    version: app.getVersion(),
-    copyright: 'Spaced-repetition flashcards',
-    credits: 'Scheduler ported from Anki and FSRS (fsrs-rs).',
-    iconPath: iconPath()
-  })
-  // run from the project, macOS would show Electron's own icon in the Dock and the About window
-  if (isMac && !app.isPackaged) app.dock?.setIcon(iconPath())
-
-  const template: MenuItemConstructorOptions[] = [
+/**
+ * The menu bar. Clicks on items with an action reach `onAction`; the edit items (copy, paste, …) are roles the
+ * system handles in the window. Application menus exist on macOS and Windows, not on Linux, where everything is
+ * reachable in the window as well.
+ */
+export function buildMenu(dev: boolean, onAction: (action: string) => void): void {
+  const menu: ApplicationMenuItemConfig[] = [
     ...(isMac
       ? [
           {
-            label: app.name,
+            label: 'BrainSpace',
             submenu: [
-              { role: 'about' },
-              { type: 'separator' },
-              item('Settings…', 'settings', 'CmdOrCtrl+,'),
-              { type: 'separator' },
-              { role: 'services' },
-              { type: 'separator' },
-              { role: 'hide' },
-              { role: 'hideOthers' },
-              { role: 'unhide' },
-              { type: 'separator' },
-              { role: 'quit' }
+              role('about'),
+              separator,
+              item('Settings…', 'settings', 'CommandOrControl+,'),
+              separator,
+              role('hide'),
+              role('hideOthers'),
+              role('showAll'),
+              separator,
+              role('quit')
             ]
-          } satisfies MenuItemConstructorOptions
+          } satisfies Item
         ]
-      : []),
+      : ([] as Item[])),
     {
       label: 'File',
       submenu: [
-        item('New Cards…', 'addCards', 'CmdOrCtrl+N'),
-        item('New Deck…', 'newDeck', 'CmdOrCtrl+Shift+N'),
-        { type: 'separator' },
-        item('Import Anki Package…', 'importApkg', 'CmdOrCtrl+Shift+I'),
+        item('New Cards…', 'addCards', 'CommandOrControl+N'),
+        item('New Deck…', 'newDeck', 'CommandOrControl+Shift+N'),
+        separator,
+        item('Import Anki Package…', 'importApkg', 'CommandOrControl+Shift+I'),
         item('Import CSV into Current Deck…', 'importCsv'),
-        { type: 'separator' },
-        item('Export Current Deck as CSV…', 'exportDeck', 'CmdOrCtrl+E'),
-        item('Export All Cards as CSV…', 'exportAll', 'CmdOrCtrl+Shift+E'),
-        item('Back Up Database…', 'backup', 'CmdOrCtrl+Shift+B'),
-        { type: 'separator' },
-        item('Print Current Deck as PDF…', 'print', 'CmdOrCtrl+P'),
-        { type: 'separator' },
-        ...((isMac ? [{ role: 'close' }] : [item('Settings…', 'settings', 'Ctrl+,'), { role: 'quit' }]) as MenuItemConstructorOptions[])
+        separator,
+        item('Export Current Deck as CSV…', 'exportDeck', 'CommandOrControl+E'),
+        item('Export All Cards as CSV…', 'exportAll', 'CommandOrControl+Shift+E'),
+        item('Back Up Database…', 'backup', 'CommandOrControl+Shift+B'),
+        separator,
+        item('Print Current Deck…', 'print', 'CommandOrControl+P'),
+        separator,
+        ...(isMac ? [role('close')] : ([item('Settings…', 'settings', 'Control+,'), role('quit')] as Item[]))
       ]
     },
-    { role: 'editMenu' },
+    {
+      label: 'Edit',
+      submenu: [
+        role('undo'),
+        role('redo'),
+        separator,
+        role('cut'),
+        role('copy'),
+        role('paste'),
+        role('pasteAndMatchStyle'),
+        role('delete'),
+        role('selectAll')
+      ]
+    },
     {
       label: 'View',
       submenu: [
-        item('Toggle Sidebar', 'toggleSidebar', 'CmdOrCtrl+\\'),
-        { type: 'separator' },
-        ...(app.isPackaged
-          ? []
-          : ([{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }] satisfies MenuItemConstructorOptions[])),
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { type: 'separator' },
-        { role: 'togglefullscreen' }
+        item('Toggle Sidebar', 'toggleSidebar', 'CommandOrControl+\\'),
+        separator,
+        ...(dev ? [item('Reload', 'reload', 'CommandOrControl+R'), item('Developer Tools', 'devTools', 'CommandOrControl+Option+I'), separator] : ([] as Item[])),
+        item('Actual Size', 'resetZoom', 'CommandOrControl+0'),
+        item('Zoom In', 'zoomIn', 'CommandOrControl+='),
+        item('Zoom Out', 'zoomOut', 'CommandOrControl+-'),
+        separator,
+        role('toggleFullScreen')
       ]
     },
     {
       label: 'Go',
       submenu: [
-        item('All Decks', 'allDecks', 'CmdOrCtrl+Shift+H'),
-        item('Back', 'back', 'CmdOrCtrl+['),
-        item('Forward', 'forward', 'CmdOrCtrl+]'),
-        { type: 'separator' },
-        item('Search Decks & Cards', 'search', 'CmdOrCtrl+K'),
-        item('Study Current Deck', 'study', 'CmdOrCtrl+Shift+S'),
+        item('All Decks', 'allDecks', 'CommandOrControl+Shift+H'),
+        item('Back', 'back', 'CommandOrControl+['),
+        item('Forward', 'forward', 'CommandOrControl+]'),
+        separator,
+        item('Search Decks & Cards', 'search', 'CommandOrControl+K'),
+        item('Study Current Deck', 'study', 'CommandOrControl+Shift+S'),
         // the dialog mode listens with macOS's speech recognition
-        ...(isMac ? [item('Study Current Deck by Voice', 'talk', 'CmdOrCtrl+Shift+D')] : [])
+        ...(isMac ? [item('Study Current Deck by Voice', 'talk', 'CommandOrControl+Shift+D')] : ([] as Item[]))
       ]
     },
-    { role: 'windowMenu' }
+    {
+      label: 'Window',
+      submenu: [role('minimize'), role('zoom'), separator, role('bringAllToFront')]
+    }
   ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  ApplicationMenu.setApplicationMenu(menu)
+  ApplicationMenu.on('application-menu-clicked', (event) => {
+    const action = (event as { data?: { action?: string } }).data?.action
+    if (action) onAction(action)
+  })
 }

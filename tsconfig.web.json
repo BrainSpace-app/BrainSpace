@@ -3,14 +3,26 @@
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "jsx": "react-jsx",
     "types": [],
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "verbatimModuleSyntax": true
+    "verbatimModuleSyntax": true,
+    "paths": {
+      "electrobun/view": [
+        "./.hutch/devkit/api/browser/index.ts"
+      ]
+    }
   },
-  "include": ["src/renderer/src", "src/shared"]
+  "include": [
+    "src/renderer/src",
+    "src/shared"
+  ]
 }

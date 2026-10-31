@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import Electrobun from 'electrobun/main'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
@@ -59,10 +59,17 @@ Then give spoken feedback in the language of the question asked, one to three sh
 was right; if not fully, say the missing or correct answer briefly. Vary your phrasing; do not ask a new question.
 Reply as JSON: {"rating": 1-4, "feedback": "..."}`
 
-const helperPath = (): string =>
-  app.isPackaged
-    ? join(process.resourcesPath, 'speech', 'brainspace-speech')
-    : join(app.getAppPath(), 'build', 'speech', 'brainspace-speech')
+/**
+ * The speech helper: copied into the app's resources by the build (electrobun.config.ts), also for `pnpm dev`;
+ * BRAINSPACE_PROJECT_DIR, set by the dev script, finds it in the project when it was built after the app.
+ */
+function helperPath(): string {
+  const candidates = [
+    join(Electrobun.PATHS.RESOURCES_FOLDER, 'app', 'speech', 'brainspace-speech'),
+    ...(process.env.BRAINSPACE_PROJECT_DIR ? [join(process.env.BRAINSPACE_PROJECT_DIR, 'build', 'speech', 'brainspace-speech')] : [])
+  ]
+  return candidates.find((file) => existsSync(file)) ?? candidates[0]
+}
 
 export class DialogController {
   private listening: ChildProcess | null = null

@@ -11,9 +11,9 @@ import { Modal } from './Modal'
 import { DialogButtons, Segmented, SettingRow } from './ui'
 import '../print.css'
 
-// Printing a deck with its subdecks as a PDF: the sheet below is rendered next to the app, hidden on
-// screen and the only thing shown in print (see print.css); the main process prints it with Chromium's
-// printToPDF, so no PDF library is needed.
+// Printing a deck with its subdecks: the sheet below is rendered next to the app (hidden on screen, see
+// print.css), then saved with the app's styles as a page of its own and opened in the default browser, which
+// prints it or saves it as a PDF. No PDF library is needed.
 
 type Answers = 'below' | 'end'
 /** Black and white saves ink and prints well on a laser printer. */
@@ -35,9 +35,9 @@ function sectionsOf(decks: DeckInfo[], root: DeckInfo, cards: CardRecord[]) {
 
 type Section = ReturnType<typeof sectionsOf>[number]
 
-/** Images go into the PDF as they are: scaled down to print size as JPEG, a deck's PDF stays small. */
+/** Images go into the study sheet itself: scaled down to print size as JPEG, the page and its PDF stay small. */
 async function compactImage(img: HTMLImageElement, maxWidth: number): Promise<void> {
-  // read through fetch: drawn straight from the <img>, the media protocol's image would lock the canvas
+  // read through fetch: drawn straight from the <img>, the media server's image would lock the canvas
   const bitmap = await createImageBitmap(await (await fetch(img.src)).blob(), { imageOrientation: 'from-image' })
   const scale = Math.min(1, maxWidth / bitmap.width)
   if (scale === 1 && /\.jpe?g$/i.test(img.src)) return
@@ -70,6 +70,45 @@ function dropBlankLines(root: HTMLElement): void {
   for (const t of blank) t.remove()
 }
 
+const escape = (text: string): string => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+
+/** The sheet as a whole HTML page, with the app's styles and a print button that is not printed. */
+function sheetPage(sheet: HTMLElement, title: string, footer: string): string {
+  const css = [...document.styleSheets]
+    .map((s) => {
+      try {
+        return [...s.cssRules].map((r) => r.cssText).join('\n')
+      } catch {
+        return ''
+      }
+    })
+    .join('\n')
+  const extra = `
+@media screen {
+  html, body { height: auto !important; overflow: auto !important; background: #ece8f3 !important; }
+  body { margin: 0; padding: 0 1rem 2rem; }
+  .print-sheet { display: block !important; max-width: 190mm; margin: 0 auto; background: #fff; padding: 8mm; }
+  .sheet-banner {
+    position: sticky; top: 0; z-index: 1; display: flex; gap: 1rem; align-items: center; justify-content: center;
+    padding: 0.75rem; margin: 0 -1rem 1rem; background: #2b2340; color: #fff; font: 600 0.9rem system-ui, sans-serif;
+  }
+  .sheet-banner button {
+    font: inherit; border: 0; border-radius: 99px; padding: 0.45rem 1.2rem; background: #ffc857; color: #2b2340; cursor: pointer;
+  }
+}
+@media print { .sheet-banner { display: none !important; } }
+@page { @bottom-center { content: "${footer.replace(/["\\]/g, '')}  ·  " counter(page) " / " counter(pages); font: 7pt system-ui, sans-serif; color: #8a83a0; } }`
+  return `<!doctype html>
+<html lang="${document.documentElement.lang || 'en'}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title>
+<style>${css}${extra}</style></head>
+<body>
+<div class="sheet-banner"><span>Print this study sheet, or save it as a PDF</span><button onclick="print()">Print…</button></div>
+${sheet.outerHTML}
+</body>
+</html>`
+}
+
 /** Everything an image, formula or code block needs before the page is printed. */
 async function untilRendered(root: HTMLElement): Promise<void> {
   dropBlankLines(root)
@@ -100,11 +139,10 @@ export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; 
     if (!sheet || !sheetRef.current) return
     void run(async () => {
       await untilRendered(sheetRef.current!)
-      const path = await window.api.savePdf(deck.name, `BrainSpace · ${deck.path.split('::').join(' › ')}`)
-      if (path) {
-        notify('PDF saved')
-        onClose()
-      }
+      const footer = `BrainSpace · ${deck.path.split('::').join(' › ')}`
+      await window.api.openStudySheet(deck.name, sheetPage(sheetRef.current!, deck.name, footer))
+      notify('Study sheet opened in your browser')
+      onClose()
     }).finally(() => setSheet(null))
   }, [sheet])
 
@@ -113,7 +151,7 @@ export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; 
       <Modal
         title={`Print “${deck.name}”`}
         onClose={onClose}
-        footer={<DialogButtons onCancel={onClose} onConfirm={() => void prepare()} confirmLabel={sheet ? 'Preparing…' : 'Save as PDF…'} disabled={!!sheet} />}
+        footer={<DialogButtons onCancel={onClose} onConfirm={() => void prepare()} confirmLabel={sheet ? 'Preparing…' : 'Open Study Sheet…'} disabled={!!sheet} />}
       >
         <p className="muted">
           A study sheet with {plural(deck.total, 'card')}

@@ -1,5 +1,7 @@
-import { BrowserWindow, dialog, ipcMain, shell, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { Utils } from 'electrobun/main'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, extname, join } from 'node:path'
 import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult } from '../shared/api'
 import type { Rating } from '../shared/scheduler'
 import type { Store } from './db'
@@ -12,22 +14,75 @@ import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dia
 import type { McpConfig } from '../shared/mcpTools'
 import type { Service } from './service'
 
-const CSV_FILTER = [{ name: 'Cards (CSV, TSV, text)', extensions: ['csv', 'tsv', 'txt'] }]
-
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
-const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+/** Sends an event to the window, e.g. import progress. */
+export type Emit = (name: string, payload?: unknown) => void
 
-/** Chromium draws it in each page's bottom margin; it sees none of the page's styles. */
-const pageFooter = (text: string): string =>
-  `<div style="width:100%;margin:0 11mm;display:flex;justify-content:space-between;font:8px -apple-system,system-ui,sans-serif;color:#9b8fb5">` +
-  `<span>${escapeHtml(text)}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`
+/** The main process's API by channel name; the window's `window.api` calls these (see bridge.ts). */
+export type Handlers = Record<string, (...args: never[]) => unknown>
+
+/** `path`, or `name (2).ext`, `name (3).ext`, … when a file of that name exists. */
+function freePath(path: string): string {
+  const ext = extname(path)
+  const stem = path.slice(0, path.length - ext.length)
+  let candidate = path
+  for (let n = 2; existsSync(candidate); n++) candidate = `${stem} (${n})${ext}`
+  return candidate
+}
+
+const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
+
+/** The folder exports were last saved in, offered first the next time. */
+let lastFolder: string | null = null
+
+/**
+ * Where to save a file. There is no native save dialog: the user picks a folder, and the file gets this name
+ * there (with a number added if it exists). Null when cancelled.
+ */
+async function chooseSavePath(fileName: string): Promise<string | null> {
+  const [folder] = await Utils.openFileDialog({
+    startingFolder: lastFolder ?? Utils.paths.downloads,
+    canChooseFiles: false,
+    canChooseDirectory: true,
+    allowsMultipleSelection: false
+  })
+  if (!folder) return null
+  lastFolder = folder
+  return freePath(join(folder, fileName))
+}
+
+/** One file of these types, or null when cancelled. */
+async function chooseFile(types: string): Promise<string | null> {
+  const [file] = await Utils.openFileDialog({
+    startingFolder: lastFolder ?? Utils.paths.documents,
+    allowedFileTypes: types,
+    canChooseFiles: true,
+    canChooseDirectory: false,
+    allowsMultipleSelection: false
+  })
+  return file ?? null
+}
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
-export function registerIpc(service: Service, store: Store, media: MediaStore, mcp: McpController, voice: DialogController): void {
+export function createHandlers(
+  { service, store, media, mcp, voice, mediaBase }: {
+    service: Service
+    store: Store
+    media: MediaStore
+    mcp: McpController
+    voice: DialogController
+    mediaBase: string
+  },
+  emit: Emit
+): Handlers {
+  const handlers: Handlers = {}
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
-    ipcMain.handle(channel, (_e, ...args) => fn(...(args as A)))
+    handlers[channel] = fn as unknown as Handlers[string]
   }
+
+  handle('app:mediaBase', () => mediaBase)
+  handle('app:copyText', (text: string) => Utils.clipboardWriteText(text))
 
   handle('decks:list', () => service.decks())
   handle('decks:recent', () => service.recentDecks())
@@ -75,77 +130,55 @@ export function registerIpc(service: Service, store: Store, media: MediaStore, m
   handle('dialog:voice', (text: string) => voice.voice(text))
   handle('dialog:say', (text: string, rate: number) => voice.say(text, rate))
   handle('dialog:stopSaying', () => voice.stopSaying())
-  ipcMain.handle('dialog:listen', (event, locale: string) =>
-    voice.listen(locale, (e) => {
-      if (!event.sender.isDestroyed()) event.sender.send('dialog:listening', e)
-    })
-  )
+  handle('dialog:listen', (locale: string) => voice.listen(locale, (e) => emit('dialog:listening', e)))
   handle('mcp:status', () => mcp.status())
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
   handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))
 
-  const win = (): BrowserWindow | undefined => BrowserWindow.getFocusedWindow() ?? undefined
-  const open = (o: OpenDialogOptions) => {
-    const w = win()
-    return w ? dialog.showOpenDialog(w, o) : dialog.showOpenDialog(o)
-  }
-  const save = (o: SaveDialogOptions) => {
-    const w = win()
-    return w ? dialog.showSaveDialog(w, o) : dialog.showSaveDialog(o)
-  }
-
   handle('data:import', async (deckId: number): Promise<ImportResult | null> => {
-    const r = await open({ properties: ['openFile'], filters: CSV_FILTER })
-    if (r.canceled || r.filePaths.length === 0) return null
-    return service.importText(readFileSync(r.filePaths[0], 'utf8'), deckId)
+    const file = await chooseFile('csv,tsv,txt')
+    return file ? service.importText(readFileSync(file, 'utf8'), deckId) : null
   })
 
-  ipcMain.handle('data:importApkg', async (event): Promise<ImportResult | null> => {
-    const r = await open({ properties: ['openFile'], filters: [{ name: 'Anki deck package', extensions: ['apkg'] }] })
-    if (r.canceled || !r.filePaths.length) return null
-    const send = (progress: ImportProgress): void => {
-      if (!event.sender.isDestroyed()) event.sender.send('import:progress', progress)
-    }
+  handle('data:importApkg', async (): Promise<ImportResult | null> => {
+    const file = await chooseFile('apkg')
+    if (!file) return null
+    const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
-      return await importApkgFile(r.filePaths[0], store, media, send)
+      return await importApkgFile(file, store, media, send)
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
     }
   })
 
   handle('data:export', async (deckId: number | null): Promise<ExportResult | null> => {
-    const r = await save({ defaultPath: `brainspace-cards-${stamp()}.csv`, filters: CSV_FILTER })
-    if (r.canceled || !r.filePath) return null
+    const path = await chooseSavePath(`brainspace-cards-${stamp()}.csv`)
+    if (!path) return null
     const { text, count } = service.exportText(deckId)
     // BOM so Excel reads the UTF-8 correctly
-    writeFileSync(r.filePath, '﻿' + text, 'utf8')
-    return { count, path: r.filePath }
+    writeFileSync(path, '\uFEFF' + text, 'utf8')
+    Utils.showItemInFolder(path)
+    return { count, path }
   })
 
   handle('data:backup', async (): Promise<string | null> => {
-    const r = await save({
-      defaultPath: `brainspace-backup-${stamp()}.db`,
-      filters: [{ name: 'BrainSpace database', extensions: ['db'] }]
-    })
-    if (r.canceled || !r.filePath) return null
-    await store.backup(r.filePath)
-    return r.filePath
+    const path = await chooseSavePath(`brainspace-backup-${stamp()}.db`)
+    if (!path) return null
+    await store.backup(path)
+    Utils.showItemInFolder(path)
+    return path
   })
 
-  ipcMain.handle('data:savePdf', async (event, name: string, footer: string): Promise<string | null> => {
-    const r = await save({ defaultPath: `${name.replace(/[/\\:]/g, '-')}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] })
-    if (r.canceled || !r.filePath) return null
-    const pdf = await event.sender.printToPDF({
-      printBackground: true,
-      // page size and margins come from the print styles' @page rule
-      preferCSSPageSize: true,
-      displayHeaderFooter: true,
-      headerTemplate: '<span></span>',
-      footerTemplate: pageFooter(footer)
-    })
-    writeFileSync(r.filePath, pdf)
-    void shell.openPath(r.filePath)
-    return r.filePath
+  // printed from the browser: the system webview cannot make PDFs itself
+  handle('data:openStudySheet', (name: string, html: string): string => {
+    const folder = join(tmpdir(), 'BrainSpace study sheets')
+    mkdirSync(folder, { recursive: true })
+    const path = join(folder, `${basename(safeFileName(name))}.html`)
+    writeFileSync(path, html, 'utf8')
+    Utils.openPath(path)
+    return path
   })
+
+  return handlers
 }
