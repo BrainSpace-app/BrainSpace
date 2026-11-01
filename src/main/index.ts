@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
 import { fromWire, toWire } from '../shared/wire'
+import { ChatController } from './chat'
 import { Store } from './db'
 import { DialogController } from './dialog'
 import { createHandlers, type Handlers } from './handlers'
@@ -52,7 +53,17 @@ const emit = (name: string, payload?: unknown): void => {
 // tell the window when an AI assistant changed something through MCP, so it reloads
 const mcp = new McpController(service, media, () => emit('data:changed'))
 const voice = new DialogController(service, media)
-const handlers: Handlers = createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base }, emit)
+// the study assistant runs the user's own Claude Code through the Agent SDK, loaded when first used
+const chat = new ChatController({
+  store,
+  service,
+  media,
+  loadSdk: () => import('@anthropic-ai/claude-agent-sdk/core'),
+  emit: (event) => emit('chat:event', event),
+  changed: () => emit('data:changed'),
+  workDir: join(dataDir, 'assistant')
+})
+const handlers: Handlers = createHandlers({ service, store, media, mcp, voice, chat, mediaBase: mediaServer.base }, emit)
 
 const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
   maxRequestTime: MAX_REQUEST_TIME,
@@ -108,6 +119,7 @@ buildMenu(dev, (action) => {
 if (mcp.config().enabled) await mcp.start()
 
 Electrobun.events.on('before-quit', () => {
+  chat.closeAll()
   void mcp.stop()
   void mediaServer.close()
   voice.stopListening()

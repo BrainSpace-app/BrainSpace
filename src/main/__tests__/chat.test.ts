@@ -1,0 +1,566 @@
+import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk/core'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ChangePreview, ChatEvent, ChatMessage } from '../../shared/chat'
+import {
+  AUTO_TOOLS,
+  CHAT_TOOLS,
+  ChatController,
+  chatEnv,
+  classifyError,
+  findClaude,
+  withContext,
+  type AgentSdk
+} from '../chat'
+import { MCP_TOOLS } from '../../shared/mcpTools'
+import { Store } from '../db'
+import { MediaStore } from '../media'
+import { registerTools } from '../mcp'
+import { Service } from '../service'
+
+// A fake Agent SDK: each query runs a script for every message the learner sends, which plays Claude Code's
+// part (emits SDK messages, asks for permission, calls BrainSpace's in-process tools). The messages are typed by
+// the SDK's own types, down to the fields the app reads.
+
+/** An SDK message with only the fields the app reads. */
+type Message = { type: string; [key: string]: unknown }
+
+type Script = (prompt: string, q: FakeQuery) => Promise<void>
+
+class FakeQuery {
+  private queue: Message[] = []
+  private waiting: { resolve: (r: IteratorResult<SDKMessage>) => void; reject: (e: Error) => void } | null = null
+  private ended = false
+  private failure: Error | null = null
+  interrupted = 0
+  prompts: string[] = []
+  private client: Client | null = null
+
+  constructor(
+    readonly options: Options,
+    readonly server: McpServer,
+    prompt: AsyncIterable<SDKUserMessage>,
+    script: Script
+  ) {
+    void (async () => {
+      for await (const m of prompt) {
+        const text = m.message.content as string
+        this.prompts.push(text)
+        await script(text, this)
+      }
+    })()
+  }
+
+  emit(m: Message): void {
+    if (this.waiting) {
+      this.waiting.resolve({ value: m as SDKMessage, done: false })
+      this.waiting = null
+    } else this.queue.push(m)
+  }
+
+  /** The process dies. */
+  crash(message: string): void {
+    this.failure = new Error(message)
+    this.ended = true
+    this.waiting?.reject(this.failure)
+    this.waiting = null
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<SDKMessage> {
+    return {
+      next: () => {
+        const m = this.queue.shift()
+        if (m) return Promise.resolve({ value: m as SDKMessage, done: false })
+        if (this.ended) return this.failure ? Promise.reject(this.failure) : Promise.resolve({ value: undefined, done: true })
+        return new Promise((resolve, reject) => (this.waiting = { resolve, reject }))
+      }
+    }
+  }
+
+  async interrupt(): Promise<undefined> {
+    this.interrupted++
+    return undefined
+  }
+
+  async supportedModels() {
+    return [{ value: 'sonnet', displayName: 'Sonnet', description: 'Fast' }]
+  }
+
+  /** Calls a BrainSpace tool the way Claude Code does, through the in-process MCP server. */
+  async callTool(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+    if (!this.client) {
+      const [a, b] = InMemoryTransport.createLinkedPair()
+      await this.server.connect(a)
+      this.client = new Client({ name: 'claude-code', version: '1.0.0' })
+      await this.client.connect(b)
+    }
+    const result = (await this.client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean }
+    return { text: result.content[0].text, isError: !!result.isError }
+  }
+
+  async listTools(): Promise<string[]> {
+    await this.callTool('list_decks', {})
+    return (await this.client!.listTools()).tools.map((t) => t.name)
+  }
+
+  ask(name: string, input: Record<string, unknown>, toolUseID: string) {
+    return this.options.canUseTool!(`mcp__brainspace__${name}`, input, { signal: new AbortController().signal, toolUseID, requestId: toolUseID })
+  }
+
+  // shorthands for SDK messages
+  init(sessionId: string): void {
+    this.emit({ type: 'system', subtype: 'init', session_id: sessionId })
+  }
+  delta(text: string): void {
+    this.emit({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } }, parent_tool_use_id: null })
+  }
+  toolUse(id: string, name: string, input: Record<string, unknown>): void {
+    this.emit({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', id, name: `mcp__brainspace__${name}`, input }] },
+      parent_tool_use_id: null
+    })
+  }
+  toolResult(id: string, text: string, isError = false): void {
+    this.emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text }], is_error: isError }] } })
+  }
+  result(sessionId: string, ok = true, text = ''): void {
+    this.emit({ type: 'result', subtype: ok ? 'success' : 'error_during_execution', is_error: !ok, result: text, session_id: sessionId })
+  }
+}
+
+let dir: string
+let store: Store
+let service: Service
+let media: MediaStore
+let events: ChatEvent[]
+let queries: FakeQuery[]
+let script: Script
+let changes: number
+let sdkLoads: number
+
+const fakeSdk: AgentSdk = {
+  query: ({ prompt, options }) => {
+    const q = new FakeQuery(options!, fakeServer!, prompt as AsyncIterable<SDKUserMessage>, script)
+    queries.push(q)
+    return q as unknown as Query
+  },
+  createSdkMcpServer: ({ name, version }) => {
+    fakeServer = new McpServer({ name, version: version ?? '1.0.0' })
+    return { type: 'sdk', name, instance: fakeServer }
+  }
+}
+let fakeServer: McpServer | null = null
+
+const controller = (claude: string | null = '/usr/local/bin/claude', version = '2.1.0'): ChatController =>
+  new ChatController({
+    store,
+    service,
+    media,
+    loadSdk: async () => {
+      sdkLoads++
+      return fakeSdk
+    },
+    emit: (e) => events.push(e),
+    changed: () => changes++,
+    workDir: join(dir, 'assistant'),
+    env: { PATH: '/usr/bin', HOME: '/Users/me', ANTHROPIC_API_KEY: 'sk-secret', ANTHROPIC_AUTH_TOKEN: 'tok', LANG: 'en' },
+    findClaude: () => claude,
+    version: async () => version
+  })
+
+/** Waits until `check` holds (the session runs in the background). */
+async function until(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 5))
+  expect(check()).toBe(true)
+}
+
+const turnEnded = (id: number) => () => events.some((e) => e.type === 'turn' && e.conversationId === id && !e.running)
+const all = (chat: ChatController, id: number): ChatMessage[] => chat.messages(id, null, 500).messages
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'brainspace-chat-'))
+  store = new Store(join(dir, 'test.db'))
+  service = new Service(store)
+  media = new MediaStore(join(dir, 'media'))
+  events = []
+  queries = []
+  changes = 0
+  sdkLoads = 0
+  script = async () => {}
+})
+afterEach(() => {
+  store.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+describe('the study assistant', () => {
+  it('streams an answer, saves it, and resumes the same session', async () => {
+    script = async (_prompt, q) => {
+      q.init('session-1')
+      q.emit({ type: 'stream_event', event: { type: 'message_start' }, parent_tool_use_id: null })
+      q.delta('Mitochondria ')
+      q.delta('make ATP.')
+      // the full message after the partial ones is not added again
+      q.emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'Mitochondria make ATP.' }] }, parent_tool_use_id: null })
+      q.result('session-1')
+    }
+    let chat = controller()
+    const { id } = chat.createConversation()
+    const sent = await chat.send(id, 'What do mitochondria do?')
+    expect(sent).toMatchObject({ role: 'user', text: 'What do mitochondria do?' })
+    await until(turnEnded(id))
+
+    expect(events.filter((e) => e.type === 'text').map((e) => (e.type === 'text' ? e.delta : ''))).toEqual(['Mitochondria ', 'make ATP.'])
+    expect(all(chat, id).map((m) => [m.role, m.text, m.status])).toEqual([
+      ['user', 'What do mitochondria do?', 'done'],
+      ['assistant', 'Mitochondria make ATP.', 'done']
+    ])
+    expect(chat.conversations()[0]).toMatchObject({ title: 'What do mitochondria do?', running: false })
+
+    // a follow-up goes to the same Claude Code process
+    events = []
+    await chat.send(id, 'And chloroplasts?')
+    await until(turnEnded(id))
+    expect(queries).toHaveLength(1)
+    expect(queries[0].prompts).toEqual(['What do mitochondria do?', 'And chloroplasts?'])
+    expect(await chat.availableModels()).toEqual([{ value: 'sonnet', displayName: 'Sonnet', description: 'Fast' }])
+
+    // after a restart, the conversation resumes Claude Code's session
+    chat.closeAll()
+    chat = controller()
+    await chat.send(id, 'Thanks!')
+    await until(() => all(chat, id).length === 6)
+    expect(queries[1].options.resume).toBe('session-1')
+  })
+
+  it('runs Claude Code with only BrainSpace’s tools, no settings, and no API keys', async () => {
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.setModel(id, 'opus')
+    await chat.send(id, 'Hi')
+    await until(() => queries.length === 1)
+    const { options } = queries[0]
+    expect(options).toMatchObject({
+      pathToClaudeCodeExecutable: '/usr/local/bin/claude',
+      cwd: join(dir, 'assistant'),
+      includePartialMessages: true,
+      model: 'opus',
+      tools: [],
+      settingSources: [],
+      strictMcpConfig: true,
+      plugins: [],
+      skills: [],
+      permissionMode: 'default'
+    })
+    expect(options.env).toEqual({ PATH: '/usr/bin', HOME: '/Users/me', LANG: 'en' })
+    expect(options.allowedTools).toEqual(AUTO_TOOLS.map((t) => `mcp__brainspace__${t}`))
+    expect(options.disallowedTools).toEqual(expect.arrayContaining(['Bash', 'Read', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'Task']))
+    expect(Object.keys(options.mcpServers!)).toEqual(['brainspace'])
+    expect(options.resume).toBeUndefined()
+
+    // the in-process server offers the chat's tools, built from the external server's definitions
+    expect((await queries[0].listTools()).sort()).toEqual([...CHAT_TOOLS].sort())
+
+    // other tools are refused; reading runs without asking
+    const ask = (name: string, input: Record<string, unknown>) => options.canUseTool!(name, input, { signal: new AbortController().signal, toolUseID: 't', requestId: 'r' })
+    expect(await ask('Bash', { command: 'ls' })).toMatchObject({ behavior: 'deny' })
+    expect(await ask('mcp__other__tool', {})).toMatchObject({ behavior: 'deny' })
+    expect(await ask('mcp__brainspace__add_image', {})).toMatchObject({ behavior: 'deny' })
+    expect(await ask('mcp__brainspace__search_cards', { query: 'x' })).toEqual({
+      behavior: 'allow',
+      updatedInput: { query: 'x' }
+    })
+  })
+
+  it('adds cards through the in-process tools, with counts and the deck', async () => {
+    service.addCards('Biology', [{ front: 'What makes ATP?', back: 'Mitochondria' }])
+    script = async (_prompt, q) => {
+      q.init('s')
+      q.toolUse('t1', 'add_cards', {
+        deck: 'Biology',
+        cards: [
+          { front: 'What makes ATP?', back: 'Mitochondria' },
+          { front: 'Where is DNA kept?', back: 'In the nucleus' },
+          { front: 'What does a ribosome make?', back: 'Proteins' }
+        ]
+      })
+      const { text } = await q.callTool('add_cards', {
+        deck: 'Biology',
+        cards: [
+          { front: 'What makes ATP?', back: 'Mitochondria' },
+          { front: 'Where is DNA kept?', back: 'In the nucleus' },
+          { front: 'What does a ribosome make?', back: 'Proteins' }
+        ]
+      })
+      q.toolResult('t1', text)
+      q.delta('Added 2 cards.')
+      q.result('s')
+    }
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Create flashcards about what we discussed', [{ kind: 'deck', id: service.decks()[0].id, title: 'Biology' }])
+    await until(turnEnded(id))
+
+    const biology = service.decks().find((d) => d.path === 'Biology')!
+    expect(biology.total).toBe(3)
+    expect(changes).toBeGreaterThan(0)
+    const [user, tool, answer] = all(chat, id)
+    expect(user.attachments).toEqual([{ kind: 'deck', id: biology.id, title: 'Biology' }])
+    expect(queries[0].prompts[0]).toBe(withContext('Create flashcards about what we discussed', user.attachments!))
+    expect(queries[0].prompts[0]).toContain(`deck_id ${biology.id}`)
+    expect(tool.tool).toMatchObject({ name: 'add_cards', state: 'done', deck: 'Biology', deckId: biology.id, added: 2, skipped: 1 })
+    expect(answer).toMatchObject({ role: 'assistant', text: 'Added 2 cards.' })
+  })
+
+  it('asks before deleting cards: declining keeps them, accepting deletes them with undo', async () => {
+    const card = service.addCard({ deckId: service.createDeck('History', null).id, front: 'When did Rome fall?', back: '476', tags: '' })
+    let decision: unknown
+    script = async (_prompt, q) => {
+      q.init('s')
+      q.toolUse('t1', 'delete_cards', { ids: [card.id] })
+      decision = await q.ask('delete_cards', { ids: [card.id] }, 't1')
+      if ((decision as { behavior: string }).behavior === 'allow') {
+        const { text } = await q.callTool('delete_cards', { ids: [card.id] })
+        q.toolResult('t1', text)
+      } else q.toolResult('t1', (decision as { message: string }).message, true)
+      q.result('s')
+    }
+    const chat = controller()
+    const { id } = chat.createConversation()
+
+    await chat.send(id, 'Delete that card')
+    await until(() => events.some((e) => e.type === 'approval'))
+    const preview = (events.find((e) => e.type === 'approval') as { preview: ChangePreview }).preview
+    expect(preview).toMatchObject({ title: 'Delete 1 card?', confirmLabel: 'Delete cards', cancelLabel: 'Cancel', danger: true })
+    expect(preview.cards).toEqual([{ front: 'When did Rome fall?', back: '476' }])
+    expect(chat.approvals(id)).toEqual([preview])
+    chat.decide(preview.id, false)
+    await until(turnEnded(id))
+    expect(decision).toMatchObject({ behavior: 'deny' })
+    expect(service.getCard(card.id).front).toBe('When did Rome fall?')
+    expect(all(chat, id).find((m) => m.role === 'tool')?.tool?.state).toBe('denied')
+    expect(chat.approvals(id)).toEqual([])
+
+    events = []
+    await chat.send(id, 'Yes, really delete it')
+    await until(() => events.some((e) => e.type === 'approval'))
+    chat.decide((events.find((e) => e.type === 'approval') as { preview: ChangePreview }).preview.id, true)
+    await until(turnEnded(id))
+    expect(decision).toEqual({ behavior: 'allow', updatedInput: { ids: [card.id] } })
+    expect(() => service.getCard(card.id)).toThrow()
+    const row = all(chat, id).filter((m) => m.role === 'tool').at(-1)!
+    expect(row.tool).toMatchObject({ name: 'delete_cards', state: 'done', count: 1, cards: [{ front: 'When did Rome fall?', back: '476' }] })
+    expect(row.tool?.undoToken).toEqual(expect.any(Number))
+
+    // Undo on the row puts the card back
+    expect(chat.undo(row.id, id).tool?.undone).toBe(true)
+    expect(service.getCard(card.id).front).toBe('When did Rome fall?')
+    expect(() => chat.undo(row.id, id)).toThrow('no longer')
+  })
+
+  it('stops a turn: pending approvals are declined and late events are dropped', async () => {
+    const card = service.addCard({ deckId: service.createDeck('Math', null).id, front: '2+2', back: '4', tags: '' })
+    let release: () => void = () => {}
+    let decision: unknown
+    script = async (prompt, q) => {
+      if (prompt === 'Next') {
+        q.delta('Fresh answer')
+        q.result('s')
+        return
+      }
+      q.init('s')
+      q.delta('Let me ')
+      q.toolUse('t1', 'update_card', { id: card.id, back: 'four' })
+      decision = await q.ask('update_card', { id: card.id, back: 'four' }, 't1')
+      await new Promise<void>((r) => (release = r))
+      // after Stop: whatever the stopped turn still sends is ignored
+      q.delta('late text')
+      q.result('s', false, 'interrupted')
+    }
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Fix the card')
+    await until(() => events.some((e) => e.type === 'approval') && all(chat, id).some((m) => m.role === 'tool'))
+    const preview = (events.find((e) => e.type === 'approval') as { preview: ChangePreview }).preview
+    expect(preview).toMatchObject({ title: 'Change this card?', confirmLabel: 'Save changes', cancelLabel: 'Keep original' })
+    expect(preview.cards).toEqual([{ front: '2+2', back: '4', newBack: 'four' }])
+
+    chat.stop(id)
+    expect(queries[0].interrupted).toBe(1)
+    await until(() => decision !== undefined)
+    expect(decision).toMatchObject({ behavior: 'deny' })
+    expect(chat.conversations()[0].running).toBe(false)
+    release()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(events.filter((e) => e.type === 'text').map((e) => (e.type === 'text' ? e.delta : ''))).toEqual(['Let me '])
+    const messages = all(chat, id)
+    expect(messages.find((m) => m.role === 'assistant')).toMatchObject({ text: 'Let me ', status: 'done' })
+    expect(messages.find((m) => m.role === 'tool')?.status).toBe('interrupted')
+    expect(messages.some((m) => m.role === 'notice')).toBe(false)
+    expect(service.getCard(card.id).back).toBe('4')
+
+    // the stopped turn's process is ended; the conversation goes on in a new one that resumes the session
+    expect(queries[0].options.abortController!.signal.aborted).toBe(true)
+    events = []
+    await chat.send(id, 'Next')
+    await until(turnEnded(id))
+    expect(all(chat, id).at(-1)).toMatchObject({ role: 'assistant', text: 'Fresh answer' })
+    expect(queries).toHaveLength(2)
+    expect(queries[1].options.resume).toBe('s')
+  })
+
+  it('does not hang the next turn when a stopped turn never sends its result', async () => {
+    script = async (prompt, q) => {
+      if (prompt === 'Next') {
+        q.delta('Fresh answer')
+        q.result('s')
+        return
+      }
+      q.init('s')
+      q.delta('Thinking')
+      // the interrupt lands before Claude Code took the message: no result comes, only later output
+      await new Promise((r) => setTimeout(r, 30))
+      q.delta(' late')
+      q.result('s')
+    }
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Explain enzymes')
+    await until(() => events.some((e) => e.type === 'text'))
+    chat.stop(id)
+    events = []
+    await chat.send(id, 'Next')
+    await until(turnEnded(id))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(all(chat, id).map((m) => [m.role, m.text, m.status])).toEqual([
+      ['user', 'Explain enzymes', 'done'],
+      ['assistant', 'Thinking', 'interrupted'],
+      ['user', 'Next', 'done'],
+      ['assistant', 'Fresh answer', 'done']
+    ])
+    expect(chat.conversations()[0].running).toBe(false)
+  })
+
+  it('tells the learner to sign in to Claude Code, and keeps the transcript', async () => {
+    script = async (_prompt, q) => {
+      q.emit({
+        type: 'assistant',
+        message: { content: [{ type: 'text', text: 'Not logged in · Please run /login' }] },
+        parent_tool_use_id: null,
+        error: 'authentication_failed'
+      })
+      q.result('s', false, 'Not logged in · Please run /login')
+    }
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Explain osmosis')
+    await until(turnEnded(id))
+    const messages = all(chat, id)
+    expect(messages[0]).toMatchObject({ role: 'user', text: 'Explain osmosis' })
+    expect(messages.at(-1)).toMatchObject({ role: 'notice', error: 'not_signed_in' })
+  })
+
+  it('reports a crash once, without retrying, and starts again on the next message', async () => {
+    script = async (_prompt, q) => {
+      q.delta('Half an')
+      q.crash('Claude Code process exited with code 1')
+    }
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Explain entropy')
+    await until(turnEnded(id))
+    expect(all(chat, id).map((m) => [m.role, m.status, m.error])).toEqual([
+      ['user', 'done', undefined],
+      ['assistant', 'error', undefined],
+      ['notice', 'error', 'crashed']
+    ])
+    await new Promise((r) => setTimeout(r, 20))
+    expect(queries).toHaveLength(1)
+
+    script = async (_prompt, q) => q.result('s')
+    await chat.send(id, 'Again please')
+    await until(() => queries.length === 2)
+  })
+
+  it('says when Claude Code is missing or too old, without starting it', async () => {
+    let chat = controller(null)
+    let { id } = chat.createConversation()
+    await chat.send(id, 'Hello')
+    expect(all(chat, id).at(-1)).toMatchObject({ role: 'notice', error: 'missing_claude' })
+    expect(await chat.claudeStatus()).toMatchObject({ found: false, path: null })
+
+    chat = controller('/usr/local/bin/claude', '1.0.3')
+    ;({ id } = chat.createConversation())
+    await chat.send(id, 'Hello')
+    expect(all(chat, id).at(-1)).toMatchObject({ role: 'notice', error: 'unsupported' })
+    expect(sdkLoads).toBe(0)
+    expect(await chat.claudeStatus()).toMatchObject({ found: true, version: '1.0.3', error: expect.stringContaining('too old') })
+  })
+
+  it('keeps conversations: rename, delete, pages of messages, interrupted turns after a restart', async () => {
+    let chat = controller()
+    const { id } = chat.createConversation()
+    for (let i = 0; i < 5; i++) store.addChatMessage({ conversation_id: id, role: 'user', text: `m${i}`, status: 'done', data: null, created_at: i })
+    store.addChatMessage({ conversation_id: id, role: 'assistant', text: 'half', status: 'running', data: null, created_at: 9 })
+
+    chat = controller()
+    const page = chat.messages(id, null, 3)
+    expect(page.more).toBe(true)
+    expect(page.messages.map((m) => m.text)).toEqual(['m3', 'm4', 'half'])
+    expect(page.messages[2].status).toBe('interrupted')
+    const older = chat.messages(id, page.messages[0].id, 3)
+    expect(older).toMatchObject({ more: false })
+    expect(older.messages.map((m) => m.text)).toEqual(['m0', 'm1', 'm2'])
+
+    expect(chat.renameConversation(id, 'Cells').title).toBe('Cells')
+    chat.deleteConversation(id)
+    expect(chat.conversations()).toEqual([])
+    expect(store.chatMessages(id, null, 10)).toEqual([])
+  })
+})
+
+it('registers every tool for the external MCP server, and a subset for the assistant', async () => {
+  const names = async (only?: readonly (typeof MCP_TOOLS)[number]['name'][]): Promise<string[]> => {
+    const server = new McpServer({ name: 'brainspace', version: '1.0.0' })
+    registerTools(server, service, media, () => {}, only)
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await server.connect(a)
+    const client = new Client({ name: 'test', version: '1.0.0' })
+    await client.connect(b)
+    return (await client.listTools()).tools.map((t) => t.name)
+  }
+  expect(await names()).toEqual(MCP_TOOLS.map((t) => t.name))
+  expect((await names(CHAT_TOOLS)).sort()).toEqual([...CHAT_TOOLS].sort())
+})
+
+describe('Claude Code on this computer', () => {
+  it('removes API keys from its environment', () => {
+    expect(chatEnv({ ANTHROPIC_API_KEY: 'a', ANTHROPIC_AUTH_TOKEN: 'b', CLAUDECODE: '1', ANTHROPIC_MODEL: 'c', PATH: '/bin' })).toEqual({
+      ANTHROPIC_MODEL: 'c',
+      PATH: '/bin'
+    })
+  })
+
+  it('finds claude on PATH, in the usual folders, or where Settings says', () => {
+    const at = (...files: string[]) => (file: string) => files.includes(file)
+    expect(findClaude({ PATH: ['/a', '/b'].join(process.platform === 'win32' ? ';' : ':') }, null, at(join('/b', 'claude')))).toBe(join('/b', 'claude'))
+    expect(findClaude({ PATH: '', HOME: '/Users/me' }, null, at(join('/Users/me', '.local', 'bin', 'claude')))).toBe(join('/Users/me', '.local', 'bin', 'claude'))
+    expect(findClaude({ PATH: '/b' }, '/opt/claude', at('/opt/claude', join('/b', 'claude')))).toBe('/opt/claude')
+    expect(findClaude({ PATH: '/b' }, '/nowhere/claude', at(join('/b', 'claude')))).toBeNull()
+  })
+
+  it('words Claude Code’s errors for the learner', () => {
+    expect(classifyError('Invalid API key · Please run /login')).toBe('not_signed_in')
+    expect(classifyError('Claude AI usage limit reached|1700000000')).toBe('limit')
+    expect(classifyError('getaddrinfo ENOTFOUND api.anthropic.com')).toBe('offline')
+    expect(classifyError('spawn /usr/local/bin/claude ENOENT')).toBe('missing_claude')
+    expect(classifyError('No conversation found with session ID: abc')).toBe('resume_failed')
+    expect(classifyError('Claude Code process exited with code 1')).toBe('crashed')
+  })
+})

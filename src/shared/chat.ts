@@ -1,0 +1,153 @@
+// The study assistant (main/chat.ts runs it, views/Assistant.tsx shows it): conversations with Claude Code,
+// which can use BrainSpace's tools. The window only sees these normalized shapes, never the SDK's messages.
+
+/** A deck or card the learner attached to a message, so the assistant looks at it. */
+export interface ChatAttachment {
+  kind: 'deck' | 'card'
+  id: number
+  /** The deck's path or the card's question, as text. */
+  title: string
+}
+
+export interface Conversation {
+  id: number
+  title: string
+  /** The model chosen in the conversation's menu; null for Claude Code's default. */
+  model: string | null
+  /** Epoch ms. */
+  createdAt: number
+  updatedAt: number
+  /** A turn is running right now. */
+  running: boolean
+}
+
+export type ChatRole = 'user' | 'assistant' | 'tool' | 'notice'
+export type ChatStatus = 'done' | 'running' | 'interrupted' | 'error'
+
+/** Why a turn could not finish; the window words it for the learner (see `CHAT_ERROR_TEXT`). */
+export type ChatErrorKind =
+  | 'not_signed_in'
+  | 'limit'
+  | 'offline'
+  | 'missing_claude'
+  | 'unsupported'
+  | 'crashed'
+  | 'resume_failed'
+  | 'unknown'
+
+/** BrainSpace's tools the assistant can use (a subset of MCP_TOOLS). */
+export type ChatToolName =
+  | 'list_decks'
+  | 'get_deck'
+  | 'list_cards'
+  | 'search_cards'
+  | 'get_stats'
+  | 'study_next'
+  | 'add_cards'
+  | 'create_deck'
+  | 'update_deck'
+  | 'delete_deck'
+  | 'update_card'
+  | 'suspend_cards'
+  | 'move_cards'
+  | 'delete_cards'
+  | 'undo_change'
+  | 'answer_card'
+
+/** What a tool did, in learning terms. */
+export interface ToolInfo {
+  name: ChatToolName
+  /** The deck it is about, as a path, when known. */
+  deck: string | null
+  deckId: number | null
+  state: 'running' | 'done' | 'denied' | 'failed'
+  /** For add_cards: cards added and skipped as duplicates. */
+  added?: number
+  skipped?: number
+  /** Cards it changed, moved or deleted. */
+  count?: number
+  /** Takes the change back (window.api.undoChange). */
+  undoToken?: number
+  /** The learner took it back with Undo. */
+  undone?: boolean
+  /** The cards it touched, for the details. */
+  cards?: { front: string; back?: string }[]
+}
+
+export interface ChatMessage {
+  id: number
+  conversationId: number
+  role: ChatRole
+  /** Markdown for the assistant, plain text for the learner; empty for tool rows. */
+  text: string
+  status: ChatStatus
+  tool?: ToolInfo
+  attachments?: ChatAttachment[]
+  /** On a notice: what went wrong. */
+  error?: ChatErrorKind
+  createdAt: number
+}
+
+/** A change to existing learning material, waiting for the learner to accept or keep things as they are. */
+export interface ChangePreview {
+  /** Answer it with `chatDecide`. */
+  id: string
+  conversationId: number
+  title: string
+  /** Where the change happens, e.g. the deck path. */
+  deck: string | null
+  /** The affected cards; `newFront`/`newBack` when they would change. */
+  cards: { front: string; back: string; newFront?: string; newBack?: string }[]
+  /** Other parts of the change, in words, e.g. "New name: Cells". */
+  details: string[]
+  confirmLabel: string
+  cancelLabel: string
+  danger: boolean
+}
+
+/** What the main process tells the window about conversations, as they happen. */
+export type ChatEvent =
+  /** A new message, or a changed one (a finished tool, a turn's end). */
+  | { type: 'message'; message: ChatMessage }
+  /** More of an assistant answer. */
+  | { type: 'text'; conversationId: number; messageId: number; delta: string }
+  | { type: 'approval'; preview: ChangePreview }
+  | { type: 'approval_closed'; conversationId: number; id: string }
+  /** A turn started or ended. */
+  | { type: 'turn'; conversationId: number; running: boolean }
+  | { type: 'conversation'; conversation: Conversation }
+
+/** The installed Claude Code, for Settings. */
+export interface ClaudeStatus {
+  found: boolean
+  /** The executable used. */
+  path: string | null
+  version: string | null
+  /** The path chosen in Settings, if any. */
+  override: string | null
+  /** Why it cannot be used, when it cannot. */
+  error: string | null
+}
+
+export interface ChatModel {
+  value: string
+  displayName: string
+  description: string
+}
+
+/** One page of a conversation's messages, oldest first; `more` when older ones exist. */
+export interface ChatPage {
+  messages: ChatMessage[]
+  more: boolean
+}
+
+export const CHAT_ERROR_TEXT: Record<ChatErrorKind, string> = {
+  not_signed_in: 'Claude Code is not signed in. Open a terminal, run `claude` once and sign in, then try again.',
+  limit: 'Your Claude subscription has reached its usage limit for now. Try again later.',
+  offline: 'Claude could not be reached. Check your internet connection, then try again.',
+  missing_claude: 'Claude Code could not be found. Settings › Study assistant shows how to install it.',
+  unsupported: 'This version of Claude Code is too old for BrainSpace. Update it in a terminal, then try again.',
+  crashed: 'Claude Code stopped unexpectedly. Your conversation is saved; send your message again to continue.',
+  resume_failed: 'This conversation cannot be continued with Claude. Your transcript is kept; start a new conversation to go on.',
+  unknown: 'Something went wrong. Your conversation is saved; try again.'
+}

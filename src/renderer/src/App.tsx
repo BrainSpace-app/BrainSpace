@@ -1,3 +1,4 @@
+import { CompanionPanel } from './components/CompanionPanel'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardRecord, DeckInfo, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
@@ -5,11 +6,11 @@ import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
 import { AddCardsDialog } from './components/AddCardsDialog'
-import { CardEditor } from './components/Cards'
+import { CardEditor, CardViewer } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
-import { HomeIcon, GearIcon, MicIcon, StudyIcon } from './components/Icons'
+import { AssistantIcon, HomeIcon, GearIcon, MicIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, type Crumb } from './components/TopBar'
@@ -17,7 +18,9 @@ import { Dashboard } from './views/Dashboard'
 import { Settings } from './views/Settings'
 import { Study } from './views/Study'
 import { Dialog } from './views/Dialog'
-import { errorMessage, type Notify } from './util'
+import { Assistant } from './views/Assistant'
+import { askAbout } from './assistant'
+import { errorMessage, previewText, type Notify } from './util'
 
 /** What the main area shows. A null deck id stands for "All decks". */
 type Route =
@@ -26,6 +29,8 @@ type Route =
   /** The dialog mode: studying by voice. */
   | { page: 'talk'; id: number }
   | { page: 'settings' }
+  /** The study assistant. */
+
 
 interface Toast {
   id: number
@@ -43,6 +48,10 @@ export function App() {
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
+  /** A card shown on its own: the one "Ask AI" was clicked on, after coming back from the assistant. */
+  const [viewingCard, setViewingCard] = useState<CardRecord | null>(null)
+  /** Where "Ask AI" was clicked, to go back there from the assistant. */
+  const [assistantOpen, setAssistantOpen] = useState(false)
   /** The deck the "Add cards" dialog opens with, while it is open. */
   const [addingTo, setAddingTo] = useState<number | null>(null)
   /** The deck waiting for the user to confirm deleting it. */
@@ -117,7 +126,7 @@ export function App() {
   const onMenu = useRef<(command: MenuCommand) => void>(() => {})
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
-    const current = route.page === 'settings' ? null : route.id
+    const current = 'id' in route ? route.id : null
     const showSidebar = (): void => {
       if (appearance.sidebarHidden) setAppearance({ sidebarHidden: false })
     }
@@ -199,6 +208,15 @@ export function App() {
 
   const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
 
+  /** Opens the assistant about a deck (null: no deck) or a card, remembering the way back. */
+  const askAi = (deck: DeckInfo | null, card: CardRecord | null = null): void => {
+    if (card) askAbout({ kind: 'card', id: card.id, title: previewText(card.front).slice(0, 80) || 'Card' })
+    else if (deck) askAbout({ kind: 'deck', id: deck.id, title: deck.path })
+    else askAbout(null)
+    setViewingCard(null)
+    setAssistantOpen(true)
+  }
+
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
   if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
@@ -231,6 +249,7 @@ export function App() {
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onPrintDeck={setPrinting}
+        onAskAi={(deck, card) => askAi(deck, card ?? null)}
         reload={reload}
         notify={notify}
       />
@@ -268,10 +287,12 @@ export function App() {
     <div className="shell">
       <Sidebar
         decks={decks}
-        activeId={route.page === 'settings' ? undefined : route.id}
+        activeId={'id' in route ? route.id : undefined}
         onOpen={open}
         onOpenCard={setEditingCard}
         onSettings={() => go({ page: 'settings' })}
+        onAssistant={() => setAssistantOpen((open) => !open)}
+        assistantOpen={assistantOpen}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onPrintDeck={setPrinting}
@@ -285,7 +306,9 @@ export function App() {
         }
       />
 
+      <div className="study-workspace">
       <div className="content">
+        <button className="assistant-toggle with-icon" aria-expanded={assistantOpen} onClick={() => setAssistantOpen((open) => !open)}><AssistantIcon /> Study companion</button>
         <TopBar
           crumbs={crumbs}
           canBack={history.at > 0}
@@ -296,6 +319,18 @@ export function App() {
           sidebarHidden={appearance.sidebarHidden}
         />
         <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
+      </div>
+
+      {assistantOpen && (
+        <CompanionPanel>
+          <Assistant decks={decks} notify={notify} onOpenDeck={open}
+            onSettings={() => { setAssistantOpen(false); go({ page: 'settings' }) }}
+            onClose={() => setAssistantOpen(false)}
+            contextDeck={'id' in route ? deckOf(route.id) ?? null : null}
+            back={null} />
+        </CompanionPanel>
+      )}
+
       </div>
 
       {addingTo !== null && (
@@ -328,6 +363,18 @@ export function App() {
             setEditingCard(null)
             await reload()
           }}
+        />
+      )}
+
+      {viewingCard && (
+        <CardViewer
+          cards={[viewingCard]}
+          startId={viewingCard.id}
+          decks={decks}
+          notify={notify}
+          onClose={() => setViewingCard(null)}
+          onChanged={reload}
+          onAskAi={(card) => askAi(null, card)}
         />
       )}
 

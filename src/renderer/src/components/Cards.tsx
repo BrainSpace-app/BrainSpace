@@ -21,6 +21,7 @@ export function CardList({
   version,
   onCount,
   onChanged,
+  onAskAi,
   notify
 }: {
   decks: DeckInfo[]
@@ -31,6 +32,8 @@ export function CardList({
   /** Reports how many cards are listed, and whether there are more. */
   onCount: (count: number, more: boolean) => void
   onChanged: () => void
+  /** Opens the study assistant about a card. */
+  onAskAi?: (card: CardRecord) => void
   notify: Notify
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
@@ -152,7 +155,8 @@ export function CardList({
       ...(group.length === 1
         ? ([
             ['Open', () => setViewing({ id: card.id, edit: false })],
-            ['Edit', () => setViewing({ id: card.id, edit: true })]
+            ['Edit', () => setViewing({ id: card.id, edit: true })],
+            ...(onAskAi ? [['Ask AI', () => onAskAi(card)]] : [])
           ] as MenuItem[])
         : []),
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
@@ -298,6 +302,7 @@ export function CardList({
           onClose={closeViewer}
           onChanged={refresh}
           onNeedMore={() => more && setLimit(cards.length + PAGE)}
+          onAskAi={onAskAi}
         />
       )}
       {context.menu}
@@ -333,7 +338,8 @@ export function CardViewer({
   notify,
   onClose,
   onChanged,
-  onNeedMore
+  onNeedMore,
+  onAskAi
 }: {
   cards: CardRecord[]
   startId: number
@@ -347,6 +353,8 @@ export function CardViewer({
   onChanged: () => Promise<void>
   /** Asks for more cards when the last loaded one is shown. */
   onNeedMore?: () => void
+  /** Opens the study assistant about the shown card ("Ask AI" in its menu). */
+  onAskAi?: (card: CardRecord) => void
 }) {
   const [id, setId] = useState(startId)
   const [editing, setEditing] = useState(editOnly || startEditing)
@@ -409,7 +417,13 @@ export function CardViewer({
                 <IconButton small className="step" icon={<ChevronIcon />} title="Next card (→)" disabled={index >= cards.length - 1} onClick={() => go(1)} />
               </>
             )}
-            <RowMenu items={[suspendItem, ['Delete', () => undoable(() => window.api.deleteCards([card.id]), 'Card deleted'), true]]} />
+            <RowMenu
+              items={[
+                ...(onAskAi ? [['Ask AI', () => onAskAi(card)] as MenuItem] : []),
+                suspendItem,
+                ['Delete', () => undoable(() => window.api.deleteCards([card.id]), 'Card deleted'), true]
+              ]}
+            />
             <button className="primary with-icon" onClick={() => setEditing(true)} title="Edit this card (E) · Esc closes">
               <EditIcon /> Edit
             </button>

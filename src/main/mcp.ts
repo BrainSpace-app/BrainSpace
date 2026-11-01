@@ -80,6 +80,24 @@ Look at the existing decks first (list_decks, get_deck) and keep to their style 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
 function buildServer(service: Service, media: MediaStore, changed: () => void): McpServer {
   const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: CARD_GUIDE })
+  registerTools(server, service, media, changed)
+  return server
+}
+
+/**
+ * Registers BrainSpace's tools on an MCP server: the external HTTP server's, or the study assistant's in-process
+ * one (chat.ts), which passes `only` to offer some of them.
+ */
+export function registerTools(
+  server: Pick<McpServer, 'registerTool'>,
+  service: Service,
+  media: MediaStore,
+  changed: () => void,
+  only?: readonly McpToolName[]
+): void {
+  const register = server.registerTool.bind(server)
+  const tool = ((name: McpToolName, config: unknown, callback: unknown) =>
+    only && !only.includes(name) ? undefined : (register as (...args: unknown[]) => unknown)(name, config, callback)) as unknown as typeof register
   const deckId = z.number().int().describe('A deck id, from list_decks')
   const ids = z.array(z.number().int()).min(1).max(1000).describe('Card ids, from search_cards')
   // each change is shown in the app right away
@@ -89,7 +107,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     return result
   }
 
-  server.registerTool('list_decks', { description: description('list_decks'), annotations: { readOnlyHint: true } }, () =>
+  tool('list_decks', { description: description('list_decks'), annotations: { readOnlyHint: true } }, () =>
     text(service.decks().map(deckSummary))
   )
 
@@ -127,7 +145,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     icon: z.string().nullable().optional().describe('One emoji, e.g. "🧬"; null removes it')
   }
 
-  server.registerTool(
+  tool(
     'create_deck',
     {
       description: description('create_deck'),
@@ -146,11 +164,11 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
       )
   )
 
-  server.registerTool('get_deck', { description: description('get_deck'), inputSchema: { deck_id: deckId }, annotations: { readOnlyHint: true } }, ({ deck_id }) =>
+  tool('get_deck', { description: description('get_deck'), inputSchema: { deck_id: deckId }, annotations: { readOnlyHint: true } }, ({ deck_id }) =>
     text(deckDetails(deck_id))
   )
 
-  server.registerTool(
+  tool(
     'update_deck',
     {
       description: `${description('update_deck')} Only what you give is changed. To build up a deck's structure, combine it with create_deck (subdecks), move_cards and update_card.`,
@@ -205,7 +223,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     }
   )
 
-  server.registerTool(
+  tool(
     'delete_deck',
     { description: description('delete_deck'), inputSchema: { deck_id: deckId }, annotations: { destructiveHint: true } },
     ({ deck_id }) => {
@@ -216,7 +234,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     }
   )
 
-  server.registerTool(
+  tool(
     'list_cards',
     {
       description: description('list_cards'),
@@ -234,7 +252,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     }
   )
 
-  server.registerTool(
+  tool(
     'search_cards',
     {
       description: description('search_cards'),
@@ -248,7 +266,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     ({ query, deck_id, limit }) => text(service.searchCards(query, deck_id ?? null, limit).map(cardSummary))
   )
 
-  server.registerTool(
+  tool(
     'add_cards',
     {
       description: `${description('add_cards')}\n\n${CARD_GUIDE}`,
@@ -264,7 +282,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
       text(changing(() => service.addCards(deck, cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back) })))))
   )
 
-  server.registerTool(
+  tool(
     'add_image',
     {
       description: `${description('add_image')} Returns the file name and the <img> tag to put into a card's front or back with add_cards or update_card.`,
@@ -304,7 +322,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     }
   )
 
-  server.registerTool(
+  tool(
     'update_card',
     {
       description: `${description('update_card')} Front and back take the same HTML as add_cards: formatting, colors, tables, formulas, code and images (see add_cards).`,
@@ -330,13 +348,13 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     }
   )
 
-  server.registerTool(
+  tool(
     'suspend_cards',
     { description: description('suspend_cards'), inputSchema: { ids, suspended: z.boolean().default(true) } },
     ({ ids: cardIds, suspended }) => text({ undo_token: changing(() => service.setSuspended(cardIds, suspended)) })
   )
 
-  server.registerTool(
+  tool(
     'move_cards',
     { description: description('move_cards'), inputSchema: { ids, deck_id: deckId } },
     ({ ids: cardIds, deck_id }) => {
@@ -345,13 +363,13 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     }
   )
 
-  server.registerTool(
+  tool(
     'delete_cards',
     { description: description('delete_cards'), inputSchema: { ids }, annotations: { destructiveHint: true } },
     ({ ids: cardIds }) => text({ deleted: cardIds.length, undo_token: changing(() => service.deleteCards(cardIds)) })
   )
 
-  server.registerTool(
+  tool(
     'undo_change',
     { description: description('undo_change'), inputSchema: { token: z.number().int() } },
     ({ token }) => {
@@ -364,7 +382,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     }
   )
 
-  server.registerTool(
+  tool(
     'get_stats',
     {
       description: description('get_stats'),
@@ -378,7 +396,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     }
   )
 
-  server.registerTool(
+  tool(
     'study_next',
     { description: description('study_next'), inputSchema: { deck_id: deckId }, annotations: { readOnlyHint: true } },
     ({ deck_id }) => {
@@ -396,7 +414,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
     }
   )
 
-  server.registerTool(
+  tool(
     'answer_card',
     {
       description: description('answer_card'),
@@ -407,8 +425,6 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
       return text(leech ? 'Answered. The card is now a leech (forgotten again and again) and was tagged "leech".' : 'Answered.')
     }
   )
-
-  return server
 }
 
 /** Same length and content, without leaking where it differs. */

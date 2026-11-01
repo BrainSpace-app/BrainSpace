@@ -12,6 +12,25 @@ TypeScript and SQLite. The scheduler is a TypeScript port of Anki's (v3 schedule
 - Print a deck as a PDF study sheet, in four designs
 - Dialog mode (macOS): an OpenAI model quizzes you by voice; the API key is set in Settings
 - An MCP server for AI assistants such as Claude (off until switched on in Settings)
+- A study assistant (Assistant in the sidebar, Ask AI on decks and cards) that explains topics, practices with you
+  and makes flashcards, using your own Claude Code, see below
+
+## Study assistant
+
+The assistant runs [Claude Code](https://code.claude.com/docs/en/setup) through the Claude Agent SDK
+(`@anthropic-ai/claude-agent-sdk`). Install Claude Code yourself and run `claude` once in a terminal to sign in with
+your Claude subscription; BrainSpace finds it on `PATH` (or at the path set in Settings › Study assistant), never
+installs or updates it, has no sign-in of its own and stores no credentials. `ANTHROPIC_API_KEY` and
+`ANTHROPIC_AUTH_TOKEN` are removed from Claude Code's environment, so it always uses the subscription.
+
+- Your messages, and the decks and cards Claude reads to answer them, are sent to Anthropic; your subscription's
+  usage limits apply.
+- Claude gets only BrainSpace's tools, from an MCP server inside the app (no port, no token): no shell, files, web,
+  plugins or settings, in an empty folder of its own (`assistant/` in the data folder). Reading decks and cards and
+  adding cards run right away; editing, moving, pausing or deleting cards or decks, changing deck options and
+  recording study ratings show a preview first and only happen when you accept it.
+- Conversations are stored in the database (`chat_conversations`, `chat_messages`); delete one from its ⋯ menu in
+  the Assistant.
 
 Not ported yet: filtered decks, preview mode, the load balancer and FSRS parameter optimisation.
 
@@ -35,7 +54,7 @@ Data: `pnpm dev` keeps the database and images in `data/` (not in Git), the pack
 
 - `src/shared/scheduler/` - the scheduler, pure TypeScript (Anki's state machine, `fsrs.ts` from fsrs-rs)
 - `src/main/` - the main process (Bun): storage (`db.ts`), operations (`service.ts`), the UI's calls
-  (`handlers.ts`), menu, MCP server, import and dialog mode
+  (`handlers.ts`), menu, MCP server, study assistant (`chat.ts`), import and dialog mode
 - `src/renderer/` - the React UI; `bridge.ts` makes `window.api` from the RPC
 - `src/shared/` - code for both sides: RPC messages, CSV, card HTML, shortcuts
 - `native/` - the macOS helpers in Swift; `scripts/` - the dev server and build hooks; `resources/` - icons

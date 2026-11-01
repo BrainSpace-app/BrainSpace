@@ -19,6 +19,26 @@ interface CardRow {
   deck_name?: string
 }
 
+export interface ChatConversationRow {
+  id: number
+  title: string
+  session_id: string | null
+  model: string | null
+  created_at: number
+  updated_at: number
+}
+
+export interface ChatMessageRow {
+  id: number
+  conversation_id: number
+  role: string
+  text: string
+  status: string
+  /** JSON: the message's tool, attachments or error. */
+  data: string | null
+  created_at: number
+}
+
 export interface StoredCard extends ScheduledCard {
   deckId: number
   deckName: string
@@ -389,6 +409,32 @@ export class Store {
           INSERT INTO sqlite_sequence (name, seq) SELECT 'revlog', IFNULL(MAX(id), 0) FROM revlog;
         `)
         this.db.pragma('user_version = 11')
+      })()
+    }
+    if (version < 12) {
+      this.db.transaction(() => {
+        // the study assistant's conversations; `data` holds a message's tool, attachments or error as JSON
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS chat_conversations (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            title      TEXT    NOT NULL,
+            session_id TEXT,             -- Claude Code's session, resumed by follow-ups
+            model      TEXT,             -- null: Claude Code's default
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS chat_messages (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id INTEGER NOT NULL REFERENCES chat_conversations (id) ON DELETE CASCADE,
+            role            TEXT    NOT NULL, -- user, assistant, tool, notice
+            text            TEXT    NOT NULL DEFAULT '',
+            status          TEXT    NOT NULL DEFAULT 'done', -- done, running, interrupted, error
+            data            TEXT,
+            created_at      INTEGER NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS chat_messages_conversation ON chat_messages (conversation_id, id);
+        `)
+        this.db.pragma('user_version = 12')
       })()
     }
   }
@@ -1058,6 +1104,62 @@ export class Store {
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})`
       )
       .all(deckId, this.scopeOrNull(deckId)) as HeatmapRow[]
+  }
+
+  // --- the study assistant's conversations ---
+
+  chatConversations(): ChatConversationRow[] {
+    return this.db.prepare(`SELECT * FROM chat_conversations ORDER BY updated_at DESC, id DESC`).all() as ChatConversationRow[]
+  }
+
+  chatConversation(id: number): ChatConversationRow | null {
+    return (this.db.prepare(`SELECT * FROM chat_conversations WHERE id = ?`).get(id) as ChatConversationRow | undefined) ?? null
+  }
+
+  createChatConversation(title: string, now: number): ChatConversationRow {
+    const { lastInsertRowid } = this.db
+      .prepare(`INSERT INTO chat_conversations (title, created_at, updated_at) VALUES (?, ?, ?)`)
+      .run(title, now, now)
+    return this.chatConversation(Number(lastInsertRowid))!
+  }
+
+  /** Changes what is given; `session_id` and `model` take null to clear them. */
+  updateChatConversation(id: number, change: Partial<Pick<ChatConversationRow, 'title' | 'session_id' | 'model' | 'updated_at'>>): void {
+    const keys = Object.keys(change) as (keyof typeof change)[]
+    if (!keys.length) return
+    this.db
+      .prepare(`UPDATE chat_conversations SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+      .run(...keys.map((k) => change[k]), id)
+  }
+
+  deleteChatConversation(id: number): void {
+    this.db.prepare(`DELETE FROM chat_conversations WHERE id = ?`).run(id)
+  }
+
+  addChatMessage(m: Omit<ChatMessageRow, 'id'>): ChatMessageRow {
+    const { lastInsertRowid } = this.db
+      .prepare(`INSERT INTO chat_messages (conversation_id, role, text, status, data, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(m.conversation_id, m.role, m.text, m.status, m.data, m.created_at)
+    return { ...m, id: Number(lastInsertRowid) }
+  }
+
+  updateChatMessage(id: number, change: Partial<Pick<ChatMessageRow, 'text' | 'status' | 'data'>>): void {
+    const keys = Object.keys(change) as (keyof typeof change)[]
+    if (!keys.length) return
+    this.db.prepare(`UPDATE chat_messages SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => change[k]), id)
+  }
+
+  /** The newest `limit` messages before `beforeId` (all when null), oldest first. */
+  chatMessages(conversationId: number, beforeId: number | null, limit: number): ChatMessageRow[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM chat_messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?`)
+      .all(conversationId, beforeId ?? Number.MAX_SAFE_INTEGER, limit) as ChatMessageRow[]
+    return rows.reverse()
+  }
+
+  /** After a restart: turns that were running when the app ended were interrupted. */
+  interruptRunningChats(): number {
+    return this.db.prepare(`UPDATE chat_messages SET status = 'interrupted' WHERE status = 'running'`).run().changes
   }
 
   // --- settings ---
