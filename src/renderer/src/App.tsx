@@ -55,6 +55,8 @@ export function App() {
   const toastId = useRef(0)
 
   const notify = useCallback<Notify>((message, kind = 'ok', undo) => {
+    // also where the start check (smoke.ts) sees errors that are handled by showing them
+    if (kind === 'error') console.error(message)
     const id = ++toastId.current
     setToast({ id, message, kind, undo })
     // leave time to reach the Undo button

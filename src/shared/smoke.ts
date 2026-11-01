@@ -12,6 +12,6 @@ export interface SmokeReport {
   api: boolean
   /** React rendered into #root */
   rendered: boolean
-  /** uncaught errors, unhandled rejections and console.error calls in the window since it loaded */
+  /** uncaught errors, unhandled rejections, console.error calls and error toasts in the window since it loaded */
   errors: string[]
 }
