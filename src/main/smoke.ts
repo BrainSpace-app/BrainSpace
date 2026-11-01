@@ -1,7 +1,7 @@
 import type { BrowserView } from 'electrobun/main'
 import { existsSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { SMOKE_CHECK_FUNCTION, type SmokeReport } from '../shared/smoke'
+import { SMOKE_CHECK_FUNCTION, SMOKE_MODE_FLAG, type SmokeReport } from '../shared/smoke'
 
 /**
  * Start check for CI (BRAINSPACE_SMOKE_TEST=1, see scripts/smoke.mjs): once the window has loaded
@@ -14,6 +14,13 @@ import { SMOKE_CHECK_FUNCTION, type SmokeReport } from '../shared/smoke'
  * launcher still quits with exit code 0. Without the file the check has failed.
  */
 export const smokeTest = process.env.BRAINSPACE_SMOKE_TEST === '1'
+
+/**
+ * Tells the window it is in the check. A preload script, because it runs before the page's scripts, so
+ * renderer/src/smokeCapture.ts can collect errors from the start; if it ever stops doing so, the window does not
+ * answer and the check fails.
+ */
+export const smokePreload = `window.${SMOKE_MODE_FLAG} = true`
 
 const TIMEOUT_MS = 60_000
 // time for React to render and the first RPC calls to answer after the load event

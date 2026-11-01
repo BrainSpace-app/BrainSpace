@@ -13,7 +13,7 @@ import { MediaStore } from './media'
 import { startMediaServer } from './mediaServer'
 import { buildMenu, type WindowAction } from './menu'
 import { Service } from './service'
-import { smokeReport, smokeTest, startSmokeTest, watchSmokeTest } from './smoke'
+import { smokePreload, smokeReport, smokeTest, startSmokeTest, watchSmokeTest } from './smoke'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images, and connects
 // the window to the service through RPC.
@@ -89,6 +89,7 @@ win = new BrowserWindow({
   // the Vite dev server while developing (scripts/dev.mjs), else the built window
   url: process.env.BRAINSPACE_RENDERER_URL || 'views://mainview/index.html',
   titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+  preload: smokeTest ? smokePreload : null,
   rpc
 })
 if (smokeTest) watchSmokeTest(win.webview, databasePath)

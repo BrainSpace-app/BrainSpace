@@ -47,8 +47,9 @@ Electrobun's own Linux installer (`*-Setup.tar.gz`) and the update files are not
 `pnpm smoke <package>` starts a packaged app (a .deb, .zip, .tar.zst or AppImage, an app folder or the launcher)
 with `BRAINSPACE_SMOKE_TEST=1` and an empty `BRAINSPACE_DATA_DIR`: once the window has loaded, the app asks it
 whether it rendered without errors, checks that the database was created, writes `smoke-result.json` into the data
-folder and quits with exit code 0 or 1 (`src/main/smoke.ts`, `src/renderer/src/smoke.ts`). On Linux it runs
-under `xvfb-run` when that is installed. `pnpm check:binaries <package>` checks that a package holds exactly one
+folder and quits with exit code 0 or 1 (`src/main/smoke.ts`, `src/renderer/src/smoke.ts`,
+`src/renderer/src/smokeCapture.ts`). On Linux it runs under `xvfb-run` when that is installed.
+`pnpm check:binaries <package>` checks that a package holds exactly one
 Bun (whose `bun:sqlite` is the app's SQLite) and only executables and libraries for its own system and
 architecture, and no better-sqlite3 or other Node addon (only the tests use better-sqlite3).
 
