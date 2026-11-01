@@ -5,7 +5,7 @@
 //   macOS    BrainSpace-<version>-macos-<arch>.dmg            Electrobun's .dmg, renamed
 //   Windows  BrainSpace-<version>-win-<arch>-Setup.zip        Electrobun's installer (Setup.exe and its payload)
 //            BrainSpace-<version>-win-<arch>.zip              the app itself, to run from any folder
-//   Linux    brainspace_<version>_<amd64|arm64>.deb           the app in /opt/BrainSpace, started as `brainspace`
+//   Linux    brainspace_<debian version>_<amd64|arm64>.deb    the app in /opt/BrainSpace, started as `brainspace`
 //            BrainSpace-<version>-linux-<arch>.AppImage       the app in one file (needs appimagetool)
 //
 // Electrobun's own Linux installer (a .tar.gz with a self-extracting `installer`) and its update files
@@ -23,6 +23,7 @@ import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { zipSync } from 'fflate'
 import { extractTarZst } from './lib/archive.mjs'
+import { debianVersion } from './lib/debian.mjs'
 
 const { values } = parseArgs({ options: { 'no-appimage': { type: 'boolean', default: false } } })
 const root = join(import.meta.dirname, '..')
@@ -87,6 +88,7 @@ Categories=Education;
 
 function deb(app) {
   const debArch = { x64: 'amd64', arm64: 'arm64' }[arch]
+  const debVersion = debianVersion(version)
   const pkg = join(work, 'deb')
   rmSync(pkg, { recursive: true, force: true })
   cpSync(app, join(pkg, 'opt/BrainSpace'), { recursive: true, verbatimSymlinks: true })
@@ -105,7 +107,7 @@ function deb(app) {
   writeFileSync(
     join(pkg, 'DEBIAN/control'),
     `Package: brainspace
-Version: ${version}
+Version: ${debVersion}
 Architecture: ${debArch}
 Maintainer: BrainSpace <noreply@brainspace.invalid>
 Installed-Size: ${kib}
@@ -116,7 +118,7 @@ Homepage: https://github.com/JulianWer/BrainSpace
 Description: ${description}
 `
   )
-  const out = join(release, `brainspace_${version}_${debArch}.deb`)
+  const out = join(release, `brainspace_${debVersion}_${debArch}.deb`)
   run('dpkg-deb', ['--build', '--root-owner-group', '-Zxz', pkg, out])
   return out
 }

@@ -33,7 +33,7 @@ the release packages in `dist/release/`:
 | ------- | -------- |
 | macOS   | `BrainSpace-<version>-macos-<arch>.dmg` (Electrobun's) |
 | Windows | `BrainSpace-<version>-win-<arch>-Setup.zip` (Electrobun's installer, a Setup.exe with its payload), `BrainSpace-<version>-win-<arch>.zip` (the app itself, runs from any folder) |
-| Linux   | `brainspace_<version>_<amd64\|arm64>.deb` (installs to `/opt/BrainSpace`, starts as `brainspace`), `BrainSpace-<version>-linux-<arch>.AppImage` |
+| Linux   | `brainspace_<debian version>_<amd64\|arm64>.deb` (installs to `/opt/BrainSpace`, starts as `brainspace`), `BrainSpace-<version>-linux-<arch>.AppImage` |
 
 Electrobun's stable build in `out/app/` is only a launcher that unpacks the app from an archive on first start
 (into `~/.local/share/com.brainspace.app` on Linux); the .deb, the AppImage and the Windows .zip are made from
@@ -43,6 +43,10 @@ PATH; `pnpm dist:packages --no-appimage` skips it). The Linux packages use the s
 (`libwebkit2gtk-4.1-0`, `libgtk-3-0t64`, `libsoup-3.0-0`, `libayatana-appindicator3-1`), which the .deb depends on.
 Electrobun's own Linux installer (`*-Setup.tar.gz`) and the update files are not released: the app has no
 `release.baseUrl`, so it does not update itself.
+
+The .deb's version is the SemVer version in Debian's order (`scripts/lib/debian.mjs`): `0.1.0-beta.1` becomes
+`0.1.0~beta.1`, which apt treats as older than `0.1.0`. On a GitHub release its file name shows a `.` in place of
+the `~`, as GitHub renames such characters in uploads; the version inside the package stays the same.
 
 `pnpm smoke <package>` starts a packaged app (a .deb, .zip, .tar.zst or AppImage, an app folder or the launcher)
 with `BRAINSPACE_SMOKE_TEST=1` and an empty `BRAINSPACE_DATA_DIR`: once the window has loaded, the app asks it
