@@ -148,6 +148,91 @@ export interface PrintResult {
   pdf: boolean
 }
 
+/** How to write a deck file (.bsdeck). */
+export interface DeckFileOptions {
+  /** Include the scheduling state, review history and suspension of the cards. */
+  progress: boolean
+  /** Who made the deck, shown when it is imported; empty for none. */
+  author?: string
+  /** Only these cards of the deck (no subdecks): sharing single cards. */
+  cardIds?: number[]
+}
+
+/** The deck file the options would make. */
+export interface DeckFileInfo {
+  /** Its size. */
+  bytes: number
+  decks: number
+  cards: number
+  images: number
+}
+
+/** What importing a deck file would do. */
+export interface DeckFilePlan {
+  /** The deck was imported before: this is an update of it. */
+  update: boolean
+  /** The top deck here, when this is an update. */
+  deckId: number | null
+  decks: { add: number; update: number }
+  /** `unchanged`: the same content as here, or changed only here (the receiver's edits stay). */
+  cards: { add: number; update: number; unchanged: number }
+  /** Cards that came with an earlier version of the deck and are not in this one. */
+  removed: { id: number; front: string }[]
+  /** Cards changed both here and by the sharer: the import keeps the version here unless told otherwise. */
+  conflicts: { uid: string; mine: { front: string; back: string }; theirs: { front: string; back: string } }[]
+  /** Cards whose progress from the file could be taken over: new ones, and ones never studied here. */
+  progress: number
+}
+
+/** An opened deck file, before importing it. */
+export interface DeckFilePreview {
+  /** Identifies the file for `importDeckFile`. */
+  token: number
+  fileName: string
+  name: string
+  icon: string | null
+  description: string
+  author: string | null
+  /** Epoch ms. */
+  exportedAt: number
+  decks: number
+  cards: number
+  /** The file includes the sharer's learning progress. */
+  progress: boolean
+  /** The background image of the top deck. */
+  cover: { name: string; data: Uint8Array } | null
+  /** What the file holds that this version does not know (it is from a newer BrainSpace); it is skipped. */
+  skipped: string[]
+  plan: DeckFilePlan
+}
+
+/** The user's choices for importing a deck file. */
+export interface DeckFileChoices {
+  /** Take over the progress from the file, where there is none here. */
+  progress: boolean
+  /** Removed cards (`DeckFilePlan.removed`) to delete. */
+  deleteRemoved: number[]
+  /** Conflicting cards to take the sharer's version of. */
+  takeTheirs: string[]
+  /** The deck to put a new deck in; none for the top level. A deck imported before stays where it is. */
+  parentId?: number | null
+}
+
+export interface DeckFileResult {
+  /** The top deck, here. */
+  deckId: number
+  decksAdded: number
+  decksUpdated: number
+  added: number
+  updated: number
+  removed: number
+  /** Cards that took over their progress from the file. */
+  progress: number
+  images: number
+  /** For `undoChange`: takes the whole import back. */
+  undoToken: number
+}
+
 export interface ExportResult {
   count: number
   path: string
@@ -161,6 +246,8 @@ export type MenuCommand =
   | 'importCsv'
   | 'exportDeck'
   | 'exportAll'
+  | 'importDeckFile'
+  | 'exportDeckFile'
   | 'print'
   | 'backup'
   | 'settings'
@@ -239,6 +326,17 @@ export interface BrainSpaceApi {
   importCsv(deckId: number): Promise<ImportResult | null>
   exportCsv(deckId: number | null): Promise<ExportResult | null>
   backup(): Promise<string | null>
+  /** The deck file the options would make, for its size, before saving it. */
+  deckFileInfo(deckId: number, options: DeckFileOptions): Promise<DeckFileInfo>
+  /** Saves the deck with its subdecks (or the chosen cards) as a deck file (.bsdeck). */
+  exportDeckFile(deckId: number, options: DeckFileOptions): Promise<ExportResult | null>
+  /**
+   * Opens a deck file and shows what importing it would do; nothing changes yet. It asks for the file, or with
+   * `fromFinder` takes the one opened in Finder (null when there is none).
+   */
+  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | null>
+  /** Imports the deck file opened with `openDeckFile`; `onDeckFileProgress` tells how far it is. */
+  importDeckFile(token: number, choices: DeckFileChoices): Promise<DeckFileResult>
   /**
    * Asks where to save a study sheet's PDF (null when cancelled). Without a way to make PDFs (no Chromium browser
    * on Linux), the sheet will open in the browser instead.
@@ -258,6 +356,10 @@ export interface BrainSpaceApi {
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
   onDataChanged(handler: () => void): () => void
+  /** The progress of `importDeckFile`. Returns the unsubscribe function. */
+  onDeckFileProgress(handler: (progress: ImportProgress) => void): () => void
+  /** Called when a deck file was opened in Finder; `openDeckFile(true)` takes it. Returns the unsubscribe function. */
+  onDeckFileOpened(handler: () => void): () => void
 
   /** The dialog mode's settings; the API key itself stays in the main process. */
   dialogStatus(): Promise<DialogStatus>

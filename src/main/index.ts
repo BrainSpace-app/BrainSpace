@@ -2,9 +2,11 @@ import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrob
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
+import { EXTENSION } from './deckFile'
 import { DialogController } from './dialog'
 import { createHandlers, type Handlers } from './handlers'
 import { McpController } from './mcp'
@@ -52,7 +54,26 @@ const emit = (name: string, payload?: unknown): void => {
 // tell the window when an AI assistant changed something through MCP, so it reloads
 const mcp = new McpController(service, media, () => emit('data:changed'))
 const voice = new DialogController(service, media)
-const handlers: Handlers = createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base }, emit)
+
+// a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
+// before the window has loaded; the window takes it when told, or when it loads
+let openedFile: string | null = null
+Electrobun.events.on('open-url', (e) => {
+  const url = new URL(e.data.url)
+  if (url.protocol !== 'file:' || !url.pathname.endsWith(`.${EXTENSION}`)) return
+  openedFile = fileURLToPath(url)
+  emit('deckFile:opened')
+})
+const takeOpenedFile = (): string | null => {
+  const path = openedFile
+  openedFile = null
+  return path
+}
+
+const handlers: Handlers = createHandlers(
+  { service, store, media, mcp, voice, mediaBase: mediaServer.base, takeOpenedFile },
+  emit
+)
 
 const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
   maxRequestTime: MAX_REQUEST_TIME,

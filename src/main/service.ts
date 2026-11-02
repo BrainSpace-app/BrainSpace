@@ -2,16 +2,22 @@ import type {
   CardInput,
   CardRecord,
   CardView,
+  DeckFileChoices,
+  DeckFileOptions,
+  DeckFileResult,
   DeckInfo,
   DeckLook,
   DeckOptions,
   ExportResult,
+  ImportProgress,
   ImportResult,
   StudySession
 } from '../shared/api'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
 import type { Rating } from '../shared/scheduler'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
+import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
+import type { MediaStore } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
 import {
   DEFAULT_CONFIG,
@@ -63,11 +69,8 @@ const record = (card: StoredCard): CardRecord => ({
   lapses: lapsesOf(card)
 })
 
-/** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks. */
-interface Snapshot {
-  cards: CardsSnapshot
-  decks?: DeckSnapshot[]
-}
+/** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks; or what an import did. */
+type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo }
 
 /** The app's operations, independent of Electrobun so they can be tested. */
 export class Service {
@@ -249,7 +252,8 @@ export class Service {
     const snapshot = this.undoStack.get(token)
     if (!snapshot) throw new Error('This change can no longer be undone')
     let relocated = 0
-    if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
+    if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
+    else if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
     else relocated = this.store.restoreCards(snapshot.cards)
     this.undoStack.delete(token)
     return { relocated }
@@ -414,6 +418,23 @@ export class Service {
   importText(text: string, deckId: number): ImportResult {
     const { cards, skipped } = cardsFromRows(parseCsv(text))
     return { ...this.store.importCards(cards, deckId, this.clock()), skipped }
+  }
+
+  /** The deck with its subdecks, or the chosen cards of it, as a deck file (see deckFile.ts). */
+  packDeck(media: MediaStore, deckId: number, options: DeckFileOptions, app: string): DeckFile {
+    return packDeck(this.store, media, deckId, options, app, this.clock())
+  }
+
+  /** Imports a deck file; the result's token takes the whole import back with `undoChange`. */
+  async importDeckFile(
+    media: MediaStore,
+    file: DeckFile,
+    choices: DeckFileChoices,
+    onProgress?: (progress: ImportProgress) => void
+  ): Promise<DeckFileResult> {
+    if (choices.parentId != null && !this.decks().some((d) => d.id === choices.parentId)) throw new Error('That deck does not exist')
+    const { result, undo } = await applyImport(this.store, media, file, choices, this.clock(), onProgress)
+    return { ...result, undoToken: this.remember({ imported: undo }) }
   }
 
   exportText(deckId: number | null): { text: string; count: number } {
