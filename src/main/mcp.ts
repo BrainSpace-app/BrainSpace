@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
-import { createServer, type IncomingMessage, type Server } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, extname } from 'node:path'
 import { z } from 'zod'
 import type { CardRecord, DeckInfo } from '../shared/api'
@@ -453,9 +453,8 @@ export class McpController {
   async start(): Promise<void> {
     const { port, token } = this.config()
     this.error = null
-    // the handler catches its own errors, so its promise never rejects
-    // eslint-disable-next-line @typescript-eslint/no-misused-promises
-    const http = createServer(async (req, res) => {
+    // catches its own errors, so its promise never rejects
+    const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
       if (!req.url?.startsWith(PATH)) return void res.writeHead(404).end()
       if (!tokenMatches(req, token)) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('Missing or wrong token')
       try {
@@ -477,7 +476,8 @@ export class McpController {
         console.error('MCP request failed', e)
         if (!res.headersSent) res.writeHead(500).end()
       }
-    })
+    }
+    const http = createServer((req, res) => void handle(req, res))
     await new Promise<void>((resolve) => {
       http.once('error', (e: NodeJS.ErrnoException) => {
         this.error = e.code === 'EADDRINUSE' ? `Port ${port} is in use by another program` : e.message
