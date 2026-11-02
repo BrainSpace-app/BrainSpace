@@ -1,14 +1,26 @@
 # BrainSpace
 
-Spaced-repetition flashcards built with [Electrobun](https://electrobun.dev), React, TypeScript and SQLite.
-The scheduler is a TypeScript port of Anki's.
+Spaced-repetition flashcards for macOS, Windows and Linux, built with [Electrobun](https://electrobun.dev), React,
+TypeScript and SQLite. The scheduler is a TypeScript port of Anki's (v3 scheduler, FSRS-6 or SM-2).
 
-## Commands
+## Features
+
+- Nested decks with their own options, study with keyboard shortcuts, tags, search and statistics
+- Deck dashboards with a layout you can edit, icons and background images
+- A rich text card editor with tables, formulas (MathJax), code (highlight.js) and images
+- Import of Anki `.apkg` packages and CSV/TSV, export and database backup
+- Print a deck as a PDF study sheet, in four designs
+- Dialog mode (macOS): an OpenAI model quizzes you by voice; the API key is set in Settings
+- An MCP server for AI assistants such as Claude (off until switched on in Settings)
+
+Not ported yet: filtered decks, preview mode, the load balancer and FSRS parameter optimisation.
+
+## Development
 
 ```sh
 pnpm install
 pnpm dev        # run the app; the UI hot-reloads, main process changes restart it
-pnpm test       # tests (the scheduler's are ported from Anki and fsrs-rs)
+pnpm test
 pnpm typecheck
 pnpm lint       # ESLint (eslint.config.js)
 pnpm build      # a development build of the app into out/app/
@@ -18,11 +30,11 @@ pnpm smoke <package>    # start check of a packaged app (scripts/smoke.mjs)
 pnpm check:binaries <package>  # only this system's binaries in a package (scripts/check-binaries.mjs)
 ```
 
-The main process runs in [Bun](https://bun.sh), the window in the system's webview (WebKit on macOS and
-Linux, WebView2 on Windows), so the app is small: about 33 MB as a .dmg. Electrobun's toolchain (Hutch) is
-installed by the `electrobun` package into `~/.hutch`; `electrobun prepare`, run by the scripts, puts its SDK
-into `.hutch/devkit/` (not in Git), where `electrobun/main` and `electrobun/view` are imported from. `pnpm dist`
-builds for the system it runs on; build the Windows and Linux apps there (or in CI).
+The macOS helpers in `native/` (speech recognition, PDF printing) need the Xcode command line tools. The
+unsigned macOS app opens after a right-click › Open the first time.
+
+Data: `pnpm dev` keeps the database and images in `data/` (not in Git), the packaged app in
+`~/Library/Application Support/BrainSpace`. `BRAINSPACE_DATA_DIR` overrides both.
 
 ## Packages and CI
 
@@ -189,21 +201,6 @@ Every review is stored in `revlog`, so parameters can be fitted later.
 
 ## License
 
-The files in `src/shared/scheduler/` other than `fsrs.ts` are ported from Anki, which is AGPL-3.0-or-later.
-Code derived from them must also be AGPL-licensed if you distribute it.
-`fsrs.ts` is ported from fsrs-rs (BSD-3-Clause).
-
-Data: run from the project (`pnpm dev`), the SQLite database and the images are in `data/`
-inside the project (excluded from Git). The packaged app keeps them in `~/Library/Application Support/BrainSpace`,
-since it cannot write inside its own bundle. `BRAINSPACE_DATA_DIR=/some/folder` overrides both. The two
-locations are separate copies; copy `brainspace.db` and `media/` across to move data between them.
-
-BrainSpace runs on macOS, Windows and Linux. Three things are macOS only for now and are hidden elsewhere: the
-dialog mode (it listens with macOS's speech recognition), the "System voice (Siri)" option, and inserting HEIC
-photos (converted with macOS's `sips`). Shortcuts show as ⌘ on the Mac and Ctrl elsewhere. Linux has no
-application menu; its commands are in the window as well.
-
-The `.app` from `pnpm dist` is not signed (there is no Apple developer certificate). macOS opens it after a
-right-click › Open the first time. Electrobun bundles the main process with its packages, so the app needs no
-`node_modules`; only the main process's packages are `dependencies`, the UI's are bundled by Vite and listed as
-`devDependencies` (with better-sqlite3, which only the tests use).
+[AGPL-3.0-or-later](LICENSE): the scheduler is ported from Anki, which is AGPL-licensed.
+`src/shared/scheduler/fsrs.ts` is ported from [fsrs-rs](https://github.com/open-spaced-repetition/fsrs-rs)
+(BSD-3-Clause, Copyright (c) 2023, Open Spaced Repetition).
