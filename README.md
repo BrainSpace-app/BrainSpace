@@ -45,8 +45,11 @@ Electrobun's own Linux installer (`*-Setup.tar.gz`) and the update files are not
 `release.baseUrl`, so it does not update itself.
 
 The .deb's version is the SemVer version in Debian's order (`scripts/lib/debian.mjs`): `0.1.0-beta.1` becomes
-`0.1.0~beta.1`, which apt treats as older than `0.1.0`. On a GitHub release its file name shows a `.` in place of
-the `~`, as GitHub renames such characters in uploads; the version inside the package stays the same.
+`0.1.0~beta.1`, which apt treats as older than `0.1.0`. Only versions that keep their SemVer order in dpkg are
+accepted: `x.y.z`, or `x.y.z-<prerelease>` with dot-separated numbers (no leading zeros) and the words `alpha`, `beta`
+and `rc`. Anything else (`1.0.0-beta-1`, `1.0.0-rc1`, `1.0.0+build.5`) fails `pnpm test` and `pnpm dist:packages` on
+every system. On a GitHub release the .deb's file name shows a `.` in place of the `~`, as GitHub renames such characters
+in uploads; the version inside the package stays the same.
 
 `pnpm smoke <package>` starts a packaged app (a .deb, .zip, .tar.zst or AppImage, an app folder or the launcher)
 with `BRAINSPACE_SMOKE_TEST=1` and an empty `BRAINSPACE_DATA_DIR`: once the window has loaded, the app asks it

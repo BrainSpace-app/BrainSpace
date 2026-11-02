@@ -35,6 +35,8 @@ const os = { darwin: 'macos', win32: 'win', linux: 'linux' }[process.platform]
 const arch = process.arch
 if (!os || !['x64', 'arm64'].includes(arch)) throw new Error(`unsupported system ${process.platform}-${arch}`)
 const name = (suffix) => `BrainSpace-${version}-${os}-${arch}${suffix}`
+// here, not in deb(): a version the .deb cannot have stops the packaging on every system, before anything is unpacked
+const debVersion = debianVersion(version)
 
 /** The one file in dist/ whose name matches, else an error. */
 function distFile(pattern) {
@@ -88,7 +90,6 @@ Categories=Education;
 
 function deb(app) {
   const debArch = { x64: 'amd64', arm64: 'arm64' }[arch]
-  const debVersion = debianVersion(version)
   const pkg = join(work, 'deb')
   rmSync(pkg, { recursive: true, force: true })
   cpSync(app, join(pkg, 'opt/BrainSpace'), { recursive: true, verbatimSymlinks: true })
