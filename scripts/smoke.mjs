@@ -94,12 +94,32 @@ if (process.platform === 'linux') {
 
 console.log(`starting ${cmd} ${args.join(' ')}`)
 console.log(`data folder ${dataDir}`)
-const child = spawn(cmd, args, { env, stdio: ['ignore', 'inherit', 'inherit'] })
+// in a process group of its own, for stopApp (not on Windows, where detached means a console of its own)
+const child = spawn(cmd, args, { env, stdio: ['ignore', 'inherit', 'inherit'], detached: process.platform !== 'win32' })
+
+/**
+ * Kills the app and what it started. The child alone is not enough: it is the launcher, or xvfb-run around that,
+ * and the launcher keeps the app in a child process.
+ */
+function stopApp() {
+  if (process.platform === 'win32') {
+    // no process groups; taskkill follows the child processes
+    if (spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' }).status !== 0) child.kill('SIGKILL')
+    return
+  }
+  try {
+    process.kill(-child.pid, 'SIGKILL')
+  } catch {
+    // already gone
+  }
+}
 
 const timer = setTimeout(() => {
   console.error(`FAIL the app did not quit within ${timeoutMs / 1000} s`)
-  child.kill('SIGKILL')
+  stopApp()
 }, timeoutMs)
+// in its own group the app does not get a Ctrl-C or a cancelled CI job's signal; 'close' below then ends this script
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, stopApp)
 
 child.on('error', (e) => console.error(`FAIL could not start the app: ${e.message}`))
 child.on('close', (code, signal) => {

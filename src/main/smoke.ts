@@ -10,8 +10,8 @@ import { SMOKE_CHECK_FUNCTION, SMOKE_MODE_FLAG, type SmokeReport } from '../shar
  * quit, so the before-quit cleanup in index.ts runs.
  *
  * The result is also written to smoke-result.json in the data folder: the main process runs in a worker of
- * Electrobun's launcher, and when that worker dies while loading (an error at the top level of index.ts), the
- * launcher still quits with exit code 0. Without the file the check has failed.
+ * Electrobun's launcher, and when that worker dies before it has seen the handlers below, the launcher still quits
+ * with exit code 0. Without the file the check has failed.
  */
 export const smokeTest = process.env.BRAINSPACE_SMOKE_TEST === '1'
 
@@ -44,8 +44,9 @@ function finish(): void {
   process.exit(errors.length ? 1 : 0)
 }
 
-/** Fails on main-process errors and on a stuck start. Call before anything else runs. */
-export function startSmokeTest(): void {
+// Fails on main-process errors and on a stuck start. Here at the top level, because index.ts imports this module
+// first: its other imports' top-level code runs before any code of index.ts.
+if (smokeTest) {
   const fail = (what: string) => (e: unknown) => {
     errors.push(`${what}: ${e instanceof Error ? e.stack : String(e)}`)
     finish()

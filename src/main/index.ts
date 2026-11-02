@@ -1,3 +1,5 @@
+// first: importing it starts the start check for CI, and imports run in this order, before this file's own code
+import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
 import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrobun/main'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -13,7 +15,6 @@ import { MediaStore } from './media'
 import { startMediaServer } from './mediaServer'
 import { buildMenu, type WindowAction } from './menu'
 import { Service } from './service'
-import { smokePreload, smokeReport, smokeTest, startSmokeTest, watchSmokeTest } from './smoke'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images, and connects
 // the window to the service through RPC.
@@ -33,9 +34,6 @@ function appDataDirectory(): string {
   if (process.platform === 'win32') return process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming')
   return process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')
 }
-
-// the start check for CI (smoke.ts) watches for errors from here on
-if (smokeTest) startSmokeTest()
 
 /**
  * Where the database and the images are kept: BRAINSPACE_DATA_DIR if set (`pnpm dev` sets it to the project's
