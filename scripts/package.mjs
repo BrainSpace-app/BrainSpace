@@ -23,7 +23,7 @@ import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { zipSync } from 'fflate'
 import { extractTarZst } from './lib/archive.mjs'
-import { debianVersion } from './lib/debian.mjs'
+import { debianText, debianVersion } from './lib/debian.mjs'
 
 const { values } = parseArgs({ options: { 'no-appimage': { type: 'boolean', default: false } } })
 const root = join(import.meta.dirname, '..')
@@ -101,6 +101,14 @@ function deb(app) {
   writeFileSync(join(pkg, 'usr/share/applications/brainspace.desktop'), desktopEntry('brainspace'))
   mkdirSync(join(pkg, 'usr/share/pixmaps'), { recursive: true })
   copyFileSync(join(root, 'resources/icon.png'), join(pkg, 'usr/share/pixmaps/brainspace.png'))
+  mkdirSync(join(pkg, 'usr/share/doc/brainspace'), { recursive: true })
+  // the AGPL in full: Debian's /usr/share/common-licenses does not have it
+  writeFileSync(
+    join(pkg, 'usr/share/doc/brainspace/copyright'),
+    `${readFileSync(join(root, 'scripts/lib/debian-copyright'), 'utf8')}License: AGPL-3.0-or-later
+${debianText(readFileSync(join(root, 'LICENSE'), 'utf8'))}
+`
+  )
   normalizeModes(pkg)
   const kib = Math.ceil(walk(pkg).reduce((sum, f) => sum + statSync(f).size, 0) / 1024)
   mkdirSync(join(pkg, 'DEBIAN'))
@@ -117,6 +125,9 @@ Section: education
 Priority: optional
 Homepage: https://github.com/JulianWer/BrainSpace
 Description: ${description}
+${debianText(`BrainSpace is a desktop app for learning with flashcards. It schedules
+reviews with a TypeScript port of Anki's scheduler and the FSRS memory model.
+Cards and images are stored locally, in a SQLite database and a media folder.`)}
 `
   )
   const out = join(release, `brainspace_${debVersion}_${debArch}.deb`)

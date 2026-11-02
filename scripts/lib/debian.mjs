@@ -30,3 +30,12 @@ export function debianVersion(version) {
   }
   return version.replace('-', '~')
 }
+
+/** Text as a multi-line field of a Debian control or copyright file: indented, with " ." for an empty line. */
+export function debianText(text) {
+  return text
+    .trimEnd()
+    .split('\n')
+    .map((line) => (line.trim() ? ` ${line}` : ' .'))
+    .join('\n')
+}

@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { debianVersion } from './debian.mjs'
+import { debianText, debianVersion } from './debian.mjs'
 
 // oldest first, as SemVer orders them
 const ordered = [
@@ -92,5 +92,11 @@ describe('debianVersion', () => {
   it('supports the version in package.json', () => {
     const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
     expect(() => debianVersion(version)).not.toThrow()
+  })
+})
+
+describe('debianText', () => {
+  it('indents every line and marks empty ones, keeping further indentation', () => {
+    expect(debianText('one\n\n   two\n')).toBe(' one\n .\n    two')
   })
 })
