@@ -2,8 +2,8 @@
 // archive (.tar.zst, the whole app) and .zip files are read without system tools: Windows has no zstd, and the
 // same code then unpacks them on every system.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, normalize, sep } from 'node:path'
+import { chmodSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, normalize, relative, sep } from 'node:path'
 import { unzipSync } from 'fflate'
 import { decompress } from 'fzstd'
 
@@ -56,6 +56,12 @@ export function extractTarZst(file, dir) {
   for (const entry of readTarZst(file)) {
     const target = normalize(join(dir, entry.path))
     if (!target.startsWith(normalize(dir) + sep) && target !== normalize(dir)) throw new Error(`unsafe path ${entry.path}`)
+    // an entry never goes through a symlink, which could lead out of dir; a symlink itself only stays a link
+    let at = dir
+    for (const part of relative(dir, target).split(sep)) {
+      at = join(at, part)
+      if (lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`unsafe path ${entry.path}: ${part} is a symlink`)
+    }
     if (entry.type === 'dir') {
       mkdirSync(target, { recursive: true })
       continue

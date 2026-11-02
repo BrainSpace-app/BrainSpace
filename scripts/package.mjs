@@ -51,8 +51,9 @@ function unpackApp() {
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
   extractTarZst(distFile(new RegExp(`^stable-${os}-${arch}-.*\\.tar\\.zst$`)), dir)
-  const [app] = readdirSync(dir)
-  return join(dir, app)
+  const entries = readdirSync(dir)
+  if (entries.length !== 1) throw new Error(`expected one folder in the update archive, found ${entries.join(', ') || 'nothing'}`)
+  return join(dir, entries[0])
 }
 
 const run = (cmd, args, env = {}) => execFileSync(cmd, args, { stdio: 'inherit', env: { ...process.env, ...env } })

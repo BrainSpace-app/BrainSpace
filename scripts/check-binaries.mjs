@@ -77,9 +77,16 @@ const MACHO_CPU = { 0x01000007: 'x64', 0x0100000c: 'arm64' }
 /** The system-arch(s) an ELF, Mach-O or PE file is built for, or null for any other file. */
 function binaryTargets(file) {
   const fd = openSync(file, 'r')
+  try {
+    return targetsOf(fd)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function targetsOf(fd) {
   const b = Buffer.alloc(4096)
   const n = readSync(fd, b, 0, b.length, 0)
-  closeSync(fd)
   if (n < 64) return null
   if (b.readUInt32BE(0) === 0x7f454c46) {
     const machine = b.readUInt16LE(18)
@@ -98,9 +105,10 @@ function binaryTargets(file) {
     })
   }
   if (b.readUInt16BE(0) === 0x4d5a) {
-    const pe = b.readUInt32LE(0x3c)
-    if (pe + 6 > n || b.readUInt32BE(pe) !== 0x50450000) return null
-    const machine = b.readUInt16LE(pe + 4)
+    // the PE header can be anywhere in the file: the DOS header says where
+    const pe = Buffer.alloc(6)
+    if (readSync(fd, pe, 0, pe.length, b.readUInt32LE(0x3c)) < pe.length || pe.readUInt32BE(0) !== 0x50450000) return null
+    const machine = pe.readUInt16LE(4)
     return [`win32-${{ 0x8664: 'x64', 0xaa64: 'arm64' }[machine] ?? `pe-0x${machine.toString(16)}`}`]
   }
   return null
