@@ -37,6 +37,34 @@ export const TEXT_COLORS: [name: string, value: string][] = [
 /** Background colors: the same hues, light enough to read text on. */
 export const BACKGROUND_COLORS: [name: string, value: string][] = TEXT_COLORS.map(([name, value]) => [name, `${value}33`])
 
+/** A color's red, green and blue (0-255), for #hex, rgb()/rgba() and black or white; null for others. */
+function rgbOf(value: string): [number, number, number] | null {
+  const color = value.toLowerCase()
+  if (color === 'black') return [0, 0, 0]
+  if (color === 'white') return [255, 255, 255]
+  const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(color)?.[1]
+  if (hex) {
+    const digits = hex.length <= 4 ? [...hex].map((d) => d + d) : hex.match(/../g)!
+    return [0, 1, 2].map((i) => parseInt(digits[i], 16)) as [number, number, number]
+  }
+  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(color)
+  return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : null
+}
+
+/**
+ * Whether a color is the plain text or page color of wherever the text was copied from: (near) black text or
+ * (near) white background, as Anki cards pasted from a web page or PDF often have. Kept, it makes the text
+ * unreadable in the dark theme; without it the text takes the theme's own colors.
+ */
+function isPlainColor(name: string, value: string): boolean {
+  const rgb = rgbOf(value)
+  if (!rgb) return false
+  // a grey, not a dark or light hue such as navy or pale yellow
+  if (Math.max(...rgb) - Math.min(...rgb) > 24) return false
+  const lightness = (rgb[0] + rgb[1] + rgb[2]) / 3
+  return name === 'color' ? lightness < 80 : lightness > 230
+}
+
 /** Keeps the allowed declarations of a style attribute, or returns '' for none. */
 export function cleanStyle(style: string, tag: string): string {
   const kept: string[] = []
@@ -46,7 +74,8 @@ export function cleanStyle(style: string, tag: string): string {
     const value = rest.join(':').trim()
     if (name === 'text-align' && /^(left|center|right|justify)$/i.test(value) && ALIGNABLE.test(tag.toUpperCase()))
       kept.push(`text-align: ${value.toLowerCase()}`)
-    else if ((name === 'color' || name === 'background-color') && COLOR_VALUE.test(value)) kept.push(`${name}: ${value}`)
+    else if ((name === 'color' || name === 'background-color') && COLOR_VALUE.test(value) && !isPlainColor(name, value))
+      kept.push(`${name}: ${value}`)
   }
   return kept.join('; ')
 }
