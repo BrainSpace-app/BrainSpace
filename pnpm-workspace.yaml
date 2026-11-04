@@ -1,3 +1,6 @@
+packages:
+  # ESLint's plugins with their own TypeScript 6, see tools/eslint/index.js
+  - tools/eslint
 allowBuilds:
   # ships N-API prebuilds; no compile step needed (only the tests use it)
   better-sqlite3: false

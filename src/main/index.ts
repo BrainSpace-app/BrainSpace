@@ -1,8 +1,11 @@
+// first: importing it starts the start check for CI, and imports run in this order, before this file's own code
+import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
 import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrobun/main'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
+import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { DialogController } from './dialog'
@@ -39,7 +42,8 @@ function appDataDirectory(): string {
 const dataDir = process.env.BRAINSPACE_DATA_DIR || join(appDataDirectory(), 'BrainSpace')
 mkdirSync(dataDir, { recursive: true })
 
-const store = new Store(join(dataDir, 'brainspace.db'))
+const databasePath = join(dataDir, 'brainspace.db')
+const store = new Store(databasePath)
 const media = new MediaStore(join(dataDir, 'media'))
 const mediaServer = await startMediaServer(media)
 const service = new Service(store)
@@ -53,6 +57,8 @@ const emit = (name: string, payload?: unknown): void => {
 const mcp = new McpController(service, media, () => emit('data:changed'))
 const voice = new DialogController(service, media)
 const handlers: Handlers = createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base }, emit)
+// the window's answer to the start check
+if (smokeTest) handlers[SMOKE_REPORT_CHANNEL] = smokeReport
 
 const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
   maxRequestTime: MAX_REQUEST_TIME,
@@ -81,8 +87,10 @@ win = new BrowserWindow({
   // the Vite dev server while developing (scripts/dev.mjs), else the built window
   url: process.env.BRAINSPACE_RENDERER_URL || 'views://mainview/index.html',
   titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+  preload: smokeTest ? smokePreload : null,
   rpc
 })
+if (smokeTest) watchSmokeTest(win.webview, databasePath)
 
 const zoomSteps = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
 const zoom = (by: -1 | 0 | 1): void => {

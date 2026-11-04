@@ -100,7 +100,7 @@ export function toEditorHtml(html: string): string {
   let out = html.replace(/\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g, (f) => `\u0000${formulas.push(f) - 1}\u0000`)
   out = out.replace(/<!--[\s\S]*?-->/g, '')
   out = out.replace(/<(script|style|iframe|object|embed|template|svg|math|head|title|noscript)\b[\s\S]*?<\/\1\s*>/gi, '')
-  out = out.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)(\s[^<>]*)?\/?>/g, (match, close: string, rawTag: string, rest = '') => {
+  out = out.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)(\s[^<>]*)?\/?>/g, (match, close: string, rawTag: string, rest: string = '') => {
     const tag = rawTag.toLowerCase()
     // text like "a <b" or "x<y" that is not an HTML tag stays
     if (!allowed.has(tag) && !HTML_TAGS.has(tag)) return match
@@ -117,6 +117,8 @@ export function toEditorHtml(html: string): string {
     }
     return `<${tag}${attributes.length ? ' ' + attributes.join(' ') : ''}>`
   })
+  // the formulas' placeholders from above
+  // eslint-disable-next-line no-control-regex
   return out.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => formulas[Number(i)])
 }
 

@@ -612,7 +612,7 @@ const SPAN_IMPORT: DOMConversionMap = {
   span: () => ({
     priority: 1,
     conversion: (dom) => {
-      const style = (dom as HTMLElement).style
+      const style = dom.style
       const colors = cleanStyle(dom.getAttribute('style') ?? '', 'span')
       const decoration = style.textDecoration
       const formats: TextFormatType[] = [
@@ -847,7 +847,7 @@ export function FieldInput({
         multiple
         hidden
         onChange={(e) => {
-          if (e.target.files) addImages(imagesOf(e.target.files))
+          if (e.target.files) void addImages(imagesOf(e.target.files))
           e.target.value = ''
         }}
       />
@@ -858,7 +858,7 @@ export function FieldInput({
           onCancel={nextCrop}
           onDone={(image) => {
             nextCrop()
-            insertImages([image])
+            void insertImages([image])
           }}
         />
       )}
