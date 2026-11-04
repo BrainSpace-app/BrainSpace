@@ -1,6 +1,7 @@
 # Typecheck, tests, the release build, its packages and a start check of the packaged app: on pull requests for Linux
 # x64, Windows x64 and macOS arm64, on a tag v* or a manual run for every system and architecture Electrobun supports.
-# A tag additionally collects the packages into a GitHub release.
+# A tag additionally collects the packages into a GitHub release. A pull request that only changes documentation skips
+# the build. Branch protection requires the job Check, as its name is the same on every event.
 name: CI
 
 on:
@@ -18,7 +19,33 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      # the first parent of a pull request's merge commit is its base
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # a failed or empty diff counts as code, so the build runs
+      - id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ] && paths=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$paths" ]; then
+            printf '%s\n' "$paths" | grep -qvE '^(specs/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' || code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -154,6 +181,23 @@ jobs:
           if-no-files-found: error
           # counts against the account's storage; the release job has copied a tag's packages by then
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 3 || 1 }}
+
+  check:
+    name: Check
+    needs: [changes, build]
+    # also after a failure or a cancellation, which would otherwise skip this job and count as passed
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "changes=$CHANGES code=$CODE build=$BUILD"
+          [ "$CHANGES" = success ] || exit 1
+          [ "$BUILD" = success ] || { [ "$CODE" = false ] && [ "$BUILD" = skipped ]; }
 
   release:
     needs: build
