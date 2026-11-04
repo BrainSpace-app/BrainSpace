@@ -2,7 +2,7 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -17,6 +17,9 @@ import {
   withContext,
   type AgentSdk
 } from '../chat'
+import { PDFDocument } from 'pdf-lib'
+import { storePendingFile } from '../chatFiles'
+import type { ChatFile, ChatPdf } from '../../shared/chat'
 import { MCP_TOOLS } from '../../shared/mcpTools'
 import { Store } from '../db'
 import { MediaStore } from '../media'
@@ -39,6 +42,7 @@ class FakeQuery {
   private failure: Error | null = null
   interrupted = 0
   prompts: string[] = []
+  inputs: SDKUserMessage[] = []
   private client: Client | null = null
 
   constructor(
@@ -49,7 +53,8 @@ class FakeQuery {
   ) {
     void (async () => {
       for await (const m of prompt) {
-        const text = m.message.content as string
+        this.inputs.push(m)
+        const text = typeof m.message.content === 'string' ? m.message.content : (m.message.content as { type: string; text?: string }[]).filter((b) => b.type === 'text').map((b) => b.text).join('\n')
         this.prompts.push(text)
         await script(text, this)
       }
@@ -88,7 +93,17 @@ class FakeQuery {
   }
 
   async supportedModels() {
-    return [{ value: 'sonnet', displayName: 'Sonnet', description: 'Fast' }]
+    return [
+      { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)', description: '' },
+      { value: 'claude-fable-5-1[1m]', resolvedModel: 'claude-fable-5-1', displayName: 'Fable', description: '' },
+      { value: 'sonnet', resolvedModel: 'claude-sonnet-4-20250514', displayName: 'Sonnet', description: '' },
+      { value: 'custom', displayName: 'Custom', description: '' }
+    ]
+  }
+
+  closed = false
+  close(): void {
+    this.closed = true
   }
 
   /** Calls a BrainSpace tool the way Claude Code does, through the in-process MCP server. */
@@ -200,6 +215,21 @@ afterEach(() => {
 })
 
 describe('the study assistant', () => {
+  it('names the models by version before any conversation, without starting a turn', async () => {
+    const chat = controller()
+    const [models] = await Promise.all([chat.availableModels(), chat.availableModels()])
+
+    expect(models).toEqual([
+      { value: 'default', displayName: 'Default (Opus 5.5)' },
+      { value: 'claude-fable-5-1[1m]', displayName: 'Fable 5.1' },
+      { value: 'sonnet', displayName: 'Sonnet 4' },
+      { value: 'custom', displayName: 'Custom' }
+    ])
+    expect(queries).toHaveLength(1)
+    expect(queries[0].closed).toBe(true)
+    expect(queries[0].prompts).toEqual([])
+  })
+
   it('streams an answer, saves it, and resumes the same session', async () => {
     script = async (_prompt, q) => {
       q.init('session-1')
@@ -229,7 +259,7 @@ describe('the study assistant', () => {
     await until(turnEnded(id))
     expect(queries).toHaveLength(1)
     expect(queries[0].prompts).toEqual(['What do mitochondria do?', 'And chloroplasts?'])
-    expect(await chat.availableModels()).toEqual([{ value: 'sonnet', displayName: 'Sonnet', description: 'Fast' }])
+    expect((await chat.availableModels()).map((m) => m.value)).toContain('sonnet')
 
     // after a restart, the conversation resumes Claude Code's session
     chat.closeAll()
@@ -525,18 +555,18 @@ describe('the study assistant', () => {
   })
 })
 
-it('registers every tool for the external MCP server, and a subset for the assistant', async () => {
-  const names = async (only?: readonly (typeof MCP_TOOLS)[number]['name'][]): Promise<string[]> => {
+it('registers every tool for the external MCP server, and all but add_image for the assistant', async () => {
+  const names = async (addImage: boolean): Promise<string[]> => {
     const server = new McpServer({ name: 'brainspace', version: '1.0.0' })
-    registerTools(server, service, media, () => {}, only)
+    registerTools(server, service, media, () => {}, { addImage })
     const [a, b] = InMemoryTransport.createLinkedPair()
     await server.connect(a)
     const client = new Client({ name: 'test', version: '1.0.0' })
     await client.connect(b)
     return (await client.listTools()).tools.map((t) => t.name)
   }
-  expect(await names()).toEqual(MCP_TOOLS.map((t) => t.name))
-  expect((await names(CHAT_TOOLS)).sort()).toEqual([...CHAT_TOOLS].sort())
+  expect(await names(true)).toEqual(MCP_TOOLS.map((t) => t.name))
+  expect((await names(false)).sort()).toEqual([...CHAT_TOOLS].sort())
 })
 
 describe('Claude Code on this computer', () => {
@@ -563,4 +593,104 @@ describe('Claude Code on this computer', () => {
     expect(classifyError('No conversation found with session ID: abc')).toBe('resume_failed')
     expect(classifyError('Claude Code process exited with code 1')).toBe('crashed')
   })
+})
+
+
+const PNG_DATA = 'iVBORw0KGgo='
+const draftFile = async (title: string, bytes: Buffer): Promise<ChatFile> => ({ title, ...await storePendingFile(join(media.dir, 'chat-files'), bytes) })
+const draftImage = (bytes = Buffer.from(PNG_DATA, 'base64')) => draftFile('Screenshot.png', bytes)
+const pdfBytes = async (pages: number): Promise<Buffer> => {
+  const pdf = await PDFDocument.create()
+  for (let i = 0; i < pages; i++) pdf.addPage()
+  return Buffer.from(await pdf.save())
+}
+
+it('sends actual image blocks with references, persists metadata, reloads and removes only owned images', async () => {
+  script = async (_prompt, q) => { q.init('images-session'); q.delta('A diagram.'); q.result('images-session') }
+  const chat = controller()
+  const { id } = chat.createConversation()
+  const deck = service.createDeck('Biology', null)
+  const card = service.addCard({ deckId: deck.id, front: '<b>Cell</b>', back: 'Life', tags: '' })
+  const pending = await draftImage()
+  const sent = await chat.send(id, 'Explain this', [pending, { kind: 'deck', id: deck.id, title: 'Biology' }, { kind: 'card', id: card.id, title: 'Cell' }])
+  await until(turnEnded(id))
+  const content = queries[0].inputs[0].message.content
+  expect(content).toEqual([
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG_DATA } },
+    { type: 'text', text: withContext('Explain this', [{ kind: 'deck', id: deck.id, title: 'Biology' }, { kind: 'card', id: card.id, title: 'Cell' }]) }
+  ])
+  const image = sent.attachments!.find((a) => a.kind === 'image')!
+  expect(image).toMatchObject({ kind: 'image', title: 'Screenshot.png', mediaType: 'image/png', size: Buffer.from(PNG_DATA, 'base64').length })
+  expect(image.id).toMatch(/^chat-\d+-[a-f0-9-]+\.png$/)
+  const file = join(media.dir, 'chat-files', String(image.id))
+  expect(readFileSync(file).toString('base64')).toBe(PNG_DATA)
+  expect(existsSync(join(media.dir, 'chat-files', pending.id))).toBe(false)
+  expect(store.chatMessages(id, null, 10)[0].data).not.toContain(PNG_DATA)
+  chat.closeAll()
+  const reopened = controller()
+  expect(reopened.messages(id).messages[0].attachments).toEqual(sent.attachments)
+  expect(existsSync(file)).toBe(true)
+  writeFileSync(join(media.dir, 'user-original.png'), Buffer.from(PNG_DATA, 'base64'))
+  reopened.deleteConversation(id)
+  expect(existsSync(file)).toBe(false)
+  expect(existsSync(join(media.dir, 'user-original.png'))).toBe(true)
+})
+
+it('allows image-only questions and keeps saved images when Claude cannot start', async () => {
+  const chat = controller(null)
+  const { id } = chat.createConversation()
+  const sent = await chat.send(id, '', [await draftImage()])
+  expect(sent.text).toBe('')
+  expect(chat.messages(id).messages.some((m) => m.error === 'missing_claude')).toBe(true)
+  expect(readdirSync(join(media.dir, 'chat-files'))).toHaveLength(1)
+  expect(chat.conversations()[0].title).toBe('Screenshot.png')
+})
+
+it('rejects invalid images before saving any message or file', async () => {
+  const chat = controller()
+  const { id } = chat.createConversation()
+  const secret = join(media.dir, 'secret.png')
+  writeFileSync(secret, Buffer.from(PNG_DATA, 'base64'))
+  const image = await draftImage()
+  await expect(chat.send(id, 'Hello', [{ ...image, id: '../secret.png' }])).rejects.toThrow('Attach it again')
+  await expect(chat.send(id, 'Hello', [{ ...image, id: `pending-${'0'.repeat(36)}.png` }])).rejects.toThrow('Attach it again')
+  await expect(chat.send(id, '', Array.from({ length: 6 }, () => image))).rejects.toThrow('5 files')
+  expect(chat.messages(id).messages).toEqual([])
+  expect(readdirSync(join(media.dir, 'chat-files'))).toEqual([image.id])
+  expect(queries).toEqual([])
+})
+
+it('sends a PDF as a document block, saves it with the message, and removes it with the conversation', async () => {
+  script = async (_prompt, q) => { q.init('pdf-session'); q.delta('A summary.'); q.result('pdf-session') }
+  const chat = controller()
+  const { id } = chat.createConversation()
+  const bytes = await pdfBytes(3)
+  const sent = await chat.send(id, '', [await draftFile('Lecture 1.pdf', bytes)])
+  await until(turnEnded(id))
+  expect(queries[0].inputs[0].message.content).toEqual([
+    { type: 'document', title: 'Lecture 1.pdf', source: { type: 'base64', media_type: 'application/pdf', data: bytes.toString('base64') } },
+    { type: 'text', text: 'Help me understand the attached files.' }
+  ])
+  const pdf = sent.attachments![0] as ChatPdf
+  expect(pdf).toMatchObject({ kind: 'pdf', title: 'Lecture 1.pdf', mediaType: 'application/pdf', pages: 3, size: bytes.length })
+  expect(pdf.id).toMatch(/^chat-\d+-[a-f0-9-]+\.pdf$/)
+  expect(chat.conversations()[0].title).toBe('Lecture 1.pdf')
+  expect(readdirSync(join(media.dir, 'chat-files'))).toEqual([pdf.id])
+  chat.deleteConversation(id)
+  expect(readdirSync(join(media.dir, 'chat-files'))).toEqual([])
+})
+
+it('refuses a PDF that would take the conversation past the page limit, counting the file and not the window', async () => {
+  script = async (_prompt, q) => { q.init('pages-session'); q.result('pages-session') }
+  const chat = controller()
+  const { id } = chat.createConversation()
+  await chat.send(id, 'First', [await draftFile('A.pdf', await pdfBytes(60))])
+  await until(turnEnded(id))
+  const second = { ...await draftFile('B.pdf', await pdfBytes(60)), pages: 1 }
+  await expect(chat.send(id, 'Second', [second])).rejects.toThrow('at most 100 PDF pages')
+  expect(chat.messages(id).messages.filter((m) => m.role === 'user')).toHaveLength(1)
+  expect(existsSync(join(media.dir, 'chat-files', second.id))).toBe(true)
+  await chat.send(id, 'A question with no new PDF')
+  await until(turnEnded(id))
+  expect(queries[0].inputs).toHaveLength(2)
 })

@@ -1,13 +1,51 @@
 // The study assistant (main/chat.ts runs it, views/Assistant.tsx shows it): conversations with Claude Code,
 // which can use BrainSpace's tools. The window only sees these normalized shapes, never the SDK's messages.
 
+import type { McpToolName } from './mcpTools'
+
 /** A deck or card the learner attached to a message, so the assistant looks at it. */
-export interface ChatAttachment {
+export interface ChatReference {
   kind: 'deck' | 'card'
   id: number
   /** The deck's path or the card's question, as text. */
   title: string
 }
+
+/** `id` is the app-owned file name: a pending upload while in a draft, a conversation's file once sent. */
+export interface ChatImage {
+  kind: 'image'
+  id: string
+  title: string
+  mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+  size: number
+}
+
+/** Stored and sent like an image, but it has no preview, and the API limits its pages. */
+export interface ChatPdf {
+  kind: 'pdf'
+  id: string
+  title: string
+  mediaType: 'application/pdf'
+  size: number
+  pages: number
+}
+
+export type ChatFile = ChatImage | ChatPdf
+/** What an upload returns; the window adds the title it knows. */
+export type StoredChatFile = Omit<ChatImage, 'title'> | Omit<ChatPdf, 'title'>
+export type ChatAttachment = ChatReference | ChatFile
+export const isChatFile = (a: ChatAttachment): a is ChatFile => a.kind === 'image' || a.kind === 'pdf'
+
+export const CHAT_FILE_LIMIT = 5
+export const CHAT_FILE_BYTES: Record<ChatFile['kind'], { max: number; tooLarge: string }> = {
+  image: { max: 5 * 1024 * 1024, tooLarge: 'Each image must be at most 5 MiB.' },
+  pdf: { max: 20 * 1024 * 1024, tooLarge: 'Each PDF must be at most 20 MiB.' }
+}
+export const CHAT_TOTAL_FILE_BYTES = 20 * 1024 * 1024
+/** The API rejects a request with more PDF pages than this, when the context window is under 1M tokens. */
+export const CHAT_PDF_PAGES = 100
+export const CHAT_FILE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,application/pdf'
+export const pdfPages = (attachments: ChatAttachment[]): number => attachments.reduce((n, a) => n + (a.kind === 'pdf' ? a.pages : 0), 0)
 
 export interface Conversation {
   id: number
@@ -35,24 +73,8 @@ export type ChatErrorKind =
   | 'resume_failed'
   | 'unknown'
 
-/** BrainSpace's tools the assistant can use (a subset of MCP_TOOLS). */
-export type ChatToolName =
-  | 'list_decks'
-  | 'get_deck'
-  | 'list_cards'
-  | 'search_cards'
-  | 'get_stats'
-  | 'study_next'
-  | 'add_cards'
-  | 'create_deck'
-  | 'update_deck'
-  | 'delete_deck'
-  | 'update_card'
-  | 'suspend_cards'
-  | 'move_cards'
-  | 'delete_cards'
-  | 'undo_change'
-  | 'answer_card'
+/** BrainSpace's tools the assistant can use: all but add_image, which reads files and the web. */
+export type ChatToolName = Exclude<McpToolName, 'add_image'>
 
 /** What a tool did, in learning terms. */
 export interface ToolInfo {
@@ -66,7 +88,7 @@ export interface ToolInfo {
   skipped?: number
   /** Cards it changed, moved or deleted. */
   count?: number
-  /** Takes the change back (window.api.undoChange). */
+  /** Takes the change back (window.api.chatUndo). */
   undoToken?: number
   /** The learner took it back with Undo. */
   undone?: boolean
@@ -132,7 +154,6 @@ export interface ClaudeStatus {
 export interface ChatModel {
   value: string
   displayName: string
-  description: string
 }
 
 /** One page of a conversation's messages, oldest first; `more` when older ones exist. */

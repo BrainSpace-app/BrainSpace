@@ -1126,7 +1126,6 @@ export class Store {
   /** Changes what is given; `session_id` and `model` take null to clear them. */
   updateChatConversation(id: number, change: Partial<Pick<ChatConversationRow, 'title' | 'session_id' | 'model' | 'updated_at'>>): void {
     const keys = Object.keys(change) as (keyof typeof change)[]
-    if (!keys.length) return
     this.db
       .prepare(`UPDATE chat_conversations SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
       .run(...keys.map((k) => change[k]), id)
@@ -1143,10 +1142,8 @@ export class Store {
     return { ...m, id: Number(lastInsertRowid) }
   }
 
-  updateChatMessage(id: number, change: Partial<Pick<ChatMessageRow, 'text' | 'status' | 'data'>>): void {
-    const keys = Object.keys(change) as (keyof typeof change)[]
-    if (!keys.length) return
-    this.db.prepare(`UPDATE chat_messages SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => change[k]), id)
+  updateChatMessage(id: number, { text, status, data }: Pick<ChatMessageRow, 'text' | 'status' | 'data'>): void {
+    this.db.prepare(`UPDATE chat_messages SET text = ?, status = ?, data = ? WHERE id = ?`).run(text, status, data, id)
   }
 
   /** The newest `limit` messages before `beforeId` (all when null), oldest first. */
@@ -1158,8 +1155,8 @@ export class Store {
   }
 
   /** After a restart: turns that were running when the app ended were interrupted. */
-  interruptRunningChats(): number {
-    return this.db.prepare(`UPDATE chat_messages SET status = 'interrupted' WHERE status = 'running'`).run().changes
+  interruptRunningChats(): void {
+    this.db.prepare(`UPDATE chat_messages SET status = 'interrupted' WHERE status = 'running'`).run()
   }
 
   // --- settings ---

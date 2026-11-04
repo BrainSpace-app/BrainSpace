@@ -80,24 +80,21 @@ Look at the existing decks first (list_decks, get_deck) and keep to their style 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
 function buildServer(service: Service, media: MediaStore, changed: () => void): McpServer {
   const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: CARD_GUIDE })
-  registerTools(server, service, media, changed)
+  registerTools(server, service, media, changed, { addImage: true })
   return server
 }
 
 /**
  * Registers BrainSpace's tools on an MCP server: the external HTTP server's, or the study assistant's in-process
- * one (chat.ts), which passes `only` to offer some of them.
+ * one (chat.ts), which leaves out add_image because it reads files and the web.
  */
 export function registerTools(
   server: Pick<McpServer, 'registerTool'>,
   service: Service,
   media: MediaStore,
   changed: () => void,
-  only?: readonly McpToolName[]
+  { addImage }: { addImage: boolean }
 ): void {
-  const register = server.registerTool.bind(server)
-  const tool = ((name: McpToolName, config: unknown, callback: unknown) =>
-    only && !only.includes(name) ? undefined : (register as (...args: unknown[]) => unknown)(name, config, callback)) as unknown as typeof register
   const deckId = z.number().int().describe('A deck id, from list_decks')
   const ids = z.array(z.number().int()).min(1).max(1000).describe('Card ids, from search_cards')
   // each change is shown in the app right away
@@ -107,7 +104,7 @@ export function registerTools(
     return result
   }
 
-  tool('list_decks', { description: description('list_decks'), annotations: { readOnlyHint: true } }, () =>
+  server.registerTool('list_decks', { description: description('list_decks'), annotations: { readOnlyHint: true } }, () =>
     text(service.decks().map(deckSummary))
   )
 
@@ -145,7 +142,7 @@ export function registerTools(
     icon: z.string().nullable().optional().describe('One emoji, e.g. "🧬"; null removes it')
   }
 
-  tool(
+  server.registerTool(
     'create_deck',
     {
       description: description('create_deck'),
@@ -164,11 +161,11 @@ export function registerTools(
       )
   )
 
-  tool('get_deck', { description: description('get_deck'), inputSchema: { deck_id: deckId }, annotations: { readOnlyHint: true } }, ({ deck_id }) =>
+  server.registerTool('get_deck', { description: description('get_deck'), inputSchema: { deck_id: deckId }, annotations: { readOnlyHint: true } }, ({ deck_id }) =>
     text(deckDetails(deck_id))
   )
 
-  tool(
+  server.registerTool(
     'update_deck',
     {
       description: `${description('update_deck')} Only what you give is changed. To build up a deck's structure, combine it with create_deck (subdecks), move_cards and update_card.`,
@@ -223,7 +220,7 @@ export function registerTools(
     }
   )
 
-  tool(
+  server.registerTool(
     'delete_deck',
     { description: description('delete_deck'), inputSchema: { deck_id: deckId }, annotations: { destructiveHint: true } },
     ({ deck_id }) => {
@@ -234,7 +231,7 @@ export function registerTools(
     }
   )
 
-  tool(
+  server.registerTool(
     'list_cards',
     {
       description: description('list_cards'),
@@ -252,7 +249,7 @@ export function registerTools(
     }
   )
 
-  tool(
+  server.registerTool(
     'search_cards',
     {
       description: description('search_cards'),
@@ -266,7 +263,7 @@ export function registerTools(
     ({ query, deck_id, limit }) => text(service.searchCards(query, deck_id ?? null, limit).map(cardSummary))
   )
 
-  tool(
+  server.registerTool(
     'add_cards',
     {
       description: `${description('add_cards')}\n\n${CARD_GUIDE}`,
@@ -282,7 +279,7 @@ export function registerTools(
       text(changing(() => service.addCards(deck, cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back) })))))
   )
 
-  tool(
+  if (addImage) server.registerTool(
     'add_image',
     {
       description: `${description('add_image')} Returns the file name and the <img> tag to put into a card's front or back with add_cards or update_card.`,
@@ -322,7 +319,7 @@ export function registerTools(
     }
   )
 
-  tool(
+  server.registerTool(
     'update_card',
     {
       description: `${description('update_card')} Front and back take the same HTML as add_cards: formatting, colors, tables, formulas, code and images (see add_cards).`,
@@ -348,13 +345,13 @@ export function registerTools(
     }
   )
 
-  tool(
+  server.registerTool(
     'suspend_cards',
     { description: description('suspend_cards'), inputSchema: { ids, suspended: z.boolean().default(true) } },
     ({ ids: cardIds, suspended }) => text({ undo_token: changing(() => service.setSuspended(cardIds, suspended)) })
   )
 
-  tool(
+  server.registerTool(
     'move_cards',
     { description: description('move_cards'), inputSchema: { ids, deck_id: deckId } },
     ({ ids: cardIds, deck_id }) => {
@@ -363,13 +360,13 @@ export function registerTools(
     }
   )
 
-  tool(
+  server.registerTool(
     'delete_cards',
     { description: description('delete_cards'), inputSchema: { ids }, annotations: { destructiveHint: true } },
     ({ ids: cardIds }) => text({ deleted: cardIds.length, undo_token: changing(() => service.deleteCards(cardIds)) })
   )
 
-  tool(
+  server.registerTool(
     'undo_change',
     { description: description('undo_change'), inputSchema: { token: z.number().int() } },
     ({ token }) => {
@@ -382,7 +379,7 @@ export function registerTools(
     }
   )
 
-  tool(
+  server.registerTool(
     'get_stats',
     {
       description: description('get_stats'),
@@ -396,7 +393,7 @@ export function registerTools(
     }
   )
 
-  tool(
+  server.registerTool(
     'study_next',
     { description: description('study_next'), inputSchema: { deck_id: deckId }, annotations: { readOnlyHint: true } },
     ({ deck_id }) => {
@@ -414,7 +411,7 @@ export function registerTools(
     }
   )
 
-  tool(
+  server.registerTool(
     'answer_card',
     {
       description: description('answer_card'),
