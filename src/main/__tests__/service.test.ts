@@ -503,6 +503,17 @@ describe('migration', () => {
     expect(service.heatmap(1).today.count).toBe(1)
   })
 
+  it('adds the reset column to a version 12 database from another branch', () => {
+    const card = add('a')
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec('ALTER TABLE cards DROP COLUMN reset_after_review_id')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    expect(service.study(1).item?.card.id).toBe(card.id)
+  })
+
   it('upgrades a version-1 database and keeps its cards', () => {
     const file = join(dir, 'v1.db')
     const db = new Database(file)

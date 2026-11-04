@@ -393,11 +393,12 @@ export class Store {
         this.db.pragma('user_version = 11')
       })()
     }
-    if (version < 12) {
+    const cardColumns = this.db.pragma('table_info(cards)') as { name: string }[]
+    if (version < 12 || !cardColumns.some((column) => column.name === 'reset_after_review_id')) {
       this.db.transaction(() => {
         // A reset keeps the history, but releases the daily limits consumed before it.
         this.db.exec(`ALTER TABLE cards ADD COLUMN reset_after_review_id INTEGER NOT NULL DEFAULT 0;`)
-        this.db.pragma('user_version = 12')
+        this.db.pragma(`user_version = ${Math.max(version, 12)}`)
       })()
     }
   }
