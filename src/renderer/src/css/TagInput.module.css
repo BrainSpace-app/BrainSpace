@@ -1,0 +1,21 @@
+/* Card tags: each name keeps one soft color (see tags.ts). */
+.tag { --tag: #4f7cf0; display: inline-flex; align-items: center; gap: 0.2rem; min-width: 0; max-width: 100%; padding: 0.1rem 0.5rem; border: 0; border-radius: 66.6rem; background: color-mix(in srgb, var(--tag) 13%, transparent); color: color-mix(in srgb, var(--tag) 70%, var(--text)); font-size: 0.75rem; font-weight: 550; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.tag { cursor: pointer; display: inline-block; }
+button.tag:hover:not(:disabled) { background: color-mix(in srgb, var(--tag) 24%, transparent); }
+.tag-1 { --tag: #8b5cf6; }
+.tag-2 { --tag: #0d9488; }
+.tag-3 { --tag: #d97706; }
+.tag-4 { --tag: #e0559a; }
+.tag-5 { --tag: #16a34a; }
+.tag-leech { --tag: var(--again); }
+.list { display: flex; align-items: center; gap: 0.25rem; min-width: 0; overflow: hidden; }
+.list .tag { flex: none; max-width: 5.8rem; }
+.more { flex: none; color: var(--muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+.cardTags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 1.0667rem; }
+.field { display: grid; gap: 0.4rem; font-weight: 600; font-size: 0.88rem; }
+.input { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-height: 2.5rem; padding: 0.3rem 0.5rem; border: 1px solid var(--border); border-radius: 0.6rem; background: var(--surface); font-weight: 400; cursor: text; transition: border-color 0.12s, box-shadow 0.12s; }
+.input:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
+.input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 0.2rem var(--accent-soft); }
+:global(.form-grid) .input input { flex: 1; width: auto; min-width: 7rem; padding: 0.1rem 0.2rem; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.remove { flex: none; display: inline-flex; padding: 0 0.1rem; border: 0; border-radius: 50%; background: none; color: inherit; font-size: 0.9rem; line-height: 1; opacity: 0.6; }
+.remove:hover:not(:disabled) { background: none; opacity: 1; }

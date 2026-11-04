@@ -563,6 +563,7 @@ table.cards tbody tr:hover { background: var(--accent-soft); }
 table.cards tr.suspended td { opacity: 0.5; }
 table.cards th.col-deck { width: 8rem; }
 table.cards th.col-status { width: 12.6667rem; }
+table.cards th.col-tags { width: 15rem; }
 table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
 table.cards .col-check { width: 2.6667rem; padding-right: 0; }
 table.cards .col-check input { margin: 0; cursor: pointer; }
@@ -683,7 +684,7 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .count { gap: 0.4rem; }
 .flashcard { min-height: 21.3333rem; }
 .table-wrap { overflow-x: auto; }
-table.cards { min-width: 37.3333rem; }
+table.cards { min-width: 52.3333rem; }
 .table-note { padding: 0.6667rem 0.9333rem; margin: 0; text-align: center; }
 /* the card list scrolls in its own box; its header row and the selection bar stay in view */
 .table-scroll { max-height: min(70vh, 50.6667rem); overflow: auto; overscroll-behavior: contain; }

@@ -354,6 +354,7 @@ export function Dashboard({
           onCount={(count, more) => setCardCount({ count, more })}
           onChanged={() => void reload()}
           onAskAi={(card) => onAskAi(deck ?? null, card)}
+          onTag={setCardQuery}
           notify={notify}
         />
       )
