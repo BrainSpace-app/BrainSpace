@@ -73,8 +73,9 @@ Bun (whose `bun:sqlite` is the app's SQLite) and only executables and libraries 
 architecture, and no better-sqlite3 or other Node addon (only the tests use better-sqlite3).
 
 `.github/workflows/ci.yml` runs on pull requests: typecheck, lint (once, on Linux x64), tests, `pnpm dist`, `pnpm dist:packages`, the start
-check and the binary check on Linux, Windows and macOS, each on x64 and arm64. A tag `v<version>` (it must match
-`version` in package.json, which electrobun.config.ts uses too) also creates a GitHub release with the packages.
+check and the binary check on Linux x64, Windows x64 and macOS arm64. A tag `v<version>` or a manual run does the same on
+Linux, Windows and macOS, each on x64 and arm64. A tag (it must match `version` in package.json, which
+electrobun.config.ts uses too) also creates a GitHub release with the packages.
 pnpm's version is pinned by `packageManager` in package.json; Bun comes with Electrobun (in `~/.hutch`).
 
 ## Layout
