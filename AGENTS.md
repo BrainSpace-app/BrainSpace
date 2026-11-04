@@ -6,6 +6,7 @@ Electrobun (Bun main process, system webview) + React + TypeScript + SQLite flas
 
 - `pnpm typecheck` and `pnpm test` must pass before you finish a change.
 - The tests run in Node (Vitest): modules they import must not import `electrobun/main`.
+- Use CSS modules in `css/<Component>.module.css` for new or changed component styles, and reference their named classes in JSX. Do not introduce Tailwind utility strings, `cn(...)`, or class-variant helpers. Use plain conditional class names when needed.
 
 ## spec-to-pr workflow
 
