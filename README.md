@@ -38,14 +38,14 @@ Data: `pnpm dev` keeps the database and images in `data/` (not in Git), the pack
 
 ### Linux
 
+Packages and the system libraries they need are under [Packages and CI](#packages-and-ci). Electrobun runs the
+window through X11 (XWayland on Wayland).
+
 - Data folder: `~/.config/BrainSpace` (or `$XDG_CONFIG_HOME/BrainSpace`).
-- Runtime libraries: GTK 3 and WebKitGTK 4.1 (`libgtk-3-0t64 libwebkit2gtk-4.1-0` on Ubuntu 24.04). Electrobun
-  runs the window through X11 (XWayland on Wayland).
 - PDF export needs Chrome or Chromium (otherwise the sheet opens in the browser); HEIC images need
   `heif-convert` (`libheif-examples`) or ImageMagick.
 - There is no menu bar, but its shortcuts (Ctrl+N, Ctrl+K, Ctrl+,, zoom, …) work in the window.
 - The dialog mode is macOS-only.
-- `pnpm dist` produces Electrobun's `.tar.gz` installer (`dist/linux-x64-BrainSpace-Setup.tar.gz`).
 
 ## Packages and CI
 
