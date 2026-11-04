@@ -116,6 +116,11 @@ export const Logo = () => (
     <rect x="8" y="9.5" width="12" height="9" rx="2" fill="#fff" />
   </svg>
 )
+export const CheckIcon = () => (
+  <Svg>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </Svg>
+)
 export const MicIcon = () => (
   <Svg>
     <rect x="9" y="3" width="6" height="11" rx="3" />

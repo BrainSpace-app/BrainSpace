@@ -901,10 +901,12 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .block-image { display: grid; gap: 0.6rem; }
 .block-image-empty { width: 100%; border: 1px dashed var(--border); background: var(--surface-2); color: var(--muted); border-radius: var(--radius); }
 .edit-bar {
-  display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.7rem 0.9rem; border-radius: var(--radius);
+  display: grid; gap: 0.6rem; padding: 0.7rem 0.9rem; border-radius: var(--radius);
   background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
 }
-.edit-bar .spacer { flex: 1; }
+.edit-bar p { margin: 0; line-height: 1.5; }
+.edit-bar-actions { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.edit-bar-actions .spacer { flex: 1; }
 .dash-grid.editing .dash-section { outline: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0.2rem; }
 .block-edit-bar {
   display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.6rem 0.5rem 0.4rem; cursor: grab;

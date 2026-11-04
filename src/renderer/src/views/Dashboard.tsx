@@ -21,7 +21,7 @@ import { readImage, shrinkImage } from '../images'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
-import { EditIcon, MicIcon, PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
+import { CheckIcon, EditIcon, MicIcon, PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon, IconButton } from '../components/ui'
 import { exportCsv, importApkg, importCsv } from '../data'
@@ -89,6 +89,19 @@ export function Dashboard({
     setEditing(false)
     setOwnBlocks(deck?.dashboard ? readLayout(deck.dashboard) : null)
   }, [deckId])
+
+  // Escape ends editing too, unless it is meant for a dialog or a field
+  useEffect(() => {
+    if (!editing) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || document.querySelector('.backdrop')) return
+      const target = e.target as HTMLElement
+      if (target.closest('input, textarea, select, [contenteditable="true"]')) return
+      setEditing(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [editing])
 
   // --- layout changes ---
 
@@ -390,36 +403,43 @@ export function Dashboard({
             <button className={`with-icon ${deck ? '' : 'primary'}`} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
               <PlusIcon /> Add cards
             </button>
-            <IconButton icon={<EditIcon />} title="Edit the dashboard: arrange blocks, add text and images" className={editing ? 'active' : ''} onClick={() => setEditing(!editing)} />
+            {/* while editing, the button that started it ends it */}
+            {editing ? (
+              <button className="primary with-icon" onClick={() => setEditing(false)} title="Stop editing the dashboard (Esc)">
+                <CheckIcon /> Done
+              </button>
+            ) : (
+              <IconButton icon={<EditIcon />} title="Edit the dashboard: arrange blocks, add text and images" onClick={() => setEditing(true)} />
+            )}
             <RowMenu items={menu} />
           </div>
         </header>
 
         {editing && (
           <div className="edit-bar">
-            <span>
+            <p>
               <b>Editing the dashboard</b>
               <span className="muted">
                 {' '}
-                · drag blocks by their bar, set their width{deck ? ' · this deck gets its own layout' : ''}
+                · drag blocks by their bar, set their width{deck ? ' · this deck gets its own layout' : ''} · Done or Esc
+                to finish
               </span>
-            </span>
-            <span className="spacer" />
-            <button className="with-icon" onClick={() => addNew('text')}>
-              <PlusIcon /> Text
-            </button>
-            <button className="with-icon" onClick={() => addNew('image')}>
-              <PlusIcon /> Image
-            </button>
-            {offBoard.length > 0 && (
-              <RowMenu label={<span className="with-icon"><PlusIcon /> Section</span>} items={offBoard.map((b): MenuItem => [titleOf(b, deck), () => add(b)])} />
-            )}
-            <button onClick={resetLayout} title={deck ? 'Use the default layout again' : 'Back to the original layout'}>
-              Reset
-            </button>
-            <button className="primary" onClick={() => setEditing(false)}>
-              Done
-            </button>
+            </p>
+            <div className="edit-bar-actions">
+              <button className="with-icon" onClick={() => addNew('text')}>
+                <PlusIcon /> Text
+              </button>
+              <button className="with-icon" onClick={() => addNew('image')}>
+                <PlusIcon /> Image
+              </button>
+              {offBoard.length > 0 && (
+                <RowMenu label={<span className="with-icon"><PlusIcon /> Section</span>} items={offBoard.map((b): MenuItem => [titleOf(b, deck), () => add(b)])} />
+              )}
+              <span className="spacer" />
+              <button className="with-icon" onClick={resetLayout} title={deck ? 'Use the default layout again' : 'Back to the original layout'}>
+                <ResetIcon /> Reset layout
+              </button>
+            </div>
           </div>
         )}
 
