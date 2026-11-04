@@ -3,6 +3,7 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+import { useCopy } from '../hooks'
 import { prepareMarkdown, remarkDisplayMath, safeHref } from '../markdown'
 import { CodeView } from './CodeView'
 
@@ -40,27 +41,13 @@ const MathView = memo(function MathView({ tex, display }: { tex: string; display
   return <span className={`md-math ${display ? 'display' : ''}`} title={tex} dangerouslySetInnerHTML={{ __html: svg }} />
 })
 
-/** A code block with its language and a copy button above it, as chat tools show them. */
 function CodeBlock({ code, language }: { code: string; language: string }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = setTimeout(() => setCopied(false), 1500)
-    return () => clearTimeout(t)
-  }, [copied])
+  const { copied, copy } = useCopy()
   return (
     <div className="md-code">
       <div className="md-code-bar">
         <span>{language || 'code'}</span>
-        <button
-          type="button"
-          onClick={() =>
-            void window.api.copyText(code).then(
-              () => setCopied(true),
-              () => {}
-            )
-          }
-        >
+        <button type="button" onClick={() => copy(code)}>
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
