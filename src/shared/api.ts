@@ -14,6 +14,9 @@ export const setMediaBase = (base: string): void => {
   mediaBase = base
 }
 export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURIComponent(name)}`
+/** Files attached to conversations have their own storage, separate from card media. */
+export const chatFileUrl = (name: string): string => `${mediaBase}/chat/${encodeURIComponent(name)}`
+export const chatFileUploadUrl = (): string => `${mediaBase}/chat`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
 
@@ -295,11 +298,11 @@ export interface BrainSpaceApi {
   chatSetClaudePath(path: string | null): Promise<ClaudeStatus>
   /** The study assistant's conversations, the latest first. */
   chatConversations(): Promise<Conversation[]>
-  chatCreate(title?: string): Promise<Conversation>
+  chatCreate(): Promise<Conversation>
   chatRename(id: number, title: string): Promise<Conversation>
   chatDelete(id: number): Promise<void>
-  /** The newest `limit` (50) messages before `beforeId`, oldest first; null for the newest. */
-  chatMessages(id: number, beforeId: number | null, limit?: number): Promise<ChatPage>
+  /** A page of the newest messages before `beforeId`, oldest first; null for the newest. */
+  chatMessages(id: number, beforeId: number | null): Promise<ChatPage>
   /** Saves the learner's message and starts the answer, which comes through `onChatEvent`. */
   chatSend(id: number, text: string, attachments: ChatAttachment[]): Promise<ChatMessage>
   /** Stops the running answer; changes made so far stay. */

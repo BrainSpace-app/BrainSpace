@@ -4,7 +4,7 @@ import { displayPath, hasChildren, subtreeIds, totals } from '../decks'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
-import { AssistantIcon, ChevronIcon, GearIcon, HomeIcon, Logo, PlusIcon, SearchIcon } from './Icons'
+import { ChevronIcon, GearIcon, HomeIcon, Logo, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { useContextMenu } from './RowMenu'
 import { DeckIcon, IconButton, NameForm } from './ui'
@@ -25,8 +25,6 @@ export function Sidebar({
   onOpen,
   onOpenCard,
   onSettings,
-  onAssistant,
-  assistantOpen,
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
@@ -43,9 +41,6 @@ export function Sidebar({
   onOpen: (id: number | null) => void
   onOpenCard: (card: CardRecord) => void
   onSettings: () => void
-  /** Opens the study assistant. */
-  onAssistant: () => void
-  assistantOpen: boolean
   /** Asks to delete a deck, with its subdecks and cards. */
   onDeleteDeck: (deck: DeckInfo) => void
   /** Asks to make all cards of a deck new again. */

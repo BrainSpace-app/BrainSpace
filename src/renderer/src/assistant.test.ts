@@ -79,3 +79,52 @@ it('preserves text typed while a send is pending and keeps failed first drafts o
   await retry
   expect(assistant.useAssistant().drafts[1].text).toBe('My next question')
 })
+
+it('retains image-only drafts on failure, merges attachments into the latest draft, and clears only sent images', async () => {
+  const assistant = await import('./assistant')
+  const image = { kind: 'image' as const, id: 'draft-image', title: 'Screenshot.png', mediaType: 'image/png' as const, size: 10 }
+  assistant.setDraft(1, { text: '' })
+  assistant.addDraftAttachments(1, [image])
+  assistant.setDraft(1, { text: 'New text' })
+  assistant.addDraftAttachments(1, [{ kind: 'deck', id: 3, title: 'Biology' }])
+  expect(assistant.useAssistant().drafts[1].text).toBe('New text')
+  assistant.setDraft(1, { text: '' })
+  const attachments = assistant.useAssistant().drafts[1].attachments
+  api.chatSend = vi.fn(async () => { throw new Error('Try again') })
+  await expect(assistant.send(1, '', attachments)).rejects.toThrow('Try again')
+  expect(assistant.useAssistant().drafts[1].attachments).toEqual([image, { kind: 'deck', id: 3, title: 'Biology' }])
+  api.chatSend = vi.fn(async () => user)
+  await assistant.send(1, '', attachments)
+  expect(api.chatSend).toHaveBeenCalledWith(1, '', attachments)
+  expect(assistant.useAssistant().drafts[1]).toBeUndefined()
+})
+
+it('keeps pending image reads bound to the draft across navigation and prevents premature sending', async () => {
+  const assistant = await import('./assistant')
+  assistant.setDraft(1, { text: 'Explain this' })
+  assistant.trackFileUpload(1, 1)
+  await assistant.openConversation(null)
+  await assistant.openConversation(1)
+  await expect(assistant.send(1, 'Explain this', [])).rejects.toThrow('attachments to finish uploading')
+  expect(api.chatSend).not.toHaveBeenCalled()
+  assistant.trackFileUpload(1, -1)
+  await assistant.send(1, 'Explain this', [])
+  expect(api.chatSend).toHaveBeenCalledTimes(1)
+})
+
+it('drops sent images from a draft the learner kept typing in, keeping anything added meanwhile', async () => {
+  const assistant = await import('./assistant')
+  const sent = { kind: 'image' as const, id: 'pending-sent', title: 'Sent.png', mediaType: 'image/png' as const, size: 10 }
+  const added = { kind: 'image' as const, id: 'pending-added', title: 'Added.png', mediaType: 'image/png' as const, size: 10 }
+  assistant.setDraft(1, { text: 'Explain this' })
+  assistant.addDraftAttachments(1, [sent])
+  const attachments = assistant.useAssistant().drafts[1].attachments
+  let finish = (): void => {}
+  api.chatSend = vi.fn(() => new Promise<ChatMessage>((resolve) => { finish = () => resolve(user) }))
+  const sending = assistant.send(1, 'Explain this', attachments)
+  assistant.setDraft(1, { text: 'My next question' })
+  assistant.addDraftAttachments(1, [added])
+  finish()
+  await sending
+  expect(assistant.useAssistant().drafts[1]).toMatchObject({ text: 'My next question', attachments: [added] })
+})

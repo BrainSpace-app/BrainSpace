@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from 'react'
+import { appendAttachments } from './chatComposer'
+import { isChatFile } from '../../shared/chat'
 import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, Conversation } from '../../shared/chat'
 
 // The study assistant's state in the window. It lives outside React, so conversations, drafts and running answers
 // survive leaving the Assistant page. Streamed text is applied once per frame, so long answers stay responsive.
 
-export interface Thread {
+interface Thread {
   messages: ChatMessage[]
-  /** Older messages exist (the transcript loads a page at a time). */
   more: boolean
   loaded: boolean
   running: boolean
@@ -17,12 +18,12 @@ export interface Thread {
 export interface Draft {
   text: string
   attachments: ChatAttachment[]
+  pendingFiles?: number
 }
 
 export interface AssistantState {
   conversations: Conversation[]
   loaded: boolean
-  /** The open conversation; null shows the start page. */
   activeId: number | null
   threads: Record<number, Thread>
   drafts: Record<number, Draft>
@@ -33,7 +34,6 @@ export interface AssistantState {
 
 const EMPTY_THREAD: Thread = { messages: [], more: false, loaded: false, running: false, approvals: [] }
 export const EMPTY_DRAFT: Draft = { text: '', attachments: [] }
-const PAGE = 50
 
 let state: AssistantState = { conversations: [], loaded: false, activeId: null, threads: {}, drafts: {}, models: [], creating: false, draftModel: null }
 const listeners = new Set<() => void>()
@@ -47,24 +47,18 @@ const setThread = (id: number, change: Partial<Thread> | ((t: Thread) => Partial
   set({ threads: { ...state.threads, [id]: { ...t, ...(typeof change === 'function' ? change(t) : change) } } })
 }
 
-// text deltas wait here until the next frame
-const pendingText = new Map<number, { conversationId: number; text: string }>()
+// text deltas wait here until the next frame, by conversation and message
+const pendingText = new Map<number, Map<number, string>>()
 let frame = 0
 function flushText(): void {
   frame = 0
   if (!pendingText.size) return
-  const byConversation = new Map<number, Map<number, string>>()
-  for (const [messageId, { conversationId, text }] of pendingText) {
-    const m = byConversation.get(conversationId) ?? new Map()
-    m.set(messageId, text)
-    byConversation.set(conversationId, m)
-  }
-  pendingText.clear()
   const threads = { ...state.threads }
-  for (const [id, texts] of byConversation) {
+  for (const [id, texts] of pendingText) {
     const t = threads[id] ?? EMPTY_THREAD
     threads[id] = { ...t, messages: t.messages.map((m) => (texts.has(m.id) ? { ...m, text: m.text + texts.get(m.id)! } : m)) }
   }
+  pendingText.clear()
   set({ threads })
 }
 
@@ -79,14 +73,14 @@ const upsert = (messages: ChatMessage[], message: ChatMessage): ChatMessage[] =>
 function onEvent(e: ChatEvent): void {
   switch (e.type) {
     case 'text': {
-      const pending = pendingText.get(e.messageId)
-      pendingText.set(e.messageId, { conversationId: e.conversationId, text: (pending?.text ?? '') + e.delta })
+      const texts = pendingText.get(e.conversationId) ?? new Map<number, string>()
+      pendingText.set(e.conversationId, texts.set(e.messageId, (texts.get(e.messageId) ?? '') + e.delta))
       frame ||= requestAnimationFrame(flushText)
       return
     }
     case 'message':
       // the saved message has the whole text: drop what waits for it
-      pendingText.delete(e.message.id)
+      pendingText.get(e.message.conversationId)?.delete(e.message.id)
       // also before the conversation was opened: opening it keeps what arrived after its first page
       setThread(e.message.conversationId, (t) => ({ messages: upsert(t.messages, e.message) }))
       return
@@ -110,7 +104,6 @@ function onEvent(e: ChatEvent): void {
 }
 
 let started = false
-/** Loads the conversations and listens for events, once. */
 export function startAssistant(): void {
   if (started) return
   started = true
@@ -129,7 +122,9 @@ export function useAssistant(): AssistantState {
   )
 }
 
-/** Opens a conversation, loading its newest messages and waiting changes the first time. */
+const loading = new Map<number, Promise<void>>()
+const sending = new Set<number>()
+
 export async function openConversation(id: number | null): Promise<void> {
   set({ activeId: id })
   if (id === null || thread(id).loaded) return
@@ -137,7 +132,7 @@ export async function openConversation(id: number | null): Promise<void> {
   if (existing) return existing
   const initial = thread(id)
   const load = (async () => {
-    const [page, approvals] = await Promise.all([window.api.chatMessages(id, null, PAGE), window.api.chatApprovals(id)])
+    const [page, approvals] = await Promise.all([window.api.chatMessages(id, null), window.api.chatApprovals(id)])
     flushText()
     setThread(id, (t) => {
       // An event can update a message already present in the page while the request is in flight.
@@ -160,32 +155,40 @@ export async function openConversation(id: number | null): Promise<void> {
   }
 }
 
-const loading = new Map<number, Promise<void>>()
-const sending = new Set<number>()
-
 export async function loadOlder(id: number): Promise<void> {
   const t = thread(id)
   if (!t.more || !t.messages.length) return
-  const page = await window.api.chatMessages(id, t.messages[0].id, PAGE)
+  const page = await window.api.chatMessages(id, t.messages[0].id)
   setThread(id, (now) => ({ messages: [...page.messages, ...now.messages], more: page.more }))
 }
 
 export const setDraft = (id: number, draft: Partial<Draft>): void =>
   set({ drafts: { ...state.drafts, [id]: { ...(state.drafts[id] ?? EMPTY_DRAFT), ...draft } } })
 
+/** File uploads belong to the draft, so navigation cannot bypass the pending import. */
+export function trackFileUpload(id: number, delta: number): void {
+  setDraft(id, { pendingFiles: Math.max(0, (state.drafts[id]?.pendingFiles ?? 0) + delta) })
+}
+
+/** Merge against the latest draft, including while uploads are in flight. */
+export function addDraftAttachments(id: number, attachments: ChatAttachment[]): void {
+  setDraft(id, { attachments: appendAttachments((state.drafts[id] ?? EMPTY_DRAFT).attachments, attachments) })
+}
+
 /** Where each transcript was scrolled to (null: following the newest message); not state, to keep scrolling cheap. */
 const scrolls = new Map<number, number | null>()
 export const savedScroll = (id: number): number | null => scrolls.get(id) ?? null
 export const saveScroll = (id: number, top: number | null): void => void scrolls.set(id, top)
 
-/** Starts a new conversation about a deck or card (its "Ask AI"); null for one about anything. */
 export function askAbout(attachment: ChatAttachment | null): void {
-  set({ activeId: null, drafts: { ...state.drafts, 0: { text: state.drafts[0]?.text ?? '', attachments: attachment ? [attachment] : [] } } })
+  const draft = state.drafts[0] ?? EMPTY_DRAFT
+  set({ activeId: null, drafts: { ...state.drafts, 0: { ...draft, attachments: appendAttachments(draft.attachments.filter(isChatFile), attachment ? [attachment] : []) } } })
 }
 
 /** Sends the draft; a new conversation is created for the start page's. The draft clears once it is saved. */
-export async function send(id: number | null, text: string, attachments: ChatAttachment[]): Promise<number> {
+export async function send(id: number | null, text: string, attachments: ChatAttachment[]): Promise<void> {
   const key = id ?? 0
+  if (state.drafts[key]?.pendingFiles) throw new Error('Wait for the attachments to finish uploading')
   if (sending.has(key) || (id !== null && thread(id).running)) throw new Error('Wait for the answer, or stop it first')
   sending.add(key)
   let target = id
@@ -206,10 +209,14 @@ export async function send(id: number | null, text: string, attachments: ChatAtt
     const drafts = { ...state.drafts }
     // Preserve anything the learner typed while the send request was in flight.
     for (const draftKey of new Set([key, target])) {
-      if (drafts[draftKey]?.text.trim() === text.trim() && drafts[draftKey]?.attachments === attachments) delete drafts[draftKey]
+      const draft = drafts[draftKey]
+      if (!draft) continue
+      // What was sent leaves the draft either way: a sent file's upload no longer exists.
+      const left = draft.attachments.filter((a) => !attachments.includes(a))
+      if (!draft.pendingFiles && draft.text.trim() === text.trim() && !left.length) delete drafts[draftKey]
+      else drafts[draftKey] = { ...draft, attachments: left }
     }
     set({ drafts })
-    return target
   } catch (e) {
     if (target !== null) setThread(target, { running: false })
     throw e
@@ -219,9 +226,6 @@ export async function send(id: number | null, text: string, attachments: ChatAtt
   }
 }
 
-export const stop = (id: number): Promise<void> => window.api.chatStop(id)
-export const decide = (approvalId: string, allow: boolean): Promise<void> => window.api.chatDecide(approvalId, allow)
-
 export async function rename(id: number, title: string): Promise<void> {
   onEvent({ type: 'conversation', conversation: await window.api.chatRename(id, title) })
 }
@@ -230,7 +234,9 @@ export async function remove(id: number): Promise<void> {
   await window.api.chatDelete(id)
   const threads = { ...state.threads }
   delete threads[id]
-  set({ conversations: state.conversations.filter((c) => c.id !== id), threads, activeId: state.activeId === id ? null : state.activeId })
+  const drafts = { ...state.drafts }
+  delete drafts[id]
+  set({ conversations: state.conversations.filter((c) => c.id !== id), threads, drafts, activeId: state.activeId === id ? null : state.activeId })
 }
 
 export async function chooseModel(id: number, model: string | null): Promise<void> {

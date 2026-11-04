@@ -71,7 +71,6 @@ export type ChatErrorKind =
   | 'unsupported'
   | 'crashed'
   | 'resume_failed'
-  | 'unknown'
 
 /** BrainSpace's tools the assistant can use: all but add_image, which reads files and the web. */
 export type ChatToolName = Exclude<McpToolName, 'add_image'>
@@ -169,6 +168,5 @@ export const CHAT_ERROR_TEXT: Record<ChatErrorKind, string> = {
   missing_claude: 'Claude Code could not be found. Settings › Study assistant shows how to install it.',
   unsupported: 'This version of Claude Code is too old for BrainSpace. Update it in a terminal, then try again.',
   crashed: 'Claude Code stopped unexpectedly. Your conversation is saved; send your message again to continue.',
-  resume_failed: 'This conversation cannot be continued with Claude. Your transcript is kept; start a new conversation to go on.',
-  unknown: 'Something went wrong. Your conversation is saved; try again.'
+  resume_failed: 'This conversation cannot be continued with Claude. Your transcript is kept; start a new conversation to go on.'
 }

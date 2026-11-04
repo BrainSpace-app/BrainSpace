@@ -122,31 +122,11 @@ export const MicIcon = () => (
     <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
   </Svg>
 )
-/** The study assistant: a speech bubble. */
+/** The study assistant: filled sparkles, drawn with a rounded outline for soft tips. */
 export const AssistantIcon = () => (
-  <Svg>
-    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
-    <path d="M8.5 10.5h7M8.5 13.5h4.5" />
-  </Svg>
-)
-export const ArrowUpIcon = () => (
-  <Svg>
-    <path d="M12 19V5M5 12l7-7 7 7" />
-  </Svg>
-)
-export const StopIcon = () => (
-  <Svg>
-    <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none" />
-  </Svg>
-)
-export const CopyIcon = () => (
-  <Svg>
-    <rect x="9" y="9" width="11" height="11" rx="2" />
-    <path d="M5 15V6a2 2 0 0 1 2-2h9" />
-  </Svg>
-)
-export const CheckIcon = () => (
-  <Svg>
-    <path d="m5 12 5 5 9-10" />
-  </Svg>
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" aria-hidden="true">
+    <path d="M10 2.5Q12.1 8.4 17.5 10.5Q12.1 12.6 10 18.5Q7.9 12.6 2.5 10.5Q7.9 8.4 10 2.5Z" />
+    <path d="M18.5 15.5Q19.3 17.7 21.5 18.5Q19.3 19.3 18.5 21.5Q17.7 19.3 15.5 18.5Q17.7 17.7 18.5 15.5Z" />
+    <circle cx="19" cy="5" r="0.9" />
+  </svg>
 )

@@ -1,11 +1,22 @@
+import styles from '@/css/Assistant.module.css'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, EllipsisIcon, HistoryIcon, LayersIcon, LightbulbIcon, MessageCircleQuestionIcon, PlusIcon, TriangleAlertIcon, XIcon, type LucideIcon } from 'lucide-react'
+import { useStickToBottomContext } from 'use-stick-to-bottom'
+import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation'
+import { Message as ChatBubble, MessageAction, MessageActions, MessageContent } from '@/components/ai-elements/message'
+import { PromptInputSelectTrigger, PromptInputSubmit, PromptInputTools } from '@/components/ai-elements/prompt-input'
+import { Tool, ToolContent, ToolDetailsTrigger, ToolHeader } from '@/components/ai-elements/tool'
+import { Alert, AlertDescription } from '@/components/shadcn/alert'
+import { Button } from '@/components/shadcn/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/shadcn/dropdown-menu'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/shadcn/select'
+
 import type { DeckInfo } from '../../../shared/api'
-import { CHAT_ERROR_TEXT, type ChangePreview, type ChatAttachment, type ChatMessage, type ToolInfo } from '../../../shared/chat'
+import { CHAT_ERROR_TEXT, isChatFile, type ChangePreview, type ChatMessage, type ChatModel, type ToolInfo } from '../../../shared/chat'
 import {
   EMPTY_DRAFT,
   chooseModel,
   chooseDraftModel,
-  decide,
   loadOlder,
   openConversation,
   remove,
@@ -15,30 +26,36 @@ import {
   send,
   setDraft,
   startAssistant,
-  stop,
   useAssistant
 } from '../assistant'
-import { ArrowUpIcon, AssistantIcon, CheckIcon, CopyIcon, PlusIcon, StopIcon } from '../components/Icons'
+import { displayPath } from '../decks'
+import { AssistantIcon } from '../components/Icons'
+import { AttachmentLabel, ChatComposer, attachmentChip } from '../components/ChatComposer'
 import { Markdown } from '../components/Markdown'
-import { RowMenu, type MenuItem } from '../components/RowMenu'
 import { NameForm } from '../components/ui'
-import { useRun } from '../hooks'
+import { useCopy, useRun } from '../hooks'
 import { errorMessage, plural, previewText, type Notify } from '../util'
 
-// The study assistant: conversations to understand a topic, practice it and turn it into flashcards.
-
-const STARTERS: { label: string; text: string }[] = [
-  { label: 'Explain a topic', text: 'Explain ' },
-  { label: 'Practice with me', text: 'Practice with me: ask me one question at a time about ' },
-  { label: 'Make flashcards', text: 'Create flashcards about ' }
+type Starter = { icon: LucideIcon; label: string; hint: string; text: string }
+const STARTERS: Starter[] = [
+  { icon: LightbulbIcon, label: 'Explain a topic', hint: 'Get a clear explanation with examples', text: 'Explain ' },
+  { icon: MessageCircleQuestionIcon, label: 'Practice with me', hint: 'Answer one question at a time', text: 'Practice with me: ask me one question at a time about ' },
+  { icon: LayersIcon, label: 'Make flashcards', hint: 'Turn what you are learning into cards', text: 'Create flashcards about ' }
+]
+const CARD_STARTERS: Starter[] = [
+  { icon: LightbulbIcon, label: 'Explain this card', hint: 'Simply, with an example', text: 'Explain the attached card simply, with an example.' },
+  { icon: MessageCircleQuestionIcon, label: 'Give me a hint', hint: 'Without revealing the answer', text: 'Give me a hint for the attached card without revealing the answer.' },
+  { icon: LayersIcon, label: 'Quiz me', hint: 'One question at a time', text: 'Quiz me on this card, one question at a time.' }
 ]
 const MAKE_CARDS = 'Create flashcards about what we just discussed'
+const FALLBACK_MODELS: ChatModel[] = [
+  { value: 'sonnet', displayName: 'Sonnet' },
+  { value: 'opus', displayName: 'Opus' },
+  { value: 'haiku', displayName: 'Haiku' }
+]
 
-const pretty = (path: string): string => path.replace(/::/g, ' › ')
-
-/** What a tool is doing or did, in learning terms; never its name or input. */
 function toolText(tool: ToolInfo): string {
-  const deck = tool.deck ? pretty(tool.deck) : null
+  const deck = tool.deck ? displayPath(tool.deck) : null
   const n = (word: string): string => plural(tool.count ?? tool.cards?.length ?? 0, word)
   if (tool.state === 'denied') return 'Kept as it was'
   if (tool.state === 'failed') return 'This step could not be finished'
@@ -78,15 +95,16 @@ function toolText(tool: ToolInfo): string {
   }
 }
 
-/** Reading tools are quiet; changes stand out a little. */
 const isRead = (tool: ToolInfo): boolean => ['list_decks', 'get_deck', 'list_cards', 'search_cards', 'get_stats', 'study_next'].includes(tool.name)
+
+// Radix Select has no empty value, so "use the default" needs a name of its own.
+const DEFAULT_MODEL = 'default'
 
 export function Assistant({
   decks,
   notify,
   onOpenDeck,
   onSettings,
-  back,
   onClose,
   contextDeck
 }: {
@@ -96,8 +114,6 @@ export function Assistant({
   notify: Notify
   onOpenDeck: (id: number) => void
   onSettings: () => void
-  /** Back to where "Ask AI" was clicked. */
-  back: { label: string; go: () => void } | null
 }) {
   const state = useAssistant()
   const run = useRun(notify)
@@ -116,7 +132,6 @@ export function Assistant({
     if (id !== null) void run(() => openConversation(id))
     setRenaming(false)
   }, [id, run])
-  // the composer has the focus when a conversation opens
   useEffect(() => composer.current?.focus(), [id])
 
   const fill = (text: string): void => {
@@ -131,69 +146,55 @@ export function Assistant({
 
   const submit = (): void => {
     const text = draft.text.trim()
-    if (!text || running || sending) return
+    if ((!text && !draft.attachments.some(isChatFile)) || running || sending || draft.pendingFiles) return
     void send(id, text, draft.attachments).catch((e) => notify(errorMessage(e), 'error'))
     composer.current?.focus()
   }
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Escape' && running && id !== null) {
       e.preventDefault()
-      submit()
-    } else if (e.key === 'Escape' && running && id !== null) {
-      e.preventDefault()
-      void run(() => stop(id))
+      void run(() => window.api.chatStop(id))
     }
   }
 
-  const removeAttachment = (a: ChatAttachment): void =>
-    setDraft(id ?? 0, { attachments: draft.attachments.filter((x) => !(x.kind === a.kind && x.id === a.id)) })
-
-  const menu: MenuItem[] = conversation
-    ? [
-        ['Rename', () => setRenaming(true)],
-        ['Delete conversation', () => void run(() => remove(conversation.id)), true]
-      ]
-    : []
-
   const messages = thread?.messages ?? []
-  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant' || m.role === 'user')
+  const lastSpoken = messages.findLast((m) => m.role === 'assistant' || m.role === 'user')
   const empty = id === null || (thread?.loaded && messages.length === 0)
   const cardAttached = draft.attachments.some((a) => a.kind === 'card')
+  const models = state.models.length ? state.models.filter((m) => m.value !== DEFAULT_MODEL) : FALLBACK_MODELS
+  const defaultModelName = state.models.find((m) => m.value === DEFAULT_MODEL)?.displayName ?? 'Default model'
+  const starters = cardAttached ? CARD_STARTERS : STARTERS
 
   return (
-    <div className="assistant">
-      {showHistory && <aside className="assistant-list" aria-label="Conversations">
-        <button className="with-icon primary" onClick={() => { setShowHistory(false); void openConversation(null) }}>
+    <div className={`chat-ui ${styles.root}`}>
+      {showHistory && <aside className={styles.history} aria-label="Conversations">
+        <Button variant="outline" size="sm" className={styles.newConversation} onClick={() => { setShowHistory(false); void openConversation(null) }}>
           <PlusIcon /> New conversation
-        </button>
-        <nav>
+        </Button>
+        <nav className={styles.historyList}>
           {state.conversations.map((c) => (
-            <button
+            <Button
               key={c.id}
-              className={`assistant-item ${c.id === id ? 'active' : ''}`}
+              variant="ghost"
+              className={`${styles.historyItem} ${c.id === id ? styles.activeHistoryItem : ''}`}
               aria-current={c.id === id ? 'page' : undefined}
               onClick={() => { setShowHistory(false); void run(() => openConversation(c.id)) }}
             >
-              <span className="assistant-item-title">{c.title}</span>
-              {state.threads[c.id]?.running && <span className="assistant-dot" aria-label="Answering" />}
-            </button>
+              <span className={styles.conversationTitle}>{c.title}</span>
+              {state.threads[c.id]?.running && <span className={styles.runningIndicator} aria-label="Answering" />}
+            </Button>
           ))}
-          {state.loaded && state.conversations.length === 0 && <p className="muted small">Your conversations appear here.</p>}
+          {state.loaded && state.conversations.length === 0 && <p className={styles.emptyHistory}>Your conversations appear here.</p>}
         </nav>
       </aside>}
 
-      <section className="assistant-main">
-        <header className="assistant-header">
-          <button className="companion-action" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>History</button>
-          {back && (
-            <button className="link" onClick={back.go}>
-              ‹ Back to {back.label}
-            </button>
-          )}
+      <section className={styles.main}>
+        <header className={styles.header}>
+          <Button variant="ghost" size="icon-sm" className={styles.iconButton} title="History" aria-label="History" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}><HistoryIcon /></Button>
           {renaming && conversation ? (
             <NameForm
-              className="assistant-rename"
+              className={styles.renameForm}
               placeholder={conversation.title}
               onSubmit={(title) => {
                 setRenaming(false)
@@ -202,111 +203,104 @@ export function Assistant({
               onCancel={() => setRenaming(false)}
             />
           ) : (
-            <h1>{conversation?.title ?? 'Study companion'}</h1>
+            <h1 className={styles.title}>{conversation?.title ?? 'Study companion'}</h1>
           )}
-          <button className="companion-action" title="New conversation" aria-label="New conversation" onClick={() => void openConversation(null)}><PlusIcon /></button>
-          {conversation && <RowMenu items={menu} />}
-          <button className="companion-action" title="Close companion" aria-label="Close study companion" onClick={onClose}>×</button>
+          <Button variant="ghost" size="icon-sm" className={styles.iconButton} title="New conversation" aria-label="New conversation" onClick={() => void openConversation(null)}><PlusIcon /></Button>
+          {conversation && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" className={styles.iconButton} aria-label="Conversation actions"><EllipsisIcon /></Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename</DropdownMenuItem>
+                <DropdownMenuItem variant="destructive" onSelect={() => void run(() => remove(conversation.id))}>Delete conversation</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <Button variant="ghost" size="icon-sm" className={styles.iconButton} title="Close companion" aria-label="Close study companion" onClick={onClose}><XIcon /></Button>
         </header>
 
         {empty ? (
-          <div className="assistant-empty">
-            <AssistantIcon />
-
-            <h2>{cardAttached ? "Understand this card" : contextDeck ? `Study ${contextDeck.name}` : "A little help with your studies"}</h2>
-            <p className="muted">Work through a tricky idea, test your understanding, or save what you learn.</p>
-            <div className="row-actions">
-              {(cardAttached ? [{ label: "Explain this card", text: "Explain the attached card simply, with an example." }, { label: "Give me a hint", text: "Give me a hint for the attached card without revealing the answer." }, { label: "Quiz me", text: "Quiz me on this card, one question at a time." }] : STARTERS).map((s) => (
-                <button key={s.label} onClick={() => fill(s.text)}>
-                  {s.label}
-                </button>
+          <div className={styles.welcome}>
+            <span className={styles.welcomeIcon}><AssistantIcon /></span>
+            <h2 className={styles.welcomeTitle}>{cardAttached ? 'Understand this card' : contextDeck ? `Study ${contextDeck.name}` : 'A little help with your studies'}</h2>
+            <p className={styles.welcomeDescription}>Work through a tricky idea, test your understanding, or save what you learn.</p>
+            <div className={styles.starters}>
+              {starters.map((s) => (
+                <Button key={s.label} variant="ghost" className={styles.starter} onClick={() => fill(s.text)}>
+                  <span className={styles.starterIcon}><s.icon /></span>
+                  <span className={styles.starterText}>
+                    <span className={styles.starterLabel}>{s.label}</span>
+                    <span className={styles.starterHint}>{s.hint}</span>
+                  </span>
+                  <ChevronRightIcon className={styles.starterArrow} />
+                </Button>
               ))}
             </div>
           </div>
         ) : (
           thread && (
-            <Transcript
-              key={id}
-              conversationId={id!}
-              messages={messages}
-              more={thread.more}
-              running={running}
-              approvals={thread.approvals}
-              decks={decks}
-              notify={notify}
-              onOpenDeck={onOpenDeck}
-              onSettings={onSettings}
-              onNew={() => void openConversation(null)}
-              onDecided={() => composer.current?.focus()}
-            />
+            <Conversation key={id} className={styles.conversation} initial={savedScroll(id!) === null ? 'instant' : false} aria-busy={running}>
+              <Transcript
+                conversationId={id!}
+                messages={messages}
+                more={thread.more}
+                running={running}
+                approvals={thread.approvals}
+                decks={decks}
+                notify={notify}
+                onOpenDeck={onOpenDeck}
+                onSettings={onSettings}
+                onNew={() => void openConversation(null)}
+                onDecided={() => composer.current?.focus()}
+              />
+              <ConversationScrollButton className={styles.scrollButton} aria-label="Latest response" title="Latest response" />
+            </Conversation>
           )
         )}
 
-        <div className="assistant-composer">
+        <div className={styles.composerArea}>
           {contextDeck && !draft.attachments.length && (
-            <button className="companion-context" onClick={() => setDraft(id ?? 0, { attachments: [{ kind: 'deck', id: contextDeck.id, title: contextDeck.path }] })}>
-              + Use {contextDeck.name} as context
-            </button>
+            <Button variant="ghost" size="sm" className={styles.contextButton} onClick={() => setDraft(id ?? 0, { attachments: [{ kind: 'deck', id: contextDeck.id, title: contextDeck.path }] })}>
+              <PlusIcon /> Use {contextDeck.name} as context
+            </Button>
           )}
-          <div className="assistant-suggestions">
-            {empty &&
-              ['Explain this topic', 'Create flashcards from my notes', ...(cardAttached ? ['Help me understand this card'] : [])].map((text) => (
-                <button key={text} className="chip" onClick={() => fill(text)}>
-                  {text}
-                </button>
-              ))}
-            {/* after an explanation or practice, a discreet way to keep it */}
-            {!empty && !running && lastAssistant?.role === 'assistant' && (
-              <button className="chip" onClick={() => fill(MAKE_CARDS)} title="Write a request to turn this into flashcards; edit it before sending">
-                Make flashcards
-              </button>
-            )}
-          </div>
-          {draft.attachments.length > 0 && (
-            <div className="assistant-attachments">
-              {draft.attachments.map((a) => (
-                <span key={`${a.kind}${a.id}`} className="chip attached">
-                  {a.kind === 'deck' ? 'Deck' : 'Card'}: {a.kind === 'deck' ? pretty(a.title) : a.title}
-                  <button className="chip-remove" aria-label={`Remove ${a.title}`} title="Remove" onClick={() => removeAttachment(a)}>
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
+          {/* after an explanation or practice, a discreet way to keep it */}
+          {!empty && !running && lastSpoken?.role === 'assistant' && (
+            <Button variant="outline" size="sm" className={styles.flashcardsButton} onClick={() => fill(MAKE_CARDS)} title="Write a request to turn this into flashcards; edit it before sending">
+              Make flashcards
+            </Button>
           )}
-          <div className="assistant-input">
-            <textarea
-              ref={composer}
-              rows={2}
-              aria-label="Message"
-              placeholder={empty ? 'Ask a question, or say what you want to learn…' : 'Ask a follow-up…'}
-              value={draft.text}
-              onChange={(e) => setDraft(id ?? 0, { text: e.target.value })}
-              onKeyDown={onKey}
-            />
-            <div className="composer-bar">
-              <select className="composer-model" aria-label="Model" disabled={running || sending}
-                title={running ? 'Change the model after this answer' : 'Model for the next answer'}
-                value={(conversation ? conversation.model : state.draftModel) ?? ''}
-                onChange={(e) => { const model = e.target.value || null; if (conversation) void run(() => chooseModel(conversation.id, model)); else chooseDraftModel(model) }}>
-                <option value="">Default model</option>
-                {(state.models.length ? state.models : [
-                  { value: 'sonnet', displayName: 'Sonnet' }, { value: 'opus', displayName: 'Opus' }, { value: 'haiku', displayName: 'Haiku' }
-                ]).map((model) => <option key={model.value} value={model.value}>{model.displayName}</option>)}
-                {conversation?.model && state.models.length > 0 && !state.models.some((m) => m.value === conversation.model) && <option value={conversation.model}>{conversation.model}</option>}
-              </select>
-              <span className="spacer" />
+          <ChatComposer draftId={id ?? 0} text={draft.text} attachments={draft.attachments} decks={decks}
+            composer={composer} placeholder={`${empty ? 'Ask a question' : 'Ask a follow-up'} · @ for decks and cards`} onKeyDown={onKey} onSubmit={submit} notify={notify}>
+            <PromptInputTools className={styles.composerTools}>
+              <Select
+                disabled={running || sending}
+                value={(conversation ? conversation.model : state.draftModel) ?? DEFAULT_MODEL}
+                onValueChange={(value) => {
+                  const model = value === DEFAULT_MODEL ? null : value
+                  if (conversation) void run(() => chooseModel(conversation.id, model))
+                  else chooseDraftModel(model)
+                }}
+              >
+                <PromptInputSelectTrigger size="sm" className={styles.modelTrigger} aria-label="Model" title={running ? 'Change the model after this answer' : 'Model for the next answer'}>
+                  <SelectValue />
+                </PromptInputSelectTrigger>
+                <SelectContent>
+                  <SelectItem value={DEFAULT_MODEL}>{defaultModelName}</SelectItem>
+                  {models.map((model) => <SelectItem key={model.value} value={model.value}>{model.displayName}</SelectItem>)}
+                  {conversation?.model && state.models.length > 0 && !state.models.some((m) => m.value === conversation.model) && <SelectItem value={conversation.model}>{conversation.model}</SelectItem>}
+                </SelectContent>
+              </Select>
               {running ? (
-                <button className="composer-send" onClick={() => id !== null && void run(() => stop(id))} title="Stop the answer (Esc)" aria-label="Stop">
-                  <StopIcon />
-                </button>
+                <PromptInputSubmit className={styles.stopButton} status="streaming" onStop={() => id !== null && void run(() => window.api.chatStop(id))} title="Stop the answer (Esc)" />
               ) : (
-                <button className="composer-send" onClick={submit} disabled={sending || !draft.text.trim()} title="Send (Enter) · new line: Shift+Enter" aria-label="Send">
-                  <ArrowUpIcon />
-                </button>
+                <PromptInputSubmit className={styles.sendButton} status={sending ? 'submitted' : 'ready'} disabled={sending || !!draft.pendingFiles || (!draft.text.trim() && !draft.attachments.some(isChatFile))} title="Send (Enter) · new line: Shift+Enter" aria-label="Send">
+                  {sending ? undefined : <ArrowUpIcon />}
+                </PromptInputSubmit>
               )}
-            </div>
-          </div>
+            </PromptInputTools>
+          </ChatComposer>
         </div>
       </section>
     </div>
@@ -338,87 +332,66 @@ function Transcript({
   onNew: () => void
   onDecided: () => void
 }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [following, setFollowing] = useState(() => savedScroll(conversationId) === null)
+  const { scrollRef, stopScroll } = useStickToBottomContext()
   // set while older messages load, to keep the view where it was
   const anchor = useRef<number | null>(null)
   const run = useRun(notify)
 
-  // back to where the learner left it, or the newest message
+  // back to where the learner left it; otherwise Conversation starts at the newest message
   useLayoutEffect(() => {
-    const el = box.current
-    if (!el) return
     const saved = savedScroll(conversationId)
-    el.scrollTop = saved ?? el.scrollHeight
-  }, [conversationId])
+    if (saved === null || !scrollRef.current) return
+    stopScroll()
+    scrollRef.current.scrollTop = saved
+  }, [conversationId, scrollRef, stopScroll])
 
   useLayoutEffect(() => {
-    const el = box.current
-    if (!el) return
-    if (anchor.current !== null) {
-      el.scrollTop += el.scrollHeight - anchor.current
-      anchor.current = null
-    } else if (following) el.scrollTop = el.scrollHeight
+    const el = scrollRef.current
+    if (!el || anchor.current === null) return
+    el.scrollTop += el.scrollHeight - anchor.current
+    anchor.current = null
   })
 
-  const onScroll = (): void => {
-    const el = box.current!
-    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 48
-    saveScroll(conversationId, atEnd ? null : el.scrollTop)
-    if (atEnd !== following) setFollowing(atEnd)
-    if (el.scrollTop < 200 && more && anchor.current === null) {
-      anchor.current = el.scrollHeight
-      void run(() => loadOlder(conversationId)).finally(() => {
-        // nothing loaded: forget the anchor
-        if (anchor.current !== null && box.current?.scrollHeight === anchor.current) anchor.current = null
-      })
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const onScroll = (): void => {
+      const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+      saveScroll(conversationId, atEnd ? null : el.scrollTop)
+      if (el.scrollTop < 200 && more && anchor.current === null) {
+        anchor.current = el.scrollHeight
+        void run(() => loadOlder(conversationId)).finally(() => {
+          if (anchor.current !== null && el.scrollHeight === anchor.current) anchor.current = null
+        })
+      }
     }
-  }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [conversationId, more, run, scrollRef])
 
   const last = messages.at(-1)
-  // a quiet sign of life until the first words arrive
   const waiting = running && (!last || last.role === 'user' || last.role === 'tool' || (last.role === 'assistant' && !last.text))
 
   return (
-    <div className="assistant-transcript-wrap">
-      <div className="assistant-transcript" ref={box} onScroll={onScroll} aria-live="polite" aria-busy={running}>
-        {more && <p className="muted small assistant-older">Scroll up for earlier messages</p>}
-        {messages.map((m) => (
-          <Message key={m.id} message={m} decks={decks} notify={notify} onOpenDeck={onOpenDeck} onSettings={onSettings} onNew={onNew} />
-        ))}
-        {waiting && (
-          <div className="assistant-responding" role="status">
-            <span className="dots" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
-            Thinking…
-          </div>
-        )}
-        {approvals.map((p) => (
-          <Preview
-            key={p.id}
-            preview={p}
-            onDecide={(allow) => {
-              void run(() => decide(p.id, allow))
-              onDecided()
-            }}
-          />
-        ))}
-      </div>
-      {!following && (
-        <button
-          className="assistant-latest"
-          onClick={() => {
-            saveScroll(conversationId, null)
-            setFollowing(true)
-          }}
-        >
-          ↓ Latest response
-        </button>
+    <ConversationContent className={styles.transcript}>
+      {more && <p className={styles.earlierMessages}>Scroll up for earlier messages</p>}
+      {messages.map((m) => (
+        <Message key={m.id} message={m} decks={decks} notify={notify} onOpenDeck={onOpenDeck} onSettings={onSettings} onNew={onNew} />
+      ))}
+      {waiting && (
+        <div className={styles.thinking} role="status">Thinking…</div>
       )}
-    </div>
+      {approvals.map((p) => (
+        <Preview
+          key={p.id}
+          preview={p}
+          onDecide={(allow) => {
+            void run(() => window.api.chatDecide(p.id, allow))
+            onDecided()
+          }}
+        />
+      ))}
+    </ConversationContent>
   )
 }
 
@@ -438,47 +411,55 @@ function Message({
   onNew: () => void
 }) {
   const run = useRun(notify)
-  const [details, setDetails] = useState(false)
 
   if (message.role === 'user')
     return (
-      <div className="msg user">
-        {message.attachments?.map((a) => (
-          <span key={`${a.kind}${a.id}`} className="chip attached">
-            {a.kind === 'deck' ? 'Deck' : 'Card'}: {a.kind === 'deck' ? pretty(a.title) : a.title}
-          </span>
-        ))}
-        <div className="bubble">{message.text}</div>
-      </div>
+      <ChatBubble from="user" className={styles.userMessage}>
+        {!!message.attachments?.length && (
+          <div className={styles.attachments}>
+            {message.attachments.map((a) => (
+              <span key={`${a.kind}${a.id}`} className={attachmentChip(a)}>
+                <AttachmentLabel attachment={a} />
+              </span>
+            ))}
+          </div>
+        )}
+        {message.text && <MessageContent className={styles.userText}>{message.text}</MessageContent>}
+      </ChatBubble>
     )
 
   if (message.role === 'assistant')
     return (
-      <div className="msg msg-assistant" data-status={message.status}>
-        <div className="md">
-          <Markdown text={message.text} />
-        </div>
-        {message.status === 'interrupted' && <p className="muted small">Stopped</p>}
+      <ChatBubble from="assistant" className={styles.assistantMessage} data-status={message.status}>
+        <MessageContent className={styles.assistantContent}>
+          <div className="md">
+            <Markdown text={message.text} />
+          </div>
+        </MessageContent>
+        {message.status === 'interrupted' && <p className={styles.stopped}>Stopped</p>}
         {message.text && message.status !== 'running' && <CopyButton text={message.text} />}
-      </div>
+      </ChatBubble>
     )
 
-  if (message.role === 'notice') {
-    const kind = message.error ?? 'unknown'
+  if (message.role === 'notice' && message.error) {
+    const kind = message.error
     return (
-      <div className="msg notice" role="alert">
-        <p>{CHAT_ERROR_TEXT[kind]}</p>
-        {(kind === 'missing_claude' || kind === 'unsupported') && (
-          <button className="link" onClick={onSettings}>
-            Open Settings
-          </button>
-        )}
-        {kind === 'resume_failed' && (
-          <button className="link" onClick={onNew}>
-            Start a new conversation
-          </button>
-        )}
-      </div>
+      <Alert className={styles.errorNotice}>
+        <TriangleAlertIcon />
+        <AlertDescription className={styles.errorDescription}>
+          <p>{CHAT_ERROR_TEXT[kind]}</p>
+          {(kind === 'missing_claude' || kind === 'unsupported') && (
+            <Button variant="link" className={styles.settingsLink} onClick={onSettings}>
+              Open Settings
+            </Button>
+          )}
+          {kind === 'resume_failed' && (
+            <Button variant="link" className={styles.newConversationLink} onClick={onNew}>
+              Start a new conversation
+            </Button>
+          )}
+        </AlertDescription>
+      </Alert>
     )
   }
 
@@ -486,110 +467,113 @@ function Message({
   if (!tool) return null
   const deckId = tool.deckId ?? decks.find((d) => d.path === tool.deck)?.id ?? null
   const stopped = message.status === 'interrupted'
+  const quiet = isRead(tool)
   return (
-    <div className={`msg tool ${tool.state} ${isRead(tool) ? 'quiet' : ''}`}>
-      <div className="tool-line">
-        {tool.state === 'running' && !stopped && <span className="spinner" aria-hidden="true" />}
-        <span>{stopped ? `${toolText({ ...tool, state: 'running' })} · stopped` : toolText(tool)}</span>
-        {tool.undone && <span className="muted"> · undone</span>}
-        <span className="spacer" />
-        {tool.state === 'done' && !isRead(tool) && deckId !== null && decks.some((d) => d.id === deckId) && (
-          <button className="link" onClick={() => onOpenDeck(deckId)}>
+    <Tool className={`${styles.tool} ${quiet ? styles.quietTool : ''} ${tool.state === 'failed' ? styles.failedTool : ''}`}>
+      <ToolHeader
+        className={`${quiet ? styles.quietToolHeader : ''} ${quiet && tool.state !== 'running' ? styles.completedToolHeader : ''}`}
+        title={stopped ? `${toolText({ ...tool, state: 'running' })} · stopped` : `${toolText(tool)}${tool.undone ? ' · undone' : ''}`}
+        status={stopped ? null : tool.state === 'running' || !quiet ? tool.state : null}
+      >
+        {tool.state === 'done' && !quiet && deckId !== null && decks.some((d) => d.id === deckId) && (
+          <Button variant="ghost" size="xs" className={styles.toolAction} onClick={() => onOpenDeck(deckId)}>
             Open deck
-          </button>
+          </Button>
         )}
         {tool.state === 'done' && tool.undoToken !== undefined && !tool.undone && (
-          <button className="link" onClick={() => void run(() => window.api.chatUndo(message.id, message.conversationId))}>
+          <Button variant="ghost" size="xs" className={styles.toolAction} onClick={() => void run(() => window.api.chatUndo(message.id, message.conversationId))}>
             Undo
-          </button>
+          </Button>
         )}
-        {!isRead(tool) && !!tool.cards?.length && (
-          <button className="link" aria-expanded={details} onClick={() => setDetails(!details)}>
-            {details ? 'Hide details' : 'Details'}
-          </button>
+        {!quiet && !!tool.cards?.length && (
+          <ToolDetailsTrigger asChild>
+            <Button variant="ghost" size="xs" className={`${styles.toolAction} ${styles.detailsToggle}`}>
+              <span data-details="closed">Details</span>
+              <span data-details="open">Hide details</span>
+            </Button>
+          </ToolDetailsTrigger>
         )}
-      </div>
-      {details && tool.cards && (
-        <ul className="tool-details">
-          {tool.cards.map((c, i) => (
-            <li key={i}>
-              <b>{previewText(c.front)}</b>
-              {c.back !== undefined && <span className="muted"> — {previewText(c.back)}</span>}
-            </li>
-          ))}
-        </ul>
+      </ToolHeader>
+      {!quiet && tool.cards && (
+        <ToolContent>
+          <ul className={styles.toolCards}>
+            {tool.cards.map((c, i) => (
+              <li key={i}>
+                <span className={styles.cardFront}>{previewText(c.front)}</span>
+                {c.back !== undefined && <span className={styles.cardBack}> — {previewText(c.back)}</span>}
+              </li>
+            ))}
+          </ul>
+        </ToolContent>
       )}
-    </div>
+    </Tool>
   )
 }
 
 function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = setTimeout(() => setCopied(false), 1500)
-    return () => clearTimeout(t)
-  }, [copied])
+  const { copied, copy } = useCopy()
   return (
-    <div className="msg-actions">
-      <button
-        className="msg-action"
-        title={copied ? 'Copied' : 'Copy answer'}
-        aria-label={copied ? 'Copied' : 'Copy answer'}
-        onClick={() => void window.api.copyText(text).then(() => setCopied(true), () => {})}
+    <MessageActions className={styles.copyActions}>
+      <MessageAction
+        className={styles.copyButton}
+        tooltip={copied ? 'Copied' : 'Copy answer'}
+        onClick={() => copy(text)}
       >
         {copied ? <CheckIcon /> : <CopyIcon />}
-      </button>
-    </div>
+      </MessageAction>
+    </MessageActions>
   )
 }
 
-/** A change to existing material, shown before it happens, with buttons named after it. */
 function Preview({ preview, onDecide }: { preview: ChangePreview; onDecide: (allow: boolean) => void }) {
   // the safe choice has the focus, so a stray Enter changes nothing
   const cancel = useRef<HTMLButtonElement>(null)
   useEffect(() => cancel.current?.focus({ preventScroll: true }), [])
   return (
-    <div className="change-preview panel" role="group" aria-label={preview.title}>
-      <h3>{preview.title}</h3>
-      {preview.deck && <p className="muted small">In {pretty(preview.deck)}</p>}
-      {preview.cards.length > 0 && (
-        <ul className="preview-cards">
-          {preview.cards.map((c, i) => (
-            <li key={i}>
-              {c.newFront !== undefined || c.newBack !== undefined ? (
-                <>
-                  <div className="preview-side">
-                    <span className="muted small">Now</span>
-                    <b>{previewText(c.front)}</b> — {previewText(c.back)}
+    <Alert className={styles.approval} role="group" aria-label={preview.title}>
+      <div className={styles.approvalBody}>
+        <div>
+          <h3 className={styles.approvalTitle}>{preview.title}</h3>
+          {preview.deck && <p className={styles.approvalDeck}>In {displayPath(preview.deck)}</p>}
+        </div>
+        {preview.cards.length > 0 && (
+          <ul className={styles.approvalCards}>
+            {preview.cards.map((c, i) => (
+              <li key={i} className={styles.approvalCard}>
+                {c.newFront !== undefined || c.newBack !== undefined ? (
+                  <>
+                    <div className={styles.beforeChange}>
+                      <span className={styles.changeLabel}>Now</span>
+                      <span><span className={styles.beforeFront}>{previewText(c.front)}</span> — {previewText(c.back)}</span>
+                    </div>
+                    <div className={styles.afterChange}>
+                      <span className={styles.afterLabel}>After</span>
+                      <span><span className={styles.afterFront}>{previewText(c.newFront ?? c.front)}</span> — {previewText(c.newBack ?? c.back)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className={styles.cardContent}>
+                    <span className={styles.cardText}>{previewText(c.front)}</span> <span className={styles.cardAnswer}>— {previewText(c.back)}</span>
                   </div>
-                  <div className="preview-side new">
-                    <span className="muted small">After</span>
-                    <b>{previewText(c.newFront ?? c.front)}</b> — {previewText(c.newBack ?? c.back)}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <b>{previewText(c.front)}</b> <span className="muted">— {previewText(c.back)}</span>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {preview.details.map((d) => (
-        <p key={d} className="small">
-          {d}
-        </p>
-      ))}
-      <div className="row-actions">
-        <button ref={cancel} onClick={() => onDecide(false)}>
-          {preview.cancelLabel}
-        </button>
-        <button className={preview.danger ? 'danger-solid' : 'primary'} onClick={() => onDecide(true)}>
-          {preview.confirmLabel}
-        </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {preview.details.map((d) => (
+          <p key={d} className={styles.approvalDetails}>
+            {d}
+          </p>
+        ))}
       </div>
-    </div>
+      <div className={styles.approvalActions}>
+        <Button ref={cancel} type="button" className={styles.cancelButton} variant="outline" onClick={() => onDecide(false)}>
+          {preview.cancelLabel}
+        </Button>
+        <Button type="button" className={styles.confirmButton} variant={preview.danger ? 'destructive' : 'default'} onClick={() => onDecide(true)}>
+          {preview.confirmLabel}
+        </Button>
+      </div>
+    </Alert>
   )
 }
