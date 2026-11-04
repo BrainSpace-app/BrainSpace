@@ -1,6 +1,7 @@
 import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQuestion, DialogStatus, ListenEvent } from './dialog'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
+import type { WindowAction } from './menuItems'
 import type { Rating } from './scheduler'
 
 export type { Heatmap, Stats }
@@ -153,7 +154,7 @@ export interface ExportResult {
   path: string
 }
 
-/** What a click in the application menu asks the UI to do. */
+/** What a click in the application menu asks the UI to do. The menu's items are in menuItems.ts. */
 export type MenuCommand =
   | 'addCards'
   | 'newDeck'
@@ -178,6 +179,10 @@ export interface BrainSpaceApi {
   mediaBase(): Promise<string>
   /** Puts text on the clipboard (the window's own clipboard API is not available to it). */
   copyText(text: string): Promise<void>
+  /** Whether this is not a packaged app, so the menu's developing-only items (Reload, Developer Tools) are there. */
+  isDev(): Promise<boolean>
+  /** Runs a menu item that acts on the window (zoom, reload, developer tools); for the menu's shortcuts on Linux. */
+  windowAction(action: WindowAction): Promise<void>
   decks(): Promise<DeckInfo[]>
   /** The ids of the decks studied last, newest first. */
   recentDecks(): Promise<number[]>
@@ -213,7 +218,7 @@ export interface BrainSpaceApi {
   printCards(deckId: number): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
   saveImage(name: string, data: Uint8Array): Promise<string>
-  /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
+  /** Convert a HEIC/HEIF photo to JPEG (macOS, and Linux with heif-convert or ImageMagick). */
   convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }>
 
   study(deckId: number): Promise<StudySession>

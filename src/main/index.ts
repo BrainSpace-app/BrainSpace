@@ -56,7 +56,12 @@ const emit = (name: string, payload?: unknown): void => {
 // tell the window when an AI assistant changed something through MCP, so it reloads
 const mcp = new McpController(service, media, () => emit('data:changed'))
 const voice = new DialogController(service, media)
-const handlers: Handlers = createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base }, emit)
+const dev = !Electrobun.BuildConfig.getSync().isPackaged
+const handlers: Handlers = createHandlers(
+  // the shortcuts of the menu's View items on Linux (see menu.ts)
+  { service, store, media, mcp, voice, mediaBase: mediaServer.base, dev, windowAction: (action) => windowActions[action]() },
+  emit
+)
 // the window's answer to the start check
 if (smokeTest) handlers[SMOKE_REPORT_CHANNEL] = smokeReport
 
@@ -78,8 +83,6 @@ const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
     messages: {}
   }
 })
-
-const dev = !Electrobun.BuildConfig.getSync().isPackaged
 
 win = new BrowserWindow({
   title: 'BrainSpace',

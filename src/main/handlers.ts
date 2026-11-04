@@ -16,6 +16,7 @@ import { newToken, type McpController } from './mcp'
 import { PRIVATE_SETTINGS, type DialogController } from './dialog'
 import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dialog'
 import type { McpConfig } from '../shared/mcpTools'
+import { isWindowAction, menuItems, type WindowAction } from '../shared/menuItems'
 import type { Service } from './service'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
@@ -91,13 +92,17 @@ async function chooseFile(types: string): Promise<string | null> {
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, voice, mediaBase }: {
+  { service, store, media, mcp, voice, mediaBase, dev, windowAction }: {
     service: Service
     store: Store
     media: MediaStore
     mcp: McpController
     voice: DialogController
     mediaBase: string
+    /** Not a packaged app: the menu's developing-only items (Reload, Developer Tools) are there. */
+    dev: boolean
+    /** Runs a menu item that acts on the window (zoom, reload, …), for the shortcuts on Linux. */
+    windowAction: (action: WindowAction) => void
   },
   emit: Emit
 ): Handlers {
@@ -108,6 +113,12 @@ export function createHandlers(
 
   handle('app:mediaBase', () => mediaBase)
   handle('app:copyText', (text: string) => Utils.clipboardWriteText(text))
+  handle('app:dev', () => dev)
+  handle('app:windowAction', (action: string) => {
+    if (!isWindowAction(action)) throw new Error(`Unknown window action ${action}`)
+    if (menuItems[action].dev && !dev) return
+    windowAction(action)
+  })
 
   handle('decks:list', () => service.decks())
   handle('decks:recent', () => service.recentDecks())

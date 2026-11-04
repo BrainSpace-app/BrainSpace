@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckInfo, MenuCommand } from '../../shared/api'
+import { isWindowAction, shortcutAction } from '../../shared/menuItems'
 import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
+import { isLinux } from './platform'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
@@ -155,6 +157,27 @@ export function App() {
     actions[command]()
   }
   useEffect(() => window.api.onMenu((command) => onMenu.current(command)), [])
+
+  // Linux has no menu bar (see main/menu.ts), so the window runs the menu's shortcuts itself. Keys the editor
+  // handled already (Ctrl+B, Ctrl+Enter, …) are left alone.
+  useEffect(() => {
+    if (!isLinux) return
+    let dev = false
+    window.api.isDev().then(
+      (d) => (dev = d),
+      () => {}
+    )
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented) return
+      const action = shortcutAction(e, { mac: false, dev })
+      if (!action) return
+      e.preventDefault()
+      if (isWindowAction(action)) void run(() => window.api.windowAction(action))
+      else onMenu.current(action)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [run])
 
   /** Asks before deleting a deck that has cards or subdecks; an empty one goes right away. */
   const askDelete = (deck: DeckInfo): void => {

@@ -34,7 +34,18 @@ The macOS helpers in `native/` (speech recognition, PDF printing) need the Xcode
 unsigned macOS app opens after a right-click › Open the first time.
 
 Data: `pnpm dev` keeps the database and images in `data/` (not in Git), the packaged app in
-`~/Library/Application Support/BrainSpace`. `BRAINSPACE_DATA_DIR` overrides both.
+`~/Library/Application Support/BrainSpace` (`~/.config/BrainSpace` on Linux). `BRAINSPACE_DATA_DIR` overrides both.
+
+### Linux
+
+- Data folder: `~/.config/BrainSpace` (or `$XDG_CONFIG_HOME/BrainSpace`).
+- Runtime libraries: GTK 3 and WebKitGTK 4.1 (`libgtk-3-0t64 libwebkit2gtk-4.1-0` on Ubuntu 24.04). Electrobun
+  runs the window through X11 (XWayland on Wayland).
+- PDF export needs Chrome or Chromium (otherwise the sheet opens in the browser); HEIC images need
+  `heif-convert` (`libheif-examples`) or ImageMagick.
+- There is no menu bar, but its shortcuts (Ctrl+N, Ctrl+K, Ctrl+,, zoom, …) work in the window.
+- The dialog mode is macOS-only.
+- `pnpm dist` produces Electrobun's `.tar.gz` installer (`dist/linux-x64-BrainSpace-Setup.tar.gz`).
 
 ## Packages and CI
 
@@ -90,7 +101,8 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `db.ts` - SQLite storage (through `sqlite.ts`: Bun's built-in SQLite in the app, better-sqlite3 in the tests) (`decks`, `cards`, and `revlog` for every answer), with schema migrations
   - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electrobun dependency
   - `handlers.ts` - what the UI can call, by channel, plus the native file dialogs
-  - `menu.ts` - the application menu (macOS and Windows; Linux has none, everything is in the window too)
+  - `menu.ts` - the application menu (macOS and Windows), built from `src/shared/menuItems.ts`; Linux has no menu
+    bar, so the window handles its shortcuts (`shortcutAction`)
   - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
   - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token
   - `apkg.ts` - Anki package import (note fields and their images)
@@ -185,7 +197,7 @@ on a formula opens a dialog with highlighted TeX and a live preview. Typing `\( 
 
 Cards can show images: use "Image" in the field's toolbar, paste an image, or drop one onto the field.
 Before an image is inserted you can crop it. HEIC/HEIF photos (e.g. from an iPhone) are converted to JPEG
-with macOS's built-in `sips`; on other systems HEIC is not supported.
+with macOS's built-in `sips`, on Linux with `heif-convert` (libheif) or ImageMagick; on Windows HEIC is not supported.
 Like in Anki, the field stores `<img src="file.png">` and the file is kept in `data/media/`.
 The database backup does not include that folder; copy it separately. Deleting a card leaves its images in place.
 
