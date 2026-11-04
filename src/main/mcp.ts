@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
-import { createServer, type IncomingMessage, type Server } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, extname } from 'node:path'
 import { z } from 'zod'
 import type { CardRecord, DeckInfo } from '../shared/api'
@@ -297,8 +297,8 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
         if (!name) throw new Error('file_name is needed with data')
         bytes = Buffer.from(data!, 'base64')
       }
-      if (isHeic(name!)) ({ name, data: bytes } = await heicToJpeg(name!, bytes))
-      const stored = media.saveImage(name!, bytes)
+      if (isHeic(name)) ({ name, data: bytes } = await heicToJpeg(name, bytes))
+      const stored = media.saveImage(name, bytes)
       const img = `<img src="${escapeAttr(stored)}"${width ? ` width="${width}"` : ''} alt="">`
       return text({ file_name: stored, img })
     }
@@ -453,29 +453,31 @@ export class McpController {
   async start(): Promise<void> {
     const { port, token } = this.config()
     this.error = null
-    const http = createServer(async (req, res) => {
+    // catches its own errors, so its promise never rejects
+    const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
       if (!req.url?.startsWith(PATH)) return void res.writeHead(404).end()
       if (!tokenMatches(req, token)) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('Missing or wrong token')
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-        // refuses requests from web pages that pretend to be localhost (DNS rebinding)
-        enableDnsRebindingProtection: true,
-        allowedHosts: [`127.0.0.1:${port}`, `localhost:${port}`]
-      })
-      const mcp = buildServer(this.service, this.media, this.onChange)
-      res.on('close', () => {
-        void transport.close()
-        void mcp.close()
-      })
       try {
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: true,
+          // refuses requests from web pages that pretend to be localhost (DNS rebinding)
+          enableDnsRebindingProtection: true,
+          allowedHosts: [`127.0.0.1:${port}`, `localhost:${port}`]
+        })
+        const mcp = buildServer(this.service, this.media, this.onChange)
+        res.on('close', () => {
+          void transport.close()
+          void mcp.close()
+        })
         await mcp.connect(transport)
         await transport.handleRequest(req, res)
       } catch (e) {
         console.error('MCP request failed', e)
         if (!res.headersSent) res.writeHead(500).end()
       }
-    })
+    }
+    const http = createServer((req, res) => void handle(req, res))
     await new Promise<void>((resolve) => {
       http.once('error', (e: NodeJS.ErrnoException) => {
         this.error = e.code === 'EADDRINUSE' ? `Port ${port} is in use by another program` : e.message

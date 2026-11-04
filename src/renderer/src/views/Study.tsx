@@ -77,7 +77,7 @@ export function Study({
   const done = useRef<({ kind: 'answer' } | { kind: 'suspend'; token: number })[]>([])
   const answer = (rating: Rating): void => {
     if (!item) return
-    act(async () => {
+    void act(async () => {
       const { leech, suspended } = await window.api.answer(item.card.id, rating, Date.now() - shownAt.current)
       if (leech)
         notify(
@@ -88,7 +88,7 @@ export function Study({
     })
   }
   const undo = (): void => {
-    act(async () => {
+    void act(async () => {
       for (let last = done.current.pop(); last?.kind === 'suspend'; last = done.current.pop()) {
         try {
           await window.api.undoChange(last.token)
@@ -105,7 +105,7 @@ export function Study({
   /** Takes the card out of studying, until it is unsuspended in the deck's card list; Undo brings it back. */
   const suspend = (): void => {
     if (!item) return
-    act(() =>
+    void act(() =>
       changeCards(
         async () => {
           const token = await window.api.setSuspended([item.card.id], true)

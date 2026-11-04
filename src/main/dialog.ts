@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { extname, join } from 'node:path'
+import { extname } from 'node:path'
 import { imagesIn, LANGUAGE_NAMES, type DialogConfig, type DialogExchange, type DialogGrade, type DialogLanguage, type DialogQuestion, type DialogStatus, type ListenEvent } from '../shared/dialog'
 import type { MediaStore } from './media'
 import { helperPath } from './native'
@@ -198,7 +198,7 @@ export class DialogController {
   languageFor(deckId: number): DialogLanguage {
     const own = this.deckLanguages()
     const decks = this.service.decks()
-    for (let d = decks.find((x) => x.id === deckId); d; d = decks.find((x) => x.id === d!.parentId)) {
+    for (let d = decks.find((x) => x.id === deckId); d; d = decks.find((x) => x.id === d.parentId)) {
       if (own[d.id]) return own[d.id]
     }
     return this.config().language
@@ -295,8 +295,8 @@ export class DialogController {
       let text = ''
       let failed: string | null = null
       let buffer = ''
-      child.stdout!.setEncoding('utf8')
-      child.stdout!.on('data', (chunk: string) => {
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => {
         buffer += chunk
         const lines = buffer.split('\n')
         buffer = lines.pop()!

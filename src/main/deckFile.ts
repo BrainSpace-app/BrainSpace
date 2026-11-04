@@ -318,7 +318,7 @@ export function readDeckFile(bytes: Uint8Array): { file: DeckFile; skipped: stri
     })
   } catch (e) {
     if (e instanceof FileError) throw e
-    throw new Error('This is not a BrainSpace deck file')
+    throw new Error('This is not a BrainSpace deck file', { cause: e })
   }
   const json = (name: string): unknown => {
     const data = entries[name]

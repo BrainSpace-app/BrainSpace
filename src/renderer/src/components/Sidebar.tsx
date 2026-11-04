@@ -122,7 +122,7 @@ export function Sidebar({
   }, [query, notify])
 
   const create = (name: string, parentId: number | null): void => {
-    run(async () => {
+    void run(async () => {
       const deck = await window.api.createDeck(name, parentId)
       setAdding(null)
       await reload()
@@ -159,7 +159,7 @@ export function Sidebar({
       endDrag()
       if (!deck || !canDrop(target)) return
       const parentId = target === 'top' ? null : target
-      run(async () => {
+      void run(async () => {
         await window.api.moveDeck(deck.id, parentId)
         if (parentId !== null) setOpen([parentId], true)
         await reload()

@@ -199,7 +199,7 @@ export class Service {
       return fn()
     } catch (e) {
       if (e instanceof Error && 'code' in e && e.code === 'SQLITE_CONSTRAINT_UNIQUE')
-        throw new Error('A deck with that name already exists here')
+        throw new Error('A deck with that name already exists here', { cause: e })
       throw e
     }
   }

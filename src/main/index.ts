@@ -1,9 +1,12 @@
+// first: importing it starts the start check for CI, and imports run in this order, before this file's own code
+import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
 import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrobun/main'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
+import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
@@ -41,7 +44,8 @@ function appDataDirectory(): string {
 const dataDir = process.env.BRAINSPACE_DATA_DIR || join(appDataDirectory(), 'BrainSpace')
 mkdirSync(dataDir, { recursive: true })
 
-const store = new Store(join(dataDir, 'brainspace.db'))
+const databasePath = join(dataDir, 'brainspace.db')
+const store = new Store(databasePath)
 const media = new MediaStore(join(dataDir, 'media'))
 const mediaServer = await startMediaServer(media)
 const service = new Service(store)
@@ -58,7 +62,7 @@ const voice = new DialogController(service, media)
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
 // before the window has loaded; the window takes it when told, or when it loads
 let openedFile: string | null = null
-Electrobun.events.on('open-url', (e) => {
+Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
   const url = new URL(e.data.url)
   if (url.protocol !== 'file:' || !url.pathname.endsWith(`.${EXTENSION}`)) return
   openedFile = fileURLToPath(url)
@@ -74,6 +78,8 @@ const handlers: Handlers = createHandlers(
   { service, store, media, mcp, voice, mediaBase: mediaServer.base, takeOpenedFile },
   emit
 )
+// the window's answer to the start check
+if (smokeTest) handlers[SMOKE_REPORT_CHANNEL] = smokeReport
 
 const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
   maxRequestTime: MAX_REQUEST_TIME,
@@ -102,8 +108,10 @@ win = new BrowserWindow({
   // the Vite dev server while developing (scripts/dev.mjs), else the built window
   url: process.env.BRAINSPACE_RENDERER_URL || 'views://mainview/index.html',
   titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+  preload: smokeTest ? smokePreload : null,
   rpc
 })
+if (smokeTest) watchSmokeTest(win.webview, databasePath)
 
 const zoomSteps = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
 const zoom = (by: -1 | 0 | 1): void => {
