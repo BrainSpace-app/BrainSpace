@@ -44,6 +44,7 @@
     "dompurify": "^3.4.17",
     "electrobun": "2.0.5",
     "eslint": "^10.14.0",
+    "happy-dom": "^21.0.4",
     "highlight.js": "^11.11.1",
     "lexical": "^0.52.0",
     "mathjax-full": "^3.2.2",

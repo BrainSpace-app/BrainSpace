@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
+import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
@@ -13,7 +14,7 @@ import { createHandlers, type Handlers } from './handlers'
 import { McpController } from './mcp'
 import { MediaStore } from './media'
 import { startMediaServer } from './mediaServer'
-import { buildMenu, type WindowAction } from './menu'
+import { buildMenu } from './menu'
 import { Service } from './service'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images, and connects
@@ -108,10 +109,14 @@ const windowActions: Record<WindowAction, () => void> = {
   resetZoom: () => zoom(0)
 }
 buildMenu(dev, (action) => {
-  if (action in windowActions) windowActions[action as WindowAction]()
+  if (isWindowAction(action)) windowActions[action]()
   // the window knows the open deck and page
   else emit('menu', action)
 })
+// the same from the window's own shortcuts, on Linux, which has no application menu
+handlers['window:action'] = (action: WindowAction) => {
+  if (allowedWindowAction(action, dev)) windowActions[action]()
+}
 
 if (mcp.config().enabled) await mcp.start()
 

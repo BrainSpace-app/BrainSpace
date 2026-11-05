@@ -1,6 +1,8 @@
 // What differs between macOS and Windows/Linux in the window.
 
 export const isMac = navigator.userAgent.includes('Mac')
+/** Linux has no application menu: the window handles the menu's shortcuts itself. */
+export const isLinux = !isMac && navigator.userAgent.includes('Linux')
 
 /** A shortcut as written on the Mac, e.g. "⇧⌘D", in the form of this system: "Shift+Ctrl+D" off the Mac. */
 export const keys = (mac: string): string =>
