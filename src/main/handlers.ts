@@ -8,6 +8,7 @@ import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportProgress, Im
 import type { Rating } from '../shared/scheduler'
 import type { Store } from './db'
 import { importApkgFile } from './importApkg'
+import { dialogFileTypes } from './fileDialog'
 import { heicToJpeg } from './heic'
 import type { MediaStore } from './media'
 import { helperPath } from './native'
@@ -77,11 +78,11 @@ async function chooseSavePath(fileName: string): Promise<string | null> {
   return freePath(join(folder, fileName))
 }
 
-/** One file of these types, or null when cancelled. */
-async function chooseFile(types: string): Promise<string | null> {
+/** One file with one of these extensions, or null when cancelled. */
+async function chooseFile(extensions: string[]): Promise<string | null> {
   const [file] = await Utils.openFileDialog({
     startingFolder: lastFolder ?? Utils.paths.documents,
-    allowedFileTypes: types,
+    allowedFileTypes: dialogFileTypes(extensions),
     canChooseFiles: true,
     canChooseDirectory: false,
     allowsMultipleSelection: false
@@ -162,12 +163,12 @@ export function createHandlers(
   handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))
 
   handle('data:import', async (deckId: number): Promise<ImportResult | null> => {
-    const file = await chooseFile('csv,tsv,txt')
+    const file = await chooseFile(['csv', 'tsv', 'txt'])
     return file ? service.importText(readFileSync(file, 'utf8'), deckId) : null
   })
 
   handle('data:importApkg', async (): Promise<ImportResult | null> => {
-    const file = await chooseFile('apkg')
+    const file = await chooseFile(['apkg'])
     if (!file) return null
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
