@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { ownTitleBar, titleBarStyle } from '../../shared/windowChrome'
-import { maximizedWatcher, windowHandlers, type ControlledWindow } from '../windowControls'
+import { maximizedWatcher, windowHandlers } from '../windowControls'
 
 function fakeWindow() {
   let maximized = false
@@ -62,7 +62,7 @@ test('the window buttons do nothing before the window is open', () => {
 test('resizing tells the window when it was maximized or restored, once per change', () => {
   const win = fakeWindow()
   const emit = vi.fn()
-  const onResize = maximizedWatcher(() => win as ControlledWindow, emit)
+  const onResize = maximizedWatcher(() => win, emit)
   onResize()
   win.maximized = true
   onResize()
