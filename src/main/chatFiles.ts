@@ -16,8 +16,8 @@ export function fileType(b: Buffer): ChatFile['mediaType'] {
 
 /** Refused here because the API would reject the request, and a resumed conversation would resend the same block. */
 async function countPdfPages(bytes: Buffer): Promise<number> {
-  let pages = 0
-  let encrypted = false
+  let pages: number
+  let encrypted: boolean
   try {
     const pdf = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true })
     encrypted = pdf.isEncrypted

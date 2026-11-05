@@ -28,7 +28,8 @@ const rpc = Electroview.defineRPC<BrainSpaceRPC>({
 })
 new Electroview({ rpc })
 
-const call =
+/** Calls the main process's handler for `channel`; throws its error. */
+export const call =
   (channel: string) =>
   async (...args: unknown[]): Promise<never> => {
     const response = await rpc.request.invoke({ channel, args: toWire(args) as unknown[] })

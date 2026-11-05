@@ -106,7 +106,7 @@ export function createHandlers(
 ): Handlers {
   const handlers: Handlers = {}
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
-    handlers[channel] = fn as unknown as Handlers[string]
+    handlers[channel] = fn
   }
 
   handle('app:mediaBase', () => mediaBase)

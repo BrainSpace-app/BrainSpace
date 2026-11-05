@@ -741,7 +741,7 @@ export class ChatController {
     const more = ids.length > cards.length ? [`and ${plural(ids.length - cards.length, 'more card')}`] : []
     const base = { id: `approval-${++this.nextApproval}`, conversationId, details: [] as string[], cards: [] as ChangePreview['cards'], danger: false }
     const changes = (labels: Record<string, string>): string[] =>
-      Object.entries(labels).flatMap(([key, label]) => (input[key] === undefined ? [] : [`${label}: ${input[key] === null ? 'none' : String(input[key])}`]))
+      Object.entries(labels).flatMap(([key, label]) => (input[key] === undefined ? [] : [`${label}: ${input[key] === null ? 'none' : typeof input[key] === 'object' ? JSON.stringify(input[key]) : String(input[key] as string | number | boolean)}`]))
 
     switch (name) {
       case 'update_card': {
@@ -852,7 +852,7 @@ class ChatError extends Error {
 const errorKindOf = (e: unknown, stderr = ''): ChatErrorKind => {
   if (e instanceof ChatError) return e.kind
   if (e) console.error('Study assistant:', e)
-  const text = e instanceof Error ? `${e.message} ${(e as NodeJS.ErrnoException).code ?? ''}` : e ? String(e) : ''
+  const text = e instanceof Error ? `${e.message} ${(e as NodeJS.ErrnoException).code ?? ''}` : typeof e === 'string' ? e : ''
   return classifyError(`${text}\n${stderr}`)
 }
 

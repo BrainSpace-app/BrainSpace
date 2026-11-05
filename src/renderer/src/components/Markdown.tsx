@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { Children, memo, useEffect, useMemo, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
@@ -25,7 +25,7 @@ const MathView = memo(function MathView({ tex, display }: { tex: string; display
   useEffect(() => {
     if (!mathModule) void loadMath().then(() => loaded(1), () => {})
   }, [])
-  let svg: string | null = null
+  let svg: string | null
   try {
     svg = mathModule?.texToSvg(tex, display) ?? null
   } catch {
@@ -85,7 +85,7 @@ const components: Components = {
   code: ({ className, children }) => {
     const classes = className?.split(' ') ?? []
     if (classes.includes('math-inline') || classes.includes('math-display'))
-      return <MathView tex={String(children).trim()} display={classes.includes('math-display')} />
+      return <MathView tex={Children.toArray(children).filter((child) => typeof child === 'string' || typeof child === 'number').join('').trim()} display={classes.includes('math-display')} />
     return <code>{children}</code>
   }
 }

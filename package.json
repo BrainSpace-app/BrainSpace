@@ -3,6 +3,7 @@
   "productName": "BrainSpace",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@10.34.7",
   "description": "Spaced-repetition flashcards (Anki scheduler + FSRS, ported to TypeScript)",
   "license": "AGPL-3.0-or-later",
   "scripts": {
@@ -11,7 +12,11 @@
     "build": "electrobun prepare && vite build && electrobun build",
     "typecheck": "electrobun prepare && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
-    "dist": "electrobun prepare && vite build && electrobun build --env=stable"
+    "dist": "electrobun prepare && vite build && electrobun build --env=stable",
+    "dist:packages": "node scripts/package.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "check:binaries": "node scripts/check-binaries.mjs",
+    "lint": "electrobun prepare && eslint ."
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.316",
@@ -31,6 +36,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@brainspace/eslint": "workspace:*",
     "@lexical/history": "^0.52.0",
     "@lexical/html": "^0.52.0",
     "@lexical/list": "^0.52.0",
@@ -49,6 +55,7 @@
     "better-sqlite3": "^13.0.3",
     "dompurify": "^3.4.17",
     "electrobun": "2.0.5",
+    "eslint": "^10.14.0",
     "highlight.js": "^11.11.1",
     "lexical": "^0.52.0",
     "mathjax-full": "^3.2.2",

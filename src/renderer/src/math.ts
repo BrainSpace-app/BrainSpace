@@ -1,3 +1,4 @@
+import type { LiteElement } from 'mathjax-full/js/adaptors/lite/Element.js'
 import { liteAdaptor } from 'mathjax-full/js/adaptors/liteAdaptor.js'
 import { RegisterHTMLHandler } from 'mathjax-full/js/handlers/html.js'
 import { TeX } from 'mathjax-full/js/input/tex.js'
@@ -36,7 +37,7 @@ function addStyles(): void {
 /** One TeX formula as MathJax SVG markup; throws when MathJax cannot read it. */
 export function texToSvg(tex: string, display: boolean): string {
   addStyles()
-  return adaptor.outerHTML(doc.convert(tex, { display }))
+  return adaptor.outerHTML(doc.convert(tex, { display }) as LiteElement)
 }
 
 /** Replaces the formulas in sanitized field HTML with MathJax SVG. */
@@ -44,7 +45,7 @@ export function renderMath(html: string): string {
   addStyles()
   return html.replace(MATH, (match, inline?: string, display?: string) => {
     try {
-      const node = doc.convert(texOf(inline ?? display ?? ''), { display: display !== undefined })
+      const node = doc.convert(texOf(inline ?? display ?? ''), { display: display !== undefined }) as LiteElement
       return adaptor.outerHTML(node)
     } catch {
       return match

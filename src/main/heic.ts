@@ -19,7 +19,7 @@ export async function heicToJpeg(name: string, data: Uint8Array): Promise<{ name
     await run('/usr/bin/sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '90', input, '--out', output])
     return { name: name.replace(/\.(heic|heif)$/i, '.jpg'), data: readFileSync(output) }
   } catch (e) {
-    throw new Error(`Could not convert the HEIC image: ${e instanceof Error ? e.message : String(e)}`)
+    throw new Error(`Could not convert the HEIC image: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -240,9 +240,9 @@ export function Assistant({
           </div>
         ) : (
           thread && (
-            <Conversation key={id} className={styles.conversation} initial={savedScroll(id!) === null ? 'instant' : false} aria-busy={running}>
+            <Conversation key={id} className={styles.conversation} initial={savedScroll(id) === null ? 'instant' : false} aria-busy={running}>
               <Transcript
-                conversationId={id!}
+                conversationId={id}
                 messages={messages}
                 more={thread.more}
                 running={running}

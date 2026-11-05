@@ -20,13 +20,13 @@ function deferred<T>() {
 beforeEach(() => {
   vi.resetModules()
   api = {
-    onChatEvent: vi.fn((fn) => { listener = fn; return () => {} }),
-    chatConversations: vi.fn(async () => [conversation]),
-    chatModels: vi.fn(async () => []),
-    chatApprovals: vi.fn(async () => []),
-    chatMessages: vi.fn(async () => ({ messages: [], more: false })),
-    chatCreate: vi.fn(async () => conversation),
-    chatSend: vi.fn(async () => user)
+    onChatEvent: vi.fn((fn: (e: ChatEvent) => void) => { listener = fn; return () => {} }),
+    chatConversations: vi.fn(() => Promise.resolve([conversation])),
+    chatModels: vi.fn(() => Promise.resolve([])),
+    chatApprovals: vi.fn(() => Promise.resolve([])),
+    chatMessages: vi.fn(() => Promise.resolve({ messages: [], more: false })),
+    chatCreate: vi.fn(() => Promise.resolve(conversation)),
+    chatSend: vi.fn(() => Promise.resolve(user))
   }
   vi.stubGlobal('window', { api })
   vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
@@ -90,10 +90,10 @@ it('retains image-only drafts on failure, merges attachments into the latest dra
   expect(assistant.useAssistant().drafts[1].text).toBe('New text')
   assistant.setDraft(1, { text: '' })
   const attachments = assistant.useAssistant().drafts[1].attachments
-  api.chatSend = vi.fn(async () => { throw new Error('Try again') })
+  api.chatSend = vi.fn(() => Promise.reject(new Error('Try again')))
   await expect(assistant.send(1, '', attachments)).rejects.toThrow('Try again')
   expect(assistant.useAssistant().drafts[1].attachments).toEqual([image, { kind: 'deck', id: 3, title: 'Biology' }])
-  api.chatSend = vi.fn(async () => user)
+  api.chatSend = vi.fn(() => Promise.resolve(user))
   await assistant.send(1, '', attachments)
   expect(api.chatSend).toHaveBeenCalledWith(1, '', attachments)
   expect(assistant.useAssistant().drafts[1]).toBeUndefined()

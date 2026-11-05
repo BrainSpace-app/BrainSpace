@@ -4,7 +4,7 @@ import type { CardState, Rating } from './scheduler'
 
 export function detectDelimiter(text: string): string {
   const first = text
-    .replace(/^﻿/, '')
+    .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
     .find((line) => line.trim() !== '' && !line.startsWith('#'))
   if (!first) return ','

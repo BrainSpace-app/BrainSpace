@@ -33,7 +33,7 @@ import { Service } from '../service'
 /** An SDK message with only the fields the app reads. */
 type Message = { type: string; [key: string]: unknown }
 
-type Script = (prompt: string, q: FakeQuery) => Promise<void>
+type Script = (prompt: string, q: FakeQuery) => void | Promise<void>
 
 class FakeQuery {
   private queue: Message[] = []
@@ -87,18 +87,18 @@ class FakeQuery {
     }
   }
 
-  async interrupt(): Promise<undefined> {
+  interrupt(): Promise<undefined> {
     this.interrupted++
-    return undefined
+    return Promise.resolve(undefined)
   }
 
-  async supportedModels() {
-    return [
+  supportedModels() {
+    return Promise.resolve([
       { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)', description: '' },
       { value: 'claude-fable-5-1[1m]', resolvedModel: 'claude-fable-5-1', displayName: 'Fable', description: '' },
       { value: 'sonnet', resolvedModel: 'claude-sonnet-4-20250514', displayName: 'Sonnet', description: '' },
       { value: 'custom', displayName: 'Custom', description: '' }
-    ]
+    ])
   }
 
   closed = false
@@ -177,16 +177,16 @@ const controller = (claude: string | null = '/usr/local/bin/claude', version = '
     store,
     service,
     media,
-    loadSdk: async () => {
+    loadSdk: () => {
       sdkLoads++
-      return fakeSdk
+      return Promise.resolve(fakeSdk)
     },
     emit: (e) => events.push(e),
     changed: () => changes++,
     workDir: join(dir, 'assistant'),
     env: { PATH: '/usr/bin', HOME: '/Users/me', ANTHROPIC_API_KEY: 'sk-secret', ANTHROPIC_AUTH_TOKEN: 'tok', LANG: 'en' },
     findClaude: () => claude,
-    version: async () => version
+    version: () => Promise.resolve(version)
   })
 
 /** Waits until `check` holds (the session runs in the background). */
@@ -231,7 +231,7 @@ describe('the study assistant', () => {
   })
 
   it('streams an answer, saves it, and resumes the same session', async () => {
-    script = async (_prompt, q) => {
+    script = (_prompt, q) => {
       q.init('session-1')
       q.emit({ type: 'stream_event', event: { type: 'message_start' }, parent_tool_use_id: null })
       q.delta('Mitochondria ')
@@ -478,7 +478,7 @@ describe('the study assistant', () => {
   })
 
   it('tells the learner to sign in to Claude Code, and keeps the transcript', async () => {
-    script = async (_prompt, q) => {
+    script = (_prompt, q) => {
       q.emit({
         type: 'assistant',
         message: { content: [{ type: 'text', text: 'Not logged in · Please run /login' }] },
@@ -497,7 +497,7 @@ describe('the study assistant', () => {
   })
 
   it('reports a crash once, without retrying, and starts again on the next message', async () => {
-    script = async (_prompt, q) => {
+    script = (_prompt, q) => {
       q.delta('Half an')
       q.crash('Claude Code process exited with code 1')
     }
@@ -513,7 +513,7 @@ describe('the study assistant', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(queries).toHaveLength(1)
 
-    script = async (_prompt, q) => q.result('s')
+    script = (_prompt, q) => q.result('s')
     await chat.send(id, 'Again please')
     await until(() => queries.length === 2)
   })
@@ -530,10 +530,10 @@ describe('the study assistant', () => {
     await chat.send(id, 'Hello')
     expect(all(chat, id).at(-1)).toMatchObject({ role: 'notice', error: 'unsupported' })
     expect(sdkLoads).toBe(0)
-    expect(await chat.claudeStatus()).toMatchObject({ found: true, version: '1.0.3', error: expect.stringContaining('too old') })
+    expect(await chat.claudeStatus()).toMatchObject({ found: true, version: '1.0.3', error: expect.stringContaining('too old') as string })
   })
 
-  it('keeps conversations: rename, delete, pages of messages, interrupted turns after a restart', async () => {
+  it('keeps conversations: rename, delete, pages of messages, interrupted turns after a restart', () => {
     let chat = controller()
     const { id } = chat.createConversation()
     for (let i = 0; i < 5; i++) store.addChatMessage({ conversation_id: id, role: 'user', text: `m${i}`, status: 'done', data: null, created_at: i })
@@ -606,7 +606,7 @@ const pdfBytes = async (pages: number): Promise<Buffer> => {
 }
 
 it('sends actual image blocks with references, persists metadata, reloads and removes only owned images', async () => {
-  script = async (_prompt, q) => { q.init('images-session'); q.delta('A diagram.'); q.result('images-session') }
+  script = (_prompt, q) => { q.init('images-session'); q.delta('A diagram.'); q.result('images-session') }
   const chat = controller()
   const { id } = chat.createConversation()
   const deck = service.createDeck('Biology', null)
@@ -661,7 +661,7 @@ it('rejects invalid images before saving any message or file', async () => {
 })
 
 it('sends a PDF as a document block, saves it with the message, and removes it with the conversation', async () => {
-  script = async (_prompt, q) => { q.init('pdf-session'); q.delta('A summary.'); q.result('pdf-session') }
+  script = (_prompt, q) => { q.init('pdf-session'); q.delta('A summary.'); q.result('pdf-session') }
   const chat = controller()
   const { id } = chat.createConversation()
   const bytes = await pdfBytes(3)
@@ -681,7 +681,7 @@ it('sends a PDF as a document block, saves it with the message, and removes it w
 })
 
 it('refuses a PDF that would take the conversation past the page limit, counting the file and not the window', async () => {
-  script = async (_prompt, q) => { q.init('pages-session'); q.result('pages-session') }
+  script = (_prompt, q) => { q.init('pages-session'); q.result('pages-session') }
   const chat = controller()
   const { id } = chat.createConversation()
   await chat.send(id, 'First', [await draftFile('A.pdf', await pdfBytes(60))])

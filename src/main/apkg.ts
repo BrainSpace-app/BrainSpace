@@ -101,7 +101,7 @@ export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: 
     const modern = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='decks'").get()
     const decks: Record<string, { name: string }> = modern
       ? Object.fromEntries((db.prepare('SELECT id, name FROM decks').all() as { id: number; name: string }[]).map(d => [String(d.id), { name: d.name.replaceAll('\x1f', '::') }]))
-      : JSON.parse((db.prepare('SELECT decks FROM col').get() as { decks: string }).decks)
+      : (JSON.parse((db.prepare('SELECT decks FROM col').get() as { decks: string }).decks) as Record<string, { name: string }>)
     // one card per note: the first one (a note can have more, e.g. a reversed card)
     const notes = db
       .prepare(
