@@ -1,0 +1,17 @@
+{
+  "name": "@brainspace/eslint",
+  "private": true,
+  "description": "ESLint's plugins with their own TypeScript 6 (see index.js)",
+  "type": "module",
+  "main": "index.js",
+  "dependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.13.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.72.1"
+  },
+  "peerDependencies": {
+    "eslint": "^10.14.0"
+  }
+}

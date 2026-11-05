@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -17,16 +18,28 @@ let mcp: McpController
 let media: MediaStore
 let changes: number
 // a port per test: fetch keeps connections to a port open across tests
-const firstPort = 40000 + Math.floor(Math.random() * 20000)
-let tests = 0
+const usedPorts = new Set<number>()
 let port: number
 
+/** A port the system says is free: a port picked by hand can be reserved, as Windows does for whole ranges. */
+const freePort = (): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo
+      server.close(() => resolve(port))
+    })
+  })
+
 beforeEach(async () => {
+  do port = await freePort()
+  while (usedPorts.has(port))
+  usedPorts.add(port)
   dir = mkdtempSync(join(tmpdir(), 'brainspace-mcp-'))
   store = new Store(join(dir, 'test.db'))
   service = new Service(store)
   changes = 0
-  port = firstPort + tests++
   media = new MediaStore(join(dir, 'media'))
   mcp = new McpController(service, media, () => changes++)
 })

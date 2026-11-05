@@ -1,0 +1,234 @@
+# Typecheck, tests, the release build, its packages and a start check of the packaged app: on pull requests for Linux
+# x64, Windows x64 and macOS arm64, on a tag v* or a manual run for every system and architecture Electrobun supports.
+# A tag additionally collects the packages into a GitHub release. A pull request that only changes documentation skips
+# the build. Branch protection requires the job Check, as its name is the same on every event.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # cancel superseded PR runs, never a release
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      # the first parent of a pull request's merge commit is its base
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # a failed or empty diff counts as code, so the build runs
+      - id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ] && paths=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$paths" ]; then
+            printf '%s\n' "$paths" | grep -qvE '^(specs/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' || code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # os and arch as Electrobun names them in dist/ (stable-<os>-<arch>-…). A pull request runs one per system, as
+        # the repository is private and macOS costs ten times as much as Linux; a tag or a manual run takes them all.
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '[
+          {"runner":"ubuntu-24.04","os":"linux","arch":"x64"},
+          {"runner":"windows-latest","os":"win","arch":"x64"},
+          {"runner":"macos-latest","os":"macos","arch":"arm64"}
+          ]' || '[
+          {"runner":"ubuntu-24.04","os":"linux","arch":"x64"},
+          {"runner":"ubuntu-24.04-arm","os":"linux","arch":"arm64"},
+          {"runner":"windows-latest","os":"win","arch":"x64"},
+          {"runner":"windows-11-arm","os":"win","arch":"arm64"},
+          {"runner":"macos-latest","os":"macos","arch":"arm64"},
+          {"runner":"macos-15-intel","os":"macos","arch":"x64"}
+          ]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm version from packageManager in package.json
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          architecture: ${{ matrix.arch }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Check tag against package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+      # Hutch, Electrobun's runtime and SDK, and the Bun it pins (1.4.4 for Electrobun 2.0.5), which the electrobun
+      # package downloads into ~/.hutch on first use; the version comes with the lockfile
+      - uses: actions/cache@v6
+        with:
+          path: ~/.hutch
+          key: hutch-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: hutch-${{ runner.os }}-${{ matrix.arch }}-
+
+      # what Electrobun's libNativeWrapper.so links against (the system webview, GTK, the tray), and xvfb for the
+      # start check
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-0 libgtk-3-0t64 libsoup-3.0-0 libayatana-appindicator3-1 xvfb
+
+      # pinned; AppImage's own tool, an AppImage itself (run without FUSE through APPIMAGE_EXTRACT_AND_RUN)
+      - name: Install appimagetool
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGETOOL_VERSION: '1.9.1'
+          APPIMAGE_ARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
+        run: |
+          tool="$RUNNER_TEMP/appimagetool"
+          curl -fsSL -o "$tool" \
+            "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-$APPIMAGE_ARCH.AppImage"
+          chmod +x "$tool"
+          echo "APPIMAGETOOL=$tool" >> "$GITHUB_ENV"
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm typecheck
+
+      # the same on every system, so once
+      - name: Lint
+        if: matrix.os == 'linux' && matrix.arch == 'x64'
+        run: pnpm lint
+
+      - run: pnpm test
+
+      # the release build: Vite, then electrobun build --env=stable into out/app/ and dist/. Its pre-build hook
+      # (scripts/pre-build.ts) builds the Swift helpers through native/build.mjs, which does nothing outside macOS.
+      - run: pnpm dist
+
+      # dist/release/: the .dmg; the Windows installer and .zip; the .deb and AppImage (scripts/package.mjs)
+      - run: pnpm dist:packages
+
+      # the packaged app with an empty data folder: the window loads and renders, the database is created, the
+      # app quits with exit code 0 (scripts/smoke.mjs). Not the stable build in out/app/ or the .dmg's app: their
+      # launcher installs the app on first start instead of running it. On macOS the update archive holds the
+      # same .app the .dmg's launcher unpacks.
+      - name: Start check
+        env:
+          # WebKitGTK under xvfb has no GPU
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          shopt -s nullglob
+          case "${{ matrix.os }}" in
+            linux) apps=(dist/release/*.deb dist/release/*.AppImage) ;;
+            win) apps=(dist/release/BrainSpace-*-win-${{ matrix.arch }}.zip) ;;
+            macos) apps=(dist/stable-macos-${{ matrix.arch }}-*.app.tar.zst) ;;
+          esac
+          [ ${#apps[@]} -gt 0 ] || { echo "::error::nothing to start"; exit 1; }
+          for app in "${apps[@]}"; do
+            echo "::group::$app"
+            node scripts/smoke.mjs "$app" --timeout 180
+            echo "::endgroup::"
+          done
+
+      # only this system's and architecture's binaries, one Bun, no better-sqlite3 or other Node addon
+      # (scripts/check-binaries.mjs), in every package and in the update archive they are made from
+      - name: Check binaries
+        run: |
+          shopt -s nullglob
+          targets=(dist/release/* dist/stable-${{ matrix.os }}-${{ matrix.arch }}-*.tar.zst)
+          [ ${#targets[@]} -gt 1 ] || { echo "::error::no packages in dist/release/"; exit 1; }
+          for target in "${targets[@]}"; do
+            node scripts/check-binaries.mjs "$target" \
+              --platform ${{ matrix.os == 'macos' && 'darwin' || matrix.os == 'win' && 'win32' || 'linux' }} --arch ${{ matrix.arch }}
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/release/*
+          if-no-files-found: error
+          # counts against the account's storage; the release job has copied a tag's packages by then
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 3 || 1 }}
+
+  check:
+    name: Check
+    needs: [changes, build]
+    # also after a failure or a cancellation, which would otherwise skip this job and count as passed
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "changes=$CHANGES code=$CODE build=$BUILD"
+          [ "$CHANGES" = success ] || exit 1
+          [ "$BUILD" = success ] || { [ "$CODE" = false ] && [ "$BUILD" = skipped ]; }
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: packages
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mapfile -t files < <(find packages -type f | sort)
+          printf '%s\n' "${files[@]}"
+          dupes=$(printf '%s\n' "${files[@]}" | xargs -n1 basename | sort | uniq -d)
+          if [ -n "$dupes" ]; then
+            echo "::error::package names collide between architectures: $dupes"
+            exit 1
+          fi
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            prerelease=()
+            [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$TAG" "${files[@]}" --verify-tag --title "BrainSpace ${TAG#v}" --generate-notes "${prerelease[@]}"
+          fi
