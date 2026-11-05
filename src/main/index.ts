@@ -15,7 +15,7 @@ import { MediaStore } from './media'
 import { startMediaServer } from './mediaServer'
 import { buildMenu, type WindowAction } from './menu'
 import { Service } from './service'
-import { titleBarStyle } from '../shared/windowChrome'
+import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
 import { maximizedWatcher, windowHandlers } from './windowControls'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images, and connects
@@ -98,7 +98,8 @@ win = new BrowserWindow({
   rpc
 })
 if (smokeTest) watchSmokeTest(win.webview, databasePath)
-win.on('resize', maximizedWatcher(() => win, emit))
+// only the app's own window buttons (Linux) show the maximized state
+if (ownTitleBar(process.platform)) win.on('resize', maximizedWatcher(() => win, emit))
 
 const zoomSteps = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
 const zoom = (by: -1 | 0 | 1): void => {

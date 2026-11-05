@@ -74,7 +74,7 @@ let lastPress = 0
  * regions), and GTK then hands the mouse to the window manager, so the page never sees the second release.
  */
 function onTitleBarMouseDown(e: MouseEvent) {
-  if (e.button !== 0 || (e.target as Element).closest('button, a, input')) return
+  if (e.button !== 0 || (e.target as Element).closest('button, a, input, select, textarea, [role="button"]')) return
   const now = e.timeStamp
   if (now - lastPress < 400) {
     lastPress = 0
