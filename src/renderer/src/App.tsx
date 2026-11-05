@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckInfo, MenuCommand } from '../../shared/api'
-import { isWindowAction, linuxShortcut } from '../../shared/shortcuts'
 import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
+import { listenForShortcuts } from './linuxShortcuts'
 import { isLinux } from './platform'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
@@ -161,15 +161,7 @@ export function App() {
   // Linux has no application menu: its shortcuts are caught here and do what the menu item would
   useEffect(() => {
     if (!isLinux) return
-    const onKey = (e: KeyboardEvent): void => {
-      const action = linuxShortcut(e)
-      if (!action) return
-      e.preventDefault()
-      if (isWindowAction(action)) void window.api.windowAction(action)
-      else onMenu.current(action)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return listenForShortcuts(window, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
   }, [])
 
   /** Asks before deleting a deck that has cards or subdecks; an empty one goes right away. */
