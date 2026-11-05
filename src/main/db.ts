@@ -133,7 +133,8 @@ export interface DeckSnapshot {
 }
 
 /** Every stored column of a card (`kind` is computed from `state`). */
-const SNAPSHOT_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
+const LEGACY_CARD_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
+const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id`
 
 export interface CardsSnapshot {
   cards: CardSnapshot[]
@@ -153,6 +154,7 @@ export interface CardSnapshot {
   reps: number
   last_review: number | null
   created_at: number
+  reset_after_review_id: number
 }
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 
@@ -320,7 +322,7 @@ export class Store {
             tags        TEXT    NOT NULL DEFAULT '',
             suspended   INTEGER NOT NULL DEFAULT 0
           );
-          INSERT INTO cards_new (${SNAPSHOT_COLUMNS}) SELECT ${SNAPSHOT_COLUMNS} FROM cards;
+          INSERT INTO cards_new (${LEGACY_CARD_COLUMNS}) SELECT ${LEGACY_CARD_COLUMNS} FROM cards;
           DROP TABLE cards;
           ALTER TABLE cards_new RENAME TO cards;
           CREATE INDEX cards_due ON cards (due);
@@ -411,30 +413,37 @@ export class Store {
         this.db.pragma('user_version = 11')
       })()
     }
-    if (version < 12) {
+    // Branches may share a schema version; ensure these additive tables exist independently.
+    this.db.transaction(() => {
+      // the study assistant's conversations; `data` holds a message's tool, attachments or error as JSON
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS chat_conversations (
+          id         INTEGER PRIMARY KEY AUTOINCREMENT,
+          title      TEXT    NOT NULL,
+          session_id TEXT,             -- Claude Code's session, resumed by follow-ups
+          model      TEXT,             -- null: Claude Code's default
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS chat_messages (
+          id              INTEGER PRIMARY KEY AUTOINCREMENT,
+          conversation_id INTEGER NOT NULL REFERENCES chat_conversations (id) ON DELETE CASCADE,
+          role            TEXT    NOT NULL, -- user, assistant, tool, notice
+          text            TEXT    NOT NULL DEFAULT '',
+          status          TEXT    NOT NULL DEFAULT 'done', -- done, running, interrupted, error
+          data            TEXT,
+          created_at      INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS chat_messages_conversation ON chat_messages (conversation_id, id);
+      `)
+      this.db.pragma(`user_version = ${Math.max(version, 12)}`)
+    })()
+    const cardColumns = this.db.pragma('table_info(cards)') as { name: string }[]
+    if (!cardColumns.some((column) => column.name === 'reset_after_review_id')) {
       this.db.transaction(() => {
-        // the study assistant's conversations; `data` holds a message's tool, attachments or error as JSON
-        this.db.exec(`
-          CREATE TABLE IF NOT EXISTS chat_conversations (
-            id         INTEGER PRIMARY KEY AUTOINCREMENT,
-            title      TEXT    NOT NULL,
-            session_id TEXT,             -- Claude Code's session, resumed by follow-ups
-            model      TEXT,             -- null: Claude Code's default
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
-          );
-          CREATE TABLE IF NOT EXISTS chat_messages (
-            id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            conversation_id INTEGER NOT NULL REFERENCES chat_conversations (id) ON DELETE CASCADE,
-            role            TEXT    NOT NULL, -- user, assistant, tool, notice
-            text            TEXT    NOT NULL DEFAULT '',
-            status          TEXT    NOT NULL DEFAULT 'done', -- done, running, interrupted, error
-            data            TEXT,
-            created_at      INTEGER NOT NULL
-          );
-          CREATE INDEX IF NOT EXISTS chat_messages_conversation ON chat_messages (conversation_id, id);
-        `)
-        this.db.pragma('user_version = 12')
+        // A reset keeps the history, but releases the daily limits consumed before it.
+        this.db.exec(`ALTER TABLE cards ADD COLUMN reset_after_review_id INTEGER NOT NULL DEFAULT 0;`)
+        this.db.pragma(`user_version = ${Math.max(version, 12)}`)
       })()
     }
   }
@@ -726,7 +735,8 @@ export class Store {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
     const state: CardState = { kind: 'new', position: n }
     this.db
-      .prepare(`UPDATE cards SET state = ?, due = ?, reps = 0, last_review = NULL WHERE id = ?`)
+      .prepare(`UPDATE cards SET state = ?, due = ?, reps = 0, last_review = NULL,
+        reset_after_review_id = (SELECT IFNULL(MAX(id), 0) FROM revlog WHERE card_id = cards.id) WHERE id = ?`)
       .run(JSON.stringify(state), now, id)
   }
 
@@ -882,6 +892,7 @@ export class Store {
         `SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind, COUNT(*) AS n
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
+           AND r.id > c.reset_after_review_id
          GROUP BY c.deck_id, kind`
       )
       .all(scope, scope, todayStart) as { deckId: number; kind: CardKind; n: number }[]

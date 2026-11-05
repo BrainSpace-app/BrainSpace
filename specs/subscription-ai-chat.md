@@ -84,5 +84,7 @@ Give users a natural study companion inside BrainSpace: understand a topic, ask 
 - A full T3 Code clone: coding projects, terminals, worktrees, diffs, multi-agent work.
 - Developer-console UI, exposed execution traces, or technical setup steps inside ordinary learning conversations.
 - Importing claude.ai history, cloud sync, sharing.
-- PDF/file attachments, images, voice chat.
+- Voice chat.
 - Changes to scheduling, the card format, or the external MCP server's behavior.
+
+Image and PDF attachments were added to this PR as a scope extension: learners can attach study material to a message. Files are stored with the conversation, sent to Anthropic, and deleted with the conversation; attachment limits and validation are described in the README.

@@ -100,11 +100,12 @@ phase('Publish')
 const pr = await agent(
   `Publish the work in the worktree \`${worktree}\`. Stay in your current directory and never use \`cd\`, \`&&\`, \`;\` or pipes: ` +
     'the sandbox exclusions only match commands that start with exactly `git push` or `gh pr`, so run each command below as its own Bash call.\n' +
-    `1. \`git -C ${worktree} add -A\`, then \`git -C ${worktree} commit -m "spec: ${name}"\`.\n` +
+    'Call TYPE the Conventional Commits type that fits the change best: feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert.\n' +
+    `1. \`git -C ${worktree} add -A\`, then \`git -C ${worktree} commit -m "TYPE: ${name}"\` (substitute TYPE).\n` +
     `2. \`git -C ${worktree} branch --show-current\` gives the local branch name, call it LOCAL.\n` +
     `3. \`git push -u origin LOCAL:${branch}\` (substitute LOCAL; no other flags or refs).\n` +
     `4. Write this exact text to \`${worktree}/.pr-body.md\` with the Write tool (not committed):\n\n${body}\n\n` +
-    `5. \`gh pr create --draft --base main --head ${branch} --title "${check.passed ? '' : '[checks failing] '}spec: ${name}" --body-file ${worktree}/.pr-body.md\`. ` +
+    `5. \`gh pr create --draft --base main --head ${branch} --title "TYPE: ${name}" --body-file ${worktree}/.pr-body.md\`. ` +
     `If a PR for the branch already exists, run \`gh pr edit ${branch} --body-file ${worktree}/.pr-body.md\` instead.\n` +
     'Do not read credentials, tokens or config files, and do not try to work around a sandbox error: if a step fails, stop and return url "NONE: <failing command and its error>". Return the PR URL.',
   { schema: { type: 'object', required: ['url'], properties: { url: { type: 'string' } } }, label: 'draft PR' },

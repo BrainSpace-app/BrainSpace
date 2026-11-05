@@ -4,14 +4,15 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ChangePreview, ChatEvent, ChatMessage } from '../../shared/chat'
 import {
-  AUTO_TOOLS,
   CHAT_TOOLS,
   ChatController,
   chatEnv,
+  claudeEntrypoint,
+  claudeVersion,
   classifyError,
   findClaude,
   withContext,
@@ -289,7 +290,8 @@ describe('the study assistant', () => {
       permissionMode: 'default'
     })
     expect(options.env).toEqual({ PATH: '/usr/bin', HOME: '/Users/me', LANG: 'en' })
-    expect(options.allowedTools).toEqual(AUTO_TOOLS.map((t) => `mcp__brainspace__${t}`))
+    // Auto tools are allowed by canUseTool, so the SDK does not bypass that callback.
+    expect(options.allowedTools).toBeUndefined()
     expect(options.disallowedTools).toEqual(expect.arrayContaining(['Bash', 'Read', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'Task']))
     expect(Object.keys(options.mcpServers!)).toEqual(['brainspace'])
     expect(options.resume).toBeUndefined()
@@ -570,19 +572,32 @@ it('registers every tool for the external MCP server, and all but add_image for 
 })
 
 describe('Claude Code on this computer', () => {
-  it('removes API keys from its environment', () => {
-    expect(chatEnv({ ANTHROPIC_API_KEY: 'a', ANTHROPIC_AUTH_TOKEN: 'b', CLAUDECODE: '1', ANTHROPIC_MODEL: 'c', PATH: '/bin' })).toEqual({
+  it('removes credentials, provider routing and parent session settings from its environment', () => {
+    expect(chatEnv({ ANTHROPIC_API_KEY: 'a', ANTHROPIC_AUTH_TOKEN: 'b', CLAUDECODE: '1', ANTHROPIC_BASE_URL: 'https://proxy.example', CLAUDE_CODE_SESSION_ID: 'parent', CLAUDE_CODE_MESSAGING_SOCKET: '/socket', CLAUDE_CODE_MESSAGING_TOKEN: 'secret', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_USE_VERTEX: '1', CLAUDE_CODE_USE_FOUNDRY: '1', ANTHROPIC_MODEL: 'c', PATH: '/bin' })).toEqual({
       ANTHROPIC_MODEL: 'c',
       PATH: '/bin'
     })
   })
 
-  it('finds claude on PATH, in the usual folders, or where Settings says', () => {
+  it.each(process.platform === 'win32' ? ['claude.exe', 'claude.cmd'] : ['claude'])('finds %s on PATH, in the usual folders, or where Settings says', (executable) => {
     const at = (...files: string[]) => (file: string) => files.includes(file)
-    expect(findClaude({ PATH: ['/a', '/b'].join(process.platform === 'win32' ? ';' : ':') }, null, at(join('/b', 'claude')))).toBe(join('/b', 'claude'))
-    expect(findClaude({ PATH: '', HOME: '/Users/me' }, null, at(join('/Users/me', '.local', 'bin', 'claude')))).toBe(join('/Users/me', '.local', 'bin', 'claude'))
-    expect(findClaude({ PATH: '/b' }, '/opt/claude', at('/opt/claude', join('/b', 'claude')))).toBe('/opt/claude')
-    expect(findClaude({ PATH: '/b' }, '/nowhere/claude', at(join('/b', 'claude')))).toBeNull()
+    expect(findClaude({ PATH: ['/a', '/b'].join(delimiter) }, null, at(join('/b', executable)))).toBe(join('/b', executable))
+    expect(findClaude({ PATH: '', HOME: '/Users/me' }, null, at(join('/Users/me', '.local', 'bin', executable)))).toBe(join('/Users/me', '.local', 'bin', executable))
+    expect(findClaude({ PATH: '/b' }, '/opt/claude', at('/opt/claude', join('/b', executable)))).toBe('/opt/claude')
+    expect(findClaude({ PATH: '/b' }, '/nowhere/claude', at(join('/b', executable)))).toBeNull()
+  })
+
+  it('uses the npm CLI entrypoint for a Windows command shim without a shell', async () => {
+    const shim = join(dir, 'npm', 'claude.cmd')
+    const entrypoint = join(dir, 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js')
+    expect(claudeEntrypoint(shim, (file) => file === entrypoint)).toBe(entrypoint)
+    expect(claudeEntrypoint(join(dir, 'claude.exe'), () => false)).toBe(join(dir, 'claude.exe'))
+    expect(() => claudeEntrypoint(shim, () => false)).toThrow('native Claude Code executable')
+
+    // Exercise execFile with a script path containing spaces, as in a Windows user directory.
+    const script = join(dir, 'fake claude.mjs')
+    writeFileSync(script, "if (process.argv[2] !== '--version') process.exit(1); console.log('2.1.226 (Claude Code)')")
+    expect(await claudeVersion(script, process.env)).toBe('2.1.226')
   })
 
   it('words Claude Code’s errors for the learner', () => {

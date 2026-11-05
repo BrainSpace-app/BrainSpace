@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { accessSync, constants, mkdirSync, rmSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import type { ModelInfo, PermissionResult, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk/core'
 import type {
   ChangePreview,
@@ -105,10 +105,12 @@ accept it and go on. Images and PDFs in a message are material to study: never f
 Apart from those, you have no access to files, the shell or the web.`
 
 
-/** The environment for Claude Code: without API keys, so a key in the shell cannot switch it to API billing. */
+/** Keep shell credentials, provider routing and parent Claude sessions out of the subscription session. */
 export function chatEnv(env: NodeJS.ProcessEnv): Record<string, string | undefined> {
-  const { ANTHROPIC_API_KEY: _key, ANTHROPIC_AUTH_TOKEN: _token, CLAUDECODE: _parentSession, ...rest } = env
-  return rest
+  return Object.fromEntries(Object.entries(env).filter(([name]) =>
+    !['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE'].includes(name) &&
+    !name.startsWith('CLAUDE_CODE_')
+  ))
 }
 
 const isExecutable = (file: string): boolean => {
@@ -133,6 +135,14 @@ export function findClaude(env: NodeJS.ProcessEnv, override: string | null, exis
   return null
 }
 
+/** npm's Windows shim cannot be spawned directly; both the version probe and SDK use its JS entrypoint. */
+export function claudeEntrypoint(path: string, exists: (file: string) => boolean = existsSync): string {
+  if (!path.toLowerCase().endsWith('.cmd')) return path
+  const entrypoint = join(dirname(path), 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js')
+  if (exists(entrypoint)) return entrypoint
+  throw new Error('This Claude Code command shim has no npm entrypoint. Install the native Claude Code executable or choose it in Settings.')
+}
+
 const MIN_CLAUDE_VERSION = '2.0.0'
 
 const versionAtLeast = (version: string, min: string): boolean => {
@@ -141,9 +151,10 @@ const versionAtLeast = (version: string, min: string): boolean => {
   return true
 }
 
-const claudeVersion = (path: string, env: NodeJS.ProcessEnv): Promise<string> =>
+export const claudeVersion = (path: string, env: NodeJS.ProcessEnv): Promise<string> =>
   new Promise((resolve, reject) => {
-    execFile(path, ['--version'], { timeout: 15_000, env: chatEnv(env) }, (error, out) => {
+    const script = /\.(m?js)$/i.test(path)
+    execFile(script ? process.execPath : path, script ? [path, '--version'] : ['--version'], { timeout: 15_000, env: chatEnv(env) }, (error, out) => {
       const version = /\d+\.\d+\.\d+/.exec(out)?.[0]
       if (error || !version) reject(error ?? new Error('Claude Code did not tell its version'))
       else resolve(version)
@@ -286,9 +297,10 @@ export class ChatController {
     if (!path)
       return { found: false, path: null, version: null, override, error: override ? `There is no Claude Code at ${override}` : null }
     try {
-      const version = await (this.deps.version ?? claudeVersion)(path, this.env)
+      const executable = claudeEntrypoint(path)
+      const version = await (this.deps.version ?? claudeVersion)(executable, this.env)
       const error = versionAtLeast(version, MIN_CLAUDE_VERSION) ? null : `Version ${version} is too old; BrainSpace needs ${MIN_CLAUDE_VERSION} or newer.`
-      return { found: true, path, version, override, error }
+      return { found: true, path: executable, version, override, error }
     } catch (e) {
       return { found: false, path, version: null, override, error: `Could not run ${path}: ${e instanceof Error ? e.message : String(e)}` }
     }
@@ -367,7 +379,7 @@ export class ChatController {
     // No message is ever sent, so this starts no turn and uses none of the learner's subscription.
     const query = sdk.query({
       prompt: new Inbox(),
-      options: { pathToClaudeCodeExecutable: status.path, cwd: this.deps.workDir, env: chatEnv(this.env), tools: [], settingSources: [], strictMcpConfig: true, plugins: [], skills: [] }
+      options: { pathToClaudeCodeExecutable: status.path, ...(/\.m?js$/i.test(status.path) && { executable: 'node' as const }), cwd: this.deps.workDir, env: chatEnv(this.env), tools: [], settingSources: [], strictMcpConfig: true, plugins: [], skills: [] }
     })
     try {
       return (await query.supportedModels()).map(toChatModel)
@@ -487,6 +499,7 @@ export class ChatController {
       prompt: session.inbox,
       options: {
         pathToClaudeCodeExecutable: status.path,
+        ...(/\.m?js$/i.test(status.path) && { executable: 'node' as const }),
         cwd: this.deps.workDir,
         env: chatEnv(this.env),
         includePartialMessages: true,
@@ -494,7 +507,6 @@ export class ChatController {
         ...(row.model && { model: row.model }),
         systemPrompt: SYSTEM_PROMPT,
         tools: [],
-        allowedTools: AUTO_TOOLS.map((t) => PREFIX + t),
         disallowedTools: BUILT_IN_TOOLS,
         settingSources: [],
         mcpServers: { [SERVER]: server },
