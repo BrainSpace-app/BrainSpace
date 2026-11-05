@@ -485,6 +485,56 @@ describe('import / export', () => {
 })
 
 describe('migration', () => {
+  it('upgrades version 11 without changing used daily limits or review history', () => {
+    const card = add('a')
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), newPerDay: 1 })
+    service.answer(card.id, 4)
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec('ALTER TABLE cards DROP COLUMN reset_after_review_id')
+    raw.pragma('user_version = 11')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    expect(service.study(1).item).toBeNull()
+    expect(service.heatmap(1).today.count).toBe(1)
+    service.resetCards([card.id])
+    expect(service.study(1).item?.card.id).toBe(card.id)
+    expect(service.heatmap(1).today.count).toBe(1)
+  })
+
+  it('adds the reset column to a version 12 database from another branch', () => {
+    const card = add('a')
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec('ALTER TABLE cards DROP COLUMN reset_after_review_id')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    expect(service.study(1).item?.card.id).toBe(card.id)
+  })
+
+  it('adds the deck file columns to a version 12 database that has the reset column', () => {
+    const card = add('a')
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec(`
+      DROP INDEX decks_uid; DROP INDEX cards_uid;
+      ALTER TABLE decks DROP COLUMN uid; ALTER TABLE decks DROP COLUMN origin; ALTER TABLE decks DROP COLUMN base;
+      ALTER TABLE cards DROP COLUMN uid; ALTER TABLE cards DROP COLUMN origin;
+    `)
+    raw.pragma('user_version = 12')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    store.ensureUids([1])
+    store.ensureCardUids([card.id])
+    const [row] = store.cardRows([1])
+    expect([row.id, typeof row.uid, row.origin]).toEqual([card.id, 'string', null])
+    const [deck] = store.deckRows([1])
+    expect([typeof deck.uid, deck.base]).toEqual(['string', null])
+  })
+
   it('upgrades a version-1 database and keeps its cards', () => {
     const file = join(dir, 'v1.db')
     const db = new Database(file)
@@ -580,6 +630,61 @@ describe('recently studied decks', () => {
 })
 
 describe('daily limits and order, as in Anki v3', () => {
+  it.each(['new', 'review'] as const)('can study a reset deck after exhausting its %s limit, including subdecks', (kind) => {
+    const parent = service.createDeck('Parent')
+    const child = service.createDeck('Child', parent.id)
+    for (const id of [parent.id, child.id]) {
+      service.setDeckOptions(id, { ...service.getDeckOptions(id), newPerDay: 1, reviewsPerDay: 1 })
+    }
+    const card = add('a', 'x', child.id)
+    service.answer(card.id, 4)
+    if (kind === 'review') {
+      now += 30 * DAY
+      service.answer(card.id, 4)
+    }
+    expect(service.study(parent.id).item).toBeNull()
+    const before = service.getCard(card.id)
+    const history = service.heatmap(parent.id).today.count
+    const token = service.forgetDeck(parent.id)!
+    expect(service.study(parent.id)).toMatchObject({ counts: { new: 1 }, item: { queue: 'new', card: { id: card.id } } })
+    expect(service.decks().filter((d) => [parent.id, child.id].includes(d.id)).map((d) => d.counts.new)).toEqual([1, 1])
+    expect(service.heatmap(parent.id).today.count).toBe(history)
+
+    service.undoChange(token)
+    expect(service.getCard(card.id)).toEqual(before)
+    expect(service.study(parent.id).item).toBeNull()
+
+    service.forgetDeck(parent.id)
+    store.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    expect(service.study(parent.id).item?.card.id).toBe(card.id)
+    service.answer(card.id, 4)
+    expect(service.study(parent.id).item).toBeNull() // answers after the reset consume the limit again
+    expect(service.heatmap(parent.id).today.count).toBe(history + 1)
+    service.forgetDeck(parent.id)
+    expect(service.study(parent.id).item?.queue).toBe('new')
+  })
+
+  it('releases only the reset cards from daily limits and keeps zero limits in force', () => {
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), newPerDay: 2, reviewsPerDay: 2 })
+    const a = add('a')
+    const b = add('b')
+    add('c')
+    service.answer(a.id, 4)
+    service.answer(b.id, 4)
+    expect(service.study(1).counts.new).toBe(0)
+    service.resetCards([a.id])
+    expect(service.study(1).counts.new).toBe(1)
+    expect(service.study(1).item?.card.id).toBe(a.id)
+    service.answer(a.id, 4)
+    expect(service.study(1).item).toBeNull()
+    service.resetCards([a.id])
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), newPerDay: 0 })
+    expect(service.study(1).item).toBeNull()
+    expect(service.heatmap(1).today.count).toBe(3)
+  })
+
   /** Makes `n` review cards in the deck, due today. */
   const reviews = (n: number, deckId = 1): void => {
     for (let i = 0; i < n; i++) service.answer(add(`r${i}`, 'x', deckId).id, 4)
@@ -700,6 +805,7 @@ describe('review findings of PR #8', () => {
       DROP TABLE revlog_old;
       CREATE INDEX revlog_card ON revlog (card_id);
     `)
+    raw.exec('ALTER TABLE cards DROP COLUMN reset_after_review_id')
     raw.pragma('user_version = 10')
     raw.close()
     const again = new Store(file)

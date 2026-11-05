@@ -1,0 +1,33 @@
+name: Epic
+description: A larger goal that spans several issues.
+labels: [epic]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What changes for the user when this is finished?
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: In scope
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+  - type: textarea
+    id: issues
+    attributes:
+      label: Issues
+      description: The steps of this epic, in order. Link each issue once it exists.
+      placeholder: |
+        - [ ] First step
+        - [ ] Second step
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when

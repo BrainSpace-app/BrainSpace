@@ -142,7 +142,8 @@ export interface DeckSnapshot {
 }
 
 /** Every stored column of a card (`kind` is computed from `state`). */
-const SNAPSHOT_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at, uid, origin`
+const LEGACY_CARD_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
+const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, uid, origin`
 
 export interface CardsSnapshot {
   cards: CardSnapshot[]
@@ -162,11 +163,11 @@ export interface CardSnapshot {
   reps: number
   last_review: number | null
   created_at: number
+  reset_after_review_id: number
   /** See `DeckSnapshot`. */
   uid: string | null
   origin: string | null
 }
-const V6_CARD_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 
 export class Store {
@@ -333,8 +334,7 @@ export class Store {
             tags        TEXT    NOT NULL DEFAULT '',
             suspended   INTEGER NOT NULL DEFAULT 0
           );
-          -- the columns as they were then (later versions add more)
-          INSERT INTO cards_new (${V6_CARD_COLUMNS}) SELECT ${V6_CARD_COLUMNS} FROM cards;
+          INSERT INTO cards_new (${LEGACY_CARD_COLUMNS}) SELECT ${LEGACY_CARD_COLUMNS} FROM cards;
           DROP TABLE cards;
           ALTER TABLE cards_new RENAME TO cards;
           CREATE INDEX cards_due ON cards (due);
@@ -425,25 +425,25 @@ export class Store {
         this.db.pragma('user_version = 11')
       })()
     }
-    if (version < 12) {
+    const cardColumns = this.db.pragma('table_info(cards)') as { name: string }[]
+    if (version < 12 || !cardColumns.some((column) => column.name === 'reset_after_review_id')) {
       this.db.transaction(() => {
-        // deck files: the ids that match a shared deck and its cards to an earlier version of them, and the hash
-        // of what was received, to tell the receiver's own edits from the sharer's (see deckFile.ts)
-        for (const table of ['decks', 'cards']) {
-          const columns = (this.db.pragma(`table_info(${table})`) as { name: string }[]).map((c) => c.name)
-          if (!columns.includes('uid')) this.db.exec(`ALTER TABLE ${table} ADD COLUMN uid TEXT;`)
-          if (!columns.includes('origin')) this.db.exec(`ALTER TABLE ${table} ADD COLUMN origin TEXT;`)
-          this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${table}_uid ON ${table} (uid);`)
-        }
-        this.db.pragma('user_version = 12')
+        // A reset keeps the history, but releases the daily limits consumed before it.
+        this.db.exec(`ALTER TABLE cards ADD COLUMN reset_after_review_id INTEGER NOT NULL DEFAULT 0;`)
+        this.db.pragma(`user_version = ${Math.max(version, 12)}`)
       })()
     }
-    if (version < 13) {
+    // deck files: the ids that match a shared deck and its cards to an earlier version of them, the hash of what was
+    // received, to tell the receiver's own edits from the sharer's, and for decks the hash of what was stored (see
+    // deckFile.ts). Checked by column, not by version: other changes have used versions 12 and 13 too.
+    const missing = (table: string, column: string): boolean =>
+      !(this.db.pragma(`table_info(${table})`) as { name: string }[]).some((c) => c.name === column)
+    const deckFileColumns = [['decks', 'uid'], ['decks', 'origin'], ['decks', 'base'], ['cards', 'uid'], ['cards', 'origin']]
+    if (deckFileColumns.some(([table, column]) => missing(table, column))) {
       this.db.transaction(() => {
-        // what an imported deck was stored as, besides what the file brought (see DeckSnapshot.base)
-        const columns = (this.db.pragma(`table_info(decks)`) as { name: string }[]).map((c) => c.name)
-        if (!columns.includes('base')) this.db.exec(`ALTER TABLE decks ADD COLUMN base TEXT;`)
-        this.db.pragma('user_version = 13')
+        for (const [table, column] of deckFileColumns) if (missing(table, column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT;`)
+        for (const table of ['decks', 'cards']) this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${table}_uid ON ${table} (uid);`)
+        this.db.pragma(`user_version = ${Math.max(version, 13)}`)
       })()
     }
   }
@@ -735,7 +735,8 @@ export class Store {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
     const state: CardState = { kind: 'new', position: n }
     this.db
-      .prepare(`UPDATE cards SET state = ?, due = ?, reps = 0, last_review = NULL WHERE id = ?`)
+      .prepare(`UPDATE cards SET state = ?, due = ?, reps = 0, last_review = NULL,
+        reset_after_review_id = (SELECT IFNULL(MAX(id), 0) FROM revlog WHERE card_id = cards.id) WHERE id = ?`)
       .run(JSON.stringify(state), now, id)
   }
 
@@ -891,6 +892,7 @@ export class Store {
         `SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind, COUNT(*) AS n
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
+           AND r.id > c.reset_after_review_id
          GROUP BY c.deck_id, kind`
       )
       .all(scope, scope, todayStart) as { deckId: number; kind: CardKind; n: number }[]

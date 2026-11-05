@@ -19,6 +19,8 @@ Not ported yet: filtered decks, preview mode, the load balancer and FSRS paramet
 
 ## Development
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) to take part.
+
 ```sh
 pnpm install
 pnpm dev        # run the app; the UI hot-reloads, main process changes restart it
@@ -78,6 +80,7 @@ architecture, and no better-sqlite3 or other Node addon (only the tests use bett
 check and the binary check on Linux x64, Windows x64 and macOS arm64. A tag `v<version>` or a manual run does the same on
 Linux, Windows and macOS, each on x64 and arm64. A tag (it must match `version` in package.json, which
 electrobun.config.ts uses too) also creates a GitHub release with the packages.
+A pull request that only changes documentation skips the build, and the job `Check` reports the result in every case.
 pnpm's version is pinned by `packageManager` in package.json; Bun comes with Electrobun (in `~/.hutch`).
 
 ## Layout
@@ -105,7 +108,6 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
     `ui.tsx` with small shared controls (icon button, segmented control, color swatches, name field, dialog buttons)
   - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
     `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`
-- `reference/` - the original Rust sources the port was made from
 - `eslint.config.js` - the linter: typescript-eslint with type information, and the rules of hooks for the UI.
   Its plugins are in the workspace package `tools/eslint/` with their own TypeScript 6: typescript-eslint needs
   TypeScript's JavaScript API, which TypeScript 7 (the project's `tsc`) no longer has
@@ -113,7 +115,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
 - `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode, `icon-256.png` for Windows (its .ico takes at most 256 px)
 - `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 
-## Features
+## How it works
 
 Decks with per-deck options (daily limits, learning steps, FSRS or SM-2, desired retention), study with
 keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards, tags, search, statistics,
