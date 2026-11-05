@@ -15,6 +15,8 @@ import { MediaStore } from './media'
 import { startMediaServer } from './mediaServer'
 import { buildMenu, type WindowAction } from './menu'
 import { Service } from './service'
+import { titleBarStyle } from '../shared/windowChrome'
+import { maximizedWatcher, windowHandlers } from './windowControls'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images, and connects
 // the window to the service through RPC.
@@ -56,7 +58,11 @@ const emit = (name: string, payload?: unknown): void => {
 // tell the window when an AI assistant changed something through MCP, so it reloads
 const mcp = new McpController(service, media, () => emit('data:changed'))
 const voice = new DialogController(service, media)
-const handlers: Handlers = createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base }, emit)
+const handlers: Handlers = {
+  ...createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base }, emit),
+  // the buttons of the app's own title bar (Linux)
+  ...windowHandlers(() => win, process.platform)
+}
 // the window's answer to the start check
 if (smokeTest) handlers[SMOKE_REPORT_CHANNEL] = smokeReport
 
@@ -86,11 +92,13 @@ win = new BrowserWindow({
   frame: { width: 1040, height: 720 },
   // the Vite dev server while developing (scripts/dev.mjs), else the built window
   url: process.env.BRAINSPACE_RENDERER_URL || 'views://mainview/index.html',
-  titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+  // on Linux without GTK's title bar: the app's top bar is the title bar (shared/windowChrome.ts)
+  titleBarStyle: titleBarStyle(process.platform),
   preload: smokeTest ? smokePreload : null,
   rpc
 })
 if (smokeTest) watchSmokeTest(win.webview, databasePath)
+win.on('resize', maximizedWatcher(() => win, emit))
 
 const zoomSteps = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
 const zoom = (by: -1 | 0 | 1): void => {
