@@ -34,7 +34,8 @@ JSON files are deflated. Images are stored as they are, because they are compres
   "description": "All of biology",
   "decks": 2,
   "cards": 120,
-  "progress": false
+  "progress": false,
+  "partial": false
 }
 ```
 
@@ -47,6 +48,9 @@ JSON files are deflated. Images are stored as they are, because they are compres
 - `author`: optional. The name the sharer entered.
 - `name`, `icon`, `description`, `decks`, `cards`, `progress`: the preview shown before importing. The importer counts
   decks and cards itself.
+- `partial`: optional, false when missing. True when the file holds only some of the deck's cards (shared single
+  cards, all in the top deck). The cards it leaves out were not removed from the deck, so an update removes none, and
+  cards the receiver has already stay in their decks.
 
 ## `deck.json`
 
@@ -126,7 +130,9 @@ changed.
 - **A new deck** is added where the user chooses: at the top level or in one of their decks. If a deck of that name
   is there already, the new one is named `Name (2)`.
 - **A deck imported before** is found by its `uid`, and the file updates it. Each imported deck and card remembers the
-  hash of the content it was given (`origin` in the database).
+  hash of the content it was given (`origin` in the database). A deck also remembers the hash of what was stored
+  (`base`), which can differ: a name taken here gets a number, and options the importer does not know are left out.
+  Whether the receiver edited a deck is told by `base`.
   - A card whose content still matches its `origin` was not edited here: it takes the file's content.
   - A card edited here keeps the version here when the file brings no change to it.
   - A card changed both here and in the file is a **conflict**. The import keeps the version here unless the user
@@ -138,7 +144,7 @@ changed.
   - The deck stays where it is.
   - Cards in the file that are not here yet are added as new cards. New subdecks are added.
   - Cards that came with an earlier version and are no longer in the file are listed. The user chooses whether to
-    delete them. Cards the user made themselves are never listed.
+    delete them. Cards the user made themselves are never listed, and a `partial` file lists none.
 - **Progress from the file** is taken over only if the user chooses it, and only for cards that have never been
   studied here.
 - The import runs in batches and shows how far it is. If a batch fails, the batches before it are taken back, so a

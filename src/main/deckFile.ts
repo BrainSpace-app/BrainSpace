@@ -46,6 +46,8 @@ export interface Manifest {
   cards: number
   /** Whether progress.json is there. */
   progress: boolean
+  /** Only some of the deck's cards (shared single cards): the ones it leaves out were not removed from the deck. */
+  partial: boolean
 }
 
 export interface FileDeck {
@@ -253,7 +255,8 @@ export function packDeck(store: Store, media: MediaStore, deckId: number, option
       description: top.description,
       decks: decks.length,
       cards: cards.length,
-      progress: progress !== null
+      progress: progress !== null,
+      partial: single
     },
     decks,
     cards,
@@ -287,7 +290,7 @@ export const fileInfo = (file: DeckFile, bytes: number): DeckFileInfo => ({
 
 /** Fields a reader of this version knows; others come from a newer BrainSpace and are skipped. */
 const KNOWN = {
-  manifest: ['format', 'version', 'compatible', 'app', 'exportedAt', 'author', 'name', 'icon', 'description', 'decks', 'cards', 'progress'],
+  manifest: ['format', 'version', 'compatible', 'app', 'exportedAt', 'author', 'name', 'icon', 'description', 'decks', 'cards', 'progress', 'partial'],
   deck: ['uid', 'parent', 'name', 'description', 'icon', 'cover', 'dashboard', 'options'],
   card: ['uid', 'deck', 'front', 'back', 'tags'],
   progress: ['state', 'due', 'reps', 'lastReview', 'suspended', 'reviews'],
@@ -446,7 +449,8 @@ export function readDeckFile(bytes: Uint8Array): { file: DeckFile; skipped: stri
     description: str(m.description),
     decks: decks.length,
     cards: cards.length,
-    progress: progress !== null
+    progress: progress !== null,
+    partial: m.partial === true
   }
   return { file: { manifest, decks: ordered, cards, progress, images }, skipped: [...skipped].sort() }
 }
@@ -505,7 +509,7 @@ function analyse(store: Store, media: MediaStore, file: DeckFile): Analysis {
     if (!row) continue
     const { uid: _uid, parent: _parent, ...content } = d
     const hash = deckHash(content)
-    decks.set(d.uid, { row, changedHere: row.origin !== null && localDeckHash(row, images) !== row.origin, hash })
+    decks.set(d.uid, { row, changedHere: row.origin !== null && localDeckHash(row, images) !== (row.base ?? row.origin), hash })
   }
   const cards: Analysis['cards'] = new Map()
   let update = 0
@@ -529,10 +533,11 @@ function analyse(store: Store, media: MediaStore, file: DeckFile): Analysis {
     else if (match === 'conflict') conflicts.push({ uid: c.uid, mine: { front: row.front, back: row.back }, theirs: { front: c.front, back: c.back } })
     else unchanged++
   }
-  // cards that came with an earlier version of this deck and are no longer in it; cards made here are not listed
+  // cards that came with an earlier version of this deck and are no longer in it; cards made here are not listed,
+  // and a file with only some of the cards removes none
   const inFile = new Set(file.cards.map((c) => c.uid))
   const localDeckIds = [...decks.values()].map((d) => d.row.id)
-  const removed = store.cardRows(localDeckIds).filter((c) => c.uid && c.origin && !inFile.has(c.uid))
+  const removed = file.manifest.partial ? [] : store.cardRows(localDeckIds).filter((c) => c.uid && c.origin && !inFile.has(c.uid))
   return {
     decks,
     cards,
@@ -627,6 +632,7 @@ export async function applyImport(
     await pause()
   }
   const html = (s: string): string => (renamed.size ? renameMediaRefs(s, renamed) : s)
+  const local = new ImageNames(media)
   const progressOf = (uid: string): StoredProgress | null => (choices.progress ? file.progress?.[uid] ?? null : null)
 
   const undo: ImportUndo = {
@@ -650,18 +656,21 @@ export async function applyImport(
         dashboard: cleanLayout(renameLayoutImages(d.dashboard, renamed)),
         origin: hash
       }
+      // the hash of the deck as stored here, which tells later imports whether the receiver has edited it
+      const baseOf = (name: string): string => localDeckHash({ ...fields, name, id: 0, parent_id: null, created_at: now, uid: d.uid, base: null }, local)
       const matched = matchedDecks.get(d.uid)
       if (matched) {
         deckIds.set(d.uid, matched.row.id)
         if (matched.changedHere || matched.row.origin === hash) continue
         const name = fields.name === matched.row.name || !store.hasDeckNamed(matched.row.parent_id, fields.name) ? fields.name : matched.row.name
-        store.updateDeckContent(matched.row.id, { ...fields, name })
+        store.updateDeckContent(matched.row.id, { ...fields, name, base: baseOf(name) })
         result.decksUpdated++
         continue
       }
       // a new top deck goes where the user chose; a deck imported before stays where it is
       const parentId = d.parent ? deckIds.get(d.parent) ?? null : choices.parentId ?? null
-      const id = store.insertDeck({ ...fields, name: freeName(store, parentId, fields.name), parent_id: parentId, created_at: now, uid: d.uid })
+      const name = freeName(store, parentId, fields.name)
+      const id = store.insertDeck({ ...fields, name, base: baseOf(name), parent_id: parentId, created_at: now, uid: d.uid })
       deckIds.set(d.uid, id)
       undo.addedDecks.push(id)
       result.decksAdded++
@@ -671,8 +680,10 @@ export async function applyImport(
 
   const addCard = (c: FileCard): void => {
     const hash = cardHash(c)
-    const fields = { deckId: deckIds.get(c.deck)!, front: html(c.front), back: html(c.back), tags: c.tags }
     const matched = matchedCards.get(c.uid)
+    // a file with only some cards puts them all in one deck: a card that is here already stays in its deck
+    const deckId = file.manifest.partial && matched ? matched.row.deck_id : deckIds.get(c.deck)!
+    const fields = { deckId, front: html(c.front), back: html(c.back), tags: c.tags }
     const progress = progressOf(c.uid)
     if (!matched) {
       const id = store.insertCard(fields, c.uid, hash, now)

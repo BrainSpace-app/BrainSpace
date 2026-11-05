@@ -117,7 +117,7 @@ const LEARNING = `('learning', 'relearning')`
  */
 export const LEARN_AHEAD_MS = 20 * 60_000
 const DECK_COLUMNS = `id, name, parent_id AS parentId, icon, cover, description, dashboard`
-const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover, description, dashboard, uid, origin`
+const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover, description, dashboard, uid, origin, base`
 
 export interface DeckSnapshot {
   id: number
@@ -133,6 +133,12 @@ export interface DeckSnapshot {
   uid: string | null
   /** The hash of its content as last imported from a deck file; null when it was made here. */
   origin: string | null
+  /**
+   * The hash of its content as it was stored here by that import, which can differ from the file's: a name taken
+   * here gets a number, and options this version does not know are left out. When the deck no longer matches it,
+   * the receiver has edited it. Null for decks imported before it was kept; `origin` stands in for it then.
+   */
+  base: string | null
 }
 
 /** Every stored column of a card (`kind` is computed from `state`). */
@@ -432,6 +438,14 @@ export class Store {
         this.db.pragma('user_version = 12')
       })()
     }
+    if (version < 13) {
+      this.db.transaction(() => {
+        // what an imported deck was stored as, besides what the file brought (see DeckSnapshot.base)
+        const columns = (this.db.pragma(`table_info(decks)`) as { name: string }[]).map((c) => c.name)
+        if (!columns.includes('base')) this.db.exec(`ALTER TABLE decks ADD COLUMN base TEXT;`)
+        this.db.pragma('user_version = 13')
+      })()
+    }
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */
@@ -558,7 +572,7 @@ export class Store {
     this.db.transaction(() => {
       for (const d of decks) {
         const parent = d.parent_id !== null && exists.get(d.parent_id) ? d.parent_id : null
-        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover, d.description ?? '', d.dashboard ?? null, d.uid ?? null, d.origin ?? null)
+        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover, d.description ?? '', d.dashboard ?? null, d.uid ?? null, d.origin ?? null, d.base ?? null)
       }
       this.restoreCards(cards)
     })()
@@ -1193,22 +1207,18 @@ export class Store {
   insertDeck(row: Omit<DeckSnapshot, 'id'>): number {
     const { lastInsertRowid } = this.db
       .prepare(
-        `INSERT INTO decks (parent_id, name, config, created_at, icon, cover, description, dashboard, uid, origin)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO decks (parent_id, name, config, created_at, icon, cover, description, dashboard, uid, origin, base)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(row.parent_id, row.name, row.config, row.created_at, row.icon, row.cover, row.description, row.dashboard, row.uid, row.origin)
+      .run(row.parent_id, row.name, row.config, row.created_at, row.icon, row.cover, row.description, row.dashboard, row.uid, row.origin, row.base)
     return Number(lastInsertRowid)
   }
 
   /** Changes a deck's content (not its place in the tree). */
-  updateDeckContent(id: number, d: Pick<DeckSnapshot, 'name' | 'config' | 'icon' | 'cover' | 'description' | 'dashboard' | 'origin'>): void {
+  updateDeckContent(id: number, d: Pick<DeckSnapshot, 'name' | 'config' | 'icon' | 'cover' | 'description' | 'dashboard' | 'origin' | 'base'>): void {
     this.db
-      .prepare(`UPDATE decks SET name = ?, config = ?, icon = ?, cover = ?, description = ?, dashboard = ?, origin = ? WHERE id = ?`)
-      .run(d.name, d.config, d.icon, d.cover, d.description, d.dashboard, d.origin, id)
-  }
-
-  setDeckOrigin(id: number, origin: string): void {
-    this.db.prepare(`UPDATE decks SET origin = ? WHERE id = ?`).run(origin, id)
+      .prepare(`UPDATE decks SET name = ?, config = ?, icon = ?, cover = ?, description = ?, dashboard = ?, origin = ?, base = ? WHERE id = ?`)
+      .run(d.name, d.config, d.icon, d.cover, d.description, d.dashboard, d.origin, d.base, id)
   }
 
   /** Adds a new card with its id from a deck file. */

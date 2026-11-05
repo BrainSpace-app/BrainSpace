@@ -238,6 +238,38 @@ describe('deck files', () => {
     expect(cardsOf(receiver, r.deckId).map((c) => c.front)).toEqual(['What is DNA?'])
   })
 
+  it('of single cards remove no others, and leave the cards here in their decks', async () => {
+    const { top } = biology()
+    const first = await receiver.service.importDeckFile(receiver.media, exportDeck(sharer, top), NONE)
+    const powerhouse = cardsOf(sharer, top).find((c) => c.front === 'Powerhouse?')!
+    sharer.service.updateCard(powerhouse.id, { deckId: powerhouse.deckId, front: 'Powerhouse of the cell?', back: powerhouse.back, tags: '' })
+
+    const file = exportDeck(sharer, top, false, [powerhouse.id])
+    expect(file.manifest.partial).toBe(true)
+    expect(planImport(receiver.store, receiver.media, file)).toMatchObject({ removed: [], cards: { update: 1 } })
+    await receiver.service.importDeckFile(receiver.media, file, NONE)
+    const cells = receiver.service.decks().find((d) => d.name === 'Cells')!
+    expect(cardsOf(receiver, cells.id).map((c) => c.front)).toEqual(['Powerhouse of the cell?'])
+    expect(cardsOf(receiver, first.deckId)).toHaveLength(2)
+  })
+
+  it('keep updating a deck that got a free name, until the receiver edits it', async () => {
+    const { top } = biology()
+    receiver.service.createDeck('Biology')
+    const r = await receiver.service.importDeckFile(receiver.media, exportDeck(sharer, top), NONE)
+    const deckOf = () => receiver.service.decks().find((d) => d.id === r.deckId)!
+    expect(deckOf().name).toBe('Biology (2)')
+
+    sharer.service.setDeckLook(top, { icon: '🧬', cover: null, description: 'Biology, updated' })
+    await receiver.service.importDeckFile(receiver.media, exportDeck(sharer, top), NONE)
+    expect(deckOf()).toMatchObject({ name: 'Biology (2)', description: 'Biology, updated' })
+
+    receiver.service.setDeckLook(r.deckId, { icon: '🧬', cover: null, description: 'Mine' })
+    sharer.service.setDeckLook(top, { icon: '🧬', cover: null, description: 'Biology, updated again' })
+    await receiver.service.importDeckFile(receiver.media, exportDeck(sharer, top), NONE)
+    expect(deckOf().description).toBe('Mine')
+  })
+
   it('go into the deck the receiver chooses; an update leaves the deck where it is', async () => {
     const { top } = biology()
     const semester = receiver.service.createDeck('Semester').id

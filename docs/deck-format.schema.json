@@ -20,7 +20,8 @@
         "description": { "type": "string" },
         "decks": { "type": "integer", "minimum": 0 },
         "cards": { "type": "integer", "minimum": 0 },
-        "progress": { "type": "boolean" }
+        "progress": { "type": "boolean" },
+        "partial": { "type": "boolean", "description": "Only some of the deck's cards; the others were not removed." }
       }
     },
     "deckFile": {
