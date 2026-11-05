@@ -95,8 +95,11 @@ h2 { margin: 0 0 0.6667rem; font-size: 1.05rem; letter-spacing: -0.01em; }
 .muted { color: var(--muted); }
 .small { font-size: 0.82rem; }
 ::selection { background: var(--accent-soft); }
-::-webkit-scrollbar { width: 0.6667rem; }
-::-webkit-scrollbar-thumb { background: var(--border); border-radius: 0.6667rem; border: 0.1333rem solid var(--bg); }
+/* slim scrollbars where the system's take space (Linux, Windows): the height is that of horizontal ones; the clear
+   border keeps the thumb off the edge on any background */
+::-webkit-scrollbar { width: 0.6667rem; height: 0.6667rem; }
+::-webkit-scrollbar-thumb { background: var(--border); background-clip: padding-box; border-radius: 0.6667rem; border: 0.1333rem solid transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
 
 /* layout */
 .shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); height: 100vh; }
@@ -682,8 +685,14 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .counts { flex-shrink: 0; }
 .count { gap: 0.4rem; }
 .flashcard { min-height: 21.3333rem; }
-.table-wrap { overflow-x: auto; }
-table.cards { min-width: 37.3333rem; }
+.table-wrap { overflow-x: auto; container-type: inline-size; }
+/* below this the list scrolls sideways; a narrow box (a half-width dashboard block) gets narrower columns first, so
+   the list fits next to a vertical scrollbar that takes space (Linux, Windows) */
+table.cards { min-width: 30rem; }
+@container (max-width: 42rem) {
+  .table-wrap table.cards th.col-status { width: 8.6667rem; }
+  .table-wrap table.cards .col-num { width: 2.4rem; }
+}
 .table-note { padding: 0.6667rem 0.9333rem; margin: 0; text-align: center; }
 /* the card list scrolls in its own box; its header row and the selection bar stay in view */
 .table-scroll { max-height: min(70vh, 50.6667rem); overflow: auto; overscroll-behavior: contain; }
