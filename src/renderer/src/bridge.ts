@@ -109,5 +109,12 @@ export const api: BrainSpaceApi = {
   onDialogListening: on<ListenEvent>('dialog:listening'),
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
-  onImportProgress: on<ImportProgress>('import:progress')
+  onImportProgress: on<ImportProgress>('import:progress'),
+
+  ownTitleBar: call('window:ownTitleBar'),
+  minimizeWindow: call('window:minimize'),
+  toggleMaximizeWindow: call('window:toggleMaximize'),
+  isWindowMaximized: call('window:isMaximized'),
+  closeWindow: call('window:close'),
+  onWindowMaximized: on<boolean>('window:maximized')
 }

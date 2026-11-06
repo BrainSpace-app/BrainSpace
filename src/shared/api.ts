@@ -291,4 +291,16 @@ export interface BrainSpaceApi {
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void
+
+  // the buttons of the app's own title bar (Linux, see shared/windowChrome.ts)
+  /** Whether the top bar is the window's title bar, with buttons to minimize, maximize and close. */
+  ownTitleBar(): Promise<boolean>
+  minimizeWindow(): Promise<void>
+  /** Maximizes the window, or restores it if it is maximized; resolves to whether it is maximized now. */
+  toggleMaximizeWindow(): Promise<boolean>
+  isWindowMaximized(): Promise<boolean>
+  /** Closes the window, which quits the app. */
+  closeWindow(): Promise<void>
+  /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */
+  onWindowMaximized(handler: (maximized: boolean) => void): () => void
 }

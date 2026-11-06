@@ -656,6 +656,12 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .crumb svg { width: 1rem; height: 1rem; flex-shrink: 0; }
 .crumb-emoji { font-size: 0.9333rem; line-height: 1; flex-shrink: 0; }
 .topbar-actions { display: flex; gap: 0.5333rem; }
+/* the window buttons where the top bar is the title bar (Linux) */
+.window-controls { display: flex; gap: 0.4rem; margin-right: -0.5333rem; }
+.window-controls .icon-button { width: 1.6rem; height: 1.6rem; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text); }
+.window-controls .icon-button:hover { background: color-mix(in srgb, var(--text) 16%, var(--surface-2)); }
+.window-controls .window-close:hover { background: var(--again); color: #fff; }
+.window-controls .icon-button svg { width: 0.9333rem; height: 0.9333rem; }
 
 /* toast */
 .toast {

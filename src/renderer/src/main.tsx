@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { setMediaBase } from '../../shared/api'
 import { App } from './App'
 import { api } from './bridge'
+import { setOwnTitleBar } from './platform'
 import { loadSettings } from './settings'
 
 // the main process's API, which the whole UI uses as window.api
@@ -36,7 +37,8 @@ window.addEventListener('keydown', (e) => {
 }, true)
 
 // card images are served by the main process; where, it says first
-void Promise.all([api.mediaBase().then(setMediaBase), loadSettings()]).then(() =>
+// and whether the top bar is the title bar (Linux)
+void Promise.all([api.mediaBase().then(setMediaBase), api.ownTitleBar().then(setOwnTitleBar), loadSettings()]).then(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />
