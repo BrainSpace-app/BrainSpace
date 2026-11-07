@@ -211,6 +211,8 @@ interface Turn {
   /** Text came as partial messages for the current API message (so its full copy is not added again). */
   streamed: boolean
   error: ChatErrorKind | null
+  /** When the answer being written was last saved, so a crash mid-answer keeps most of it. */
+  savedAt: number
 }
 
 interface Session {
@@ -247,6 +249,8 @@ export interface ChatDeps {
 
 const SETTING = 'assistant'
 const INTERRUPT_GRACE = 3000
+/** How often an answer that is still streaming is saved. */
+const SAVE_STREAM_EVERY = 1000
 const NEW_TITLE = 'New conversation'
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -268,6 +272,8 @@ function toChatModel({ value, displayName, resolvedModel }: ModelInfo): ChatMode
 
 export class ChatController {
   private readonly sessions = new Map<number, Session>()
+  /** Stopped turns whose Claude Code is still recording the interruption in the conversation's session. */
+  private readonly closing = new Map<number, Promise<void>>()
   private readonly pending = new Map<string, Pending>()
   private models: ChatModel[] = []
   private modelsLoading: Promise<ChatModel[]> | null = null
@@ -455,13 +461,15 @@ export class ChatController {
       session = { conversationId, inbox: new Inbox(), query: null, abort: new AbortController(), turn: null, denied: new Set(), stderr: '' }
       this.sessions.set(conversationId, session)
     }
-    session.turn = { segment: null, tools: new Map(), streamed: false, error: null }
+    session.turn = { segment: null, tools: new Map(), streamed: false, error: null, savedAt: 0 }
     this.deps.emit({ type: 'turn', conversationId, running: true })
     this.announce(conversationId)
 
     if (!session.query) {
       try {
-        await this.start(session, row)
+        // a turn stopped just before may still be writing to the same session: resume it only after that
+        await this.closing.get(conversationId)
+        await this.start(session, this.row(conversationId))
       } catch (e) {
         if (this.sessions.get(conversationId) === session) this.sessions.delete(conversationId)
         this.finish(session, errorKindOf(e))
@@ -581,7 +589,13 @@ export class ChatController {
   private write(session: Session, delta: string): void {
     const turn = session.turn!
     if (!turn.segment) turn.segment = { message: this.addMessage(session.conversationId, 'assistant', '', 'running') }
-    turn.segment.message.text += delta
+    const { message } = turn.segment
+    message.text += delta
+    const now = this.clock()
+    if (now - turn.savedAt >= SAVE_STREAM_EVERY) {
+      turn.savedAt = now
+      this.deps.store.updateChatMessage(message.id, { text: message.text, status: message.status, data: dataJson(message) })
+    }
     this.deps.emit({ type: 'text', conversationId: session.conversationId, messageId: turn.segment.message.id, delta })
   }
 
@@ -681,9 +695,20 @@ export class ChatController {
     session.inbox.end()
     const end = (): void => session.abort.abort()
     if (!interrupt || !session.query) return end()
-    // first let Claude Code record the interruption in its session, so the next message resumes cleanly
-    setTimeout(end, INTERRUPT_GRACE).unref?.()
-    void session.query.interrupt().then(end, end)
+    // first let Claude Code record the interruption in its session, so the next message resumes cleanly; a
+    // message sent meanwhile waits for this
+    const query = session.query
+    const closed: Promise<void> = new Promise<void>((resolve) => {
+      const done = (): void => {
+        end()
+        resolve()
+      }
+      setTimeout(done, INTERRUPT_GRACE).unref?.()
+      void query.interrupt().then(done, done)
+    }).finally(() => {
+      if (this.closing.get(conversationId) === closed) this.closing.delete(conversationId)
+    })
+    this.closing.set(conversationId, closed)
   }
 
   closeAll(): void {

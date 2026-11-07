@@ -88,9 +88,11 @@ class FakeQuery {
     }
   }
 
+  /** Claude Code has recorded the interruption in its session. */
+  interruptRecorded: Promise<undefined> = Promise.resolve(undefined)
   interrupt(): Promise<undefined> {
     this.interrupted++
-    return Promise.resolve(undefined)
+    return this.interruptRecorded
   }
 
   supportedModels() {
@@ -173,7 +175,7 @@ const fakeSdk: AgentSdk = {
 }
 let fakeServer: McpServer | null = null
 
-const controller = (claude: string | null = '/usr/local/bin/claude', version = '2.1.0'): ChatController =>
+const controller = (claude: string | null = '/usr/local/bin/claude', version = '2.1.0', clock?: () => number): ChatController =>
   new ChatController({
     store,
     service,
@@ -187,7 +189,8 @@ const controller = (claude: string | null = '/usr/local/bin/claude', version = '
     workDir: join(dir, 'assistant'),
     env: { PATH: '/usr/bin', HOME: '/Users/me', ANTHROPIC_API_KEY: 'sk-secret', ANTHROPIC_AUTH_TOKEN: 'tok', LANG: 'en' },
     findClaude: () => claude,
-    version: () => Promise.resolve(version)
+    version: () => Promise.resolve(version),
+    clock
   })
 
 /** Waits until `check` holds (the session runs in the background). */
@@ -477,6 +480,65 @@ describe('the study assistant', () => {
       ['assistant', 'Fresh answer', 'done']
     ])
     expect(chat.conversations()[0].running).toBe(false)
+  })
+
+  it('resumes after a stop only once the stopped turn has recorded its interruption', async () => {
+    let record: () => void = () => {}
+    script = async (prompt, q) => {
+      if (prompt === 'Next') {
+        q.delta('Fresh answer')
+        q.result('s')
+        return
+      }
+      q.interruptRecorded = new Promise((r) => (record = () => r(undefined)))
+      q.init('s')
+      q.delta('Thinking')
+      await new Promise(() => {})
+    }
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Explain enzymes')
+    await until(() => events.some((e) => e.type === 'text'))
+    chat.stop(id)
+    // sent right away: it waits instead of resuming a session the old process still writes to
+    events = []
+    const sending = chat.send(id, 'Next')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(queries).toHaveLength(1)
+    expect(chat.conversations()[0].running).toBe(true)
+    expect(all(chat, id).at(-1)).toMatchObject({ role: 'user', text: 'Next' })
+    expect(queries[0].options.abortController!.signal.aborted).toBe(false)
+
+    record()
+    await sending
+    await until(turnEnded(id))
+    expect(queries[0].options.abortController!.signal.aborted).toBe(true)
+    expect(queries).toHaveLength(2)
+    expect(queries[1].options.resume).toBe('s')
+    expect(all(chat, id).at(-1)).toMatchObject({ role: 'assistant', text: 'Fresh answer', status: 'done' })
+  })
+
+  it('saves an answer while it streams, so a crash of BrainSpace keeps it', async () => {
+    let now = 0
+    const tick = () => new Promise((r) => setTimeout(r, 5))
+    script = async (_prompt, q) => {
+      q.delta('Enzymes ')
+      await tick()
+      now += 1500
+      q.delta('lower the activation energy.')
+      await tick()
+      now += 200
+      q.delta(' Not saved yet')
+      await new Promise(() => {})
+    }
+    const chat = controller(undefined, undefined, () => now)
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Explain enzymes')
+    await until(() => events.filter((e) => e.type === 'text').length === 3)
+
+    // BrainSpace quits without finishing the turn; the next start finds what was saved
+    const restarted = controller()
+    expect(all(restarted, id).at(-1)).toMatchObject({ role: 'assistant', text: 'Enzymes lower the activation energy.', status: 'interrupted' })
   })
 
   it('tells the learner to sign in to Claude Code, and keeps the transcript', async () => {
