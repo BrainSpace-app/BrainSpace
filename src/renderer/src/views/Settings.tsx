@@ -12,11 +12,14 @@ import { isMac } from '../platform'
 export function Settings({
   appearance,
   onChange,
+  onImportDeckFile,
   reload,
   notify
 }: {
   appearance: Appearance
   onChange: (change: Partial<Appearance>) => void
+  /** Asks for a deck file (.bsdeck) to import. */
+  onImportDeckFile: () => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -119,11 +122,13 @@ export function Settings({
       <section className="panel">
         <h2>Your data</h2>
         <p className="muted">
-          Everything is stored in one local file. Import accepts CSV, TSV and Anki text exports (columns: front, back,
-          tags, deck). Subdecks are written as in Anki: Parent::Child. To import into a specific deck, use Import CSV in
-          that deck's ⋯ menu.
+          Everything is stored in one local file. A deck file (.bsdeck) holds a deck with its subdecks, cards, images
+          and options: to share a deck, use Share deck in its ⋯ menu. Import also accepts CSV, TSV and Anki text exports
+          (columns: front, back, tags, deck). Subdecks are written as in Anki: Parent::Child. To import into a specific
+          deck, use Import CSV in that deck's ⋯ menu.
         </p>
         <div className="row-actions left">
+          <button onClick={onImportDeckFile}>Import deck file (.bsdeck)</button>
           <button
             disabled={importing}
             onClick={() => {

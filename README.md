@@ -7,6 +7,7 @@ React, TypeScript and SQLite. Uses Anki's v3 scheduler with FSRS-6 or SM-2.
 
 - Nested decks, daily study limits, keyboard shortcuts, tags, search and statistics
 - Customizable deck dashboards and a rich text editor with formulas, code, tables and images
+- Share decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)); on macOS they open with a double-click
 - Anki `.apkg` and CSV/TSV import, export, database backup and PDF study sheets
 - A study assistant that explains topics, quizzes you and creates flashcards using your Claude subscription
 - Voice quizzes on macOS using OpenAI (API key configured in Settings)

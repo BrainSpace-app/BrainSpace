@@ -1,27 +1,26 @@
 import { ApplicationMenu, type ApplicationMenuItemConfig } from 'electrobun/main'
 import type { MenuCommand } from '../shared/api'
+import { SHORTCUTS, type WindowAction } from '../shared/shortcuts'
 
 const isMac = process.platform === 'darwin'
-
-/** What a menu item does in the main process itself; the other items are passed to the window. */
-export type WindowAction = 'reload' | 'devTools' | 'zoomIn' | 'zoomOut' | 'resetZoom'
 
 type Item = ApplicationMenuItemConfig
 const separator: Item = { type: 'separator' }
 const role = (name: string): Item => ({ role: name })
 
-const item = (label: string, action: MenuCommand | WindowAction, accelerator?: string): ApplicationMenuItemConfig => ({
+const item = (label: string, action: MenuCommand | WindowAction): ApplicationMenuItemConfig => ({
   label,
   action,
-  accelerator
+  accelerator: SHORTCUTS[action]
 })
 
 /**
  * The menu bar. Clicks on items with an action reach `onAction`; the edit items (copy, paste, …) are roles the
- * system handles in the window. Application menus exist on macOS and Windows, not on Linux, where everything is
- * reachable in the window as well.
+ * system handles in the window. Application menus exist on macOS and Windows, not on Linux: there the window
+ * catches the shortcuts itself, and everything is reachable in the window as well.
  */
 export function buildMenu(dev: boolean, onAction: (action: string) => void): void {
+  if (process.platform === 'linux') return
   const menu: ApplicationMenuItemConfig[] = [
     ...(isMac
       ? [
@@ -30,7 +29,7 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
             submenu: [
               role('about'),
               separator,
-              item('Settings…', 'settings', 'CommandOrControl+,'),
+              item('Settings…', 'settings'),
               separator,
               role('hide'),
               role('hideOthers'),
@@ -44,19 +43,21 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
     {
       label: 'File',
       submenu: [
-        item('New Cards…', 'addCards', 'CommandOrControl+N'),
-        item('New Deck…', 'newDeck', 'CommandOrControl+Shift+N'),
+        item('New Cards…', 'addCards'),
+        item('New Deck…', 'newDeck'),
         separator,
-        item('Import Anki Package…', 'importApkg', 'CommandOrControl+Shift+I'),
+        item('Import Anki Package…', 'importApkg'),
         item('Import CSV into Current Deck…', 'importCsv'),
+        item('Import Deck File…', 'importDeckFile'),
         separator,
-        item('Export Current Deck as CSV…', 'exportDeck', 'CommandOrControl+E'),
-        item('Export All Cards as CSV…', 'exportAll', 'CommandOrControl+Shift+E'),
-        item('Back Up Database…', 'backup', 'CommandOrControl+Shift+B'),
+        item('Share Current Deck…', 'exportDeckFile'),
+        item('Export Current Deck as CSV…', 'exportDeck'),
+        item('Export All Cards as CSV…', 'exportAll'),
+        item('Back Up Database…', 'backup'),
         separator,
-        item('Print Current Deck as PDF…', 'print', 'CommandOrControl+P'),
+        item('Print Current Deck as PDF…', 'print'),
         separator,
-        ...(isMac ? [role('close')] : ([item('Settings…', 'settings', 'Control+,'), role('quit')] as Item[]))
+        ...(isMac ? [role('close')] : ([item('Settings…', 'settings'), role('quit')] as Item[]))
       ]
     },
     {
@@ -76,12 +77,12 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
     {
       label: 'View',
       submenu: [
-        item('Toggle Sidebar', 'toggleSidebar', 'CommandOrControl+\\'),
+        item('Toggle Sidebar', 'toggleSidebar'),
         separator,
-        ...(dev ? [item('Reload', 'reload', 'CommandOrControl+R'), item('Developer Tools', 'devTools', 'CommandOrControl+Option+I'), separator] : ([] as Item[])),
-        item('Actual Size', 'resetZoom', 'CommandOrControl+0'),
-        item('Zoom In', 'zoomIn', 'CommandOrControl+='),
-        item('Zoom Out', 'zoomOut', 'CommandOrControl+-'),
+        ...(dev ? [item('Reload', 'reload'), item('Developer Tools', 'devTools'), separator] : ([] as Item[])),
+        item('Actual Size', 'resetZoom'),
+        item('Zoom In', 'zoomIn'),
+        item('Zoom Out', 'zoomOut'),
         separator,
         role('toggleFullScreen')
       ]
@@ -89,14 +90,14 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
     {
       label: 'Go',
       submenu: [
-        item('All Decks', 'allDecks', 'CommandOrControl+Shift+H'),
-        item('Back', 'back', 'CommandOrControl+['),
-        item('Forward', 'forward', 'CommandOrControl+]'),
+        item('All Decks', 'allDecks'),
+        item('Back', 'back'),
+        item('Forward', 'forward'),
         separator,
-        item('Search Decks & Cards', 'search', 'CommandOrControl+K'),
-        item('Study Current Deck', 'study', 'CommandOrControl+Shift+S'),
+        item('Search Decks & Cards', 'search'),
+        item('Study Current Deck', 'study'),
         // the dialog mode listens with macOS's speech recognition
-        ...(isMac ? [item('Study Current Deck by Voice', 'talk', 'CommandOrControl+Shift+D')] : ([] as Item[]))
+        ...(isMac ? [item('Study Current Deck by Voice', 'talk')] : ([] as Item[]))
       ]
     },
     {

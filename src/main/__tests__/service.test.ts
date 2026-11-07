@@ -537,6 +537,27 @@ describe('migration', () => {
     expect(service.study(1).item?.card.id).toBe(card.id)
   })
 
+  it('adds the deck file columns to a version 12 database that has the reset column', () => {
+    const card = add('a')
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec(`
+      DROP INDEX decks_uid; DROP INDEX cards_uid;
+      ALTER TABLE decks DROP COLUMN uid; ALTER TABLE decks DROP COLUMN origin; ALTER TABLE decks DROP COLUMN base;
+      ALTER TABLE cards DROP COLUMN uid; ALTER TABLE cards DROP COLUMN origin;
+    `)
+    raw.pragma('user_version = 12')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    store.ensureUids([1])
+    store.ensureCardUids([card.id])
+    const [row] = store.cardRows([1])
+    expect([row.id, typeof row.uid, row.origin]).toEqual([card.id, 'string', null])
+    const [deck] = store.deckRows([1])
+    expect([typeof deck.uid, deck.base]).toEqual(['string', null])
+  })
+
   it('upgrades a version-1 database and keeps its cards', () => {
     const file = join(dir, 'v1.db')
     const db = new Database(file)

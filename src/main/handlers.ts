@@ -1,13 +1,15 @@
-import { Utils } from 'electrobun/main'
+import { Updater, Utils } from 'electrobun/main'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { CardInput, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
+import type { CardInput, DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
 import type { Rating } from '../shared/scheduler'
 import type { Store } from './db'
+import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
+import { dialogFileTypes } from './fileDialog'
 import { heicToJpeg } from './heic'
 import type { MediaStore } from './media'
 import { helperPath } from './native'
@@ -79,11 +81,20 @@ async function chooseSavePath(fileName: string): Promise<string | null> {
   return freePath(join(folder, fileName))
 }
 
-/** One file of these types, or null when cancelled. */
-async function chooseFile(types: string): Promise<string | null> {
+/** The app's version, written into deck files. */
+async function appVersion(): Promise<string> {
+  try {
+    return (await Updater.getLocalInfo()).version
+  } catch {
+    return ''
+  }
+}
+
+/** One file with one of these extensions, or null when cancelled. */
+async function chooseFile(extensions: string[]): Promise<string | null> {
   const [file] = await Utils.openFileDialog({
     startingFolder: lastFolder ?? Utils.paths.documents,
-    allowedFileTypes: types,
+    allowedFileTypes: dialogFileTypes(extensions),
     canChooseFiles: true,
     canChooseDirectory: false,
     allowsMultipleSelection: false
@@ -93,7 +104,7 @@ async function chooseFile(types: string): Promise<string | null> {
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, voice, chat, mediaBase }: {
+  { service, store, media, mcp, voice, chat, mediaBase, takeOpenedFile }: {
     service: Service
     store: Store
     media: MediaStore
@@ -101,6 +112,8 @@ export function createHandlers(
     voice: DialogController
     chat: ChatController
     mediaBase: string
+    /** The deck file opened in Finder that the window has not taken yet, if any; taking it clears it. */
+    takeOpenedFile: () => string | null
   },
   emit: Emit
 ): Handlers {
@@ -185,12 +198,12 @@ export function createHandlers(
   handle('chat:undo', (messageId: number, conversationId: number) => chat.undo(messageId, conversationId))
 
   handle('data:import', async (deckId: number): Promise<ImportResult | null> => {
-    const file = await chooseFile('csv,tsv,txt')
+    const file = await chooseFile(['csv', 'tsv', 'txt'])
     return file ? service.importText(readFileSync(file, 'utf8'), deckId) : null
   })
 
   handle('data:importApkg', async (): Promise<ImportResult | null> => {
-    const file = await chooseFile('apkg')
+    const file = await chooseFile(['apkg'])
     if (!file) return null
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
@@ -216,6 +229,63 @@ export function createHandlers(
     await store.backup(path)
     Utils.showItemInFolder(path)
     return path
+  })
+
+  // deck files (.bsdeck): opening one shows what importing it would do; the import then takes it from here
+  let opened: { token: number; file: DeckFile } | null = null
+  let lastToken = 0
+  const pack = async (deckId: number, options: DeckFileOptions): Promise<{ file: DeckFile; bytes: Uint8Array }> => {
+    const file = service.packDeck(media, deckId, options, await appVersion())
+    return { file, bytes: writeDeckFile(file) }
+  }
+
+  handle('data:deckFileInfo', async (deckId: number, options: DeckFileOptions): Promise<DeckFileInfo> => {
+    const { file, bytes } = await pack(deckId, options)
+    return fileInfo(file, bytes.length)
+  })
+
+  handle('data:exportDeckFile', async (deckId: number, options: DeckFileOptions): Promise<ExportResult | null> => {
+    const deck = service.decks().find((d) => d.id === deckId)
+    if (!deck) throw new Error('That deck does not exist')
+    const name = options.cardIds?.length ? `${deck.name} (${options.cardIds.length === 1 ? 'card' : 'cards'})` : deck.name
+    const path = await chooseSavePath(`${safeFileName(name)}.${EXTENSION}`)
+    if (!path) return null
+    const { file, bytes } = await pack(deckId, options)
+    writeFileSync(path, bytes)
+    Utils.showItemInFolder(path)
+    return { count: file.cards.length, path }
+  })
+
+  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | null> => {
+    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION])
+    if (!path) return null
+    const { file, skipped } = readDeckFile(readFileSync(path))
+    const top = file.decks[0]
+    const cover = top.cover ? file.images.get(top.cover) : undefined
+    opened = { token: ++lastToken, file }
+    const m = file.manifest
+    return {
+      token: opened.token,
+      fileName: basename(path),
+      name: m.name,
+      icon: m.icon,
+      description: m.description,
+      author: m.author,
+      exportedAt: m.exportedAt,
+      decks: file.decks.length,
+      cards: file.cards.length,
+      progress: m.progress,
+      cover: cover && top.cover ? { name: top.cover, data: cover } : null,
+      skipped,
+      plan: planImport(store, media, file)
+    }
+  })
+
+  handle('data:importDeckFile', async (token: number, choices: DeckFileChoices): Promise<DeckFileResult> => {
+    if (!opened || opened.token !== token) throw new Error('Open the deck file again to import it')
+    const result = await service.importDeckFile(media, opened.file, choices, (progress) => emit('deckFile:progress', progress))
+    if (opened?.token === token) opened = null
+    return result
   })
 
   handle('data:printTarget', async (name: string): Promise<PrintTarget | null> => {

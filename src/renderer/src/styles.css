@@ -95,8 +95,11 @@ h2:where(:not(.chat-ui *)) { margin: 0 0 0.6667rem; font-size: 1.05rem; letter-s
 .muted { color: var(--muted); }
 .small { font-size: 0.82rem; }
 ::selection { background: var(--accent-soft); }
-::-webkit-scrollbar { width: 0.6667rem; }
-::-webkit-scrollbar-thumb { background: var(--border); border-radius: 0.6667rem; border: 0.1333rem solid var(--bg); }
+/* slim scrollbars where the system's take space (Linux, Windows): the height is that of horizontal ones; the clear
+   border keeps the thumb off the edge on any background */
+::-webkit-scrollbar { width: 0.6667rem; height: 0.6667rem; }
+::-webkit-scrollbar-thumb { background: var(--border); background-clip: padding-box; border-radius: 0.6667rem; border: 0.1333rem solid transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
 
 /* layout */
 .shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); height: 100vh; }
@@ -164,6 +167,9 @@ button.chevron:hover:not(:disabled) { background: var(--border); color: var(--te
 .result-text { display: grid; min-width: 0; }
 .result-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-foot { border-top: 1px solid var(--border); padding-top: 0.5333rem; }
+.dash-foot { display: flex; justify-content: center; margin: 2.1333rem 0 1.0667rem; }
+.dash-foot button { color: var(--muted); }
+.dash-foot button:hover { color: var(--text); }
 .badge { background: var(--accent); color: var(--accent-text); border-radius: 66.6rem; font-size: 0.72rem; padding: 1px 0.5333rem; font-weight: 700; }
 .icon-button.small { width: 1.4667rem; height: 1.4667rem; border-radius: 0.4rem; }
 .icon-button.small svg { width: 0.9333rem; height: 0.9333rem; }
@@ -413,6 +419,38 @@ button.danger-solid { background: var(--again); border-color: var(--again); colo
 button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background: var(--again); }
 .dialog-text { margin: 0; line-height: 1.5; }
 
+/* deck files: sharing a deck, and the import's preview and choices */
+.deck-file-size { margin: 1.0667rem 0 0; }
+.share-card { display: grid; grid-template-columns: 6.6667rem 1fr; border: 1px solid var(--border); border-radius: 0.8rem; overflow: hidden; background: var(--surface); }
+.share-cover {
+  display: grid; place-items: center; min-height: 6.6667rem;
+  background: var(--accent-soft) center / cover no-repeat;
+}
+.share-icon { font-size: 2.4rem; line-height: 1; filter: drop-shadow(0 0.0667rem 0.2rem #0003); }
+.share-body { padding: 0.8rem 1.0667rem; display: grid; align-content: center; gap: 0.2667rem; min-width: 0; }
+.share-body h3 { margin: 0; font-size: 1.0667rem; }
+.share-body p { margin: 0; }
+.share-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
+.deck-file-note { margin: 0.8rem 0 0; padding: 0.5333rem 0.8rem; border-radius: 0.5333rem; background: var(--accent-soft); font-size: 0.88rem; }
+.import-plan { display: grid; gap: 0.6667rem; margin: 1.0667rem 0 0; }
+.import-plan p { margin: 0; line-height: 1.5; }
+.import-plan label.check, .import-section label.check { display: flex; align-items: center; gap: 0.5333rem; font-weight: 500; }
+.import-plan .hint { color: var(--muted); font-weight: 400; }
+.import-where { display: grid; gap: 0.4rem; font-weight: 600; font-size: 0.88rem; }
+.import-done { display: flex; gap: 1.0667rem; align-items: flex-start; }
+.import-done-mark { display: grid; place-items: center; flex: none; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); font-weight: 700; font-size: 1.2rem; }
+.import-done-headline { margin: 0.2667rem 0 0.5333rem; font-size: 1.0667rem; font-weight: 600; line-height: 1.4; }
+.import-done-list { margin: 0 0 0.6667rem; padding-left: 1.2rem; display: grid; gap: 0.2667rem; color: var(--muted); }
+.import-section { margin-top: 1.0667rem; }
+.import-section h4 { margin: 0 0 0.2667rem; font-size: 0.93rem; }
+.import-section > p { margin: 0 0 0.5333rem; }
+.import-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; max-height: 13.3333rem; overflow-y: auto; }
+.import-list li { padding: 0.4rem 0.6667rem; border: 1px solid var(--border); border-radius: 0.5333rem; }
+.import-list label.check { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conflict { display: grid; gap: 0.4rem; }
+.conflict-versions { display: grid; gap: 0.1333rem; font-size: 0.88rem; }
+.conflict-versions span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* import progress */
 /* print dialog: the four designs, each with a small page showing its look */
 .design-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6667rem; margin-bottom: 1.2rem; }
@@ -654,6 +692,12 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .crumb svg { width: 1rem; height: 1rem; flex-shrink: 0; }
 .crumb-emoji { font-size: 0.9333rem; line-height: 1; flex-shrink: 0; }
 .topbar-actions { display: flex; gap: 0.5333rem; }
+/* the window buttons where the top bar is the title bar (Linux) */
+.window-controls { display: flex; gap: 0.4rem; margin-right: -0.5333rem; }
+.window-controls .icon-button { width: 1.6rem; height: 1.6rem; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text); }
+.window-controls .icon-button:hover { background: color-mix(in srgb, var(--text) 16%, var(--surface-2)); }
+.window-controls .window-close:hover { background: var(--again); color: #fff; }
+.window-controls .icon-button svg { width: 0.9333rem; height: 0.9333rem; }
 
 /* toast */
 .toast {
@@ -683,8 +727,14 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .counts { flex-shrink: 0; }
 .count { gap: 0.4rem; }
 .flashcard { min-height: 21.3333rem; }
-.table-wrap { overflow-x: auto; }
-table.cards { min-width: 52.3333rem; }
+.table-wrap { overflow-x: auto; container-type: inline-size; }
+/* below this the list scrolls sideways; a narrow box (a half-width dashboard block) gets narrower columns first, so
+   the list fits next to a vertical scrollbar that takes space (Linux, Windows) */
+table.cards { min-width: 30rem; }
+@container (max-width: 42rem) {
+  .table-wrap table.cards th.col-status { width: 8.6667rem; }
+  .table-wrap table.cards .col-num { width: 2.4rem; }
+}
 .table-note { padding: 0.6667rem 0.9333rem; margin: 0; text-align: center; }
 /* the card list scrolls in its own box; its header row and the selection bar stay in view */
 .table-scroll { max-height: min(70vh, 50.6667rem); overflow: auto; overscroll-behavior: contain; }
@@ -989,3 +1039,9 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 @media (max-width: 1000px) {
   .study-companion { position: fixed; right: 0; top: 0; bottom: 0; max-width: 100vw; min-width: min(320px, 100vw); z-index: 30; box-shadow: -12px 0 40px #0002; }
 }
+
+/* Linux: WebKitGTK redraws blurred backgrounds and large soft shadows on every scrolled frame, often without the
+   GPU, and scrolling stutters. There the bars are opaque and the shadows small. */
+:root[data-linux] { --shadow: 0 1px 0.2rem #0000001f !important; }
+:root[data-linux] .topbar { backdrop-filter: none; background: var(--bg); }
+:root[data-linux] .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }

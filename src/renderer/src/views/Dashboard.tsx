@@ -21,7 +21,7 @@ import { readImage, shrinkImage } from '../images'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
-import { AssistantIcon, EditIcon, MicIcon, PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
+import { AssistantIcon, EditIcon, ImportIcon, MicIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon, IconButton } from '../components/ui'
 import { exportCsv, importApkg, importCsv } from '../data'
@@ -45,6 +45,8 @@ export function Dashboard({
   onForgetDeck,
   onPrintDeck,
   onAskAi,
+  onShareDeck,
+  onImportDeckFile,
   reload,
   notify
 }: {
@@ -63,6 +65,10 @@ export function Dashboard({
   onPrintDeck: (deck: DeckInfo) => void
   /** Opens the study assistant about the deck (null: All decks) or one of its cards. */
   onAskAi: (deck: DeckInfo | null, card?: CardRecord) => void
+  /** Opens the dialog to save a deck as a deck file, to share it. */
+  onShareDeck: (deck: DeckInfo) => void
+  /** Asks for a deck file to import. */
+  onImportDeckFile: () => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -167,6 +173,7 @@ export function Dashboard({
         ]
       : [
           ['New deck', openSubdeckForm],
+          ['Import deck file…', onImportDeckFile],
           ['Import Anki package…', () => run(() => importApkg(notify, reload))],
           ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))]
         ]) as MenuItem[]),
@@ -398,6 +405,11 @@ export function Dashboard({
             <button className="with-icon" onClick={() => onAskAi(deck ?? null)} title={deck ? `Ask the study assistant about ${deck.name}` : 'Ask the study assistant'}>
               <AssistantIcon /> Ask AI
             </button>
+            {deck && (
+              <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
+                <ShareIcon /> Share
+              </button>
+            )}
             <IconButton icon={<EditIcon />} title="Edit the dashboard: arrange blocks, add text and images" className={editing ? 'active' : ''} onClick={() => setEditing(!editing)} />
             <RowMenu items={menu} />
           </div>
@@ -473,6 +485,11 @@ export function Dashboard({
             )
           })}
         </div>
+        <footer className="dash-foot">
+          <button className="with-icon" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
+            <ImportIcon /> Import deck file…
+          </button>
+        </footer>
         {context.menu}
       </div>
 

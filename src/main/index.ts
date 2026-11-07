@@ -4,18 +4,23 @@ import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrob
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
+import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import { fromWire, toWire } from '../shared/wire'
 import { ChatController } from './chat'
 import { Store } from './db'
+import { EXTENSION } from './deckFile'
 import { DialogController } from './dialog'
 import { createHandlers, type Handlers } from './handlers'
 import { McpController } from './mcp'
 import { MediaStore } from './media'
 import { startMediaServer } from './mediaServer'
-import { buildMenu, type WindowAction } from './menu'
+import { buildMenu } from './menu'
 import { Service } from './service'
+import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
+import { maximizedWatcher, windowHandlers } from './windowControls'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images, and connects
 // the window to the service through RPC.
@@ -67,7 +72,27 @@ const chat = new ChatController({
   changed: () => emit('data:changed'),
   workDir: join(dataDir, 'assistant')
 })
-const handlers: Handlers = createHandlers({ service, store, media, mcp, voice, chat, mediaBase: mediaServer.base }, emit)
+
+// a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
+// before the window has loaded; the window takes it when told, or when it loads
+let openedFile: string | null = null
+Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
+  const url = new URL(e.data.url)
+  if (url.protocol !== 'file:' || !url.pathname.endsWith(`.${EXTENSION}`)) return
+  openedFile = fileURLToPath(url)
+  emit('deckFile:opened')
+})
+const takeOpenedFile = (): string | null => {
+  const path = openedFile
+  openedFile = null
+  return path
+}
+
+const handlers: Handlers = {
+  ...createHandlers({ service, store, media, mcp, voice, chat, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  // the buttons of the app's own title bar (Linux)
+  ...windowHandlers(() => win, process.platform)
+}
 // the window's answer to the start check
 if (smokeTest) handlers[SMOKE_REPORT_CHANNEL] = smokeReport
 
@@ -97,11 +122,14 @@ win = new BrowserWindow({
   frame: { width: 1040, height: 720 },
   // the Vite dev server while developing (scripts/dev.mjs), else the built window
   url: process.env.BRAINSPACE_RENDERER_URL || 'views://mainview/index.html',
-  titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+  // on Linux without GTK's title bar: the app's top bar is the title bar (shared/windowChrome.ts)
+  titleBarStyle: titleBarStyle(process.platform),
   preload: smokeTest ? smokePreload : null,
   rpc
 })
 if (smokeTest) watchSmokeTest(win.webview, databasePath)
+// only the app's own window buttons (Linux) show the maximized state
+if (ownTitleBar(process.platform)) win.on('resize', maximizedWatcher(() => win, emit))
 
 const zoomSteps = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
 const zoom = (by: -1 | 0 | 1): void => {
@@ -119,10 +147,14 @@ const windowActions: Record<WindowAction, () => void> = {
   resetZoom: () => zoom(0)
 }
 buildMenu(dev, (action) => {
-  if (action in windowActions) windowActions[action as WindowAction]()
+  if (isWindowAction(action)) windowActions[action]()
   // the window knows the open deck and page
   else emit('menu', action)
 })
+// the same from the window's own shortcuts, on Linux, which has no application menu
+handlers['window:action'] = (action: WindowAction) => {
+  if (allowedWindowAction(action, dev)) windowActions[action]()
+}
 
 if (mcp.config().enabled) await mcp.start()
 

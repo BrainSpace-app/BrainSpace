@@ -84,6 +84,25 @@ export const splitPath = (path: string): string[] =>
     .map((part) => part.trim())
     .filter(Boolean)
 
+/** A card's schedule and answers as a deck file carries them (see deckFile.ts). */
+export interface StoredProgress {
+  state: CardState
+  due: number
+  reps: number
+  lastReview: number | null
+  suspended: boolean
+  reviews: {
+    rating: Rating
+    reviewedAt: number
+    stateBefore: unknown
+    stateAfter: unknown
+    due: number
+    prevDue: number | null
+    prevLastReview: number | null
+    takenMs: number
+  }[]
+}
+
 export interface CardFields {
   deckId: number
   front: string
@@ -118,7 +137,7 @@ const LEARNING = `('learning', 'relearning')`
  */
 export const LEARN_AHEAD_MS = 20 * 60_000
 const DECK_COLUMNS = `id, name, parent_id AS parentId, icon, cover, description, dashboard`
-const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover, description, dashboard`
+const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover, description, dashboard, uid, origin, base`
 
 export interface DeckSnapshot {
   id: number
@@ -130,11 +149,21 @@ export interface DeckSnapshot {
   cover: string | null
   description: string
   dashboard: string | null
+  /** Its id in deck files (see deckFile.ts), given when it is first exported or imported. */
+  uid: string | null
+  /** The hash of its content as last imported from a deck file; null when it was made here. */
+  origin: string | null
+  /**
+   * The hash of its content as it was stored here by that import, which can differ from the file's: a name taken
+   * here gets a number, and options this version does not know are left out. When the deck no longer matches it,
+   * the receiver has edited it. Null for decks imported before it was kept; `origin` stands in for it then.
+   */
+  base: string | null
 }
 
 /** Every stored column of a card (`kind` is computed from `state`). */
 const LEGACY_CARD_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
-const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id`
+const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, uid, origin`
 
 export interface CardsSnapshot {
   cards: CardSnapshot[]
@@ -155,6 +184,9 @@ export interface CardSnapshot {
   last_review: number | null
   created_at: number
   reset_after_review_id: number
+  /** See `DeckSnapshot`. */
+  uid: string | null
+  origin: string | null
 }
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 
@@ -446,6 +478,19 @@ export class Store {
         this.db.pragma(`user_version = ${Math.max(version, 12)}`)
       })()
     }
+    // deck files: the ids that match a shared deck and its cards to an earlier version of them, the hash of what was
+    // received, to tell the receiver's own edits from the sharer's, and for decks the hash of what was stored (see
+    // deckFile.ts). Checked by column, not by version: other changes have used versions 12 and 13 too.
+    const missing = (table: string, column: string): boolean =>
+      !(this.db.pragma(`table_info(${table})`) as { name: string }[]).some((c) => c.name === column)
+    const deckFileColumns = [['decks', 'uid'], ['decks', 'origin'], ['decks', 'base'], ['cards', 'uid'], ['cards', 'origin']]
+    if (deckFileColumns.some(([table, column]) => missing(table, column))) {
+      this.db.transaction(() => {
+        for (const [table, column] of deckFileColumns) if (missing(table, column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT;`)
+        for (const table of ['decks', 'cards']) this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${table}_uid ON ${table} (uid);`)
+        this.db.pragma(`user_version = ${Math.max(version, 13)}`)
+      })()
+    }
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */
@@ -572,7 +617,7 @@ export class Store {
     this.db.transaction(() => {
       for (const d of decks) {
         const parent = d.parent_id !== null && exists.get(d.parent_id) ? d.parent_id : null
-        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover, d.description ?? '', d.dashboard ?? null)
+        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover, d.description ?? '', d.dashboard ?? null, d.uid ?? null, d.origin ?? null, d.base ?? null)
       }
       this.restoreCards(cards)
     })()
@@ -1186,6 +1231,151 @@ export class Store {
   // --- data ---
 
   /** Copy the whole database to `file` (consistent even while the app is running). */
+  // --- deck files (see deckFile.ts) ---
+
+  /** Runs `fn` in one transaction. */
+  transaction<R>(fn: () => R): R {
+    return this.db.transaction(fn)()
+  }
+
+  /** Gives the decks and their cards an id for deck files where they have none yet. */
+  ensureUids(deckIds: readonly number[]): void {
+    const json = JSON.stringify(deckIds)
+    this.db.transaction(() => {
+      const decks = this.db.prepare(`SELECT id FROM decks WHERE uid IS NULL AND id IN (SELECT value FROM json_each(?))`).all(json) as { id: number }[]
+      const setDeck = this.db.prepare(`UPDATE decks SET uid = ? WHERE id = ?`)
+      for (const { id } of decks) setDeck.run(crypto.randomUUID(), id)
+      const cards = this.db.prepare(`SELECT id FROM cards WHERE uid IS NULL AND deck_id IN (SELECT value FROM json_each(?))`).all(json) as { id: number }[]
+      const setCard = this.db.prepare(`UPDATE cards SET uid = ? WHERE id = ?`)
+      for (const { id } of cards) setCard.run(crypto.randomUUID(), id)
+    })()
+  }
+
+  ensureCardUids(cardIds: readonly number[]): void {
+    const rows = this.db.prepare(`SELECT id FROM cards WHERE uid IS NULL AND id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(cardIds)) as { id: number }[]
+    const set = this.db.prepare(`UPDATE cards SET uid = ? WHERE id = ?`)
+    this.db.transaction(() => {
+      for (const { id } of rows) set.run(crypto.randomUUID(), id)
+    })()
+  }
+
+  /** The stored rows of these decks, in the order given. */
+  deckRows(ids: readonly number[]): DeckSnapshot[] {
+    const rows = this.db
+      .prepare(`SELECT ${DECK_SNAPSHOT_COLUMNS} FROM decks WHERE id IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify(ids)) as DeckSnapshot[]
+    return ids.map((id) => rows.find((r) => r.id === id)).filter((r): r is DeckSnapshot => !!r)
+  }
+
+  /** The stored rows of the cards in these decks, in creation order. */
+  cardRows(deckIds: readonly number[]): CardSnapshot[] {
+    return this.db
+      .prepare(`SELECT ${SNAPSHOT_COLUMNS} FROM cards WHERE deck_id IN (SELECT value FROM json_each(?)) ORDER BY id`)
+      .all(JSON.stringify(deckIds)) as CardSnapshot[]
+  }
+
+  /** The reviews of these cards, oldest first. */
+  reviewRows(cardIds: readonly number[]): Record<string, unknown>[] {
+    return this.db
+      .prepare(`SELECT * FROM revlog WHERE card_id IN (SELECT value FROM json_each(?)) ORDER BY reviewed_at, id`)
+      .all(JSON.stringify(cardIds)) as Record<string, unknown>[]
+  }
+
+  decksByUid(uids: readonly string[]): Map<string, DeckSnapshot> {
+    const rows = this.db
+      .prepare(`SELECT ${DECK_SNAPSHOT_COLUMNS} FROM decks WHERE uid IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify(uids)) as DeckSnapshot[]
+    return new Map(rows.map((r) => [r.uid!, r]))
+  }
+
+  /** The cards with these ids, and whether they have been answered. */
+  cardsByUid(uids: readonly string[]): Map<string, CardSnapshot & { answers: number }> {
+    const rows = this.db
+      .prepare(
+        `SELECT ${SNAPSHOT_COLUMNS}, (SELECT COUNT(*) FROM revlog WHERE card_id = cards.id) AS answers
+         FROM cards WHERE uid IN (SELECT value FROM json_each(?))`
+      )
+      .all(JSON.stringify(uids)) as (CardSnapshot & { answers: number })[]
+    return new Map(rows.map((r) => [r.uid!, r]))
+  }
+
+  /** Whether a deck of that name is below `parentId` (null: at the top level). */
+  hasDeckNamed(parentId: number | null, name: string): boolean {
+    return this.findDeck(parentId, name) !== undefined
+  }
+
+  insertDeck(row: Omit<DeckSnapshot, 'id'>): number {
+    const { lastInsertRowid } = this.db
+      .prepare(
+        `INSERT INTO decks (parent_id, name, config, created_at, icon, cover, description, dashboard, uid, origin, base)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(row.parent_id, row.name, row.config, row.created_at, row.icon, row.cover, row.description, row.dashboard, row.uid, row.origin, row.base)
+    return Number(lastInsertRowid)
+  }
+
+  /** Changes a deck's content (not its place in the tree). */
+  updateDeckContent(id: number, d: Pick<DeckSnapshot, 'name' | 'config' | 'icon' | 'cover' | 'description' | 'dashboard' | 'origin' | 'base'>): void {
+    this.db
+      .prepare(`UPDATE decks SET name = ?, config = ?, icon = ?, cover = ?, description = ?, dashboard = ?, origin = ?, base = ? WHERE id = ?`)
+      .run(d.name, d.config, d.icon, d.cover, d.description, d.dashboard, d.origin, d.base, id)
+  }
+
+  /** Adds a new card with its id from a deck file. */
+  insertCard(fields: CardFields, uid: string, origin: string, now: number): number {
+    const card = this.addCard(fields, now)
+    this.db.prepare(`UPDATE cards SET uid = ?, origin = ? WHERE id = ?`).run(uid, origin, card.id)
+    return card.id
+  }
+
+  /** Changes a card's content and deck; its schedule stays. */
+  updateCardContent(id: number, fields: CardFields, origin: string): void {
+    this.db
+      .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, origin = ? WHERE id = ?`)
+      .run(fields.deckId, fields.front, fields.back, fields.tags, origin, id)
+  }
+
+  setCardOrigin(id: number, origin: string): void {
+    this.db.prepare(`UPDATE cards SET origin = ? WHERE id = ?`).run(origin, id)
+  }
+
+  /** Sets a card's schedule and adds its answers, from a deck file. */
+  setProgress(cardId: number, p: StoredProgress): void {
+    this.db
+      .prepare(`UPDATE cards SET state = ?, due = ?, reps = ?, last_review = ?, suspended = ? WHERE id = ?`)
+      .run(JSON.stringify(p.state), p.due, p.reps, p.lastReview, p.suspended ? 1 : 0, cardId)
+    const insert = this.db.prepare(
+      `INSERT INTO revlog (card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, imported)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+    )
+    for (const r of p.reviews) {
+      insert.run(cardId, r.rating, r.reviewedAt, JSON.stringify(r.stateBefore), JSON.stringify(r.stateAfter), r.due, r.prevDue, r.prevLastReview, r.takenMs)
+    }
+  }
+
+  /**
+   * Takes back an import: deletes the cards and decks it added and puts the changed cards (with their reviews) and
+   * decks back. Added decks the user has put other cards or decks into since stay.
+   */
+  undoImport(undo: { cards: CardsSnapshot; decks: readonly DeckSnapshot[]; addedCards: readonly number[]; addedDecks: readonly number[] }): void {
+    this.db.transaction(() => {
+      this.deleteCards(undo.addedCards)
+      // the reviews an import added to existing cards; the snapshot brings back the ones from before
+      this.db.prepare(`DELETE FROM revlog WHERE card_id IN (SELECT value FROM json_each(?))`).run(JSON.stringify(undo.cards.cards.map((c) => c.id)))
+      this.restoreCards(undo.cards)
+      const columns = DECK_SNAPSHOT_COLUMNS.split(',').map((c) => c.trim() as keyof DeckSnapshot)
+      const put = this.db.prepare(
+        `UPDATE decks SET ${columns.filter((c) => c !== 'id' && c !== 'parent_id').map((c) => `${c} = ?`).join(', ')} WHERE id = ?`
+      )
+      for (const d of undo.decks) put.run(...columns.filter((c) => c !== 'id' && c !== 'parent_id').map((c) => d[c]), d.id)
+      const drop = this.db.prepare(
+        `DELETE FROM decks WHERE id = ? AND NOT EXISTS (SELECT 1 FROM cards WHERE deck_id = ?) AND NOT EXISTS (SELECT 1 FROM decks WHERE parent_id = ?)`
+      )
+      // subdecks first
+      for (const id of [...undo.addedDecks].reverse()) drop.run(id, id, id)
+    })()
+  }
+
   backup(file: string): Promise<void> {
     return this.db.backup(file)
   }
