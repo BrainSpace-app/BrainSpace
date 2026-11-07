@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckInfo, MenuCommand } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
+import { listenForShortcuts } from './linuxShortcuts'
+import { isLinux } from './platform'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
+import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
 import { HomeIcon, GearIcon, MicIcon, StudyIcon } from './components/Icons'
@@ -51,6 +54,10 @@ export function App() {
   const [forgetting, setForgetting] = useState<DeckInfo | null>(null)
   /** The deck whose print dialog is open. */
   const [printing, setPrinting] = useState<DeckInfo | null>(null)
+  /** The deck whose share dialog (saving it as a deck file) is open. */
+  const [sharing, setSharing] = useState<DeckInfo | null>(null)
+  /** The deck file opened to import, while its dialog is open. */
+  const [deckFile, setDeckFile] = useState<DeckFilePreview | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const toastId = useRef(0)
 
@@ -134,6 +141,12 @@ export function App() {
         current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
       exportDeck: () => void run(() => exportCsv(current, notify)),
       exportAll: () => void run(() => exportCsv(null, notify)),
+      importDeckFile: () => void run(() => openDeckFile(setDeckFile)),
+      exportDeckFile: () => {
+        const deck = current === null ? undefined : deckOf(current)
+        if (deck) setSharing(deck)
+        else notify('Open the deck to share first')
+      },
       print: () => {
         const deck = current === null ? undefined : deckOf(current)
         if (deck) setPrinting(deck)
@@ -155,6 +168,19 @@ export function App() {
     actions[command]()
   }
   useEffect(() => window.api.onMenu((command) => onMenu.current(command)), [])
+
+  // a deck file opened in Finder, now or before the window loaded
+  useEffect(() => {
+    const open = (): void => void run(() => openDeckFile(setDeckFile, true))
+    open()
+    return window.api.onDeckFileOpened(open)
+  }, [run])
+
+  // Linux has no application menu: its shortcuts are caught here and do what the menu item would
+  useEffect(() => {
+    if (!isLinux) return
+    return listenForShortcuts(window, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
+  }, [])
 
   /** Asks before deleting a deck that has cards or subdecks; an empty one goes right away. */
   const askDelete = (deck: DeckInfo): void => {
@@ -233,6 +259,8 @@ export function App() {
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onPrintDeck={setPrinting}
+        onShareDeck={setSharing}
+        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
         reload={reload}
         notify={notify}
       />
@@ -263,7 +291,15 @@ export function App() {
       />
     )
   } else {
-    content = <Settings appearance={appearance} onChange={setAppearance} reload={reload} notify={notify} />
+    content = (
+      <Settings
+        appearance={appearance}
+        onChange={setAppearance}
+        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+        reload={reload}
+        notify={notify}
+      />
+    )
   }
 
   return (
@@ -277,6 +313,8 @@ export function App() {
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onPrintDeck={setPrinting}
+        onShareDeck={setSharing}
+        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
         settingsOpen={route.page === 'settings'}
         reload={reload}
         notify={notify}
@@ -319,6 +357,22 @@ export function App() {
       )}
 
       {printing && <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />}
+
+      {sharing && <ExportDeckFileDialog deck={sharing} notify={notify} onClose={() => setSharing(null)} />}
+
+      {deckFile && (
+        <ImportDeckFileDialog
+          preview={deckFile}
+          decks={decks}
+          notify={notify}
+          onClose={() => setDeckFile(null)}
+          onImported={async (deckId) => {
+            await reload()
+            open(deckId)
+          }}
+          onUndone={reload}
+        />
+      )}
 
       {editingCard && (
         <CardEditor

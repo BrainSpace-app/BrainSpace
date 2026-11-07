@@ -3,6 +3,7 @@ import type { CardRecord, DeckInfo } from '../../../shared/api'
 import { useRun } from '../hooks'
 import { changeCards } from '../data'
 import { KIND_LABEL, errorMessage, formatDue, plural, previewText, type Notify } from '../util'
+import { ExportDeckFileDialog } from './DeckFileDialogs'
 import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
 import { Modal } from './Modal'
@@ -44,6 +45,8 @@ export function CardList({
   const anchor = useRef<number | null>(null)
   /** The cards waiting for the user to pick the deck to move them to. */
   const [moving, setMoving] = useState<number[] | null>(null)
+  /** The cards being shared as a deck file. */
+  const [sharing, setSharing] = useState<number[] | null>(null)
   const run = useRun(notify)
 
   // the list loads PAGE cards at a time, and more when scrolled near its end
@@ -158,6 +161,7 @@ export function CardList({
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
       ...(group.some((c) => c.suspended) ? [[`Unsuspend${n}`, () => act(ids, 'unsuspend')] as MenuItem] : []),
       [`Move${n} to deck…`, () => setMoving(ids)],
+      [`Share${n}…`, () => setSharing(ids)],
       ...(group.some((c) => c.kind !== 'new') ? [[`Reset${n} to new`, () => act(ids, 'reset')] as MenuItem] : []),
       [`Delete${n}`, () => act(ids, 'delete'), true]
     ]
@@ -285,6 +289,16 @@ export function CardList({
           decks={decks}
           onMove={(target) => moveTo(moving, target)}
           onClose={() => setMoving(null)}
+        />
+      )}
+
+      {sharing && (
+        <ExportDeckFileDialog
+          // the file's deck: the one open, or on "All decks" the first card's
+          deck={decks.find((d) => d.id === (deckId ?? cards.find((c) => c.id === sharing[0])?.deckId))!}
+          cardIds={sharing}
+          notify={notify}
+          onClose={() => setSharing(null)}
         />
       )}
 

@@ -1,0 +1,15 @@
+## Problem
+
+<!-- The problem in a sentence or two, with the expected behavior and how to reproduce it where relevant. -->
+
+## Change
+
+<!-- How this fixes the problem. Split independent fixes into their own pull requests. -->
+
+## Verification
+
+<!-- The checks you ran for the changed behavior and what you saw. "Tests pass" alone is not enough. State anything
+you could not check. For a UI change, add before and after screenshots, and a short recording when timing or motion
+matters. Upload them to GitHub, never commit them. -->
+
+<!-- If an agent did the work, end with its model and harness. -->

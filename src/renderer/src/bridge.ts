@@ -86,8 +86,13 @@ export const api: BrainSpaceApi = {
   importCsv: call('data:import'),
   exportCsv: call('data:export'),
   backup: call('data:backup'),
+  deckFileInfo: call('data:deckFileInfo'),
+  exportDeckFile: call('data:exportDeckFile'),
+  openDeckFile: call('data:openDeckFile'),
+  importDeckFile: call('data:importDeckFile'),
   printTarget: call('data:printTarget'),
   printSheet: call('data:printSheet'),
+  windowAction: call('window:action'),
 
   mcpStatus: call('mcp:status'),
   mcpConfigure: call('mcp:configure'),
@@ -108,5 +113,14 @@ export const api: BrainSpaceApi = {
   onDialogListening: on<ListenEvent>('dialog:listening'),
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
-  onImportProgress: on<ImportProgress>('import:progress')
+  onDeckFileOpened: on<void>('deckFile:opened'),
+  onDeckFileProgress: on<ImportProgress>('deckFile:progress'),
+  onImportProgress: on<ImportProgress>('import:progress'),
+
+  ownTitleBar: call('window:ownTitleBar'),
+  minimizeWindow: call('window:minimize'),
+  toggleMaximizeWindow: call('window:toggleMaximize'),
+  isWindowMaximized: call('window:isMaximized'),
+  closeWindow: call('window:close'),
+  onWindowMaximized: on<boolean>('window:maximized')
 }

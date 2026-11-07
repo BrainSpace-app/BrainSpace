@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
-import { ChevronIcon, SidebarIcon } from './Icons'
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
+import { ChevronIcon, CloseIcon, MaximizeIcon, MinimizeIcon, RestoreIcon, SidebarIcon } from './Icons'
 import { IconButton } from './ui'
-import { keys } from '../platform'
+import { hasOwnTitleBar, keys } from '../platform'
 
 export interface Crumb {
   label: string
@@ -12,7 +12,8 @@ export interface Crumb {
 
 /**
  * The bar above every page: back and forward, showing and hiding the sidebar, and where you are.
- * It is also the area to drag the window by, as the window has no title bar of its own.
+ * It is also the area to drag the window by, as the window has no title bar of its own. On Linux it is the title
+ * bar: it has the buttons to minimize, maximize and close the window, and a double click maximizes it.
  */
 export function TopBar({
   crumbs,
@@ -34,7 +35,7 @@ export function TopBar({
   actions?: ReactNode
 }) {
   return (
-    <header className="topbar">
+    <header className="topbar" onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
       <div className="topbar-nav">
         <IconButton small icon={<SidebarIcon />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />
         <IconButton small icon={<ChevronIcon left />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
@@ -59,6 +60,52 @@ export function TopBar({
         ))}
       </nav>
       {actions && <div className="topbar-actions">{actions}</div>}
+      {hasOwnTitleBar && <WindowControls />}
     </header>
+  )
+}
+
+/** When the bar was last pressed, to tell a double click. */
+let lastPress = 0
+
+/**
+ * A double click on the bar itself, not on one of its buttons, maximizes or restores the window (Linux). It is told
+ * on the second press, not by `dblclick`: each press on the bar starts moving the window (Electrobun's drag
+ * regions), and GTK then hands the mouse to the window manager, so the page never sees the second release.
+ */
+function onTitleBarMouseDown(e: MouseEvent) {
+  if (e.button !== 0 || (e.target as Element).closest('button, a, input, select, textarea, [role="button"]')) return
+  const now = e.timeStamp
+  if (now - lastPress < 400) {
+    lastPress = 0
+    // React's handler runs before the drag regions' listener on the document: no window move for this press
+    e.stopPropagation()
+    void window.api.toggleMaximizeWindow()
+  } else lastPress = now
+}
+
+/** Minimize, maximize or restore, and close: the window buttons where the system's title bar is not shown (Linux). */
+function WindowControls() {
+  const [maximized, setMaximized] = useState(false)
+  useEffect(() => {
+    let current = true
+    void window.api.isWindowMaximized().then((m) => current && setMaximized(m))
+    const off = window.api.onWindowMaximized(setMaximized)
+    return () => {
+      current = false
+      off()
+    }
+  }, [])
+  return (
+    <div className="window-controls">
+      <IconButton small icon={<MinimizeIcon />} title="Minimize" onClick={() => void window.api.minimizeWindow()} />
+      <IconButton
+        small
+        icon={maximized ? <RestoreIcon /> : <MaximizeIcon />}
+        title={maximized ? 'Restore' : 'Maximize'}
+        onClick={() => void window.api.toggleMaximizeWindow().then(setMaximized)}
+      />
+      <IconButton small className="window-close" icon={<CloseIcon />} title="Close" onClick={() => void window.api.closeWindow()} />
+    </div>
   )
 }

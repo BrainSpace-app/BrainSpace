@@ -66,6 +66,28 @@ export const SidebarIcon = () => (
     <path d="M9 4v16" />
   </Svg>
 )
+// the window buttons of the app's own title bar (Linux)
+export const MinimizeIcon = () => (
+  <Svg>
+    <path d="M6 12h12" />
+  </Svg>
+)
+export const MaximizeIcon = () => (
+  <Svg>
+    <rect x="6" y="6" width="12" height="12" rx="1.5" />
+  </Svg>
+)
+export const RestoreIcon = () => (
+  <Svg>
+    <rect x="5" y="8" width="11" height="11" rx="1.5" />
+    <path d="M8 5h9.5A1.5 1.5 0 0 1 19 6.5V16" />
+  </Svg>
+)
+export const CloseIcon = () => (
+  <Svg>
+    <path d="m6 6 12 12M18 6 6 18" />
+  </Svg>
+)
 export const MoveIcon = () => (
   <Svg>
     <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
@@ -119,6 +141,18 @@ export const Logo = () => (
 export const CheckIcon = () => (
   <Svg>
     <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </Svg>
+)
+export const ShareIcon = () => (
+  <Svg>
+    <path d="M12 3v12M8 7l4-4 4 4" />
+    <path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2" />
+  </Svg>
+)
+export const ImportIcon = () => (
+  <Svg>
+    <path d="M12 3v12M8 11l4 4 4-4" />
+    <path d="M8 9H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2" />
   </Svg>
 )
 export const MicIcon = () => (

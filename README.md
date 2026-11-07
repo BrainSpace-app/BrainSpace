@@ -8,6 +8,8 @@ TypeScript and SQLite. The scheduler is a TypeScript port of Anki's (v3 schedule
 - Nested decks with their own options, study with keyboard shortcuts, tags, search and statistics
 - Deck dashboards with a layout you can edit, icons and background images
 - A rich text card editor with tables, formulas (MathJax), code (highlight.js) and images
+- Share decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)): a newer version updates the
+  receiver's deck and keeps what they have learned. On macOS they open in BrainSpace with a double-click
 - Import of Anki `.apkg` packages and CSV/TSV, export and database backup
 - Print a deck as a PDF study sheet, in four designs
 - Dialog mode (macOS): an OpenAI model quizzes you by voice; the API key is set in Settings
@@ -16,6 +18,8 @@ TypeScript and SQLite. The scheduler is a TypeScript port of Anki's (v3 schedule
 Not ported yet: filtered decks, preview mode, the load balancer and FSRS parameter optimisation.
 
 ## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to take part.
 
 ```sh
 pnpm install
@@ -76,6 +80,7 @@ architecture, and no better-sqlite3 or other Node addon (only the tests use bett
 check and the binary check on Linux x64, Windows x64 and macOS arm64. A tag `v<version>` or a manual run does the same on
 Linux, Windows and macOS, each on x64 and arm64. A tag (it must match `version` in package.json, which
 electrobun.config.ts uses too) also creates a GitHub release with the packages.
+A pull request that only changes documentation skips the build, and the job `Check` reports the result in every case.
 pnpm's version is pinned by `packageManager` in package.json; Bun comes with Electrobun (in `~/.hutch`).
 
 ## Layout
@@ -90,7 +95,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `db.ts` - SQLite storage (through `sqlite.ts`: Bun's built-in SQLite in the app, better-sqlite3 in the tests) (`decks`, `cards`, and `revlog` for every answer), with schema migrations
   - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electrobun dependency
   - `handlers.ts` - what the UI can call, by channel, plus the native file dialogs
-  - `menu.ts` - the application menu (macOS and Windows; Linux has none, everything is in the window too)
+  - `menu.ts` - the application menu (macOS and Windows; Linux has none), with the shortcuts from `src/shared/shortcuts.ts`
   - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
   - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token
   - `apkg.ts` - Anki package import (note fields and their images)
@@ -103,7 +108,6 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
     `ui.tsx` with small shared controls (icon button, segmented control, color swatches, name field, dialog buttons)
   - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
     `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`
-- `reference/` - the original Rust sources the port was made from
 - `eslint.config.js` - the linter: typescript-eslint with type information, and the rules of hooks for the UI.
   Its plugins are in the workspace package `tools/eslint/` with their own TypeScript 6: typescript-eslint needs
   TypeScript's JavaScript API, which TypeScript 7 (the project's `tsc`) no longer has
@@ -111,7 +115,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
 - `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode, `icon-256.png` for Windows (its .ico takes at most 256 px)
 - `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 
-## Features
+## How it works
 
 Decks with per-deck options (daily limits, learning steps, FSRS or SM-2, desired retention), study with
 keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards, tags, search, statistics,
