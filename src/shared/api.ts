@@ -2,6 +2,7 @@ import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQ
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { Rating } from './scheduler'
+import type { WindowAction } from './shortcuts'
 
 export type { Heatmap, Stats }
 /**
@@ -352,6 +353,8 @@ export interface BrainSpaceApi {
   mcpConfigure(change: Partial<McpConfig>): Promise<McpStatus>
   /** Replaces the token; clients need the new one. */
   mcpNewToken(): Promise<McpStatus>
+  /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */
+  windowAction(action: WindowAction): Promise<void>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
@@ -390,4 +393,16 @@ export interface BrainSpaceApi {
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void
+
+  // the buttons of the app's own title bar (Linux, see shared/windowChrome.ts)
+  /** Whether the top bar is the window's title bar, with buttons to minimize, maximize and close. */
+  ownTitleBar(): Promise<boolean>
+  minimizeWindow(): Promise<void>
+  /** Maximizes the window, or restores it if it is maximized; resolves to whether it is maximized now. */
+  toggleMaximizeWindow(): Promise<boolean>
+  isWindowMaximized(): Promise<boolean>
+  /** Closes the window, which quits the app. */
+  closeWindow(): Promise<void>
+  /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */
+  onWindowMaximized(handler: (maximized: boolean) => void): () => void
 }

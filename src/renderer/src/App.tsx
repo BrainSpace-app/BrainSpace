@@ -4,6 +4,8 @@ import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
+import { listenForShortcuts } from './linuxShortcuts'
+import { isLinux } from './platform'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
@@ -173,6 +175,12 @@ export function App() {
     open()
     return window.api.onDeckFileOpened(open)
   }, [run])
+
+  // Linux has no application menu: its shortcuts are caught here and do what the menu item would
+  useEffect(() => {
+    if (!isLinux) return
+    return listenForShortcuts(window, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
+  }, [])
 
   /** Asks before deleting a deck that has cards or subdecks; an empty one goes right away. */
   const askDelete = (deck: DeckInfo): void => {

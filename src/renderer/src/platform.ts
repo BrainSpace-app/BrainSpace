@@ -1,6 +1,17 @@
 // What differs between macOS and Windows/Linux in the window.
 
 export const isMac = navigator.userAgent.includes('Mac')
+/** Linux has no application menu: the window handles the menu's shortcuts itself. */
+export const isLinux = !isMac && navigator.userAgent.includes('Linux')
+
+/**
+ * Whether the top bar is the window's title bar, with its own window buttons (Linux). The main process says so
+ * before the window renders (main.tsx), see shared/windowChrome.ts.
+ */
+export let hasOwnTitleBar = false
+export const setOwnTitleBar = (own: boolean): void => {
+  hasOwnTitleBar = own
+}
 
 /** A shortcut as written on the Mac, e.g. "⇧⌘D", in the form of this system: "Shift+Ctrl+D" off the Mac. */
 export const keys = (mac: string): string =>

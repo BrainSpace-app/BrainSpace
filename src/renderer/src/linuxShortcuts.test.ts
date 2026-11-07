@@ -1,0 +1,51 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { listenForShortcuts } from './linuxShortcuts'
+
+describe('listenForShortcuts', () => {
+  const onWindowAction = vi.fn()
+  const onMenu = vi.fn()
+  let stop = (): void => {}
+
+  afterEach(() => {
+    stop()
+    document.body.innerHTML = ''
+    vi.clearAllMocks()
+  })
+
+  /** A dialog like Modal.tsx: its backdrop stops every key press, with a field in it. */
+  function dialogField(): HTMLInputElement {
+    const backdrop = document.createElement('div')
+    backdrop.addEventListener('keydown', (e) => e.stopPropagation())
+    const input = document.createElement('input')
+    backdrop.append(input)
+    document.body.append(backdrop)
+    return input
+  }
+
+  const press = (on: EventTarget, init: KeyboardEventInit): KeyboardEvent => {
+    const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+    on.dispatchEvent(e)
+    return e
+  }
+
+  it('runs shortcuts pressed in a dialog, which stops key presses from going further', () => {
+    stop = listenForShortcuts(window, onWindowAction, onMenu)
+    const field = dialogField()
+    expect(press(field, { key: '=', ctrlKey: true }).defaultPrevented).toBe(true)
+    press(field, { key: '-', ctrlKey: true })
+    press(field, { key: 'n', ctrlKey: true })
+    expect(onWindowAction.mock.calls).toEqual([['zoomIn'], ['zoomOut']])
+    expect(onMenu.mock.calls).toEqual([['addCards']])
+  })
+
+  it('leaves other keys to the page, and stops listening', () => {
+    stop = listenForShortcuts(window, onWindowAction, onMenu)
+    const field = dialogField()
+    expect(press(field, { key: 'a', ctrlKey: true }).defaultPrevented).toBe(false)
+    stop()
+    press(field, { key: '=', ctrlKey: true })
+    expect(onWindowAction).not.toHaveBeenCalled()
+    expect(onMenu).not.toHaveBeenCalled()
+  })
+})
