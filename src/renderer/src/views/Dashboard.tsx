@@ -169,7 +169,6 @@ export function Dashboard({
 
 
   const menu: MenuItem[] = [
-    ['Edit dashboard', () => setEditing(true)],
     ...((deck
       ? [
           ['New subdeck', openSubdeckForm],
