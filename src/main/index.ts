@@ -4,11 +4,13 @@ import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrob
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
 import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
+import { EXTENSION } from './deckFile'
 import { DialogController } from './dialog'
 import { createHandlers, type Handlers } from './handlers'
 import { McpController } from './mcp'
@@ -59,8 +61,24 @@ const emit = (name: string, payload?: unknown): void => {
 // tell the window when an AI assistant changed something through MCP, so it reloads
 const mcp = new McpController(service, media, () => emit('data:changed'))
 const voice = new DialogController(service, media)
+
+// a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
+// before the window has loaded; the window takes it when told, or when it loads
+let openedFile: string | null = null
+Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
+  const url = new URL(e.data.url)
+  if (url.protocol !== 'file:' || !url.pathname.endsWith(`.${EXTENSION}`)) return
+  openedFile = fileURLToPath(url)
+  emit('deckFile:opened')
+})
+const takeOpenedFile = (): string | null => {
+  const path = openedFile
+  openedFile = null
+  return path
+}
+
 const handlers: Handlers = {
-  ...createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base }, emit),
+  ...createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base, takeOpenedFile }, emit),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }

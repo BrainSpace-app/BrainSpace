@@ -138,6 +138,18 @@ export const Logo = () => (
     <rect x="8" y="9.5" width="12" height="9" rx="2" fill="#fff" />
   </svg>
 )
+export const ShareIcon = () => (
+  <Svg>
+    <path d="M12 3v12M8 7l4-4 4 4" />
+    <path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2" />
+  </Svg>
+)
+export const ImportIcon = () => (
+  <Svg>
+    <path d="M12 3v12M8 11l4 4 4-4" />
+    <path d="M8 9H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2" />
+  </Svg>
+)
 export const MicIcon = () => (
   <Svg>
     <rect x="9" y="3" width="6" height="11" rx="3" />

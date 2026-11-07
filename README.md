@@ -8,6 +8,8 @@ TypeScript and SQLite. The scheduler is a TypeScript port of Anki's (v3 schedule
 - Nested decks with their own options, study with keyboard shortcuts, tags, search and statistics
 - Deck dashboards with a layout you can edit, icons and background images
 - A rich text card editor with tables, formulas (MathJax), code (highlight.js) and images
+- Share decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)): a newer version updates the
+  receiver's deck and keeps what they have learned. On macOS they open in BrainSpace with a double-click
 - Import of Anki `.apkg` packages and CSV/TSV, export and database backup
 - Print a deck as a PDF study sheet, in four designs
 - Dialog mode (macOS): an OpenAI model quizzes you by voice; the API key is set in Settings

@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JulianWer/BrainSpace/docs/deck-format.schema.json",
+  "title": "BrainSpace deck file, format version 1",
+  "description": "The JSON files in a .bsdeck zip (see deck-format.md). Readers skip properties they do not know, so later versions may add properties.",
+  "$defs": {
+    "manifest": {
+      "title": "manifest.json",
+      "type": "object",
+      "required": ["format", "version", "compatible"],
+      "properties": {
+        "format": { "const": "brainspace-deck" },
+        "version": { "type": "integer", "minimum": 1 },
+        "compatible": { "type": "integer", "minimum": 1 },
+        "app": { "type": "string" },
+        "exportedAt": { "type": "number", "description": "Epoch ms." },
+        "author": { "type": ["string", "null"] },
+        "name": { "type": "string" },
+        "icon": { "type": ["string", "null"] },
+        "description": { "type": "string" },
+        "decks": { "type": "integer", "minimum": 0 },
+        "cards": { "type": "integer", "minimum": 0 },
+        "progress": { "type": "boolean" },
+        "partial": { "type": "boolean", "description": "Only some of the deck's cards; the others were not removed." }
+      }
+    },
+    "deckFile": {
+      "title": "deck.json",
+      "type": "object",
+      "required": ["decks", "cards"],
+      "properties": {
+        "decks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/deck" } },
+        "cards": { "type": "array", "items": { "$ref": "#/$defs/card" } }
+      }
+    },
+    "deck": {
+      "type": "object",
+      "required": ["uid", "parent", "name"],
+      "properties": {
+        "uid": { "type": "string", "minLength": 1 },
+        "parent": { "type": ["string", "null"], "description": "The uid of the deck above; null for the top deck." },
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "icon": { "type": ["string", "null"], "description": "One emoji." },
+        "cover": { "$ref": "#/$defs/mediaName" },
+        "dashboard": { "type": ["array", "null"], "items": { "type": "object" } },
+        "options": { "type": "object", "description": "Study options set for the deck; the defaults apply to the others." }
+      }
+    },
+    "card": {
+      "type": "object",
+      "required": ["uid", "deck", "front", "back"],
+      "properties": {
+        "uid": { "type": "string", "minLength": 1 },
+        "deck": { "type": "string", "description": "The uid of its deck." },
+        "front": { "type": "string", "description": "HTML; images are <img src=\"<media name>\">." },
+        "back": { "type": "string" },
+        "tags": { "type": "string", "description": "Separated by spaces." }
+      }
+    },
+    "progressFile": {
+      "title": "progress.json",
+      "type": "object",
+      "required": ["cards"],
+      "properties": {
+        "cards": { "type": "object", "description": "By card uid.", "additionalProperties": { "$ref": "#/$defs/progress" } }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": {
+          "type": "object",
+          "required": ["kind"],
+          "properties": { "kind": { "enum": ["new", "learning", "review", "relearning"] } }
+        },
+        "due": { "type": "number" },
+        "reps": { "type": "integer", "minimum": 0 },
+        "lastReview": { "type": ["number", "null"] },
+        "suspended": { "type": "boolean" },
+        "reviews": { "type": "array", "items": { "$ref": "#/$defs/review" } }
+      }
+    },
+    "review": {
+      "type": "object",
+      "required": ["rating", "reviewedAt"],
+      "properties": {
+        "rating": { "enum": [1, 2, 3, 4], "description": "1 again, 2 hard, 3 good, 4 easy." },
+        "reviewedAt": { "type": "number" },
+        "stateBefore": { "type": "object" },
+        "stateAfter": { "type": "object" },
+        "due": { "type": "number" },
+        "prevDue": { "type": ["number", "null"] },
+        "prevLastReview": { "type": ["number", "null"] },
+        "takenMs": { "type": "number", "minimum": 0 }
+      }
+    },
+    "mediaName": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{16,64}\\.[a-z0-9]{2,5}$",
+      "description": "A file in media/: the content's SHA-256 (32 hex digits) and the extension."
+    }
+  }
+}

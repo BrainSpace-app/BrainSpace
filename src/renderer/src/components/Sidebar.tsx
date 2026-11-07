@@ -4,7 +4,7 @@ import { displayPath, hasChildren, subtreeIds, totals } from '../decks'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
-import { ChevronIcon, GearIcon, HomeIcon, Logo, PlusIcon, SearchIcon } from './Icons'
+import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { useContextMenu } from './RowMenu'
 import { DeckIcon, IconButton, NameForm } from './ui'
@@ -28,6 +28,8 @@ export function Sidebar({
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
+  onShareDeck,
+  onImportDeckFile,
   settingsOpen,
   reload,
   notify,
@@ -47,6 +49,10 @@ export function Sidebar({
   onForgetDeck: (deck: DeckInfo) => void
   /** Opens the dialog to print a deck as a PDF study sheet. */
   onPrintDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to save a deck as a deck file, to share it. */
+  onShareDeck: (deck: DeckInfo) => void
+  /** Asks for a deck file to import. */
+  onImportDeckFile: () => void
   settingsOpen: boolean
   reload: () => Promise<void>
   notify: Notify
@@ -296,6 +302,7 @@ export function Sidebar({
                           setAdding(deck.id)
                         }
                       ],
+                      ['Share…', () => onShareDeck(deck)],
                       ['Print as PDF…', () => onPrintDeck(deck)],
                       ['Forget & relearn…', () => onForgetDeck(deck)],
                       ['Delete…', () => onDeleteDeck(deck), true]
@@ -358,6 +365,12 @@ export function Sidebar({
       {context.menu}
 
       <div className="sidebar-foot">
+        <button className="tree-row" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
+          <span className="tree-icon">
+            <ImportIcon />
+          </span>
+          <span className="tree-name">Import deck file</span>
+        </button>
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
           <span className="tree-icon">
             <GearIcon />

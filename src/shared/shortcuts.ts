@@ -12,6 +12,7 @@ export const SHORTCUTS: Partial<Record<MenuCommand | WindowAction, string>> = {
   addCards: 'CommandOrControl+N',
   newDeck: 'CommandOrControl+Shift+N',
   importApkg: 'CommandOrControl+Shift+I',
+  importDeckFile: 'CommandOrControl+O',
   exportDeck: 'CommandOrControl+E',
   exportAll: 'CommandOrControl+Shift+E',
   backup: 'CommandOrControl+Shift+B',

@@ -167,6 +167,9 @@ button.chevron:hover:not(:disabled) { background: var(--border); color: var(--te
 .result-text { display: grid; min-width: 0; }
 .result-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-foot { border-top: 1px solid var(--border); padding-top: 0.5333rem; }
+.dash-foot { display: flex; justify-content: center; margin: 2.1333rem 0 1.0667rem; }
+.dash-foot button { color: var(--muted); }
+.dash-foot button:hover { color: var(--text); }
 .badge { background: var(--accent); color: var(--accent-text); border-radius: 66.6rem; font-size: 0.72rem; padding: 1px 0.5333rem; font-weight: 700; }
 .icon-button.small { width: 1.4667rem; height: 1.4667rem; border-radius: 0.4rem; }
 .icon-button.small svg { width: 0.9333rem; height: 0.9333rem; }
@@ -415,6 +418,38 @@ kbd {
 button.danger-solid { background: var(--again); border-color: var(--again); color: #fff; font-weight: 600; }
 button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background: var(--again); }
 .dialog-text { margin: 0; line-height: 1.5; }
+
+/* deck files: sharing a deck, and the import's preview and choices */
+.deck-file-size { margin: 1.0667rem 0 0; }
+.share-card { display: grid; grid-template-columns: 6.6667rem 1fr; border: 1px solid var(--border); border-radius: 0.8rem; overflow: hidden; background: var(--surface); }
+.share-cover {
+  display: grid; place-items: center; min-height: 6.6667rem;
+  background: var(--accent-soft) center / cover no-repeat;
+}
+.share-icon { font-size: 2.4rem; line-height: 1; filter: drop-shadow(0 0.0667rem 0.2rem #0003); }
+.share-body { padding: 0.8rem 1.0667rem; display: grid; align-content: center; gap: 0.2667rem; min-width: 0; }
+.share-body h3 { margin: 0; font-size: 1.0667rem; }
+.share-body p { margin: 0; }
+.share-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
+.deck-file-note { margin: 0.8rem 0 0; padding: 0.5333rem 0.8rem; border-radius: 0.5333rem; background: var(--accent-soft); font-size: 0.88rem; }
+.import-plan { display: grid; gap: 0.6667rem; margin: 1.0667rem 0 0; }
+.import-plan p { margin: 0; line-height: 1.5; }
+.import-plan label.check, .import-section label.check { display: flex; align-items: center; gap: 0.5333rem; font-weight: 500; }
+.import-plan .hint { color: var(--muted); font-weight: 400; }
+.import-where { display: grid; gap: 0.4rem; font-weight: 600; font-size: 0.88rem; }
+.import-done { display: flex; gap: 1.0667rem; align-items: flex-start; }
+.import-done-mark { display: grid; place-items: center; flex: none; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); font-weight: 700; font-size: 1.2rem; }
+.import-done-headline { margin: 0.2667rem 0 0.5333rem; font-size: 1.0667rem; font-weight: 600; line-height: 1.4; }
+.import-done-list { margin: 0 0 0.6667rem; padding-left: 1.2rem; display: grid; gap: 0.2667rem; color: var(--muted); }
+.import-section { margin-top: 1.0667rem; }
+.import-section h4 { margin: 0 0 0.2667rem; font-size: 0.93rem; }
+.import-section > p { margin: 0 0 0.5333rem; }
+.import-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; max-height: 13.3333rem; overflow-y: auto; }
+.import-list li { padding: 0.4rem 0.6667rem; border: 1px solid var(--border); border-radius: 0.5333rem; }
+.import-list label.check { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conflict { display: grid; gap: 0.4rem; }
+.conflict-versions { display: grid; gap: 0.1333rem; font-size: 0.88rem; }
+.conflict-versions span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* import progress */
 /* print dialog: the four designs, each with a small page showing its look */
