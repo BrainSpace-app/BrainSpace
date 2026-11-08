@@ -76,6 +76,9 @@ nav { display: flex; gap: 1.25rem; font-size: 0.93rem; }
 nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
 nav a:hover, nav a[aria-current] { color: var(--cream); }
 nav a[aria-current] { font-weight: 600; }
+.head-right { display: flex; align-items: center; gap: 0.9rem; }
+.lang { font: 500 0.8125rem/1 var(--display); letter-spacing: 0.12em; color: var(--muted); text-decoration: none; padding: 0.45rem 0.2rem; }
+.lang:hover { color: var(--cream); }
 @media (max-width: 56rem) { nav .optional { display: none; } }
 @media (max-width: 30rem) { .head-left { gap: 1rem; } header .button.small { display: none; } }
 
@@ -92,7 +95,7 @@ nav a[aria-current] { font-weight: 600; }
 /* space: a starfield like the icon's, fixed behind the whole page, and the icon's blue halo as soft nebulae */
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: url(stars.svg) center / cover no-repeat; opacity: 0.9; }
 .hero-space { position: relative; isolation: isolate; background: radial-gradient(70% 55% at 50% 38%, color-mix(in srgb, var(--halo) 30%, transparent), transparent 70%), radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--nebula) 85%, transparent), transparent 65%); }
-section { position: relative; isolation: isolate; }
+section { position: relative; isolation: isolate; scroll-margin-top: 4.5rem; }
 #tour::before, #features::before, #assistant::before, #about::before, .stage::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none; width: 46rem; height: 46rem; max-width: 100%; border-radius: 50%;
   background: radial-gradient(closest-side, color-mix(in srgb, var(--halo) 22%, transparent), transparent); filter: blur(20px);

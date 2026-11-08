@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrainSpace – Dein Lernbegleiter</title>
+<meta name="description" content="BrainSpace ist eine kostenlose Lern-App für macOS, Windows und Linux, die dich durch dein ganzes Studium begleitet: Karteikarten mit Ankis Planer und FSRS-6, Dashboards für deine Ideen und ein Lernassistent.">
+<meta name="theme-color" content="#111729">
+<meta property="og:title" content="BrainSpace">
+<meta property="og:description" content="Spaced-repetition flashcards for macOS, Windows and Linux.">
+<link rel="icon" href="../logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="preload" href="../fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+<link rel="alternate" hreflang="en" href="https://brainspace-app.github.io/BrainSpace/">
+<link rel="alternate" hreflang="de" href="https://brainspace-app.github.io/BrainSpace/de/">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="head-left">
+      <a class="brand" href="./"><img src="../logo.svg" width="32" height="32" alt="">BrainSpace</a>
+      <nav>
+        <a href="./" aria-current="page">Start</a>
+        <a class="optional" href="#tour">Tour</a>
+        <a class="optional" href="#features">Funktionen</a>
+        <a class="optional" href="#about">Über uns</a>
+        <a href="roadmap.html">Roadmap</a>
+      </nav>
+    </div>
+    <div class="head-right">
+      <a class="lang" href="../" hreflang="en" lang="en" title="English">EN</a>
+      <a class="button small" href="#get">BrainSpace holen</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="hero-space">
+  <div class="wrap hero">
+    <div class="hero-text">
+      <span class="eyebrow">Kostenlos und Open Source · Von Studierenden</span>
+      <h1>Dein Lernbegleiter, von der ersten Vorlesung bis zur letzten Prüfung.</h1>
+      <p class="lead">BrainSpace begleitet dich durch dein ganzes Studium. Es hilft dir, so zu lernen, wie dein Gedächtnis am besten funktioniert, und gibt jedem Fach ein Dashboard für deine Pläne, Notizen und Ideen.</p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/BrainSpace-app/BrainSpace/releases">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          Herunterladen
+        </a>
+        <a class="button" href="#tour">Zur Tour</a>
+      </div>
+      <p class="platforms">Für macOS, Windows und Linux.</p>
+    </div>
+    <div class="orbit-stage">
+      <svg class="orbit" viewBox="0 0 1200 660" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="orbit-ring" gradientUnits="userSpaceOnUse" x1="52" y1="446" x2="1148" y2="214">
+            <stop offset="0" stop-color="#b3aca5" stop-opacity="0.35" />
+            <stop offset="0.45" stop-color="#f6eadc" stop-opacity="0.75" />
+            <stop offset="1" stop-color="#fff4e4" />
+          </linearGradient>
+          <radialGradient id="orbit-moon" cx="0.4" cy="0.35" r="0.7">
+            <stop offset="0" stop-color="#ffe9a6" />
+            <stop offset="0.6" stop-color="#f9c74a" />
+            <stop offset="1" stop-color="#e9a623" />
+          </radialGradient>
+          <filter id="orbit-glow" x="-10%" y="-40%" width="120%" height="180%"><feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#ffe2c0" flood-opacity="0.45" /></filter>
+          <filter id="moon-glow" x="-200%" y="-200%" width="500%" height="500%"><feDropShadow dx="0" dy="0" stdDeviation="9" flood-color="#ffc23a" flood-opacity="0.85" /></filter>
+        </defs>
+        <ellipse cx="600" cy="330" rx="560" ry="150" transform="rotate(-12 600 330)" fill="none" stroke="url(#orbit-ring)" stroke-width="2.5" filter="url(#orbit-glow)" />
+        <circle cx="1147.8" cy="213.6" r="11" fill="url(#orbit-moon)" filter="url(#moon-glow)" />
+      </svg>
+      <figure class="macbook hero-mac">
+        <div class="mb-screen"><img src="../screenshots/home.webp" width="2000" height="1250" alt="Der Startbildschirm von BrainSpace mit zuletzt gelernten Stapeln, den Zahlen für heute und dem Fortschritt" fetchpriority="high" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+    </div>
+  </div>
+
+  </div>
+
+  <section class="pillars">
+    <div class="wrap">
+      <div class="pillar">
+        <b>Für dein ganzes Studium</b>
+        <span>Semester, Fächer und Kapitel wachsen zu einer Bibliothek, die Jahr für Jahr mit dir mitwächst.</span>
+      </div>
+      <div class="pillar">
+        <b>Im richtigen Moment lernen</b>
+        <span>Ankis Planer mit FSRS-6 zeigt dir jede Karte genau dann wieder, bevor du sie vergessen würdest.</span>
+      </div>
+      <div class="pillar">
+        <b>Alle Ideen an einem Ort</b>
+        <span>Dashboards sammeln Prüfungstermine, Pläne, Notizen und Bilder direkt neben deinem Fortschritt.</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="tour">
+    <div class="wrap">
+      <h2>Ein Blick hinein</h2>
+      <p class="section-lead">Echte Ansichten aus BrainSpace, mit einem Semester voller Lernstoff.</p>
+
+      <div class="tour-row">
+        <div class="tour-text">
+          <span class="eyebrow">Dashboards</span>
+          <h3>Sammle alle deine Ideen</h3>
+          <p>Jeder Stapel hat ein Dashboard, das du selbst gestaltest. Leg Prüfungstermine, Lernpläne und Ideen direkt neben die Karten von heute, deinen Fortschritt und deine Fächer.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="../screenshots/ideas.webp" width="2000" height="1250" alt="Ein Semester-Dashboard mit Prüfungsterminen, Ideen, den Zahlen für heute, Fortschritt und Fächern" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+
+      <div class="tour-row flip">
+        <div class="tour-text">
+          <span class="eyebrow">Lernen</span>
+          <h3>Lerne nur, was fällig ist</h3>
+          <p>Überleg dir die Antwort, deck sie auf und sag, wie gut du sie wusstest. BrainSpace plant die nächste Wiederholung für dich, mit Formeln gesetzt wie in deinem Skript.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="../screenshots/study.webp" width="2000" height="1250" alt="Lernen einer Analysis-II-Karte mit Formel und den vier Bewertungsknöpfen" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+
+      <div class="tour-row">
+        <div class="tour-text">
+          <span class="eyebrow">Jedes Fach</span>
+          <h3>Ein Zuhause für jede Vorlesung</h3>
+          <p>Gib jedem Fach ein eigenes Icon, einen Hintergrund und eine Beschreibung, von Analysis über MOSES und FOP bis zu deinem Italienischkurs.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="../screenshots/deck.webp" width="2000" height="1250" alt="Das Dashboard von Analysis II mit Hintergrundbild, Beschreibung, den Zahlen für heute und Fortschritt" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+
+      <div class="tour-row flip">
+        <div class="tour-text">
+          <span class="eyebrow">Karten</span>
+          <h3>Karten für jedes Fach</h3>
+          <p>Schreib Formeln, Code mit Syntaxhervorhebung, Tabellen und Bilder direkt im Karteneditor.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="../screenshots/editor.webp" width="2000" height="1250" alt="Der Karteneditor mit einem Racket-Codeblock für FOP" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+
+      <div class="tour-row">
+        <div class="tour-text">
+          <span class="eyebrow">Fortschritt</span>
+          <h3>Sieh, wie du besser wirst</h3>
+          <p>Ein Jahr voller Lerntage auf einen Blick, mit Tagesdurchschnitt, Serien und wie viel du behältst.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="../screenshots/activity.webp" width="2000" height="1250" alt="Die Aktivitäts-Heatmap mit Tagesdurchschnitt, Lerntagen und Serien" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+
+      <div class="tour-row flip">
+        <div class="tour-text">
+          <span class="eyebrow">Hell und dunkel</span>
+          <h3>Angenehm für die Augen, auch spät nachts</h3>
+          <p>BrainSpace folgt dem Erscheinungsbild deines Systems, mit deiner eigenen Akzentfarbe und Hintergrundtönung.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="../screenshots/italiano-dark.webp" width="2000" height="1250" alt="Das Dashboard von Italiano A2 im dunklen Modus" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Alles, was dein Studium braucht</h2>
+      <p class="section-lead">Gemacht für Studierende mit vielen Fächern, langen Stapeln und wenig Zeit: Organisier alles und lerne dann nur, was fällig ist.</p>
+      <div class="features">
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><path d="M21 3v5h-5"/></svg></div>
+          <h3>Bewährte Lernplanung</h3>
+          <p>Ein Port von Ankis v3-Planer mit FSRS-6 oder SM-2, Lernschritten, Tageslimits und Erkennung von Problemkarten.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div>
+          <h3>Verschachtelte Stapel</h3>
+          <p>Studiengang, Semester, Fach, Kapitel: Stapel lassen sich beliebig tief verschachteln, und beim Lernen sind die Unterstapel dabei.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></div>
+          <h3>Dashboards für jeden Stapel</h3>
+          <p>Fortschritt, die Zahlen für heute, eine Aktivitäts-Heatmap und Statistiken, in einem Layout, das du selbst anordnest.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg></div>
+          <h3>Vielseitige Karten</h3>
+          <p>Formeln mit MathJax, hervorgehobener Code, Tabellen, Farben und Bilder, die du direkt beim Einfügen zuschneidest.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2"/></svg></div>
+          <h3>Stapel teilen</h3>
+          <p>Verschick einen Stapel als <code>.bsdeck</code>-Datei. Eine neuere Version aktualisiert die Kopie deiner Freunde und behält, was sie schon gelernt haben.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></div>
+          <h3>Bring deine Anki-Stapel mit</h3>
+          <p>Importiere <code>.apkg</code>-Pakete mit Bildern und Lernstand, oder CSV- und TSV-Dateien.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6Z"/></svg></div>
+          <h3>Lernzettel</h3>
+          <p>Druck einen Stapel als PDF, mit den Antworten unter jeder Karte oder am Ende jedes Themas.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+          <h3>Abfragen per Sprache</h3>
+          <p>Auf macOS fragt dich die App jede Karte laut ab, hört deine Antwort und bewertet sie. Nutzt deinen OpenAI-Schlüssel.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9Z"/></svg></div>
+          <h3>Lokal und privat</h3>
+          <p>Deine Karten liegen in einer SQLite-Datenbank auf deinem Computer. Kein Konto, keine Cloud, kein Tracking.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="assistant">
+    <div class="wrap split">
+      <div>
+        <h2>Ein Lernassistent mit deinem eigenen Claude</h2>
+        <p class="section-lead">Frag zu einem Stapel oder einer einzelnen Karte, lass dich abfragen oder neue Karten schreiben. Er läuft über Claude Code mit deinem Claude-Abo, du brauchst also kein weiteres Konto.</p>
+        <ul class="checks">
+          <li><div><b>Erklärt mit deinem Material</b><span>Häng Stapel und Karten mit @ an, oder Bilder und PDFs, und er antwortet daraus.</span></div></li>
+          <li><div><b>Erstellt Karten für dich</b><span>Neue Karten landen direkt in dem Stapel, den du wählst.</span></div></li>
+          <li><div><b>Fragt, bevor er etwas ändert</b><span>Änderungen, Löschungen und Bewertungen brauchen deine Zustimmung und lassen sich rückgängig machen.</span></div></li>
+        </ul>
+      </div>
+      <figure class="macbook">
+        <div class="mb-screen"><img src="../screenshots/assistant.webp" width="2000" height="1250" alt="Der Lernassistent neben dem Stapel Analysis II erklärt den Satz von Fubini und legt drei Karten an" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="about">
+    <div class="wrap split">
+      <div>
+        <span class="eyebrow">Made in Darmstadt</span>
+        <h2 class="about-title">Von Studierenden, fürs Studium</h2>
+        <p class="section-lead">BrainSpace ist bei einem Kaffee im Café 221qm entstanden, dem AStA-Café im Karl-Plagge-Haus, direkt nach unserem Italienischkurs. Wir sind vier Studierende der TU Darmstadt und entwickeln und pflegen die App neben unserem eigenen Studium.</p>
+      </div>
+      <ul class="checks">
+        <li><div><b>Aus unseren eigenen Wünschen entstanden</b><span>Jede Funktion hat als etwas angefangen, das uns beim Lernen für unsere eigenen Prüfungen gefehlt hat.</span></div></li>
+        <li><div><b>Weil Lernen sich gut anfühlen soll</b><span>Die Anki-Alternativen, die wir ausprobiert haben, sahen veraltet aus und waren unintuitiv. Wir wollten eine App, die wir wirklich gern jeden Tag öffnen.</span></div></li>
+        <li><div><b>Von dir mitgestaltet</b><span>Dir fehlt etwas? <a href="https://github.com/BrainSpace-app/BrainSpace/issues/new/choose">Schlag eine Funktion vor</a> oder mach mit einem <a href="https://github.com/BrainSpace-app/BrainSpace/pulls">Pull Request</a> mit. Was geplant ist, steht auf der <a href="roadmap.html">Roadmap</a>.</span></div></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="get">
+    <div class="wrap">
+      <h2>BrainSpace holen</h2>
+      <p class="section-lead">Lade das Paket für dein System herunter oder bau die App selbst.</p>
+      <div class="steps">
+        <div class="step">
+          <h3>Herunterladen</h3>
+          <p>Hol dir die <code>.dmg</code> für macOS, den Installer für Windows oder <code>.deb</code> und AppImage für Linux bei den <a href="https://github.com/BrainSpace-app/BrainSpace/releases">Releases</a>.</p>
+        </div>
+        <div class="step">
+          <h3>Importieren oder loslegen</h3>
+          <p>Starte mit deinen Anki-Stapeln, einer CSV-Datei, einem geteilten Stapel oder deiner ersten Karte.</p>
+        </div>
+        <div class="step">
+          <h3>Oder selbst bauen</h3>
+          <p>Mit Node 24 und pnpm:</p>
+          <pre>pnpm install
+pnpm dev</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>BrainSpace steht unter der <a href="https://github.com/BrainSpace-app/BrainSpace/blob/main/LICENSE">AGPL-3.0-or-later</a>. Der Planer ist aus Anki und fsrs-rs portiert.</span>
+    <span>Von Studierenden der TU Darmstadt · <a href="roadmap.html">Roadmap</a> · <a href="https://github.com/BrainSpace-app/BrainSpace">GitHub</a> · <a href="https://github.com/BrainSpace-app/BrainSpace/issues/new/choose">Funktion vorschlagen</a></span>
+  </div>
+</footer>
+</body>
+</html>
