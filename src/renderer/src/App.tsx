@@ -11,7 +11,8 @@ import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
-import { HomeIcon, GearIcon, MicIcon, StudyIcon } from './components/Icons'
+import { HelpContext } from './components/HelpLink'
+import { HomeIcon, GearIcon, HelpIcon, MicIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, type Crumb } from './components/TopBar'
@@ -19,6 +20,8 @@ import { Dashboard } from './views/Dashboard'
 import { Settings } from './views/Settings'
 import { Study } from './views/Study'
 import { Dialog } from './views/Dialog'
+import { Help } from './views/Help'
+import { findHelp } from './help'
 import { errorMessage, type Notify } from './util'
 
 /** What the main area shows. A null deck id stands for "All decks". */
@@ -28,6 +31,8 @@ type Route =
   /** The dialog mode: studying by voice. */
   | { page: 'talk'; id: number }
   | { page: 'settings' }
+  /** A help page, e.g. "studying", or a section of it, "studying#deck-options". */
+  | { page: 'help'; to: string }
 
 interface Toast {
   id: number
@@ -102,6 +107,7 @@ export function App() {
   const step = (by: -1 | 1): void =>
     setHistory(({ stack, at }) => ({ stack, at: Math.min(Math.max(at + by, 0), stack.length - 1) }))
   const open = (id: number | null): void => go({ page: 'deck', id })
+  const openHelp = (to: string): void => go({ page: 'help', to })
   const toggleSidebar = (): void => setAppearance({ sidebarHidden: !appearance.sidebarHidden })
 
   // the mouse's back and forward buttons move through the history (⌘[ and ⌘] are in the Go menu)
@@ -121,7 +127,7 @@ export function App() {
   const onMenu = useRef<(command: MenuCommand) => void>(() => {})
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
-    const current = route.page === 'settings' ? null : route.id
+    const current = 'id' in route ? route.id : null
     const showSidebar = (): void => {
       if (appearance.sidebarHidden) setAppearance({ sidebarHidden: false })
     }
@@ -152,7 +158,8 @@ export function App() {
         setSearchRequest((n) => n + 1)
       },
       study: () => (current === null ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
-      talk: () => (current === null ? notify('Open a deck to study first') : go({ page: 'talk', id: current }))
+      talk: () => (current === null ? notify('Open a deck to study first') : go({ page: 'talk', id: current })),
+      help: () => openHelp('getting-started')
     }
     actions[command]()
   }
@@ -212,7 +219,10 @@ export function App() {
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
   if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
-  else {
+  else if (route.page === 'help') {
+    crumbs.push({ label: 'Help', icon: <HelpIcon />, onClick: () => openHelp('getting-started') })
+    crumbs.push({ label: findHelp(route.to)?.topic.title ?? 'Help' })
+  } else {
     const deck = deckOf(route.id)
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
@@ -270,96 +280,103 @@ export function App() {
         notify={notify}
       />
     )
+  } else if (route.page === 'help') {
+    content = <Help to={route.to} onOpen={openHelp} />
   } else {
     content = <Settings appearance={appearance} onChange={setAppearance} reload={reload} notify={notify} />
   }
 
   return (
-    <div className="shell">
-      <Sidebar
-        decks={decks}
-        activeId={route.page === 'settings' ? undefined : route.id}
-        onOpen={open}
-        onOpenCard={setEditingCard}
-        onSettings={() => go({ page: 'settings' })}
-        onDeleteDeck={askDelete}
-        onForgetDeck={askForget}
-        onPrintDeck={setPrinting}
-        settingsOpen={route.page === 'settings'}
-        reload={reload}
-        notify={notify}
-        newDeckRequest={newDeckRequest}
-        searchRequest={searchRequest}
-        resizer={
-          <SidebarResizer side={appearance.sidebarSide} onResize={(sidebarWidth) => setAppearance({ sidebarWidth })} />
-        }
-      />
-
-      <div className="content">
-        <TopBar
-          crumbs={crumbs}
-          canBack={history.at > 0}
-          canForward={history.at < history.stack.length - 1}
-          onBack={() => step(-1)}
-          onForward={() => step(1)}
-          onToggleSidebar={toggleSidebar}
-          sidebarHidden={appearance.sidebarHidden}
-        />
-        <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
-      </div>
-
-      {addingTo !== null && (
-        <AddCardsDialog
+    // the "?" links (HelpLink) open the help from anywhere, dialogs included
+    <HelpContext.Provider value={openHelp}>
+      <div className="shell">
+        <Sidebar
           decks={decks}
-          deckId={addingTo}
-          onAdded={() => void reload()}
-          onClose={() => setAddingTo(null)}
+          activeId={'id' in route ? route.id : undefined}
+          onOpen={open}
+          onOpenCard={setEditingCard}
+          onSettings={() => go({ page: 'settings' })}
+          onDeleteDeck={askDelete}
+          onForgetDeck={askForget}
+          onPrintDeck={setPrinting}
+          onHelp={() => openHelp('getting-started')}
+          settingsOpen={route.page === 'settings'}
+          helpOpen={route.page === 'help'}
+          reload={reload}
           notify={notify}
+          newDeckRequest={newDeckRequest}
+          searchRequest={searchRequest}
+          resizer={
+            <SidebarResizer side={appearance.sidebarSide} onResize={(sidebarWidth) => setAppearance({ sidebarWidth })} />
+          }
         />
-      )}
 
-      {deleting && (
-        <DeleteDeckDialog deck={deleting} decks={decks} onConfirm={() => void removeDeck(deleting)} onClose={() => setDeleting(null)} />
-      )}
-
-      {forgetting && (
-        <ForgetDeckDialog deck={forgetting} onConfirm={() => void forgetDeck(forgetting)} onClose={() => setForgetting(null)} />
-      )}
-
-      {printing && <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />}
-
-      {editingCard && (
-        <CardEditor
-          card={editingCard}
-          decks={decks}
-          notify={notify}
-          onClose={() => setEditingCard(null)}
-          onChanged={async () => {
-            setEditingCard(null)
-            await reload()
-          }}
-        />
-      )}
-
-      <ImportProgressOverlay />
-
-      {toast && (
-        <div className={`toast ${toast.kind}`} role="status">
-          {toast.message}
-          {toast.undo && (
-            <button
-              className="toast-undo"
-              onClick={() => {
-                const undo = toast.undo!
-                setToast(null)
-                undo().catch((e) => notify(errorMessage(e), 'error'))
-              }}
-            >
-              Undo
-            </button>
-          )}
+        <div className="content">
+          <TopBar
+            crumbs={crumbs}
+            canBack={history.at > 0}
+            canForward={history.at < history.stack.length - 1}
+            onBack={() => step(-1)}
+            onForward={() => step(1)}
+            onToggleSidebar={toggleSidebar}
+            sidebarHidden={appearance.sidebarHidden}
+          />
+          <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
         </div>
-      )}
-    </div>
+
+        {addingTo !== null && (
+          <AddCardsDialog
+            decks={decks}
+            deckId={addingTo}
+            onAdded={() => void reload()}
+            onClose={() => setAddingTo(null)}
+            notify={notify}
+          />
+        )}
+
+        {deleting && (
+          <DeleteDeckDialog deck={deleting} decks={decks} onConfirm={() => void removeDeck(deleting)} onClose={() => setDeleting(null)} />
+        )}
+
+        {forgetting && (
+          <ForgetDeckDialog deck={forgetting} onConfirm={() => void forgetDeck(forgetting)} onClose={() => setForgetting(null)} />
+        )}
+
+        {printing && <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />}
+
+        {editingCard && (
+          <CardEditor
+            card={editingCard}
+            decks={decks}
+            notify={notify}
+            onClose={() => setEditingCard(null)}
+            onChanged={async () => {
+              setEditingCard(null)
+              await reload()
+            }}
+          />
+        )}
+
+        <ImportProgressOverlay />
+
+        {toast && (
+          <div className={`toast ${toast.kind}`} role="status">
+            {toast.message}
+            {toast.undo && (
+              <button
+                className="toast-undo"
+                onClick={() => {
+                  const undo = toast.undo!
+                  setToast(null)
+                  undo().catch((e) => notify(errorMessage(e), 'error'))
+                }}
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </HelpContext.Provider>
   )
 }

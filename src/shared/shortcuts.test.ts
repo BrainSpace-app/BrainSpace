@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allowedWindowAction, isShortcut, linuxShortcut, SHORTCUTS } from './shortcuts'
+import { acceleratorLabel, allowedWindowAction, isShortcut, linuxShortcut, SHORTCUTS, shortcutFor } from './shortcuts'
 
 const press = (key: string, mods: Partial<{ ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }> = {}) => ({
   key,
@@ -73,5 +73,20 @@ describe('allowedWindowAction', () => {
   it('rejects anything else', () => {
     expect(allowedWindowAction('print', true)).toBe(false)
     expect(allowedWindowAction('quit', true)).toBe(false)
+  })
+})
+
+describe('shortcut labels', () => {
+  it('writes keys as the system does', () => {
+    expect(acceleratorLabel('CommandOrControl+Shift+N', true)).toBe('⇧⌘N')
+    expect(acceleratorLabel('CommandOrControl+Shift+N', false)).toBe('Ctrl+Shift+N')
+    expect(acceleratorLabel('CommandOrControl+Option+I', false)).toBe('Ctrl+Alt+I')
+    expect(acceleratorLabel('F1', false)).toBe('F1')
+  })
+
+  it('opens the help with ⌘? on the Mac and F1 elsewhere', () => {
+    expect(acceleratorLabel(shortcutFor('help', true)!, true)).toBe('⌘?')
+    expect(shortcutFor('help', false)).toBe('F1')
+    expect(linuxShortcut(press('F1'))).toBe('help')
   })
 })

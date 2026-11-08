@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { findHelp, menuShortcuts, parseTopic, renderHelp, searchHelp, slug, TOPICS } from './help'
+
+const page = `# Studying
+
+Before the sections.
+
+## The study counts
+
+New, Learning and Due.
+
+\`\`\`
+## not a heading in code
+\`\`\`
+
+## Deck options
+
+Daily limits of a [[⇧⌘S]] deck.`
+
+describe('help pages', () => {
+  it('splits a page into its sections, ignoring code', () => {
+    const topic = parseTopic('studying', page)
+    expect(topic.title).toBe('Studying')
+    expect(topic.intro).toBe('Before the sections.')
+    expect(topic.sections.map((s) => s.id)).toEqual(['the-study-counts', 'deck-options'])
+    expect(topic.sections[0].markdown).toContain('## not a heading in code')
+  })
+
+  it('makes anchors of headings', () => {
+    expect(slug('Suspend, leeches, forget and undo')).toBe('suspend-leeches-forget-and-undo')
+    expect(slug("A deck's own layout")).toBe('a-deck-s-own-layout')
+  })
+
+  it('finds sections by all of their words, title hits first', () => {
+    const topics = [parseTopic('studying', page)]
+    expect(searchHelp('daily limits', topics).map((h) => h.title)).toEqual(['Deck options'])
+    expect(searchHelp('deck', topics)[0].title).toBe('Deck options')
+    expect(searchHelp('nothing like this', topics)).toEqual([])
+    expect(searchHelp('  ', topics)).toEqual([])
+  })
+
+  it('shows keys in the form of the system', () => {
+    expect(renderHelp('Press [[⇧⌘S]].', true)).toContain('<kbd>⇧⌘S</kbd>')
+    expect(renderHelp('Press [[⇧⌘S]].', false)).toContain('<kbd>Ctrl+Shift+S</kbd>')
+    expect(renderHelp('[[⌘↵]] [[⌘]]-click [[Space]]', false)).toContain('<kbd>Ctrl+Enter</kbd> <kbd>Ctrl</kbd>-click <kbd>Space</kbd>')
+    expect(renderHelp('[[⌘]]] and [[⌘[]]', true)).toContain('<kbd>⌘]</kbd> and <kbd>⌘[</kbd>')
+    // not in code
+    expect(renderHelp('`[[x]]`', false)).toContain('<code>[[x]]</code>')
+  })
+
+  it('keeps links to other help pages in the app', () => {
+    expect(renderHelp('[limits](help:studying#deck-options)', true)).toContain('data-help="studying#deck-options"')
+    expect(renderHelp('[site](https://example.com)', true)).not.toContain('href')
+  })
+
+  it('lists the menu shortcuts of each system', () => {
+    const mac = menuShortcuts(true)
+    const other = menuShortcuts(false)
+    expect(renderHelp(mac, true)).toContain('<kbd>⌘?</kbd>')
+    expect(renderHelp(other, false)).toContain('<kbd>F1</kbd>')
+    expect(renderHelp(other, false)).toContain('<kbd>Ctrl+Shift+N</kbd>')
+    // the dialog mode is macOS only, reloading is for development
+    expect(mac).toContain('Study Current Deck by Voice')
+    expect(other).not.toContain('by Voice')
+    expect(mac).not.toContain('Developer Tools')
+  })
+})
+
+describe('the help in the repository', () => {
+  it('has every page', () => {
+    expect(TOPICS.map((t) => t.id)).toEqual(['getting-started', 'studying', 'decks', 'editor', 'shortcuts', 'data', 'ai', 'troubleshooting'])
+  })
+
+  it('has the sections the app links to', () => {
+    const sources = import.meta.glob<string>('./**/*.tsx', { query: '?raw', import: 'default', eager: true })
+    const targets = Object.values(sources).flatMap((source) => [...source.matchAll(/<HelpLink to="([^"]+)"/g)].map((m) => m[1]))
+    for (const to of [...targets, ...TOPICS.flatMap((t) => [...t.markdown.matchAll(/\]\(help:([^)]+)\)/g)].map((m) => m[1]))]) {
+      const found = findHelp(to)
+      expect(found, to).toBeDefined()
+      if (to.includes('#')) expect(found?.section, to).toBeDefined()
+    }
+  })
+
+  it('lists the menu shortcuts', () => {
+    expect(findHelp('shortcuts')?.topic.markdown).toContain('<!-- menu-shortcuts -->')
+  })
+})
