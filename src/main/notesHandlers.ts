@@ -5,11 +5,14 @@ import type { Service } from './service'
 
 const FOLDER_SETTING = 'notesFolder'
 
+/** The notes folder as it is now: the one chosen in the notes view, else the default. */
+export const currentNotes = (service: Service, defaultFolder: string): Notes => {
+  const chosen = service.settings()[FOLDER_SETTING]
+  return new Notes(typeof chosen === 'string' && chosen ? chosen : defaultFolder)
+}
+
 export function notesHandlers(service: Service, defaultFolder: string): Handlers {
-  const notes = (): Notes => {
-    const chosen = service.settings()[FOLDER_SETTING]
-    return new Notes(typeof chosen === 'string' && chosen ? chosen : defaultFolder)
-  }
+  const notes = (): Notes => currentNotes(service, defaultFolder)
   return {
     'notes:folder': () => notes().root,
     'notes:chooseFolder': async (): Promise<string | null> => {
