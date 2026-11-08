@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrainSpace – The flashcard app for your studies</title>
+<meta name="description" content="BrainSpace is a free flashcard app for macOS, Windows and Linux: Anki’s scheduler with FSRS-6, a dashboard for every subject and an AI assistant with your own Claude.">
+<meta name="theme-color" content="#111729">
+<link rel="icon" href="../logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="alternate" hreflang="de" href="https://brainspace-app.github.io/BrainSpace/">
+<link rel="alternate" hreflang="en" href="https://brainspace-app.github.io/BrainSpace/en/">
+<link rel="preload" href="../fonts/playfair.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../home.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="spark" viewBox="0 0 24 24"><path d="M12 1 13.8 10.2 23 12 13.8 13.8 12 23 10.2 13.8 1 12 10.2 10.2Z"/></symbol></svg>
+
+<header class="w top">
+  <a class="brand" href="./"><img src="../logo.svg" alt="" width="36" height="36">BrainSpace</a>
+  <nav class="nav">
+    <a href="#tour">Tour</a>
+    <a href="#ki">AI assistant</a>
+    <a href="#funktionen">Features</a>
+    <a href="#ueber">About</a>
+    <a href="roadmap.html">Roadmap</a>
+    <a href="../" lang="de" hreflang="de">DE</a>
+    <a class="gh" href="https://github.com/BrainSpace-app/BrainSpace" aria-label="BrainSpace on GitHub"><span><svg class="spark" aria-hidden="true"><use href="#spark"/></svg>GitHub</span><span data-stars>★</span></a>
+    <a class="btn solid" href="#laden">Get BrainSpace</a>
+  </nav>
+</header>
+
+<main>
+<section class="sky">
+  <div class="stars" aria-hidden="true"><svg style="--x:8%;--y:14%;--s:14px"><use href="#spark"/></svg><svg style="--x:46%;--y:8%;--s:10px"><use href="#spark"/></svg><svg class="gold" style="--x:88%;--y:12%;--s:18px"><use href="#spark"/></svg><svg style="--x:4%;--y:58%;--s:9px"><use href="#spark"/></svg><svg style="--x:93%;--y:52%;--s:11px"><use href="#spark"/></svg><i style="--x:22%;--y:6%;--s:3px"></i><i style="--x:66%;--y:18%;--s:2px"></i><i style="--x:78%;--y:4%;--s:3px"></i><i style="--x:14%;--y:36%;--s:2px"></i><i style="--x:97%;--y:30%;--s:2px"></i><i style="--x:2%;--y:80%;--s:3px"></i></div>
+  <div class="w hero">
+    <p>The flashcard app for your studies</p>
+    <h1>BrainSpace</h1>
+    <div class="split">
+      <p class="claim">Still cramming, or already understanding?</p>
+      <div>
+        <p>BrainSpace brings back every card right before you would forget it, and gives every subject a dashboard for plans, notes and ideas. From the first lecture to the last exam.</p>
+        <div class="row">
+          <a class="btn solid" href="#laden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download</a>
+          <a class="btn" href="#tour">Take the tour</a>
+        </div>
+      </div>
+    </div>
+    <dl class="facts"><div><dt>Price</dt><dd>Free</dd></div><div><dt>Systems</dt><dd>macOS, Windows, Linux</dd></div><div><dt>License</dt><dd>Open source, AGPL-3.0</dd></div><div><dt>Data</dt><dd>Local, the European way of privacy</dd></div></dl>
+  </div>
+  <div class="w hero-shot"><img class="shot" src="../screenshots/home.webp" width="2000" height="1250" alt="The BrainSpace home screen with recently studied decks, today’s cards and progress"></div>
+</section>
+
+<section id="tour" class="w tour">
+  <h2 class="title">A look inside</h2>
+  <p>This is BrainSpace in the middle of a semester.</p>
+  <div class="split feature">
+    <div><p class="kicker">Dashboards</p><h3>Still digging, or already finding?</h3><p>Exam dates on a scrap of paper, the study plan in a notebook, ideas somewhere at the bottom of your bag? Every deck has a dashboard that keeps all of it in one place – right next to today’s cards.</p></div>
+    <img class="shot" src="../screenshots/ideas.webp" width="2000" height="1250" alt="A semester dashboard with exam dates, ideas, today’s cards and progress" loading="lazy">
+  </div>
+  <div class="split feature">
+    <img class="shot" src="../screenshots/study.webp" width="2000" height="1250" alt="Studying an Analysis II card with Stokes’ theorem and the four grade buttons" loading="lazy">
+    <div><p class="kicker">Studying</p><h3>Still cramming, or already remembering?</h3><p>Think of the answer, reveal it, rate it honestly. BrainSpace plans the next review – with formulas set like in your lecture notes.</p></div>
+  </div>
+</section>
+
+<section id="ki" class="band deep">
+  <div class="w split ai">
+    <div>
+      <p class="kicker">AI study assistant built in</p>
+      <h2>Still googling, or <em>already asking?</em></h2>
+      <p>BrainSpace has an AI assistant with your own Claude. Ask about a deck or a single card, let it quiz you or write new cards. It all runs on the Claude subscription you already have.</p>
+      <ul class="ticks"><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Explains with your material</b> – attach decks and cards with @, or images and PDFs.</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Writes cards for you</b> – straight into the deck you choose.</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Asks before it changes anything</b> – changes need your approval and can be undone.</span></li></ul>
+      <div class="note"><p class="serif">Still paying twice, or <em>already using what you have?</em></p><p>The assistant runs on your existing Claude subscription. No second AI subscription, no extra account, no hidden costs in BrainSpace.</p></div>
+    </div>
+    <img class="shot" src="../screenshots/assistant.webp" width="2000" height="1250" alt="The AI assistant next to the Analysis II deck explains Fubini’s theorem and adds three cards" loading="lazy">
+  </div>
+</section>
+
+<section id="funktionen" class="w functions">
+  <h2 class="title">Still juggling, or already studying?</h2>
+  <div class="grid small"><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><path d="M21 3v5h-5"/></svg></div><h3>Proven scheduling</h3><p>Anki’s v3 scheduler with FSRS-6 or SM-2, learning steps, daily limits and leech detection.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div><h3>Nested decks</h3><p>Degree, semester, subject, unit – any depth, and subdecks are studied along.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></div><h3>Deck dashboards</h3><p>Progress, today’s cards, heatmap and statistics in your own layout.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg></div><h3>Rich cards</h3><p>Formulas with MathJax, highlighted code, tables, colors and images.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2"/></svg></div><h3>Share decks</h3><p>Send them as .bsdeck. Updates keep what your friends have learned.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></div><h3>Bring your Anki decks</h3><p>Import .apkg with images and progress, or CSV and TSV.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6Z"/></svg></div><h3>Study sheets</h3><p>Print a deck as a PDF, with answers below each card or at the end.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div><h3>Voice quizzes</h3><p>On macOS the app reads out, listens and grades. With your OpenAI key.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9Z"/></svg></div><h3>Local and private</h3><p>Your cards live in a SQLite database on your computer. No account, no cloud, no tracking – open source to check for yourself.</p></div></div>
+</section>
+
+<section id="ueber" class="band">
+  <div class="w split about">
+    <div><p class="kicker">Made in Darmstadt</p><h2>First Italian. Then coffee. <i>Then BrainSpace.</i></h2></div>
+    <div><p>An afternoon after our Italian class. We sit down at Café 221qm, the AStA café in the Karl-Plagge-Haus, compare our study apps – and realize: none of them is really good. So we build our own.</p><p>Today we are four students at TU Darmstadt. We build BrainSpace next to our studies – and study with it every day.</p></div>
+  </div>
+</section>
+
+<section id="anpassen" class="band deep">
+  <div class="w yours">
+    <header><p class="kicker">All yours</p><h2 class="huge">Your studies <span class="op">+</span> your app <span class="op">=</span> <em>your success</em></h2><p>BrainSpace looks different for everyone. You shape every subject and every dashboard the way you learn – until it feels like a place you like to be.</p></header>
+    <img class="shot" src="../screenshots/detail-italiano.webp" width="1400" height="467" alt="The Italiano A2 deck with its own background image, flag and description" loading="lazy">
+    <div class="small"><div><h3>Your subject, its own face</h3><p>Your icon, your background image, your description – from Analysis to FOP to your Italian class.</p></div><div><h3>Your dashboard, your layout</h3><p>Your exam dates, ideas, progress and heatmap – exactly where you want them.</p></div><div><h3>Your study rhythm</h3><p>Your daily limits, learning steps and FSRS or SM-2 – set to your everyday life.</p></div><div><h3>Your wish, our next feature</h3><p>Is your idea still missing? Suggest it on GitHub – we keep working on new ways to make BrainSpace yours.</p></div></div>
+  </div>
+</section>
+
+<section id="laden" class="sky">
+  <div class="stars" aria-hidden="true"><svg style="--x:12%;--y:22%;--s:12px"><use href="#spark"/></svg><svg class="gold" style="--x:84%;--y:30%;--s:16px"><use href="#spark"/></svg><i style="--x:30%;--y:12%;--s:2px"></i><i style="--x:70%;--y:76%;--s:3px"></i></div>
+  <div class="w cta">
+    <h2 class="huge">Still clicking, or <em>already learning?</em></h2>
+    <p>Download BrainSpace for your system – .dmg for macOS, an installer for Windows, .deb or AppImage for Linux.</p>
+    <div class="row"><a class="btn solid" href="https://github.com/BrainSpace-app/BrainSpace/releases">Go to releases</a><a class="btn" href="https://github.com/BrainSpace-app/BrainSpace">View on GitHub</a></div>
+  </div>
+</section>
+</main>
+
+<footer class="band"><div class="w foot">
+  <span>Licensed under AGPL-3.0-or-later. The scheduler is based on Anki and fsrs-rs.</span>
+  <span>Made by students of TU Darmstadt · <a href="roadmap.html">Roadmap</a> · <a href="https://github.com/BrainSpace-app/BrainSpace">GitHub</a> · <a href="https://github.com/BrainSpace-app/BrainSpace/issues/new/choose">Suggest a feature</a></span>
+</div></footer>
+</body>
+</html>
