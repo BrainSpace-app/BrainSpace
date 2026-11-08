@@ -16,6 +16,7 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "paths": {
+      "@/*": ["./src/renderer/src/*"],
       "electrobun/view": [
         "./.hutch/devkit/api/browser/index.ts"
       ]

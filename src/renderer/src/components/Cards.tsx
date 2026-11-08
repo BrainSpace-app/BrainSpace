@@ -1,8 +1,12 @@
+import tagStyles from '../css/TagInput.module.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { TagChip, TagInput, TagList } from './TagInput'
+import { parseTags } from '../tags'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import { useRun } from '../hooks'
 import { changeCards } from '../data'
 import { KIND_LABEL, errorMessage, formatDue, plural, previewText, type Notify } from '../util'
+import { ExportDeckFileDialog } from './DeckFileDialogs'
 import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
 import { Modal } from './Modal'
@@ -21,6 +25,8 @@ export function CardList({
   version,
   onCount,
   onChanged,
+  onAskAi,
+  onTag,
   notify
 }: {
   decks: DeckInfo[]
@@ -31,6 +37,10 @@ export function CardList({
   /** Reports how many cards are listed, and whether there are more. */
   onCount: (count: number, more: boolean) => void
   onChanged: () => void
+  /** Opens the study assistant about a card. */
+  onAskAi: (card: CardRecord) => void
+  /** A tag in the list was clicked. */
+  onTag: (tag: string) => void
   notify: Notify
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
@@ -44,6 +54,8 @@ export function CardList({
   const anchor = useRef<number | null>(null)
   /** The cards waiting for the user to pick the deck to move them to. */
   const [moving, setMoving] = useState<number[] | null>(null)
+  /** The cards being shared as a deck file. */
+  const [sharing, setSharing] = useState<number[] | null>(null)
   const run = useRun(notify)
 
   // the list loads PAGE cards at a time, and more when scrolled near its end
@@ -152,12 +164,14 @@ export function CardList({
       ...(group.length === 1
         ? ([
             ['Open', () => setViewing({ id: card.id, edit: false })],
-            ['Edit', () => setViewing({ id: card.id, edit: true })]
+            ['Edit', () => setViewing({ id: card.id, edit: true })],
+            ['Ask AI', () => onAskAi(card)]
           ] as MenuItem[])
         : []),
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
       ...(group.some((c) => c.suspended) ? [[`Unsuspend${n}`, () => act(ids, 'unsuspend')] as MenuItem] : []),
       [`Move${n} to deck…`, () => setMoving(ids)],
+      [`Share${n}…`, () => setSharing(ids)],
       ...(group.some((c) => c.kind !== 'new') ? [[`Reset${n} to new`, () => act(ids, 'reset')] as MenuItem] : []),
       [`Delete${n}`, () => act(ids, 'delete'), true]
     ]
@@ -225,6 +239,7 @@ export function CardList({
                 <th className="col-num">#</th>
                 <th>Front</th>
                 <th>Back</th>
+                <th className="col-tags">Tags</th>
                 <th className="col-status">Status</th>
                 <th className="col-actions" />
               </tr>
@@ -253,6 +268,7 @@ export function CardList({
                   <td className="col-num">{i + 1}</td>
                   <td>{previewText(c.front)}</td>
                   <td>{previewText(c.back)}</td>
+                  <td><TagList tags={c.tags} onTag={onTag} /></td>
                   <td>
                     <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
                       {c.suspended ? 'Suspended' : KIND_LABEL[c.kind]}
@@ -288,6 +304,16 @@ export function CardList({
         />
       )}
 
+      {sharing && (
+        <ExportDeckFileDialog
+          // the file's deck: the one open, or on "All decks" the first card's
+          deck={decks.find((d) => d.id === (deckId ?? cards.find((c) => c.id === sharing[0])?.deckId))!}
+          cardIds={sharing}
+          notify={notify}
+          onClose={() => setSharing(null)}
+        />
+      )}
+
       {viewing !== null && (
         <CardViewer
           cards={cards}
@@ -298,6 +324,7 @@ export function CardList({
           onClose={closeViewer}
           onChanged={refresh}
           onNeedMore={() => more && setLimit(cards.length + PAGE)}
+          onAskAi={onAskAi}
         />
       )}
       {context.menu}
@@ -333,7 +360,8 @@ export function CardViewer({
   notify,
   onClose,
   onChanged,
-  onNeedMore
+  onNeedMore,
+  onAskAi
 }: {
   cards: CardRecord[]
   startId: number
@@ -347,6 +375,8 @@ export function CardViewer({
   onChanged: () => Promise<void>
   /** Asks for more cards when the last loaded one is shown. */
   onNeedMore?: () => void
+  /** Opens the study assistant about the shown card ("Ask AI" in its menu). */
+  onAskAi?: (card: CardRecord) => void
 }) {
   const [id, setId] = useState(startId)
   const [editing, setEditing] = useState(editOnly || startEditing)
@@ -409,7 +439,13 @@ export function CardViewer({
                 <IconButton small className="step" icon={<ChevronIcon />} title="Next card (→)" disabled={index >= cards.length - 1} onClick={() => go(1)} />
               </>
             )}
-            <RowMenu items={[suspendItem, ['Delete', () => undoable(() => window.api.deleteCards([card.id]), 'Card deleted'), true]]} />
+            <RowMenu
+              items={[
+                ...(onAskAi ? [['Ask AI', () => onAskAi(card)] as MenuItem] : []),
+                suspendItem,
+                ['Delete', () => undoable(() => window.api.deleteCards([card.id]), 'Card deleted'), true]
+              ]}
+            />
             <button className="primary with-icon" onClick={() => setEditing(true)} title="Edit this card (E) · Esc closes">
               <EditIcon /> Edit
             </button>
@@ -441,6 +477,9 @@ export function CardViewer({
             </>
           )}
           <CardContent content={card.back} side="back" />
+          {!!parseTags(card.tags).length && (
+            <div className={tagStyles.cardTags}>{parseTags(card.tags).map((tag) => <TagChip key={tag} tag={tag} />)}</div>
+          )}
         </div>
       )}
     </Modal>
@@ -478,10 +517,10 @@ function CardForm({
     <div className="form-grid">
       <FieldInput label="Front" value={front} onChange={setFront} notify={notify} />
       <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
-      <label>
-        Tags
-        <input value={tags} onChange={(e) => setTags(e.target.value)} />
-      </label>
+      <div className={tagStyles.field}>
+        <span>Tags</span>
+        <TagInput value={tags} onChange={setTags} />
+      </div>
       <label>
         Deck
         <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />

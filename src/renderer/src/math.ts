@@ -26,14 +26,23 @@ const MATH = /\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]/g
 const texOf = (html: string): string =>
   new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, ' '), 'text/html').body.textContent ?? ''
 
+function addStyles(): void {
+  if (styled) return
+  const style = document.createElement('style')
+  style.textContent = adaptor.textContent(svg.styleSheet(doc) as never)
+  document.head.append(style)
+  styled = true
+}
+
+/** One TeX formula as MathJax SVG markup; throws when MathJax cannot read it. */
+export function texToSvg(tex: string, display: boolean): string {
+  addStyles()
+  return adaptor.outerHTML(doc.convert(tex, { display }) as LiteElement)
+}
+
 /** Replaces the formulas in sanitized field HTML with MathJax SVG. */
 export function renderMath(html: string): string {
-  if (!styled) {
-    const style = document.createElement('style')
-    style.textContent = adaptor.textContent(svg.styleSheet(doc) as never)
-    document.head.append(style)
-    styled = true
-  }
+  addStyles()
   return html.replace(MATH, (match, inline?: string, display?: string) => {
     try {
       const node = doc.convert(texOf(inline ?? display ?? ''), { display: display !== undefined }) as LiteElement

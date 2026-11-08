@@ -40,7 +40,7 @@ jobs:
           code=true
           if [ "$EVENT" = pull_request ] && paths=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$paths" ]; then
             # the help pages in docs/help are part of the app
-            printf '%s\n' "$paths" | grep -qvE '^(specs/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' ||
+            printf '%s\n' "$paths" | grep -qvE '^(specs/|site/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' ||
               printf '%s\n' "$paths" | grep -q '^docs/help/' || code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"

@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
-import { extname } from 'node:path'
-import type { MediaStore } from './media'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { basename, extname, join } from 'node:path'
+import { CHAT_FILE_BYTES } from '../shared/chat'
+import { removePendingFile, storePendingFile } from './chatFiles'
+import { safeMediaName, type MediaStore } from './media'
 
 // Card images are files in the media folder. The window loads them from this small server on 127.0.0.1,
 // at http://127.0.0.1:<port>/<token>/<file name>. The token is new on every start, so other programs on the
@@ -25,17 +27,47 @@ export interface MediaServer {
   close(): Promise<void>
 }
 
+/** Drains an oversized body rather than dropping the socket, so the window can read the error. */
+async function uploadChatFile(req: IncomingMessage, res: ServerResponse, dir: string): Promise<void> {
+  const chunks: Buffer[] = []
+  let size = 0
+  try {
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length
+      if (size <= CHAT_FILE_BYTES.pdf.max) chunks.push(chunk)
+    }
+    if (size > CHAT_FILE_BYTES.pdf.max) return void res.writeHead(413).end(CHAT_FILE_BYTES.pdf.tooLarge)
+    const stored = await storePendingFile(dir, Buffer.concat(chunks))
+    res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify(stored))
+  } catch (e) {
+    res.writeHead(400).end(e instanceof Error ? e.message : 'The file could not be stored.')
+  }
+}
+
 export function startMediaServer(media: MediaStore): Promise<MediaServer> {
+  const chatFiles = join(media.dir, 'chat-files')
   const token = randomBytes(18).toString('base64url')
   const server: Server = createServer((req, res) => {
     // readable by the window's own scripts too, e.g. to scale images down for the study sheet
     res.setHeader('Access-Control-Allow-Origin', '*')
     const [, first, ...rest] = (req.url ?? '').split('?')[0].split('/')
+    if (first === token && rest[0] === 'chat') {
+      if (req.method === 'OPTIONS') return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST, DELETE', 'Access-Control-Allow-Headers': 'Content-Type' }).end()
+      if (req.method === 'POST' && rest.length === 1) return void uploadChatFile(req, res, chatFiles)
+    }
     let file: string | null = null
     try {
       if (first === token && rest.length === 1) file = media.path(decodeURIComponent(rest[0]))
+      if (first === token && rest.length === 2 && rest[0] === 'chat') {
+        const name = safeMediaName(decodeURIComponent(rest[1]))
+        if (name) file = join(chatFiles, name)
+      }
     } catch {
       // malformed escape sequence
+    }
+    if (req.method === 'DELETE' && file && rest[0] === 'chat' && rest.length === 2) {
+      removePendingFile(chatFiles, basename(file))
+      return void res.writeHead(204).end()
     }
     if (req.method !== 'GET' || !file || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end()
     res.writeHead(200, {

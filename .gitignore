@@ -21,3 +21,6 @@ dist
 # Electrobun: the projected SDK (`electrobun prepare`)
 /.hutch/
 /.cottontail-tmp/
+# Affinity: the logo's working file and its lock
+Logo.af
+Logo.af~lock~

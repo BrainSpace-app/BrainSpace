@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { mediaUrl, type DeckInfo } from '../../../shared/api'
+import { mediaUrl, type CardRecord, type DeckInfo } from '../../../shared/api'
 import type { Appearance } from '../appearance'
 import { CardList } from '../components/Cards'
 import { Chart, ProgressBar, Tile, knownShare } from '../components/Charts'
@@ -21,7 +21,7 @@ import { readImage, shrinkImage } from '../images'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
-import { EditIcon, MicIcon, PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
+import { AssistantIcon, EditIcon, ImportIcon, MicIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon, IconButton } from '../components/ui'
 import { exportCsv, importApkg, importCsv } from '../data'
@@ -45,6 +45,9 @@ export function Dashboard({
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
+  onAskAi,
+  onShareDeck,
+  onImportDeckFile,
   reload,
   notify
 }: {
@@ -61,6 +64,12 @@ export function Dashboard({
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
+  /** Opens the study assistant about the deck (null: All decks) or one of its cards. */
+  onAskAi: (deck: DeckInfo | null, card?: CardRecord) => void
+  /** Opens the dialog to save a deck as a deck file, to share it. */
+  onShareDeck: (deck: DeckInfo) => void
+  /** Asks for a deck file to import. */
+  onImportDeckFile: () => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -165,6 +174,7 @@ export function Dashboard({
         ]
       : [
           ['New deck', openSubdeckForm],
+          ['Import deck file…', onImportDeckFile],
           ['Import Anki package…', () => run(() => importApkg(notify, reload))],
           ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))]
         ]) as MenuItem[]),
@@ -351,6 +361,8 @@ export function Dashboard({
           version={version}
           onCount={(count, more) => setCardCount({ count, more })}
           onChanged={() => void reload()}
+          onAskAi={(card) => onAskAi(deck ?? null, card)}
+          onTag={setCardQuery}
           notify={notify}
         />
       )
@@ -391,6 +403,14 @@ export function Dashboard({
             <button className={`with-icon ${deck ? '' : 'primary'}`} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
               <PlusIcon /> Add cards
             </button>
+            <button className="with-icon" onClick={() => onAskAi(deck ?? null)} title={deck ? `Ask the study assistant about ${deck.name}` : 'Ask the study assistant'}>
+              <AssistantIcon /> Ask AI
+            </button>
+            {deck && (
+              <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
+                <ShareIcon /> Share
+              </button>
+            )}
             <IconButton icon={<EditIcon />} title="Edit the dashboard: arrange blocks, add text and images" className={editing ? 'active' : ''} onClick={() => setEditing(!editing)} />
             <RowMenu items={menu} />
           </div>
@@ -467,6 +487,11 @@ export function Dashboard({
             )
           })}
         </div>
+        <footer className="dash-foot">
+          <button className="with-icon" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
+            <ImportIcon /> Import deck file…
+          </button>
+        </footer>
         {context.menu}
       </div>
 

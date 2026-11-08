@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckInfo, MenuCommand } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
@@ -8,11 +8,13 @@ import { listenForShortcuts } from './linuxShortcuts'
 import { isLinux } from './platform'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
+import { CompanionPanel } from './components/CompanionPanel'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
+import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
-import { HomeIcon, GearIcon, HelpIcon, MicIcon, StudyIcon } from './components/Icons'
+import { AssistantIcon, HomeIcon, GearIcon, HelpIcon, MicIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, type Crumb } from './components/TopBar'
@@ -20,9 +22,11 @@ import { Dashboard } from './views/Dashboard'
 import { Settings } from './views/Settings'
 import { Study } from './views/Study'
 import { Dialog } from './views/Dialog'
+import { Assistant } from './views/Assistant'
 import { Help } from './views/Help'
 import { findHelp } from './help'
-import { errorMessage, type Notify } from './util'
+import { askAbout } from './assistant'
+import { errorMessage, previewText, type Notify } from './util'
 
 /** What the main area shows. A null deck id stands for "All decks". */
 type Route =
@@ -50,6 +54,8 @@ export function App() {
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
+  /** The study assistant's panel is showing. */
+  const [assistantOpen, setAssistantOpen] = useState(false)
   /** The deck the "Add cards" dialog opens with, while it is open. */
   const [addingTo, setAddingTo] = useState<number | null>(null)
   /** The deck waiting for the user to confirm deleting it. */
@@ -58,6 +64,10 @@ export function App() {
   const [forgetting, setForgetting] = useState<DeckInfo | null>(null)
   /** The deck whose print dialog is open. */
   const [printing, setPrinting] = useState<DeckInfo | null>(null)
+  /** The deck whose share dialog (saving it as a deck file) is open. */
+  const [sharing, setSharing] = useState<DeckInfo | null>(null)
+  /** The deck file opened to import, while its dialog is open. */
+  const [deckFile, setDeckFile] = useState<DeckFilePreview | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const toastId = useRef(0)
 
@@ -142,6 +152,12 @@ export function App() {
         current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
       exportDeck: () => void run(() => exportCsv(current, notify)),
       exportAll: () => void run(() => exportCsv(null, notify)),
+      importDeckFile: () => void run(() => openDeckFile(setDeckFile)),
+      exportDeckFile: () => {
+        const deck = current === null ? undefined : deckOf(current)
+        if (deck) setSharing(deck)
+        else notify('Open the deck to share first')
+      },
       print: () => {
         const deck = current === null ? undefined : deckOf(current)
         if (deck) setPrinting(deck)
@@ -164,6 +180,13 @@ export function App() {
     actions[command]()
   }
   useEffect(() => window.api.onMenu((command) => onMenu.current(command)), [])
+
+  // a deck file opened in Finder, now or before the window loaded
+  useEffect(() => {
+    const open = (): void => void run(() => openDeckFile(setDeckFile, true))
+    open()
+    return window.api.onDeckFileOpened(open)
+  }, [run])
 
   // Linux has no application menu: its shortcuts are caught here and do what the menu item would
   useEffect(() => {
@@ -216,6 +239,14 @@ export function App() {
 
   const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
 
+  /** Opens the assistant about a card, or else a deck (null: no deck). */
+  const askAi = (deck: DeckInfo | null, card?: CardRecord): void => {
+    if (card) askAbout({ kind: 'card', id: card.id, title: previewText(card.front).slice(0, 80) || 'Card' })
+    else if (deck) askAbout({ kind: 'deck', id: deck.id, title: deck.path })
+    else askAbout(null)
+    setAssistantOpen(true)
+  }
+
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
   if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
@@ -251,6 +282,9 @@ export function App() {
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onPrintDeck={setPrinting}
+        onAskAi={askAi}
+        onShareDeck={setSharing}
+        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
         reload={reload}
         notify={notify}
       />
@@ -283,7 +317,15 @@ export function App() {
   } else if (route.page === 'help') {
     content = <Help to={route.to} onOpen={openHelp} />
   } else {
-    content = <Settings appearance={appearance} onChange={setAppearance} reload={reload} notify={notify} />
+    content = (
+      <Settings
+        appearance={appearance}
+        onChange={setAppearance}
+        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+        reload={reload}
+        notify={notify}
+      />
+    )
   }
 
   return (
@@ -299,6 +341,8 @@ export function App() {
           onDeleteDeck={askDelete}
           onForgetDeck={askForget}
           onPrintDeck={setPrinting}
+          onShareDeck={setSharing}
+          onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
           onHelp={() => openHelp('getting-started')}
           settingsOpen={route.page === 'settings'}
           helpOpen={route.page === 'help'}
@@ -311,17 +355,29 @@ export function App() {
           }
         />
 
-        <div className="content">
-          <TopBar
-            crumbs={crumbs}
-            canBack={history.at > 0}
-            canForward={history.at < history.stack.length - 1}
-            onBack={() => step(-1)}
-            onForward={() => step(1)}
-            onToggleSidebar={toggleSidebar}
-            sidebarHidden={appearance.sidebarHidden}
-          />
-          <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
+        <div className="study-workspace">
+          <div className="content">
+            {!assistantOpen && <button className="assistant-toggle" title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}><AssistantIcon /></button>}
+            <TopBar
+              crumbs={crumbs}
+              canBack={history.at > 0}
+              canForward={history.at < history.stack.length - 1}
+              onBack={() => step(-1)}
+              onForward={() => step(1)}
+              onToggleSidebar={toggleSidebar}
+              sidebarHidden={appearance.sidebarHidden}
+            />
+            <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
+          </div>
+
+          {assistantOpen && (
+            <CompanionPanel>
+              <Assistant decks={decks} notify={notify} onOpenDeck={open}
+                onSettings={() => { setAssistantOpen(false); go({ page: 'settings' }) }}
+                onClose={() => setAssistantOpen(false)}
+                contextDeck={'id' in route ? deckOf(route.id) ?? null : null} />
+            </CompanionPanel>
+          )}
         </div>
 
         {addingTo !== null && (
@@ -343,6 +399,22 @@ export function App() {
         )}
 
         {printing && <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />}
+
+        {sharing && <ExportDeckFileDialog deck={sharing} notify={notify} onClose={() => setSharing(null)} />}
+
+        {deckFile && (
+          <ImportDeckFileDialog
+            preview={deckFile}
+            decks={decks}
+            notify={notify}
+            onClose={() => setDeckFile(null)}
+            onImported={async (deckId) => {
+              await reload()
+              open(deckId)
+            }}
+            onUndone={reload}
+          />
+        )}
 
         {editingCard && (
           <CardEditor

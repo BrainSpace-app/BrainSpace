@@ -1,0 +1,44 @@
+name: Pages
+
+# Publishes the website in site/ to GitHub Pages whenever it changes on main.
+# Needs Settings › Pages › Source set to "GitHub Actions".
+on:
+  push:
+    branches: [main]
+    paths: [site/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# one deployment at a time; a newer push replaces a waiting one, but a running one finishes
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v6
+      # the star count in the header, filled in here so visitors' browsers never ask GitHub
+      - name: Fill in the GitHub star count
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stars=$(gh api "repos/$GITHUB_REPOSITORY" --jq .stargazers_count) || exit 0
+          sed -i "s|<span data-stars>★</span>|<span data-stars>$stars</span>|" site/index.html site/roadmap.html site/en/index.html site/en/roadmap.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5

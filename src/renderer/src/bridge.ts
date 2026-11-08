@@ -1,6 +1,7 @@
 import { Electroview, type RPCSchema } from 'electrobun/view'
 import type { BrainSpaceApi, ImportProgress, MenuCommand } from '../../shared/api'
 import type { ListenEvent } from '../../shared/dialog'
+import type { ChatEvent } from '../../shared/chat'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
 import { fromWire, toWire } from '../../shared/wire'
 
@@ -49,6 +50,7 @@ const on =
 export const api: BrainSpaceApi = {
   mediaBase: call('app:mediaBase'),
   copyText: call('app:copyText'),
+  openExternal: call('app:openExternal'),
 
   decks: call('decks:list'),
   recentDecks: call('decks:recent'),
@@ -86,6 +88,10 @@ export const api: BrainSpaceApi = {
   importCsv: call('data:import'),
   exportCsv: call('data:export'),
   backup: call('data:backup'),
+  deckFileInfo: call('data:deckFileInfo'),
+  exportDeckFile: call('data:exportDeckFile'),
+  openDeckFile: call('data:openDeckFile'),
+  importDeckFile: call('data:importDeckFile'),
   printTarget: call('data:printTarget'),
   printSheet: call('data:printSheet'),
   windowAction: call('window:action'),
@@ -105,10 +111,27 @@ export const api: BrainSpaceApi = {
   dialogVoice: call('dialog:voice'),
   dialogSay: call('dialog:say'),
   dialogStopSaying: call('dialog:stopSaying'),
+  chatClaudeStatus: call('chat:claudeStatus'),
+  chatSetClaudePath: call('chat:setClaudePath'),
+  chatConversations: call('chat:conversations'),
+  chatCreate: call('chat:create'),
+  chatRename: call('chat:rename'),
+  chatDelete: call('chat:delete'),
+  chatMessages: call('chat:messages'),
+  chatSend: call('chat:send'),
+  chatStop: call('chat:stop'),
+  chatDecide: call('chat:decide'),
+  chatApprovals: call('chat:approvals'),
+  chatSetModel: call('chat:setModel'),
+  chatModels: call('chat:models'),
+  chatUndo: call('chat:undo'),
 
+  onChatEvent: on<ChatEvent>('chat:event'),
   onDialogListening: on<ListenEvent>('dialog:listening'),
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
+  onDeckFileOpened: on<void>('deckFile:opened'),
+  onDeckFileProgress: on<ImportProgress>('deckFile:progress'),
   onImportProgress: on<ImportProgress>('import:progress'),
 
   ownTitleBar: call('window:ownTitleBar'),

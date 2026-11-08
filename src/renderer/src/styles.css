@@ -90,8 +90,8 @@ input, textarea, [contenteditable='true'], [contenteditable='true'] *, .face, .m
   -webkit-user-select: text; user-select: text;
 }
 svg { -webkit-user-drag: none; }
-h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.02em; }
-h2 { margin: 0 0 0.6667rem; font-size: 1.05rem; letter-spacing: -0.01em; }
+h1:where(:not(.chat-ui *)) { margin: 0; font-size: 1.6rem; letter-spacing: -0.02em; }
+h2:where(:not(.chat-ui *)) { margin: 0 0 0.6667rem; font-size: 1.05rem; letter-spacing: -0.01em; }
 .muted { color: var(--muted); }
 .small { font-size: 0.82rem; }
 ::selection { background: var(--accent-soft); }
@@ -167,12 +167,15 @@ button.chevron:hover:not(:disabled) { background: var(--border); color: var(--te
 .result-text { display: grid; min-width: 0; }
 .result-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-foot { border-top: 1px solid var(--border); padding-top: 0.5333rem; }
+.dash-foot { display: flex; justify-content: center; margin: 2.1333rem 0 1.0667rem; }
+.dash-foot button { color: var(--muted); }
+.dash-foot button:hover { color: var(--text); }
 .badge { background: var(--accent); color: var(--accent-text); border-radius: 66.6rem; font-size: 0.72rem; padding: 1px 0.5333rem; font-weight: 700; }
 .icon-button.small { width: 1.4667rem; height: 1.4667rem; border-radius: 0.4rem; }
 .icon-button.small svg { width: 0.9333rem; height: 0.9333rem; }
 
 /* controls */
-button, input, select, textarea {
+button:where(:not([data-slot])), input:where(:not([data-slot])), select:where(:not([data-slot])), textarea:where(:not([data-slot])) {
   font: inherit; color: inherit; background: var(--surface);
   border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.5333rem 0.8667rem;
   transition: background 0.12s, border-color 0.12s, filter 0.12s, box-shadow 0.12s;
@@ -183,20 +186,20 @@ select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238b8798' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 0.8rem;
 }
-input:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 0.2rem var(--accent-soft); }
-button { cursor: pointer; font-weight: 500; }
-button:hover:not(:disabled) { background: var(--surface-2); }
-button:active:not(:disabled) { transform: translateY(1px); }
-button:disabled { opacity: 0.45; cursor: default; }
+input:where(:not([data-slot])):hover, select:where(:not([data-slot])):hover, textarea:where(:not([data-slot])):hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
+input:where(:not([data-slot])):focus, select:where(:not([data-slot])):focus, textarea:where(:not([data-slot])):focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 0.2rem var(--accent-soft); }
+button:where(:not([data-slot])) { cursor: pointer; font-weight: 500; }
+button:where(:not([data-slot])):hover:not(:disabled) { background: var(--surface-2); }
+button:where(:not([data-slot])):active:not(:disabled) { transform: translateY(1px); }
+button:where(:not([data-slot])):disabled { opacity: 0.45; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
 button.danger { color: var(--again); border-color: color-mix(in srgb, var(--again) 55%, var(--border)); }
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--again) 12%, transparent); }
 button.link { border: 0; background: none; padding: 0; text-align: left; }
 button.link:hover { text-decoration: underline; background: none; }
-button:focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
-textarea { width: 100%; resize: vertical; line-height: 1.45; }
+button:where(:not([data-slot])):focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
+textarea:where(:not([data-slot])) { width: 100%; resize: vertical; line-height: 1.45; }
 input[type='search'], .inline-form input { min-width: 15.3333rem; }
 input[type='range'] { padding: 0; width: 100%; accent-color: var(--accent); box-shadow: none; }
 input[type='checkbox'] { accent-color: var(--accent); }
@@ -416,6 +419,38 @@ button.danger-solid { background: var(--again); border-color: var(--again); colo
 button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background: var(--again); }
 .dialog-text { margin: 0; line-height: 1.5; }
 
+/* deck files: sharing a deck, and the import's preview and choices */
+.deck-file-size { margin: 1.0667rem 0 0; }
+.share-card { display: grid; grid-template-columns: 6.6667rem 1fr; border: 1px solid var(--border); border-radius: 0.8rem; overflow: hidden; background: var(--surface); }
+.share-cover {
+  display: grid; place-items: center; min-height: 6.6667rem;
+  background: var(--accent-soft) center / cover no-repeat;
+}
+.share-icon { font-size: 2.4rem; line-height: 1; filter: drop-shadow(0 0.0667rem 0.2rem #0003); }
+.share-body { padding: 0.8rem 1.0667rem; display: grid; align-content: center; gap: 0.2667rem; min-width: 0; }
+.share-body h3 { margin: 0; font-size: 1.0667rem; }
+.share-body p { margin: 0; }
+.share-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
+.deck-file-note { margin: 0.8rem 0 0; padding: 0.5333rem 0.8rem; border-radius: 0.5333rem; background: var(--accent-soft); font-size: 0.88rem; }
+.import-plan { display: grid; gap: 0.6667rem; margin: 1.0667rem 0 0; }
+.import-plan p { margin: 0; line-height: 1.5; }
+.import-plan label.check, .import-section label.check { display: flex; align-items: center; gap: 0.5333rem; font-weight: 500; }
+.import-plan .hint { color: var(--muted); font-weight: 400; }
+.import-where { display: grid; gap: 0.4rem; font-weight: 600; font-size: 0.88rem; }
+.import-done { display: flex; gap: 1.0667rem; align-items: flex-start; }
+.import-done-mark { display: grid; place-items: center; flex: none; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); font-weight: 700; font-size: 1.2rem; }
+.import-done-headline { margin: 0.2667rem 0 0.5333rem; font-size: 1.0667rem; font-weight: 600; line-height: 1.4; }
+.import-done-list { margin: 0 0 0.6667rem; padding-left: 1.2rem; display: grid; gap: 0.2667rem; color: var(--muted); }
+.import-section { margin-top: 1.0667rem; }
+.import-section h4 { margin: 0 0 0.2667rem; font-size: 0.93rem; }
+.import-section > p { margin: 0 0 0.5333rem; }
+.import-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; max-height: 13.3333rem; overflow-y: auto; }
+.import-list li { padding: 0.4rem 0.6667rem; border: 1px solid var(--border); border-radius: 0.5333rem; }
+.import-list label.check { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conflict { display: grid; gap: 0.4rem; }
+.conflict-versions { display: grid; gap: 0.1333rem; font-size: 0.88rem; }
+.conflict-versions span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* import progress */
 /* print dialog: the four designs, each with a small page showing its look */
 .design-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6667rem; margin-bottom: 1.2rem; }
@@ -566,6 +601,7 @@ table.cards tbody tr:hover { background: var(--accent-soft); }
 table.cards tr.suspended td { opacity: 0.5; }
 table.cards th.col-deck { width: 8rem; }
 table.cards th.col-status { width: 12.6667rem; }
+table.cards th.col-tags { width: 15rem; }
 table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
 table.cards .col-check { width: 2.6667rem; padding-right: 0; }
 table.cards .col-check input { margin: 0; cursor: pointer; }
@@ -944,6 +980,65 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 
 /* on macOS the window's buttons sit in the sidebar's top left corner; elsewhere the window has its own title bar */
 :root[data-mac] .sidebar { padding-top: 3.0667rem; }
+
+/* answers: typography close to what people know from other chat tools */
+.md { font-size: 0.95rem; line-height: 1.7; overflow-wrap: anywhere; color: var(--text); }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 0.85em; }
+.md h3, .md h4, .md h5 { margin: 1.4em 0 0.5em; line-height: 1.35; font-weight: 650; letter-spacing: -0.01em; }
+.md h3 { font-size: 1.15em; }
+.md h4 { font-size: 1.04em; }
+.md h5 { font-size: 0.95em; color: var(--muted); }
+.md strong { font-weight: 650; }
+.md ul, .md ol { margin: 0 0 0.85em; padding-left: 1.5em; }
+.md ul { list-style: disc; }
+.md ul ul { list-style: circle; }
+.md ul ul ul { list-style: square; }
+.md li { margin: 0.3em 0; padding-left: 0.2em; }
+.md li::marker { color: var(--muted); }
+.md ol > li::marker { font-variant-numeric: tabular-nums; }
+.md li > p { margin: 0; }
+.md li > p + *, .md li > * + p { margin-top: 0.4em; }
+.md li > ul, .md li > ol { margin: 0.3em 0 0; }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
+.md blockquote { margin: 0 0 0.85em; border-left: 3px solid var(--border); padding: 0.1em 0 0.1em 1em; color: var(--muted); }
+.md blockquote > :last-child { margin-bottom: 0; }
+.md a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 0.18em; }
+.md a:hover { text-decoration-color: currentColor; }
+.md :not(pre) > code { background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.35rem; padding: 0.08em 0.35em; font: 0.86em ui-monospace, SFMono-Regular, Menlo, monospace; }
+.md-code { margin: 0 0 0.85em; border: 1px solid var(--border); border-radius: 0.7rem; overflow: hidden; background: var(--code-bg); }
+.md-code-bar { display: flex; align-items: center; justify-content: space-between; padding: 0.3rem 0.5rem 0.3rem 0.85rem; font: 0.72rem/1.4 system-ui, sans-serif; color: var(--code-comment); border-bottom: 1px solid color-mix(in srgb, var(--code-comment) 25%, transparent); }
+.md-code-bar button { border: 0; background: transparent; color: inherit; font: inherit; padding: 0.2rem 0.45rem; border-radius: 0.35rem; }
+.md-code-bar button:hover { color: var(--code-text); background: color-mix(in srgb, var(--code-comment) 18%, transparent); }
+.md-code .code-view { margin: 0; border: 0; border-radius: 0; }
+.md-code .code-view::after { display: none; }
+.md-math.display { display: block; margin: 0.2em 0 0.85em; overflow-x: auto; overflow-y: hidden; text-align: center; }
+.md-math svg { max-width: 100%; vertical-align: middle; }
+.md-math.source code { background: none; border: 0; padding: 0; color: var(--muted); }
+.md-table { margin: 0 0 0.85em; overflow-x: auto; border: 1px solid var(--border); border-radius: 0.6rem; }
+.md-table table { border-collapse: collapse; width: 100%; font-size: 0.92em; }
+.md-table th { background: var(--surface-2); font-weight: 600; }
+.md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 0.45rem 0.75rem; text-align: left; vertical-align: top; }
+.md-table tr:last-child td { border-bottom: 0; }
+.md-table th + th, .md-table td + td { border-left: 1px solid var(--border); }
+.assistant-install .code-view { margin: 0.4rem 0 0.8rem; }
+
+/* Study companion: a quiet, resizable reading surface beside the deck. */
+.content { position: relative; }
+.study-workspace { display: flex; min-width: 0; min-height: 0; overflow: hidden; }
+.study-workspace > .content { flex: 1; }
+.study-workspace .topbar { padding-right: 3.6rem; }
+.assistant-toggle { position: absolute; right: 1rem; top: 0.7333rem; z-index: 5; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 0.5333rem; background: var(--accent-soft); color: var(--accent); -webkit-app-region: no-drag; }
+.assistant-toggle:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.assistant-toggle svg { width: 1.1333rem; height: 1.1333rem; }
+.study-companion { position: relative; flex-grow: 0; flex-shrink: 0; max-width: 65%; min-width: 320px; height: 100%; border-left: 1px solid var(--border); background: var(--surface); }
+.companion-resizer { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 10; cursor: col-resize; touch-action: none; }
+.companion-resizer:hover, .companion-resizer:focus-visible { background: var(--accent-soft); outline: none; border-left: 2px solid var(--accent); }
+.study-companion .md { font-size: 0.9rem; }
+@media (max-width: 1000px) {
+  .study-companion { position: fixed; right: 0; top: 0; bottom: 0; max-width: 100vw; min-width: min(320px, 100vw); z-index: 30; box-shadow: -12px 0 40px #0002; }
+}
 
 /* Linux: WebKitGTK redraws blurred backgrounds and large soft shadows on every scrolled frame, often without the
    GPU, and scrolling stutters. There the bars are opaque and the shadows small. */
