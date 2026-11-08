@@ -18,6 +18,8 @@ import { newToken, type McpController } from './mcp'
 import { PRIVATE_SETTINGS, type DialogController } from './dialog'
 import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dialog'
 import type { McpConfig } from '../shared/mcpTools'
+import type { ChatAttachment } from '../shared/chat'
+import type { ChatController } from './chat'
 import type { Service } from './service'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
@@ -102,12 +104,13 @@ async function chooseFile(extensions: string[]): Promise<string | null> {
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, voice, mediaBase, takeOpenedFile }: {
+  { service, store, media, mcp, voice, chat, mediaBase, takeOpenedFile }: {
     service: Service
     store: Store
     media: MediaStore
     mcp: McpController
     voice: DialogController
+    chat: ChatController
     mediaBase: string
     /** The deck file opened in Finder that the window has not taken yet, if any; taking it clears it. */
     takeOpenedFile: () => string | null
@@ -121,6 +124,11 @@ export function createHandlers(
 
   handle('app:mediaBase', () => mediaBase)
   handle('app:copyText', (text: string) => Utils.clipboardWriteText(text))
+  // links in the assistant's answers open in the system browser, never in the app's window
+  handle('app:openExternal', (url: string) => {
+    if (!/^(https?:|mailto:)/i.test(url)) throw new Error('Only web and mail links can be opened')
+    Utils.openExternal(url)
+  })
 
   handle('decks:list', () => service.decks())
   handle('decks:recent', () => service.recentDecks())
@@ -173,6 +181,21 @@ export function createHandlers(
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
   handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))
+
+  handle('chat:claudeStatus', () => chat.claudeStatus())
+  handle('chat:setClaudePath', (path: string | null) => chat.setClaudePath(path))
+  handle('chat:conversations', () => chat.conversations())
+  handle('chat:create', () => chat.createConversation())
+  handle('chat:rename', (id: number, title: string) => chat.renameConversation(id, title))
+  handle('chat:delete', (id: number) => chat.deleteConversation(id))
+  handle('chat:messages', (id: number, beforeId: number | null) => chat.messages(id, beforeId))
+  handle('chat:send', (id: number, text: string, attachments: ChatAttachment[]) => chat.send(id, text, attachments))
+  handle('chat:stop', (id: number) => chat.stop(id))
+  handle('chat:decide', (approvalId: string, allow: boolean) => chat.decide(approvalId, allow))
+  handle('chat:approvals', (id: number) => chat.approvals(id))
+  handle('chat:setModel', (id: number, model: string | null) => chat.setModel(id, model))
+  handle('chat:models', () => chat.availableModels())
+  handle('chat:undo', (messageId: number, conversationId: number) => chat.undo(messageId, conversationId))
 
   handle('data:import', async (deckId: number): Promise<ImportResult | null> => {
     const file = await chooseFile(['csv', 'tsv', 'txt'])

@@ -9,6 +9,7 @@ import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessag
 import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import { fromWire, toWire } from '../shared/wire'
+import { ChatController } from './chat'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
 import { DialogController } from './dialog'
@@ -61,6 +62,16 @@ const emit = (name: string, payload?: unknown): void => {
 // tell the window when an AI assistant changed something through MCP, so it reloads
 const mcp = new McpController(service, media, () => emit('data:changed'))
 const voice = new DialogController(service, media)
+// the study assistant runs the user's own Claude Code through the Agent SDK, loaded when first used
+const chat = new ChatController({
+  store,
+  service,
+  media,
+  loadSdk: () => import('@anthropic-ai/claude-agent-sdk/core'),
+  emit: (event) => emit('chat:event', event),
+  changed: () => emit('data:changed'),
+  workDir: join(dataDir, 'assistant')
+})
 
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
 // before the window has loaded; the window takes it when told, or when it loads
@@ -78,7 +89,7 @@ const takeOpenedFile = (): string | null => {
 }
 
 const handlers: Handlers = {
-  ...createHandlers({ service, store, media, mcp, voice, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  ...createHandlers({ service, store, media, mcp, voice, chat, mediaBase: mediaServer.base, takeOpenedFile }, emit),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }
@@ -148,6 +159,7 @@ handlers['window:action'] = (action: WindowAction) => {
 if (mcp.config().enabled) await mcp.start()
 
 Electrobun.events.on('before-quit', () => {
+  chat.closeAll()
   void mcp.stop()
   void mediaServer.close()
   voice.stopListening()

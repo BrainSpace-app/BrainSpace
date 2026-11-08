@@ -1,4 +1,6 @@
+import tagStyles from '../css/TagInput.module.css'
 import type { LexicalEditor } from 'lexical'
+import { TagInput } from './TagInput'
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { useRun } from '../hooks'
@@ -74,12 +76,12 @@ export function AddCardsDialog({
         </label>
         <FieldInput label="Front" value={front} onChange={setFront} notify={notify} editorRef={frontRef} autoFocus />
         <FieldInput label="Back" value={back} onChange={setBack} notify={notify} />
-        <label>
+        <div className={tagStyles.field}>
           <span>
-            Tags <em className="hint">optional, separated by spaces</em>
+            Tags <em className="hint">optional</em>
           </span>
-          <input value={tags} onChange={(e) => setTags(e.target.value)} />
-        </label>
+          <TagInput value={tags} onChange={setTags} />
+        </div>
       </form>
     </Modal>
   )

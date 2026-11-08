@@ -156,3 +156,11 @@ export const MicIcon = () => (
     <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
   </Svg>
 )
+/** The study assistant: filled sparkles, drawn with a rounded outline for soft tips. */
+export const AssistantIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" aria-hidden="true">
+    <path d="M10 2.5Q12.1 8.4 17.5 10.5Q12.1 12.6 10 18.5Q7.9 12.6 2.5 10.5Q7.9 8.4 10 2.5Z" />
+    <path d="M18.5 15.5Q19.3 17.7 21.5 18.5Q19.3 19.3 18.5 21.5Q17.7 19.3 15.5 18.5Q17.7 17.7 18.5 15.5Z" />
+    <circle cx="19" cy="5" r="0.9" />
+  </svg>
+)

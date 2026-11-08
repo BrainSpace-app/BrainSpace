@@ -30,3 +30,15 @@ export function useLoad<T>(load: () => Promise<T>, deps: DependencyList, notify:
   }, [...deps, notify])
   return data
 }
+
+/** Copies text to the clipboard; `copied` stays true for a moment, for the button's feedback. */
+export function useCopy(): { copied: boolean; copy: (text: string) => void } {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
+  const copy = (text: string): void => void window.api.copyText(text).then(() => setCopied(true), () => {})
+  return { copied, copy }
+}

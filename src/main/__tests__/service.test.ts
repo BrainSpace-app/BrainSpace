@@ -485,6 +485,29 @@ describe('import / export', () => {
 })
 
 describe('migration', () => {
+  it.each([12, 13])('creates missing chat tables at schema version %i without losing cards or lowering the version', (version) => {
+    const card = add('Keep me')
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec('DROP TABLE chat_messages; DROP TABLE chat_conversations;')
+    raw.pragma(`user_version = ${version}`)
+    raw.close()
+
+    store = new Store(join(dir, 'test.db'))
+    const conversation = store.createChatConversation('Biology', now)
+    expect(store.chatConversations()).toMatchObject([{ id: conversation.id, title: 'Biology' }])
+    expect(store.chatMessages(conversation.id, null, 10)).toEqual([])
+    expect(new Service(store).searchCards('Keep me', null)).toMatchObject([{ id: card.id }])
+    store.close()
+
+    // A second startup is idempotent and keeps both the conversation and schema version.
+    store = new Store(join(dir, 'test.db'))
+    expect(store.chatConversations()).toMatchObject([{ id: conversation.id }])
+    const check = new Database(join(dir, 'test.db'))
+    expect(check.pragma('user_version', { simple: true })).toBe(version)
+    check.close()
+  })
+
   it('upgrades version 11 without changing used daily limits or review history', () => {
     const card = add('a')
     service.setDeckOptions(1, { ...service.getDeckOptions(1), newPerDay: 1 })

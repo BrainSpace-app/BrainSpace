@@ -1,0 +1,141 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatViews {
+.attachmentChip {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+  padding-inline: 0.625rem;
+  padding-block: 0.25rem;
+  font-size: .75rem;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.imageChip {
+  position: relative;
+  flex-direction: column;
+  align-items: flex-start;
+  border-radius: var(--radius);
+  padding: 0.375rem;
+}
+
+.attachmentImage {
+  display: block;
+  height: 6rem;
+  width: auto;
+  max-width: 100%;
+  border-radius: .75rem;
+  object-fit: contain;
+}
+
+.pdfBadge {
+  flex: none;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: .025em;
+}
+
+.fileTitle {
+  max-width: 16rem;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.root {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-radius: var(--radius);
+}
+
+.dragging {
+  outline-width: 2px; outline-style: solid;
+  outline-offset: 4px;
+  outline-color: var(--accent);
+}
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.removeAttachment {
+  border-radius: 9999px;
+  &:hover { background-color: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+}
+
+.referencePicker {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  z-index: 10;
+  margin-bottom: 0.5rem;
+  max-height: 20rem;
+  overflow-y: auto;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  padding: 0.375rem;
+  color: var(--text);
+  box-shadow: 0 10px 15px #0000001a;
+  @media (prefers-reduced-motion: no-preference) { & { animation: enter .2s ease-out; } }
+}
+
+.referenceOption {
+  height: auto;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  text-align: left;
+  font-weight: 400;
+}
+
+.selectedReference {
+  background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+  &:hover { background-color: color-mix(in srgb, var(--accent) 10%, transparent); }
+}
+
+.referenceKind {
+  font-size: .75rem;
+  color: var(--muted);
+}
+
+.referenceTitle {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.emptyReferences {
+  padding: 0.5rem;
+  font-size: .75rem;
+  color: var(--muted);
+}
+
+.prompt {
+  &>[data-slot=input-group] { border-radius: 1rem; background-color: var(--surface); box-shadow: 0 1px 2px #0000000a,0 6px 20px #0000000d; }
+}
+
+.footer {
+  padding-inline: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.tools {
+  min-width: 0;
+  color: var(--muted);
+}
+
+@keyframes enter { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.referencePicker) { animation: none !important; }
+}
+}
