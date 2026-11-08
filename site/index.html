@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrainSpace – Flashcards that remember for you</title>
+<meta name="description" content="BrainSpace is a free spaced-repetition flashcard app for macOS, Windows and Linux, with Anki's scheduler, FSRS-6, deck dashboards and a study assistant.">
+<meta name="theme-color" content="#5b5bf0">
+<meta property="og:title" content="BrainSpace">
+<meta property="og:description" content="Spaced-repetition flashcards for macOS, Windows and Linux.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root {
+  --bg: #f4f5f9;
+  --surface: #ffffff;
+  --surface-2: #f0f1f6;
+  --text: #171a22;
+  --muted: #697184;
+  --border: #e2e5ee;
+  --accent: #5b5bf0;
+  --accent-text: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --shadow: 0 1px 2px #0000000d, 0 12px 32px -12px #1b1f3a2e;
+  --good: #16a34a;
+  --again: #dc2626;
+  --hard: #d97706;
+  --easy: #2563eb;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0f14;
+    --surface: #161920;
+    --surface-2: #1d2029;
+    --text: #e9ebf1;
+    --muted: #9099aa;
+    --border: #272b36;
+    --accent: #8b8cf8;
+    --accent-text: #0d0f14;
+    --shadow: 0 1px 2px #0000004d, 0 16px 40px -16px #000000b3;
+    --good: #4ade80;
+    --again: #f87171;
+    --hard: #fbbf24;
+    --easy: #60a5fa;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); }
+.wrap { max-width: 68rem; margin: 0 auto; padding: 0 1rem; }
+@media (min-width: 40rem) { .wrap { padding: 0 2rem; } }
+
+/* header */
+header { padding: 1.25rem 0; }
+header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 650; font-size: 1.05rem; color: var(--text); text-decoration: none; }
+.brand img { width: 2rem; height: 2rem; }
+nav { display: flex; gap: 1.25rem; font-size: 0.93rem; }
+nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+nav a:hover { color: var(--text); }
+@media (max-width: 40rem) { nav .optional { display: none; } }
+
+/* hero */
+.hero { display: grid; gap: 3rem; align-items: center; padding-top: 3rem; padding-bottom: 4rem; }
+@media (min-width: 56rem) { .hero { grid-template-columns: 1.05fr 1fr; padding-top: 5rem; padding-bottom: 6rem; } }
+.eyebrow { display: inline-block; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; color: var(--accent); background: var(--accent-soft); padding: 0.25rem 0.7rem; border-radius: 99px; }
+h1 { font-size: clamp(2rem, 8vw, 3.5rem); overflow-wrap: break-word; line-height: 1.08; letter-spacing: -0.03em; margin: 1rem 0 1.1rem; font-weight: 700; }
+.lead { font-size: 1.15rem; color: var(--muted); margin: 0 0 2rem; max-width: 34rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.button { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.25rem; border-radius: 0.7rem; font-weight: 600; font-size: 0.97rem; text-decoration: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.button:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, black); }
+.button svg { width: 1.1rem; height: 1.1rem; }
+.platforms { margin: 1.25rem 0 0; font-size: 0.87rem; color: var(--muted); }
+
+/* the card in the hero, drawn like the app's study view */
+.study { position: relative; }
+.study .deck-behind { position: absolute; inset: 1.4rem -0.6rem -1.2rem 1.6rem; border-radius: 1.2rem; background: var(--surface); border: 1px solid var(--border); transform: rotate(3deg); opacity: 0.6; }
+.study .card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 1.2rem; box-shadow: var(--shadow); padding: 1.4rem; }
+.card-top { display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: var(--muted); margin-bottom: 1.5rem; }
+.counts { display: flex; gap: 0.7rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+.counts .n { color: var(--easy); } .counts .l { color: var(--again); } .counts .r { color: var(--good); }
+.question { font-size: 1.3rem; font-weight: 600; text-align: center; margin: 0.5rem 0 1.2rem; letter-spacing: -0.01em; }
+.divider { height: 1px; background: var(--border); margin: 0 -1.4rem 1.2rem; }
+.answer { text-align: center; color: var(--muted); margin-bottom: 1.6rem; }
+.answer b { color: var(--text); }
+.formula { font-family: "Times New Roman", Georgia, serif; font-style: italic; font-size: clamp(0.8rem, 3.6vw, 1.15rem); white-space: nowrap; color: var(--text); display: block; margin-top: 0.4rem; }
+.grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; }
+.grade { border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.45rem 0.25rem; text-align: center; font-size: 0.82rem; font-weight: 600; background: var(--surface-2); }
+.grade small { display: block; font-weight: 500; color: var(--muted); font-size: 0.72rem; }
+.grade.again { color: var(--again); } .grade.hard { color: var(--hard); } .grade.good { color: var(--good); } .grade.easy { color: var(--easy); }
+
+/* sections */
+section { padding: 4rem 0; border-top: 1px solid var(--border); }
+h2 { font-size: clamp(1.6rem, 4vw, 2.1rem); letter-spacing: -0.02em; line-height: 1.2; margin: 0 0 0.6rem; }
+.section-lead { color: var(--muted); max-width: 38rem; margin: 0 0 2.5rem; font-size: 1.05rem; }
+.features { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
+.feature { background: var(--surface); border: 1px solid var(--border); border-radius: 1rem; padding: 1.4rem; }
+.feature .icon { width: 2.4rem; height: 2.4rem; border-radius: 0.65rem; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; margin-bottom: 1rem; }
+.feature .icon svg { width: 1.25rem; height: 1.25rem; }
+.feature h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+.feature p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+
+.split { display: grid; gap: 2.5rem; align-items: start; }
+@media (min-width: 52rem) { .split { grid-template-columns: 1fr 1fr; gap: 4rem; } }
+.checks { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.9rem; }
+.checks li { display: grid; grid-template-columns: 1.4rem 1fr; gap: 0.6rem; }
+.checks li::before { content: ""; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--accent-soft) center / 0.8rem no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b5bf0' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E"); margin-top: 0.15rem; }
+.checks b { display: block; }
+.checks span { color: var(--muted); font-size: 0.95rem; }
+
+/* the assistant, drawn like the app's chat */
+.chat { background: var(--surface); border: 1px solid var(--border); border-radius: 1.2rem; box-shadow: var(--shadow); padding: 1.2rem; display: grid; gap: 0.8rem; font-size: 0.93rem; }
+.bubble { max-width: 85%; padding: 0.65rem 0.9rem; border-radius: 1rem; }
+.bubble.me { justify-self: end; background: var(--accent); color: var(--accent-text); border-bottom-right-radius: 0.3rem; }
+.bubble.ai { background: var(--surface-2); border-bottom-left-radius: 0.3rem; }
+.chip { display: inline-block; font-size: 0.78rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 99px; background: color-mix(in srgb, var(--accent-text) 22%, transparent); margin-right: 0.3rem; }
+.tool { display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; color: var(--muted); border: 1px dashed var(--border); border-radius: 0.7rem; padding: 0.5rem 0.75rem; }
+.tool svg { width: 1rem; height: 1rem; color: var(--good); flex: none; }
+
+/* get it */
+.steps { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); counter-reset: step; }
+.step { background: var(--surface); border: 1px solid var(--border); border-radius: 1rem; padding: 1.4rem; counter-increment: step; }
+.step::before { content: counter(step); display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 0.9rem; margin-bottom: 0.9rem; }
+.step h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
+.step p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+pre { margin: 0.8rem 0 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.7rem 0.9rem; overflow-x: auto; font: 0.85rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+footer { border-top: 1px solid var(--border); padding: 2rem 0 3rem; color: var(--muted); font-size: 0.88rem; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 1rem 2rem; justify-content: space-between; }
+footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="icon.svg" alt="">BrainSpace</a>
+    <nav>
+      <a class="optional" href="#features">Features</a>
+      <a class="optional" href="#assistant">Assistant</a>
+      <a href="#get">Get BrainSpace</a>
+      <a href="https://github.com/BrainSpace-app/BrainSpace">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div>
+      <span class="eyebrow">Free and open source · AGPL-3.0</span>
+      <h1>Flashcards that remember when you'll forget.</h1>
+      <p class="lead">BrainSpace is a spaced-repetition app for your desktop. It uses Anki's proven scheduler with FSRS-6, so every card comes back right before you would forget it.</p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/BrainSpace-app/BrainSpace/releases">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          Download
+        </a>
+        <a class="button" href="https://github.com/BrainSpace-app/BrainSpace">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+          Source code
+        </a>
+      </div>
+      <p class="platforms">For macOS, Windows and Linux.</p>
+    </div>
+
+    <div class="study" aria-hidden="true">
+      <div class="deck-behind"></div>
+      <div class="card">
+        <div class="card-top">
+          <span>Semester 2 › Analysis II</span>
+          <span class="counts"><span class="n">12</span><span class="l">3</span><span class="r">41</span></span>
+        </div>
+        <p class="question">What does Taylor's theorem say?</p>
+        <div class="divider"></div>
+        <p class="answer">A smooth function is approximated near <b>a</b> by its <b>Taylor polynomial</b>:<span class="formula">f(x) ≈ f(a) + f′(a)(x − a) + ½ f″(a)(x − a)² + …</span></p>
+        <div class="grades">
+          <div class="grade again">Again<small>1 min</small></div>
+          <div class="grade hard">Hard<small>8 min</small></div>
+          <div class="grade good">Good<small>3 d</small></div>
+          <div class="grade easy">Easy<small>9 d</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Everything a semester needs</h2>
+      <p class="section-lead">Built for students with many subjects, long decks and little time: organize everything, then study just what is due.</p>
+      <div class="features">
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><path d="M21 3v5h-5"/></svg></div>
+          <h3>Proven scheduling</h3>
+          <p>A port of Anki's v3 scheduler with FSRS-6 or SM-2, learning steps, daily limits and leech detection.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div>
+          <h3>Nested decks</h3>
+          <p>Degree, semester, subject, unit: decks nest to any depth, and studying a deck includes its subdecks.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></div>
+          <h3>Deck dashboards</h3>
+          <p>Progress, today's counts, an activity heatmap and statistics, in a layout you arrange yourself.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg></div>
+          <h3>Rich cards</h3>
+          <p>Formulas with MathJax, highlighted code, tables, colors and images, cropped right when you add them.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2"/></svg></div>
+          <h3>Share decks</h3>
+          <p>Send a deck as a <code>.bsdeck</code> file. A newer version updates your friend's copy and keeps what they have learned.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></div>
+          <h3>Bring your Anki decks</h3>
+          <p>Import <code>.apkg</code> packages with their images and progress, or CSV and TSV files.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6Z"/></svg></div>
+          <h3>Study sheets</h3>
+          <p>Print a deck as a PDF, with the answers below each card or at the end of each topic.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+          <h3>Voice quizzes</h3>
+          <p>On macOS, the app asks each card out loud, listens to your answer and grades it. Uses your OpenAI key.</p>
+        </div>
+        <div class="feature">
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9Z"/></svg></div>
+          <h3>Local and private</h3>
+          <p>Your cards live in a SQLite database on your computer. No account, no cloud, no tracking.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="assistant">
+    <div class="wrap split">
+      <div>
+        <h2>A study assistant with your own Claude</h2>
+        <p class="section-lead">Ask about a deck or a single card, let it quiz you, or have it write new cards. It runs on your Claude subscription through Claude Code, so there is no extra account.</p>
+        <ul class="checks">
+          <li><div><b>Explains with your material</b><span>Attach decks and cards with @, or images and PDFs, and it answers from them.</span></div></li>
+          <li><div><b>Creates cards for you</b><span>New cards go straight into the deck you choose.</span></div></li>
+          <li><div><b>Asks before it changes anything</b><span>Edits, deletions and study ratings need your approval, and can be undone.</span></div></li>
+        </ul>
+      </div>
+      <div class="chat" aria-hidden="true">
+        <div class="bubble me"><span class="chip">@Analysis II</span>Make me 3 cards about the Fubini theorem.</div>
+        <div class="tool">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+          Added 3 cards to Semester 2 › Analysis II
+        </div>
+        <div class="bubble ai">Done. They cover when you may swap the order of integration, the conditions it needs, and a classic counterexample. Want me to quiz you on them?</div>
+        <div class="bubble me">Yes, one at a time.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="get">
+    <div class="wrap">
+      <h2>Get BrainSpace</h2>
+      <p class="section-lead">Download the package for your system, or build it yourself.</p>
+      <div class="steps">
+        <div class="step">
+          <h3>Download</h3>
+          <p>Get the <code>.dmg</code> for macOS, the installer for Windows, or the <code>.deb</code> and AppImage for Linux from the <a href="https://github.com/BrainSpace-app/BrainSpace/releases">releases</a>.</p>
+        </div>
+        <div class="step">
+          <h3>Import or create</h3>
+          <p>Start with your Anki decks, a CSV file, a deck someone shared, or your first card.</p>
+        </div>
+        <div class="step">
+          <h3>Or build it</h3>
+          <p>With Node 24 and pnpm:</p>
+          <pre>pnpm install
+pnpm dev</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>BrainSpace is licensed under the <a href="https://github.com/BrainSpace-app/BrainSpace/blob/main/LICENSE">AGPL-3.0-or-later</a>. The scheduler is ported from Anki and fsrs-rs.</span>
+    <span><a href="https://github.com/BrainSpace-app/BrainSpace">GitHub</a> · <a href="https://github.com/BrainSpace-app/BrainSpace/issues">Report an issue</a></span>
+  </div>
+</footer>
+</body>
+</html>

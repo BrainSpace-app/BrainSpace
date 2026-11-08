@@ -39,7 +39,7 @@ jobs:
         run: |
           code=true
           if [ "$EVENT" = pull_request ] && paths=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$paths" ]; then
-            printf '%s\n' "$paths" | grep -qvE '^(specs/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' || code=false
+            printf '%s\n' "$paths" | grep -qvE '^(specs/|site/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' || code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
