@@ -138,6 +138,14 @@ section { padding: 4.5rem 0; border-top: 1px solid var(--border); }
 #about .section-lead { margin-bottom: 1rem; }
 #about .section-lead + .section-lead { margin-bottom: 0; }
 
+/* the slogan as an equation */
+.equation { padding: 5rem 0; text-align: center; }
+.equation::before { content: ""; position: absolute; z-index: -1; inset: 10% 15%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--peach) 14%, transparent), color-mix(in srgb, var(--halo) 14%, transparent) 60%, transparent); filter: blur(30px); pointer-events: none; }
+.formula-line { margin: 0; font: 700 clamp(1.75rem, 4.6vw, 3rem)/1.2 var(--display); letter-spacing: -0.02em; color: var(--cream); text-wrap: balance; }
+.formula-line > span { white-space: nowrap; display: inline-block; }
+.formula-line i { font-style: normal; font-family: var(--mono); font-weight: 400; color: var(--coral); margin: 0 0.25em; }
+.formula-line strong { font-weight: 700; background: linear-gradient(180deg, #f9a882, #ec6f50); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
 /* get it */
 .steps { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); counter-reset: step; }
 .step { background: var(--surface); border: 1px solid var(--border); border-radius: 1rem; padding: 1.4rem; counter-increment: step; }
