@@ -47,10 +47,30 @@
       </div>
       <p class="platforms">For macOS, Windows and Linux.</p>
     </div>
-    <figure class="macbook hero-mac">
+    <div class="orbit-stage">
+      <svg class="orbit" viewBox="0 0 1200 660" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="orbit-ring" gradientUnits="userSpaceOnUse" x1="52" y1="446" x2="1148" y2="214">
+            <stop offset="0" stop-color="#b3aca5" stop-opacity="0.35" />
+            <stop offset="0.45" stop-color="#f6eadc" stop-opacity="0.75" />
+            <stop offset="1" stop-color="#fff4e4" />
+          </linearGradient>
+          <radialGradient id="orbit-moon" cx="0.4" cy="0.35" r="0.7">
+            <stop offset="0" stop-color="#ffe9a6" />
+            <stop offset="0.6" stop-color="#f9c74a" />
+            <stop offset="1" stop-color="#e9a623" />
+          </radialGradient>
+          <filter id="orbit-glow" x="-10%" y="-40%" width="120%" height="180%"><feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#ffe2c0" flood-opacity="0.45" /></filter>
+          <filter id="moon-glow" x="-200%" y="-200%" width="500%" height="500%"><feDropShadow dx="0" dy="0" stdDeviation="9" flood-color="#ffc23a" flood-opacity="0.85" /></filter>
+        </defs>
+        <ellipse cx="600" cy="330" rx="560" ry="150" transform="rotate(-12 600 330)" fill="none" stroke="url(#orbit-ring)" stroke-width="2.5" filter="url(#orbit-glow)" />
+        <circle cx="1147.8" cy="213.6" r="11" fill="url(#orbit-moon)" filter="url(#moon-glow)" />
+      </svg>
+      <figure class="macbook hero-mac">
         <div class="mb-screen"><img src="screenshots/home.webp" width="2000" height="1250" alt="The BrainSpace home screen with recently studied decks, today’s counts and progress" fetchpriority="high" decoding="async"></div>
         <div class="mb-base"></div>
       </figure>
+    </div>
   </div>
 
   </div>

@@ -32,6 +32,25 @@
 <main>
   <div class="hero-space">
   <div class="wrap page-head">
+    <svg class="orbit orbit-small" viewBox="0 0 1200 660" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="road-ring" gradientUnits="userSpaceOnUse" x1="52" y1="446" x2="1148" y2="214">
+          <stop offset="0" stop-color="#b3aca5" stop-opacity="0.35" />
+          <stop offset="0.45" stop-color="#f6eadc" stop-opacity="0.75" />
+          <stop offset="1" stop-color="#fff4e4" />
+        </linearGradient>
+        <radialGradient id="road-moon" cx="0.4" cy="0.35" r="0.7">
+          <stop offset="0" stop-color="#ffe9a6" />
+          <stop offset="0.6" stop-color="#f9c74a" />
+          <stop offset="1" stop-color="#e9a623" />
+        </radialGradient>
+        <filter id="road-glow" x="-10%" y="-40%" width="120%" height="180%"><feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#ffe2c0" flood-opacity="0.45" /></filter>
+        <filter id="road-moon-glow" x="-200%" y="-200%" width="500%" height="500%"><feDropShadow dx="0" dy="0" stdDeviation="9" flood-color="#ffc23a" flood-opacity="0.85" /></filter>
+      </defs>
+      <ellipse cx="600" cy="330" rx="560" ry="150" transform="rotate(-12 600 330)" fill="none" stroke="url(#road-ring)" stroke-width="2.5" filter="url(#road-glow)" />
+      <circle cx="1147.8" cy="213.6" r="11" fill="url(#road-moon)" filter="url(#road-moon-glow)" />
+    </svg>
+
     <span class="eyebrow">Roadmap</span>
     <h1>Where BrainSpace is going</h1>
     <p class="lead">What we have shipped, what we are working on next, and the ideas we have for later. Plans change as we learn what helps most, and your ideas shape them.</p>

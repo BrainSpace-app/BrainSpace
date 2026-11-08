@@ -39,10 +39,11 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; overflow-x: clip; background: var(--void); }
+html { -webkit-text-size-adjust: 100%; overflow-x: clip; background: var(--deep-space); }
 body {
   margin: 0;
-  background: var(--bg);
+  /* the colour sits on html, so the fixed starfield (body::before) shows through */
+  background: transparent;
   color: var(--text);
   font: 400 1rem/1.6 var(--body);
   -webkit-font-smoothing: antialiased;
@@ -88,18 +89,25 @@ nav a[aria-current] { font-weight: 600; }
 .button.small { padding: 0.45rem 0.9rem; font-size: 0.88rem; border-radius: 0.6rem; white-space: nowrap; }
 .button svg { width: 1.1rem; height: 1.1rem; }
 
-/* hero: the tile's radial gradient, a handful of stars, and a warm glow from the screen */
-.hero-space { position: relative; isolation: isolate; background: radial-gradient(120% 75% at 50% 0%, var(--nebula), var(--deep-space) 55%, var(--deep-space)); }
-.hero-space::before {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(1.5px 1.5px at 12% 18%, var(--stardust), transparent),
-    radial-gradient(1px 1px at 27% 41%, color-mix(in srgb, var(--stardust) 70%, transparent), transparent),
-    radial-gradient(2px 2px at 83% 14%, var(--stardust), transparent),
-    radial-gradient(1px 1px at 71% 33%, color-mix(in srgb, var(--stardust) 60%, transparent), transparent),
-    radial-gradient(1.5px 1.5px at 92% 47%, color-mix(in srgb, var(--stardust) 80%, transparent), transparent),
-    radial-gradient(1px 1px at 6% 56%, color-mix(in srgb, var(--stardust) 50%, transparent), transparent);
+/* space: a starfield like the icon's, fixed behind the whole page, and the icon's blue halo as soft nebulae */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: url(stars.svg) center / cover no-repeat; opacity: 0.9; }
+.hero-space { position: relative; isolation: isolate; background: radial-gradient(70% 55% at 50% 38%, color-mix(in srgb, var(--halo) 30%, transparent), transparent 70%), radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--nebula) 85%, transparent), transparent 65%); }
+section { position: relative; isolation: isolate; }
+#tour::before, #features::before, #assistant::before, #about::before, .stage::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none; width: 46rem; height: 46rem; max-width: 100%; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--halo) 22%, transparent), transparent); filter: blur(20px);
 }
+#tour::before { top: 10%; left: -14rem; }
+#features::before { top: -6rem; right: -12rem; }
+#assistant::before { top: 0; right: 10%; }
+#about::before { bottom: -10rem; left: -10rem; }
+.stage::before { top: -8rem; right: -16rem; }
+.stage:nth-of-type(even)::before { right: auto; left: -16rem; }
+
+/* the hero's orbit: the icon's ring and amber moon, passing behind the MacBook */
+.orbit-stage { position: relative; isolation: isolate; max-width: 62rem; margin: 0 auto; }
+.orbit { position: absolute; z-index: -1; left: -15%; width: 130%; top: -6%; height: auto; pointer-events: none; overflow: visible; }
+
 .hero { padding-top: 3.5rem; padding-bottom: 3rem; }
 @media (min-width: 56rem) { .hero { padding-top: 5.5rem; } }
 .hero-text { text-align: center; max-width: 48rem; margin: 0 auto 3.5rem; }
@@ -109,6 +117,7 @@ nav a[aria-current] { font-weight: 600; }
 
 /* sections */
 section { padding: 4.5rem 0; border-top: 1px solid var(--border); }
+.feature, .step, .item { backdrop-filter: blur(2px); }
 .features { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
 .feature { background: var(--surface); border: 1px solid var(--border); border-radius: 1rem; padding: 1.4rem; }
 .feature .icon { width: 2.4rem; height: 2.4rem; border-radius: 0.65rem; background: var(--coral-soft); color: var(--coral); display: grid; place-items: center; margin-bottom: 1rem; }
@@ -131,7 +140,7 @@ section { padding: 4.5rem 0; border-top: 1px solid var(--border); }
 .step p { margin: 0; color: var(--muted); font-size: 0.95rem; }
 pre { margin: 0.8rem 0 0; background: var(--void); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.7rem 0.9rem; overflow-x: auto; font-size: 0.875rem; line-height: 1.5; color: var(--sand); }
 
-footer { border-top: 1px solid var(--border); padding: 2rem 0 3rem; color: var(--muted); font-size: 0.875rem; background: var(--void); }
+footer { border-top: 1px solid var(--border); padding: 2rem 0 3rem; color: var(--muted); font-size: 0.875rem; background: color-mix(in srgb, var(--void) 70%, transparent); }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 1rem 2rem; justify-content: space-between; }
 footer a { color: var(--ash); }
 footer a:hover { color: var(--cream); }
@@ -141,6 +150,9 @@ footer a:hover { color: var(--cream); }
 @media (min-width: 56rem) { .page-head { padding-top: 4.5rem; padding-bottom: 3rem; } }
 .page-head h1 { margin: 0.8rem 0 0.8rem; }
 .page-head .lead { margin: 0; }
+.page-head { position: relative; isolation: isolate; }
+.orbit-small { left: auto; right: -4rem; top: 1.5rem; width: 34rem; opacity: 0.85; }
+@media (max-width: 64rem) { .orbit-small { display: none; } }
 .legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin-top: 1.5rem; font-size: 0.875rem; color: var(--muted); }
 .legend > span { display: inline-flex; align-items: center; gap: 0.45rem; }
 .stage { padding: 3rem 0; }
@@ -174,6 +186,7 @@ a.tag:hover { color: var(--cream); border-color: var(--border-strong); }
 .mb-base { position: relative; height: 0; padding-top: 2.4%; margin: 0 -7%; background: linear-gradient(#636878, #3c4050 55%, #262936); border-radius: 0.2rem 0.2rem 45% 45% / 0.2rem 0.2rem 100% 100%; box-shadow: 0 14px 24px -12px #05060c99; }
 .mb-base::before { content: ""; position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 15%; height: 45%; background: linear-gradient(#2a2d3a, #4a4f60); border-radius: 0 0 0.6rem 0.6rem; }
 .hero-mac { max-width: 62rem; margin: 0 auto; }
+.hero-mac::before { z-index: -2; }
 
 /* three short promises under the hero */
 .pillars { border-top: 0; padding: 1.5rem 0 4.5rem; }
