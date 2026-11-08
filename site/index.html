@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BrainSpace – Flashcards that remember for you</title>
-<meta name="description" content="BrainSpace is a free spaced-repetition flashcard app for macOS, Windows and Linux, with Anki's scheduler, FSRS-6, deck dashboards and a study assistant.">
+<title>BrainSpace – Your study companion</title>
+<meta name="description" content="BrainSpace is a free study app for macOS, Windows and Linux that stays with you through your whole degree: flashcards with Anki's scheduler and FSRS-6, dashboards for your ideas, and a study assistant.">
 <meta name="theme-color" content="#5b5bf0">
 <meta property="og:title" content="BrainSpace">
 <meta property="og:description" content="Spaced-repetition flashcards for macOS, Windows and Linux.">
@@ -15,59 +15,140 @@
 <body>
 <header>
   <div class="wrap">
-    <a class="brand" href="./"><img src="icon.svg" alt="">BrainSpace</a>
-    <nav>
-      <a class="optional" href="#features">Features</a>
-      <a class="optional" href="#about">About</a>
-      <a href="roadmap.html">Roadmap</a>
-      <a href="#get">Get BrainSpace</a>
-      <a class="optional" href="https://github.com/BrainSpace-app/BrainSpace">GitHub</a>
-    </nav>
+    <div class="head-left">
+      <a class="brand" href="./"><img src="icon.svg" alt="">BrainSpace</a>
+      <nav>
+        <a href="./" aria-current="page">Home</a>
+        <a class="optional" href="#tour">Tour</a>
+        <a class="optional" href="#features">Features</a>
+        <a class="optional" href="#about">About</a>
+        <a href="roadmap.html">Roadmap</a>
+      </nav>
+    </div>
+    <a class="button small" href="#get">Get BrainSpace</a>
   </div>
 </header>
 
 <main>
   <div class="wrap hero">
-    <div>
-      <span class="eyebrow">Free and open source · AGPL-3.0</span>
-      <h1>Flashcards that remember when you'll forget.</h1>
-      <p class="lead">BrainSpace is a spaced-repetition app for your desktop. It uses Anki's proven scheduler with FSRS-6, so every card comes back right before you would forget it.</p>
+    <div class="hero-text">
+      <span class="eyebrow">Free and open source · Made by students</span>
+      <h1>Your study companion, from the first lecture to the last exam.</h1>
+      <p class="lead">BrainSpace stays with you through your whole degree. It helps you learn the way memory works best, and gives every subject a dashboard for your plans, notes and ideas.</p>
       <div class="actions">
         <a class="button primary" href="https://github.com/BrainSpace-app/BrainSpace/releases">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
           Download
         </a>
-        <a class="button" href="https://github.com/BrainSpace-app/BrainSpace">
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
-          Source code
-        </a>
+        <a class="button" href="#tour">Take the tour</a>
       </div>
       <p class="platforms">For macOS, Windows and Linux.</p>
     </div>
+    <figure class="macbook hero-mac">
+        <div class="mb-screen"><img src="screenshots/home.webp" width="2000" height="1250" alt="The BrainSpace home screen with recently studied decks, today’s counts and progress" fetchpriority="high" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+  </div>
 
-    <div class="study" aria-hidden="true">
-      <div class="deck-behind"></div>
-      <div class="card">
-        <div class="card-top">
-          <span>Semester 2 › Analysis II</span>
-          <span class="counts"><span class="n">12</span><span class="l">3</span><span class="r">41</span></span>
-        </div>
-        <p class="question">What does Taylor's theorem say?</p>
-        <div class="divider"></div>
-        <p class="answer">A smooth function is approximated near <b>a</b> by its <b>Taylor polynomial</b>:<span class="formula">f(x) ≈ f(a) + f′(a)(x − a) + ½ f″(a)(x − a)² + …</span></p>
-        <div class="grades">
-          <div class="grade again">Again<small>1 min</small></div>
-          <div class="grade hard">Hard<small>8 min</small></div>
-          <div class="grade good">Good<small>3 d</small></div>
-          <div class="grade easy">Easy<small>9 d</small></div>
-        </div>
+  <section class="pillars">
+    <div class="wrap">
+      <div class="pillar">
+        <b>For your whole degree</b>
+        <span>Semesters, subjects and units nest into one library that grows with you, year after year.</span>
+      </div>
+      <div class="pillar">
+        <b>Learn at the right moment</b>
+        <span>Anki's scheduler with FSRS-6 brings each card back right before you would forget it.</span>
+      </div>
+      <div class="pillar">
+        <b>All your ideas in one place</b>
+        <span>Dashboards hold exam dates, plans, notes and images next to your progress.</span>
       </div>
     </div>
-  </div>
+  </section>
+
+  <section id="tour">
+    <div class="wrap">
+      <h2>A look inside</h2>
+      <p class="section-lead">Real screens from BrainSpace, with a semester of studying in it.</p>
+
+      <div class="tour-row">
+        <div class="tour-text">
+          <span class="eyebrow">Dashboards</span>
+          <h3>Collect all your ideas</h3>
+          <p>Every deck has a dashboard you arrange yourself. Put your exam dates, study plans and ideas next to today's cards, your progress and your subjects.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="screenshots/ideas.webp" width="2000" height="1250" alt="A semester dashboard with exam dates, ideas, today’s counts, progress and subjects" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+
+      <div class="tour-row flip">
+        <div class="tour-text">
+          <span class="eyebrow">Studying</span>
+          <h3>Learn just what is due</h3>
+          <p>Think of the answer, reveal it, and say how well you knew it. BrainSpace schedules the next review for you, with formulas set like in your lecture notes.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="screenshots/study.webp" width="2000" height="1250" alt="Studying an Analysis II card with a formula and the four grade buttons" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+
+      <div class="tour-row">
+        <div class="tour-text">
+          <span class="eyebrow">Every subject</span>
+          <h3>A home for each course</h3>
+          <p>Give each subject its own icon, background and description, from Analysis to MOSES and FOP to your Italian class.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="screenshots/deck.webp" width="2000" height="1250" alt="The Analysis II dashboard with a background image, description, today’s counts and progress" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+
+      <div class="tour-row flip">
+        <div class="tour-text">
+          <span class="eyebrow">Cards</span>
+          <h3>Cards for any subject</h3>
+          <p>Write formulas, code with highlighting, tables and images, right in the card editor.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="screenshots/editor.webp" width="2000" height="1250" alt="The card editor with a Racket code block for the FOP course" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+
+      <div class="tour-row">
+        <div class="tour-text">
+          <span class="eyebrow">Progress</span>
+          <h3>See yourself improve</h3>
+          <p>A year of study days at a glance, with your daily average, streaks and how much you remember.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="screenshots/activity.webp" width="2000" height="1250" alt="The activity heatmap with daily average, days learned and streaks" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+
+      <div class="tour-row flip">
+        <div class="tour-text">
+          <span class="eyebrow">Light and dark</span>
+          <h3>Easy on the eyes, late at night</h3>
+          <p>BrainSpace follows your system's appearance, with your own accent color and background tint.</p>
+        </div>
+        <figure class="macbook">
+        <div class="mb-screen"><img src="screenshots/italiano-dark.webp" width="2000" height="1250" alt="The Italiano A2 dashboard in dark mode" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
+      </div>
+    </div>
+  </section>
 
   <section id="features">
     <div class="wrap">
-      <h2>Everything a semester needs</h2>
+      <h2>Everything your studies need</h2>
       <p class="section-lead">Built for students with many subjects, long decks and little time: organize everything, then study just what is due.</p>
       <div class="features">
         <div class="feature">
@@ -130,15 +211,10 @@
           <li><div><b>Asks before it changes anything</b><span>Edits, deletions and study ratings need your approval, and can be undone.</span></div></li>
         </ul>
       </div>
-      <div class="chat" aria-hidden="true">
-        <div class="bubble me"><span class="chip">@Analysis II</span>Make me 3 cards about the Fubini theorem.</div>
-        <div class="tool">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
-          Added 3 cards to Semester 2 › Analysis II
-        </div>
-        <div class="bubble ai">Done. They cover when you may swap the order of integration, the conditions it needs, and a classic counterexample. Want me to quiz you on them?</div>
-        <div class="bubble me">Yes, one at a time.</div>
-      </div>
+      <figure class="macbook">
+        <div class="mb-screen"><img src="screenshots/assistant.webp" width="2000" height="1250" alt="The study companion next to the Analysis II deck, explaining Fubini’s theorem and adding three cards" loading="lazy" decoding="async"></div>
+        <div class="mb-base"></div>
+      </figure>
     </div>
   </section>
 
