@@ -74,6 +74,7 @@ describe('the help in the repository', () => {
   it('has the sections the app links to', () => {
     const sources = import.meta.glob<string>('./**/*.tsx', { query: '?raw', import: 'default', eager: true })
     const targets = Object.values(sources).flatMap((source) => [...source.matchAll(/<HelpLink to="([^"]+)"/g)].map((m) => m[1]))
+    expect(targets.length).toBeGreaterThanOrEqual(6)
     for (const to of [...targets, ...TOPICS.flatMap((t) => [...t.markdown.matchAll(/\]\(help:([^)]+)\)/g)].map((m) => m[1]))]) {
       const found = findHelp(to)
       expect(found, to).toBeDefined()
