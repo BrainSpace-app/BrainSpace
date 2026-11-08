@@ -134,7 +134,9 @@ section { padding: 4.5rem 0; border-top: 1px solid var(--border); }
 .checks li::before { content: ""; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--coral-soft) center / 0.8rem no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23EF7D5F' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E"); margin-top: 0.15rem; }
 .checks b { display: block; font-weight: 600; }
 .checks span { color: var(--muted); font-size: 0.95rem; }
-.about-title { margin-top: 0.8rem; }
+.about-title { margin-top: 0.8rem; text-wrap: balance; }
+#about .section-lead { margin-bottom: 1rem; }
+#about .section-lead + .section-lead { margin-bottom: 0; }
 
 /* get it */
 .steps { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); counter-reset: step; }
