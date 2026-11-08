@@ -206,5 +206,9 @@ a.tag:hover { color: var(--cream); border-color: var(--border-strong); }
 }
 .tour-text h3 { font-size: 1.5rem; line-height: 1.25; letter-spacing: -0.01em; font-weight: 500; margin: 0.6rem 0 0.6rem; }
 .tour-text p { color: var(--muted); margin: 0; font-size: 1.02rem; }
+/* the closing statement of the tour */
+.statement { max-width: 44rem; margin: 2.5rem auto 0; padding: 3rem 0 1rem; text-align: center; }
+.statement h3 { font-size: clamp(1.75rem, 4.5vw, 2.25rem); line-height: 1.15; letter-spacing: -0.015em; font-weight: 700; margin: 0.7rem 0 0.9rem; }
+.statement p { color: var(--muted); font-size: 1.1rem; margin: 0; }
 #assistant .split { align-items: center; }
 @media (min-width: 52rem) { #assistant .split { grid-template-columns: 1fr 1.5fr; } }
