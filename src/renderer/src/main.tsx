@@ -16,6 +16,7 @@ if (navigator.userAgent.includes('Mac')) document.documentElement.dataset.mac = 
 // Linux draws the window with WebKitGTK, which scrolls slowly under blur and large shadows (see styles.css)
 else if (navigator.userAgent.includes('Linux')) document.documentElement.dataset.linux = ''
 import './styles.css'
+import './css/chat.module.css'
 
 // A file dropped outside an editor would otherwise open in the window
 for (const type of ['dragover', 'drop'])

@@ -80,6 +80,21 @@ Look at the existing decks first (list_decks, get_deck) and keep to their style 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
 function buildServer(service: Service, media: MediaStore, changed: () => void): McpServer {
   const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: CARD_GUIDE })
+  registerTools(server, service, media, changed, { addImage: true })
+  return server
+}
+
+/**
+ * Registers BrainSpace's tools on an MCP server: the external HTTP server's, or the study assistant's in-process
+ * one (chat.ts), which leaves out add_image because it reads files and the web.
+ */
+export function registerTools(
+  server: Pick<McpServer, 'registerTool'>,
+  service: Service,
+  media: MediaStore,
+  changed: () => void,
+  { addImage }: { addImage: boolean }
+): void {
   const deckId = z.number().int().describe('A deck id, from list_decks')
   const ids = z.array(z.number().int()).min(1).max(1000).describe('Card ids, from search_cards')
   // each change is shown in the app right away
@@ -264,7 +279,7 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
       text(changing(() => service.addCards(deck, cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back) })))))
   )
 
-  server.registerTool(
+  if (addImage) server.registerTool(
     'add_image',
     {
       description: `${description('add_image')} Returns the file name and the <img> tag to put into a card's front or back with add_cards or update_card.`,
@@ -407,8 +422,6 @@ function buildServer(service: Service, media: MediaStore, changed: () => void): 
       return text(leech ? 'Answered. The card is now a leech (forgotten again and again) and was tagged "leech".' : 'Answered.')
     }
   )
-
-  return server
 }
 
 /** Same length and content, without leaking where it differs. */

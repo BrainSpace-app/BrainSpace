@@ -1,6 +1,7 @@
 import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQuestion, DialogStatus, ListenEvent } from './dialog'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
+import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
 import type { Rating } from './scheduler'
 import type { WindowAction } from './shortcuts'
 
@@ -14,6 +15,9 @@ export const setMediaBase = (base: string): void => {
   mediaBase = base
 }
 export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURIComponent(name)}`
+/** Files attached to conversations have their own storage, separate from card media. */
+export const chatFileUrl = (name: string): string => `${mediaBase}/chat/${encodeURIComponent(name)}`
+export const chatFileUploadUrl = (): string => `${mediaBase}/chat`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
 
@@ -266,6 +270,8 @@ export interface BrainSpaceApi {
   mediaBase(): Promise<string>
   /** Puts text on the clipboard (the window's own clipboard API is not available to it). */
   copyText(text: string): Promise<void>
+  /** Opens a web or mail link in the system's browser or mail app. */
+  openExternal(url: string): Promise<void>
   decks(): Promise<DeckInfo[]>
   /** The ids of the decks studied last, newest first. */
   recentDecks(): Promise<number[]>
@@ -390,6 +396,33 @@ export interface BrainSpaceApi {
   dialogStopSaying(): Promise<void>
   /** Partial text while `dialogListen` runs. Returns the unsubscribe function. */
   onDialogListening(handler: (event: ListenEvent) => void): () => void
+
+  /** The installed Claude Code the study assistant uses. */
+  chatClaudeStatus(): Promise<ClaudeStatus>
+  /** Uses Claude Code at this path; null finds it on PATH again. */
+  chatSetClaudePath(path: string | null): Promise<ClaudeStatus>
+  /** The study assistant's conversations, the latest first. */
+  chatConversations(): Promise<Conversation[]>
+  chatCreate(): Promise<Conversation>
+  chatRename(id: number, title: string): Promise<Conversation>
+  chatDelete(id: number): Promise<void>
+  /** A page of the newest messages before `beforeId`, oldest first; null for the newest. */
+  chatMessages(id: number, beforeId: number | null): Promise<ChatPage>
+  /** Saves the learner's message and starts the answer, which comes through `onChatEvent`. */
+  chatSend(id: number, text: string, attachments: ChatAttachment[]): Promise<ChatMessage>
+  /** Stops the running answer; changes made so far stay. */
+  chatStop(id: number): Promise<void>
+  /** Accepts or declines a change preview. */
+  chatDecide(approvalId: string, allow: boolean): Promise<void>
+  /** Change previews waiting in the conversation. */
+  chatApprovals(id: number): Promise<ChangePreview[]>
+  /** null: Claude Code's default model. */
+  chatSetModel(id: number, model: string | null): Promise<Conversation>
+  /** The models Claude Code offers; empty until a conversation ran. */
+  chatModels(): Promise<ChatModel[]>
+  /** Takes back what a tool row of the conversation changed. */
+  chatUndo(messageId: number, conversationId: number): Promise<ChatMessage>
+  onChatEvent(handler: (event: ChatEvent) => void): () => void
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void
