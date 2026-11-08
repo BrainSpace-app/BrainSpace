@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="100 100 824 824">
+<defs>
+<radialGradient id="logo-tile" gradientUnits="userSpaceOnUse" cx="512" cy="380" r="700">
+  <stop offset="0" stop-color="#24305a" />
+  <stop offset="0.55" stop-color="#111729" />
+  <stop offset="1" stop-color="#080a12" />
+</radialGradient>
+<linearGradient id="logo-ring" gradientUnits="userSpaceOnUse" x1="169" y1="710" x2="835" y2="494">
+  <stop offset="0" stop-color="#dcd2c9" />
+  <stop offset="0.4" stop-color="#f6eadc" />
+  <stop offset="1" stop-color="#fff4e4" />
+</linearGradient>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="190" fill="url(#logo-tile)" />
+<path d="M169 710A350 108 -18 0 1 835 494" fill="none" stroke="#8e8985" stroke-width="34" />
+<rect x="291" y="321" width="322" height="418" rx="40" fill="#e46c51" transform="rotate(-16 452 530)" />
+<rect x="411" y="321" width="322" height="418" rx="40" fill="#f29878" transform="rotate(14 572 530)" />
+<rect x="347" y="291" width="330" height="428" rx="44" fill="#fdf1e6" />
+<path
+d="M512 372C525 439 533 448 594 462C533 476 525 485 512 552C499 485 491 476 430 462C491 448 499 439 512 372Z"
+fill="#f08560"
+/>
+<path d="M432 608H592" stroke="#4b5272" stroke-width="30" stroke-linecap="round" />
+<path d="M169 710A350 108 -18 0 0 835 494" fill="none" stroke="url(#logo-ring)" stroke-width="34" />
+<circle cx="835" cy="494" r="46" fill="#f9c74a" />
+</svg>

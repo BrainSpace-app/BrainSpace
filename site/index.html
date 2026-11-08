@@ -5,18 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BrainSpace – Your study companion</title>
 <meta name="description" content="BrainSpace is a free study app for macOS, Windows and Linux that stays with you through your whole degree: flashcards with Anki's scheduler and FSRS-6, dashboards for your ideas, and a study assistant.">
-<meta name="theme-color" content="#5b5bf0">
+<meta name="theme-color" content="#111729">
 <meta property="og:title" content="BrainSpace">
 <meta property="og:description" content="Spaced-repetition flashcards for macOS, Windows and Linux.">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <div class="wrap">
     <div class="head-left">
-      <a class="brand" href="./"><img src="icon.svg" alt="">BrainSpace</a>
+      <a class="brand" href="./"><img src="logo.svg" width="32" height="32" alt="">BrainSpace</a>
       <nav>
         <a href="./" aria-current="page">Home</a>
         <a class="optional" href="#tour">Tour</a>
@@ -30,6 +32,7 @@
 </header>
 
 <main>
+  <div class="hero-space">
   <div class="wrap hero">
     <div class="hero-text">
       <span class="eyebrow">Free and open source · Made by students</span>
@@ -48,6 +51,8 @@
         <div class="mb-screen"><img src="screenshots/home.webp" width="2000" height="1250" alt="The BrainSpace home screen with recently studied decks, today’s counts and progress" fetchpriority="high" decoding="async"></div>
         <div class="mb-base"></div>
       </figure>
+  </div>
+
   </div>
 
   <section class="pillars">

@@ -5,16 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roadmap – BrainSpace</title>
 <meta name="description" content="What the BrainSpace team has shipped, what we are working on next, and the ideas we have for later.">
-<meta name="theme-color" content="#5b5bf0">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#111729">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <div class="wrap">
     <div class="head-left">
-      <a class="brand" href="./"><img src="icon.svg" alt="">BrainSpace</a>
+      <a class="brand" href="./"><img src="logo.svg" width="32" height="32" alt="">BrainSpace</a>
       <nav>
         <a href="./">Home</a>
         <a class="optional" href="./#tour">Tour</a>
@@ -28,15 +30,17 @@
 </header>
 
 <main>
+  <div class="hero-space">
   <div class="wrap page-head">
     <span class="eyebrow">Roadmap</span>
     <h1>Where BrainSpace is going</h1>
     <p class="lead">What we have shipped, what we are working on next, and the ideas we have for later. Plans change as we learn what helps most, and your ideas shape them.</p>
     <div class="legend">
-      <span><span class="dot done" style="display:inline-block"></span> Shipped</span>
-      <span><span class="dot now" style="display:inline-block"></span> Next</span>
-      <span><span class="dot later" style="display:inline-block"></span> Later</span>
+      <span><span class="dot done"></span> Shipped</span>
+      <span><span class="dot now"></span> Next</span>
+      <span><span class="dot later"></span> Later</span>
     </div>
+  </div>
   </div>
 
   <section class="stage">
@@ -50,8 +54,8 @@
           <div class="meta"><a class="tag" href="https://github.com/BrainSpace-app/BrainSpace/issues/10">#10</a><a class="tag" href="https://github.com/BrainSpace-app/BrainSpace/issues/12">#12</a></div>
         </div>
         <div class="item">
-          <h3>A visual identity of its own</h3>
-          <p>A redesign with distinctive color themes, a consistent icon set, a logo and a mascot.</p>
+          <h3>The new look inside the app</h3>
+          <p>Bring the new brand into the app: distinctive color themes, a consistent icon set and a mascot.</p>
           <div class="meta"><a class="tag" href="https://github.com/BrainSpace-app/BrainSpace/issues/46">#46</a><a class="tag" href="https://github.com/BrainSpace-app/BrainSpace/issues/15">#15</a><a class="tag" href="https://github.com/BrainSpace-app/BrainSpace/issues/38">#38</a><a class="tag" href="https://github.com/BrainSpace-app/BrainSpace/issues/39">#39</a></div>
         </div>
         <div class="item">
@@ -127,6 +131,11 @@
       <div class="stage-head"><span class="dot done"></span><h2>Shipped</h2></div>
       <p>Recently finished.</p>
       <div class="items">
+        <div class="item">
+          <h3>Cards in orbit</h3>
+          <p>A new app icon and a brand style guide: flashcards in space, with an orbit and an amber moon.</p>
+          <div class="meta"><a class="tag" href="https://github.com/BrainSpace-app/BrainSpace/pull/56">#56</a></div>
+        </div>
         <div class="item">
           <h3>Study assistant</h3>
           <p>Ask about your decks, get quizzed and have cards written, with your own Claude subscription.</p>
