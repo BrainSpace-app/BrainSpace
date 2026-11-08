@@ -6,6 +6,7 @@ import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
 import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
+import { NotesTree } from './NotesTree'
 import { useContextMenu } from './RowMenu'
 import { DeckIcon, IconButton, NameForm } from './ui'
 import { keys } from '../platform'
@@ -30,6 +31,9 @@ export function Sidebar({
   onPrintDeck,
   onShareDeck,
   onImportDeckFile,
+  activeNote,
+  onOpenNote,
+  onNoteMoved,
   settingsOpen,
   reload,
   notify,
@@ -53,6 +57,10 @@ export function Sidebar({
   onShareDeck: (deck: DeckInfo) => void
   /** Asks for a deck file to import. */
   onImportDeckFile: () => void
+  activeNote: string | null
+  onOpenNote: (path: string) => void
+  /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
+  onNoteMoved: (from: string, to: string | null) => void
   settingsOpen: boolean
   reload: () => Promise<void>
   notify: Notify
@@ -359,6 +367,8 @@ export function Sidebar({
           {decks.length > 0 && (
             <p className="muted small tree-hint">Drag decks to nest them. Drop on “All decks” to move one back to the top.</p>
           )}
+
+          <NotesTree activePath={activeNote} onOpen={onOpenNote} onMoved={onNoteMoved} notify={notify} />
         </nav>
       )}
 

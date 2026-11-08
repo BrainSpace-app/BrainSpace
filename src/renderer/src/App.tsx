@@ -13,7 +13,7 @@ import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
-import { AssistantIcon, HomeIcon, GearIcon, MicIcon, StudyIcon } from './components/Icons'
+import { AssistantIcon, HomeIcon, GearIcon, MicIcon, NoteIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, type Crumb } from './components/TopBar'
@@ -22,6 +22,8 @@ import { Settings } from './views/Settings'
 import { Study } from './views/Study'
 import { Dialog } from './views/Dialog'
 import { Assistant } from './views/Assistant'
+import { Note } from './views/Note'
+import { isWithin, movedPath, noteName } from '../../shared/notes'
 import { askAbout } from './assistant'
 import { errorMessage, previewText, type Notify } from './util'
 
@@ -32,6 +34,7 @@ type Route =
   /** The dialog mode: studying by voice. */
   | { page: 'talk'; id: number }
   | { page: 'settings' }
+  | { page: 'note'; path: string }
 
 interface Toast {
   id: number
@@ -230,6 +233,17 @@ export function App() {
     }
   }
 
+  const openNote = (path: string): void => go({ page: 'note', path })
+
+  const noteMoved = (from: string, to: string | null): void =>
+    setHistory(({ stack, at }) => ({
+      at,
+      stack: stack.map((r): Route => {
+        if (r.page !== 'note' || !isWithin(r.path, from)) return r
+        return to === null ? { page: 'deck', id: null } : { page: 'note', path: movedPath(r.path, from, to) }
+      })
+    }))
+
   const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
 
   /** Opens the assistant about a card, or else a deck (null: no deck). */
@@ -243,7 +257,10 @@ export function App() {
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
   if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
-  else {
+  else if (route.page === 'note') {
+    const parts = route.path.split('/')
+    crumbs.push({ label: 'Notes', icon: <NoteIcon /> }, ...parts.map((part) => ({ label: noteName(part) })))
+  } else {
     const deck = deckOf(route.id)
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
@@ -275,6 +292,7 @@ export function App() {
         onAskAi={askAi}
         onShareDeck={setSharing}
         onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+        onOpenNote={openNote}
         reload={reload}
         notify={notify}
       />
@@ -304,6 +322,8 @@ export function App() {
         notify={notify}
       />
     )
+  } else if (route.page === 'note') {
+    content = <Note key={route.path} path={route.path} name={noteName(route.path.split('/').at(-1)!)} notify={notify} onOpenNote={openNote} />
   } else {
     content = (
       <Settings
@@ -329,6 +349,9 @@ export function App() {
         onPrintDeck={setPrinting}
         onShareDeck={setSharing}
         onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+        activeNote={route.page === 'note' ? route.path : null}
+        onOpenNote={openNote}
+        onNoteMoved={noteMoved}
         settingsOpen={route.page === 'settings'}
         reload={reload}
         notify={notify}
