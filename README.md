@@ -101,7 +101,8 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/shared/rpc.ts`, `wire.ts` - the messages between the main process and the window (bytes as base64)
 - `src/renderer/` - React UI; `bridge.ts` makes `window.api` from the RPC
-  - `views/` - the pages: deck dashboards, Study, Settings
+  - `views/` - the pages: deck dashboards, Study, Settings, Help
+  - `help.ts` - the help: the pages in `docs/help/` (Markdown, bundled into the app), their search, and the list of the menu's shortcuts; `components/HelpLink.tsx` is the "?" that shows a section
   - `components/` - dialogs (add cards, edit card, deck options), the sidebar, dashboard sections, and
     `ui.tsx` with small shared controls (icon button, segmented control, color swatches, name field, dialog buttons)
   - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
@@ -111,6 +112,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   TypeScript's JavaScript API, which TypeScript 7 (the project's `tsc`) no longer has
 - `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, native helpers, Info.plist and the About window's `resources/Credits.html`), and the packages, start check and binary check (see Packages and CI)
 - `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode, `icon-256.png` for Windows (its .ico takes at most 256 px)
+- `docs/help/` - the in-app help, one Markdown page per topic. Keys are written `[[⇧⌘N]]` and shown in the form of each system, links to other pages `[text](help:studying#deck-options)`; `<!-- menu-shortcuts -->` becomes the table of the menu's shortcuts
 - `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 
 ## How it works
