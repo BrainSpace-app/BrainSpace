@@ -1,15 +1,13 @@
 import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQuestion, DialogStatus, ListenEvent } from './dialog'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
+import type { NoteEntry } from './notes'
 import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
 import type { Rating } from './scheduler'
 import type { WindowAction } from './shortcuts'
 
 export type { Heatmap, Stats }
-/**
- * Card images are served from the media folder by a small server of the main process, on 127.0.0.1 with a
- * secret token in the path: `<base>/<file name>`. The window learns the base when it starts (`mediaBase`).
- */
+
 let mediaBase = ''
 export const setMediaBase = (base: string): void => {
   mediaBase = base
@@ -361,6 +359,25 @@ export interface BrainSpaceApi {
   mcpNewToken(): Promise<McpStatus>
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */
   windowAction(action: WindowAction): Promise<void>
+  /** The folder on disk that holds the Markdown notes. */
+  notesFolder(): Promise<string>
+  /** Asks for another notes folder and uses it from now on; null when cancelled. */
+  chooseNotesFolder(): Promise<string | null>
+  /** The notes folder's folders and `.md` files. */
+  noteTree(): Promise<NoteEntry[]>
+  readNote(path: string): Promise<string>
+  /** Saves an existing note; fails when it was moved or deleted meanwhile. */
+  writeNote(path: string, text: string): Promise<void>
+  /** Creates an empty note named `name`.md in `folder` ('' for the top level). Returns its path. */
+  createNote(folder: string, name: string): Promise<string>
+  /** Creates a folder in `parent`. Returns its path. */
+  createNoteFolder(parent: string, name: string): Promise<string>
+  /** Renames a note or folder in place. Returns its new path. */
+  renameNote(path: string, name: string): Promise<string>
+  /** Moves a note or folder to the system's Trash. */
+  deleteNote(path: string): Promise<void>
+  /** Shows a note or folder in Finder (Explorer, the file manager). */
+  revealNote(path: string): Promise<void>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */

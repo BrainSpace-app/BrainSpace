@@ -1,0 +1,38 @@
+import { Utils } from 'electrobun/main'
+import { Notes } from './notes'
+import type { Handlers } from './handlers'
+import type { Service } from './service'
+
+const FOLDER_SETTING = 'notesFolder'
+
+export function notesHandlers(service: Service, defaultFolder: string): Handlers {
+  const notes = (): Notes => {
+    const chosen = service.settings()[FOLDER_SETTING]
+    return new Notes(typeof chosen === 'string' && chosen ? chosen : defaultFolder)
+  }
+  return {
+    'notes:folder': () => notes().root,
+    'notes:chooseFolder': async (): Promise<string | null> => {
+      const [folder] = await Utils.openFileDialog({
+        startingFolder: notes().root,
+        canChooseFiles: false,
+        canChooseDirectory: true,
+        allowsMultipleSelection: false
+      })
+      if (!folder) return null
+      service.setSetting(FOLDER_SETTING, folder)
+      return folder
+    },
+    'notes:tree': () => notes().tree(),
+    'notes:read': (path: string) => notes().read(path),
+    'notes:write': (path: string, text: string) => notes().write(path, text),
+    'notes:createNote': (folder: string, name: string) => notes().createNote(folder, name),
+    'notes:createFolder': (parent: string, name: string) => notes().createFolder(parent, name),
+    'notes:rename': (path: string, name: string) => notes().rename(path, name),
+    'notes:delete': (path: string) => {
+      if (!path) throw new Error('The notes folder itself cannot be deleted')
+      if (!Utils.moveToTrash(notes().absolute(path))) throw new Error('Could not move it to the Trash')
+    },
+    'notes:reveal': (path: string) => Utils.showItemInFolder(notes().absolute(path))
+  }
+}

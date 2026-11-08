@@ -1,6 +1,6 @@
 // first: importing it starts the start check for CI, and imports run in this order, before this file's own code
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
-import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrobun/main'
+import Electrobun, { BrowserView, BrowserWindow, Utils, type RPCSchema } from 'electrobun/main'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +16,7 @@ import { DialogController } from './dialog'
 import { createHandlers, type Handlers } from './handlers'
 import { McpController } from './mcp'
 import { MediaStore } from './media'
+import { notesHandlers } from './notesHandlers'
 import { startMediaServer } from './mediaServer'
 import { buildMenu } from './menu'
 import { Service } from './service'
@@ -90,6 +91,8 @@ const takeOpenedFile = (): string | null => {
 
 const handlers: Handlers = {
   ...createHandlers({ service, store, media, mcp, voice, chat, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  // while developing (BRAINSPACE_DATA_DIR), notes stay in the data folder instead of Documents
+  ...notesHandlers(service, process.env.BRAINSPACE_DATA_DIR ? join(dataDir, 'notes') : join(Utils.paths.documents, 'BrainSpace Notes')),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }

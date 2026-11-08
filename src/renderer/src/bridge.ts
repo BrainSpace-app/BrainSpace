@@ -126,6 +126,17 @@ export const api: BrainSpaceApi = {
   chatModels: call('chat:models'),
   chatUndo: call('chat:undo'),
 
+  notesFolder: call('notes:folder'),
+  chooseNotesFolder: call('notes:chooseFolder'),
+  noteTree: call('notes:tree'),
+  readNote: call('notes:read'),
+  writeNote: call('notes:write'),
+  createNote: call('notes:createNote'),
+  createNoteFolder: call('notes:createFolder'),
+  renameNote: call('notes:rename'),
+  deleteNote: call('notes:delete'),
+  revealNote: call('notes:reveal'),
+
   onChatEvent: on<ChatEvent>('chat:event'),
   onDialogListening: on<ListenEvent>('dialog:listening'),
   onMenu: on<MenuCommand>('menu'),
