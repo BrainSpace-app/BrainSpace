@@ -1,0 +1,2 @@
+.note { width: 100%; max-width: 58rem; min-height: 100%; gap: 0.8rem; }
+.title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -0.035em; }

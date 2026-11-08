@@ -1,0 +1,66 @@
+.editor { min-width: 0; font-size: 1rem; }
+.editor :global(.cm-editor) { background: transparent; color: var(--text); }
+.editor :global(.cm-editor.cm-focused) { outline: none; }
+.editor :global(.cm-scroller) { overflow: visible; font-family: inherit; line-height: 1.75; }
+.editor :global(.cm-content) { padding: 0.8rem 0 40vh; caret-color: var(--accent); }
+.editor :global(.cm-line) { padding: 0; }
+.editor :global(.cm-cursor) { border-left: 2px solid var(--accent); }
+.editor :global(.cm-selectionBackground),
+.editor :global(.cm-focused .cm-selectionBackground) { background: var(--accent-soft) !important; }
+.editor :global(.cm-selectionMatch) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.editor :global(.cm-placeholder) { color: var(--muted); }
+.editor :global(.cm-panels) { position: sticky; top: 0; z-index: 2; background: var(--surface); color: var(--text); border-bottom: 1px solid var(--border); }
+.editor :global(.cm-panels-top) { border-bottom: 1px solid var(--border); }
+.editor :global(.cm-search) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; padding: 0.4rem 0; font-size: 0.85rem; }
+.editor :global(.cm-search input), .editor :global(.cm-search button) { font: inherit; }
+.editor :global(.cm-searchMatch) { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 2px; }
+.editor :global(.cm-tooltip) { border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); overflow: hidden; }
+.editor :global(.cm-tooltip-autocomplete > ul) { font-family: inherit; max-height: 16rem; }
+.editor :global(.cm-tooltip-autocomplete > ul > li) { padding: 0.3rem 0.75rem; }
+.editor :global(.cm-tooltip-autocomplete > ul > li[aria-selected]) { background: var(--accent-soft); color: var(--accent); }
+
+/* Markdown marks that still show (on the caret's line) stay quiet. */
+.editor :global(.tok-processingInstruction), .editor :global(.tok-meta) { color: var(--muted); }
+.editor :global(.tok-strong) { font-weight: 700; }
+.editor :global(.tok-emphasis) { font-style: italic; }
+.editor :global(.tok-strikethrough) { text-decoration: line-through; }
+.editor :global(.tok-heading) { font-weight: inherit; text-decoration: none; }
+.editor :global(.tok-url) { color: var(--muted); }
+
+.h1, .h2, .h3, .h4, .h5, .h6 { font-weight: 700; line-height: 1.3; }
+.h1 { font-size: 2em; letter-spacing: -0.03em; padding-top: 0.5em !important; }
+.h2 { font-size: 1.55em; letter-spacing: -0.02em; padding-top: 0.4em !important; }
+.h3 { font-size: 1.25em; padding-top: 0.3em !important; }
+.h4 { font-size: 1.1em; }
+.h5 { font-size: 1em; }
+.h6 { font-size: 0.95em; color: var(--muted); }
+
+.quote { border-left: 3px solid var(--accent); padding-left: 1rem !important; color: color-mix(in srgb, var(--text) 82%, var(--muted)); }
+.bullet { display: inline-block; width: 1ch; color: var(--accent); font-weight: 700; text-align: center; }
+.number { color: var(--accent); }
+.checkbox { width: 1em; height: 1em; margin: 0 0.4em 0 0; vertical-align: -0.12em; accent-color: var(--accent); cursor: pointer; }
+.done { color: var(--muted); text-decoration: line-through; }
+.rule { display: inline-block; width: 100%; height: 0; border-top: 1px solid var(--border); vertical-align: middle; }
+.image { display: block; max-width: 100%; border-radius: 0.4rem; }
+
+.link, .wikiLink { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 0.18em; cursor: pointer; }
+.link :global(.tok-url) { color: inherit; }
+.inlineCode { padding: 0.1em 0.3em; border-radius: 0.3em; background: var(--code-bg); color: var(--code-text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; }
+.inlineCode :global(.tok-processingInstruction) { color: var(--muted); }
+
+.code { background: var(--code-bg); color: var(--code-text); padding: 0 1rem !important; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; line-height: 1.6; }
+.codeStart { border-radius: 0.5rem 0.5rem 0 0; padding-top: 0.4rem !important; }
+.codeEnd { border-radius: 0 0 0.5rem 0.5rem; padding-bottom: 0.4rem !important; }
+.codeStart.codeEnd { border-radius: 0.5rem; }
+.codeInfo { float: right; color: var(--muted); font-size: 0.8em; }
+.code :global(.tok-keyword) { color: var(--code-keyword); }
+.code :global(.tok-typeName), .code :global(.tok-className) { color: var(--code-type); }
+.code :global(.tok-definition), .code :global(.tok-function) { color: var(--code-title); }
+.code :global(.tok-string), .code :global(.tok-regexp) { color: var(--code-string); }
+.code :global(.tok-number), .code :global(.tok-bool), .code :global(.tok-atom) { color: var(--code-number); }
+.code :global(.tok-comment) { color: var(--code-comment); font-style: italic; }
+.code :global(.tok-propertyName), .code :global(.tok-attributeName) { color: var(--code-attr); }
+.code :global(.tok-meta) { color: var(--code-meta); }
+
+.table { margin: 0.4rem 0; cursor: text; }
+.table table { margin: 0; }
