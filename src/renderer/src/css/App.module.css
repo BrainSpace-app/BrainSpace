@@ -4,4 +4,6 @@
   border: 0; border-radius: 0.5333rem; background: var(--accent-soft); color: var(--accent); -webkit-app-region: no-drag;
 }
 .companionToggle:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+/* Where it ends the top bar (no window buttons after it: macOS, Windows), it stays 1rem from the window's edge. */
+:global(.topbar-actions:last-child) > .companionToggle { margin-right: -0.3333rem; }
 .companionToggle svg { width: 1.1333rem; height: 1.1333rem; }

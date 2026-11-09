@@ -1,6 +1,6 @@
 import styles from '@/css/Assistant.module.css'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, EllipsisIcon, HistoryIcon, LayersIcon, LightbulbIcon, MessageCircleQuestionIcon, PanelRightCloseIcon, PlusIcon, TriangleAlertIcon, type LucideIcon } from 'lucide-react'
+import { ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, EllipsisIcon, HistoryIcon, LayersIcon, LightbulbIcon, MessageCircleQuestionIcon, PanelRightCloseIcon, PlusIcon, TriangleAlertIcon, XIcon, type LucideIcon } from 'lucide-react'
 import { useStickToBottomContext } from 'use-stick-to-bottom'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation'
 import { Message as ChatBubble, MessageAction, MessageActions, MessageContent } from '@/components/ai-elements/message'
@@ -221,7 +221,7 @@ export function Assistant({
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          <Button variant="ghost" size="icon-sm" className={styles.iconButton} title="Close companion" aria-label="Close study companion" onClick={onClose}><PanelRightCloseIcon /></Button>
+          <Button variant="ghost" size="icon-sm" className={styles.iconButton} title="Close companion" aria-label="Close study companion" onClick={onClose}>{windowControls ? <PanelRightCloseIcon /> : <XIcon />}</Button>
           {windowControls}
         </header>
 
