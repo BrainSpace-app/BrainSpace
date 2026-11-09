@@ -3,6 +3,7 @@ import { findHelp, renderHelp } from '../help'
 import { isMac } from '../platform'
 import { onHelpLink } from '../views/Help'
 import { Modal } from './Modal'
+import styles from '../css/Help.module.css'
 
 /** Opens the help page at a section, e.g. "studying#deck-options"; provided by App. */
 export const HelpContext = createContext<(to: string) => void>(() => {})
@@ -26,7 +27,7 @@ export function HelpLink({ to, label = 'Help' }: { to: string; label?: string })
     <>
       <button
         type="button"
-        className="help-link"
+        className={styles.link}
         title={label}
         aria-label={label}
         onClick={(e) => {
@@ -59,7 +60,7 @@ export function HelpLink({ to, label = 'Help' }: { to: string; label?: string })
           }
         >
           <div
-            className="help-text"
+            className={styles.text}
             onClick={onHelpLink(show)}
             // the section without its own heading, which is the dialog's title
             dangerouslySetInnerHTML={{

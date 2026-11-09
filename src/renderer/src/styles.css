@@ -1045,29 +1045,3 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 :root[data-linux] { --shadow: 0 1px 0.2rem #0000001f !important; }
 :root[data-linux] .topbar { backdrop-filter: none; background: var(--bg); }
 :root[data-linux] .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }
-
-/* The help (views/Help.tsx) and its "?" links (components/HelpLink.tsx) */
-.help { grid-template-columns: 14rem minmax(0, 1fr); align-items: start; }
-.help-nav { position: sticky; top: 2rem; display: grid; gap: 0.2rem; }
-.help-nav .search { margin-bottom: 0.6667rem; }
-.help-results { display: grid; gap: 0.5333rem; }
-.help-hit { display: grid; gap: 0.2667rem; text-align: left; padding: 0.8rem 1.0667rem; }
-.help-hit .help-snippet { font-weight: 400; }
-.help-text { line-height: 1.6; max-width: 46rem; }
-.help-text h1 { margin-top: 0; }
-.help-text h2 { margin-top: 2rem; font-size: 1.3rem; scroll-margin-top: 4.5rem; }
-.help-text h3 { margin-top: 1.4rem; font-size: 1.05rem; }
-.help-text kbd { margin: 0; white-space: nowrap; }
-.help-text table { border-collapse: collapse; margin: 0.8rem 0; }
-.help-text th, .help-text td { border-bottom: 1px solid var(--border); padding: 0.4rem 1.0667rem 0.4rem 0; text-align: left; vertical-align: top; }
-.help-text code { font-size: 0.9em; padding: 0.0667rem 0.3333rem; border-radius: 0.3333rem; background: var(--accent-soft); }
-.help-text pre { overflow-x: auto; padding: 0.8rem 1.0667rem; border-radius: 0.6rem; background: var(--accent-soft); }
-.help-text pre code { padding: 0; background: none; }
-.help-text a[data-help] { color: var(--accent); }
-.help-link {
-  display: inline-grid; place-items: center; width: 1.3333rem; height: 1.3333rem; padding: 0; margin-left: 0.4rem;
-  border-radius: 50%; font-size: 0.75rem; font-weight: 700; line-height: 1; color: var(--muted); vertical-align: middle;
-  flex-shrink: 0;
-}
-.help-link:hover { color: var(--accent); border-color: var(--accent); }
-@media (max-width: 50rem) { .help { grid-template-columns: minmax(0, 1fr); } .help-nav { position: static; } }

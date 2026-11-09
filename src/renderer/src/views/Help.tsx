@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { findHelp, renderHelp, searchHelp, TOPICS } from '../help'
 import { SearchIcon } from '../components/Icons'
 import { isMac } from '../platform'
+import styles from '../css/Help.module.css'
 
 /** Follows a click on a link to another help page (data-help, see help.ts) instead of leaving the app. */
 export const onHelpLink = (open: (to: string) => void) => (e: MouseEvent) => {
@@ -32,8 +33,8 @@ export function Help({ to, onOpen }: { to: string; onOpen: (to: string) => void 
   }
 
   return (
-    <div className="page help">
-      <nav className="help-nav">
+    <div className={`page ${styles.page}`}>
+      <nav className={styles.nav}>
         <label className="search">
           <SearchIcon />
           <input type="search" placeholder="Search the help" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
@@ -46,18 +47,18 @@ export function Help({ to, onOpen }: { to: string; onOpen: (to: string) => void 
       </nav>
 
       {query ? (
-        <section className="help-results" aria-live="polite">
+        <section className={styles.results} aria-live="polite">
           {hits.length === 0 && <p className="muted">Nothing found for “{query}”.</p>}
           {hits.map((hit) => (
-            <button key={hit.topic.id + (hit.section?.id ?? '')} className="help-hit" onClick={() => open(hit.section ? `${hit.topic.id}#${hit.section.id}` : hit.topic.id)}>
+            <button key={hit.topic.id + (hit.section?.id ?? '')} className={styles.hit} onClick={() => open(hit.section ? `${hit.topic.id}#${hit.section.id}` : hit.topic.id)}>
               <b>{hit.title}</b>
               {hit.section && <span className="muted small"> · {hit.topic.title}</span>}
-              <span className="muted small help-snippet">{hit.snippet}</span>
+              <span className={`muted small ${styles.snippet}`}>{hit.snippet}</span>
             </button>
           ))}
         </section>
       ) : (
-        <article ref={article} className="panel help-text" onClick={onHelpLink(open)} dangerouslySetInnerHTML={{ __html: html }} />
+        <article ref={article} className={`panel ${styles.text}`} onClick={onHelpLink(open)} dangerouslySetInnerHTML={{ __html: html }} />
       )}
     </div>
   )
