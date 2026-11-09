@@ -81,6 +81,44 @@ their formatting as HTML. The file is UTF-8, so Excel shows accents and special 
 A CSV export holds only the text of your cards. It has no learning progress, no review history and no
 images. For a full copy, see [Backing up](help:data#backing-up).
 
+## Deck files
+
+A deck file ends in `.bsdeck`. It holds a deck with its subdecks, cards, images and options. Use it to give a
+deck to someone else, or to move it to another device.
+
+### Sharing a deck
+
+Click **Share** on the deck's dashboard, choose **Share…** in the deck's right-click menu in the sidebar, or use
+**File › Share Current Deck…**. To share only some cards, select them in the deck's card list, right-click them
+and choose **Share**.
+
+You can add your name, which is optional, and choose **Include my learning progress**. Click
+**Save deck file…** and choose a folder. BrainSpace saves the file there and shows it.
+
+### Importing a deck file
+
+Start the import in one of these places:
+
+- **Import deck file** at the bottom of the sidebar
+- **File › Import Deck File…** or [[⌘O]]
+- The **⋯** menu on the **All decks** page
+- **Settings › Your data › Import deck file (.bsdeck)**
+- On macOS, double-click the file
+
+BrainSpace first shows what is in the file and what importing it would change. Nothing changes until you click
+**Import**. **Import into** sets where the new deck goes. If the file has learning progress, you can take it
+over. This never replaces progress you already have.
+
+The whole import can be undone afterwards.
+
+### Updating a deck
+
+If you already have the deck, the button says **Update**, and the deck stays where it is. What you have learned
+is kept: no card starts over.
+
+- A card that both you and the file changed keeps your version, unless you tick **Use the file’s**.
+- Cards that are no longer in the deck stay with you, unless you choose to delete them.
+
 ## Printing as PDF
 
 You can turn a deck, with its subdecks, into a study sheet to print or read on a tablet. Choose
@@ -111,7 +149,8 @@ the top of the page, and choose to save as PDF or to print it there.
 
 ## Backing up
 
-A backup is a copy of your whole database: all decks, cards, learning progress, review history and settings.
+A backup is a copy of your whole database: all decks, cards, learning progress, review history, settings and
+conversations with the study assistant.
 
 Choose **File › Back Up Database…** ([[⇧⌘B]]) or **Settings › Your data › Back up database**. Pick a
 folder, and BrainSpace saves a file like `brainspace-backup-2026-11-07.db` there and shows it.
@@ -149,7 +188,9 @@ Inside it you find:
 
 - `brainspace.db`: the database with your decks, cards, progress and settings. While the app runs, SQLite may
   keep two helper files next to it, `brainspace.db-wal` and `brainspace.db-shm`.
-- `media`: the images on your cards and the background images of your decks.
+- `media`: the images on your cards, the background images of your decks and, in `chat-files`, the files you
+  attached in the study assistant.
+- `assistant`: an empty folder that the study assistant runs in.
 
 Deleting a card does not delete its images. They stay in the `media` folder.
 

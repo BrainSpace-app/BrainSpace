@@ -1,7 +1,49 @@
 # Working with AI
 
-BrainSpace can work with AI in two ways. The MCP server lets an AI assistant such as Claude read and change
-your cards. The dialog mode lets an OpenAI model quiz you by voice. Both are off until you set them up.
+BrainSpace can work with AI in three ways. The study assistant chats with you in the app and uses your Claude
+subscription. The MCP server lets an AI assistant such as Claude read and change your cards. The dialog mode lets
+an OpenAI model quiz you by voice. None of them works until you set it up.
+
+## AI assistant
+
+The study assistant answers questions, explains topics, quizzes you and makes flashcards from your material. It
+is separate from the MCP server below, which you do not need for it.
+
+![The study assistant's panel next to a deck's dashboard, with an explanation, a note that 3 cards were added to the deck, and a quiz question.](../../site/screenshots/assistant.webp)
+
+### Setting it up
+
+The assistant uses Claude Code, a separate program from Anthropic, with your own Claude subscription.
+
+1. Open **Settings** ([[⌘,]]) and go to **Study assistant**. If Claude Code is not found, it shows you how to
+   install it.
+2. In a terminal, run `claude` once and sign in.
+
+If Claude Code is installed somewhere BrainSpace does not look, enter its place under **Path** and click
+**Use this path**.
+
+BrainSpace never asks for or stores a password, API key or token, and it never installs or updates Claude Code.
+
+### Using it
+
+Click the sparkle button at the top right of the window, or **Ask AI** on a deck. A card has **Ask AI** in its menu.
+Type your message and press [[Enter]]. [[⇧]] and [[Enter]] start a new line, and [[Esc]] stops an answer.
+
+- Type `@` to attach decks and cards.
+- Click **+** to attach images and PDFs, or paste them or drag them in. PNG, JPEG, GIF, WebP and PDF work, up to
+  5 files per message: 5 MiB per image, 20 MiB per PDF and 20 MiB in total.
+- The clock button at the top of the panel shows your earlier conversations.
+
+### Costs and privacy
+
+- Your subscription's usage limits apply.
+- Your messages, attached files, and the decks and cards Claude looks at to answer them are sent to Anthropic.
+- Claude can read your decks and cards and add new cards right away. Editing, moving, pausing or deleting cards
+  or decks, changing deck options and recording study ratings each wait for your approval: you see a preview and
+  decide.
+- It has no access to your files, the terminal or the web.
+- Conversations are kept in BrainSpace's database on this computer. To delete one, open the **⋯** menu at the
+  top of the panel and choose **Delete conversation**. This also removes its attached files.
 
 ## MCP server
 
