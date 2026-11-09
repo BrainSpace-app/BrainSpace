@@ -53,6 +53,23 @@ describe('help pages', () => {
     expect(renderHelp('[site](https://example.com)', true)).not.toContain('href')
   })
 
+  it('shows the bundled screenshots and nothing for other images', () => {
+    const html = renderHelp('![A "b" <c>](../../site/screenshots/home.webp)', true)
+    expect(html).toContain('<img src="')
+    expect(html).toContain('home')
+    expect(html).toContain('alt="A &quot;b&quot; &lt;c&gt;"')
+    expect(html).toContain('loading="lazy"')
+    expect(renderHelp('![Gone](../../site/screenshots/nothing-like-this.webp)', true)).not.toContain('<img')
+    expect(renderHelp('![Remote](https://example.com/a.png)', true)).not.toContain('<img')
+  })
+
+  it('does not search images', () => {
+    const topics = [parseTopic('p', '# P\n\n## One\n\nBefore ![Some picture](../../site/screenshots/home.webp) after.')]
+    expect(searchHelp('picture', topics)).toEqual([])
+    expect(searchHelp('screenshots', topics)).toEqual([])
+    expect(searchHelp('before', topics)[0].snippet).toBe('Before after.')
+  })
+
   it('lists the menu shortcuts of each system', () => {
     const mac = menuShortcuts(true)
     const other = menuShortcuts(false)
@@ -79,6 +96,16 @@ describe('the help in the repository', () => {
       const found = findHelp(to)
       expect(found, to).toBeDefined()
       if (to.includes('#')) expect(found?.section, to).toBeDefined()
+    }
+  })
+
+  it('only uses images that are bundled, with alt text', () => {
+    const images = TOPICS.flatMap((t) => [...t.markdown.matchAll(/!\[([^\]]*)\]\(([^)]+)\)/g)])
+    expect(images.length).toBeGreaterThanOrEqual(5)
+    for (const [markdown, alt, href] of images) {
+      expect(alt, markdown).not.toBe('')
+      expect(href, markdown).toMatch(/^\.\.\/\.\.\/site\/screenshots\/[^/]+\.webp$/)
+      expect(renderHelp(markdown, true), markdown).toContain('<img')
     }
   })
 

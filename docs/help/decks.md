@@ -37,6 +37,8 @@ Click **Save** to keep your changes.
 
 The icon shows in the sidebar, on the dashboard and on the deck's tile. The background fills the top of the deck's dashboard and also shows on the deck's tile in its parent deck. Large photos are scaled down when you choose them, so they do not take up much space.
 
+![The top of a deck's dashboard, with a flag emoji as the deck's icon and a warm-colored picture as its background.](../../site/screenshots/detail-italiano.webp)
+
 ## Edit mode
 
 You can arrange each dashboard the way you like. Click the pencil button at the top right, or choose **⋯** › **Edit dashboard**. A bar appears at the top while you edit.
@@ -55,6 +57,10 @@ You can also add your own blocks with the buttons in the edit bar:
 - **+ Image** adds a picture. Click **Choose image…** and set its height to **Small**, **Medium** or **Large**.
 
 New blocks appear at the top, where you can see them. Drag them to where you want them. Clicking **×** on a text or image block deletes it.
+
+![A deck's dashboard with two text blocks, Exams and Ideas, side by side at half width above the Today and Progress sections.](../../site/screenshots/ideas.webp)
+
+Here, two text blocks of half width sit next to each other above **Today** and **Progress**.
 
 The **About** block holds the deck's description. In edit mode it becomes a text box: write what the deck is about, for example the lecture or the exam date. It is saved when you click somewhere else. Outside edit mode, an empty description is hidden.
 

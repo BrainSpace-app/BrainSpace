@@ -8,6 +8,12 @@ const ORDER = ['getting-started', 'studying', 'decks', 'editor', 'shortcuts', 'd
 
 const files = import.meta.glob<string>('../../../docs/help/*.md', { query: '?raw', import: 'default', eager: true })
 
+// the website's screenshots, which the pages show; bundled too, so they need no network
+const screenshots = import.meta.glob<string>('../../../site/screenshots/*.webp', { query: '?url', import: 'default', eager: true })
+
+/** The bundled URL of an image in a page, by its file name; undefined if it is not one of the screenshots. */
+const screenshotUrl = (href: string): string | undefined => screenshots[`../../../site/screenshots/${href.split('/').pop()}`]
+
 export interface HelpSection {
   /** The heading's slug, the anchor in links such as `studying#deck-options`. */
   id: string
@@ -118,6 +124,10 @@ const markedFor = (mac: boolean): Marked =>
         const text = this.parser.parseInline(tokens)
         if (href.startsWith('help:')) return `<a href="#" data-help="${escape(href.slice(5))}">${text}</a>`
         return `<span class="help-url">${text}</span>`
+      },
+      image({ href, text }: Tokens.Image) {
+        const url = screenshotUrl(href)
+        return url ? `<img src="${escape(url)}" alt="${escape(text)}" loading="lazy">` : ''
       }
     }
   })
@@ -143,6 +153,7 @@ export interface HelpHit {
 const plain = (markdown: string): string =>
   markdown
     .replace(/<!--.*?-->/g, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[\[([^\n]+?)\]\](?!\])/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/[#*_`>|]/g, ' ')

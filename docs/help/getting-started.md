@@ -2,6 +2,10 @@
 
 BrainSpace helps you remember things with flashcards. You put cards into decks, and the app shows each card again just before you would forget it. Here are the first steps.
 
+![The All decks page: the decks are listed in the sidebar on the left, with recently studied decks, today's counts and the progress next to it.](../../site/screenshots/home.webp)
+
+This is **All decks**, the page you start on, with a few example decks. Your own decks appear in the sidebar on the left.
+
 ## Create a deck
 
 A deck holds the cards for one topic, for example a subject or a language.
@@ -30,6 +34,8 @@ The fields can hold headings, colors, tables, formulas, code and images. See [Th
 2. Read the question and try to remember the answer.
 3. Click **Show answer**, or press Space.
 4. Say how well you knew it: **Again**, **Hard**, **Good** or **Easy**. The keys 1 to 4 do the same, and Space or Enter means Good.
+
+![A card being studied: the question and its answer, and below them the four answer buttons Again, Hard, Good and Easy.](../../site/screenshots/study.webp)
 
 Made a mistake? Press Z to undo the last answer. Press Escape to stop and go back to the deck. When nothing is left, the app tells you so and you can come back later.
 
