@@ -12,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/shadcn/select'
 
 import type { DeckInfo } from '../../../shared/api'
-import { CHAT_ERROR_TEXT, isChatFile, type ChangePreview, type ChatMessage, type ChatModel, type ToolInfo } from '../../../shared/chat'
+import { CHAT_ERROR_TEXT, DEFAULT_MODEL, FALLBACK_MODELS, isChatFile, type ChangePreview, type ChatMessage, type ToolInfo } from '../../../shared/chat'
 import {
   EMPTY_DRAFT,
   chooseModel,
@@ -48,12 +48,6 @@ const CARD_STARTERS: Starter[] = [
   { icon: LayersIcon, label: 'Quiz me', hint: 'One question at a time', text: 'Quiz me on this card, one question at a time.' }
 ]
 const MAKE_CARDS = 'Create flashcards about what we just discussed'
-const FALLBACK_MODELS: ChatModel[] = [
-  { value: 'sonnet', displayName: 'Sonnet' },
-  { value: 'opus', displayName: 'Opus' },
-  { value: 'haiku', displayName: 'Haiku' }
-]
-
 function toolText(tool: ToolInfo): string {
   const deck = tool.deck ? displayPath(tool.deck) : null
   const n = (word: string): string => plural(tool.count ?? tool.cards?.length ?? 0, word)
@@ -98,7 +92,6 @@ function toolText(tool: ToolInfo): string {
 const isRead = (tool: ToolInfo): boolean => ['list_decks', 'get_deck', 'list_cards', 'search_cards', 'get_stats', 'study_next'].includes(tool.name)
 
 // Radix Select has no empty value, so "use the default" needs a name of its own.
-const DEFAULT_MODEL = 'default'
 
 export function Assistant({
   decks,

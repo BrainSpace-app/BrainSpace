@@ -8,7 +8,7 @@ import { loadVoices, localeOf, speak, stopSpeaking } from '../speech'
 import { errorMessage, type Notify } from '../util'
 import '../dialog.css'
 
-// The dialog mode: the app reads each due card aloud as a question (worded by an OpenAI model), listens to the
+// The dialog mode: the app reads each due card aloud as a question (worded by Claude, through Claude Code), listens to the
 // answer with macOS speech recognition, grades it, says what was right or missing, and schedules the card with
 // that grade. The grade can be changed with the buttons until the next card starts.
 
@@ -272,7 +272,7 @@ export function Dialog({
       setDeckLanguage(own)
       statusRef.current = s
       setStatus(s)
-      if (s.hasKey && s.speechAvailable) start()
+      if (s.claudeReady && s.speechAvailable) start()
     })().catch((e) => notify(errorMessage(e), 'error'))
     const off = window.api.onDialogListening((e) => {
       if (e.type === 'partial') setHeard(e.text)
@@ -281,6 +281,8 @@ export function Dialog({
       live = false
       off()
       halt()
+      // the quiz's Claude Code process is let go with it
+      void window.api.dialogEnd()
     }
   }, [deckId])
 
@@ -319,15 +321,15 @@ export function Dialog({
 
   if (!status) return <div className="page" />
 
-  if (!status.hasKey || !status.speechAvailable) {
+  if (!status.claudeReady || !status.speechAvailable) {
     return (
       <div className="page study">
         <div className="panel done">
           <h2>Dialog mode needs a little setup</h2>
-          {!status.hasKey && (
+          {!status.claudeReady && (
             <p className="muted">
-              The questions are worded and your answers checked by an OpenAI model. Add your own API key in Settings ›
-              Dialog mode.
+              The questions are worded and your answers checked by Claude, through Claude Code on your own subscription.{' '}
+              {status.claudeProblem} Set it up in Settings › Study assistant.
             </p>
           )}
           {!status.speechAvailable && (
@@ -337,7 +339,7 @@ export function Dialog({
           )}
           <div className="row-actions">
             <button onClick={onDone}>Back to deck</button>
-            {!status.hasKey && (
+            {!status.claudeReady && (
               <button className="primary" onClick={onSettings}>
                 Open Settings
               </button>

@@ -159,7 +159,7 @@ export function createHandlers(
   handle('study:undo', () => service.undo())
   handle('stats:get', (deckId: number | null) => service.stats(deckId))
   handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
-  // without the OpenAI key, which only the main process uses
+  // without an old OpenAI key of the dialog mode, until it is deleted
   handle('settings:get', () => {
     const settings = service.settings()
     for (const key of PRIVATE_SETTINGS) delete settings[key]
@@ -167,13 +167,12 @@ export function createHandlers(
   })
   handle('dialog:status', () => voice.status())
   handle('dialog:configure', (change: Partial<DialogConfig>) => voice.configure(change))
-  handle('dialog:setKey', (key: string) => voice.setKey(key))
+  handle('dialog:end', () => voice.end())
   handle('dialog:question', (cardId: number, deckId: number, history: DialogExchange[]) => voice.question(cardId, deckId, history))
   handle('dialog:deckLanguage', (deckId: number) => voice.deckLanguage(deckId))
   handle('dialog:setDeckLanguage', (deckId: number, language: DialogLanguage | null) => voice.setDeckLanguage(deckId, language))
   handle('dialog:grade', (cardId: number, question: string, answer: string) => voice.grade(cardId, question, answer))
   handle('dialog:stopListening', () => voice.stopListening())
-  handle('dialog:voice', (text: string) => voice.voice(text))
   handle('dialog:say', (text: string, rate: number) => voice.say(text, rate))
   handle('dialog:stopSaying', () => voice.stopSaying())
   handle('dialog:listen', (locale: string) => voice.listen(locale, (e) => emit('dialog:listening', e)))

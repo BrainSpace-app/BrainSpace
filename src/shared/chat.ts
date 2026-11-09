@@ -155,6 +155,16 @@ export interface ChatModel {
   displayName: string
 }
 
+/** Claude Code's own default model; it is passed as no model at all. */
+export const DEFAULT_MODEL = 'default'
+
+/** The models offered before Claude Code has listed its own (the assistant and the voice quiz offer the same). */
+export const FALLBACK_MODELS: ChatModel[] = [
+  { value: 'sonnet', displayName: 'Sonnet' },
+  { value: 'opus', displayName: 'Opus' },
+  { value: 'haiku', displayName: 'Haiku' }
+]
+
 /** One page of a conversation's messages, oldest first; `more` when older ones exist. */
 export interface ChatPage {
   messages: ChatMessage[]

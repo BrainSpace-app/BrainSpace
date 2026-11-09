@@ -15,6 +15,7 @@ import { EXTENSION } from './deckFile'
 import { DialogController } from './dialog'
 import { createHandlers, type Handlers } from './handlers'
 import { McpController } from './mcp'
+import { helperPath } from './native'
 import { MediaStore } from './media'
 import { startMediaServer } from './mediaServer'
 import { buildMenu } from './menu'
@@ -61,16 +62,24 @@ const emit = (name: string, payload?: unknown): void => {
 
 // tell the window when an AI assistant changed something through MCP, so it reloads
 const mcp = new McpController(service, media, () => emit('data:changed'))
-const voice = new DialogController(service, media)
 // the study assistant runs the user's own Claude Code through the Agent SDK, loaded when first used
+const loadSdk = () => import('@anthropic-ai/claude-agent-sdk/core')
 const chat = new ChatController({
   store,
   service,
   media,
-  loadSdk: () => import('@anthropic-ai/claude-agent-sdk/core'),
+  loadSdk,
   emit: (event) => emit('chat:event', event),
   changed: () => emit('data:changed'),
   workDir: join(dataDir, 'assistant')
+})
+// the dialog mode asks and grades with the same Claude Code, found the same way
+const voice = new DialogController(service, media, {
+  loadSdk,
+  claude: () => chat.claudeStatus(),
+  env: process.env,
+  workDir: join(dataDir, 'assistant'),
+  speechHelper: () => helperPath('speech', 'brainspace-speech')
 })
 
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
@@ -164,5 +173,6 @@ Electrobun.events.on('before-quit', () => {
   void mediaServer.close()
   voice.stopListening()
   voice.stopSaying()
+  voice.end()
   store.close()
 })

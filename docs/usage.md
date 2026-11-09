@@ -58,16 +58,19 @@ includes its subdecks. As in Anki, a full deck name is written `Parent::Child`: 
 use it, and typing `Semester 1::Math` as a new deck name creates both levels. Databases from before subdecks
 existed are upgraded: deck names containing `::` (from earlier Anki imports) become real subdecks.
 
-The dialog mode ("Talk" on a deck, ⇧⌘D) quizzes you by voice: an OpenAI model (default `gpt-5.4-nano`) words
-each due card as a spoken question, a voice reads it (OpenAI's `gpt-4o-mini-tts` by default; or the macOS system
-voice through `say`, which can be a Siri voice; or the plain macOS voices), macOS speech recognition listens to your answer, and
-the model grades it, says what was missing, and the card is scheduled with that grade (which the buttons can change).
-The model sees the session's last cards (questions, answers, grades), so each question leads on from the one before.
+The dialog mode ("Talk" on a deck, ⇧⌘D) quizzes you by voice: Claude words each due card as a spoken question, a
+voice reads it (the macOS system voice through `say`, which can be a Siri voice, or the plain macOS voices), macOS
+speech recognition listens to your answer, and Claude grades it, says what was missing, and the card is scheduled
+with that grade (which the buttons can change). Claude runs through the learner's own Claude Code on their
+subscription, like the study assistant, so there is no API key (Haiku by default, for quick turns; Sonnet or Opus
+in Settings › Dialog mode). One Claude Code process, without tools, settings or a saved session, stays open for the
+whole quiz (`src/main/claudeTurns.ts`). Claude sees the session's last cards (questions, answers, grades), so each
+question leads on from the one before.
 Say "repeat" or "stop", or type the answer instead. Images on the front show while it asks, and the card with its
 images shows after each answer. When the back has an image, the question asks you to describe it; the model only sees
 images if "Card images" is on in Settings, otherwise you grade yourself (say again, hard, good or easy, or click). Each deck can have its own language, chosen in the dialog; its
-subdecks use it too. The API key is entered in Settings › Dialog mode, stored in the local database, and only used in
-the main process (`src/main/dialog.ts`). The speech recognition is a small Swift program (`native/speech/`), built
+subdecks use it too. The card text goes to Anthropic; your voice stays on the Mac (`src/main/dialog.ts`). The
+speech recognition is a small Swift program (`native/speech/`), built
 into `build/speech/` by `pnpm native` (with the PDF helper; also run by `pnpm dev` and `pnpm build`; needs the Xcode command line tools).
 macOS asks once for the microphone and speech recognition, for "BrainSpace Speech".
 

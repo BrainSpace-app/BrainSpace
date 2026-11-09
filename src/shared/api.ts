@@ -370,11 +370,11 @@ export interface BrainSpaceApi {
   /** Called when a deck file was opened in Finder; `openDeckFile(true)` takes it. Returns the unsubscribe function. */
   onDeckFileOpened(handler: () => void): () => void
 
-  /** The dialog mode's settings; the API key itself stays in the main process. */
+  /** The dialog mode's settings, and whether Claude Code and speech recognition are ready. */
   dialogStatus(): Promise<DialogStatus>
   dialogConfigure(change: Partial<DialogConfig>): Promise<DialogStatus>
-  /** Stores the OpenAI API key; an empty one removes it. */
-  dialogSetKey(key: string): Promise<DialogStatus>
+  /** Ends the dialog mode's Claude Code session, when the quiz ends. */
+  dialogEnd(): Promise<void>
   /**
    * The card's front worded as a spoken question, in the language of `deckId` (the deck being studied);
    * `history`, the session's cards so far, lets it lead over from the last one.
@@ -389,8 +389,6 @@ export interface BrainSpaceApi {
   dialogListen(locale: string): Promise<string>
   /** Ends `dialogListen` early, with what was understood so far. */
   dialogStopListening(): Promise<void>
-  /** The text spoken by OpenAI's text to speech, as MP3. */
-  dialogVoice(text: string): Promise<Uint8Array>
   /** Says the text with the macOS system voice (can be Siri's); resolves when done or stopped. */
   dialogSay(text: string, rate: number): Promise<void>
   dialogStopSaying(): Promise<void>

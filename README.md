@@ -10,7 +10,7 @@ React, TypeScript and SQLite. Uses Anki's v3 scheduler with FSRS-6 or SM-2.
 - Share decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)); on macOS they open with a double-click
 - Anki `.apkg` and CSV/TSV import, export, database backup and PDF study sheets
 - A study assistant that explains topics, quizzes you and creates flashcards using your Claude subscription
-- Voice quizzes on macOS using OpenAI (API key configured in Settings)
+- Voice quizzes on macOS, with the same Claude subscription as the study assistant (no API key)
 - An optional MCP server for external AI assistants, enabled in Settings
 
 Not yet supported: filtered decks, preview mode, the load balancer and FSRS parameter optimisation.

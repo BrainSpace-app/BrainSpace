@@ -174,7 +174,7 @@ export function classifyError(text: string): ChatErrorKind {
 
 
 /** A queue the SDK reads the learner's messages from, so one Claude Code process serves the whole conversation. */
-class Inbox implements AsyncIterable<SDKUserMessage> {
+export class Inbox implements AsyncIterable<SDKUserMessage> {
   private items: SDKUserMessage[] = []
   private waiting: ((r: IteratorResult<SDKUserMessage>) => void) | null = null
   private ended = false
