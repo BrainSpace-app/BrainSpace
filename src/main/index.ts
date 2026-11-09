@@ -1,6 +1,6 @@
 // first: importing it starts the start check for CI, and imports run in this order, before this file's own code
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
-import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrobun/main'
+import Electrobun, { BrowserView, BrowserWindow, Utils, type RPCSchema } from 'electrobun/main'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -144,7 +144,9 @@ const windowActions: Record<WindowAction, () => void> = {
   devTools: () => win?.webview.toggleDevTools(),
   zoomIn: () => zoom(1),
   zoomOut: () => zoom(-1),
-  resetZoom: () => zoom(0)
+  resetZoom: () => zoom(0),
+  // Ctrl+Q on Linux; the before-quit handlers close the database and the chats as with any other quit
+  quit: () => void Utils.quit()
 }
 buildMenu(dev, (action) => {
   if (isWindowAction(action)) windowActions[action]()

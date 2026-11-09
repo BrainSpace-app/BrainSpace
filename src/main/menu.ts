@@ -1,12 +1,15 @@
 import { ApplicationMenu, type ApplicationMenuItemConfig } from 'electrobun/main'
 import type { MenuCommand } from '../shared/api'
-import { SHORTCUTS, type WindowAction } from '../shared/shortcuts'
+import { roleShortcut, SHORTCUTS, type WindowAction } from '../shared/shortcuts'
 
 const isMac = process.platform === 'darwin'
 
 type Item = ApplicationMenuItemConfig
 const separator: Item = { type: 'separator' }
-const role = (name: string): Item => ({ role: name })
+const role = (name: string): Item => {
+  const accelerator = roleShortcut(name, process.platform)
+  return accelerator ? { role: name, accelerator } : { role: name }
+}
 
 const item = (label: string, action: MenuCommand | WindowAction): ApplicationMenuItemConfig => ({
   label,

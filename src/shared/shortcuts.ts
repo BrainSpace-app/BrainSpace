@@ -4,7 +4,7 @@ import type { MenuCommand } from './api'
 // none, so there the window catches them itself (linuxShortcut, used by App.tsx).
 
 /** What a menu item does in the main process itself; the other items are passed to the window. */
-export type WindowAction = 'reload' | 'devTools' | 'zoomIn' | 'zoomOut' | 'resetZoom'
+export type WindowAction = 'reload' | 'devTools' | 'zoomIn' | 'zoomOut' | 'resetZoom' | 'quit'
 
 /** Shortcuts in Electrobun's accelerator form; CommandOrControl is ⌘ on the Mac and Ctrl elsewhere. */
 export const SHORTCUTS: Partial<Record<MenuCommand | WindowAction, string>> = {
@@ -28,11 +28,38 @@ export const SHORTCUTS: Partial<Record<MenuCommand | WindowAction, string>> = {
   forward: 'CommandOrControl+]',
   search: 'CommandOrControl+K',
   study: 'CommandOrControl+Shift+S',
-  talk: 'CommandOrControl+Shift+D'
+  talk: 'CommandOrControl+Shift+D',
+  // only Linux uses this one: macOS has the menu's Quit role (⌘Q, below), Windows quits with Alt+F4 as every app
+  quit: 'CommandOrControl+Q'
 }
 
+/**
+ * The standard macOS shortcuts of the menu's roles (quit, hide, the edit commands, …). Electrobun gives roles no
+ * keys of their own, so without these ⌘Q, ⌘W, ⌘C and the rest do nothing. Windows needs none: Alt+F4 quits through
+ * the system, and the webview handles Ctrl+C, Ctrl+V, Ctrl+Z and the like itself.
+ */
+const MAC_ROLE_SHORTCUTS: Record<string, string> = {
+  quit: 'Command+Q',
+  hide: 'Command+H',
+  hideOthers: 'Command+Option+H',
+  close: 'Command+W',
+  minimize: 'Command+M',
+  toggleFullScreen: 'Control+Command+F',
+  undo: 'Command+Z',
+  redo: 'Command+Shift+Z',
+  cut: 'Command+X',
+  copy: 'Command+C',
+  paste: 'Command+V',
+  pasteAndMatchStyle: 'Command+Option+Shift+V',
+  selectAll: 'Command+A'
+}
+
+/** The shortcut of a menu role on this system, if it has one. */
+export const roleShortcut = (role: string, platform: string): string | undefined =>
+  platform === 'darwin' ? MAC_ROLE_SHORTCUTS[role] : undefined
+
 export const isWindowAction = (action: string): action is WindowAction =>
-  ['reload', 'devTools', 'zoomIn', 'zoomOut', 'resetZoom'].includes(action)
+  ['reload', 'devTools', 'zoomIn', 'zoomOut', 'resetZoom', 'quit'].includes(action)
 
 /** Whether the window may ask for this action: reloading and the developer tools are for development only. */
 export const allowedWindowAction = (action: string, dev: boolean): action is WindowAction =>
