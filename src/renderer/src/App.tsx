@@ -17,6 +17,7 @@ import { AssistantIcon, HomeIcon, GearIcon, MicIcon, StudyIcon } from './compone
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, type Crumb } from './components/TopBar'
+import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
 import { Settings } from './views/Settings'
 import { Study } from './views/Study'
@@ -341,7 +342,6 @@ export function App() {
 
       <div className="study-workspace">
         <div className="content">
-          {!assistantOpen && <button className="assistant-toggle" title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}><AssistantIcon /></button>}
           <TopBar
             crumbs={crumbs}
             canBack={history.at > 0}
@@ -350,6 +350,13 @@ export function App() {
             onForward={() => step(1)}
             onToggleSidebar={toggleSidebar}
             sidebarHidden={appearance.sidebarHidden}
+            actions={
+              !assistantOpen && (
+                <button className={styles.companionToggle} title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}>
+                  <AssistantIcon />
+                </button>
+              )
+            }
           />
           <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
         </div>

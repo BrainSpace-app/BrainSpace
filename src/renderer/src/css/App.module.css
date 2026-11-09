@@ -1,0 +1,7 @@
+/* The button to open the study companion, among the top bar's actions: left of the window buttons on Linux. */
+.companionToggle {
+  display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; padding: 0;
+  border: 0; border-radius: 0.5333rem; background: var(--accent-soft); color: var(--accent); -webkit-app-region: no-drag;
+}
+.companionToggle:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.companionToggle svg { width: 1.1333rem; height: 1.1333rem; }

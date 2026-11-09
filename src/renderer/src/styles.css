@@ -1028,10 +1028,6 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .content { position: relative; }
 .study-workspace { display: flex; min-width: 0; min-height: 0; overflow: hidden; }
 .study-workspace > .content { flex: 1; }
-.study-workspace .topbar { padding-right: 3.6rem; }
-.assistant-toggle { position: absolute; right: 1rem; top: 0.7333rem; z-index: 5; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 0.5333rem; background: var(--accent-soft); color: var(--accent); -webkit-app-region: no-drag; }
-.assistant-toggle:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.assistant-toggle svg { width: 1.1333rem; height: 1.1333rem; }
 .study-companion { position: relative; flex-grow: 0; flex-shrink: 0; max-width: 65%; min-width: 320px; height: 100%; border-left: 1px solid var(--border); background: var(--surface); }
 .companion-resizer { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 10; cursor: col-resize; touch-action: none; }
 .companion-resizer:hover, .companion-resizer:focus-visible { background: var(--accent-soft); outline: none; border-left: 2px solid var(--accent); }
