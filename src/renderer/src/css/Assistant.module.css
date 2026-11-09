@@ -89,6 +89,14 @@
   padding-inline: 0.5rem;
 }
 
+/* Linux, while the companion is open: the header is the window's title bar, with the window buttons at its end. */
+.titleBar {
+  -webkit-app-region: drag;
+  padding-right: 0.8rem;
+  & button, & input { -webkit-app-region: no-drag; }
+  & :global(.window-controls) { margin-left: 0.6rem; margin-right: 0; }
+}
+
 .renameForm {
   min-width: 0;
   flex: 1 1 0%;

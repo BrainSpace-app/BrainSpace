@@ -13,7 +13,8 @@ export interface Crumb {
 /**
  * The bar above every page: back and forward, showing and hiding the sidebar, and where you are.
  * It is also the area to drag the window by, as the window has no title bar of its own. On Linux it is the title
- * bar: it has the buttons to minimize, maximize and close the window, and a double click maximizes it.
+ * bar: it has the buttons to minimize, maximize and close the window (unless `windowControls` is false, when the
+ * study companion is open and has them), and a double click maximizes it.
  */
 export function TopBar({
   crumbs,
@@ -23,7 +24,8 @@ export function TopBar({
   onForward,
   onToggleSidebar,
   sidebarHidden,
-  actions
+  actions,
+  windowControls = true
 }: {
   crumbs: Crumb[]
   canBack: boolean
@@ -33,6 +35,8 @@ export function TopBar({
   onToggleSidebar: () => void
   sidebarHidden: boolean
   actions?: ReactNode
+  /** Whether the window buttons are here, where the top bar is the title bar (Linux). */
+  windowControls?: boolean
 }) {
   return (
     <header className="topbar" onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
@@ -60,7 +64,7 @@ export function TopBar({
         ))}
       </nav>
       {actions && <div className="topbar-actions">{actions}</div>}
-      {hasOwnTitleBar && <WindowControls />}
+      {hasOwnTitleBar && windowControls && <WindowControls />}
     </header>
   )
 }
@@ -73,7 +77,7 @@ let lastPress = 0
  * on the second press, not by `dblclick`: each press on the bar starts moving the window (Electrobun's drag
  * regions), and GTK then hands the mouse to the window manager, so the page never sees the second release.
  */
-function onTitleBarMouseDown(e: MouseEvent) {
+export function onTitleBarMouseDown(e: MouseEvent) {
   if (e.button !== 0 || (e.target as Element).closest('button, a, input, select, textarea, [role="button"]')) return
   const now = e.timeStamp
   if (now - lastPress < 400) {
@@ -84,8 +88,11 @@ function onTitleBarMouseDown(e: MouseEvent) {
   } else lastPress = now
 }
 
-/** Minimize, maximize or restore, and close: the window buttons where the system's title bar is not shown (Linux). */
-function WindowControls() {
+/**
+ * Minimize, maximize or restore, and close: the window buttons where the system's title bar is not shown (Linux).
+ * They sit in the window's top right corner: in the top bar, or in the study companion's header when it is open.
+ */
+export function WindowControls() {
   const [maximized, setMaximized] = useState(false)
   useEffect(() => {
     let current = true

@@ -5,7 +5,7 @@ import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
 import { listenForShortcuts } from './linuxShortcuts'
-import { isLinux } from './platform'
+import { hasOwnTitleBar, isLinux } from './platform'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
 import { CompanionPanel } from './components/CompanionPanel'
@@ -16,7 +16,7 @@ import { PrintDialog } from './components/PrintDialog'
 import { AssistantIcon, HomeIcon, GearIcon, MicIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
-import { TopBar, type Crumb } from './components/TopBar'
+import { TopBar, WindowControls, type Crumb } from './components/TopBar'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
 import { Settings } from './views/Settings'
@@ -350,6 +350,7 @@ export function App() {
             onForward={() => step(1)}
             onToggleSidebar={toggleSidebar}
             sidebarHidden={appearance.sidebarHidden}
+            windowControls={!assistantOpen}
             actions={
               !assistantOpen && (
                 <button className={styles.companionToggle} title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}>
@@ -366,7 +367,8 @@ export function App() {
             <Assistant decks={decks} notify={notify} onOpenDeck={open}
               onSettings={() => { setAssistantOpen(false); go({ page: 'settings' }) }}
               onClose={() => setAssistantOpen(false)}
-              contextDeck={'id' in route ? deckOf(route.id) ?? null : null} />
+              contextDeck={'id' in route ? deckOf(route.id) ?? null : null}
+              windowControls={hasOwnTitleBar ? <WindowControls /> : undefined} />
           </CompanionPanel>
         )}
       </div>
