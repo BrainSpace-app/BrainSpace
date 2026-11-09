@@ -112,7 +112,8 @@
   flex: 1 1 0%;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: flex-end;
+  /* in the middle of the panel, not pressed against the composer; "safe" keeps the top reachable when it overflows */
+  justify-content: safe center;
   overflow-y: auto;
   padding-inline: 1rem;
   padding-top: 1.5rem;
@@ -234,7 +235,10 @@
 
 .contextButton {
   justify-self: start;
+  border: 1px dashed var(--border);
+  border-radius: 9999px;
   color: var(--muted);
+  &:hover { border-style: solid; }
 }
 
 .flashcardsButton {
