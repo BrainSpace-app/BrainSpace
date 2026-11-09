@@ -146,7 +146,11 @@ const windowActions: Record<WindowAction, () => void> = {
   zoomOut: () => zoom(-1),
   resetZoom: () => zoom(0),
   // Ctrl+Q on Linux; the before-quit handlers close the database and the chats as with any other quit
-  quit: () => void Utils.quit()
+  quit: () => void Utils.quit(),
+  // Ctrl+W on Linux, as the window's close button: the last window closing quits the app
+  close: () => win?.close(),
+  // F11 off the Mac; macOS has the menu's Toggle Full Screen (⌃⌘F)
+  fullScreen: () => win?.setFullScreen(!win.isFullScreen())
 }
 buildMenu(dev, (action) => {
   if (isWindowAction(action)) windowActions[action]()

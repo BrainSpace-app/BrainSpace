@@ -4,8 +4,8 @@ import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
-import { listenForShortcuts } from './linuxShortcuts'
-import { isLinux } from './platform'
+import { listenForShortcuts } from './windowShortcuts'
+import { platform } from './platform'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
 import { CompanionPanel } from './components/CompanionPanel'
@@ -181,10 +181,11 @@ export function App() {
     return window.api.onDeckFileOpened(open)
   }, [run])
 
-  // Linux has no application menu: its shortcuts are caught here and do what the menu item would
+  // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
+  // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
   useEffect(() => {
-    if (!isLinux) return
-    return listenForShortcuts(window, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
+    if (platform === 'darwin') return
+    return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
   }, [])
 
   /** Asks before deleting a deck that has cards or subdecks; an empty one goes right away. */
