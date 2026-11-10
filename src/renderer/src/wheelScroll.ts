@@ -10,8 +10,8 @@ export type Scroll = (el: Element, axis: Axis, delta: number) => void
 const LINE = 40
 /** A page key scrolls this share of the scrolled element's height, as browsers do. */
 const PAGE = 0.875
-/** Steps of at least this many pixels (a mouse wheel's, a key's) are animated; smaller ones (a touchpad's) are not. */
-const ANIMATE_FROM = 50
+/** Steps of at least a line (a mouse wheel's, a key's) are animated; smaller ones (a touchpad's) are not. */
+const ANIMATE_FROM = LINE
 const DURATION = 120
 
 const scrolls = (overflow: string): boolean => overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay'
@@ -87,7 +87,9 @@ export function keyDelta(key: KeyScroll, el: Element): number {
 const OWN_KEYS =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], ' +
   '[role="listbox"], [role="menu"], [role="menubar"], [role="menuitem"], [role="slider"], [role="spinbutton"], ' +
-  '[role="separator"], [role="tablist"], [role="tab"], [role="tree"], [role="treegrid"], [role="grid"], [role="radiogroup"]'
+  '[role="separator"], [role="tablist"], [role="tab"], [role="tree"], [role="treegrid"], [role="grid"], [role="radiogroup"], ' +
+  // a menu button opens its menu with the arrow keys (Radix skips that when the key was already cancelled)
+  '[aria-haspopup]:not([aria-haspopup="false"])'
 /** What the space bar presses (it clicks, checks or opens them), so it does not scroll there. */
 const SPACE_PRESSES = 'button, a[href], summary, label, [role="button"], [role="checkbox"], [role="switch"], [role="link"], [role="option"]'
 
@@ -100,11 +102,15 @@ export function keyLeftAlone(e: KeyboardEvent): boolean {
   return e.key === ' ' && !!target.closest(SPACE_PRESSES)
 }
 
-/** Wheels the window leaves to the page: zoom, and controls that use the wheel. */
+/**
+ * Wheels the window leaves to the page: zoom, and a focused number field, which steps its value with the wheel.
+ * Every other control (a slider, a select, a number field without focus) does not use the wheel, so WebKit would
+ * scroll the page behind it: the window scrolls there too.
+ */
 function wheelLeftAlone(e: WheelEvent): boolean {
   if (e.ctrlKey) return true
   const target = e.target
-  return target instanceof Element && !!target.closest('input[type="range"], input[type="number"], select')
+  return target instanceof HTMLInputElement && target.type === 'number' && target.ownerDocument.activeElement === target
 }
 
 type Animation = { from: number; goal: number; start: number }
@@ -146,8 +152,9 @@ export function scroller(view: Window): Scroll {
     }
     const start = view.performance.now()
     axes[axis] = { from, goal, start }
-    // without frames the animation would never move: finish it a little after it should have ended
-    view.setTimeout(() => advance(start + DURATION * 4), DURATION * 2)
+    // without frames the animation would never move: move all animations to where they should be by now, a little
+    // after this one should have ended, which finishes this one and leaves later ones running
+    view.setTimeout(() => advance(view.performance.now()), DURATION * 2)
     if (!running.has(el)) {
       running.set(el, axes)
       view.requestAnimationFrame(step)

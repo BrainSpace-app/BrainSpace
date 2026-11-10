@@ -142,7 +142,7 @@ describe('listenForScrolling', () => {
     expect(scroll).not.toHaveBeenCalled()
   })
 
-  it('leaves zoom, wheels the page took and wheel controls alone', () => {
+  it('leaves zoom, wheels the page took and a focused number field alone', () => {
     listen()
     const main = box('overflow-y: auto', { scrollHeight: 400 })
     expect(roll(main, { deltaY: 53, ctrlKey: true }).defaultPrevented).toBe(false)
@@ -151,11 +151,26 @@ describe('listenForScrolling', () => {
     own.addEventListener('wheel', (e) => e.preventDefault())
     roll(own, { deltaY: 53 })
 
+    const number = document.createElement('input')
+    number.type = 'number'
+    main.append(number)
+    number.focus()
+    expect(roll(number, { deltaY: 53 }).defaultPrevented).toBe(false)
+    expect(scroll).not.toHaveBeenCalled()
+    number.remove()
+  })
+
+  it('scrolls over controls that do not use the wheel', () => {
+    listen()
+    const main = box('overflow-y: auto', { scrollHeight: 400 })
     const range = document.createElement('input')
     range.type = 'range'
-    main.append(range)
-    expect(roll(range, { deltaY: 53 }).defaultPrevented).toBe(false)
-    expect(scroll).not.toHaveBeenCalled()
+    const select = document.createElement('select')
+    const number = document.createElement('input')
+    number.type = 'number'
+    main.append(range, select, number)
+    for (const control of [range, select, number]) expect(roll(control, { deltaY: 53 }).defaultPrevented).toBe(true)
+    expect(scroll.mock.calls).toEqual([[main, 'y', 53], [main, 'y', 53], [main, 'y', 53]])
   })
 
   it('scrolls with arrow and page keys in the focused element, also in a dialog that stops key presses', () => {
@@ -187,10 +202,13 @@ describe('listenForScrolling', () => {
     const button = document.createElement('button')
     const slider = box('', {}, main)
     slider.setAttribute('role', 'separator')
-    main.append(field, button)
+    const menuButton = document.createElement('button')
+    menuButton.setAttribute('aria-haspopup', 'menu')
+    main.append(field, button, menuButton)
     expect(press(field, { key: 'ArrowDown' }).defaultPrevented).toBe(false)
     expect(press(button, { key: ' ' }).defaultPrevented).toBe(false)
     expect(press(slider, { key: 'ArrowLeft' }).defaultPrevented).toBe(false)
+    expect(press(menuButton, { key: 'ArrowDown' }).defaultPrevented).toBe(false)
     expect(press(main, { key: 'ArrowDown', ctrlKey: true }).defaultPrevented).toBe(false)
 
     // like studying, where the space bar shows the answer
@@ -225,7 +243,7 @@ describe('keyScroll', () => {
 
 describe('scroller', () => {
   /** A window whose animation frames run when `frame` is called, at the given time. */
-  function fakeView(): { view: Window; frame: (now: number) => void; timeout: () => void } {
+  function fakeView(): { view: Window; frame: (now: number) => void; timeout: (now: number) => void; at: (now: number) => void } {
     let callbacks: FrameRequestCallback[] = []
     const timers: (() => void)[] = []
     let now = 0
@@ -242,15 +260,31 @@ describe('scroller', () => {
         callbacks = []
         for (const cb of run) cb(at)
       },
-      timeout: () => timers.splice(0).forEach((cb) => cb())
+      /** Runs the oldest timer, at the given time. */
+      timeout: (at) => {
+        now = at
+        timers.shift()?.()
+      },
+      at: (at) => {
+        now = at
+      }
     }
   }
 
-  it('scrolls small steps directly', () => {
-    const { view } = fakeView()
+  it('scrolls small steps directly and animates a line', () => {
+    const { view, frame } = fakeView()
     const el = box('overflow-y: auto', { scrollHeight: 400 })
-    scroller(view)(el, 'y', 20)
+    const scroll = scroller(view)
+    scroll(el, 'y', 20)
     expect(el.scrollTop).toBe(20)
+    // an arrow key's step
+    scroll(el, 'y', 40)
+    expect(el.scrollTop).toBe(20)
+    frame(60)
+    expect(el.scrollTop).toBeGreaterThan(20)
+    expect(el.scrollTop).toBeLessThan(60)
+    frame(1000)
+    expect(el.scrollTop).toBe(60)
   })
 
   it('animates wheel steps, adds steps during an animation and stops at the end', () => {
@@ -274,7 +308,24 @@ describe('scroller', () => {
     const el = box('overflow-y: auto', { scrollHeight: 400 })
     scroller(view)(el, 'y', 120)
     expect(el.scrollTop).toBe(0)
-    timeout()
+    timeout(240)
     expect(el.scrollTop).toBe(120)
+  })
+
+  it('finishes only the animations that are overdue without frames', () => {
+    const { view, timeout, at } = fakeView()
+    const a = box('overflow-y: auto', { scrollHeight: 400 })
+    const b = box('overflow-y: auto', { scrollHeight: 400 })
+    const scroll = scroller(view)
+    scroll(a, 'y', 120)
+    at(230)
+    scroll(b, 'y', 120)
+    // the first step's timer, 10 ms after the second step started
+    timeout(240)
+    expect(a.scrollTop).toBe(120)
+    expect(b.scrollTop).toBeGreaterThan(0)
+    expect(b.scrollTop).toBeLessThan(120)
+    timeout(470)
+    expect(b.scrollTop).toBe(120)
   })
 })
