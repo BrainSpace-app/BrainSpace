@@ -1,7 +1,8 @@
-// Scrolling done by the window itself, for Linux only (App.tsx installs it when isLinux). WebKitGTK 2.54 under X11,
-// which Electrobun always uses, can stop drawing the page for good once its threaded scrolling scrolls: the page keeps
-// running but shows nothing new until the window is resized (issue #51). Wheel, touchpad and keyboard scrolls start
-// it, so the window scrolls for them itself and WebKit's threaded scrolling stays idle.
+// Scrolling done by the window itself, for Linux only (App.tsx installs it when hasOwnTitleBar, which the main process
+// sets on Linux). WebKitGTK 2.54 under X11, which Electrobun always uses, can stop drawing the page for good once its
+// threaded scrolling scrolls: the page keeps running but shows nothing new until the window is resized (issue #51).
+// Wheel, touchpad and keyboard scrolls start it, so the window scrolls for them itself and WebKit's threaded scrolling
+// stays idle.
 
 export type Axis = 'x' | 'y'
 export type Scroll = (el: Element, axis: Axis, delta: number) => void
