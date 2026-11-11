@@ -34,8 +34,8 @@ afterEach(() => {
 })
 
 async function show(tree: NoteEntry[], onOpen = vi.fn()): Promise<typeof onOpen> {
-  window.api = { noteTree: async () => tree } as Partial<BrainSpaceApi> as BrainSpaceApi
-  await act(async () => root.render(<DashboardNotes onOpen={onOpen} />))
+  window.api = { noteTree: () => Promise.resolve(tree) } as Partial<BrainSpaceApi> as BrainSpaceApi
+  await act(() => Promise.resolve(root.render(<DashboardNotes onOpen={onOpen} />)))
   return onOpen
 }
 
