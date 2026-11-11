@@ -5,7 +5,8 @@ import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
 import { listenForShortcuts } from './linuxShortcuts'
-import { isLinux } from './platform'
+import { hasOwnTitleBar, isLinux } from './platform'
+import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
 import { CompanionPanel } from './components/CompanionPanel'
@@ -186,6 +187,11 @@ export function App() {
     if (!isLinux) return
     return listenForShortcuts(window, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
   }, [])
+
+  // WebKitGTK's threaded scrolling can stop the window drawing on Linux (wheelScroll.ts): there the window scrolls
+  // itself. The main process says whether this is Linux (the window with its own title bar, shared/windowChrome.ts),
+  // as WebKitGTK's user agent need not name Linux.
+  useEffect(() => (hasOwnTitleBar ? listenForScrolling(window) : undefined), [])
 
   /** Asks before deleting a deck that has cards or subdecks; an empty one goes right away. */
   const askDelete = (deck: DeckInfo): void => {
