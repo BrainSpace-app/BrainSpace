@@ -13,7 +13,7 @@ export interface Crumb {
 /**
  * The bar above every page: back and forward, showing and hiding the sidebar, and where you are.
  * It is also the area to drag the window by, as the window has no title bar of its own. On Linux it is the title
- * bar: it has the buttons to minimize, maximize and close the window (unless `windowControls` is false, when the
+ * bar: it has the buttons to minimize, maximize and close the window (unless `showWindowControls` is false, when the
  * study companion is open and has them), and a double click maximizes it.
  */
 export function TopBar({
@@ -25,7 +25,7 @@ export function TopBar({
   onToggleSidebar,
   sidebarHidden,
   actions,
-  windowControls = true
+  showWindowControls = true
 }: {
   crumbs: Crumb[]
   canBack: boolean
@@ -36,7 +36,7 @@ export function TopBar({
   sidebarHidden: boolean
   actions?: ReactNode
   /** Whether the window buttons are here, where the top bar is the title bar (Linux). */
-  windowControls?: boolean
+  showWindowControls?: boolean
 }) {
   return (
     <header className="topbar" onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
@@ -64,7 +64,7 @@ export function TopBar({
         ))}
       </nav>
       {actions && <div className="topbar-actions">{actions}</div>}
-      {hasOwnTitleBar && windowControls && <WindowControls />}
+      {hasOwnTitleBar && showWindowControls && <WindowControls />}
     </header>
   )
 }
@@ -89,11 +89,21 @@ export function onTitleBarMouseDown(e: MouseEvent) {
 }
 
 /**
+ * Whether the window was maximized when last heard. The buttons start with it when they move between the top bar and
+ * the study companion's header, so Restore does not briefly turn into Maximize.
+ */
+let lastMaximized = false
+
+/**
  * Minimize, maximize or restore, and close: the window buttons where the system's title bar is not shown (Linux).
- * They sit in the window's top right corner: in the top bar, or in the study companion's header when it is open.
+ * They sit at the right end of the top bar, or of the study companion's header when it is open.
  */
 export function WindowControls() {
-  const [maximized, setMaximized] = useState(false)
+  const [maximized, setMaximizedState] = useState(lastMaximized)
+  const setMaximized = (m: boolean) => {
+    lastMaximized = m
+    setMaximizedState(m)
+  }
   useEffect(() => {
     let current = true
     void window.api.isWindowMaximized().then((m) => current && setMaximized(m))

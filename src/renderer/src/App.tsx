@@ -350,7 +350,7 @@ export function App() {
             onForward={() => step(1)}
             onToggleSidebar={toggleSidebar}
             sidebarHidden={appearance.sidebarHidden}
-            windowControls={!assistantOpen}
+            showWindowControls={!assistantOpen}
             actions={
               !assistantOpen && (
                 <button className={styles.companionToggle} title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}>
