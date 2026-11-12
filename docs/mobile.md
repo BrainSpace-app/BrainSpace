@@ -7,9 +7,10 @@ statistics. Your data stays on the phone, and there is no sync with the desktop 
 The mobile app has no study assistant, voice quizzes, MCP server, PDF study sheets, Anki or CSV import, deck files
 or backups. Their buttons are hidden.
 
-The app is not in the App Store or the Play Store: you install it yourself (see below). BrainSpace is licensed under
-the AGPL, and its scheduler is ported from Anki, which is AGPL too. Apple's App Store terms add restrictions that the
-AGPL does not allow, so we do not publish it there.
+The app is not in an app store, so you install it yourself (see below). Publishing it in a store has not been decided
+yet. The Play Store would be possible as far as the license is concerned. Apple's App Store would be a problem:
+BrainSpace is licensed under the AGPL, its scheduler is ported from Anki, which is AGPL too, and the App Store terms
+add restrictions that the AGPL does not allow.
 
 ## Building
 
