@@ -8,7 +8,7 @@ import { plural, type Notify } from '../util'
 import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
 import { Modal } from './Modal'
-import { keys } from '../platform'
+import { isMobile, keys } from '../platform'
 
 const FORM_ID = 'add-cards-form'
 
@@ -60,7 +60,7 @@ export function AddCardsDialog({
       onClose={onClose}
       footer={
         <>
-          <span className="muted small">{added > 0 ? `${plural(added, 'card')} added` : `${keys('⌘↵')} adds the card`}</span>
+          <span className="muted small">{added > 0 ? `${plural(added, 'card')} added` : isMobile ? '' : `${keys('⌘↵')} adds the card`}</span>
           <span className="spacer" />
           <button onClick={onClose}>Done</button>
           <button type="submit" form={FORM_ID} className="primary" disabled={!ready}>

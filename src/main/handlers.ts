@@ -4,8 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { CardInput, DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
-import type { Rating } from '../shared/scheduler'
+import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
@@ -21,14 +20,14 @@ import type { McpConfig } from '../shared/mcpTools'
 import type { ChatAttachment } from '../shared/chat'
 import type { ChatController } from './chat'
 import type { Service } from './service'
+import { serviceHandlers, type Handlers } from './serviceHandlers'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
 /** Sends an event to the window, e.g. import progress. */
 export type Emit = (name: string, payload?: unknown) => void
 
-/** The main process's API by channel name; the window's `window.api` calls these (see bridge.ts). */
-export type Handlers = Record<string, (...args: never[]) => unknown>
+export type { Handlers }
 
 /** `path`, or `name (2).ext`, `name (3).ext`, … when a file of that name exists. */
 function freePath(path: string): string {
@@ -117,7 +116,8 @@ export function createHandlers(
   },
   emit: Emit
 ): Handlers {
-  const handlers: Handlers = {}
+  // decks, cards, studying and settings; settings without the OpenAI key, which only the main process uses
+  const handlers: Handlers = serviceHandlers(service, PRIVATE_SETTINGS)
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
     handlers[channel] = fn
   }
@@ -130,41 +130,10 @@ export function createHandlers(
     Utils.openExternal(url)
   })
 
-  handle('decks:list', () => service.decks())
-  handle('decks:recent', () => service.recentDecks())
-  handle('decks:create', (name: string, parentId: number | null) => service.createDeck(name, parentId))
-  handle('decks:rename', (id: number, name: string) => service.renameDeck(id, name))
-  handle('decks:setLook', (id: number, look: DeckLook) => service.setDeckLook(id, look))
-  handle('decks:setDashboard', (id: number, layout: unknown) => service.setDeckDashboard(id, layout))
-  handle('decks:move', (id: number, parentId: number | null) => service.moveDeck(id, parentId))
-  handle('decks:delete', (id: number) => service.deleteDeck(id))
-  handle('decks:getOptions', (id: number) => service.getDeckOptions(id))
-  handle('decks:setOptions', (id: number, o: DeckOptions) => service.setDeckOptions(id, o))
 
-  handle('cards:add', (input: CardInput) => service.addCard(input))
-  handle('cards:update', (id: number, input: CardInput) => service.updateCard(id, input))
-  handle('cards:delete', (ids: number[]) => service.deleteCards(ids))
-  handle('cards:suspend', (ids: number[], suspended: boolean) => service.setSuspended(ids, suspended))
-  handle('cards:reset', (ids: number[]) => service.resetCards(ids))
-  handle('cards:move', (ids: number[], deckId: number) => service.moveCards(ids, deckId))
-  handle('decks:forget', (deckId: number) => service.forgetDeck(deckId))
-  handle('undo:change', (token: number) => service.undoChange(token))
-  handle('cards:print', (deckId: number) => service.printCards(deckId))
-  handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
 
-  handle('study:session', (deckId: number) => service.study(deckId))
-  handle('study:answer', (cardId: number, rating: Rating, takenMs: number) => service.answer(cardId, rating, takenMs))
-  handle('study:undo', () => service.undo())
-  handle('stats:get', (deckId: number | null) => service.stats(deckId))
-  handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
-  // without the OpenAI key, which only the main process uses
-  handle('settings:get', () => {
-    const settings = service.settings()
-    for (const key of PRIVATE_SETTINGS) delete settings[key]
-    return settings
-  })
   handle('dialog:status', () => voice.status())
   handle('dialog:configure', (change: Partial<DialogConfig>) => voice.configure(change))
   handle('dialog:setKey', (key: string) => voice.setKey(key))
@@ -180,7 +149,6 @@ export function createHandlers(
   handle('mcp:status', () => mcp.status())
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
-  handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))
 
   handle('chat:claudeStatus', () => chat.claudeStatus())
   handle('chat:setClaudePath', (path: string | null) => chat.setClaudePath(path))

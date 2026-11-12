@@ -5,7 +5,7 @@ import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
 import { listenForShortcuts } from './linuxShortcuts'
-import { hasOwnTitleBar, isLinux } from './platform'
+import { hasOwnTitleBar, isLinux, isMobile } from './platform'
 import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
@@ -113,7 +113,26 @@ export function App() {
   const step = (by: -1 | 1): void =>
     setHistory(({ stack, at }) => ({ stack, at: Math.min(Math.max(at + by, 0), stack.length - 1) }))
   const open = (id: number | null): void => go({ page: 'deck', id })
-  const toggleSidebar = (): void => setAppearance({ sidebarHidden: !appearance.sidebarHidden })
+  // on a phone the sidebar slides over the page and starts closed, without changing the desktop's setting
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const sidebarHidden = isMobile ? !drawerOpen : appearance.sidebarHidden
+  const toggleSidebar = (): void => (isMobile ? setDrawerOpen(!drawerOpen) : setAppearance({ sidebarHidden: !appearance.sidebarHidden }))
+  // and closes when it took the user somewhere
+  useEffect(() => setDrawerOpen(false), [route])
+
+  // Android's back button and gesture (the mobile app): close the topmost thing that is open, else go back a page;
+  // on the first page, leave the app
+  const onBack = useRef<() => void>(() => {})
+  onBack.current = () => {
+    // menus close on a click elsewhere, which leaves the dialog below them open
+    if (document.querySelector('.menu, .tool-panel')) document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    // dialogs close on Escape, the topmost first (Modal.tsx)
+    else if (document.querySelector('.backdrop')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    else if (drawerOpen) setDrawerOpen(false)
+    else if (history.at > 0) step(-1)
+    else void window.api.minimizeWindow()
+  }
+  useEffect(() => (isMobile ? window.api.onBack(() => onBack.current()) : undefined), [])
 
   // the mouse's back and forward buttons move through the history (⌘[ and ⌘] are in the Go menu)
   useEffect(() => {
@@ -175,8 +194,9 @@ export function App() {
   }
   useEffect(() => window.api.onMenu((command) => onMenu.current(command)), [])
 
-  // a deck file opened in Finder, now or before the window loaded
+  // a deck file opened in Finder, now or before the window loaded (the mobile app opens no deck files)
   useEffect(() => {
+    if (isMobile) return
     const open = (): void => void run(() => openDeckFile(setDeckFile, true))
     open()
     return window.api.onDeckFileOpened(open)
@@ -323,7 +343,8 @@ export function App() {
   }
 
   return (
-    <div className="shell">
+    <div className={`shell ${drawerOpen ? 'drawer-open' : ''}`}>
+      {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
       <Sidebar
         decks={decks}
         activeId={'id' in route ? route.id : undefined}
@@ -347,7 +368,7 @@ export function App() {
 
       <div className="study-workspace">
         <div className="content">
-          {!assistantOpen && <button className="assistant-toggle" title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}><AssistantIcon /></button>}
+          {!assistantOpen && !isMobile && <button className="assistant-toggle" title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}><AssistantIcon /></button>}
           <TopBar
             crumbs={crumbs}
             canBack={history.at > 0}
@@ -355,7 +376,7 @@ export function App() {
             onBack={() => step(-1)}
             onForward={() => step(1)}
             onToggleSidebar={toggleSidebar}
-            sidebarHidden={appearance.sidebarHidden}
+            sidebarHidden={sidebarHidden}
           />
           <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
         </div>

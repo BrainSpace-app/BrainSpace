@@ -7,7 +7,7 @@ import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
 import { backup, exportCsv, importApkg } from '../data'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
-import { isMac } from '../platform'
+import { isMac, isMobile } from '../platform'
 
 export function Settings({
   appearance,
@@ -115,10 +115,12 @@ export function Settings({
       {/* the dialog mode listens with macOS's speech recognition */}
       {isMac && <DialogSettings notify={notify} />}
 
-      <AssistantSettings notify={notify} />
+      {/* the study assistant and the MCP server need the desktop app */}
+      {!isMobile && <AssistantSettings notify={notify} />}
 
-      <McpSettings notify={notify} />
+      {!isMobile && <McpSettings notify={notify} />}
 
+      {!isMobile && (
       <section className="panel">
         <h2>Your data</h2>
         <p className="muted">
@@ -147,6 +149,7 @@ export function Settings({
           history.
         </p>
       </section>
+      )}
     </div>
   )
 }

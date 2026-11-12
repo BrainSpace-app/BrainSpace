@@ -1045,3 +1045,66 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 :root[data-linux] { --shadow: 0 1px 0.2rem #0000001f !important; }
 :root[data-linux] .topbar { backdrop-filter: none; background: var(--bg); }
 :root[data-linux] .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }
+
+/* The mobile app (src/mobile, docs/mobile.md): a phone's screen, used by touch. The sidebar slides over the page
+   (App.tsx keeps it open or closed), pages take the whole width, and what is tapped is at least 44 px high. The
+   page keeps clear of the notch and the system bars (safe areas). */
+:root[data-mobile] { --gap: 1.2rem; --pad: 1.2rem; -webkit-tap-highlight-color: transparent; }
+:root[data-mobile] .shell { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
+:root[data-mobile] .shell .sidebar {
+  display: flex; position: fixed; z-index: 40; inset: 0 auto 0 0; width: min(20rem, 85vw); order: 0;
+  padding: calc(0.8rem + env(safe-area-inset-top)) 0.6667rem calc(0.8rem + env(safe-area-inset-bottom)) calc(0.6667rem + env(safe-area-inset-left));
+  border-right: 1px solid var(--border); border-left: 0; transform: translateX(-100%); visibility: hidden;
+  transition: transform 0.2s ease-out, visibility 0.2s;
+}
+:root[data-mobile] .shell.drawer-open .sidebar { transform: none; visibility: visible; box-shadow: 0 0 2rem #0006; }
+.drawer-backdrop { position: fixed; inset: 0; z-index: 39; background: #0005; animation: fade-in 0.2s ease-out; }
+:root[data-mobile] .sidebar-resizer, :root[data-mobile] .search kbd, :root[data-mobile] .answer kbd { display: none; }
+:root[data-mobile] .tree-row { min-height: 2.75rem; }
+:root[data-mobile] .content { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+:root[data-mobile] .topbar { padding: 0 0.8rem 0 0.4rem; gap: 0.4rem; }
+:root[data-mobile] .topbar-nav button { min-width: 2.75rem; min-height: 2.75rem; }
+:root[data-mobile] .page, :root[data-mobile] .page.wide, :root[data-mobile] .page.narrow {
+  max-width: none; padding: 1rem 1rem calc(2.5rem + env(safe-area-inset-bottom));
+}
+:root[data-mobile] .dash-grid { grid-template-columns: minmax(0, 1fr); }
+:root[data-mobile] .dash-section.w1, :root[data-mobile] .dash-section.w2, :root[data-mobile] .dash-section.w3,
+:root[data-mobile] .dash-section.w4 { grid-column: 1 / -1; }
+:root[data-mobile] .dash-title h1 { font-size: 1.6rem; }
+:root[data-mobile] .row-actions button, :root[data-mobile] .modal-footer button { min-height: 2.75rem; }
+/* the four ratings in one row across the screen, big enough for thumbs */
+:root[data-mobile] .study .answer-buttons { flex-wrap: nowrap; gap: 0.4rem; padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
+:root[data-mobile] .answer { flex: 1; min-width: 0; min-height: 3.5rem; flex-direction: column; gap: 0.1rem; padding: 0.4rem 0.2rem; }
+:root[data-mobile] .modal { max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem); }
+:root[data-mobile] .modal.wide { width: 100%; }
+/* forms with editors (adding and editing cards) fill the screen; small dialogs stay cards */
+:root[data-mobile] .backdrop:has(> .modal.wide) { padding: 0; background: var(--surface); }
+:root[data-mobile] .modal.wide { width: 100%; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+:root[data-mobile] .modal.wide .modal-head { padding-top: calc(1rem + env(safe-area-inset-top)); }
+:root[data-mobile] .modal.wide .modal-body { flex: 1; padding-inline: 1rem; }
+:root[data-mobile] .modal.wide .modal-footer { padding: 0.8rem 1rem calc(0.8rem + env(safe-area-inset-bottom)); flex-wrap: nowrap; }
+:root[data-mobile] .modal-footer .muted.small:empty { display: none; }
+/* the field editor's tools in one row that scrolls sideways; the HTML view is for the desktop */
+:root[data-mobile] .editor-toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 0.1rem; }
+:root[data-mobile] .editor-toolbar::-webkit-scrollbar { display: none; }
+:root[data-mobile] .editor-toolbar > * { flex-shrink: 0; }
+:root[data-mobile] .editor-toolbar button { min-height: 2.5rem; }
+:root[data-mobile] .editor-toolbar .tool-menu-button.wide { min-width: 0; }
+:root[data-mobile] .editor-toolbar .tool-html, :root[data-mobile] .editor-toolbar .spacer { display: none; }
+:root[data-mobile] .tool-panel { max-width: calc(100vw - 1rem); }
+:root[data-mobile] .modal.wide .modal-head { padding-inline: 1rem; }
+/* dragging decks to nest them needs a mouse */
+:root[data-mobile] .tree-hint { display: none; }
+/* while studying: the deck and its counts, below them the actions across the screen */
+:root[data-mobile] .study-header { flex-wrap: wrap; }
+:root[data-mobile] .study-header .row-actions { width: 100%; flex-wrap: nowrap; }
+:root[data-mobile] .study-header .row-actions button { flex: 1; }
+/* touch scrolls without bars; the desktop's own scrollbars would show as a line at the edge */
+:root[data-mobile] ::-webkit-scrollbar { width: 0; height: 0; }
+/* the card list: front, back and status; the number, tags and the hover buttons need a wider screen and a mouse */
+:root[data-mobile] table.cards { min-width: 0; }
+:root[data-mobile] table.cards .col-num, :root[data-mobile] table.cards .col-tags, :root[data-mobile] table.cards .col-actions,
+:root[data-mobile] table.cards .due { display: none; }
+:root[data-mobile] .table-wrap table.cards th.col-status { width: 6.5rem; }
+:root[data-mobile] table.cards td, :root[data-mobile] table.cards th { padding-inline: 0.6rem; }
+:root[data-mobile] table.cards tbody td { padding-block: 0.9rem; }

@@ -1,0 +1,70 @@
+# Mobile app (Android, iOS)
+
+BrainSpace also builds as an app for Android and iOS with [Capacitor](https://capacitorjs.com). It is the same
+window as the desktop app. On the phone you can create decks, add and edit cards (images included), study and see
+statistics. Your data stays on the phone, and there is no sync with the desktop app yet.
+
+The mobile app has no study assistant, voice quizzes, MCP server, PDF study sheets, Anki or CSV import, deck files
+or backups. Their buttons are hidden.
+
+The app is not in the App Store or the Play Store: you install it yourself (see below). BrainSpace is licensed under
+the AGPL, and its scheduler is ported from Anki, which is AGPL too. Apple's App Store terms add restrictions that the
+AGPL does not allow, so we do not publish it there.
+
+## Building
+
+Requirements:
+
+- Everything from [development.md](development.md).
+- For Android: JDK 21 and the Android SDK, with `ANDROID_HOME` set. The dev container has both (see
+  `.devcontainer/android-sdk.sh`).
+- For iOS: a Mac with Xcode.
+
+```sh
+pnpm mobile:build     # builds the window into out/mobile and copies it into android/ and ios/
+pnpm mobile:apk       # the same, then a debug APK: android/app/build/outputs/apk/debug/app-debug.apk
+pnpm mobile:android   # opens the Android project in Android Studio
+pnpm mobile:ios       # opens the iOS project in Xcode
+```
+
+The app icon and the splash screens are made from `resources/icon.svg` by `scripts/mobile-icons.mjs`, which draws
+them with a Chromium-based browser. Run it again when the icon changes:
+
+```sh
+BRAINSPACE_CHROMIUM=/path/to/chrome node scripts/mobile-icons.mjs
+```
+
+## Installing
+
+### Android
+
+Copy `app-debug.apk` to the phone and open it. Android asks you to allow installing apps from this source once.
+Alternatively, with USB or wireless debugging turned on in the developer options, run `adb install app-debug.apk`.
+
+Wireless debugging (Android 11+) also works from the dev container, which has no USB access. On the phone, open
+Developer options › Wireless debugging › Pair device with pairing code, then run `adb pair <ip>:<pairing port>`
+and `adb connect <ip>:<port>`.
+
+A debug APK is signed with a debug key. To update an installed app, install a newer build signed with the same key.
+Uninstalling the app deletes its data.
+
+### iOS
+
+Open the project with `pnpm mobile:ios`, choose your Apple ID as the team under Signing & Capabilities, connect the
+iPhone and run the app.
+
+- With a free Apple ID, the app runs for 7 days. After that, install it again from Xcode; the data is kept.
+- With a paid Apple Developer account, the app runs for one year.
+
+## How it works
+
+- `vite.mobile.config.ts` builds the window from `src/renderer` with `src/mobile/bridge.ts` in place of the
+  desktop's Electrobun bridge. `import.meta.env.MODE` is `mobile`, and `platform.ts` sets `isMobile`.
+- The desktop's `Store` and `Service` (`src/main/db.ts`, `service.ts`) run in a web worker (`src/mobile/worker.ts`)
+  on SQLite compiled to WebAssembly (`@sqlite.org/sqlite-wasm`). The database is a file in the origin private file
+  system (OPFS), through SQLite's `opfs-sahpool` VFS. `src/main/serviceHandlers.ts` answers the same channels as
+  on the desktop.
+- Card images are stored in the app's data folder with `@capacitor/filesystem` (`src/mobile/media.ts`) and shown
+  from its Capacitor URL.
+- Node's modules, which the shared modules also import for desktop-only parts, are replaced by
+  `src/mobile/node.ts` in the mobile bundle.

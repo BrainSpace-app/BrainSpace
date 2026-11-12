@@ -1,17 +1,10 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { extname, join } from 'node:path'
+import { join } from 'node:path'
 import { decodeEntities, IMG_SRC, imageRefs } from '../shared/cardHtml'
+import { hashedName, imageName, safeMediaName } from '../shared/mediaNames'
 
-export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp']
-const MAX_IMAGE_BYTES = 50 * 1024 * 1024
-
-/** The name if it is a plain file name inside the media folder, otherwise null. */
-export function safeMediaName(name: string): string | null {
-  const clean = name.trim()
-  if (!clean || clean === '.' || clean === '..' || /[/\\:\0]/.test(clean)) return null
-  return clean
-}
+export { IMAGE_EXTENSIONS, safeMediaName } from '../shared/mediaNames'
 
 // Card fields reference images like Anki does: <img src="file name.png"> (see IMG_SRC in cardHtml.ts)
 
@@ -55,15 +48,10 @@ export class MediaStore {
       }
       return readFileSync(file).equals(data) ? n : null
     }
-    const ext = extname(clean)
-    const hash = createHash('sha1').update(data).digest('hex').slice(0, 8)
-    return store(clean) ?? store(`${clean.slice(0, clean.length - ext.length)}-${hash}${ext}`)!
+    return store(clean) ?? store(hashedName(clean, createHash('sha1').update(data).digest('hex')))!
   }
 
   saveImage(name: string, data: Uint8Array): string {
-    const ext = extname(name).slice(1).toLowerCase()
-    if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error(`Unsupported image type: .${ext}`)
-    if (data.length > MAX_IMAGE_BYTES) throw new Error('Image is too large (maximum 50 MB).')
-    return this.save(name.replace(/^.*[/\\]/, ''), data)
+    return this.save(imageName(name, data.length), data)
   }
 }

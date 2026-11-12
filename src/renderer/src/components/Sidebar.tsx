@@ -6,9 +6,9 @@ import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
 import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
-import { useContextMenu } from './RowMenu'
+import { useContextMenu, type MenuItem } from './RowMenu'
 import { DeckIcon, IconButton, NameForm } from './ui'
-import { keys } from '../platform'
+import { isMobile, keys } from '../platform'
 
 const CARD_RESULTS = 12
 
@@ -302,8 +302,13 @@ export function Sidebar({
                           setAdding(deck.id)
                         }
                       ],
-                      ['Share…', () => onShareDeck(deck)],
-                      ['Print as PDF…', () => onPrintDeck(deck)],
+                      // deck files and PDFs: not in the mobile app
+                      ...(isMobile
+                        ? []
+                        : ([
+                            ['Share…', () => onShareDeck(deck)],
+                            ['Print as PDF…', () => onPrintDeck(deck)]
+                          ] as MenuItem[])),
                       ['Forget & relearn…', () => onForgetDeck(deck)],
                       ['Delete…', () => onDeleteDeck(deck), true]
                     ])
@@ -365,12 +370,14 @@ export function Sidebar({
       {context.menu}
 
       <div className="sidebar-foot">
-        <button className="tree-row" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
-          <span className="tree-icon">
-            <ImportIcon />
-          </span>
-          <span className="tree-name">Import deck file</span>
-        </button>
+        {!isMobile && (
+          <button className="tree-row" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
+            <span className="tree-icon">
+              <ImportIcon />
+            </span>
+            <span className="tree-name">Import deck file</span>
+          </button>
+        )}
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
           <span className="tree-icon">
             <GearIcon />

@@ -4,7 +4,7 @@ import { globals, js, reactHooks, tseslint } from '@brainspace/eslint'
 // through typescript-eslint's own TypeScript 6 (see tools/eslint/index.js); the scripts in plain JavaScript without.
 export default tseslint.config(
   {
-    ignores: ['out/', 'dist/', 'build/', 'data/', '.hutch/', '.cottontail-tmp/', '.claude/', 'reference/', 'native/']
+    ignores: ['out/', 'dist/', 'build/', 'data/', 'android/', 'ios/', '.hutch/', '.cottontail-tmp/', '.claude/', 'reference/', 'native/']
   },
   js.configs.recommended,
   {
@@ -16,7 +16,7 @@ export default tseslint.config(
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.web.json'],
+        project: ['./tsconfig.node.json', './tsconfig.web.json', './tsconfig.mobile.json'],
         tsconfigRootDir: import.meta.dirname
       }
     },

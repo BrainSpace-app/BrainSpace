@@ -5,16 +5,18 @@ import { createRoot } from 'react-dom/client'
 import { setMediaBase } from '../../shared/api'
 import { App } from './App'
 import { api } from './bridge'
-import { setOwnTitleBar } from './platform'
+import { isLinux, isMac, isMobile, setOwnTitleBar } from './platform'
 import { loadSettings } from './settings'
 
 // the main process's API, which the whole UI uses as window.api
 window.api = api
 
 // the window's own buttons sit in the top left corner on macOS (see the top bar's styles)
-if (navigator.userAgent.includes('Mac')) document.documentElement.dataset.mac = ''
+if (isMac) document.documentElement.dataset.mac = ''
 // Linux draws the window with WebKitGTK, which scrolls slowly under blur and large shadows (see styles.css)
-else if (navigator.userAgent.includes('Linux')) document.documentElement.dataset.linux = ''
+else if (isLinux) document.documentElement.dataset.linux = ''
+// the mobile app: phone layout and touch (see styles.css)
+else if (isMobile) document.documentElement.dataset.mobile = ''
 import './styles.css'
 import './css/chat.module.css'
 

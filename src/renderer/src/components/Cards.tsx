@@ -37,8 +37,8 @@ export function CardList({
   /** Reports how many cards are listed, and whether there are more. */
   onCount: (count: number, more: boolean) => void
   onChanged: () => void
-  /** Opens the study assistant about a card. */
-  onAskAi: (card: CardRecord) => void
+  /** Opens the study assistant about a card; none in the mobile app. */
+  onAskAi?: (card: CardRecord) => void
   /** A tag in the list was clicked. */
   onTag: (tag: string) => void
   notify: Notify
@@ -165,7 +165,7 @@ export function CardList({
         ? ([
             ['Open', () => setViewing({ id: card.id, edit: false })],
             ['Edit', () => setViewing({ id: card.id, edit: true })],
-            ['Ask AI', () => onAskAi(card)]
+            ...(onAskAi ? [['Ask AI', () => onAskAi(card)]] : [])
           ] as MenuItem[])
         : []),
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
@@ -268,8 +268,8 @@ export function CardList({
                   <td className="col-num">{i + 1}</td>
                   <td>{previewText(c.front)}</td>
                   <td>{previewText(c.back)}</td>
-                  <td><TagList tags={c.tags} onTag={onTag} /></td>
-                  <td>
+                  <td className="col-tags"><TagList tags={c.tags} onTag={onTag} /></td>
+                  <td className="col-status">
                     <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
                       {c.suspended ? 'Suspended' : KIND_LABEL[c.kind]}
                     </span>

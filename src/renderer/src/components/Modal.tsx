@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { isMobile } from '../platform'
+import { CloseIcon } from './Icons'
+import { IconButton } from './ui'
 
 export function Modal({
   title,
@@ -42,7 +45,13 @@ export function Modal({
       <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
-          {actions && <div className="modal-actions">{actions}</div>}
+          {(actions || isMobile) && (
+            <div className="modal-actions">
+              {actions}
+              {/* a phone has no Escape key, and a full-screen dialog nothing beside it to tap */}
+              {isMobile && <IconButton small icon={<CloseIcon />} title="Close" onClick={onClose} />}
+            </div>
+          )}
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}

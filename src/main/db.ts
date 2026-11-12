@@ -193,8 +193,9 @@ const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 export class Store {
   private readonly db: SqliteDatabase
 
-  constructor(file: string) {
-    this.db = openDatabase(file)
+  /** `source`: the database file, or a database opened another way (the mobile app's, see src/mobile). */
+  constructor(source: string | SqliteDatabase) {
+    this.db = typeof source === 'string' ? openDatabase(source) : source
     this.db.pragma('journal_mode = WAL')
     this.migrate()
   }

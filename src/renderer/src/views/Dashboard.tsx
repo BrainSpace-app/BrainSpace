@@ -29,7 +29,7 @@ import { dueOf, summaryOf, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
-import { isMac } from '../platform'
+import { isMac, isMobile } from '../platform'
 
 /** The page for one deck, or for all decks when `deckId` is null. */
 export function Dashboard({
@@ -165,17 +165,26 @@ export function Dashboard({
           ['New subdeck', openSubdeckForm],
           ['Icon & background…', () => setDialog('look')],
           ['Options…', () => setDialog('options')],
-          ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
-          ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
-          ['Print as PDF…', () => onPrintDeck(deck)],
+          // files, PDFs: not in the mobile app
+          ...(isMobile
+            ? []
+            : [
+                ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
+                ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
+                ['Print as PDF…', () => onPrintDeck(deck)]
+              ]),
           ['Forget & relearn…', () => onForgetDeck(deck)],
           ['Delete deck…', () => onDeleteDeck(deck), true]
         ]
       : [
           ['New deck', openSubdeckForm],
-          ['Import deck file…', onImportDeckFile],
-          ['Import Anki package…', () => run(() => importApkg(notify, reload))],
-          ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))]
+          ...(isMobile
+            ? []
+            : [
+                ['Import deck file…', onImportDeckFile],
+                ['Import Anki package…', () => run(() => importApkg(notify, reload))],
+                ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))]
+              ])
         ]) as MenuItem[]),
   ]
 
@@ -360,7 +369,7 @@ export function Dashboard({
           version={version}
           onCount={(count, more) => setCardCount({ count, more })}
           onChanged={() => void reload()}
-          onAskAi={(card) => onAskAi(deck ?? null, card)}
+          onAskAi={isMobile ? undefined : (card) => onAskAi(deck ?? null, card)}
           onTag={setCardQuery}
           notify={notify}
         />
@@ -402,10 +411,13 @@ export function Dashboard({
             <button className={`with-icon ${deck ? '' : 'primary'}`} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
               <PlusIcon /> Add cards
             </button>
-            <button className="with-icon" onClick={() => onAskAi(deck ?? null)} title={deck ? `Ask the study assistant about ${deck.name}` : 'Ask the study assistant'}>
-              <AssistantIcon /> Ask AI
-            </button>
-            {deck && (
+            {/* the study assistant runs Claude Code, which the mobile app cannot start */}
+            {!isMobile && (
+              <button className="with-icon" onClick={() => onAskAi(deck ?? null)} title={deck ? `Ask the study assistant about ${deck.name}` : 'Ask the study assistant'}>
+                <AssistantIcon /> Ask AI
+              </button>
+            )}
+            {deck && !isMobile && (
               <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
                 <ShareIcon /> Share
               </button>
@@ -485,11 +497,13 @@ export function Dashboard({
             )
           })}
         </div>
-        <footer className="dash-foot">
-          <button className="with-icon" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
-            <ImportIcon /> Import deck file…
-          </button>
-        </footer>
+        {!isMobile && (
+          <footer className="dash-foot">
+            <button className="with-icon" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
+              <ImportIcon /> Import deck file…
+            </button>
+          </footer>
+        )}
         {context.menu}
       </div>
 
