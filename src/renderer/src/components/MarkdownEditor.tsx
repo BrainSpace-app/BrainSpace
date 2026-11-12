@@ -1,14 +1,15 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { indentUnit, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { EditorSelection, EditorState, Transaction } from '@codemirror/state'
 import { drawSelection, dropCursor, EditorView, keymap, placeholder, type Command } from '@codemirror/view'
 import { classHighlighter } from '@lezer/highlight'
 import { useEffect, useRef } from 'react'
-import { livePreview, wikiLinks } from './livePreview'
+import { safeHref } from '../markdown'
+import { livePreview, mathSyntax, wikiLinks } from './livePreview'
 import styles from '../css/MarkdownEditor.module.css'
 
 const wrap = (mark: string, toggle = true): Command => (view) => {
@@ -38,7 +39,83 @@ const insertLink: Command = (view) => {
   return true
 }
 
-const WRAPPING = new Set(['*', '_', '`', '~', '='])
+const WRAPPING = new Set(['*', '_', '`', '~', '=', '$'])
+
+/** Rewrites the start of every line the selection touches; `prefix` gets the line's text after its indentation. */
+const changeLines = (prefix: (text: string) => { remove: number; insert: string }): Command => (view) => {
+  const { state } = view
+  const seen = new Set<number>()
+  const changes: { from: number; to: number; insert: string }[] = []
+  for (const range of state.selection.ranges) {
+    for (let pos = range.from; pos <= range.to;) {
+      const line = state.doc.lineAt(pos)
+      pos = line.to + 1
+      if (seen.has(line.from)) continue
+      seen.add(line.from)
+      const indent = /^\s*/.exec(line.text)![0].length
+      const { remove, insert } = prefix(line.text.slice(indent))
+      changes.push({ from: line.from + indent, to: line.from + indent + remove, insert })
+    }
+  }
+  const set = state.changes(changes)
+  view.dispatch({ changes: set, selection: state.selection.map(set, 1), scrollIntoView: true, userEvent: 'input' })
+  return true
+}
+
+/** Makes the lines headings of this level, or plain text again when they already are. */
+const heading = (level: number): Command => changeLines((text) => {
+  const marks = /^(#{1,6})\s+/.exec(text) ?? /^(#{1,6})$/.exec(text)
+  return { remove: marks?.[0].length ?? 0, insert: marks?.[1].length === level ? '' : `${'#'.repeat(level)} ` }
+})
+
+/** A line becomes a task; a task is checked or unchecked. */
+const toggleTask: Command = changeLines((text) => {
+  const task = /^(?:[-*+]|\d+[.)]) \[([ xX])\]/.exec(text)
+  if (task) return { remove: task[0].length, insert: `${task[0].slice(0, -3)}[${task[1] === ' ' ? 'x' : ' '}]` }
+  const item = /^(?:[-*+]|\d+[.)]) /.exec(text)
+  return item ? { remove: item[0].length, insert: `${item[0]}[ ] ` } : { remove: 0, insert: '- [ ] ' }
+})
+
+/** What `/` at the start of a line offers. `select` is the part of `insert` left selected, else the caret goes to its end. */
+const BLOCKS: { label: string; insert: string; select?: [number, number] }[] = [
+  { label: 'Heading 1', insert: '# ' },
+  { label: 'Heading 2', insert: '## ' },
+  { label: 'Heading 3', insert: '### ' },
+  { label: 'Bullet list', insert: '- ' },
+  { label: 'Numbered list', insert: '1. ' },
+  { label: 'Task', insert: '- [ ] ' },
+  { label: 'Quote', insert: '> ' },
+  { label: 'Code block', insert: '```\n\n```', select: [4, 4] },
+  { label: 'Table', insert: '| Column | Column |\n| --- | --- |\n|  |  |', select: [2, 8] },
+  { label: 'Formula', insert: '$$\n\n$$', select: [3, 3] },
+  { label: 'Divider', insert: '---\n' }
+]
+
+export function slashCommands(cx: CompletionContext): CompletionResult | null {
+  const typed = cx.matchBefore(/\/[\w ]*/)
+  if (!typed) return null
+  const line = cx.state.doc.lineAt(cx.pos)
+  if (cx.state.sliceDoc(line.from, typed.from).trim()) return null
+  const tree = syntaxTree(cx.state)
+  for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(cx.pos, -1); node; node = node.parent) {
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return null
+  }
+  return {
+    from: typed.from,
+    validFor: /^\/[\w ]*$/,
+    options: BLOCKS.map(({ label, insert, select }) => ({
+      label: `/${label}`,
+      displayLabel: label,
+      type: 'text',
+      apply: (view: EditorView, _: unknown, from: number, to: number) => {
+        const [anchor, head] = select ?? [insert.length, insert.length]
+        view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + anchor, head: from + head }, scrollIntoView: true, userEvent: 'input' })
+      }
+    }))
+  }
+}
+
+const imagesOf = (data: DataTransfer | null): File[] => [...(data?.files ?? [])].filter((file) => file.type.startsWith('image/'))
 
 const noteLinks = (names: () => string[]) => (cx: CompletionContext): CompletionResult | null => {
   const typed = cx.matchBefore(/\[\[[^[\]|\n]*/)
@@ -57,17 +134,42 @@ const noteLinks = (names: () => string[]) => (cx: CompletionContext): Completion
   }
 }
 
-export function MarkdownEditor({ text, onChange, onBlur, noteNames = [], onOpenNote = () => {} }: {
+export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], onOpenNote = () => {}, imageSrc = safeHref, onImage, line }: {
   text: string
   onChange: (text: string) => void
   onBlur: () => void
+  /** ⌘S */
+  onSave?: () => void
   noteNames?: string[]
   onOpenNote?: (name: string) => void
+  /** Where an image's address in the note loads from; '' when it may not load. */
+  imageSrc?: (address: string) => string
+  /** Keeps a pasted or dropped image and gives its address for the note; null when it could not be kept. */
+  onImage?: (file: File) => Promise<string | null>
+  /** The line to show and put the caret on (from 1), e.g. a search result's. */
+  line?: number | null
 }) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
-  const latest = useRef({ text, onChange, onBlur, noteNames, onOpenNote })
-  latest.current = { text, onChange, onBlur, noteNames, onOpenNote }
+  const latest = useRef({ text, onChange, onBlur, onSave, noteNames, onOpenNote, imageSrc, onImage })
+  latest.current = { text, onChange, onBlur, onSave, noteNames, onOpenNote, imageSrc, onImage }
+
+  const addImages = (editor: EditorView, files: File[], at: number): boolean => {
+    const keep = latest.current.onImage
+    if (!keep || !files.length) return false
+    void (async () => {
+      let pos = at
+      for (const file of files) {
+        const address = await keep(file)
+        if (address === null || !editor.dom.isConnected) continue
+        const insert = `![](${/\s/.test(address) ? `<${address}>` : address})\n`
+        pos = Math.min(pos, editor.state.doc.length)
+        editor.dispatch({ changes: { from: pos, insert }, selection: { anchor: pos + insert.length }, scrollIntoView: true, userEvent: 'input.paste' })
+        pos += insert.length
+      }
+    })()
+    return true
+  }
 
   useEffect(() => {
     const editor = new EditorView({
@@ -82,19 +184,29 @@ export function MarkdownEditor({ text, onChange, onBlur, noteNames = [], onOpenN
           EditorState.allowMultipleSelections.of(true),
           EditorState.tabSize.of(4),
           indentUnit.of('\t'),
-          markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks] }),
+          markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax] }),
           syntaxHighlighting(classHighlighter),
           closeBrackets(),
-          autocompletion({ override: [noteLinks(() => latest.current.noteNames)], icons: false }),
+          autocompletion({ override: [noteLinks(() => latest.current.noteNames), slashCommands], icons: false }),
           search({ top: true }),
           highlightSelectionMatches(),
           placeholder('Start writing…'),
           EditorView.contentAttributes.of({ 'aria-label': 'Note content', spellcheck: 'true', autocorrect: 'on' }),
-          livePreview((name) => latest.current.onOpenNote(name)),
+          livePreview((name) => latest.current.onOpenNote(name), (address) => latest.current.imageSrc(address)),
           EditorView.inputHandler.of((v, _from, _to, typed) =>
             WRAPPING.has(typed) && v.state.selection.ranges.some((r) => !r.empty) ? wrap(typed, false)(v) : false),
           EditorView.domEventHandlers({
+            drop(e, v) {
+              const files = imagesOf(e.dataTransfer)
+              if (!files.length || !latest.current.onImage) return false
+              e.preventDefault()
+              return addImages(v, files, v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.head)
+            },
             paste(e, v) {
+              if (addImages(v, imagesOf(e.clipboardData), v.state.selection.main.to)) {
+                e.preventDefault()
+                return true
+              }
               const pasted = e.clipboardData?.getData('text/plain').trim() ?? ''
               const { main } = v.state.selection
               if (main.empty || !/^https?:\/\/\S+$/.test(pasted)) return false
@@ -109,6 +221,11 @@ export function MarkdownEditor({ text, onChange, onBlur, noteNames = [], onOpenN
             { key: 'Mod-Shift-x', run: wrap('~~') },
             { key: 'Mod-e', run: wrap('`') },
             { key: 'Mod-k', run: insertLink },
+            { key: 'Mod-Alt-1', run: heading(1) },
+            { key: 'Mod-Alt-2', run: heading(2) },
+            { key: 'Mod-Alt-3', run: heading(3) },
+            { key: 'Mod-Enter', run: toggleTask },
+            { key: 'Mod-s', run: () => { latest.current.onSave(); return true } },
             { key: 'Escape', run: (v) => { v.contentDOM.blur(); return true } },
             ...closeBracketsKeymap,
             ...completionKeymap,
@@ -140,6 +257,14 @@ export function MarkdownEditor({ text, onChange, onBlur, noteNames = [], onOpenN
     const anchor = Math.min(editor.state.selection.main.anchor, text.length)
     editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text }, selection: { anchor }, annotations: Transaction.addToHistory.of(false) })
   }, [text])
+
+  useEffect(() => {
+    const editor = view.current
+    if (!editor || !line) return
+    const at = editor.state.doc.line(Math.min(Math.max(line, 1), editor.state.doc.lines)).from
+    editor.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) })
+    editor.focus()
+  }, [line])
 
   return <div ref={host} className={styles.editor} />
 }

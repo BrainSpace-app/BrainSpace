@@ -52,8 +52,10 @@ mkdirSync(dataDir, { recursive: true })
 const databasePath = join(dataDir, 'brainspace.db')
 const store = new Store(databasePath)
 const media = new MediaStore(join(dataDir, 'media'))
-const mediaServer = await startMediaServer(media)
 const service = new Service(store)
+// while developing (BRAINSPACE_DATA_DIR), notes stay in the data folder instead of Documents
+const notesFolder = process.env.BRAINSPACE_DATA_DIR ? join(dataDir, 'notes') : join(Utils.paths.documents, 'BrainSpace Notes')
+const mediaServer = await startMediaServer(media, (path) => currentNotes(service, notesFolder).absolute(path))
 
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {
@@ -64,8 +66,6 @@ const emit = (name: string, payload?: unknown): void => {
 const mcp = new McpController(service, media, () => emit('data:changed'))
 const voice = new DialogController(service, media)
 // the study assistant runs the user's own Claude Code through the Agent SDK, loaded when first used
-// while developing (BRAINSPACE_DATA_DIR), notes stay in the data folder instead of Documents
-const notesFolder = process.env.BRAINSPACE_DATA_DIR ? join(dataDir, 'notes') : join(Utils.paths.documents, 'BrainSpace Notes')
 const chat = new ChatController({
   store,
   service,

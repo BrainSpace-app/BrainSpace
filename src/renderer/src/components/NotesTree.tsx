@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { movedPath, noteCount, parentPath, type NoteEntry } from '../../../shared/notes'
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import { isWithin, movedPath, noteCount, parentPath, type NoteEntry } from '../../../shared/notes'
 import { useRun } from '../hooks'
+import { onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { useSetting } from '../settings'
 import type { Notify } from '../util'
 import { ChevronIcon, FolderIcon, FolderPlusIcon, NoteIcon, PlusIcon } from './Icons'
@@ -37,6 +38,9 @@ export function NotesTree({
   const [tree, setTree] = useState<NoteEntry[] | null>(null)
   const [expanded, setExpanded] = useSetting('expandedNotes', readExpanded)
   const [editing, setEditing] = useState<Editing>(null)
+  const [dragged, setDragged] = useState<NoteEntry | null>(null)
+  /** The folder a drop would go into ('' is the top level). */
+  const [dropFolder, setDropFolder] = useState<string | null>(null)
   const context = useContextMenu()
   const run = useRun(notify)
 
@@ -47,7 +51,11 @@ export function NotesTree({
     reload().catch(() => setTree([]))
     const onFocus = (): void => void reload().catch(() => {})
     window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
+    const stop = onNotesChanged(onFocus)
+    return () => {
+      stop()
+      window.removeEventListener('focus', onFocus)
+    }
   }, [reload])
 
   const setOpen = (paths: string[], open: boolean): void =>
@@ -80,15 +88,57 @@ export function NotesTree({
       else setOpen([path], true)
     })
 
+  /** Renaming and moving rewrite the links in other notes, so the open note is saved before and read again after. */
+  const relocate = async (path: string, change: () => Promise<string>): Promise<string> => {
+    await saveOpenNote()
+    const to = await change()
+    if (to === path) return to
+    setExpanded((prev) => new Set([...prev].map((p) => movedPath(p, path, to))))
+    await reload()
+    onMoved(path, to)
+    await rereadOpenNote()
+    return to
+  }
+
   const rename = (path: string, name: string): void =>
     void run(async () => {
-      const to = await window.api.renameNote(path, name)
+      await relocate(path, () => window.api.renameNote(path, name))
       setEditing(null)
-      if (to === path) return
-      setExpanded((prev) => new Set([...prev].map((p) => movedPath(p, path, to))))
-      await reload()
-      onMoved(path, to)
     })
+
+  // --- drag a note or folder onto a folder to put it inside, or onto "Notes" to make it top-level ---
+
+  const canDrop = (folder: string): boolean =>
+    !!dragged && parentPath(dragged.path) !== folder && !(dragged.kind === 'folder' && isWithin(folder, dragged.path))
+
+  const endDrag = (): void => {
+    setDragged(null)
+    setDropFolder(null)
+  }
+
+  const dropProps = (folder: string) => ({
+    onDragOver: (e: DragEvent): void => {
+      if (!canDrop(folder)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      setDropFolder(folder)
+    },
+    onDragLeave: (e: DragEvent): void => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropFolder((f) => (f === folder ? null : f))
+    },
+    onDrop: (e: DragEvent): void => {
+      e.preventDefault()
+      const entry = dragged
+      const allowed = canDrop(folder)
+      endDrag()
+      if (!entry || !allowed) return
+      void run(async () => {
+        await relocate(entry.path, () => window.api.moveNote(entry.path, folder))
+        if (folder) setOpen([folder], true)
+        notify(folder ? `Moved “${entry.name}” into “${folder.split('/').at(-1)!}”` : `Moved “${entry.name}” to the top level`)
+      })
+    }
+  })
 
   const remove = (entry: NoteEntry): void =>
     void run(async () => {
@@ -124,7 +174,7 @@ export function NotesTree({
 
   return (
     <>
-      <div className="tree-label">
+      <div className={`tree-label ${dropFolder === '' ? styles.dropTop : ''}`} onDragEnd={endDrag} {...dropProps('')}>
         Notes
         <IconButton small icon={<PlusIcon />} title="New note" onClick={() => startCreating('note', '')} />
         <IconButton small icon={<FolderPlusIcon />} title="New folder" onClick={() => startCreating('folder', '')} />
@@ -143,9 +193,22 @@ export function NotesTree({
             <div
               role="button"
               tabIndex={0}
-              className={`tree-row ${activePath === entry.path ? 'active' : ''}`}
+              className={[
+                'tree-row',
+                activePath === entry.path ? 'active' : '',
+                dragged?.path === entry.path ? 'dragging' : '',
+                folder && dropFolder === entry.path ? 'drop-into' : ''
+              ].join(' ')}
               style={{ paddingLeft: indent(depth) }}
               title={entry.path}
+              draggable={!renaming}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move'
+                e.dataTransfer.setData('text/plain', entry.name)
+                setDragged(entry)
+              }}
+              onDragEnd={endDrag}
+              {...(folder ? dropProps(entry.path) : {})}
               onClick={activate}
               onContextMenu={(e) => context.show(e, menu(entry))}
               onKeyDown={(e) => {

@@ -4,7 +4,8 @@ import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ignoreSelectionChange } from './codeMirrorTesting'
-import { MarkdownEditor } from './MarkdownEditor'
+import { CompletionContext } from '@codemirror/autocomplete'
+import { MarkdownEditor, slashCommands } from './MarkdownEditor'
 
 ignoreSelectionChange()
 
@@ -125,4 +126,53 @@ it('shows tables formatted and fences without their marks', async () => {
   expect(host.querySelectorAll('table tbody tr')).toHaveLength(1)
   expect(shown().join('\n')).not.toContain('```')
   expect(shown().join('\n')).toContain('const n = 1')
+})
+
+it('makes headings and tasks from the keyboard', async () => {
+  const view = show('Title\n- item\nplain')
+  await caret(view, 2)
+  key(view, '2', { ...mod, altKey: true })
+  expect(view.state.doc.toString()).toBe('## Title\n- item\nplain')
+  key(view, '1', { ...mod, altKey: true })
+  expect(view.state.doc.toString()).toBe('# Title\n- item\nplain')
+  key(view, '1', { ...mod, altKey: true })
+  expect(view.state.doc.toString()).toBe('Title\n- item\nplain')
+  await caret(view, 'Title\n- it'.length, view.state.doc.length)
+  key(view, 'Enter', mod)
+  expect(view.state.doc.toString()).toBe('Title\n- [ ] item\n- [ ] plain')
+  key(view, 'Enter', mod)
+  expect(view.state.doc.toString()).toBe('Title\n- [x] item\n- [x] plain')
+})
+
+it('offers blocks after a / at the start of a line only', () => {
+  const view = show('/ta\nnot here /ta\n```\n/ta\n```')
+  const at = (pos: number) => slashCommands(new CompletionContext(view.state, pos, false))
+  expect(at('/ta\nnot here /ta'.length)).toBeNull()
+  expect(at(view.state.doc.length - 4)).toBeNull()
+  const offered = at(3)!
+  expect(offered.options.map((o) => o.displayLabel)).toContain('Table')
+  const table = offered.options.find((o) => o.displayLabel === 'Task')!
+  act(() => { (table.apply as (view: EditorView, completion: unknown, from: number, to: number) => void)(view, table, offered.from, 3) })
+  expect(view.state.doc.line(1).text).toBe('- [ ] ')
+  expect(view.state.selection.main.head).toBe(6)
+})
+
+it('shows formulas set, and their source around the caret', async () => {
+  const view = show('Energy $E = mc^2$ costs $5 and $10.\n\n$$\n\\int x\n$$')
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  const formulas = [...host.querySelectorAll<HTMLElement>('[data-math]')]
+  expect(formulas.map((f) => f.title)).toEqual(['E = mc^2', '\\int x'])
+  expect(formulas[1].className).toContain('display')
+  expect(shown()[0]).toContain('costs $5 and $10.')
+  await caret(view, 10)
+  expect(shown()[0]).toContain('$E = mc^2$')
+})
+
+it('loads images only from where the note says they may', () => {
+  function Editor() {
+    return <MarkdownEditor text={'![a](pic.png) ![b](javascript:alert(1))'} onChange={changed} onBlur={blurred}
+      imageSrc={(address) => (address === 'pic.png' ? 'http://media/notes/pic.png' : '')} />
+  }
+  act(() => root.render(<Editor />))
+  expect([...host.querySelectorAll('img[alt]')].map((image) => image.getAttribute('src'))).toEqual(['http://media/notes/pic.png'])
 })

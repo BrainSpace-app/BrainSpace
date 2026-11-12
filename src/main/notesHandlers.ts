@@ -32,6 +32,11 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
     'notes:createNote': (folder: string, name: string) => notes().createNote(folder, name),
     'notes:createFolder': (parent: string, name: string) => notes().createFolder(parent, name),
     'notes:rename': (path: string, name: string) => notes().rename(path, name),
+    'notes:move': (path: string, folder: string) => notes().move(path, folder),
+    'notes:backlinks': (path: string) => notes().backlinks(path),
+    'notes:search': (query: string) => notes().search(query),
+    'notes:saveImage': (path: string, mediaType: string, base64: string) =>
+      notes().saveImage(path, mediaType, Buffer.from(base64, 'base64')),
     'notes:delete': (path: string) => {
       if (!path) throw new Error('The notes folder itself cannot be deleted')
       if (!Utils.moveToTrash(notes().absolute(path))) throw new Error('Could not move it to the Trash')

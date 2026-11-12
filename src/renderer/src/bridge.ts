@@ -134,6 +134,10 @@ export const api: BrainSpaceApi = {
   createNote: call('notes:createNote'),
   createNoteFolder: call('notes:createFolder'),
   renameNote: call('notes:rename'),
+  moveNote: call('notes:move'),
+  noteBacklinks: call('notes:backlinks'),
+  searchNotes: call('notes:search'),
+  saveNoteImage: call('notes:saveImage'),
   deleteNote: call('notes:delete'),
   revealNote: call('notes:reveal'),
 

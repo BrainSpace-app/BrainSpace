@@ -27,6 +27,64 @@ export const wikiLinks: MarkdownConfig = {
   }]
 }
 
+/** `$inline$` and `$$display$$` formulas. As in answers, bare dollars stay text ("$5 and $10"). */
+export const mathSyntax: MarkdownConfig = {
+  defineNodes: [{ name: 'Math' }, { name: 'MathMark', style: tags.processingInstruction }],
+  parseInline: [{
+    name: 'Math',
+    parse(cx, next, pos) {
+      if (next !== 36) return -1
+      const marks = cx.char(pos + 1) === 36 ? 2 : 1
+      const rest = cx.slice(pos + marks, cx.end)
+      let length: number
+      if (marks === 2) {
+        length = rest.indexOf('$$')
+        if (length < 0 || !rest.slice(0, length).trim()) return -1
+      } else {
+        if (pos > cx.offset && /[\w$]/.test(cx.slice(pos - 1, pos))) return -1
+        const formula = /^(?![\s$])[^$\n]*?(?<![\s\\])(?=\$(?![\w$]))/.exec(rest)
+        if (!formula?.[0]) return -1
+        length = formula[0].length
+      }
+      const end = pos + length + marks * 2
+      return cx.addElement(cx.elt('Math', pos, end, [cx.elt('MathMark', pos, pos + marks), cx.elt('MathMark', end - marks, end)]))
+    }
+  }]
+}
+
+type MathModule = typeof import('../math')
+let mathModule: MathModule | null = null
+let mathLoading: Promise<MathModule> | null = null
+const loadMath = (): Promise<MathModule> => (mathLoading ??= import('../math').then((m) => (mathModule = m)))
+
+class Formula extends WidgetType {
+  constructor(readonly tex: string, readonly display: boolean) { super() }
+  eq(other: Formula): boolean { return other.tex === this.tex && other.display === this.display }
+  toDOM(view: EditorView): HTMLElement {
+    const box = document.createElement('span')
+    box.className = `md-math ${this.display ? `display ${styles.mathDisplay}` : ''}`
+    box.title = this.tex
+    box.dataset.math = ''
+    const draw = (): void => {
+      try {
+        // MathJax's own SVG from the formula's text: no markup from the note reaches the page
+        box.innerHTML = mathModule!.texToSvg(this.tex, this.display)
+      } catch {
+        box.textContent = this.tex
+      }
+    }
+    if (mathModule) draw()
+    else {
+      box.textContent = this.tex
+      void loadMath().then(() => {
+        draw()
+        view.requestMeasure()
+      }, () => {})
+    }
+    return box
+  }
+}
+
 const setFocus = StateEffect.define<boolean>()
 const focused = StateField.define<boolean>({
   create: () => false,
@@ -69,11 +127,12 @@ class Rule extends WidgetType {
 class Image extends WidgetType {
   constructor(readonly src: string, readonly alt: string) { super() }
   eq(other: Image): boolean { return other.src === this.src && other.alt === this.alt }
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const image = document.createElement('img')
     image.className = styles.image
     image.src = this.src
     image.alt = this.alt
+    image.addEventListener('load', () => view.requestMeasure())
     return image
   }
 }
@@ -108,7 +167,7 @@ const headingLines = [1, 2, 3, 4, 5, 6].map((level) => Decoration.line({ class: 
  * Obsidian's live preview: the note reads formatted, and the Markdown around the caret shows as source.
  * Block marks (`#`, `>`) show on the caret's line; inline marks (`**`, links) when the caret is inside them.
  */
-function decorate(state: EditorState): DecorationSet {
+function decorate(state: EditorState, imageSrc: (address: string) => string): DecorationSet {
   const decorations: Range<Decoration>[] = []
   const caret = state.field(focused) ? state.selection.ranges : []
   const touches = (from: number, to: number): boolean => caret.some((r) => r.from <= to && r.to >= from)
@@ -173,7 +232,7 @@ function decorate(state: EditorState): DecorationSet {
         }
         case 'Image': {
           const url = node.getChild('URL')
-          const src = url ? safeHref(state.sliceDoc(url.from, url.to)) : ''
+          const src = url ? imageSrc(state.sliceDoc(url.from, url.to)) : ''
           if (!src || touches(node.from, node.to)) return false
           const marks = node.getChildren('LinkMark')
           const alt = marks.length >= 2 ? state.sliceDoc(marks[0].to, marks[1].from) : ''
@@ -199,6 +258,13 @@ function decorate(state: EditorState): DecorationSet {
             hide(node.from, shownFrom)
             hide(node.to - 2, node.to)
           }
+          return false
+        }
+        case 'Math': {
+          const display = state.sliceDoc(node.from, node.from + 2) === '$$'
+          const marks = display ? 2 : 1
+          if (touches(node.from, node.to)) mark(node.from, node.to, { class: styles.mathSource })
+          else decorations.push(Decoration.replace({ widget: new Formula(state.sliceDoc(node.from + marks, node.to - marks).trim(), display) }).range(node.from, node.to))
           return false
         }
         case 'Blockquote':
@@ -248,17 +314,17 @@ function decorate(state: EditorState): DecorationSet {
   return Decoration.set(decorations, true)
 }
 
-const preview = StateField.define<DecorationSet>({
-  create: decorate,
-  update(value, tr) {
-    const changed = tr.docChanged || tr.selection || tr.effects.some((e) => e.is(setFocus)) ||
-      syntaxTree(tr.state) !== syntaxTree(tr.startState)
-    return changed ? decorate(tr.state) : value
-  },
-  provide: (field) => EditorView.decorations.from(field)
-})
-
-export function livePreview(onOpenNote: (name: string) => void): Extension {
+/** `imageSrc` gives where an image's address in the note loads from ('' when it may not load). */
+export function livePreview(onOpenNote: (name: string) => void, imageSrc: (address: string) => string = safeHref): Extension {
+  const preview = StateField.define<DecorationSet>({
+    create: (state) => decorate(state, imageSrc),
+    update(value, tr) {
+      const changed = tr.docChanged || tr.selection || tr.effects.some((e) => e.is(setFocus)) ||
+        syntaxTree(tr.state) !== syntaxTree(tr.startState)
+      return changed ? decorate(tr.state, imageSrc) : value
+    },
+    provide: (field) => EditorView.decorations.from(field)
+  })
   return [
     focused,
     preview,

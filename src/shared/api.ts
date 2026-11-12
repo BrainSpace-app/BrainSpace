@@ -1,7 +1,7 @@
 import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQuestion, DialogStatus, ListenEvent } from './dialog'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
-import type { NoteEntry } from './notes'
+import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
 import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
 import type { Rating } from './scheduler'
 import type { WindowAction } from './shortcuts'
@@ -15,6 +15,8 @@ export const setMediaBase = (base: string): void => {
 export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURIComponent(name)}`
 /** Files attached to conversations have their own storage, separate from card media. */
 export const chatFileUrl = (name: string): string => `${mediaBase}/chat/${encodeURIComponent(name)}`
+/** An image in the notes folder, by its path there. */
+export const noteFileUrl = (path: string): string => `${mediaBase}/notes/${path.split('/').map(encodeURIComponent).join('/')}`
 export const chatFileUploadUrl = (): string => `${mediaBase}/chat`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
@@ -372,8 +374,16 @@ export interface BrainSpaceApi {
   createNote(folder: string, name: string): Promise<string>
   /** Creates a folder in `parent`. Returns its path. */
   createNoteFolder(parent: string, name: string): Promise<string>
-  /** Renames a note or folder in place. Returns its new path. */
+  /** Renames a note or folder in place; links to it in other notes follow. Returns its new path. */
   renameNote(path: string, name: string): Promise<string>
+  /** Moves a note or folder into `folder` ('' for the top level); links follow. Returns its new path. */
+  moveNote(path: string, folder: string): Promise<string>
+  /** The notes that link to this one. */
+  noteBacklinks(path: string): Promise<NoteBacklink[]>
+  /** Notes by name and by their text. */
+  searchNotes(query: string): Promise<NoteMatch[]>
+  /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
+  saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
   /** Moves a note or folder to the system's Trash. */
   deleteNote(path: string): Promise<void>
   /** Shows a note or folder in Finder (Explorer, the file manager). */

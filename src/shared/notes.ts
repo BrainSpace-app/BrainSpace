@@ -30,3 +30,65 @@ export const allNotes = (entries: NoteEntry[]): NoteFile[] =>
 
 export const noteCount = (entry: NoteEntry): number =>
   entry.kind === 'note' ? 1 : entry.children.reduce((sum, child) => sum + noteCount(child), 0)
+
+/** A note that links to another, with the line the link is on. */
+export interface NoteBacklink {
+  path: string
+  name: string
+  line: string
+}
+
+/** A note found by a search: by its name (`line` null) or by a line of its text (`line` counts from 1). */
+export interface NoteMatch {
+  path: string
+  name: string
+  line: number | null
+  snippet: string
+}
+
+/** A `[[link]]`: the note, then an optional `#heading` and `|shown text`. */
+const WIKI_LINK = /\[\[([^[\]|#\n]+)((?:#[^[\]|\n]*)?(?:\|[^[\]\n]*)?)\]\]/g
+
+export const linkTargets = (text: string): string[] => [...text.matchAll(WIKI_LINK)].map((match) => match[1].trim())
+
+/** The note a `[[link]]` means: the one at that path in the notes folder, or else one by that name. */
+export const linkedNote = (notes: NoteFile[], link: string): NoteFile | undefined => {
+  const wanted = noteName(link.trim()).toLowerCase()
+  return notes.find((n) => noteName(n.path).toLowerCase() === wanted) ?? notes.find((n) => n.name.toLowerCase() === wanted)
+}
+
+/**
+ * `text` with its links following the notes that got a new path. `before` is the notes as they were, and `moved`
+ * gives a note's path now. A link by name stays a link by name, one by path stays one by path.
+ */
+export function relink(text: string, before: NoteFile[], moved: (path: string) => string): string {
+  return text.replace(WIKI_LINK, (link, target: string, rest: string) => {
+    const note = linkedNote(before, target)
+    if (!note) return link
+    const to = moved(note.path)
+    if (to === note.path) return link
+    const next = noteName(target.includes('/') ? to : to.split('/').at(-1)!)
+    return next.toLowerCase() === noteName(target.trim()).toLowerCase() ? link : `[[${next}${rest}]]`
+  })
+}
+
+/** Where a note's relative address (an image beside it) is in the notes folder; null when it leaves the folder. */
+export function resolveNotePath(notePath: string, relative: string): string | null {
+  const parts = parentPath(notePath).split('/').filter(Boolean)
+  for (const part of relative.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part !== '..') parts.push(part)
+    else if (parts.pop() === undefined) return null
+  }
+  return parts.join('/')
+}
+
+export const NOTE_IMAGE_TYPES: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/gif': '.gif',
+  'image/webp': '.webp'
+}
+export const NOTE_IMAGE_BYTES = 15 * 1024 * 1024
+
+export const wordCount = (text: string): number => text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0

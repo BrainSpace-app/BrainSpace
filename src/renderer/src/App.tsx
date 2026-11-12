@@ -34,7 +34,8 @@ type Route =
   /** The dialog mode: studying by voice. */
   | { page: 'talk'; id: number }
   | { page: 'settings' }
-  | { page: 'note'; path: string }
+  /** `line`: where to start in the note (from 1), e.g. a search result's. */
+  | { page: 'note'; path: string; line?: number }
 
 interface Toast {
   id: number
@@ -233,14 +234,14 @@ export function App() {
     }
   }
 
-  const openNote = (path: string): void => go({ page: 'note', path })
+  const openNote = (path: string, line?: number): void => go(line ? { page: 'note', path, line } : { page: 'note', path })
 
   const noteMoved = (from: string, to: string | null): void =>
     setHistory(({ stack, at }) => ({
       at,
       stack: stack.map((r): Route => {
         if (r.page !== 'note' || !isWithin(r.path, from)) return r
-        return to === null ? { page: 'deck', id: null } : { page: 'note', path: movedPath(r.path, from, to) }
+        return to === null ? { page: 'deck', id: null } : { ...r, path: movedPath(r.path, from, to) }
       })
     }))
 
@@ -323,7 +324,11 @@ export function App() {
       />
     )
   } else if (route.page === 'note') {
-    content = <Note key={route.path} path={route.path} name={noteName(route.path.split('/').at(-1)!)} notify={notify} onOpenNote={openNote} />
+    const { path } = route
+    content = (
+      <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={route.line} notify={notify} onOpenNote={openNote}
+        onRenamed={noteMoved} />
+    )
   } else {
     content = (
       <Settings
