@@ -41,6 +41,7 @@ export function Dashboard({
   onOpen,
   onStudy,
   onTalk,
+  onGraph,
   onAdd,
   onDeleteDeck,
   onForgetDeck,
@@ -61,6 +62,8 @@ export function Dashboard({
   onStudy: (id: number) => void
   /** Studies the deck by voice, in the dialog mode. */
   onTalk: (id: number) => void
+  /** Opens the card graph of a deck, or of all decks. */
+  onGraph: (id: number | null) => void
   onAdd: (deckId: number | null) => void
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
@@ -170,6 +173,7 @@ export function Dashboard({
           ['Options…', () => setDialog('options')],
           ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
           ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
+          ['Card graph', () => onGraph(deck.id)],
           ['Print as PDF…', () => onPrintDeck(deck)],
           ['Forget & relearn…', () => onForgetDeck(deck)],
           ['Delete deck…', () => onDeleteDeck(deck), true]
@@ -178,7 +182,8 @@ export function Dashboard({
           ['New deck', openSubdeckForm],
           ['Import deck file…', onImportDeckFile],
           ['Import Anki package…', () => run(() => importApkg(notify, reload))],
-          ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))]
+          ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))],
+          ['Card graph', () => onGraph(null)]
         ]) as MenuItem[]),
   ]
 

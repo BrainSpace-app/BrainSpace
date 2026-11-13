@@ -1053,3 +1053,65 @@ describe('review findings of PR #8', () => {
     expect(service.undoChange(token).relocated).toBe(0)
   })
 })
+
+describe('card graph', () => {
+  it('builds the graph of a deck with its subdecks, or of all decks', () => {
+    const gpu = service.createDeck('GPU')
+    const cuda = service.createDeck('CUDA', gpu.id)
+    const a = add('How are CUDA threads grouped into blocks?', 'In blocks of CUDA threads', cuda.id)
+    const b = add('What do CUDA threads in a block share?', 'Shared memory of the block', cuda.id)
+    const other = add('Capital of France?', 'Paris')
+
+    const deck = service.cardGraph(gpu.id)
+    expect(deck.nodes.map((n) => n.id)).toEqual([a.id, b.id])
+    expect(deck.edges.map((e) => [e.source, e.target])).toEqual([[a.id, b.id]])
+    expect(deck.topics).toHaveLength(1)
+
+    expect(service.cardGraph(null).nodes.map((n) => n.id)).toEqual([a.id, b.id, other.id])
+  })
+
+  it('remembers the topics and the places of their discs between openings', () => {
+    const a = add('How are CUDA threads grouped into blocks?', 'In blocks of CUDA threads')
+    const b = add('What do CUDA threads in a block share?', 'Shared memory of the block')
+    const made = { ...service.cardGraph(null), method: 'tfidf', notice: null }
+    const first = service.rememberGraph(null, made)
+    expect(first.positions).toEqual({})
+    const topic = first.nodes.find((n) => n.id === a.id)!.topic!
+    service.saveGraphPositions(null, 'tfidf', { [topic]: [12, 34] })
+
+    // the same cards in another order of topics: the same ids, and the place
+    const again = service.rememberGraph(null, { ...made, topics: made.topics.map((t) => ({ ...t, id: t.id + 7 })), nodes: made.nodes.map((n) => ({ ...n, topic: n.topic === null ? null : n.topic + 7 })) })
+    expect(again.nodes.find((n) => n.id === b.id)!.topic).toBe(topic)
+    expect(again.positions).toEqual({ [topic]: [12, 34] })
+    // another deck or method is remembered apart
+    expect(service.rememberGraph(null, { ...made, method: 'other/method' }).positions).toEqual({})
+  })
+
+  it('forgets what it remembers of a deck once the deck is gone', () => {
+    const deck = service.createDeck('Gone soon')
+    add('How are CUDA threads grouped into blocks?', 'In blocks of CUDA threads', deck.id)
+    add('What do CUDA threads in a block share?', 'Shared memory of the block', deck.id)
+    const made = { ...service.cardGraph(deck.id), method: 'tfidf', notice: null }
+    const topic = service.rememberGraph(deck.id, made).topics[0].id
+    service.saveGraphPositions(deck.id, 'tfidf', { [topic]: [1, 2] })
+    expect(service.rememberGraph(deck.id, made).positions).toEqual({ [topic]: [1, 2] })
+    service.deleteDeck(deck.id)
+    // any graph prunes it; the deck's own key is gone with it
+    service.rememberGraph(null, { ...service.cardGraph(null), method: 'tfidf', notice: null })
+    expect(store.graphMemory(`${deck.id}:tfidf`)).toBeNull()
+    expect(store.graphMemory('all:tfidf')).not.toBeNull()
+  })
+
+  it('shows a card\'s intervals as studying it would, also when it is not due', () => {
+    const deck = service.createDeck('Steps')
+    service.setDeckOptions(deck.id, { ...service.getDeckOptions(deck.id), learnSteps: [60, 120] })
+    const card = add('q', 'a', deck.id)
+    expect(service.cardIntervals(card.id)).toEqual(service.study(deck.id).item!.intervals)
+    // after Good it is in learning and not due for 2 hours; practising it from the graph can still answer it
+    service.answer(card.id, 3)
+    expect(service.study(deck.id).item).toBeNull()
+    const [again] = service.cardIntervals(card.id)
+    expect(again).toBe('1h')
+    expect(() => service.cardIntervals(9999)).toThrow('not found')
+  })
+})
