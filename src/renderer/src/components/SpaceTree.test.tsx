@@ -123,6 +123,11 @@ beforeEach(() => {
       decks = [...decks, made]
       return Promise.resolve(made)
     },
+    moveDeckToFolder: (id, folder) => {
+      moves.push([id, null])
+      decks = decks.map((d) => d.id === id ? { ...d, parentId: null, folderPath: folder === 'Bio' ? null : folder } : d)
+      return Promise.resolve()
+    },
     moveDeck: (id, parentId) => {
       moves.push([id, parentId])
       return Promise.resolve()
@@ -223,6 +228,17 @@ async function addFromMenu(item: string): Promise<void> {
   await settle()
 }
 
+async function addToFolder(folder: string, item: string): Promise<void> {
+  key(host.querySelector(`[aria-label='Add to “${folder}”']`)!, 'Enter')
+  await settle()
+  const options = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+  expect(options.map((option) => option.textContent)).toEqual(['New deck', 'New note'])
+  expect(host.querySelector('form input')).toBeNull()
+  act(() => options.find((option) => option.textContent === item)!.click())
+  await settle()
+  expect(document.activeElement).toBe(host.querySelector('form input'))
+}
+
 async function submitName(name: string): Promise<void> {
   const input = host.querySelector<HTMLInputElement>('form input')!
   act(() => typeInto(input, name))
@@ -237,11 +253,40 @@ describe('SpaceTree', () => {
     expect(treeRows().map((r) => r.getAttribute('aria-expanded'))).toEqual(['false', 'false', 'false', null])
   })
 
+  it('moves a deck into a shared folder and back using the organize menu', async () => {
+    await showTree()
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Organize Cells"]')!.click())
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Move to Neuroscience')!.click())
+    await settle()
+    expect(decks.find((d) => d.id === 1)?.folderPath).toBe('Bio/Neuroscience')
+    expect(row('Cells').getAttribute('aria-level')).toBe('2')
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Organize Cells"]')!.click())
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Move to Contents')!.click())
+    await settle()
+    expect(row('Cells').getAttribute('aria-level')).toBe('1')
+  })
+
+  it('creates a deck inside a folder from its organize menu', async () => {
+    await showTree()
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Organize Neuroscience"]')!.click())
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'New deck')!.click())
+    await submitName('Neurons')
+    expect(decks.find((d) => d.name === 'Neurons')).toMatchObject({ folderPath: 'Bio/Neuroscience', spaceId: 7 })
+    expect(row('Neurons').getAttribute('aria-level')).toBe('2')
+  })
+
+  it('expands the shared folders around an active subdeck', async () => {
+    decks = decks.map((d) => d.id === 1 ? { ...d, folderPath: 'Bio/Neuroscience/Lectures' } : d)
+    await showTree({ activeDeckId: 2 })
+    expect(row('Mitosis').getAttribute('aria-level')).toBe('4')
+    expect(row('Mitosis').getAttribute('aria-selected')).toBe('true')
+  })
+
   it('opens a folder on click and a deck with its chevron, showing what is inside, indented', async () => {
     await showTree()
     act(() => row('Neuroscience').click())
     act(() => row('Cells').querySelector<HTMLButtonElement>('[aria-label="Expand Cells"]')!.click())
-    expect(rows()).toEqual(['Cells12', 'Mitosis', 'Organs', 'Neuroscience', 'Lectures', 'Synapses', 'Spanish', 'Inbox'])
+    expect(rows()).toEqual(['Cells12', 'Mitosiscards', 'Organscards', 'Neuroscience', 'Lectures', 'Synapses', 'Spanish', 'Inbox'])
     expect([row('Synapses').style.paddingLeft, row('Mitosis').style.paddingLeft]).toEqual(['26px', '26px'])
   })
 
@@ -257,7 +302,7 @@ describe('SpaceTree', () => {
     const { onOpenNote } = await showTree()
     row('Cells').focus()
     key(row('Cells'), 'ArrowRight')
-    expect(rows().slice(0, 3)).toEqual(['Cells12', 'Mitosis', 'Organs'])
+    expect(rows().slice(0, 3)).toEqual(['Cells12', 'Mitosiscards', 'Organscards'])
     key(row('Cells'), 'ArrowRight')
     expect(document.activeElement).toBe(row('Mitosis'))
     key(row('Mitosis'), 'ArrowLeft')
@@ -275,7 +320,7 @@ describe('SpaceTree', () => {
 
   it('opens the folders around the open note and the decks around the open deck, and marks them', async () => {
     await showTree({ activeNote: 'Bio/Neuroscience/Lectures/Week 1.md', activeDeckId: 3 })
-    expect(rows()).toEqual(['Cells12', 'Mitosis', 'Organs', 'Neuroscience', 'Lectures', 'Week 1', 'Synapses', 'Spanish', 'Inbox'])
+    expect(rows()).toEqual(['Cells12', 'Mitosiscards', 'Organscards', 'Neuroscience', 'Lectures', 'Week 1', 'Synapses', 'Spanish', 'Inbox'])
     expect(row('Week 1').getAttribute('aria-selected')).toBe('true')
     expect(row('Organs').getAttribute('aria-selected')).toBe('true')
   })
@@ -293,11 +338,35 @@ describe('SpaceTree', () => {
     await addFromMenu('New note')
     await submitName('Plants')
     expect(onOpenNote).toHaveBeenCalledWith('Bio/Plants.md')
-    act(() => host.querySelector<HTMLButtonElement>('[title="New note in “Spanish”"]')!.click())
+    await addToFolder('Spanish', 'New note')
     await submitName('Adjectives')
     expect(onOpenNote).toHaveBeenCalledWith('Bio/Spanish/Adjectives.md')
     expect(files.get('Bio/Spanish/Adjectives.md')).toBe('')
     expect(rows()).toContain('Adjectives')
+  })
+
+  it('adds a deck inside a folder from its plus menu without opening the folder row', async () => {
+    const { onOpenDeck, onOpenNote } = await showTree()
+    await addToFolder('Spanish', 'New deck')
+    expect(row('Spanish').getAttribute('aria-expanded')).toBe('true')
+    expect(host.querySelectorAll('form input')).toHaveLength(1)
+    expect(onOpenDeck).not.toHaveBeenCalled()
+    expect(onOpenNote).not.toHaveBeenCalled()
+    await submitName('Grammar')
+    expect(decks.at(-1)).toMatchObject({ name: 'Grammar', parentId: null, spaceId: 7, folderPath: 'Bio/Spanish' })
+    expect(onOpenDeck).toHaveBeenCalledWith(5)
+  })
+
+  it('cancels a folder plus menu without creating an item or toggling the folder', async () => {
+    await showTree()
+    const before = row('Spanish').getAttribute('aria-expanded')
+    key(host.querySelector('[aria-label="Add to “Spanish”"]')!, 'Enter')
+    await settle()
+    key(document.querySelector('[role="menu"]')!, 'Escape')
+    await settle()
+    expect(row('Spanish').getAttribute('aria-expanded')).toBe(before)
+    expect(host.querySelector('form input')).toBeNull()
+    expect(decks).toHaveLength(4)
   })
 
   it('adds a folder from “+ Add”', async () => {
@@ -347,6 +416,20 @@ describe('SpaceTree', () => {
     drag(contents(), 'drop')
     await settle()
     expect([...files.keys()]).toContain('Bio/Verbs.md')
+  })
+
+  it('drops a deck into a shared folder alongside notes and moves it back out', async () => {
+    await showTree()
+    drag(row('Cells'), 'dragstart')
+    drag(row('Spanish'), 'dragover')
+    drag(row('Spanish'), 'drop')
+    await settle()
+    expect(row('Cells').getAttribute('aria-level')).toBe('2')
+    expect(row('Verbs').getAttribute('aria-level')).toBe('2')
+    drag(row('Cells'), 'dragstart')
+    drag(contents(), 'drop')
+    await settle()
+    expect(row('Cells').getAttribute('aria-level')).toBe('1')
   })
 
   it('nests a deck dropped on another deck, and takes a subdeck back to the top on “Contents”', async () => {

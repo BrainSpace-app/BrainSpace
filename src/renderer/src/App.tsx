@@ -115,9 +115,10 @@ export function App() {
     setVersion((v) => v + 1)
   }, [])
 
-  /** The notes folder changed: its tree, and the spaces' note counts. */
+  /** Folder changes also update the decks filed inside them. */
   const reloadNotes = useCallback(async () => {
-    const [tree, nextSpaces] = await Promise.all([window.api.noteTree(), window.api.spaces()])
+    const [tree, nextSpaces, nextDecks] = await Promise.all([window.api.noteTree(), window.api.spaces(), window.api.decks()])
+    setDecks(nextDecks)
     setNotes(tree)
     setSpaces(nextSpaces)
   }, [])

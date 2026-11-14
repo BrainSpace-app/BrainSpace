@@ -63,6 +63,23 @@ describe('spaceTree', () => {
     ])
   })
 
+  it('mixes decks and notes in shared folders, preserving subdecks', () => {
+    const filed = decks.map((d) => d.id === 2 ? { ...d, folderPath: 'Organic Chemistry/Week 1' } : d)
+    expect(shape(spaceTree(chemistry, filed, notes))).toEqual([
+      ['deck Bonding', []],
+      ['folder Week 1', ['note Atoms', ['deck Reactions', [['deck Substitution', [['deck SN2', []]]]]]]],
+      'note Cheat sheet'
+    ])
+    expect(notes[0].kind === 'folder' && notes[0].children).toHaveLength(2)
+  })
+
+  it('keeps decks visible when their folder is missing or belongs to another space', () => {
+    for (const folderPath of ['Missing', 'Spanish']) {
+      expect(shape(spaceTree(chemistry, decks.map((d) => ({ ...d, folderPath })), notes)))
+        .toEqual(shape(spaceTree(chemistry, decks, notes)))
+    }
+  })
+
   it('finds a notes folder inside another folder, and is empty for a space with nothing in it', () => {
     expect(shape(spaceTree(spanish, decks, notes))).toEqual([['deck Verbs', []]])
     expect(spaceTree(law, decks, notes)).toEqual([])

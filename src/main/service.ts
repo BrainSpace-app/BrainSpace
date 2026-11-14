@@ -15,7 +15,7 @@ import type {
   SpaceInfo,
   StudySession
 } from '../shared/api'
-import { noteCount, type NoteEntry } from '../shared/notes'
+import { isWithin, movedPath, noteCount, type NoteEntry } from '../shared/notes'
 import { addUp, findFolder, isExamDate, isSpaceColor, spaceColor, type SpacePatch } from '../shared/spaces'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
 import type { Rating } from '../shared/scheduler'
@@ -119,6 +119,7 @@ export class Service {
   /** Every deck in tree order: each deck is followed by its subdecks, siblings sorted by name. */
   decks(): DeckInfo[] {
     const now = this.clock()
+    const folders = this.deckFolders()
     const children = new Map<number | null, DeckRow[]>()
     for (const deck of this.store.listDecks()) {
       children.set(deck.parentId, [...(children.get(deck.parentId) ?? []), deck])
@@ -140,6 +141,7 @@ export class Service {
           name,
           parentId,
           spaceId,
+          folderPath: parentId === null ? folders[id] ?? null : null,
           path,
           depth,
           showQuestionWithAnswer: config.showQuestionWithAnswer,
@@ -204,6 +206,7 @@ export class Service {
 
   moveDeckToSpace(deckId: number, spaceId: number | null): void {
     this.store.setDeckSpace(deckId, spaceId)
+    this.clearDeckFolder(deckId)
   }
 
   renameDeck(id: number, name: string): void {
@@ -229,6 +232,44 @@ export class Service {
   /** Moves a deck with everything in it below another deck, or to the top level. */
   moveDeck(id: number, parentId: number | null): void {
     this.guardDuplicate(() => this.store.moveDeck(id, parentId))
+    this.clearDeckFolder(id)
+  }
+
+  private deckFolders(): Record<string, string> {
+    const stored = this.settings().deckFolders
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+    return Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+  }
+
+  private clearDeckFolder(id: number): void {
+    const folders = this.deckFolders()
+    delete folders[id]
+    this.setSetting('deckFolders', folders)
+  }
+
+  /** Put a deck and its subdecks in a shared notes folder. */
+  moveDeckToFolder(id: number, folder: string | null, notes: readonly NoteEntry[]): void {
+    const deck = this.decks().find((d) => d.id === id)
+    if (!deck) throw new Error('That deck does not exist')
+    const space = this.store.listSpaces().find((s) => s.id === deck.spaceId)
+    if (!space) throw new Error('The deck must belong to a space')
+    if (folder !== null && (!isWithin(folder, space.notesFolder) || !findFolder(notes, folder)))
+      throw new Error('Choose a folder in this space')
+    this.moveDeck(id, null)
+    const folders = this.deckFolders()
+    if (folder !== null && folder !== space.notesFolder) folders[id] = folder
+    this.setSetting('deckFolders', folders)
+  }
+
+  /** Keep deck placements attached when a notes folder is moved, renamed or trashed. */
+  relocateDeckFolders(from: string, to: string | null): void {
+    const folders = this.deckFolders()
+    for (const [id, path] of Object.entries(folders)) {
+      if (!isWithin(path, from)) continue
+      if (to === null) delete folders[id]
+      else folders[id] = movedPath(path, from, to)
+    }
+    this.setSetting('deckFolders', folders)
   }
 
   /** Deletes the deck with its subdecks and cards; returns a token for `undoChange`. */

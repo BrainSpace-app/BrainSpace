@@ -1178,3 +1178,58 @@ describe('review findings of PR #8', () => {
     expect(service.undoChange(token).relocated).toBe(0)
   })
 })
+
+
+describe('shared content folders', () => {
+  const folders = [{ kind: 'folder' as const, path: 'Chemistry', name: 'Chemistry', children: [
+    { kind: 'folder' as const, path: 'Chemistry/Basics', name: 'Basics', children: [] }
+  ] }]
+
+  it('persists folder placement and keeps study subdecks together', () => {
+    const space = service.createSpace('Chemistry')
+    const deck = service.createDeck('Bonding', null, space.id)
+    const child = service.createDeck('Ions', deck.id)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    const reopened = new Service(store, () => now)
+    expect(reopened.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Basics')
+    expect(reopened.decks().find((d) => d.id === child.id)?.parentId).toBe(deck.id)
+    service.moveDeckToFolder(child.id, 'Chemistry/Basics', folders)
+    expect(service.decks().find((d) => d.id === child.id)).toMatchObject({ parentId: null, spaceId: space.id, folderPath: 'Chemistry/Basics' })
+    service.moveDeckToFolder(deck.id, null, folders)
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+  })
+
+  it('rejects invalid destinations without changing the deck', () => {
+    const space = service.createSpace('Chemistry')
+    const deck = service.createDeck('Bonding', null, space.id)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    for (const path of ['Chemistry/Missing', 'Other/Basics', 'ChemistryElsewhere'])
+      expect(() => service.moveDeckToFolder(deck.id, path, folders)).toThrow('Choose a folder')
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Basics')
+  })
+
+  it('tracks folder renames and moves, and returns decks to Contents after trashing a folder', () => {
+    const space = service.createSpace('Chemistry')
+    const deck = service.createDeck('Bonding', null, space.id)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    service.relocateDeckFolders('Chemistry/Basics', 'Chemistry/Week 1/Basics')
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Week 1/Basics')
+    service.relocateDeckFolders('Chemistry/Week 1', null)
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+    expect(service.decks().find((d) => d.id === deck.id)).toBeDefined()
+  })
+
+  it('clears old folder placement when moving into a deck or another space', () => {
+    const space = service.createSpace('Chemistry')
+    const other = service.createSpace('Physics')
+    const deck = service.createDeck('Bonding', null, space.id)
+    const parent = service.createDeck('Parent', null, space.id)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    service.moveDeck(deck.id, parent.id)
+    service.moveDeck(deck.id, null)
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    service.moveDeckToSpace(deck.id, other.id)
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+  })
+})
