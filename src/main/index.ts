@@ -53,6 +53,10 @@ const store = new Store(databasePath)
 const media = new MediaStore(join(dataDir, 'media'))
 const mediaServer = await startMediaServer(media)
 const service = new Service(store)
+// fit the scheduling to how the user remembers: now, and again as answers come in (it does nothing until enough did)
+const personalize = (): void => void service.personalize().catch((error: unknown) => console.error('fitting FSRS failed', error))
+personalize()
+setInterval(personalize, 30 * 60_000)
 
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {

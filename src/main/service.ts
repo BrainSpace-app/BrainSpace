@@ -15,6 +15,7 @@ import type {
 } from '../shared/api'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
 import type { Rating } from '../shared/scheduler'
+import { fitParameters } from '../shared/scheduler/optimizer'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
 import type { MediaStore } from './media'
@@ -25,12 +26,24 @@ import {
   dayStart,
   describeInterval,
   dueAt,
-  schedulingStates
+  lacksMemoryState,
+  memoryStateFromHistory,
+  reviewItems,
+  schedulingStates,
+  withMemoryState,
+  type DeckConfig,
+  type PastAnswer
 } from './study'
 
 /** Cards per search; the list asks for more as it scrolls. */
 /** The decks studying was started in, newest first. */
 const RECENT_SETTING = 'recentDecks'
+/** The FSRS parameters fitted to the user's answers (see `personalize`). */
+const FIT_SETTING = 'fsrsFit'
+/** A new fit is due when the answers have grown by this factor since the last one. */
+const REFIT_GROWTH = 1.25
+/** The newest answers say most about how the user learns now, and bound how long a fit takes. */
+const MAX_FIT_ANSWERS = 20_000
 const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
@@ -72,10 +85,21 @@ const record = (card: StoredCard): CardRecord => ({
 /** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks; or what an import did. */
 type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo }
 
+/** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
+interface StoredFit {
+  parameters: number[]
+  /** How many answers there were to fit on. */
+  answers: number
+  fittedAt: number
+  defaultLoss: number
+  fittedLoss: number
+}
+
 /** The app's operations, independent of Electrobun so they can be tested. */
 export class Service {
   private readonly undoStack = new Map<number, Snapshot>()
   private lastToken = 0
+  private fitting = false
 
   constructor(
     private readonly store: Store,
@@ -338,18 +362,91 @@ export class Service {
     this.setSetting(RECENT_SETTING, [{ id: deckId, at: now }, ...list.filter((r) => r.id !== deckId)].slice(0, 20))
   }
 
+  private storedFit(): StoredFit | null {
+    const fit = this.settings()[FIT_SETTING] as Partial<StoredFit> | undefined
+    const parameters = fit?.parameters
+    if (!Array.isArray(parameters) || !parameters.every((value) => Number.isFinite(value))) return null
+    if (parameters.length !== 0 && parameters.length !== 21) return null
+    return { parameters, answers: Number(fit?.answers) || 0, fittedAt: 0, defaultLoss: 0, fittedLoss: 0, ...fit }
+  }
+
+  /** The deck's options as scheduling uses them: FSRS runs on the parameters fitted to the user, unless the deck has its own. */
+  private schedulingConfig(deckId: number): DeckConfig {
+    const config = this.store.deckConfig(deckId)
+    if (!config.fsrs || config.fsrsParams.length > 0) return config
+    return { ...config, fsrsParams: this.storedFit()?.parameters ?? [] }
+  }
+
+  /**
+   * The card as FSRS should see it. A card studied without FSRS, here or in another app, has no memory state,
+   * and FSRS would schedule it like a new card: a card known for months would come back in two days.
+   */
+  private remembered(card: StoredCard, config: DeckConfig): StoredCard {
+    if (!lacksMemoryState(card.state, config)) return card
+    const history = this.store.reviewHistories(card.id).get(card.id) ?? []
+    return { ...card, state: withMemoryState(card.state, memoryStateFromHistory(card.state, history, config)) }
+  }
+
+  /**
+   * Fits FSRS to how the user remembers, from all their answers, when enough answers came in since the last
+   * fit. The fitted parameters are used only when they predict cards kept out of the fit better than the default
+   * parameters do; then every card's memory state is worked out again with them (due dates stay). Runs in
+   * small steps with `pause` between them. Returns whether the parameters changed.
+   */
+  async personalize(pause: () => Promise<void> = () => new Promise((resolve) => setImmediate(resolve))): Promise<boolean> {
+    if (this.fitting) return false
+    const { rolloverHour } = DEFAULT_CONFIG
+    const complete = [...this.store.reviewHistories().values()].filter((history) => history[0].kindBefore === 'new')
+    const answers = complete.reduce((n, history) => n + history.length, 0)
+    const last = this.storedFit()
+    if (last && answers < last.answers * REFIT_GROWTH) return false
+
+    const newestFirst = complete.sort((a, b) => b.at(-1)!.at - a.at(-1)!.at)
+    const chosen: PastAnswer[][] = []
+    for (let n = 0, i = 0; i < newestFirst.length && n < MAX_FIT_ANSWERS; n += newestFirst[i++].length) chosen.push(newestFirst[i])
+
+    this.fitting = true
+    try {
+      const fit = await fitParameters(chosen.map((history) => reviewItems(history, rolloverHour)!), pause)
+      if (!fit) return false
+      const parameters = fit.fittedLoss < fit.defaultLoss ? fit.parameters : []
+      const stored: StoredFit = { parameters, answers, fittedAt: this.clock(), defaultLoss: fit.defaultLoss, fittedLoss: fit.fittedLoss }
+      this.store.setSetting(FIT_SETTING, stored)
+      if (parameters.length === 0 && (last?.parameters.length ?? 0) === 0) return false
+      this.refreshMemoryStates()
+      return true
+    } finally {
+      this.fitting = false
+    }
+  }
+
+  /** Works out the memory state of every FSRS card again from its answers; a card without its full history keeps its own. */
+  private refreshMemoryStates(): void {
+    const histories = this.store.reviewHistories()
+    const configs = new Map<number, DeckConfig>()
+    const changed: { id: number; state: StoredCard['state'] }[] = []
+    for (const { id, deckId, state } of this.store.studiedCardStates()) {
+      if (!configs.has(deckId)) configs.set(deckId, this.schedulingConfig(deckId))
+      const config = configs.get(deckId)!
+      const history = histories.get(id)
+      if (!config.fsrs || history?.[0].kindBefore !== 'new') continue
+      changed.push({ id, state: withMemoryState(state, memoryStateFromHistory(state, history, config)) })
+    }
+    this.store.setCardStates(changed)
+  }
+
   study(deckId: number): StudySession {
     const now = this.clock()
     this.noteStudied(deckId, now)
-    const config = this.store.deckConfig(deckId)
+    const config = this.schedulingConfig(deckId)
     const todayStart = dayStart(now, config.rolloverHour)
     const { counts, card } = this.store.studyQueue(deckId, now, todayStart)
     let item: StudySession['item'] = null
     if (card) {
       // answer() schedules with the options of the card's own deck, which may be a subdeck of the one studied:
       // the intervals shown must come from the same options
-      const own = card.deckId === deckId ? config : this.store.deckConfig(card.deckId)
-      const states = schedulingStates(card, now, own)
+      const own = card.deckId === deckId ? config : this.schedulingConfig(card.deckId)
+      const states = schedulingStates(this.remembered(card, own), now, own)
       const label = (key: keyof typeof states): string => describeInterval(states[key], now, own)
       item = {
         card: view(card),
@@ -373,8 +470,8 @@ export class Service {
     const now = this.clock()
     const card = this.store.getCard(cardId)
     if (!card) throw new Error(`card ${cardId} not found`)
-    const config = this.store.deckConfig(card.deckId)
-    const next = schedulingStates(card, now, config)[RATING_KEYS[rating]]
+    const config = this.schedulingConfig(card.deckId)
+    const next = schedulingStates(this.remembered(card, config), now, config)[RATING_KEYS[rating]]
     const taken = Math.min(Math.max(Math.round(takenMs) || 0, 0), MAX_ANSWER_MS)
     const review = next.kind === 'relearning' ? next.review : next.kind === 'review' ? next : null
     const leech = rating === 1 && review !== null && review.leeched

@@ -351,6 +351,100 @@ function dayStartOf(ms: number): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 4).getTime()
 }
 
+describe('cards studied without FSRS', () => {
+  const known = (days: number, reviews: ImportedProgress['reviews'] = []): ImportedProgress => ({
+    state: { kind: 'review', scheduledDays: days, elapsedDays: 0, easeFactor: 2.5, lapses: 0, leeched: false, memoryState: null },
+    due: now,
+    reps: 8,
+    lastReview: now - days * DAY,
+    suspended: false,
+    reviews
+  })
+  const dueInDays = (front: string) => Math.round((service.searchCards(front, null)[0].due - now) / DAY)
+
+  it('keeps a long interval taken over from Anki growing, instead of starting over', () => {
+    store.importCards([{ front: 'Katze', back: 'cat', tags: '', deck: 'Tiere', progress: known(200) }], 1, now)
+    const { id } = service.searchCards('Katze', null)[0]
+    service.answer(id, 3)
+    expect(dueInDays('Katze')).toBeGreaterThan(200)
+  })
+
+  it('works the memory out from the answers when the whole history came along', () => {
+    const reviews: ImportedProgress['reviews'] = [
+      { reviewedAt: now - 90 * DAY, rating: 3, takenMs: 0, kindBefore: 'new', due: 0 },
+      { reviewedAt: now - 88 * DAY, rating: 3, takenMs: 0, kindBefore: 'review', due: 0 },
+      { reviewedAt: now - 80 * DAY, rating: 3, takenMs: 0, kindBefore: 'review', due: 0 },
+      { reviewedAt: now - 55 * DAY, rating: 3, takenMs: 0, kindBefore: 'review', due: 0 }
+    ]
+    // the same card with and without its answers: the answers say it is known better than the interval alone
+    store.importCards(
+      [
+        { front: 'Hund', back: 'dog', tags: '', deck: 'Tiere', progress: known(55, reviews) },
+        { front: 'Maus', back: 'mouse', tags: '', deck: 'Tiere', progress: known(55) }
+      ],
+      1,
+      now
+    )
+    for (const front of ['Hund', 'Maus']) service.answer(service.searchCards(front, null)[0].id, 3)
+    expect(dueInDays('Maus')).toBeGreaterThan(55)
+    expect(dueInDays('Hund')).not.toBe(dueInDays('Maus'))
+  })
+
+  it('carries on from the last interval when a deck switches from SM-2 to FSRS', () => {
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), fsrs: false })
+    const { id } = add('Vogel')
+    for (const days of [0, 0, 1, 3, 8, 20]) {
+      now += days * DAY
+      service.answer(id, 3)
+    }
+    const before = dueInDays('Vogel')
+    expect(before).toBeGreaterThan(30)
+    now += before * DAY
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), fsrs: true })
+    service.answer(id, 3)
+    expect(dueInDays('Vogel')).toBeGreaterThan(before)
+  })
+})
+
+describe('fitting FSRS to the user', () => {
+  /** A repeatable random number in [0, 1). */
+  const random = (seed: number) => () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648
+  /** Days until a new card answered "Good" twice comes back. */
+  const firstInterval = (front: string) => {
+    const { id } = add(front)
+    service.answer(id, 3)
+    service.answer(id, 3)
+    return Math.round((service.searchCards(front, null)[0].due - now) / DAY)
+  }
+
+  it('does nothing before there are enough answers', async () => {
+    const { id } = add('Baum')
+    service.answer(id, 3)
+    expect(await service.personalize()).toBe(false)
+    expect(service.settings().fsrsFit).toBeUndefined()
+  })
+
+  it('shortens the intervals of someone who forgets faster than most, and leaves due dates alone', async () => {
+    expect(firstInterval('before')).toBe(2)
+    const next = random(7)
+    const ids = Array.from({ length: 150 }, (_, i) => add(`card ${i}`).id)
+    for (const id of ids) for (let i = 0; i < 2; i++) service.answer(id, 3)
+    for (let round = 0; round < 4; round++) {
+      now += 3 * DAY
+      // half of what should be known is forgotten
+      for (const id of ids) service.answer(id, next() < 0.5 ? 1 : 3)
+    }
+    const due = service.searchCards('card 0', null)[0].due
+
+    expect(await service.personalize()).toBe(true)
+    expect(service.settings().fsrsFit).toMatchObject({ answers: 902 })
+    expect(firstInterval('after')).toBe(1)
+    expect(service.searchCards('card 0', null)[0].due).toBe(due)
+    // no new fit until a quarter more answers came in
+    expect(await service.personalize()).toBe(false)
+  })
+})
+
 describe('stats', () => {
   it('summarises cards, history, retention and forecast', () => {
     const a = add('a')
