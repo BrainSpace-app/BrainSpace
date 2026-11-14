@@ -1,7 +1,9 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { ChevronIcon, CloseIcon, MaximizeIcon, MinimizeIcon, RestoreIcon, SidebarIcon } from './Icons'
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from './shadcn/breadcrumb'
 import { IconButton } from './ui'
 import { hasOwnTitleBar, keys } from '../platform'
+import styles from '../css/TopBar.module.css'
 
 export interface Crumb {
   label: string
@@ -32,7 +34,8 @@ export function TopBar({
   canForward: boolean
   onBack: () => void
   onForward: () => void
-  onToggleSidebar: () => void
+  /** Missing on pages without a sidebar. */
+  onToggleSidebar?: () => void
   sidebarHidden: boolean
   actions?: ReactNode
   /** Whether the window buttons are here, where the top bar is the title bar (Linux). */
@@ -41,28 +44,41 @@ export function TopBar({
   return (
     <header className="topbar" onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
       <div className="topbar-nav">
-        <IconButton small icon={<SidebarIcon />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />
+        {onToggleSidebar && (
+          <IconButton small icon={<SidebarIcon />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />
+        )}
         <IconButton small icon={<ChevronIcon left />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
         <IconButton small icon={<ChevronIcon />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />
       </div>
-      <nav className="topbar-crumbs" aria-label="Breadcrumb">
-        {crumbs.map((c, i) => (
-          <span key={i} className="crumb">
-            {i > 0 && <span className="crumb-sep">›</span>}
-            {c.onClick ? (
-              <button className="crumb-link" onClick={c.onClick} title={c.label}>
-                {c.icon}
-                <span>{c.label}</span>
-              </button>
-            ) : (
-              <span className="crumb-current" aria-current="page" title={c.label}>
-                {c.icon}
-                <span>{c.label}</span>
-              </span>
-            )}
-          </span>
-        ))}
-      </nav>
+      <Breadcrumb className={styles.crumbs}>
+        <BreadcrumbList className={styles.list}>
+          {crumbs.map((c, i) => (
+            <Fragment key={i}>
+              {i > 0 && <BreadcrumbSeparator>/</BreadcrumbSeparator>}
+              <BreadcrumbItem className={styles.item}>
+                {c.onClick ? (
+                  <BreadcrumbLink asChild>
+                    <button className={styles.link} onClick={c.onClick} title={c.label}>
+                      {c.icon}
+                      <span>{c.label}</span>
+                    </button>
+                  </BreadcrumbLink>
+                ) : i === crumbs.length - 1 ? (
+                  <BreadcrumbPage className={styles.link} title={c.label}>
+                    {c.icon}
+                    <span>{c.label}</span>
+                  </BreadcrumbPage>
+                ) : (
+                  <span className={styles.link} title={c.label}>
+                    {c.icon}
+                    <span>{c.label}</span>
+                  </span>
+                )}
+              </BreadcrumbItem>
+            </Fragment>
+          ))}
+        </BreadcrumbList>
+      </Breadcrumb>
       {actions && <div className="topbar-actions">{actions}</div>}
       {hasOwnTitleBar && showWindowControls && <WindowControls />}
     </header>

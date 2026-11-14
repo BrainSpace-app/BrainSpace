@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { DeckInfo, SpaceInfo } from '../../../shared/api'
 import { allNotes, type NoteEntry } from '../../../shared/notes'
 import { busiestDeck, busiestSpace, dueCount, learnedShare, outsideSpaces, studyMinutes } from '../../../shared/spaces'
@@ -10,7 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '../components/shadcn/input'
 import { Progress } from '../components/shadcn/progress'
 import { DeckIcon } from '../components/ui'
-import { useRun } from '../hooks'
+import { useRequest, useRun } from '../hooks'
 import { examText, plural, type Notify } from '../util'
 import styles from '../css/Spaces.module.css'
 
@@ -41,9 +41,7 @@ export function Spaces({
 }) {
   const [adding, setAdding] = useState(false)
   const run = useRun(notify)
-  useEffect(() => {
-    if (newSpaceRequest) setAdding(true)
-  }, [newSpaceRequest])
+  useRequest(newSpaceRequest, () => setAdding(true))
 
   const create = (name: string): void =>
     void run(async () => {

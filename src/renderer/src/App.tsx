@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckFilePreview, DeckInfo, MenuCommand } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, MenuCommand, SpaceInfo } from '../../shared/api'
+import { isWithin, movedPath, noteName, type NoteEntry } from '../../shared/notes'
+import { spaceOfNote } from '../../shared/spaces'
 import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
+import { onNotesChanged } from './noteSession'
+import { useSetting } from './settings'
 import { listenForShortcuts } from './windowShortcuts'
 import { hasOwnTitleBar, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
@@ -14,9 +18,12 @@ import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
-import { AssistantIcon, HomeIcon, GearIcon, MicIcon, NoteIcon, StudyIcon } from './components/Icons'
-import { Sidebar } from './components/Sidebar'
+import { AssistantIcon, GearIcon, Logo, MicIcon, NoteIcon, StudyIcon } from './components/Icons'
+import { SearchField } from './components/SearchField'
+import { SearchResults } from './components/SearchResults'
+import { SpaceSidebar } from './components/SpaceSidebar'
 import { SidebarResizer } from './components/SidebarResizer'
+import { Button } from './components/shadcn/button'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
@@ -25,19 +32,34 @@ import { Study } from './views/Study'
 import { Dialog } from './views/Dialog'
 import { Assistant } from './views/Assistant'
 import { Note } from './views/Note'
-import { isWithin, movedPath, noteName } from '../../shared/notes'
+import { SpaceOverview } from './views/SpaceOverview'
+import { Spaces } from './views/Spaces'
 import { askAbout } from './assistant'
 import { errorMessage, previewText, type Notify } from './util'
 
-/** What the main area shows. A null deck id stands for "All decks". */
+/**
+ * What the main area shows. Decks, study sessions and notes are in the space their deck or notes folder belongs to,
+ * found from the deck or the path, so a page always shows the space it is in now.
+ */
 type Route =
-  | { page: 'deck'; id: number | null }
+  /** The start screen: all spaces. */
+  | { page: 'spaces' }
+  | { page: 'space'; id: number }
+  | { page: 'deck'; id: number }
   | { page: 'study'; id: number }
   /** The dialog mode: studying by voice. */
   | { page: 'talk'; id: number }
   | { page: 'settings' }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
   | { page: 'note'; path: string; line?: number }
+
+const HOME: Route = { page: 'spaces' }
+
+/** The note opened last in each space, by space id. */
+const readLastNotes = (stored: unknown): Record<string, string> =>
+  stored && typeof stored === 'object' && !Array.isArray(stored)
+    ? Object.fromEntries(Object.entries(stored).filter((e): e is [string, string] => typeof e[1] === 'string'))
+    : {}
 
 interface Toast {
   id: number
@@ -49,9 +71,12 @@ interface Toast {
 export function App() {
   const [appearance, setAppearance] = useAppearance()
   // pages visited, for back and forward
-  const [history, setHistory] = useState<{ stack: Route[]; at: number }>({ stack: [{ page: 'deck', id: null }], at: 0 })
+  const [history, setHistory] = useState<{ stack: Route[]; at: number }>({ stack: [HOME], at: 0 })
   const route = history.stack[history.at]
   const [decks, setDecks] = useState<DeckInfo[]>([])
+  const [spaces, setSpaces] = useState<SpaceInfo[]>([])
+  const [notes, setNotes] = useState<NoteEntry[]>([])
+  const [lastNotes, setLastNotes] = useSetting('lastNotes', readLastNotes)
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
@@ -69,6 +94,8 @@ export function App() {
   const [sharing, setSharing] = useState<DeckInfo | null>(null)
   /** The deck file opened to import, while its dialog is open. */
   const [deckFile, setDeckFile] = useState<DeckFilePreview | null>(null)
+  /** What is typed in the start screen's search. */
+  const [query, setQuery] = useState('')
   const [toast, setToast] = useState<Toast | null>(null)
   const toastId = useRef(0)
 
@@ -82,13 +109,34 @@ export function App() {
   }, [])
 
   const reload = useCallback(async () => {
-    setDecks(await window.api.decks())
+    const [nextDecks, nextSpaces] = await Promise.all([window.api.decks(), window.api.spaces()])
+    setDecks(nextDecks)
+    setSpaces(nextSpaces)
     setVersion((v) => v + 1)
+  }, [])
+
+  /** The notes folder changed: its tree, and the spaces' note counts. */
+  const reloadNotes = useCallback(async () => {
+    const [tree, nextSpaces] = await Promise.all([window.api.noteTree(), window.api.spaces()])
+    setNotes(tree)
+    setSpaces(nextSpaces)
   }, [])
 
   useEffect(() => {
     reload().catch((e) => notify(errorMessage(e), 'error'))
   }, [reload, notify])
+
+  // the notes can change in Finder or another editor: look again whenever the window comes back
+  useEffect(() => {
+    const refresh = (): void => void reloadNotes().catch(() => {})
+    refresh()
+    window.addEventListener('focus', refresh)
+    const stop = onNotesChanged(refresh)
+    return () => {
+      stop()
+      window.removeEventListener('focus', refresh)
+    }
+  }, [reloadNotes])
 
   // an AI assistant changed cards through MCP: show it (a burst of changes reloads once)
   useEffect(() => {
@@ -103,11 +151,34 @@ export function App() {
     }
   }, [reload])
 
-  // the open deck was deleted: go back to the overview
-  const routeId = 'id' in route ? route.id : null
+  const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
+  const spaceById = (id: number | null): SpaceInfo | undefined => spaces.find((s) => s.id === id)
+
+  /** The space the page is in, if any. */
+  const space: SpaceInfo | undefined =
+    route.page === 'space'
+      ? spaceById(route.id)
+      : route.page === 'deck' || route.page === 'study' || route.page === 'talk'
+        ? spaceById(deckOf(route.id)?.spaceId ?? null)
+        : route.page === 'note'
+          ? spaceOfNote(spaces, route.path)
+          : undefined
+
+  // the open deck or space was deleted: go back to the start screen
+  const routeDeck = route.page === 'deck' || route.page === 'study' || route.page === 'talk' ? route.id : null
+  const routeSpace = route.page === 'space' ? route.id : null
   useEffect(() => {
-    if (routeId !== null && decks.length > 0 && !decks.some((d) => d.id === routeId)) go({ page: 'deck', id: null })
-  }, [decks, routeId])
+    if (routeDeck !== null && decks.length > 0 && !decks.some((d) => d.id === routeDeck)) go(HOME)
+  }, [decks, routeDeck])
+  useEffect(() => {
+    if (routeSpace !== null && version > 0 && !spaces.some((s) => s.id === routeSpace)) go(HOME)
+  }, [spaces, routeSpace, version])
+
+  // remember the note opened last in its space, for "Continue reading"
+  const notePath = route.page === 'note' ? route.path : null
+  useEffect(() => {
+    if (notePath && space && lastNotes[space.id] !== notePath) setLastNotes((all) => ({ ...all, [space.id]: notePath }))
+  }, [notePath, space?.id])
 
   const go = (next: Route): void =>
     setHistory(({ stack, at }) => {
@@ -117,7 +188,8 @@ export function App() {
     })
   const step = (by: -1 | 1): void =>
     setHistory(({ stack, at }) => ({ stack, at: Math.min(Math.max(at + by, 0), stack.length - 1) }))
-  const open = (id: number | null): void => go({ page: 'deck', id })
+  const open = (id: number): void => go({ page: 'deck', id })
+  const openSpace = (id: number): void => go({ page: 'space', id })
   const toggleSidebar = (): void => setAppearance({ sidebarHidden: !appearance.sidebarHidden })
 
   // the mouse's back and forward buttons move through the history (⌘[ and ⌘] are in the Go menu)
@@ -137,12 +209,12 @@ export function App() {
   const onMenu = useRef<(command: MenuCommand) => void>(() => {})
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
-    const current = 'id' in route ? route.id : null
+    const current = routeDeck
     const showSidebar = (): void => {
       if (appearance.sidebarHidden) setAppearance({ sidebarHidden: false })
     }
     const actions: Record<MenuCommand, () => void> = {
-      addCards: () => setAddingTo(current ?? decks[0]?.id ?? null),
+      addCards: () => setAddingTo(current ?? space?.deckIds[0] ?? decks[0]?.id ?? null),
       newDeck: () => {
         showSidebar()
         setNewDeckRequest((n) => n + 1)
@@ -154,23 +226,24 @@ export function App() {
       exportAll: () => void run(() => exportCsv(null, notify)),
       importDeckFile: () => void run(() => openDeckFile(setDeckFile)),
       exportDeckFile: () => {
-        const deck = current === null ? undefined : deckOf(current)
+        const deck = deckOf(current)
         if (deck) setSharing(deck)
         else notify('Open the deck to share first')
       },
       print: () => {
-        const deck = current === null ? undefined : deckOf(current)
+        const deck = deckOf(current)
         if (deck) setPrinting(deck)
         else notify('Open the deck to print first')
       },
       backup: () => void run(() => backup(notify)),
       settings: () => go({ page: 'settings' }),
       toggleSidebar,
-      allDecks: () => open(null),
+      allDecks: () => go(HOME),
       back: () => step(-1),
       forward: () => step(1),
       search: () => {
-        showSidebar()
+        if (space) showSidebar()
+        else go(HOME)
         setSearchRequest((n) => n + 1)
       },
       study: () => (current === null ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
@@ -244,16 +317,20 @@ export function App() {
 
   const openNote = (path: string, line?: number): void => go(line ? { page: 'note', path, line } : { page: 'note', path })
 
-  const noteMoved = (from: string, to: string | null): void =>
+  const noteMoved = (from: string, to: string | null): void => {
     setHistory(({ stack, at }) => ({
       at,
       stack: stack.map((r): Route => {
         if (r.page !== 'note' || !isWithin(r.path, from)) return r
-        return to === null ? { page: 'deck', id: null } : { ...r, path: movedPath(r.path, from, to) }
+        return to === null ? HOME : { ...r, path: movedPath(r.path, from, to) }
       })
     }))
-
-  const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
+    setLastNotes((all) =>
+      Object.fromEntries(
+        Object.entries(all).flatMap(([id, path]) => (!isWithin(path, from) ? [[id, path]] : to === null ? [] : [[id, movedPath(path, from, to)]]))
+      )
+    )
+  }
 
   /** Opens the assistant about a card, or else a deck (null: no deck). */
   const askAi = (deck: DeckInfo | null, card?: CardRecord): void => {
@@ -263,18 +340,21 @@ export function App() {
     setAssistantOpen(true)
   }
 
-  // where the page is: All decks › parent decks › the deck (› Study)
-  const crumbs: Crumb[] = []
+  // where the page is: All spaces / the space / parent decks or folders / the deck or note (/ Study)
+  const crumbs: Crumb[] = [{ label: 'All spaces', icon: <Logo />, onClick: route.page === 'spaces' ? undefined : () => go(HOME) }]
   if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
+  else if (route.page === 'space' && space) crumbs.push({ label: space.name })
   else if (route.page === 'note') {
-    const parts = route.path.split('/')
-    crumbs.push({ label: 'Notes', icon: <NoteIcon /> }, ...parts.map((part) => ({ label: noteName(part) })))
-  } else {
-    const deck = deckOf(route.id)
+    const folder = space ? space.notesFolder.split('/') : []
+    const parts = route.path.split('/').slice(folder.length)
+    if (space) crumbs.push({ label: space.name, onClick: () => openSpace(space.id) })
+    else crumbs.push({ label: 'Notes', icon: <NoteIcon /> })
+    crumbs.push(...parts.map((part) => ({ label: noteName(part) })))
+  } else if (route.page !== 'spaces' && route.page !== 'space') {
     const path: DeckInfo[] = []
-    for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
+    for (let d = deckOf(route.id); d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
-    crumbs.push({ label: 'All decks', icon: <HomeIcon />, onClick: last >= 0 ? () => open(null) : undefined })
+    crumbs.push(space ? { label: space.name, onClick: () => openSpace(space.id) } : { label: 'Not in a space' })
     path.forEach((d, i) =>
       crumbs.push({ label: d.name, icon: d.icon ? <span className="crumb-emoji">{d.icon}</span> : undefined, onClick: i < last ? () => open(d.id) : undefined })
     )
@@ -283,17 +363,69 @@ export function App() {
   }
 
   let content: ReactNode
-  if (route.page === 'deck') {
+  if (route.page === 'spaces') {
+    content = query.trim() ? (
+      <div className={styles.searchPage}>
+        <SearchResults
+          query={query}
+          scope={null}
+          spaces={spaces}
+          decks={decks}
+          onOpenSpace={(id) => {
+            setQuery('')
+            openSpace(id)
+          }}
+          onOpenDeck={(id) => {
+            setQuery('')
+            open(id)
+          }}
+          onOpenNote={(path, line) => {
+            setQuery('')
+            openNote(path, line)
+          }}
+          onOpenCard={setEditingCard}
+          notify={notify}
+        />
+      </div>
+    ) : (
+      <Spaces
+        spaces={spaces}
+        decks={decks}
+        notes={notes}
+        onOpenSpace={openSpace}
+        onOpenDeck={open}
+        onOpenNote={openNote}
+        onStudy={(id) => go({ page: 'study', id })}
+        reload={reload}
+        notify={notify}
+        newSpaceRequest={newDeckRequest}
+      />
+    )
+  } else if (route.page === 'space') {
+    content = space && (
+      <SpaceOverview
+        space={space}
+        decks={decks}
+        notes={notes}
+        lastNote={lastNotes[space.id] ?? null}
+        onStudy={(id) => go({ page: 'study', id })}
+        onOpenDeck={open}
+        onOpenNote={openNote}
+        onDeleted={() => go(HOME)}
+        reload={reload}
+        notify={notify}
+      />
+    )
+  } else if (route.page === 'deck') {
     content = (
       <Dashboard
         decks={decks}
         deckId={route.id}
         version={version}
         layout={appearance.subdecks}
-        onOpen={open}
+        onOpen={(id) => (id === null ? go(space ? { page: 'space', id: space.id } : HOME) : open(id))}
         onStudy={(id) => go({ page: 'study', id })}
         onTalk={(id) => go({ page: 'talk', id })}
-        // from "All decks", cards go into the first deck until another is chosen
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
@@ -335,7 +467,10 @@ export function App() {
     const { path } = route
     content = (
       <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={route.line} notify={notify} onOpenNote={openNote}
-        onRenamed={noteMoved} />
+        onRenamed={(from, to) => {
+          noteMoved(from, to)
+          void reloadNotes()
+        }} />
     )
   } else {
     content = (
@@ -349,64 +484,96 @@ export function App() {
     )
   }
 
-  return (
-    <div className="shell">
-      <Sidebar
-        decks={decks}
-        activeId={'id' in route ? route.id : undefined}
-        onOpen={open}
-        onOpenCard={setEditingCard}
-        onSettings={() => go({ page: 'settings' })}
-        onDeleteDeck={askDelete}
-        onForgetDeck={askForget}
-        onPrintDeck={setPrinting}
-        onShareDeck={setSharing}
-        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
-        activeNote={route.page === 'note' ? route.path : null}
-        onOpenNote={openNote}
-        onNoteMoved={noteMoved}
-        settingsOpen={route.page === 'settings'}
-        reload={reload}
-        notify={notify}
-        newDeckRequest={newDeckRequest}
-        searchRequest={searchRequest}
-        resizer={
-          <SidebarResizer side={appearance.sidebarSide} onResize={(sidebarWidth) => setAppearance({ sidebarWidth })} />
-        }
-      />
+  const companionToggle = !assistantOpen && (
+    <button className={styles.companionToggle} title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}>
+      <AssistantIcon />
+    </button>
+  )
 
-      <div className="study-workspace">
-        <div className="content">
-          <TopBar
-            crumbs={crumbs}
-            canBack={history.at > 0}
-            canForward={history.at < history.stack.length - 1}
-            onBack={() => step(-1)}
-            onForward={() => step(1)}
-            onToggleSidebar={toggleSidebar}
-            sidebarHidden={appearance.sidebarHidden}
-            showWindowControls={!assistantOpen}
-            actions={
-              !assistantOpen && (
-                <button className={styles.companionToggle} title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}>
-                  <AssistantIcon />
-                </button>
-              )
-            }
-          />
-          <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
-        </div>
-
-        {assistantOpen && (
-          <CompanionPanel>
-            <Assistant decks={decks} notify={notify} onOpenDeck={open}
-              onSettings={() => { setAssistantOpen(false); go({ page: 'settings' }) }}
-              onClose={() => setAssistantOpen(false)}
-              contextDeck={'id' in route ? deckOf(route.id) ?? null : null}
-              windowControls={hasOwnTitleBar ? <WindowControls /> : undefined} />
-          </CompanionPanel>
-        )}
+  const workspace = (
+    <div className="study-workspace">
+      <div className="content">
+        <TopBar
+          crumbs={crumbs}
+          canBack={history.at > 0}
+          canForward={history.at < history.stack.length - 1}
+          onBack={() => step(-1)}
+          onForward={() => step(1)}
+          onToggleSidebar={space ? toggleSidebar : undefined}
+          sidebarHidden={appearance.sidebarHidden}
+          showWindowControls={!assistantOpen}
+          actions={
+            route.page === 'spaces' ? (
+              <>
+                <SearchField
+                  className={styles.homeSearch}
+                  value={query}
+                  onChange={setQuery}
+                  placeholder="Search all spaces"
+                  focusRequest={searchRequest}
+                />
+                <Button variant="outline" size="lg" onClick={() => go({ page: 'settings' })}>
+                  Settings
+                </Button>
+                {companionToggle}
+              </>
+            ) : (
+              companionToggle
+            )
+          }
+        />
+        <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
       </div>
+
+      {assistantOpen && (
+        <CompanionPanel>
+          <Assistant decks={decks} notify={notify} onOpenDeck={open}
+            onSettings={() => { setAssistantOpen(false); go({ page: 'settings' }) }}
+            onClose={() => setAssistantOpen(false)}
+            contextDeck={deckOf(routeDeck) ?? null}
+            windowControls={hasOwnTitleBar ? <WindowControls /> : undefined} />
+        </CompanionPanel>
+      )}
+    </div>
+  )
+
+  return (
+    <>
+      {space ? (
+        <div className="shell">
+          <SpaceSidebar
+            space={space}
+            spaces={spaces}
+            decks={decks}
+            notes={notes}
+            overviewOpen={route.page === 'space'}
+            activeDeckId={routeDeck}
+            activeNote={notePath}
+            onAllSpaces={() => go(HOME)}
+            onOverview={() => openSpace(space.id)}
+            onOpenSpace={openSpace}
+            onOpenDeck={open}
+            onOpenNote={openNote}
+            onOpenCard={setEditingCard}
+            onNoteMoved={noteMoved}
+            onDeleteDeck={askDelete}
+            onForgetDeck={askForget}
+            onPrintDeck={setPrinting}
+            onShareDeck={setSharing}
+            onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+            onSettings={() => go({ page: 'settings' })}
+            reload={reload}
+            reloadNotes={reloadNotes}
+            notify={notify}
+            newDeckRequest={newDeckRequest}
+            searchRequest={searchRequest}
+            resizer={<SidebarResizer side={appearance.sidebarSide} onResize={(sidebarWidth) => setAppearance({ sidebarWidth })} />}
+          />
+          {workspace}
+        </div>
+      ) : (
+        <div className={styles.bare}>{workspace}</div>
+      )}
 
       {addingTo !== null && (
         <AddCardsDialog
@@ -476,6 +643,6 @@ export function App() {
           )}
         </div>
       )}
-    </div>
+    </>
   )
 }

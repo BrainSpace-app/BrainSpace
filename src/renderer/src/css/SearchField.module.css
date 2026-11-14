@@ -5,10 +5,10 @@
 }
 .field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 .field svg { flex: none; width: 1.0667rem; height: 1.0667rem; }
-.field input {
+.field input[type="search"] {
   flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--text);
   font: inherit; font-size: 1rem;
 }
-.field input::placeholder { color: var(--muted); }
+.field input[type="search"]::placeholder { color: var(--muted); }
 .field input::-webkit-search-cancel-button { display: none; }
 .kbd { margin: 0; font-size: 0.8rem; white-space: nowrap; }

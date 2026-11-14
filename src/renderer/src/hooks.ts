@@ -1,5 +1,18 @@
-import { useCallback, useEffect, useState, type DependencyList } from 'react'
+import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react'
 import { errorMessage, type Notify } from './util'
+
+/**
+ * Runs `action` each time `request` goes up after the component mounted. The app counts menu commands such as ⌘N;
+ * a page that opens later must not act on one made before.
+ */
+export function useRequest(request: number, action: () => void): void {
+  const seen = useRef(request)
+  useEffect(() => {
+    if (request === seen.current) return
+    seen.current = request
+    action()
+  }, [request])
+}
 
 /** Runs an action and shows its error, if any, as a toast. */
 export function useRun(notify: Notify): (action: () => Promise<unknown>) => Promise<void> {

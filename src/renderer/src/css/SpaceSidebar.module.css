@@ -1,0 +1,27 @@
+.sidebar { gap: 0.6667rem; font-size: 0.9333rem; }
+.back {
+  display: flex; align-items: center; gap: 0.4rem; align-self: flex-start; height: 2.1333rem; padding: 0 0.5333rem;
+  border: 0; border-radius: 0.4rem; background: none; color: var(--muted); font: inherit; cursor: pointer;
+}
+.back:hover { background: var(--surface-2); color: var(--text); }
+.back svg { width: 1.0667rem; height: 1.0667rem; }
+.space { display: flex; align-items: center; gap: 0.6667rem; padding: 0.2667rem 0.5333rem; }
+.spaceText { min-width: 0; }
+.spaceName { overflow: hidden; font-size: 1.0667rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.exam { color: var(--muted); font-size: 0.8667rem; }
+.nav { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 0.2667rem; }
+.overview {
+  display: flex; align-items: center; gap: 0.6667rem; min-height: 2.2667rem; padding: 0 0.5333rem; border: 0; border-radius: 0.4rem;
+  background: none; color: color-mix(in srgb, var(--text) 85%, var(--muted)); font: inherit; text-align: left; cursor: pointer;
+}
+.overview:hover { background: var(--surface-2); color: var(--text); }
+.overview svg { width: 1.0667rem; height: 1.0667rem; }
+.current { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.back:focus-visible, .overview:focus-visible, .footButton:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.foot { display: flex; flex-direction: column; gap: 1px; padding-top: 0.5333rem; border-top: 1px solid var(--border); }
+.footButton {
+  display: flex; align-items: center; gap: 0.6667rem; min-height: 2.2667rem; padding: 0 0.5333rem; border: 0; border-radius: 0.4rem;
+  background: none; color: color-mix(in srgb, var(--text) 85%, var(--muted)); font: inherit; text-align: left; cursor: pointer;
+}
+.footButton:hover { background: var(--surface-2); color: var(--text); }
+.footButton svg { width: 1.0667rem; height: 1.0667rem; color: var(--muted); }
