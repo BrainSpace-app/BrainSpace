@@ -72,6 +72,15 @@ export interface ScheduledCard {
   lastReview: number | null
 }
 
+/** An answer in a card's history. */
+export interface PastAnswer {
+  rating: Rating
+  /** Epoch ms. */
+  at: number
+  /** The kind of card that was answered: a history that starts with a new card is complete. */
+  kindBefore: string
+}
+
 const DAY_MS = 86_400_000
 
 /** Epoch ms at which the study day containing `now` started. */
@@ -82,6 +91,47 @@ export function dayStart(now: number, rolloverHour: number): number {
 
 function daysBetween(fromMs: number, toMs: number, rolloverHour: number): number {
   return Math.max(Math.round((dayStart(toMs, rolloverHour) - dayStart(fromMs, rolloverHour)) / DAY_MS), 0)
+}
+
+/**
+ * A card's answers (oldest first) as FSRS reads them, or null when the history does not start with the card's
+ * first answer, e.g. for a card taken over from another app without its answers.
+ */
+export function reviewItems(history: readonly PastAnswer[], rolloverHour: number): { rating: Rating; deltaT: number }[] | null {
+  if (history[0]?.kindBefore !== 'new') return null
+  return history.map(({ rating, at }, i) => ({
+    rating,
+    deltaT: i === 0 ? 0 : daysBetween(history[i - 1].at, at, rolloverHour)
+  }))
+}
+
+/**
+ * What FSRS knows about the card's memory, worked out from its answers; without a complete history, from its
+ * interval and ease, as Anki does. Null for a card that has neither.
+ */
+export function memoryStateFromHistory(state: CardState, history: readonly PastAnswer[], config: DeckConfig): MemoryState | null {
+  const fsrs = new FSRS(config.fsrsParams)
+  const items = reviewItems(history, config.rolloverHour)
+  if (items) return fsrs.memoryState(items)
+  const review = reviewStateOf(state)
+  return review ? fsrs.memoryStateFromSm2(review.easeFactor, review.scheduledDays) : null
+}
+
+export function withMemoryState(state: CardState, memoryState: MemoryState | null): CardState {
+  switch (state.kind) {
+    case 'new':
+      return state
+    case 'learning':
+    case 'review':
+      return { ...state, memoryState }
+    case 'relearning':
+      return { ...state, learning: { ...state.learning, memoryState }, review: { ...state.review, memoryState } }
+  }
+}
+
+/** Whether FSRS would schedule this card as if it had never been studied. */
+export function lacksMemoryState(state: CardState, config: DeckConfig): boolean {
+  return config.fsrs && state.kind !== 'new' && memoryStateOf(state) === null
 }
 
 /** Deterministic fuzz factor in [0, 1) per card and repetition (Anki seeds by card id + reps). */

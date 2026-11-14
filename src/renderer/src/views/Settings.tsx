@@ -3,6 +3,7 @@ import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appeara
 import { AssistantSettings } from '../components/AssistantSettings'
 import { DialogSettings } from '../components/DialogSettings'
 import { McpSettings } from '../components/McpSettings'
+import { SchedulerSettings } from '../components/SchedulerSettings'
 import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
 import { backup, exportCsv, importApkg } from '../data'
 import { useRun } from '../hooks'
@@ -111,6 +112,8 @@ export function Settings({
           />
         </Row>
       </section>
+
+      <SchedulerSettings notify={notify} />
 
       {/* the dialog mode listens with macOS's speech recognition */}
       {isMac && <DialogSettings notify={notify} />}
