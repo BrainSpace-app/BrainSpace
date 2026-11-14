@@ -9,13 +9,14 @@ import type {
   DeckLook,
   DeckOptions,
   ExportResult,
+  FsrsFitStatus,
   ImportProgress,
   ImportResult,
   StudySession
 } from '../shared/api'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
 import type { Rating } from '../shared/scheduler'
-import { fitParameters } from '../shared/scheduler/optimizer'
+import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
 import type { MediaStore } from './media'
@@ -44,6 +45,10 @@ const FIT_SETTING = 'fsrsFit'
 const REFIT_GROWTH = 1.25
 /** The newest answers say most about how the user learns now, and bound how long a fit takes. */
 const MAX_FIT_ANSWERS = 20_000
+/** Whether FSRS is fitted to the user's answers at all: off, the default parameters are used. */
+const FIT_ENABLED_SETTING = 'fsrsFitEnabled'
+/** How much better (relative log loss) the fit has to predict held-out answers to replace the defaults: less is noise. */
+const MIN_GAIN = 0.005
 const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
@@ -363,17 +368,21 @@ export class Service {
   }
 
   private storedFit(): StoredFit | null {
-    const fit = this.settings()[FIT_SETTING] as Partial<StoredFit> | undefined
+    const fit = this.settings()[FIT_SETTING] as Partial<StoredFit> | null | undefined
     const parameters = fit?.parameters
     if (!Array.isArray(parameters) || !parameters.every((value) => Number.isFinite(value))) return null
     if (parameters.length !== 0 && parameters.length !== 21) return null
     return { parameters, answers: Number(fit?.answers) || 0, fittedAt: 0, defaultLoss: 0, fittedLoss: 0, ...fit }
   }
 
+  private fitEnabled(): boolean {
+    return this.settings()[FIT_ENABLED_SETTING] !== false
+  }
+
   /** The deck's options as scheduling uses them: FSRS runs on the parameters fitted to the user, unless the deck has its own. */
   private schedulingConfig(deckId: number): DeckConfig {
     const config = this.store.deckConfig(deckId)
-    if (!config.fsrs || config.fsrsParams.length > 0) return config
+    if (!config.fsrs || config.fsrsParams.length > 0 || !this.fitEnabled()) return config
     return { ...config, fsrsParams: this.storedFit()?.parameters ?? [] }
   }
 
@@ -387,29 +396,69 @@ export class Service {
     return { ...card, state: withMemoryState(card.state, memoryStateFromHistory(card.state, history, config)) }
   }
 
+  /** Whether FSRS is fitted to the user's answers, and how the last fit went (Settings). */
+  fsrsFit(): FsrsFitStatus {
+    const last = this.storedFit()
+    return {
+      enabled: this.fitEnabled(),
+      last: last && { answers: last.answers, fittedAt: last.fittedAt, used: last.parameters.length > 0 }
+    }
+  }
+
+  /** Turns fitting on or off; off, every deck without its own parameters uses the default ones. */
+  setFsrsFitEnabled(enabled: boolean): FsrsFitStatus {
+    if (enabled !== this.fitEnabled()) {
+      this.store.setSetting(FIT_ENABLED_SETTING, enabled)
+      this.refreshMemoryStates()
+    }
+    return this.fsrsFit()
+  }
+
+  /** Forgets the fit: the default parameters are used until the next fit, which starts over from all answers. */
+  resetFsrsFit(): FsrsFitStatus {
+    if (this.storedFit()) {
+      this.store.setSetting(FIT_SETTING, null)
+      this.refreshMemoryStates()
+    }
+    return this.fsrsFit()
+  }
+
   /**
    * Fits FSRS to how the user remembers, from all their answers, when enough answers came in since the last
-   * fit. The fitted parameters are used only when they predict cards kept out of the fit better than the default
-   * parameters do; then every card's memory state is worked out again with them (due dates stay). Runs in
-   * small steps with `pause` between them. Returns whether the parameters changed.
+   * fit. The fitted parameters are used only when they predict cards kept out of the fit clearly better than the
+   * default parameters do; then every card's memory state is worked out again with them (due dates stay). Runs
+   * in small steps with `pause` between them. Returns whether the parameters changed.
    */
   async personalize(pause: () => Promise<void> = () => new Promise((resolve) => setImmediate(resolve))): Promise<boolean> {
-    if (this.fitting) return false
-    const { rolloverHour } = DEFAULT_CONFIG
-    const complete = [...this.store.reviewHistories().values()].filter((history) => history[0].kindBefore === 'new')
-    const answers = complete.reduce((n, history) => n + history.length, 0)
+    if (this.fitting || !this.fitEnabled()) return false
     const last = this.storedFit()
-    if (last && answers < last.answers * REFIT_GROWTH) return false
+    // a count first: on most checks there are too few new answers, and the whole review log need not be read
+    const enough = last ? last.answers * REFIT_GROWTH : MIN_REVIEWS
+    if (this.store.answerCount() < enough) return false
+    const complete = [...this.store.reviewHistories().entries()].filter(([, history]) => history[0].kindBefore === 'new')
+    const answers = complete.reduce((n, [, history]) => n + history.length, 0)
+    if (answers < enough) return false
 
-    const newestFirst = complete.sort((a, b) => b.at(-1)!.at - a.at(-1)!.at)
-    const chosen: PastAnswer[][] = []
-    for (let n = 0, i = 0; i < newestFirst.length && n < MAX_FIT_ANSWERS; n += newestFirst[i++].length) chosen.push(newestFirst[i])
+    const newestFirst = complete.sort(([, a], [, b]) => b.at(-1)!.at - a.at(-1)!.at)
+    const chosen: [number, PastAnswer[]][] = []
+    for (let n = 0, i = 0; i < newestFirst.length && n < MAX_FIT_ANSWERS; n += newestFirst[i++][1].length) chosen.push(newestFirst[i])
+    // days are counted as scheduling counts them: from each deck's own rollover hour
+    const deckOf = this.store.studiedCardDecks()
+    const rollover = new Map<number, number>()
+    const rolloverHour = (cardId: number): number => {
+      const deckId = deckOf.get(cardId) ?? 0
+      if (!rollover.has(deckId)) rollover.set(deckId, this.store.deckConfig(deckId).rolloverHour)
+      return rollover.get(deckId)!
+    }
 
     this.fitting = true
     try {
-      const fit = await fitParameters(chosen.map((history) => reviewItems(history, rolloverHour)!), pause)
+      const fit = await fitParameters(
+        chosen.map(([id, history]) => reviewItems(history, rolloverHour(id))!),
+        pause
+      )
       if (!fit) return false
-      const parameters = fit.fittedLoss < fit.defaultLoss ? fit.parameters : []
+      const parameters = fit.fittedLoss < fit.defaultLoss * (1 - MIN_GAIN) ? fit.parameters : []
       const stored: StoredFit = { parameters, answers, fittedAt: this.clock(), defaultLoss: fit.defaultLoss, fittedLoss: fit.fittedLoss }
       this.store.setSetting(FIT_SETTING, stored)
       if (parameters.length === 0 && (last?.parameters.length ?? 0) === 0) return false

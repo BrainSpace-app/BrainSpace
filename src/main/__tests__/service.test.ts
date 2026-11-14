@@ -443,6 +443,42 @@ describe('fitting FSRS to the user', () => {
     // no new fit until a quarter more answers came in
     expect(await service.personalize()).toBe(false)
   })
+
+  /** Answers that FSRS can fit to: 150 cards, of which half of what should be known is forgotten. */
+  const forgetful = () => {
+    const next = random(7)
+    const ids = Array.from({ length: 150 }, (_, i) => add(`card ${i}`).id)
+    for (const id of ids) for (let i = 0; i < 2; i++) service.answer(id, 3)
+    for (let round = 0; round < 4; round++) {
+      now += 3 * DAY
+      for (const id of ids) service.answer(id, next() < 0.5 ? 1 : 3)
+    }
+  }
+
+  it('says what the fit did, and goes back to the defaults when switched off', async () => {
+    expect(service.fsrsFit()).toEqual({ enabled: true, last: null })
+    forgetful()
+    await service.personalize()
+    expect(service.fsrsFit()).toEqual({ enabled: true, last: { answers: 900, fittedAt: now, used: true } })
+
+    expect(service.setFsrsFitEnabled(false)).toMatchObject({ enabled: false })
+    expect(firstInterval('off')).toBe(2)
+    // and no fit runs while it is off
+    service.resetFsrsFit()
+    expect(await service.personalize()).toBe(false)
+
+    service.setFsrsFitEnabled(true)
+    expect(await service.personalize()).toBe(true)
+    expect(firstInterval('on')).toBe(1)
+  })
+
+  it('forgets the fit on reset, until the next one', async () => {
+    forgetful()
+    await service.personalize()
+    expect(service.resetFsrsFit()).toEqual({ enabled: true, last: null })
+    expect(firstInterval('reset')).toBe(2)
+    expect(await service.personalize()).toBe(true)
+  })
 })
 
 describe('stats', () => {

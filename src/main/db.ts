@@ -1119,6 +1119,26 @@ export class Store {
     return histories
   }
 
+  /** How many answers there are since each card was last reset: at least as many as `reviewHistories` holds. */
+  answerCount(): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM revlog r JOIN cards c ON c.id = r.card_id
+         WHERE r.id > c.reset_after_review_id AND r.rating BETWEEN 1 AND 4`
+      )
+      .get() as { n: number }
+    return row.n
+  }
+
+  /** The deck of every card that was studied, by card id. */
+  studiedCardDecks(): Map<number, number> {
+    const rows = this.db.prepare(`SELECT id, deck_id AS deckId FROM cards WHERE kind != 'new'`).all() as {
+      id: number
+      deckId: number
+    }[]
+    return new Map(rows.map((r) => [r.id, r.deckId]))
+  }
+
   /** The scheduling state of every card that was studied. */
   studiedCardStates(): { id: number; deckId: number; state: CardState }[] {
     const rows = this.db.prepare(`SELECT id, deck_id AS deckId, state FROM cards WHERE kind != 'new'`).all() as {
