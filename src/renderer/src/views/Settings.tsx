@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { AssistantSettings } from '../components/AssistantSettings'
 import { DialogSettings } from '../components/DialogSettings'
@@ -119,6 +119,8 @@ export function Settings({
 
       <McpSettings notify={notify} />
 
+      <NotesSettings notify={notify} />
+
       <section className="panel">
         <h2>Your data</h2>
         <p className="muted">
@@ -148,5 +150,36 @@ export function Settings({
         </p>
       </section>
     </div>
+  )
+}
+
+function NotesSettings({ notify }: { notify: Notify }) {
+  const [folder, setFolder] = useState<string | null>(null)
+  const run = useRun(notify)
+  useEffect(() => {
+    window.api.notesFolder().then(setFolder, () => {})
+  }, [])
+  return (
+    <section className="panel">
+      <h2>Notes</h2>
+      <p className="muted">
+        Notes are Markdown (.md) files in a folder on this computer, with its subfolders as the folders in the
+        sidebar. Files you add or change there show up when you come back to BrainSpace.
+      </p>
+      {folder && <p className="small"><code>{folder}</code></p>}
+      <div className="row-actions left">
+        <button onClick={() => run(() => window.api.revealNote(''))}>Show in folder</button>
+        <button
+          onClick={() =>
+            run(async () => {
+              const chosen = await window.api.chooseNotesFolder()
+              if (chosen) setFolder(chosen)
+            })
+          }
+        >
+          Choose another folder…
+        </button>
+      </div>
+    </section>
   )
 }

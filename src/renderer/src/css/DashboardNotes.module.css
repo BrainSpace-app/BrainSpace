@@ -1,0 +1,13 @@
+.notes { display: grid; gap: 0.8rem; }
+.filter { justify-self: start; width: min(100%, 18rem); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.3333rem, 1fr)); gap: 0.5333rem; }
+.note {
+  display: flex; align-items: center; gap: 0.6667rem; min-width: 0; padding: 0.6rem 0.8rem;
+  text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.note:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.icon { display: flex; flex-shrink: 0; color: var(--accent); }
+.text { display: grid; min-width: 0; }
+.name, .folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name { font-weight: 500; }
+.folder { color: var(--muted); font-size: 0.8rem; }

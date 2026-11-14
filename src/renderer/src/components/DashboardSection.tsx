@@ -4,8 +4,8 @@ import { ChevronIcon } from './Icons'
 
 // --- the dashboard layout: blocks on a grid of four columns, in order, each one to four columns wide ---
 
-/** The built-in sections. "recent" shows on the All decks page only, "about" (the description) on decks only. */
-export type SectionId = 'recent' | 'about' | 'today' | 'progress' | 'subdecks' | 'heatmap' | 'stats' | 'cards'
+/** The built-in sections. "recent" and "notes" show on the All decks page only, "about" (the description) on decks only. */
+export type SectionId = 'recent' | 'about' | 'today' | 'progress' | 'subdecks' | 'notes' | 'heatmap' | 'stats' | 'cards'
 
 export type BlockKind = SectionId | 'text' | 'image'
 
@@ -37,6 +37,7 @@ export const DEFAULT_LAYOUT: Block[] = [
   section('today', 2),
   section('progress', 2),
   section('subdecks', 4),
+  section('notes', 4),
   section('heatmap', 4),
   section('stats', 4, true),
   section('cards', 4)
@@ -48,6 +49,7 @@ const TITLES: Record<SectionId, string> = {
   today: 'Today',
   progress: 'Progress',
   subdecks: 'Subdecks',
+  notes: 'Notes',
   heatmap: 'Activity',
   stats: 'Statistics',
   cards: 'Cards'
@@ -57,7 +59,7 @@ export const isSection = (kind: BlockKind): kind is SectionId => kind in TITLES
 
 /** Whether a built-in section belongs on this page. */
 export const belongsOn = (kind: BlockKind, deck: DeckInfo | null | undefined): boolean =>
-  kind === 'recent' ? !deck : kind === 'about' ? !!deck : true
+  kind === 'recent' || kind === 'notes' ? !deck : kind === 'about' ? !!deck : true
 
 export const titleOf = (block: Block, deck: DeckInfo | null | undefined): string =>
   block.kind === 'text' ? 'Text' : block.kind === 'image' ? 'Image' : block.kind === 'subdecks' && !deck ? 'Decks' : TITLES[block.kind]

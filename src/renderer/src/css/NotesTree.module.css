@@ -1,0 +1,6 @@
+/* The notes in the sidebar; rows use the deck tree's global classes (tree-row, chevron, tree-icon). */
+.folderIcon { color: var(--accent); }
+.folderIcon svg { fill: var(--accent-soft); stroke: color-mix(in srgb, var(--accent) 70%, var(--muted)); }
+.count { flex-shrink: 0; min-width: 1.2rem; padding-right: 0.2667rem; text-align: right; color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.rename { flex: 1; min-width: 0; padding: 0.1333rem 0.4rem; font-size: 0.9rem; }
+.dropTop { border-radius: 0.4rem; background: var(--accent-soft); color: var(--accent); }

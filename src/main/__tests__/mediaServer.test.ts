@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { MediaStore } from '../media'
 import { startMediaServer } from '../mediaServer'
+import { Notes } from '../notes'
 
 it('serves conversation images separately from card media and refuses path traversal', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
@@ -66,5 +67,23 @@ it('cannot delete a saved conversation image or card media through the discard r
     expect((await fetch(`${server.base}/chat/${name}`)).status).toBe(200)
     expect((await fetch(`${server.base}/card.png`, { method: 'DELETE' })).status).toBe(404)
     expect((await fetch(`${server.base}/card.png`)).status).toBe(200)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('serves the images of the notes folder, and nothing else from it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  const notes = join(dir, 'notes')
+  mkdirSync(join(notes, 'Neuro', 'attachments'), { recursive: true })
+  writeFileSync(join(notes, 'Neuro', 'attachments', 'a b.png'), 'note image')
+  writeFileSync(join(notes, 'Neuro', 'Synapses.md'), 'private text')
+  writeFileSync(join(dir, 'outside.png'), 'outside')
+  const server = await startMediaServer(new MediaStore(join(dir, 'media')), (path) => new Notes(notes).absolute(path))
+  try {
+    const image = await fetch(`${server.base}/notes/Neuro/attachments/a%20b.png`)
+    expect(image.headers.get('content-type')).toBe('image/png')
+    expect(await image.text()).toBe('note image')
+    expect((await fetch(`${server.base}/notes/Neuro/Synapses.md`)).status).toBe(404)
+    expect((await fetch(`${server.base}/notes/..%2Foutside.png`)).status).toBe(404)
+    expect((await fetch(`${server.base}/notes/%2E%2E/outside.png`)).status).toBe(404)
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
