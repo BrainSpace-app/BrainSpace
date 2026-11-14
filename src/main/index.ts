@@ -16,6 +16,7 @@ import { DialogController } from './dialog'
 import { createHandlers, type Handlers } from './handlers'
 import { McpController } from './mcp'
 import { MediaStore } from './media'
+import { currentNotes, notesHandlers } from './notesHandlers'
 import { startMediaServer } from './mediaServer'
 import { buildMenu } from './menu'
 import { Service } from './service'
@@ -51,8 +52,10 @@ mkdirSync(dataDir, { recursive: true })
 const databasePath = join(dataDir, 'brainspace.db')
 const store = new Store(databasePath)
 const media = new MediaStore(join(dataDir, 'media'))
-const mediaServer = await startMediaServer(media)
 const service = new Service(store)
+// while developing (BRAINSPACE_DATA_DIR), notes stay in the data folder instead of Documents
+const notesFolder = process.env.BRAINSPACE_DATA_DIR ? join(dataDir, 'notes') : join(Utils.paths.documents, 'BrainSpace Notes')
+const mediaServer = await startMediaServer(media, (path) => currentNotes(service, notesFolder).absolute(path))
 
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {
@@ -70,7 +73,8 @@ const chat = new ChatController({
   loadSdk: () => import('@anthropic-ai/claude-agent-sdk/core'),
   emit: (event) => emit('chat:event', event),
   changed: () => emit('data:changed'),
-  workDir: join(dataDir, 'assistant')
+  workDir: join(dataDir, 'assistant'),
+  readNote: (path) => currentNotes(service, notesFolder).read(path)
 })
 
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
@@ -90,6 +94,7 @@ const takeOpenedFile = (): string | null => {
 
 const handlers: Handlers = {
   ...createHandlers({ service, store, media, mcp, voice, chat, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  ...notesHandlers(service, notesFolder),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }
