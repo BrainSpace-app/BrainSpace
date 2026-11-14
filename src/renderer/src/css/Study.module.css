@@ -1,0 +1,11 @@
+/* The study page fills the main area: a long card scrolls inside its own box, so it never runs under the buttons. */
+.page:global(.study) { height: 100%; grid-template-rows: auto auto minmax(0, 1fr) auto; padding-bottom: 1.6rem; }
+.page .card { min-height: min(17.3333rem, 100%); max-height: 100%; overflow-y: auto; align-content: safe center; }
+.buttons {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5333rem; width: 100%; max-width: 46rem; margin: 0 auto;
+}
+.page .answer { min-width: 0; min-height: 3.2rem; font-size: 1rem; border-bottom-width: 0.2rem; }
+.page .show { grid-column: 1 / -1; min-height: 3.2rem; }
+@media (max-width: 34rem) {
+  .buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

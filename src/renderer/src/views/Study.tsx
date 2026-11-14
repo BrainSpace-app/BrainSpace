@@ -5,6 +5,7 @@ import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
 import { changeCards } from '../data'
 import { errorMessage, formatIn, type Notify } from '../util'
+import styles from '../css/Study.module.css'
 
 const BUTTONS: { rating: Rating; label: string }[] = [
   { rating: 1, label: 'Again' },
@@ -148,7 +149,7 @@ export function Study({
   // come back (each counts once in "left", however many steps it still has)
   const progress = left === 0 ? 1 : answered.current / (answered.current + left)
   return (
-    <div className="page study">
+    <div className={`page study ${styles.page}`}>
       <header className="study-header">
         <div>
           <h1>{deckName}</h1>
@@ -173,7 +174,7 @@ export function Study({
 
       {item ? (
         <>
-          <div className="flashcard">
+          <div className={`flashcard ${styles.card}`}>
             {/* with "only the answer", the question goes away once the answer shows */}
             {(!revealed || session.showQuestionWithAnswer) && (
               <CardContent content={item.card.front} side="front" />
@@ -186,9 +187,9 @@ export function Study({
             )}
           </div>
           {revealed ? (
-            <div className="answer-buttons">
+            <div className={styles.buttons}>
               {BUTTONS.map(({ rating, label }) => (
-                <button key={rating} className={`answer r${rating}`} onClick={() => answer(rating)}>
+                <button key={rating} className={`answer r${rating} ${styles.answer}`} onClick={() => answer(rating)}>
                   <small>{item.intervals[rating - 1]}</small>
                   <span>{label}</span>
                   <kbd>{rating}</kbd>
@@ -196,8 +197,8 @@ export function Study({
               ))}
             </div>
           ) : (
-            <div className="answer-buttons">
-              <button className="primary big" onClick={() => setRevealed(true)}>
+            <div className={styles.buttons}>
+              <button className={`primary big ${styles.show}`} onClick={() => setRevealed(true)}>
                 Show answer <kbd>space</kbd>
               </button>
             </div>
