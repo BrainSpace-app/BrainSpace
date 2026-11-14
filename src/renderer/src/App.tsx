@@ -4,8 +4,8 @@ import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
-import { listenForShortcuts } from './linuxShortcuts'
-import { hasOwnTitleBar, isLinux } from './platform'
+import { listenForShortcuts } from './windowShortcuts'
+import { hasOwnTitleBar, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
@@ -187,10 +187,11 @@ export function App() {
     return window.api.onDeckFileOpened(open)
   }, [run])
 
-  // Linux has no application menu: its shortcuts are caught here and do what the menu item would
+  // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
+  // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
   useEffect(() => {
-    if (!isLinux) return
-    return listenForShortcuts(window, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
+    if (platform === 'darwin') return
+    return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
   }, [])
 
   // WebKitGTK's threaded scrolling can stop the window drawing on Linux (wheelScroll.ts): there the window scrolls
