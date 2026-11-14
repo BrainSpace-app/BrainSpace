@@ -3,6 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
+import { useCardTypeSettings } from '../components/CardTypeSettings'
+import { StudyQuestion, type CheckResult } from '../components/StudyQuestion'
+import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer } from '../../../shared/cardTypes'
+import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
 import { errorMessage, formatIn, type Notify } from '../util'
 
@@ -29,6 +33,14 @@ export function Study({
 }) {
   const [session, setSession] = useState<StudySession | null>(null)
   const [revealed, setRevealed] = useState(false)
+  /** A card asked as a variant: what checking the answer said; null before checking, or while Claude judges. */
+  const [result, setResult] = useState<CheckResult | null>(null)
+  const [judging, setJudging] = useState(false)
+  /** Checks the variant's answer, for Enter. */
+  const checkRef = useRef<(() => void) | null>(null)
+  /** Counts the judgements asked of Claude, so only the latest one is shown. */
+  const judgement = useRef(0)
+  const [cardTypes] = useCardTypeSettings()
   const busy = useRef(false)
   /** Answers given in this session, for the progress bar. */
   const answered = useRef(0)
@@ -36,6 +48,9 @@ export function Study({
   const load = useCallback(async () => {
     setSession(await window.api.study(deckId))
     setRevealed(false)
+    setResult(null)
+    setJudging(false)
+    judgement.current++
   }, [deckId])
 
   useEffect(() => {
@@ -68,6 +83,35 @@ export function Study({
   )
 
   const item = session?.item ?? null
+  const shown = item && item.presentation.type !== 'basic' ? item.presentation : null
+  /** The rating checking suggests; Enter or space picks it. */
+  const suggested = result?.verdict ? SUGGESTED_RATING[result.verdict] : null
+
+  /** Checks a variant's answer; a typed answer that is not a clear match goes to Claude, when the learner wants that. */
+  const check = (given: GivenAnswer): void => {
+    if (!item || !shown || revealed) return
+    const verdict = checkAnswer(shown, given)
+    setRevealed(true)
+    if (verdict !== null || given.type !== 'typed' || shown.type !== 'typed' || !cardTypes.claudeChecks) {
+      setResult({ verdict, feedback: null })
+      return
+    }
+    // a later card is not judged by this answer
+    const asked = ++judgement.current
+    const done = (r: CheckResult): void => {
+      if (asked !== judgement.current) return
+      setResult(r)
+      setJudging(false)
+    }
+    setJudging(true)
+    window.api.judgeTypedAnswer(shown.question || plainText(item.card.front), shown.answer, given.text).then(
+      (j) => done({ verdict: j.verdict, feedback: j.feedback }),
+      (e) => {
+        notify(`${errorMessage(e)} Compare the answers yourself.`, 'error')
+        done({ verdict: null, feedback: null })
+      }
+    )
+  }
   // answer time, from showing the question to answering
   const shownAt = useRef(Date.now())
   useEffect(() => {
@@ -132,9 +176,12 @@ export function Study({
       if (!item) return
       // handled, also for WebKit: it would scroll, or beep when there is nothing to scroll
       if (e.key === ' ' || e.key === 'Enter') e.preventDefault()
-      if (!revealed && (e.key === ' ' || e.key === 'Enter')) setRevealed(true)
-      else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
-      else if (revealed && (e.key === ' ' || e.key === 'Enter')) answer(3)
+      if (judging) return
+      if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
+        if (shown) checkRef.current?.()
+        else setRevealed(true)
+      } else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
+      else if (revealed && (e.key === ' ' || e.key === 'Enter')) answer(suggested ?? 3)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -174,28 +221,62 @@ export function Study({
       {item ? (
         <>
           <div className="flashcard">
-            {/* with "only the answer", the question goes away once the answer shows */}
-            {(!revealed || session.showQuestionWithAnswer) && (
-              <CardContent content={item.card.front} side="front" />
-            )}
-            {revealed && (
-              <div className="reveal">
-                {session.showQuestionWithAnswer && <hr />}
-                <CardContent content={item.card.back} side="back" />
-              </div>
+            {shown ? (
+              <>
+                <StudyQuestion
+                  key={`${item.card.id}:${shown.type}:${shown.index}`}
+                  shown={shown}
+                  front={item.card.front}
+                  seed={`${item.card.id}:${item.intervals.join()}`}
+                  checked={revealed}
+                  onCheck={check}
+                  checkRef={checkRef}
+                />
+                {revealed && (
+                  <div className={`reveal ${styles.verdictBox}`}>
+                    {judging ? (
+                      <p className="muted">Claude is checking your answer…</p>
+                    ) : (
+                      <p className={result?.verdict ? styles[result.verdict] : 'muted'}>
+                        {result?.verdict === 'right' ? 'Right' : result?.verdict === 'partly' ? 'Partly right' : result?.verdict === 'wrong' ? 'Not right' : 'Compare with the answer and rate yourself'}
+                        {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
+                      </p>
+                    )}
+                    <hr />
+                    <CardContent content={item.card.back} side="back" />
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                {/* with "only the answer", the question goes away once the answer shows */}
+                {(!revealed || session.showQuestionWithAnswer) && <CardContent content={item.card.front} side="front" />}
+                {revealed && (
+                  <div className="reveal">
+                    {session.showQuestionWithAnswer && <hr />}
+                    <CardContent content={item.card.back} side="back" />
+                  </div>
+                )}
+              </>
             )}
           </div>
           {revealed ? (
             <div className="answer-buttons">
               {BUTTONS.map(({ rating, label }) => (
-                <button key={rating} className={`answer r${rating}`} onClick={() => answer(rating)}>
+                <button
+                  key={rating}
+                  className={`answer r${rating} ${suggested === rating ? styles.suggestedRating : ''}`}
+                  disabled={judging}
+                  title={suggested === rating ? 'Suggested by checking your answer (Enter)' : undefined}
+                  onClick={() => answer(rating)}
+                >
                   <small>{item.intervals[rating - 1]}</small>
                   <span>{label}</span>
                   <kbd>{rating}</kbd>
                 </button>
               ))}
             </div>
-          ) : (
+          ) : shown ? null : (
             <div className="answer-buttons">
               <button className="primary big" onClick={() => setRevealed(true)}>
                 Show answer <kbd>space</kbd>

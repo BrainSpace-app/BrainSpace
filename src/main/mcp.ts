@@ -11,6 +11,7 @@ import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
+import { VARIANT_GUIDE, VARIANT_TYPES, type Variant, type VariantType } from '../shared/cardTypes'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -48,7 +49,8 @@ const cardSummary = (c: CardRecord) => ({
   status: c.suspended ? 'suspended' : c.kind,
   due: c.kind === 'new' || c.suspended ? null : new Date(c.due).toISOString(),
   reviews: c.reps,
-  lapses: c.lapses
+  lapses: c.lapses,
+  ...(c.variants.length && { variants: c.variants })
 })
 
 /**
@@ -75,7 +77,11 @@ the formatting the user has in the card editor, and nothing beyond it (anything 
 Decks are yours to shape too: build a structure of subdecks (create_deck with "Course::Topic", or update_deck to
 rename and move decks), give each deck a description of what it covers, an emoji icon and a background image
 (add_image, then update_deck), set its study options, and move cards where they belong (move_cards).
-Look at the existing decks first (list_decks, get_deck) and keep to their style and language.`
+Look at the existing decks first (list_decks, get_deck) and keep to their style and language.
+
+${VARIANT_GUIDE}
+Give variants with add_cards or update_card ("variants"); update_card replaces all of a card's variants, [] removes
+them. The learner chooses in Settings which types come up while studying.`
 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
 function buildServer(service: Service, media: MediaStore, changed: () => void): McpServer {
@@ -96,6 +102,11 @@ export function registerTools(
   { addImage }: { addImage: boolean }
 ): void {
   const deckId = z.number().int().describe('A deck id, from list_decks')
+  // checked in full by the service (parseVariants), which says what is wrong
+  const variants = z
+    .array(z.object({ type: z.enum(VARIANT_TYPES as [VariantType, ...VariantType[]]) }).passthrough())
+    .max(20)
+    .describe('Other ways to ask the card while studying; see the card guide')
   const ids = z.array(z.number().int()).min(1).max(1000).describe('Card ids, from search_cards')
   // each change is shown in the app right away
   const changing = <T>(fn: () => T): T => {
@@ -270,13 +281,27 @@ export function registerTools(
       inputSchema: {
         deck: z.string().min(1).describe('Deck path like "Semester 1::Math"; missing levels are created'),
         cards: z
-          .array(z.object({ front: z.string().min(1), back: z.string().min(1), tags: z.string().optional().describe('Space-separated') }))
+          .array(
+            z.object({
+              front: z.string().min(1),
+              back: z.string().min(1),
+              tags: z.string().optional().describe('Space-separated'),
+              variants: variants.optional()
+            })
+          )
           .min(1)
           .max(500)
       }
     },
     ({ deck, cards }) =>
-      text(changing(() => service.addCards(deck, cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back) })))))
+      text(
+        changing(() =>
+          service.addCards(
+            deck,
+            cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back), variants: c.variants as Variant[] | undefined }))
+          )
+        )
+      )
   )
 
   if (addImage) server.registerTool(
@@ -328,17 +353,19 @@ export function registerTools(
         front: z.string().min(1).optional(),
         back: z.string().min(1).optional(),
         tags: z.string().optional(),
-        deck_id: deckId.optional()
+        deck_id: deckId.optional(),
+        variants: variants.optional().describe('Replaces all of the card\'s variants; [] removes them; leave out to keep them')
       }
     },
-    ({ id, front, back, tags, deck_id }) => {
+    ({ id, front, back, tags, deck_id, variants: given }) => {
       const card = service.getCard(id)
       changing(() =>
         service.updateCard(id, {
           deckId: deck_id ?? card.deckId,
           front: front === undefined ? card.front : toEditorHtml(front),
           back: back === undefined ? card.back : toEditorHtml(back),
-          tags: tags ?? card.tags
+          tags: tags ?? card.tags,
+          variants: given as Variant[] | undefined
         })
       )
       return text(cardSummary(service.getCard(id)))
@@ -405,6 +432,8 @@ export function registerTools(
         front: session.item.card.front,
         back: session.item.card.back,
         queue: session.item.queue,
+        // how the app would show it now; ask it that way when quizzing
+        shown_as: session.item.presentation,
         next_interval_if: { again, hard, good, easy },
         left_today: session.counts
       })

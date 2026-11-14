@@ -13,6 +13,7 @@ import { Modal } from './Modal'
 import { CardContent } from './CardContent'
 import { ChevronIcon, EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
+import { VariantsEditor } from './VariantsEditor'
 import { DialogButtons, IconButton } from './ui'
 
 const PAGE = 200
@@ -506,10 +507,11 @@ function CardForm({
   const [back, setBack] = useState(card.back)
   const [tags, setTags] = useState(card.tags)
   const [deckId, setDeckId] = useState(card.deckId)
+  const [variants, setVariants] = useState(card.variants)
   const run = useRun(notify)
   const save = (): Promise<void> =>
     run(async () => {
-      await window.api.updateCard(card.id, { deckId, front, back, tags })
+      await window.api.updateCard(card.id, { deckId, front, back, tags, variants })
       await onSaved()
     })
 
@@ -525,6 +527,7 @@ function CardForm({
         Deck
         <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />
       </label>
+      <VariantsEditor front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
       <p className="muted small">
         Reviewed {card.reps} times{card.lapses > 0 ? `, forgotten ${card.lapses} times` : ''}.
       </p>

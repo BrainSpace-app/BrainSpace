@@ -27,6 +27,14 @@ keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards,
 CSV/TSV import and export (there is no save dialog in Electrobun: exports ask for a folder, save there under a
 free name and show the file), Anki `.apkg` import (including images, the learning progress and the review history; large packages show a progress bar), and database backup.
 
+Card types (`src/shared/cardTypes.ts`): besides its front and back, a card can have variants: multiple choice,
+true/false, matching, cloze (gaps written `{{answer}}`), ordering and typed answer. They are edited in the card
+editor and in Add cards, by hand or with "Suggest with Claude", and through MCP (`add_cards` and `update_card` take
+`variants`). A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
+variants, among the types enabled in Settings › Card types. BrainSpace checks the answer and suggests a rating, which
+Enter accepts. Typed answers that match apart from case, accents or a typo count as right; otherwise Claude judges
+them when "Claude checks typed answers" is on. Variants are not part of deck files, CSV or the PDF study sheet.
+
 "Print as PDF…" (in a deck's ⋯ menu, its right-click menu, or File › ⌘P) saves the deck with its subdecks as a
 study sheet: a cover page with the topics, then every card with its answer below it or, to test yourself, the
 answers at the end of each topic. The sheet is the app's own page, saved with its styles; images are scaled down to

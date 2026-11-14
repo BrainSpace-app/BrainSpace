@@ -313,6 +313,30 @@ describe('the study assistant', () => {
     })
   })
 
+  it('asks Claude Code one structured question, without tools or a saved session', async () => {
+    script = (prompt, q) => {
+      expect(prompt).toContain('<answer>Kraftwerk der Zelle</answer>')
+      q.emit({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { verdict: 'right', feedback: 'Stimmt.' } })
+    }
+    const answer = await controller().complete('<answer>Kraftwerk der Zelle</answer>', { type: 'object' })
+    expect(answer).toEqual({ verdict: 'right', feedback: 'Stimmt.' })
+    const [q] = queries
+    expect(q.options).toMatchObject({ tools: [], settingSources: [], persistSession: false, outputFormat: { type: 'json_schema', schema: { type: 'object' } } })
+    expect(q.options.mcpServers).toBeUndefined()
+    expect(q.options.env).not.toHaveProperty('ANTHROPIC_API_KEY')
+    expect(q.closed).toBe(true)
+  })
+
+  it('says why a structured question failed', async () => {
+    await expect(controller(null).complete('x', {})).rejects.toThrow(/Claude Code was not found/)
+    script = (_prompt, q) => q.emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Not logged in · Please run /login'] })
+    await expect(controller().complete('x', {})).rejects.toThrow(/not signed in/)
+    script = (_prompt, q) => q.emit({ type: 'result', subtype: 'success', is_error: false, result: 'Sure! Here you go' })
+    await expect(controller().complete('x', {})).rejects.toThrow(/expected form/)
+    script = () => {}
+    await expect(controller().complete('x', {}, 20)).rejects.toThrow(/too long/)
+  })
+
   it('adds cards through the in-process tools, with counts and the deck', async () => {
     service.addCards('Biology', [{ front: 'What makes ATP?', back: 'Mitochondria' }])
     script = async (_prompt, q) => {

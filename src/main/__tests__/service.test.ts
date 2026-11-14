@@ -1053,3 +1053,55 @@ describe('review findings of PR #8', () => {
     expect(service.undoChange(token).relocated).toBe(0)
   })
 })
+
+describe('card types', () => {
+  const quiz = {
+    type: 'choice' as const,
+    question: 'Which organelle makes ATP?',
+    options: [
+      { text: 'Mitochondrion', correct: true },
+      { text: 'Nucleus', correct: false }
+    ]
+  }
+
+  it('keeps a card’s variants through editing and undo, checked when saved', () => {
+    const card = service.addCard({ deckId: 1, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    expect(service.getCard(card.id).variants).toEqual([quiz])
+    // an edit without variants keeps them
+    service.updateCard(card.id, { deckId: 1, front: 'What makes ATP in a cell?', back: 'Mitochondria', tags: '' })
+    expect(service.getCard(card.id).variants).toEqual([quiz])
+    expect(() => service.updateCard(card.id, { deckId: 1, front: 'x', back: 'y', tags: '', variants: [{ ...quiz, options: [] }] })).toThrow(
+      /at least 2/
+    )
+    const token = service.deleteCards([card.id])
+    service.undoChange(token)
+    expect(service.getCard(card.id).variants).toEqual([quiz])
+    service.updateCard(card.id, { deckId: 1, front: 'x', back: 'y', tags: '', variants: [] })
+    expect(service.getCard(card.id).variants).toEqual([])
+  })
+
+  it('adds cards with variants in a batch', () => {
+    service.addCards('Biology', [{ front: 'What makes ATP?', back: 'Mitochondria', variants: [quiz] }])
+    expect(service.searchCards('ATP', null)[0].variants).toEqual([quiz])
+    expect(() => service.addCards('Biology', [{ front: 'a', back: 'b', variants: [{ type: 'cloze', text: 'no gaps' }] }])).toThrow(/gap/)
+  })
+
+  it('studies a card in one of its types, as Settings allow, with one schedule', () => {
+    for (let i = 0; i < 30; i++) service.addCard({ deckId: 1, front: `Q${i}`, back: `A${i}`, tags: '', variants: [quiz] })
+    const types = new Set<string>()
+    for (let i = 0; i < 30; i++) {
+      const item = service.study(1).item!
+      types.add(item.presentation.type)
+      service.answer(item.card.id, 3)
+    }
+    expect([...types].sort()).toEqual(['basic', 'choice'])
+
+    service.setSetting('cardTypes', { enabled: [], typeAnyCard: false, claudeChecks: false })
+    now += 30 * DAY
+    for (let i = 0; i < 10; i++) {
+      const item = service.study(1).item!
+      expect(item.presentation).toEqual({ type: 'basic' })
+      service.answer(item.card.id, 3)
+    }
+  })
+})

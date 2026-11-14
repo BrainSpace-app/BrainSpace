@@ -1,0 +1,94 @@
+/* Card types: Settings › Card types, the variants editor, and the variants while studying (shared/cardTypes.ts) */
+
+/* --- Settings --- */
+.typeChecks { display: flex; flex-wrap: wrap; gap: 0.4rem 1.0667rem; }
+.check { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; }
+
+/* --- editor --- */
+.editor { display: grid; gap: 0.6667rem; }
+.editorHead { display: flex; align-items: center; justify-content: space-between; gap: 0.6667rem; flex-wrap: wrap; font-weight: 600; font-size: 0.88rem; }
+.editor .editorHead select { width: auto; flex: none; }
+.headActions { display: flex; align-items: center; gap: 0.5333rem; }
+.variantList { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.variantRow {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 0.5333rem;
+  padding: 0.4rem 0.5333rem; border: 1px solid var(--border); border-radius: 0.6667rem; background: var(--surface);
+}
+.summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.88rem; }
+.typeTag {
+  justify-self: start; padding: 0.1333rem 0.5333rem; border-radius: 99px; background: var(--accent-soft); color: var(--accent);
+  font-size: 0.75rem; font-weight: 600; white-space: nowrap;
+}
+.suggested { display: grid; gap: 0.5333rem; padding: 0.6667rem; border: 1px dashed var(--accent); border-radius: 0.8rem; }
+.variantForm { display: grid; gap: 0.5333rem; padding: 0.8rem; border-radius: 0.8rem; background: var(--surface-2); }
+.items { display: grid; gap: 0.4rem; }
+.item { display: flex; align-items: center; gap: 0.4rem; }
+.item input[type='text'], .item input:not([type]) { flex: 1; }
+.item input[type='checkbox'] { width: auto; flex: none; }
+.addItem { justify-self: start; }
+.editor .inline { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; }
+.editor .inline input { width: auto; }
+.error { margin: 0; color: var(--again); font-size: 0.88rem; }
+
+/* --- studying --- */
+.study { display: grid; gap: 0.8rem; justify-items: center; text-align: center; }
+.study .typeTag { justify-self: center; }
+.question { margin: 0; font-size: 1.15rem; font-weight: 600; }
+.options { display: grid; gap: 0.5333rem; width: min(100%, 32rem); }
+.option {
+  padding: 0.7333rem 1rem; border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface); color: var(--text);
+  text-align: left; font: inherit;
+}
+.trueFalse { grid-template-columns: 1fr 1fr; }
+.trueFalse .option { text-align: center; }
+.option.picked { border-color: var(--accent); background: var(--accent-soft); }
+.option:disabled { opacity: 1; }
+.option.right, .pair.right, .steps li.right { border-color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
+.option.wrong, .pair.wrong, .steps li.wrong { border-color: var(--again); background: color-mix(in srgb, var(--again) 12%, transparent); }
+/* matching: two columns facing each other, connected by curved lines drawn behind them */
+.matching {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: clamp(3rem, 12vw, 8rem);
+  width: min(100%, 40rem);
+}
+.column { display: grid; gap: 0.5333rem; align-content: start; }
+.matchItem {
+  position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 0.5333rem;
+  padding: 0.6667rem 0.8rem; border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface); color: var(--text);
+  text-align: left; font: inherit;
+}
+.column:last-child .matchItem { justify-content: flex-start; }
+.matchItem:disabled { opacity: 1; }
+.matchItem.selectedItem { border-color: var(--accent); box-shadow: 0 0 0 0.1333rem var(--accent-soft); }
+.dot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; border: 0.1333rem solid var(--muted); background: var(--surface); }
+.connected .dot, .selectedItem .dot { border-color: var(--accent); background: var(--accent); }
+.matchItem.right { border-color: var(--good); }
+.matchItem.wrong { border-color: var(--again); }
+.lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
+.lineRight { stroke: var(--good); }
+.lineWrong { stroke: var(--again); opacity: 0.8; }
+.lineMissed { stroke: var(--good); stroke-dasharray: 5 6; opacity: 0.85; }
+.solution { grid-column: 2; }
+.solution { color: var(--good); font-size: 0.88rem; font-weight: 600; }
+.cloze { margin: 0; font-size: 1.1rem; line-height: 2.2; }
+.gap { width: 8em; padding: 0.1333rem 0.4rem; text-align: center; font: inherit; }
+.gapAnswer { color: var(--good); font-weight: 600; }
+.gapAnswer s { color: var(--again); font-weight: 400; }
+.steps { display: grid; gap: 0.4rem; width: min(100%, 32rem); margin: 0; padding: 0; list-style: none; text-align: left; }
+.steps li {
+  display: flex; align-items: center; gap: 0.4rem;
+  padding: 0.4rem 0.6667rem; border: 1px solid var(--border); border-radius: 0.6667rem;
+}
+.place { flex: none; width: 1.6rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.steps li > span:nth-child(2) { flex: 1; }
+.option.missed { border-style: dashed; background: none; }
+.typed { width: min(100%, 28rem); padding: 0.6667rem 0.8rem; font: inherit; text-align: center; }
+.expected { margin: 0; }
+
+/* the result of checking, above the card's back */
+.verdictBox > p:first-child { margin: 0 0 0.4rem; font-weight: 600; }
+.verdictBox .right { color: var(--good); }
+.verdictBox .partly { color: var(--hard); }
+.verdictBox .wrong { color: var(--again); }
+.feedback { color: var(--text); font-weight: 400; }
+.suggestedRating { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }

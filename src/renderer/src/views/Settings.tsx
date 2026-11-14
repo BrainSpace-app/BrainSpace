@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { AssistantSettings } from '../components/AssistantSettings'
+import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DialogSettings } from '../components/DialogSettings'
 import { McpSettings } from '../components/McpSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
@@ -114,6 +115,8 @@ export function Settings({
       </section>
 
       <SchedulerSettings notify={notify} />
+
+      <CardTypeSettings />
 
       {/* the dialog mode listens with macOS's speech recognition */}
       {isMac && <DialogSettings notify={notify} />}

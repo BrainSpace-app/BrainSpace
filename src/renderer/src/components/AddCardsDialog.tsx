@@ -9,6 +9,8 @@ import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
 import { Modal } from './Modal'
 import { keys } from '../platform'
+import type { Variant } from '../../../shared/cardTypes'
+import { VariantsEditor } from './VariantsEditor'
 
 const FORM_ID = 'add-cards-form'
 
@@ -31,6 +33,7 @@ export function AddCardsDialog({
   const [front, setFront] = useState('')
   const [back, setBack] = useState('')
   const [tags, setTags] = useState('')
+  const [variants, setVariants] = useState<Variant[]>([])
   const [added, setAdded] = useState(0)
   const frontRef = useRef<LexicalEditor | null>(null)
   const run = useRun(notify)
@@ -40,9 +43,10 @@ export function AddCardsDialog({
     e?.preventDefault()
     if (!ready) return
     void run(async () => {
-      await window.api.addCard({ deckId, front, back, tags })
+      await window.api.addCard({ deckId, front, back, tags, variants })
       setFront('')
       setBack('')
+      setVariants([])
       setAdded((n) => n + 1)
       onAdded()
       frontRef.current?.focus()
@@ -82,6 +86,7 @@ export function AddCardsDialog({
           </span>
           <TagInput value={tags} onChange={setTags} />
         </div>
+        <VariantsEditor front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
       </form>
     </Modal>
   )

@@ -1,3 +1,4 @@
+import type { Variant } from './cardTypes'
 import type { CardKind } from './api'
 import type { CardState, Rating } from './scheduler'
 /** Minimal CSV/TSV reader and writer for card import and export. */
@@ -74,6 +75,8 @@ export interface ImportRow {
   deck: string | null
   /** Learning progress from an Anki package; without it the card is new. */
   progress?: ImportedProgress
+  /** Other ways to ask the card (shared/cardTypes.ts), from the MCP server; imports have none. */
+  variants?: Variant[]
 }
 
 /** A card's schedule and answers, as taken over from Anki. */

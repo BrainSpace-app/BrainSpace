@@ -412,6 +412,75 @@ export class ChatController {
     }
   }
 
+  /**
+   * One question to Claude Code that is answered as JSON matching `schema`, outside any conversation: suggesting a
+   * card's variants or judging a typed answer (shared/cardTypes.ts). No tools, nothing saved, Claude Code's default
+   * model. Throws a message for the learner when Claude Code is missing or the request fails.
+   */
+  async complete(prompt: string, schema: Record<string, unknown>, timeoutMs = 120_000): Promise<unknown> {
+    const status = await this.claudeStatus()
+    if (!status.found || !status.path) throw new Error(COMPLETE_ERRORS.missing_claude)
+    if (status.error) throw new Error(status.error)
+    const tooSlow = 'Claude took too long to answer. Try again.'
+    const sdk = await this.deps.loadSdk()
+    mkdirSync(this.deps.workDir, { recursive: true })
+    const inbox = new Inbox()
+    const abort = new AbortController()
+    let stderr = ''
+    const query = sdk.query({
+      prompt: inbox,
+      options: {
+        pathToClaudeCodeExecutable: status.path,
+        ...(/\.m?js$/i.test(status.path) && { executable: 'node' as const }),
+        cwd: this.deps.workDir,
+        env: chatEnv(this.env),
+        systemPrompt: 'You help a learner with flashcards inside the app BrainSpace. Answer only with the requested structured output.',
+        tools: [],
+        disallowedTools: BUILT_IN_TOOLS,
+        settingSources: [],
+        strictMcpConfig: true,
+        plugins: [],
+        skills: [],
+        persistSession: false,
+        // the structured output is a tool call and its result: a few turns at most
+        maxTurns: 4,
+        outputFormat: { type: 'json_schema', schema },
+        abortController: abort,
+        stderr: (data) => {
+          stderr = (stderr + data).slice(-2000)
+        }
+      }
+    })
+    inbox.push({ type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: '' })
+    const timer = setTimeout(() => abort.abort(), timeoutMs)
+    // also when Claude Code does not react to the abort
+    const aborted = new Promise<never>((_, reject) => abort.signal.addEventListener('abort', () => reject(new LearnerError(tooSlow))))
+    aborted.catch(() => {})
+    const messages = query[Symbol.asyncIterator]()
+    try {
+      for (let next = await Promise.race([messages.next(), aborted]); !next.done; next = await Promise.race([messages.next(), aborted])) {
+        const message = next.value
+        if (message.type !== 'result') continue
+        if (message.subtype !== 'success' || message.is_error)
+          throw new LearnerError(COMPLETE_ERRORS[classifyError(`${message.subtype === 'success' ? message.result : message.errors.join('\n')}\n${stderr}`)])
+        if (message.structured_output !== undefined) return message.structured_output
+        try {
+          return JSON.parse(message.result) as unknown
+        } catch {
+          throw new LearnerError('Claude did not answer in the expected form. Try again.')
+        }
+      }
+      throw new LearnerError(abort.signal.aborted ? tooSlow : COMPLETE_ERRORS[classifyError(stderr)])
+    } catch (e) {
+      if (e instanceof LearnerError) throw new Error(e.message, { cause: e })
+      throw new Error(abort.signal.aborted ? tooSlow : COMPLETE_ERRORS[errorKindOf(e, stderr)], { cause: e })
+    } finally {
+      clearTimeout(timer)
+      inbox.end()
+      query.close()
+    }
+  }
+
   messages(conversationId: number, beforeId: number | null = null, limit = 50): ChatPage {
     const rows = this.deps.store.chatMessages(conversationId, beforeId, limit + 1)
     const more = rows.length > limit
@@ -895,6 +964,20 @@ export class ChatController {
     return message
   }
 }
+
+/** What went wrong with a one-off request (`complete`), for the learner. */
+const COMPLETE_ERRORS: Record<ChatErrorKind, string> = {
+  not_signed_in: 'Claude Code is not signed in. Run `claude` once in a terminal to sign in.',
+  limit: 'Your Claude usage limit is reached. Try again later.',
+  offline: 'Claude could not be reached. Check the internet connection.',
+  missing_claude: 'Claude Code was not found. Install it, or choose its path in Settings › Study assistant.',
+  unsupported: 'This version of Claude Code is too old. Update it.',
+  crashed: 'Claude Code stopped unexpectedly. Try again.',
+  resume_failed: 'Claude Code stopped unexpectedly. Try again.'
+}
+
+/** An error whose message is meant for the learner as it is. */
+class LearnerError extends Error {}
 
 class ChatError extends Error {
   constructor(readonly kind: ChatErrorKind) {

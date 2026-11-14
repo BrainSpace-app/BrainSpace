@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest'
+import {
+  DEFAULT_CARD_TYPE_SETTINGS,
+  VARIANT_TYPES,
+  checkAnswer,
+  clozeGaps,
+  compareTyped,
+  parseJudgement,
+  parseSuggestions,
+  parseVariant,
+  parseVariants,
+  plainText,
+  presentationFor,
+  readCardTypeSettings,
+  shuffled,
+  type CardTypeSettings,
+  type Variant
+} from './cardTypes'
+
+const choice: Variant = {
+  type: 'choice',
+  question: 'Which are organelles?',
+  options: [
+    { text: 'Mitochondrion', correct: true },
+    { text: 'Ribosome', correct: true },
+    { text: 'Glucose', correct: false },
+    { text: 'Water', correct: false }
+  ]
+}
+const matching: Variant = {
+  type: 'matching',
+  prompt: 'Match',
+  pairs: [
+    { left: 'H', right: 'Hydrogen' },
+    { left: 'O', right: 'Oxygen' },
+    { left: 'C', right: 'Carbon' }
+  ]
+}
+const ordering: Variant = { type: 'ordering', prompt: 'Mitosis', steps: ['Prophase', 'Metaphase', 'Anaphase', 'Telophase'] }
+const cloze: Variant = { type: 'cloze', text: 'The {{mitochondrion}} makes {{ATP}}.' }
+
+describe('variants', () => {
+  it('accepts every type and trims its texts', () => {
+    expect(parseVariant({ ...choice, question: '  Which?  ' })).toMatchObject({ question: 'Which?' })
+    expect(parseVariant({ type: 'trueFalse', statement: 'Water boils at 100 °C at sea level', correct: true })).toMatchObject({ correct: true })
+    expect(parseVariant(matching)).toEqual(matching)
+    expect(parseVariant(cloze)).toEqual(cloze)
+    expect(parseVariant(ordering)).toEqual(ordering)
+    expect(parseVariant({ type: 'typed', answer: 'ATP' })).toEqual({ type: 'typed', question: '', answer: 'ATP' })
+    expect(parseVariants(undefined)).toEqual([])
+    expect(parseVariants(null)).toEqual([])
+  })
+
+  it('refuses variants that cannot be studied, saying why', () => {
+    expect(() => parseVariant({ type: 'choice', options: [{ text: 'a', correct: false }, { text: 'b', correct: false }] })).toThrow(/right option/)
+    expect(() => parseVariant({ type: 'choice', options: [{ text: 'a', correct: true }] })).toThrow(/at least 2/)
+    expect(() => parseVariant({ type: 'choice', options: [{ text: 'a', correct: true }, { text: 'a', correct: false }] })).toThrow(/differ/)
+    expect(() => parseVariant({ type: 'trueFalse', statement: 'x' })).toThrow(/true or false/)
+    expect(() => parseVariant({ type: 'matching', pairs: [{ left: 'a', right: 'b' }] })).toThrow(/at least 2/)
+    expect(() => parseVariant({ type: 'cloze', text: 'No gaps here' })).toThrow(/gap/)
+    expect(() => parseVariant({ type: 'ordering', steps: ['a', 'b'] })).toThrow(/at least 3/)
+    expect(() => parseVariant({ type: 'typed', answer: '  ' })).toThrow(/empty/)
+    expect(() => parseVariant({ type: 'drawing' })).toThrow(/Unknown card type/)
+    expect(() => parseVariants('choice')).toThrow(/list/)
+  })
+
+  it('finds the gaps of a cloze text', () => {
+    expect(clozeGaps('The {{mitochondrion}} makes {{ ATP }}.')).toEqual(['mitochondrion', 'ATP'])
+  })
+})
+
+describe('choosing how a card is shown', () => {
+  const card = (id: number, variants: Variant[], reps = 0) => ({ id, reps, back: '<p>Mitochondria</p>', variants })
+
+  it('shows a card without variants as it is', () => {
+    for (let id = 1; id < 50; id++) expect(presentationFor(card(id, []), DEFAULT_CARD_TYPE_SETTINGS)).toEqual({ type: 'basic' })
+  })
+
+  it('chooses at random among the basic card and the enabled variants', () => {
+    const seen = new Set<string>()
+    for (let id = 1; id < 200; id++) seen.add(presentationFor(card(id, [choice, cloze]), DEFAULT_CARD_TYPE_SETTINGS).type)
+    expect([...seen].sort()).toEqual(['basic', 'choice', 'cloze'])
+    const onlyCloze: CardTypeSettings = { ...DEFAULT_CARD_TYPE_SETTINGS, enabled: ['cloze'] }
+    for (let id = 1; id < 100; id++) expect(['basic', 'cloze']).toContain(presentationFor(card(id, [choice, cloze]), onlyCloze).type)
+  })
+
+  it('keeps the choice for the same review and remembers which variant it is', () => {
+    const a = presentationFor(card(7, [choice, cloze], 3), DEFAULT_CARD_TYPE_SETTINGS)
+    expect(presentationFor(card(7, [choice, cloze], 3), DEFAULT_CARD_TYPE_SETTINGS)).toEqual(a)
+    if (a.type !== 'basic') expect(a.index).toBe(a.type === 'choice' ? 0 : 1)
+    const changes = new Set<string>()
+    for (let reps = 0; reps < 40; reps++) changes.add(presentationFor(card(7, [choice, cloze], reps), DEFAULT_CARD_TYPE_SETTINGS).type)
+    expect(changes.size).toBeGreaterThan(1)
+  })
+
+  it('asks any card as a typed answer when the learner wants that', () => {
+    const settings = { ...DEFAULT_CARD_TYPE_SETTINGS, typeAnyCard: true }
+    const seen = new Map<string, unknown>()
+    for (let id = 1; id < 100; id++) {
+      const p = presentationFor(card(id, []), settings)
+      seen.set(p.type, p)
+    }
+    expect(seen.get('typed')).toEqual({ type: 'typed', question: '', answer: 'Mitochondria', index: null })
+    // not when typed answers are switched off
+    for (let id = 1; id < 100; id++) expect(presentationFor(card(id, []), { ...settings, enabled: ['choice'] }).type).toBe('basic')
+  })
+
+  it('shuffles in a stable order', () => {
+    const items = ['a', 'b', 'c', 'd', 'e']
+    expect(shuffled(items, 's')).toEqual(shuffled(items, 's'))
+    expect([...shuffled(items, 's')].sort()).toEqual(items)
+    expect(new Set(['1', '2', '3', '4', '5', '6'].map((seed) => shuffled(items, seed).join(''))).size).toBeGreaterThan(1)
+  })
+
+  it('reads the settings, also damaged or from an older version', () => {
+    expect(readCardTypeSettings(undefined)).toEqual(DEFAULT_CARD_TYPE_SETTINGS)
+    expect(readCardTypeSettings({ enabled: ['cloze', 'nonsense'], typeAnyCard: true })).toEqual({ enabled: ['cloze'], typeAnyCard: true, claudeChecks: true })
+    expect(readCardTypeSettings('x').enabled).toEqual([...VARIANT_TYPES])
+  })
+})
+
+describe('checking answers', () => {
+  it('checks multiple choice: all right, mostly right, or wrong', () => {
+    expect(checkAnswer(choice, { type: 'choice', chosen: [0, 1] })).toBe('right')
+    expect(checkAnswer(choice, { type: 'choice', chosen: [0] })).toBe('partly')
+    expect(checkAnswer(choice, { type: 'choice', chosen: [2, 3] })).toBe('wrong')
+  })
+
+  it('checks true or false', () => {
+    const v: Variant = { type: 'trueFalse', statement: 'x', correct: false }
+    expect(checkAnswer(v, { type: 'trueFalse', value: false })).toBe('right')
+    expect(checkAnswer(v, { type: 'trueFalse', value: true })).toBe('wrong')
+  })
+
+  it('checks matching by the pairs connected right', () => {
+    expect(checkAnswer(matching, { type: 'matching', chosen: [0, 1, 2] })).toBe('right')
+    expect(checkAnswer(matching, { type: 'matching', chosen: [0, 1, null] })).toBe('partly')
+    expect(checkAnswer(matching, { type: 'matching', chosen: [1, 0, 2] })).toBe('wrong')
+  })
+
+  it('checks cloze gaps like typed answers', () => {
+    expect(checkAnswer(cloze, { type: 'cloze', gaps: ['Mitochondrion', 'atp'] })).toBe('right')
+    expect(checkAnswer(cloze, { type: 'cloze', gaps: ['mitochondrin', 'ATP'] })).toBe('right')
+    expect(checkAnswer(cloze, { type: 'cloze', gaps: ['nucleus', 'ATP'] })).toBe('wrong')
+  })
+
+  it('checks ordering by the steps in the right place', () => {
+    expect(checkAnswer(ordering, { type: 'ordering', order: [0, 1, 2, 3] })).toBe('right')
+    expect(checkAnswer(ordering, { type: 'ordering', order: [0, 1, 3, 2] })).toBe('wrong')
+    expect(checkAnswer({ ...ordering, steps: ['a', 'b', 'c', 'd', 'e'] }, { type: 'ordering', order: [0, 1, 2, 4, 3] })).toBe('partly')
+  })
+
+  it('accepts typed answers that differ only in form, and leaves the rest to judge', () => {
+    expect(compareTyped(' Mitochondria. ', 'mitochondria')).toBe('right')
+    expect(compareTyped('Zellkern', 'Zellkérn')).toBe('right')
+    // two letters swapped are two changes: left to judge
+    expect(compareTyped('mitochondira', 'mitochondria')).toBeNull()
+    expect(compareTyped('mitochondia', 'mitochondria')).toBe('right')
+    expect(compareTyped('ATO', 'ATP')).toBeNull()
+    expect(compareTyped('', 'ATP')).toBe('wrong')
+    expect(compareTyped('the powerhouse of the cell', 'mitochondria')).toBeNull()
+  })
+
+  it('refuses an answer of another type', () => {
+    expect(() => checkAnswer(choice, { type: 'trueFalse', value: true })).toThrow()
+  })
+})
+
+describe('Claude', () => {
+  it('reads a judgement', () => {
+    expect(parseJudgement({ verdict: 'partly', feedback: ' Missing ATP. ' })).toEqual({ verdict: 'partly', feedback: 'Missing ATP.' })
+    expect(() => parseJudgement({ verdict: 'maybe' })).toThrow()
+  })
+
+  it('keeps the valid suggestions of the asked types', () => {
+    const suggested = { variants: [choice, { type: 'cloze', text: 'no gap' }, ordering, { type: 'typed', answer: 'ATP' }] }
+    expect(parseSuggestions(suggested, ['choice', 'cloze', 'typed'])).toEqual([choice, { type: 'typed', question: '', answer: 'ATP' }])
+    expect(parseSuggestions(null, VARIANT_TYPES)).toEqual([])
+  })
+
+  it('compares the text of a card, not its HTML', () => {
+    expect(plainText('<p>Mito&shy;</p><p><b>chondria</b> &amp; ATP</p>')).toBe('Mito&shy;\nchondria & ATP')
+  })
+})

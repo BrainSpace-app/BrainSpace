@@ -20,6 +20,7 @@ import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dia
 import type { McpConfig } from '../shared/mcpTools'
 import type { ChatAttachment } from '../shared/chat'
 import type { ChatController } from './chat'
+import { JUDGEMENT_SCHEMA, SUGGESTION_SCHEMA, VARIANT_TYPES, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type VariantType } from '../shared/cardTypes'
 import type { Service } from './service'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
@@ -199,6 +200,18 @@ export function createHandlers(
   handle('chat:setModel', (id: number, model: string | null) => chat.setModel(id, model))
   handle('chat:models', () => chat.availableModels())
   handle('chat:undo', (messageId: number, conversationId: number) => chat.undo(messageId, conversationId))
+
+  // card types (shared/cardTypes.ts), with the learner's own Claude Code
+  handle('cardTypes:suggest', async (front: string, back: string, types: VariantType[]) => {
+    const asked = VARIANT_TYPES.filter((t) => types.includes(t))
+    if (!asked.length) throw new Error('Choose at least one card type')
+    const variants = parseSuggestions(await chat.complete(suggestionPrompt(front, back, asked), SUGGESTION_SCHEMA), asked)
+    if (!variants.length) throw new Error('Claude found no variant that suits this card')
+    return variants
+  })
+  handle('cardTypes:judge', async (question: string, expected: string, given: string) =>
+    parseJudgement(await chat.complete(judgementPrompt(question, expected, given), JUDGEMENT_SCHEMA, 60_000))
+  )
 
   handle('data:import', async (deckId: number): Promise<ImportResult | null> => {
     const file = await chooseFile(['csv', 'tsv', 'txt'])
