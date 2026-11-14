@@ -1,3 +1,5 @@
+import type { ConfirmQuestion } from './api'
+
 export type NoteEntry = NoteFolder | NoteFile
 
 export interface NoteFolder {
@@ -30,6 +32,17 @@ export const allNotes = (entries: NoteEntry[]): NoteFile[] =>
 
 export const noteCount = (entry: NoteEntry): number =>
   entry.kind === 'note' ? 1 : entry.children.reduce((sum, child) => sum + noteCount(child), 0)
+
+/** The question before a note or folder goes to the Trash, for the system's alert. */
+export function trashNoteQuestion(entry: NoteEntry): ConfirmQuestion {
+  const notes = noteCount(entry)
+  const inside = notes === 0 ? 'The folder is empty.' : `The folder goes with the ${notes === 1 ? 'note' : `${notes} notes`} in it.`
+  return {
+    message: `Move “${entry.name}” to the Trash?`,
+    detail: `${entry.kind === 'folder' ? `${inside} ` : ''}You can put it back from the Trash.`,
+    confirmLabel: 'Move to Trash'
+  }
+}
 
 /** A note that links to another, with the line the link is on. */
 export interface NoteBacklink {

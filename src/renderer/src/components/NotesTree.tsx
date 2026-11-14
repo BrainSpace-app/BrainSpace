@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
-import { isWithin, movedPath, noteCount, parentPath, type NoteEntry } from '../../../shared/notes'
+import { isWithin, movedPath, noteCount, parentPath, trashNoteQuestion, type NoteEntry } from '../../../shared/notes'
 import { useRun } from '../hooks'
+import { hasNativeUi } from '../platform'
 import { onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { useSetting } from '../settings'
 import type { Notify } from '../util'
@@ -140,8 +141,10 @@ export function NotesTree({
     }
   })
 
+  /** Asks first in an alert of the system where there is one (macOS, Windows); the Trash keeps what was moved. */
   const remove = (entry: NoteEntry): void =>
     void run(async () => {
+      if (hasNativeUi && !(await window.api.confirm(trashNoteQuestion(entry)))) return
       await window.api.deleteNote(entry.path)
       await reload()
       onMoved(entry.path, null)

@@ -48,9 +48,10 @@ test('a confirmation is an alert with the confirming button first and Cancel for
   expect(await confirm(question)).toBe(true)
   expect(ui.showMessageBox).toHaveBeenCalledWith({
     type: 'warning',
-    title: 'BrainSpace',
-    message: question.message,
-    detail: question.detail,
+    // the bold line and the text under it: macOS does not show `detail`
+    title: question.message,
+    message: question.detail,
+    detail: '',
     buttons: ['Delete', 'Cancel'],
     defaultId: 0,
     cancelId: 1

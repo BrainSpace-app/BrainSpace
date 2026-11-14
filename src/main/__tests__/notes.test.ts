@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Notes } from '../notes'
-import { movedPath, noteCount, relink, resolveNotePath, wordCount } from '../../shared/notes'
+import { movedPath, noteCount, relink, resolveNotePath, trashNoteQuestion, wordCount } from '../../shared/notes'
 
 let root: string
 let notes: Notes
@@ -187,5 +187,18 @@ describe('note paths', () => {
         ]
       })
     ).toBe(2)
+  })
+
+  it('asks before a note or folder goes to the Trash, saying what a folder takes with it', () => {
+    const note = { kind: 'note' as const, path: 'a/One.md', name: 'One' }
+    expect(trashNoteQuestion(note)).toEqual({
+      message: 'Move “One” to the Trash?',
+      detail: 'You can put it back from the Trash.',
+      confirmLabel: 'Move to Trash'
+    })
+    const folder = (children: (typeof note)[]) => ({ kind: 'folder' as const, path: 'a', name: 'a', children })
+    expect(trashNoteQuestion(folder([])).detail).toBe('The folder is empty. You can put it back from the Trash.')
+    expect(trashNoteQuestion(folder([note])).detail).toBe('The folder goes with the note in it. You can put it back from the Trash.')
+    expect(trashNoteQuestion(folder([note, note])).detail).toBe('The folder goes with the 2 notes in it. You can put it back from the Trash.')
   })
 })

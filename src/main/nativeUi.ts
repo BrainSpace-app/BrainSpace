@@ -45,11 +45,12 @@ export function nativeUiHandlers(ui: SystemUi, platform: string): Handlers {
     },
     /** Asks in an alert of the system; resolves to whether the user confirmed. */
     'ui:confirm': async (question: ConfirmQuestion): Promise<boolean> => {
+      // Electrobun's alert has a bold line (`title`) and the text under it (`message`); macOS does not show `detail`
       const { response } = await ui.showMessageBox({
         type: 'warning',
-        title: 'BrainSpace',
-        message: question.message,
-        detail: question.detail,
+        title: question.message,
+        message: question.detail,
+        detail: '',
         buttons: [buttonLabel(question.confirmLabel), 'Cancel'],
         defaultId: 0,
         cancelId: 1
