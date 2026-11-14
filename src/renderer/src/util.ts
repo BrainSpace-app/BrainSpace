@@ -1,10 +1,29 @@
 import type { CardRecord } from '../../shared/api'
+import { daysUntil } from '../../shared/spaces'
 
 /** Shows a toast. With `undo`, the toast has an Undo button that runs it. */
 export type Notify = (message: string, kind?: 'ok' | 'error', undo?: () => Promise<void>) => void
 
 /** "1 card", "3 cards". */
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** "Exam in 29 days", "Exam today", "Exam was 3 days ago". */
+export function examText(examDate: string, today = new Date()): string {
+  const days = daysUntil(examDate, today)
+  if (days === 0) return 'Exam today'
+  if (days === 1) return 'Exam tomorrow'
+  return days > 0 ? `Exam in ${days} days` : `Exam was ${plural(-days, 'day')} ago`
+}
+
+/** "just now", "5 minutes ago", "2 hours ago", "3 days ago". */
+export function timeAgo(ms: number, now = Date.now()): string {
+  const minutes = Math.floor((now - ms) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${plural(minutes, 'minute')} ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${plural(hours, 'hour')} ago`
+  return `${plural(Math.floor(hours / 24), 'day')} ago`
+}
 
 /** The message of an error, e.g. one the main process sent back (see bridge.ts). */
 export function errorMessage(e: unknown): string {

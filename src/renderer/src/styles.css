@@ -6,7 +6,7 @@
   --text: #171a22;
   --muted: #697184;
   --border-base: #e2e5ee;
-  --accent: #5b5bf0;
+  --accent: #c24e2a;
   --accent-text: #ffffff;
   --new: #2563eb;
   --learning: #dc2626;
@@ -15,6 +15,7 @@
   --hard: #d97706;
   --good: #16a34a;
   --easy: #2563eb;
+  --note: #3f6fd8;
   --shadow: 0 1px 0.1333rem #1b1f2a0d, 0 0.5333rem 1.8667rem #1b1f2a12;
   --radius: 0.9333rem;
   font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -27,7 +28,7 @@
   --bg: var(--bg-base);
   --surface-2: var(--surface-2-base);
   --border: var(--border-base);
-  --sidebar-bg: var(--surface);
+  --sidebar-bg: var(--sidebar-base, var(--surface));
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 :root[data-tinted] {
@@ -42,40 +43,44 @@
 :root { --gap: 2rem; --pad: 1.6rem; --sidebar-w: 17.6rem; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg-base: #0d0f14;
-    --surface: #161920;
-    --surface-2-base: #1f232c;
-    --text: #e9ebf1;
-    --muted: #9099aa;
-    --border-base: #272b36;
-    --accent: #8b8cf8;
-    --accent-text: #0d0f14;
+    --bg-base: #0f1117;
+    --surface: #151922;
+    --sidebar-base: #0b0d12;
+    --surface-2-base: #1b202b;
+    --text: #e9ecf2;
+    --muted: #a3aabb;
+    --border-base: #242a37;
+    --accent: #ef7d5f;
+    --accent-text: #111729;
     --new: #60a5fa;
     --learning: #f87171;
     --review: #4ade80;
     --again: #f0605f;
     --hard: #fbbf24;
-    --good: #4ade80;
+    --good: #6fd3a8;
     --easy: #60a5fa;
+    --note: #8fb3ff;
     --shadow: 0 1px 0.1333rem #0006, 0 0.6667rem 2rem #0005;
   }
 }
 :root[data-theme='dark'] {
-  --bg-base: #0d0f14;
-  --surface: #161920;
-  --surface-2-base: #1f232c;
-  --text: #e9ebf1;
-  --muted: #9099aa;
-  --border-base: #272b36;
-  --accent: #8b8cf8;
-  --accent-text: #0d0f14;
+  --bg-base: #0f1117;
+  --surface: #151922;
+  --sidebar-base: #0b0d12;
+  --surface-2-base: #1b202b;
+  --text: #e9ecf2;
+  --muted: #a3aabb;
+  --border-base: #242a37;
+  --accent: #ef7d5f;
+  --accent-text: #111729;
   --new: #60a5fa;
   --learning: #f87171;
   --review: #4ade80;
   --again: #f0605f;
   --hard: #fbbf24;
-  --good: #4ade80;
+  --good: #6fd3a8;
   --easy: #60a5fa;
+  --note: #8fb3ff;
   --shadow: 0 1px 0.1333rem #0006, 0 0.6667rem 2rem #0005;
 }
 /* after the dark theme, which uses dark text on its light accent */

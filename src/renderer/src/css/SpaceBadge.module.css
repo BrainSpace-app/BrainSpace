@@ -1,0 +1,12 @@
+.badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: #111729;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.sm { width: 1.6rem; height: 1.6rem; border-radius: 0.4rem; font-size: 0.7333rem; }
+.md { width: 2.6667rem; height: 2.6667rem; border-radius: 0.6667rem; font-size: 1rem; }
+.lg { width: 3.2rem; height: 3.2rem; border-radius: 0.8rem; font-size: 1.1333rem; }

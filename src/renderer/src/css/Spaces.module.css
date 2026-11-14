@@ -1,0 +1,69 @@
+.page {
+  display: flex; flex-direction: column; gap: 1.8667rem; width: 100%; max-width: 78rem; margin: 0 auto;
+  padding: 2.1333rem 2.1333rem 3.2rem;
+}
+.title { margin: 0; font-size: 2rem; font-weight: 700; letter-spacing: -0.02em; }
+.lead { margin: 0.4rem 0 0; color: var(--muted); font-size: 1.0667rem; }
+.muted { color: var(--muted); font-size: 0.9333rem; margin-top: 0.1333rem; }
+.small { color: var(--muted); font-size: 0.8667rem; font-weight: 400; }
+.eyebrow { color: var(--muted); font-size: 0.8667rem; font-weight: 600; }
+
+.continue {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 1.3333rem; padding: 1.3333rem 1.6rem;
+  border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface);
+}
+.continueText { flex: 1 1 17rem; min-width: 0; }
+.continueTitle { margin-top: 0.1333rem; font-size: 1.3333rem; font-weight: 600; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16.6667rem, 1fr)); gap: 1.0667rem; }
+.tile {
+  display: flex; flex-direction: column; gap: 0.9333rem; min-height: 13.3333rem; padding: 1.3333rem;
+  border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface); color: var(--text);
+  font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s;
+}
+button.tile:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
+.tile:focus-visible, .newTile:focus-visible, .outsideTrigger:focus-visible, .outsideOpen:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.tileHead { display: flex; align-items: center; gap: 0.8rem; }
+.tileName { display: flex; flex-direction: column; min-width: 0; font-size: 1.1333rem; font-weight: 600; }
+.tileName > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tileCounts { color: color-mix(in srgb, var(--text) 80%, var(--muted)); font-size: 0.9333rem; }
+.learned { display: flex; flex-direction: column; gap: 0.4rem; }
+.learnedRow { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.8667rem; }
+.due { margin-top: auto; color: var(--accent); font-size: 0.9333rem; font-weight: 600; }
+.done { margin-top: auto; color: var(--good); font-size: 0.9333rem; font-weight: 600; }
+
+.newTile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5333rem;
+  min-height: 13.3333rem; border: 2px dashed var(--border); border-radius: 0.8rem; background: transparent;
+  color: color-mix(in srgb, var(--text) 80%, var(--muted)); font: inherit; font-size: 1.0667rem; font-weight: 600; cursor: pointer;
+}
+.newTile:hover { border-color: var(--muted); color: var(--text); }
+.plus { display: grid; place-items: center; width: 2.6667rem; height: 2.6667rem; border-radius: 50%; background: var(--surface-2); }
+.plus svg { width: 1.2rem; height: 1.2rem; }
+.newForm { cursor: default; justify-content: center; }
+.formButtons { display: flex; gap: 0.5333rem; justify-content: flex-end; flex-wrap: wrap; }
+
+.outside { border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface); }
+.outsideTrigger {
+  display: flex; align-items: center; gap: 0.6667rem; width: 100%; min-height: 3.2rem; padding: 0 1.3333rem;
+  border: 0; border-radius: 0.8rem; background: none; color: var(--text); font: inherit; font-size: 1.0667rem; font-weight: 600;
+  cursor: pointer; text-align: left;
+}
+.outsideTrigger svg { width: 1rem; height: 1rem; color: var(--muted); transition: transform 0.15s; }
+.outsideTrigger[data-state='open'] svg { transform: rotate(90deg); }
+.outsideList { display: flex; flex-direction: column; padding: 0 0.8rem 0.8rem; }
+.outsideRow { display: flex; align-items: center; gap: 0.5333rem; }
+.outsideOpen {
+  display: flex; flex: 1; align-items: center; gap: 0.6667rem; min-width: 0; min-height: 2.6667rem; padding: 0 0.5333rem;
+  border: 0; border-radius: 0.5333rem; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.outsideOpen:hover { background: var(--surface-2); }
+.deckIcon, .noteIcon { display: inline-flex; width: 1.2rem; justify-content: center; color: var(--accent); }
+.noteIcon { color: var(--note); }
+.deckIcon svg, .noteIcon svg { width: 1.0667rem; height: 1.0667rem; }
+
+@media (max-width: 40rem) {
+  .page { padding: 1.3333rem 1.0667rem 2.1333rem; }
+}

@@ -122,6 +122,14 @@ export function outsideSpaces(
 export const spaceOfNote = <S extends Pick<SpaceInfo, 'notesFolder'>>(spaces: readonly S[], path: string): S | undefined =>
   spaces.find((s) => path.startsWith(s.notesFolder + '/'))
 
+/** The space's top-level deck with the most cards to study today, or none when nothing is due. */
+export function busiestDeck(space: Pick<SpaceInfo, 'deckIds'>, decks: readonly DeckInfo[]): DeckInfo | undefined {
+  let best: DeckInfo | undefined
+  for (const d of decks)
+    if (space.deckIds.includes(d.id) && dueCount(d.counts) > 0 && (!best || dueCount(d.counts) > dueCount(best.counts))) best = d
+  return best
+}
+
 /** The space with the most cards to study today, or none when nothing is due. */
 export function busiestSpace<S extends Pick<SpaceInfo, 'counts'>>(spaces: readonly S[]): S | undefined {
   let best: S | undefined

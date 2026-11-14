@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
 import type { NoteEntry } from './notes'
-import { busiestSpace, daysUntil, folderName, initials, learnedShare, outsideSpaces, spaceOfNote, spaceTree, studyMinutes, type SpaceNode } from './spaces'
+import { busiestDeck, busiestSpace, daysUntil, folderName, initials, learnedShare, outsideSpaces, spaceOfNote, spaceTree, studyMinutes, type SpaceNode } from './spaces'
 
 const deck = (id: number, name: string, parentId: number | null, spaceId: number | null, depth = parentId === null ? 0 : 1): DeckInfo => ({
   id,
@@ -111,6 +111,10 @@ describe('space helpers', () => {
     const none = { name: 'none', counts: { new: 0, learning: 0, review: 0 } }
     expect(busiestSpace([a, b, none])?.name).toBe('b')
     expect(busiestSpace([none])).toBeUndefined()
+    const due = (d: DeckInfo, review: number): DeckInfo => ({ ...d, counts: { new: 0, learning: 0, review } })
+    const withDue = [due(decks[0], 2), due(decks[1], 5), due(decks[2], 9), due(decks[4], 7)]
+    expect(busiestDeck({ deckIds: [1, 2] }, withDue)?.name).toBe('Reactions')
+    expect(busiestDeck({ deckIds: [6] }, withDue)).toBeUndefined()
     expect(spaceOfNote([chemistry, spanish], 'Spanish/Verbs.md')).toBe(spanish)
     expect(spaceOfNote([chemistry, spanish], 'Spanish.md')).toBeUndefined()
   })
