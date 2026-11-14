@@ -1,7 +1,7 @@
 import styles from '@/css/button.module.css'
 import type { ComponentProps } from "react"
 
-type ButtonStyleProps = { variant?: "default" | "destructive" | "outline" | "ghost" | "link"; size?: "default" | "xs" | "sm" | "icon" | "icon-xs" | "icon-sm" }
+type ButtonStyleProps = { variant?: "default" | "destructive" | "outline" | "ghost" | "link"; size?: "default" | "xs" | "sm" | "lg" | "icon" | "icon-xs" | "icon-sm" }
 
 function Button({
   className,

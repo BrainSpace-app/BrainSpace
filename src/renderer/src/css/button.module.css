@@ -83,6 +83,16 @@
   &:has(>svg) { padding-inline: 0.625rem; }
 }
 
+/* the main action of a page: 44px, with a larger label */
+.size-lg {
+  height: 2.9333rem;
+  padding-inline: 1.4667rem;
+  border-radius: 0.6667rem;
+  font-size: 1rem;
+  font-weight: 600;
+  &:has(>svg) { padding-inline: 1.2rem; }
+}
+
 .size-icon {
   width: 2.25rem; height: 2.25rem;
 }

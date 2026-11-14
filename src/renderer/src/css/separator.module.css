@@ -1,0 +1,11 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatControls.base {
+.separator {
+  flex-shrink: 0;
+  background-color: var(--border);
+  &[data-orientation=horizontal] { width: 100%; height: 1px; }
+  &[data-orientation=vertical] { width: 1px; height: 100%; }
+}
+}
