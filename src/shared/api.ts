@@ -4,6 +4,7 @@ import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
 import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
 import type { Rating } from './scheduler'
+import type { SpaceColor, SpacePatch } from './spaces'
 import type { WindowAction } from './shortcuts'
 
 export type { Heatmap, Stats }
@@ -33,6 +34,8 @@ export interface DeckInfo {
   /** The deck's own name, e.g. "Analysis". */
   name: string
   parentId: number | null
+  /** The space of the deck's top-level deck; null when it is in none. */
+  spaceId: number | null
   /** Anki-style full name, e.g. "Semester 1::Math::Analysis". */
   path: string
   /** 0 for top-level decks. */
@@ -53,6 +56,27 @@ export interface DeckInfo {
   counts: Counts
   /** Cards in the deck and its subdecks. */
   total: number
+}
+
+/** A subject: its decks and the notes in its own folder of the notes folder. */
+export interface SpaceInfo {
+  id: number
+  name: string
+  color: SpaceColor
+  /** 'YYYY-MM-DD', or null when no exam is set. */
+  examDate: string | null
+  /** Its folder in the notes folder, e.g. "Organic Chemistry". */
+  notesFolder: string
+  position: number
+  /** Its top-level decks; their subdecks belong to it too. */
+  deckIds: number[]
+  /** What is left to study today in all its decks. */
+  counts: Counts
+  progress: CardProgress
+  /** Cards in all its decks. */
+  total: number
+  /** Notes in its folder and the folders inside. */
+  noteCount: number
 }
 
 export interface CardProgress {
@@ -290,8 +314,8 @@ export interface BrainSpaceApi {
   decks(): Promise<DeckInfo[]>
   /** The ids of the decks studied last, newest first. */
   recentDecks(): Promise<number[]>
-  /** `parentId` null creates a top-level deck. A name like "A::B" creates both levels. */
-  createDeck(name: string, parentId: number | null): Promise<DeckInfo>
+  /** `parentId` null creates a top-level deck, in `spaceId` if given. A name like "A::B" creates both levels. */
+  createDeck(name: string, parentId: number | null, spaceId?: number | null): Promise<DeckInfo>
   renameDeck(id: number, name: string): Promise<void>
   moveDeck(id: number, parentId: number | null): Promise<void>
   /** Icon and dashboard background image (a file name from `saveImage`). */
@@ -301,6 +325,16 @@ export interface BrainSpaceApi {
   /** Deletes the deck with its subdecks and cards. Returns a token for `undoChange`. */
   deleteDeck(id: number): Promise<number>
   getDeckOptions(id: number): Promise<DeckOptions>
+
+  /** The spaces in their order. */
+  spaces(): Promise<SpaceInfo[]>
+  /** Creates a space with its folder in the notes folder. */
+  createSpace(name: string): Promise<SpaceInfo>
+  updateSpace(id: number, patch: SpacePatch): Promise<void>
+  /** Deletes the space only: its decks are then in no space, and its notes folder stays. */
+  deleteSpace(id: number): Promise<void>
+  /** Puts a top-level deck in a space (null: in none). */
+  moveDeckToSpace(deckId: number, spaceId: number | null): Promise<void>
   setDeckOptions(id: number, options: DeckOptions): Promise<void>
 
   addCard(input: CardInput): Promise<CardView>

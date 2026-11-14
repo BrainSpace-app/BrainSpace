@@ -4,6 +4,7 @@ import type { ImportedProgress, ImportRow } from '../shared/csv'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
 import { DEFAULT_CONFIG, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
+import { folderName, spaceColor } from '../shared/spaces'
 
 interface CardRow {
   id: number
@@ -68,6 +69,8 @@ export interface DeckRow {
   id: number
   name: string
   parentId: number | null
+  /** Set on top-level decks only. */
+  spaceId: number | null
   icon: string | null
   cover: string | null
   description: string
@@ -136,7 +139,25 @@ const LEARNING = `('learning', 'relearning')`
  * are shown early when nothing else is left, instead of waiting for them.
  */
 export const LEARN_AHEAD_MS = 20 * 60_000
-const DECK_COLUMNS = `id, name, parent_id AS parentId, icon, cover, description, dashboard`
+const DECK_COLUMNS = `id, name, parent_id AS parentId, space_id AS spaceId, icon, cover, description, dashboard`
+const SPACE_COLUMNS = `id, name, color, exam_date AS examDate, notes_folder AS notesFolder, position`
+
+export interface SpaceRow {
+  id: number
+  name: string
+  color: string
+  examDate: string | null
+  notesFolder: string
+  position: number
+}
+
+/** `name`, or `name (2)`, `name (3)`, … when `used` (lower case) has it; the result is added to `used`. */
+function uniqueFolder(name: string, used: Set<string>): string {
+  let candidate = name
+  for (let n = 2; used.has(candidate.toLowerCase()); n++) candidate = `${name} (${n})`
+  used.add(candidate.toLowerCase())
+  return candidate
+}
 const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover, description, dashboard, uid, origin, base`
 
 export interface DeckSnapshot {
@@ -491,6 +512,32 @@ export class Store {
         this.db.pragma(`user_version = ${Math.max(version, 13)}`)
       })()
     }
+    // spaces, checked by column like the deck file columns: each top-level deck there was becomes a space, in name order
+    if (missing('decks', 'space_id')) {
+      this.db.transaction(() => {
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS spaces (
+            id           INTEGER PRIMARY KEY,
+            name         TEXT    NOT NULL,
+            color        TEXT    NOT NULL,
+            exam_date    TEXT,             -- 'YYYY-MM-DD'
+            notes_folder TEXT    NOT NULL, -- its folder in the notes folder
+            position     INTEGER NOT NULL,
+            created_at   INTEGER NOT NULL
+          );
+          ALTER TABLE decks ADD COLUMN space_id INTEGER REFERENCES spaces (id);
+        `)
+        const top = this.db
+          .prepare(`SELECT id, name, created_at AS createdAt FROM decks WHERE parent_id IS NULL ORDER BY name COLLATE NOCASE, id`)
+          .all() as { id: number; name: string; createdAt: number }[]
+        const used = new Set<string>()
+        top.forEach((deck, position) => {
+          const space = this.insertSpace(deck.name, spaceColor(position), uniqueFolder(folderName(deck.name), used), position, deck.createdAt)
+          this.db.prepare(`UPDATE decks SET space_id = ? WHERE id = ?`).run(space, deck.id)
+        })
+        this.db.pragma(`user_version = ${Math.max(version, 14)}`)
+      })()
+    }
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */
@@ -531,6 +578,71 @@ export class Store {
     return { deck, created }
   }
 
+  // --- spaces ---
+
+  listSpaces(): SpaceRow[] {
+    return this.db.prepare(`SELECT ${SPACE_COLUMNS} FROM spaces ORDER BY position, id`).all() as SpaceRow[]
+  }
+
+  private insertSpace(name: string, color: string, notesFolder: string, position: number, now: number): number {
+    const { lastInsertRowid } = this.db
+      .prepare(`INSERT INTO spaces (name, color, notes_folder, position, created_at) VALUES (?, ?, ?, ?, ?)`)
+      .run(name, color, notesFolder, position, now)
+    return Number(lastInsertRowid)
+  }
+
+  /** A new space at the end, with the next color and a notes folder no other space has (case aside). */
+  createSpace(name: string, now: number): SpaceRow {
+    return this.db.transaction(() => {
+      const spaces = this.listSpaces()
+      const used = new Set(spaces.map((s) => s.notesFolder.toLowerCase()))
+      const position = spaces.length ? Math.max(...spaces.map((s) => s.position)) + 1 : 0
+      const color = spaceColor(spaces.length)
+      const notesFolder = uniqueFolder(folderName(name), used)
+      const id = this.insertSpace(name, color, notesFolder, position, now)
+      return { id, name, color, examDate: null, notesFolder, position }
+    })()
+  }
+
+  updateSpace(id: number, patch: { name?: string; color?: string; examDate?: string | null; position?: number }): void {
+    const columns = { name: 'name', color: 'color', examDate: 'exam_date', position: 'position' } as const
+    const keys = (Object.keys(columns) as (keyof typeof columns)[]).filter((key) => patch[key] !== undefined)
+    if (!keys.length) return
+    const { changes } = this.db
+      .prepare(`UPDATE spaces SET ${keys.map((key) => `${columns[key]} = ?`).join(', ')} WHERE id = ?`)
+      .run(...keys.map((key) => patch[key]), id)
+    if (!changes) throw new Error('That space does not exist')
+  }
+
+  /** Deletes the space; its decks stay, in no space. */
+  deleteSpace(id: number): void {
+    this.db.transaction(() => {
+      this.db.prepare(`UPDATE decks SET space_id = NULL WHERE space_id = ?`).run(id)
+      this.db.prepare(`DELETE FROM spaces WHERE id = ?`).run(id)
+    })()
+  }
+
+  setDeckSpace(deckId: number, spaceId: number | null): void {
+    const deck = this.db.prepare(`SELECT parent_id AS parentId FROM decks WHERE id = ?`).get(deckId) as { parentId: number | null } | undefined
+    if (!deck) throw new Error('That deck does not exist')
+    if (deck.parentId !== null) throw new Error('Only a top-level deck can be put in a space')
+    if (spaceId !== null && !this.db.prepare(`SELECT 1 FROM spaces WHERE id = ?`).get(spaceId)) throw new Error('That space does not exist')
+    this.db.prepare(`UPDATE decks SET space_id = ? WHERE id = ?`).run(spaceId, deckId)
+  }
+
+  /** The top-level deck the deck is in, or the deck itself. */
+  private rootOf(deckId: number): { id: number; spaceId: number | null } {
+    return this.db
+      .prepare(
+        `WITH RECURSIVE up (id, parent_id, space_id) AS (
+           SELECT id, parent_id, space_id FROM decks WHERE id = ?
+           UNION ALL SELECT d.id, d.parent_id, d.space_id FROM decks d JOIN up ON d.id = up.parent_id
+         )
+         SELECT id, space_id AS spaceId FROM up WHERE parent_id IS NULL`
+      )
+      .get(deckId) as { id: number; spaceId: number | null }
+  }
+
   // --- decks ---
 
   listDecks(): DeckRow[] {
@@ -562,11 +674,16 @@ export class Store {
     return row
   }
 
-  createDeck(name: string, parentId: number | null, now: number): DeckRow {
+  /** `spaceId` applies to a top-level deck only. */
+  createDeck(name: string, parentId: number | null, now: number, spaceId: number | null = null): DeckRow {
+    const space = parentId === null ? spaceId : null
+    // the migrations before spaces create decks too, when the column is not there yet
     const { lastInsertRowid } = this.db
       .prepare(`INSERT INTO decks (parent_id, name, created_at) VALUES (?, ?, ?)`)
       .run(parentId, name, now)
-    return { id: Number(lastInsertRowid), name, parentId, icon: null, cover: null, description: '', dashboard: null }
+    const id = Number(lastInsertRowid)
+    if (space !== null) this.setDeckSpace(id, space)
+    return { id, name, parentId, spaceId: space, icon: null, cover: null, description: '', dashboard: null }
   }
 
   /** Finds or creates the deck at an Anki-style path like `Semester 1::Math`. */
@@ -574,13 +691,19 @@ export class Store {
     return this.db.transaction(() => this.ensurePath(splitPath(path), null, now))()
   }
 
-  /** Creates a deck below `parentId`; a `::` in the name creates the levels in between. */
-  createPath(path: string, parentId: number | null, now: number): DeckRow {
+  /**
+   * Creates a deck below `parentId`; a `::` in the name creates the levels in between. A new top-level deck goes in
+   * `spaceId`.
+   */
+  createPath(path: string, parentId: number | null, now: number, spaceId: number | null = null): DeckRow {
     return this.db.transaction(() => {
       const parts = splitPath(path)
       const leaf = parts.pop()
       if (!leaf) throw new Error('Name cannot be empty')
-      const parent = parts.length ? this.ensurePath(parts, parentId, now).deck.id : parentId
+      if (!parts.length) return this.createDeck(leaf, parentId, now, spaceId)
+      const newTop = parentId === null && !this.findDeck(null, parts[0])
+      const parent = this.ensurePath(parts, parentId, now).deck.id
+      if (newTop) this.setDeckSpace(this.rootOf(parent).id, spaceId)
       return this.createDeck(leaf, parent, now)
     })()
   }
@@ -589,15 +712,19 @@ export class Store {
     this.db.prepare(`UPDATE decks SET name = ? WHERE id = ?`).run(name, id)
   }
 
-  /** Moves the deck, with its subdecks and cards, below `parentId` (null: top level). */
+  /**
+   * Moves the deck, with its subdecks and cards, below `parentId`, or to the top level (null) of the space it is in.
+   * Only top-level decks carry a space.
+   */
   moveDeck(id: number, parentId: number | null): void {
     if (parentId !== null && this.subtree(id).includes(parentId))
       throw new Error('A deck cannot be moved into itself or one of its subdecks')
-    this.db.prepare(`UPDATE decks SET parent_id = ? WHERE id = ?`).run(parentId, id)
+    const space = parentId === null ? this.rootOf(id).spaceId : null
+    this.db.prepare(`UPDATE decks SET parent_id = ?, space_id = ? WHERE id = ?`).run(parentId, space, id)
   }
 
-  /** The deck with its subdecks (parents first) and all their cards, to restore them after deleting. */
-  deckSnapshot(id: number): { decks: DeckSnapshot[]; cards: CardsSnapshot } {
+  /** The deck with its subdecks (parents first), all their cards and its space, to restore them after deleting. */
+  deckSnapshot(id: number): { decks: DeckSnapshot[]; cards: CardsSnapshot; spaceId: number | null } {
     const ids = this.subtree(id)
     const rows = this.db
       .prepare(`SELECT ${DECK_SNAPSHOT_COLUMNS} FROM decks WHERE id IN (SELECT value FROM json_each(?))`)
@@ -605,11 +732,15 @@ export class Store {
     const cardIds = (
       this.db.prepare(`SELECT id FROM cards WHERE deck_id ${IN_SCOPE}`).all(JSON.stringify(ids)) as { id: number }[]
     ).map((r) => r.id)
-    return { decks: ids.map((i) => rows.find((r) => r.id === i)!), cards: this.snapshot(cardIds) }
+    return { decks: ids.map((i) => rows.find((r) => r.id === i)!), cards: this.snapshot(cardIds), spaceId: this.rootOf(id).spaceId }
   }
 
-  /** Puts deleted decks and their cards back. A deck whose parent is gone since goes to the top level. */
-  restoreDecks(decks: readonly DeckSnapshot[], cards: CardsSnapshot): void {
+  /**
+   * Puts deleted decks and their cards back. A deck whose parent is gone since goes to the top level, into `spaceId`
+   * (the space the decks were in) while it is still there.
+   */
+  restoreDecks(decks: readonly DeckSnapshot[], cards: CardsSnapshot, spaceId: number | null = null): void {
+    const space = spaceId !== null && this.db.prepare(`SELECT 1 FROM spaces WHERE id = ?`).get(spaceId) ? spaceId : null
     const exists = this.db.prepare(`SELECT 1 FROM decks WHERE id = ?`)
     const insert = this.db.prepare(
       `INSERT INTO decks (${DECK_SNAPSHOT_COLUMNS}) VALUES (${DECK_SNAPSHOT_COLUMNS.split(',').map(() => '?').join(', ')})`
@@ -618,6 +749,7 @@ export class Store {
       for (const d of decks) {
         const parent = d.parent_id !== null && exists.get(d.parent_id) ? d.parent_id : null
         insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover, d.description ?? '', d.dashboard ?? null, d.uid ?? null, d.origin ?? null, d.base ?? null)
+        if (parent === null) this.db.prepare(`UPDATE decks SET space_id = ? WHERE id = ?`).run(space, d.id)
       }
       this.restoreCards(cards)
     })()

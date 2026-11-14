@@ -614,7 +614,132 @@ describe('import / export', () => {
   })
 })
 
+describe('spaces', () => {
+  const spaceNames = () => service.spaces().map((s) => s.name)
+
+  it('starts with the Default deck in a space of its own', () => {
+    expect(service.spaces()).toMatchObject([{ name: 'Default', color: '#EF7D5F', notesFolder: 'Default', deckIds: [1], examDate: null }])
+  })
+
+  it('creates spaces at the end with the next color and a notes folder of their own', () => {
+    const chem = service.createSpace(' Organic Chemistry ')
+    const law = service.createSpace('Law: EU/US')
+    const again = service.createSpace('organic chemistry')
+    expect(spaceNames()).toEqual(['Default', 'Organic Chemistry', 'Law: EU/US', 'organic chemistry'])
+    expect([chem.color, law.color]).toEqual(['#F9C74A', '#8FB3FF'])
+    expect([chem.notesFolder, law.notesFolder, again.notesFolder]).toEqual(['Organic Chemistry', 'Law- EU-US', 'organic chemistry (2)'])
+    expect(() => service.createSpace('  ')).toThrow('empty')
+  })
+
+  it('creates top-level decks in a space and adds up their cards, subdecks included', () => {
+    const chem = service.createSpace('Chemistry')
+    const bonds = service.createDeck('Bonds', null, chem.id)
+    const ions = service.createDeck('Ions', bonds.id)
+    const nested = service.createDeck('Reactions::SN2', null, chem.id)
+    add('a', 'b', bonds.id)
+    add('c', 'd', ions.id)
+    add('e', 'f', nested.id)
+    expect(service.decks().filter((d) => d.spaceId === chem.id).map((d) => d.path)).toEqual(['Bonds', 'Bonds::Ions', 'Reactions', 'Reactions::SN2'])
+    const space = service.spaces().find((s) => s.id === chem.id)!
+    expect(space.deckIds).toEqual([bonds.id, nested.parentId])
+    expect([space.total, space.counts.new, space.progress.new]).toEqual([3, 3, 3])
+    expect(service.createDeck('Loose').spaceId).toBeNull()
+  })
+
+  it('counts the notes in the space’s folder', () => {
+    const chem = service.createSpace('Chemistry')
+    const notes = [
+      { kind: 'folder' as const, path: 'Chemistry', name: 'Chemistry', children: [
+        { kind: 'note' as const, path: 'Chemistry/A.md', name: 'A', modified: 0 },
+        { kind: 'folder' as const, path: 'Chemistry/Week 1', name: 'Week 1', children: [{ kind: 'note' as const, path: 'Chemistry/Week 1/B.md', name: 'B', modified: 0 }] }
+      ] },
+      { kind: 'note' as const, path: 'Inbox.md', name: 'Inbox', modified: 0 }
+    ]
+    expect(service.spaces(notes).find((s) => s.id === chem.id)!.noteCount).toBe(2)
+  })
+
+  it('renames, recolors, reorders and sets the exam date, checking each', () => {
+    const chem = service.createSpace('Chemistry')
+    service.updateSpace(chem.id, { name: 'Organic Chemistry', color: '#6FD3A8', examDate: '2026-12-12', position: -1 })
+    expect(service.spaces()[0]).toMatchObject({ name: 'Organic Chemistry', color: '#6FD3A8', examDate: '2026-12-12', notesFolder: 'Chemistry' })
+    service.updateSpace(chem.id, { examDate: null })
+    expect(service.spaces()[0].examDate).toBeNull()
+    expect(() => service.updateSpace(chem.id, { examDate: '12.12.2026' })).toThrow('exam date')
+    expect(() => service.updateSpace(chem.id, { color: '#000000' as '#EF7D5F' })).toThrow('color')
+    expect(() => service.updateSpace(999, { name: 'Nope' })).toThrow('does not exist')
+  })
+
+  it('deletes only the space: its decks and cards stay, in no space', () => {
+    const chem = service.createSpace('Chemistry')
+    const bonds = service.createDeck('Bonds', null, chem.id)
+    add('a', 'b', bonds.id)
+    service.deleteSpace(chem.id)
+    expect(spaceNames()).toEqual(['Default'])
+    expect(service.decks().find((d) => d.id === bonds.id)!.spaceId).toBeNull()
+    expect(service.searchCards('', bonds.id)).toHaveLength(1)
+  })
+
+  it('moves top-level decks between spaces; a subdeck follows its top deck, and keeps the space when it moves to the top', () => {
+    const chem = service.createSpace('Chemistry')
+    const bonds = service.createDeck('Bonds', null, chem.id)
+    const ions = service.createDeck('Ions', bonds.id)
+    expect(() => service.moveDeckToSpace(ions.id, chem.id)).toThrow('top-level')
+    expect(() => service.moveDeckToSpace(bonds.id, 999)).toThrow('does not exist')
+    service.moveDeck(ions.id, null)
+    expect(service.decks().find((d) => d.id === ions.id)!.spaceId).toBe(chem.id)
+    service.moveDeck(ions.id, 1)
+    expect(service.decks().find((d) => d.id === ions.id)!.spaceId).toBe(service.spaces()[0].id)
+    service.moveDeckToSpace(1, chem.id)
+    expect(service.spaces().map((s) => s.deckIds)).toEqual([[], [bonds.id, 1]])
+    service.moveDeckToSpace(bonds.id, null)
+    expect(service.spaces()[1].deckIds).toEqual([1])
+  })
+
+  it('puts a deleted deck back in its space on undo', () => {
+    const chem = service.createSpace('Chemistry')
+    const bonds = service.createDeck('Bonds', null, chem.id)
+    service.undoChange(service.deleteDeck(bonds.id))
+    expect(service.decks().find((d) => d.id === bonds.id)!.spaceId).toBe(chem.id)
+    const gone = service.deleteDeck(bonds.id)
+    service.deleteSpace(chem.id)
+    service.undoChange(gone)
+    expect(service.decks().find((d) => d.id === bonds.id)!.spaceId).toBeNull()
+  })
+})
+
 describe('migration', () => {
+  it('turns each top-level deck of a database from before spaces into a space, keeping subdecks and cards', () => {
+    store.close()
+    // a database as the previous version left it: no spaces, decks without a space
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec(`
+      PRAGMA foreign_keys = OFF;
+      DROP TABLE spaces;
+      ALTER TABLE decks DROP COLUMN space_id;
+      INSERT INTO decks (id, parent_id, name, created_at) VALUES (2, NULL, 'spanish', 5), (3, 2, 'Verbs', 6), (4, NULL, 'Law: EU/US', 7);
+    `)
+    raw.pragma('user_version = 13')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    add('hablar', 'to speak', 3)
+
+    expect(service.spaces()).toMatchObject([
+      { name: 'Default', color: '#EF7D5F', notesFolder: 'Default', position: 0, deckIds: [1], total: 0 },
+      { name: 'Law: EU/US', color: '#F9C74A', notesFolder: 'Law- EU-US', position: 1, deckIds: [4], total: 0 },
+      { name: 'spanish', color: '#8FB3FF', notesFolder: 'spanish', position: 2, deckIds: [2], total: 1 }
+    ])
+    expect(service.decks().find((d) => d.id === 3)!.spaceId).toBe(service.spaces()[2].id)
+    const check = new Database(join(dir, 'test.db'))
+    expect(check.pragma('user_version', { simple: true })).toBe(14)
+    check.close()
+
+    // starting again changes nothing
+    store.close()
+    store = new Store(join(dir, 'test.db'))
+    expect(new Service(store).spaces().map((s) => s.name)).toEqual(['Default', 'Law: EU/US', 'spanish'])
+  })
+
   it.each([12, 13])('creates missing chat tables at schema version %i without losing cards or lowering the version', (version) => {
     const card = add('Keep me')
     store.close()

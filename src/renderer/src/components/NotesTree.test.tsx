@@ -26,7 +26,7 @@ function tree(folder: string): NoteEntry[] {
   const byName = (a: NoteEntry, b: NoteEntry): number => a.name.localeCompare(b.name, undefined, { numeric: true })
   return [
     ...[...folders].filter(inside).map((path): NoteEntry => ({ kind: 'folder', path, name: path.split('/').at(-1)!, children: tree(path) })).sort(byName),
-    ...[...files.keys()].filter(inside).map((path): NoteEntry => ({ kind: 'note', path, name: noteName(path.split('/').at(-1)!) })).sort(byName)
+    ...[...files.keys()].filter(inside).map((path): NoteEntry => ({ kind: 'note', path, name: noteName(path.split('/').at(-1)!), modified: 0 })).sort(byName)
   ]
 }
 

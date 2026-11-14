@@ -6,6 +6,7 @@ import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { CardInput, DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
 import type { Rating } from '../shared/scheduler'
+import type { SpacePatch } from '../shared/spaces'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
@@ -132,7 +133,10 @@ export function createHandlers(
 
   handle('decks:list', () => service.decks())
   handle('decks:recent', () => service.recentDecks())
-  handle('decks:create', (name: string, parentId: number | null) => service.createDeck(name, parentId))
+  handle('decks:create', (name: string, parentId: number | null, spaceId?: number | null) => service.createDeck(name, parentId, spaceId ?? null))
+  handle('spaces:update', (id: number, patch: SpacePatch) => service.updateSpace(id, patch))
+  handle('spaces:delete', (id: number) => service.deleteSpace(id))
+  handle('spaces:moveDeck', (deckId: number, spaceId: number | null) => service.moveDeckToSpace(deckId, spaceId))
   handle('decks:rename', (id: number, name: string) => service.renameDeck(id, name))
   handle('decks:setLook', (id: number, look: DeckLook) => service.setDeckLook(id, look))
   handle('decks:setDashboard', (id: number, layout: unknown) => service.setDeckDashboard(id, layout))

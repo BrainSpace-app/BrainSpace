@@ -61,6 +61,11 @@ export const api: BrainSpaceApi = {
   setDeckDashboard: call('decks:setDashboard'),
   deleteDeck: call('decks:delete'),
   getDeckOptions: call('decks:getOptions'),
+  spaces: call('spaces:list'),
+  createSpace: call('spaces:create'),
+  updateSpace: call('spaces:update'),
+  deleteSpace: call('spaces:delete'),
+  moveDeckToSpace: call('spaces:moveDeck'),
   setDeckOptions: call('decks:setOptions'),
 
   addCard: call('cards:add'),

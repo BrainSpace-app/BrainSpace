@@ -11,6 +11,8 @@ export interface NoteFile {
   kind: 'note'
   path: string
   name: string
+  /** When the file last changed, epoch ms. */
+  modified: number
 }
 
 export const NOTE_EXTENSION = '.md'

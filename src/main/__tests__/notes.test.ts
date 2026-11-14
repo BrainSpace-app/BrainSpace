@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Notes } from '../notes'
 import { movedPath, noteCount, relink, resolveNotePath, wordCount } from '../../shared/notes'
 
+const anyTime = expect.any(Number) as number
 let root: string
 let notes: Notes
 
@@ -35,14 +36,14 @@ describe('Notes', () => {
             path: 'Neuroscience/Lectures',
             name: 'Lectures',
             children: [
-              { kind: 'note', path: 'Neuroscience/Lectures/Week 2.md', name: 'Week 2' },
-              { kind: 'note', path: 'Neuroscience/Lectures/Week 10.md', name: 'Week 10' }
+              { kind: 'note', path: 'Neuroscience/Lectures/Week 2.md', name: 'Week 2', modified: anyTime },
+              { kind: 'note', path: 'Neuroscience/Lectures/Week 10.md', name: 'Week 10', modified: anyTime }
             ]
           },
-          { kind: 'note', path: 'Neuroscience/Synapses.md', name: 'Synapses' }
+          { kind: 'note', path: 'Neuroscience/Synapses.md', name: 'Synapses', modified: anyTime }
         ]
       },
-      { kind: 'note', path: 'Inbox.md', name: 'Inbox' }
+      { kind: 'note', path: 'Inbox.md', name: 'Inbox', modified: anyTime }
     ])
   })
 
@@ -90,7 +91,7 @@ describe('Notes', () => {
     const path = notes.createNote('', 'Old')
     notes.rename(path, 'New')
     expect(() => notes.write(path, 'text')).toThrow('This note was moved or deleted')
-    expect(notes.tree()).toEqual([{ kind: 'note', path: 'New.md', name: 'New' }])
+    expect(notes.tree()).toEqual([{ kind: 'note', path: 'New.md', name: 'New', modified: anyTime }])
   })
 })
 
@@ -129,7 +130,7 @@ describe('links between notes', () => {
   })
 
   it('leaves a link alone when its note did not move', () => {
-    const before = [{ kind: 'note' as const, path: 'A.md', name: 'A' }]
+    const before = [{ kind: 'note' as const, path: 'A.md', name: 'A', modified: 0 }]
     expect(relink('[[A]] [[B]]', before, (path) => path)).toBe('[[A]] [[B]]')
   })
 })
@@ -182,8 +183,8 @@ describe('note paths', () => {
         path: 'A',
         name: 'A',
         children: [
-          { kind: 'note', path: 'A/x.md', name: 'x' },
-          { kind: 'folder', path: 'A/B', name: 'B', children: [{ kind: 'note', path: 'A/B/y.md', name: 'y' }] }
+          { kind: 'note', path: 'A/x.md', name: 'x', modified: 0 },
+          { kind: 'folder', path: 'A/B', name: 'B', children: [{ kind: 'note', path: 'A/B/y.md', name: 'y', modified: 0 }] }
         ]
       })
     ).toBe(2)

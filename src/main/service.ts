@@ -12,8 +12,11 @@ import type {
   FsrsFitStatus,
   ImportProgress,
   ImportResult,
+  SpaceInfo,
   StudySession
 } from '../shared/api'
+import { noteCount, type NoteEntry } from '../shared/notes'
+import { addUp, findFolder, isExamDate, isSpaceColor, spaceColor, type SpacePatch } from '../shared/spaces'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
 import type { Rating } from '../shared/scheduler'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
@@ -88,7 +91,7 @@ const record = (card: StoredCard): CardRecord => ({
 })
 
 /** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks; or what an import did. */
-type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo }
+type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[]; spaceId?: number | null } | { imported: ImportUndo }
 
 /** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
 interface StoredFit {
@@ -124,17 +127,19 @@ export class Service {
     // one read for all decks' counts
     const tree = this.store.deckTree()
     const queues = this.store.queueData(null, now, dayStart(now, DEFAULT_CONFIG.rolloverHour))
-    const visit = (parentId: number | null, parentPath: string, depth: number): void => {
+    const visit = (parentId: number | null, parentPath: string, depth: number, parentSpace: number | null): void => {
       const siblings = (children.get(parentId) ?? []).sort((a, b) =>
         a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
       )
-      for (const { id, name, icon, cover, description, dashboard } of siblings) {
+      for (const { id, name, spaceId: ownSpace, icon, cover, description, dashboard } of siblings) {
         const config = tree.config(id)
         const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
+        const spaceId = parentId === null ? ownSpace : parentSpace
         out.push({
           id,
           name,
           parentId,
+          spaceId,
           path,
           depth,
           showQuestionWithAnswer: config.showQuestionWithAnswer,
@@ -146,17 +151,59 @@ export class Service {
           counts: this.store.studyQueue(id, now, dayStart(now, config.rolloverHour), tree, queues).counts,
           total: this.store.cardCount(id)
         })
-        visit(id, path, depth + 1)
+        visit(id, path, depth + 1, spaceId)
       }
     }
-    visit(null, '', 0)
+    visit(null, '', 0, null)
     return out
   }
 
-  /** Creates a deck, below `parentId` if given. `Semester 1::Math` creates both levels, like in Anki. */
-  createDeck(name: string, parentId: number | null = null): DeckInfo {
-    const deck = this.guardDuplicate(() => this.store.createPath(cleanName(name), parentId, this.clock()))
+  /**
+   * Creates a deck, below `parentId` if given, else at the top of `spaceId`. `Semester 1::Math` creates both levels,
+   * like in Anki.
+   */
+  createDeck(name: string, parentId: number | null = null, spaceId: number | null = null): DeckInfo {
+    const deck = this.guardDuplicate(() => this.store.createPath(cleanName(name), parentId, this.clock(), spaceId))
     return this.decks().find((d) => d.id === deck.id)!
+  }
+
+  // --- spaces ---
+
+  /** The spaces in their order, with their decks' counts; `notes` is the notes folder, for each space's notes. */
+  spaces(notes: readonly NoteEntry[] = []): SpaceInfo[] {
+    const decks = this.decks()
+    return this.store.listSpaces().map((row) => {
+      const top = decks.filter((d) => d.parentId === null && d.spaceId === row.id)
+      const folder = findFolder(notes, row.notesFolder)
+      return {
+        ...row,
+        color: isSpaceColor(row.color) ? row.color : spaceColor(row.position),
+        deckIds: top.map((d) => d.id),
+        ...addUp(top),
+        noteCount: folder ? noteCount(folder) : 0
+      }
+    })
+  }
+
+  createSpace(name: string): SpaceInfo {
+    const { id } = this.store.createSpace(cleanName(name), this.clock())
+    return this.spaces().find((s) => s.id === id)!
+  }
+
+  updateSpace(id: number, patch: SpacePatch): void {
+    if (patch.color !== undefined && !isSpaceColor(patch.color)) throw new Error('Choose one of the space colors')
+    if (patch.examDate != null && !isExamDate(patch.examDate)) throw new Error('The exam date must be a date like 2026-12-12')
+    if (patch.position !== undefined && !Number.isInteger(patch.position)) throw new Error('The position must be a whole number')
+    this.store.updateSpace(id, { ...patch, name: patch.name === undefined ? undefined : cleanName(patch.name) })
+  }
+
+  /** Deletes the space; its decks are then in no space. */
+  deleteSpace(id: number): void {
+    this.store.deleteSpace(id)
+  }
+
+  moveDeckToSpace(deckId: number, spaceId: number | null): void {
+    this.store.setDeckSpace(deckId, spaceId)
   }
 
   renameDeck(id: number, name: string): void {
@@ -282,7 +329,7 @@ export class Service {
     if (!snapshot) throw new Error('This change can no longer be undone')
     let relocated = 0
     if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
-    else if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
+    else if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards, snapshot.spaceId ?? null))
     else relocated = this.store.restoreCards(snapshot.cards)
     this.undoStack.delete(token)
     return { relocated }

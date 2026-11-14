@@ -51,7 +51,7 @@ export class Notes {
       const path = folder ? `${folder}/${item.name}` : item.name
       if (item.isDirectory()) folders.push({ kind: 'folder', path, name: item.name, children: this.list(path) })
       else if (item.isFile() && item.name.toLowerCase().endsWith(NOTE_EXTENSION))
-        notes.push({ kind: 'note', path, name: noteName(item.name) })
+        notes.push({ kind: 'note', path, name: noteName(item.name), modified: statSync(this.absolute(path)).mtimeMs })
     }
     const byName = (a: NoteEntry, b: NoteEntry): number => collator.compare(a.name, b.name)
     return [...folders.sort(byName), ...notes.sort(byName)]
@@ -70,6 +70,11 @@ export class Notes {
 
   createNote(folder: string, name: string): string {
     return this.create(folder, checkName(name) + NOTE_EXTENSION, (file) => writeFileSync(file, '', { flag: 'wx' }))
+  }
+
+  /** Makes the folder at `path` and the ones around it, unless it is there already. */
+  ensureFolder(path: string): void {
+    mkdirSync(this.absolute(path), { recursive: true })
   }
 
   createFolder(parent: string, name: string): string {

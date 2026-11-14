@@ -27,6 +27,13 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       return folder
     },
     'notes:tree': () => notes().tree(),
+    'spaces:list': () => service.spaces(notes().tree()),
+    'spaces:create': (name: string) => {
+      const { id, notesFolder } = service.createSpace(name)
+      const folder = notes()
+      folder.ensureFolder(notesFolder)
+      return service.spaces(folder.tree()).find((s) => s.id === id)!
+    },
     'notes:read': (path: string) => notes().read(path),
     'notes:write': (path: string, text: string) => notes().write(path, text),
     'notes:createNote': (folder: string, name: string) => notes().createNote(folder, name),
