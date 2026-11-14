@@ -15,6 +15,15 @@ export const setOwnTitleBar = (own: boolean): void => {
   hasOwnTitleBar = own
 }
 
+/**
+ * Whether right-click menus and confirmations are the system's own (macOS and Windows). The main process says so
+ * before the window renders (main.tsx), see shared/windowChrome.ts.
+ */
+export let hasNativeUi = false
+export const setNativeUi = (native: boolean): void => {
+  hasNativeUi = native
+}
+
 /** A shortcut as written on the Mac, e.g. "⇧⌘D", in the form of this system: "Shift+Ctrl+D" off the Mac. */
 export const keys = (mac: string): string =>
   isMac ? mac : mac.replace(/⇧/g, 'Shift+').replace(/⌘/g, 'Ctrl+').replace(/⌥/g, 'Alt+').replace(/↵/g, 'Enter')

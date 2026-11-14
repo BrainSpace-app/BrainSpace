@@ -1,5 +1,5 @@
 import { Electroview, type RPCSchema } from 'electrobun/view'
-import type { BrainSpaceApi, ImportProgress, MenuCommand } from '../../shared/api'
+import type { BrainSpaceApi, ContextMenuPick, ImportProgress, MenuCommand } from '../../shared/api'
 import type { ListenEvent } from '../../shared/dialog'
 import type { ChatEvent } from '../../shared/chat'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
@@ -154,5 +154,11 @@ export const api: BrainSpaceApi = {
   toggleMaximizeWindow: call('window:toggleMaximize'),
   isWindowMaximized: call('window:isMaximized'),
   closeWindow: call('window:close'),
-  onWindowMaximized: on<boolean>('window:maximized')
+  onWindowMaximized: on<boolean>('window:maximized'),
+  windowReady: call('window:ready'),
+
+  nativeUi: call('ui:native'),
+  showContextMenu: call('ui:contextMenu'),
+  onContextMenuPicked: on<ContextMenuPick>('contextMenu:picked'),
+  confirm: call('ui:confirm')
 }

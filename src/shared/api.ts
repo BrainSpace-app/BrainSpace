@@ -465,4 +465,29 @@ export interface BrainSpaceApi {
   closeWindow(): Promise<void>
   /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */
   onWindowMaximized(handler: (maximized: boolean) => void): () => void
+  /** The window has drawn its first frame: the main process shows it now, so it never appears blank. */
+  windowReady(): Promise<void>
+
+  // the system's own menus and alerts (macOS and Windows, see shared/windowChrome.ts)
+  /** Whether menus and confirmations are the system's; otherwise the window draws them itself. */
+  nativeUi(): Promise<boolean>
+  /** Opens a system menu with these items at the pointer; a click arrives through `onContextMenuPicked`. */
+  showContextMenu(menu: number, labels: string[]): Promise<void>
+  onContextMenuPicked(handler: (pick: ContextMenuPick) => void): () => void
+  /** Asks in an alert of the system; resolves to whether the user confirmed. */
+  confirm(question: ConfirmQuestion): Promise<boolean>
+}
+
+/** A question for a system alert with a confirming button and Cancel. */
+export interface ConfirmQuestion {
+  message: string
+  /** Shown smaller under the message. */
+  detail: string
+  confirmLabel: string
+}
+
+/** The item chosen in a system menu: the number the window gave the menu, and the item's index. */
+export interface ContextMenuPick {
+  menu: number
+  item: number
 }

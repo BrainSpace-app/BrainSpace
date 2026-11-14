@@ -11,10 +11,8 @@
     border: 0 solid var(--border);
     border-radius: 0;
     padding: 0;
-    cursor: pointer;
   }
   :global(input[data-slot]), :global(textarea[data-slot]) { cursor: text; }
-  :global(button[data-slot]:disabled) { cursor: default; }
   :global(.chat-ui) :is(h1, h2, h3, p, ul) { margin: 0; }
   :global(.chat-ui) ul { padding: 0; list-style: none; }
 }

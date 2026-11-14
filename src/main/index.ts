@@ -1,6 +1,6 @@
 // first: importing it starts the start check for CI, and imports run in this order, before this file's own code
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
-import Electrobun, { BrowserView, BrowserWindow, Utils, type RPCSchema } from 'electrobun/main'
+import Electrobun, { BrowserView, BrowserWindow, ContextMenu, Screen, Utils, type RPCSchema } from 'electrobun/main'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -19,9 +19,11 @@ import { MediaStore } from './media'
 import { currentNotes, notesHandlers } from './notesHandlers'
 import { startMediaServer } from './mediaServer'
 import { buildMenu } from './menu'
+import { contextMenuPick, nativeUiHandlers } from './nativeUi'
 import { Service } from './service'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
 import { maximizedWatcher, windowHandlers } from './windowControls'
+import { frameTracker, readWindowState, startFrame, writeWindowState } from './windowState'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images, and connects
 // the window to the service through RPC.
@@ -96,8 +98,14 @@ const handlers: Handlers = {
   ...createHandlers({ service, store, media, mcp, voice, chat, mediaBase: mediaServer.base, takeOpenedFile }, emit),
   ...notesHandlers(service, notesFolder),
   // the buttons of the app's own title bar (Linux)
-  ...windowHandlers(() => win, process.platform)
+  ...windowHandlers(() => win, process.platform),
+  // the system's menus and alerts (macOS, Windows)
+  ...nativeUiHandlers({ showContextMenu: ContextMenu.showContextMenu, showMessageBox: Utils.showMessageBox }, process.platform)
 }
+ContextMenu.on('context-menu-clicked', (event) => {
+  const pick = contextMenuPick((event as { data?: { action?: unknown } }).data?.action)
+  if (pick) emit('contextMenu:picked', pick)
+})
 // the window's answer to the start check
 if (smokeTest) handlers[SMOKE_REPORT_CHANNEL] = smokeReport
 
@@ -122,9 +130,15 @@ const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
 
 const dev = !Electrobun.BuildConfig.getSync().isPackaged
 
+// the window opens where and how it was closed
+const windowStateFile = join(dataDir, 'window.json')
+const savedWindow = readWindowState(windowStateFile)
+
 win = new BrowserWindow({
   title: 'BrainSpace',
-  frame: { width: 1040, height: 720 },
+  frame: startFrame(savedWindow, Screen.getAllDisplays().map((display) => display.workArea)),
+  // shown once the page has drawn (`reveal` below): an empty webview is white, which flashes in dark mode
+  hidden: true,
   // the Vite dev server while developing (scripts/dev.mjs), else the built window
   url: process.env.BRAINSPACE_RENDERER_URL || 'views://mainview/index.html',
   // on Linux without GTK's title bar: the app's top bar is the title bar (shared/windowChrome.ts)
@@ -133,6 +147,23 @@ win = new BrowserWindow({
   rpc
 })
 if (smokeTest) watchSmokeTest(win.webview, databasePath)
+
+let revealed = false
+const reveal = (): void => {
+  if (revealed || !win) return
+  revealed = true
+  if (savedWindow?.maximized) win.maximize()
+  win.show()
+}
+// the window says when it has drawn its first frame (App.tsx); if it never does, it is shown as it is
+handlers['window:ready'] = reveal
+setTimeout(reveal, 3000)
+
+const windowState = frameTracker(() => (revealed ? win : null), (state) => writeWindowState(windowStateFile, state), savedWindow)
+win.on('resize', windowState.changed)
+win.on('move', windowState.changed)
+// before the window is gone: after that it has no frame to read
+win.on('close', windowState.flush)
 // only the app's own window buttons (Linux) show the maximized state
 if (ownTitleBar(process.platform)) win.on('resize', maximizedWatcher(() => win, emit))
 
@@ -170,6 +201,7 @@ handlers['window:action'] = (action: WindowAction) => {
 if (mcp.config().enabled) await mcp.start()
 
 Electrobun.events.on('before-quit', () => {
+  windowState.flush()
   chat.closeAll()
   void mcp.stop()
   void mediaServer.close()

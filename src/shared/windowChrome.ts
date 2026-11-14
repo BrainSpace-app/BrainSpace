@@ -13,3 +13,9 @@ export const ownTitleBar = (platform: string): boolean => platform === 'linux'
  */
 export const titleBarStyle = (platform: string): 'hiddenInset' | 'default' =>
   platform === 'darwin' || ownTitleBar(platform) ? 'hiddenInset' : 'default'
+
+/**
+ * Whether right-click menus and confirmations are the system's own (Electrobun's ContextMenu and message box).
+ * Not on Linux, where Electrobun shows no context menus: there the window draws both itself.
+ */
+export const nativeUi = (platform: string): boolean => platform === 'darwin' || platform === 'win32'

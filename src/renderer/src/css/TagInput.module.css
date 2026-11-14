@@ -1,6 +1,6 @@
 /* Card tags: each name keeps one soft color (see tags.ts). */
 .tag { --tag: #4f7cf0; display: inline-flex; align-items: center; gap: 0.2rem; min-width: 0; max-width: 100%; padding: 0.1rem 0.5rem; border: 0; border-radius: 66.6rem; background: color-mix(in srgb, var(--tag) 13%, transparent); color: color-mix(in srgb, var(--tag) 70%, var(--text)); font-size: 0.75rem; font-weight: 550; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-button.tag { cursor: pointer; display: inline-block; }
+button.tag { display: inline-block; }
 button.tag:hover:not(:disabled) { background: color-mix(in srgb, var(--tag) 24%, transparent); }
 .tag-1 { --tag: #8b5cf6; }
 .tag-2 { --tag: #0d9488; }

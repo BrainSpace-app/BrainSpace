@@ -77,6 +77,8 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electrobun dependency
   - `handlers.ts` - what the UI can call, by channel, plus the native file dialogs
   - `menu.ts` - the application menu (macOS and Windows; Linux has none), with the shortcuts from `src/shared/shortcuts.ts`
+  - `nativeUi.ts` - right-click menus and confirmations as the system's own menus and alerts (macOS and Windows; on Linux the window draws them)
+  - `windowState.ts` - the window's size and position, saved in `window.json` in the data folder and restored at startup
   - `chat.ts`, `chatFiles.ts` - the study assistant and its saved image/PDF attachments
   - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
   - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token

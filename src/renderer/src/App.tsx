@@ -2,15 +2,15 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckFilePreview, DeckInfo, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
-import { hasChildren, subtreeIds } from './decks'
+import { alertQuestion, deleteDeckQuestion, forgetDeckQuestion, hasChildren, subtreeIds, type DeckQuestion } from './decks'
 import { useRun } from './hooks'
 import { listenForShortcuts } from './windowShortcuts'
-import { hasOwnTitleBar, platform } from './platform'
+import { hasNativeUi, hasOwnTitleBar, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
 import { CompanionPanel } from './components/CompanionPanel'
-import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
+import { DeckQuestionDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
@@ -199,11 +199,23 @@ export function App() {
   // as WebKitGTK's user agent need not name Linux.
   useEffect(() => (hasOwnTitleBar ? listenForScrolling(window) : undefined), [])
 
+  // the window stays hidden until its first frame is drawn, so it never opens blank or in the wrong theme
+  useEffect(() => void window.api.windowReady(), [])
+
+  /**
+   * Asks before a destructive action: in an alert of the system where there is one (macOS, Windows), else, or if
+   * the alert fails, `inWindow` opens the window's own dialog.
+   */
+  const ask = (question: DeckQuestion, confirmed: () => void, inWindow: () => void): void => {
+    if (!hasNativeUi) return inWindow()
+    window.api.confirm(alertQuestion(question)).then((yes) => yes && confirmed(), inWindow)
+  }
+
   /** Asks before deleting a deck that has cards or subdecks; an empty one goes right away. */
   const askDelete = (deck: DeckInfo): void => {
     if (subtreeIds(decks, deck.id).size === decks.length) return notify('The last deck cannot be deleted', 'error')
     if (deck.total === 0 && !hasChildren(decks, deck.id)) void removeDeck(deck)
-    else setDeleting(deck)
+    else ask(deleteDeckQuestion(deck, decks), () => void removeDeck(deck), () => setDeleting(deck))
   }
 
   const removeDeck = async (deck: DeckInfo): Promise<void> => {
@@ -224,7 +236,7 @@ export function App() {
   const askForget = (deck: DeckInfo): void => {
     if (deck.total === 0) return notify(`“${deck.name}” has no cards`)
     if (deck.total === deck.progress.new) return notify(`All cards in “${deck.name}” are new already`)
-    setForgetting(deck)
+    ask(forgetDeckQuestion(deck), () => void forgetDeck(deck), () => setForgetting(deck))
   }
 
   const forgetDeck = async (deck: DeckInfo): Promise<void> => {
@@ -419,11 +431,11 @@ export function App() {
       )}
 
       {deleting && (
-        <DeleteDeckDialog deck={deleting} decks={decks} onConfirm={() => void removeDeck(deleting)} onClose={() => setDeleting(null)} />
+        <DeckQuestionDialog question={deleteDeckQuestion(deleting, decks)} onConfirm={() => void removeDeck(deleting)} onClose={() => setDeleting(null)} />
       )}
 
       {forgetting && (
-        <ForgetDeckDialog deck={forgetting} onConfirm={() => void forgetDeck(forgetting)} onClose={() => setForgetting(null)} />
+        <DeckQuestionDialog question={forgetDeckQuestion(forgetting)} onConfirm={() => void forgetDeck(forgetting)} onClose={() => setForgetting(null)} />
       )}
 
       {printing && <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />}

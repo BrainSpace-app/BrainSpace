@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DeckInfo, DeckOptions } from '../../../shared/api'
 import { mediaUrl } from '../../../shared/api'
-import { subtreeIds } from '../decks'
+import { subtreeIds, type DeckQuestion } from '../decks'
 import { useRun } from '../hooks'
 import { readImage, shrinkImage } from '../images'
 import { plural, type Notify } from '../util'
@@ -281,78 +281,26 @@ export function DeckOptionsModal({
   )
 }
 
-/** Confirms deleting a deck, saying what goes with it. The toast afterwards can undo it. */
-export function DeleteDeckDialog({
-  deck,
-  decks,
-  onConfirm,
-  onClose
-}: {
-  deck: DeckInfo
-  decks: DeckInfo[]
-  onConfirm: () => void
-  onClose: () => void
-}) {
-  const subdecks = subtreeIds(decks, deck.id).size - 1
-  const parts = [subdecks > 0 && plural(subdecks, 'subdeck'), deck.total > 0 && plural(deck.total, 'card')].filter(Boolean)
+/**
+ * Confirms deleting or forgetting a deck in the window, where the system has no alert for it (Linux); elsewhere
+ * the same question is a system alert (App.tsx).
+ */
+export function DeckQuestionDialog({ question, onConfirm, onClose }: { question: DeckQuestion; onConfirm: () => void; onClose: () => void }) {
   return (
     <Modal
-      title={`Delete “${deck.name}”?`}
+      title={question.title}
       onClose={onClose}
       footer={
         <>
           <span className="spacer" />
           <button onClick={onClose}>Cancel</button>
           <button className="danger-solid" autoFocus onClick={onConfirm}>
-            Delete
+            {question.confirmLabel}
           </button>
         </>
       }
     >
-      <p className="dialog-text">
-        {parts.length > 0 ? (
-          <>
-            This also deletes <b>{parts.join(' and ')}</b>, with their review history.
-          </>
-        ) : (
-          'The deck is empty.'
-        )}{' '}
-        You can undo this right afterwards.
-      </p>
-    </Modal>
-  )
-}
-
-/** Confirms "forget": all cards of the deck and its subdecks start again as new cards. */
-export function ForgetDeckDialog({
-  deck,
-  onConfirm,
-  onClose
-}: {
-  deck: DeckInfo
-  onConfirm: () => void
-  onClose: () => void
-}) {
-  const studied = deck.total - deck.progress.new
-  return (
-    <Modal
-      title={`Forget “${deck.name}” and relearn it?`}
-      onClose={onClose}
-      footer={
-        <>
-          <span className="spacer" />
-          <button onClick={onClose}>Cancel</button>
-          <button className="danger-solid" autoFocus onClick={onConfirm}>
-            Forget and relearn
-          </button>
-        </>
-      }
-    >
-      <p className="dialog-text">
-        All <b>{plural(deck.total, 'card')}</b> of this deck and its subdecks start again as new cards
-        {studied > 0 && <> ({studied} of them have been studied)</>}. Their review history stays for the statistics.
-        You can undo this right afterwards.
-      </p>
+      <p className="dialog-text">{question.detail.map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part))}</p>
     </Modal>
   )
 }
