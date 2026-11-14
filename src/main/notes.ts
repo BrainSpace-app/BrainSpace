@@ -1,0 +1,182 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  allNotes,
+  isWithin,
+  linkedNote,
+  linkTargets,
+  movedPath,
+  NOTE_EXTENSION,
+  NOTE_IMAGE_BYTES,
+  NOTE_IMAGE_TYPES,
+  noteName,
+  parentPath,
+  relink,
+  type NoteBacklink,
+  type NoteEntry,
+  type NoteMatch
+} from '../shared/notes'
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+function checkName(name: string): string {
+  const trimmed = name.trim()
+  if (!trimmed) throw new Error('Enter a name')
+  if (/[/\\:*?"<>|]/.test(trimmed)) throw new Error('A name cannot contain / \\ : * ? " < > |')
+  if (trimmed.startsWith('.')) throw new Error('A name cannot start with a dot')
+  return trimmed
+}
+
+export class Notes {
+  constructor(readonly root: string) {}
+
+  absolute(path: string): string {
+    if (path === '') return this.root
+    const parts = path.split('/')
+    if (parts.some((part) => part === '' || part === '.' || part === '..' || part.includes('\\')))
+      throw new Error(`Not a path in the notes folder: ${path}`)
+    return join(this.root, ...parts)
+  }
+
+  tree(): NoteEntry[] {
+    mkdirSync(this.root, { recursive: true })
+    return this.list('')
+  }
+
+  private list(folder: string): NoteEntry[] {
+    const folders: NoteEntry[] = []
+    const notes: NoteEntry[] = []
+    for (const item of readdirSync(this.absolute(folder), { withFileTypes: true })) {
+      if (item.name.startsWith('.')) continue
+      const path = folder ? `${folder}/${item.name}` : item.name
+      if (item.isDirectory()) folders.push({ kind: 'folder', path, name: item.name, children: this.list(path) })
+      else if (item.isFile() && item.name.toLowerCase().endsWith(NOTE_EXTENSION))
+        notes.push({ kind: 'note', path, name: noteName(item.name) })
+    }
+    const byName = (a: NoteEntry, b: NoteEntry): number => collator.compare(a.name, b.name)
+    return [...folders.sort(byName), ...notes.sort(byName)]
+  }
+
+  read(path: string): string {
+    return readFileSync(this.absolute(path), 'utf8')
+  }
+
+  /** Saves an existing note; a note that was renamed or deleted meanwhile is not created again. */
+  write(path: string, text: string): void {
+    const file = this.absolute(path)
+    if (!existsSync(file)) throw new Error('This note was moved or deleted')
+    writeFileSync(file, text, 'utf8')
+  }
+
+  createNote(folder: string, name: string): string {
+    return this.create(folder, checkName(name) + NOTE_EXTENSION, (file) => writeFileSync(file, '', { flag: 'wx' }))
+  }
+
+  createFolder(parent: string, name: string): string {
+    return this.create(parent, checkName(name), (file) => mkdirSync(file))
+  }
+
+  private create(folder: string, fileName: string, make: (file: string) => void): string {
+    const path = folder ? `${folder}/${fileName}` : fileName
+    const file = this.absolute(path)
+    mkdirSync(this.absolute(folder), { recursive: true })
+    if (existsSync(file)) throw new Error(`“${fileName}” already exists`)
+    make(file)
+    return path
+  }
+
+  rename(path: string, name: string): string {
+    const from = this.absolute(path)
+    const isNote = statSync(from).isFile()
+    const fileName = checkName(name) + (isNote ? NOTE_EXTENSION : '')
+    const folder = parentPath(path)
+    const next = folder ? `${folder}/${fileName}` : fileName
+    if (next === path) return path
+    const to = this.absolute(next)
+    // a change of case only is the same file on macOS and Windows
+    if (existsSync(to) && next.toLowerCase() !== path.toLowerCase()) throw new Error(`“${fileName}” already exists`)
+    this.relocate(path, next)
+    return next
+  }
+
+  /** Moves a note or folder into `folder` ('' for the top level). Returns its new path. */
+  move(path: string, folder: string): string {
+    if (parentPath(path) === folder) return path
+    if (isWithin(folder, path)) throw new Error('A folder cannot be moved into itself')
+    const fileName = path.split('/').at(-1)!
+    const next = folder ? `${folder}/${fileName}` : fileName
+    if (!statSync(this.absolute(folder)).isDirectory()) throw new Error('That is not a folder')
+    if (existsSync(this.absolute(next))) throw new Error(`“${fileName}” already exists there`)
+    this.relocate(path, next)
+    return next
+  }
+
+  /** Moves the file or folder, then points the links in every note at the notes' new places. */
+  private relocate(from: string, to: string): void {
+    const before = allNotes(this.tree())
+    renameSync(this.absolute(from), this.absolute(to))
+    for (const note of allNotes(this.tree())) {
+      const file = this.absolute(note.path)
+      const text = readFileSync(file, 'utf8')
+      const next = relink(text, before, (path) => movedPath(path, from, to))
+      if (next !== text) writeFileSync(file, next, 'utf8')
+    }
+  }
+
+  /** The notes that link to this one, each with the first line that does. */
+  backlinks(path: string): NoteBacklink[] {
+    const notes = allNotes(this.tree())
+    const found: NoteBacklink[] = []
+    for (const note of notes) {
+      if (note.path === path) continue
+      const line = this.read(note.path).split('\n').find((l) => linkTargets(l).some((target) => linkedNote(notes, target)?.path === path))
+      if (line !== undefined) found.push({ path: note.path, name: note.name, line: line.trim().slice(0, 200) })
+    }
+    return found
+  }
+
+  /** Notes whose name holds the query, then notes with a line that does; capitals do not matter. */
+  search(query: string, limit = 30): NoteMatch[] {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return []
+    const notes = allNotes(this.tree())
+    const byName = notes.filter((note) => note.name.toLowerCase().includes(needle))
+    const matches: NoteMatch[] = byName.map((note) => ({ path: note.path, name: note.name, line: null, snippet: '' }))
+    for (const note of notes) {
+      if (matches.length >= limit) break
+      if (byName.includes(note)) continue
+      const match = firstLineWith(this.read(note.path), needle)
+      if (match) matches.push({ path: note.path, name: note.name, ...match })
+    }
+    return matches.slice(0, limit)
+  }
+
+  /** Keeps a pasted image in `attachments` beside the note. Returns its address for the note's Markdown. */
+  saveImage(notePath: string, mediaType: string, bytes: Uint8Array, now = new Date()): string {
+    const extension = NOTE_IMAGE_TYPES[mediaType]
+    if (!extension) throw new Error('Only PNG, JPEG, GIF and WebP images can be added to a note')
+    if (bytes.length > NOTE_IMAGE_BYTES) throw new Error('This image is too large for a note')
+    const folder = parentPath(notePath)
+    const dir = this.absolute(folder ? `${folder}/${ATTACHMENTS}` : ATTACHMENTS)
+    mkdirSync(dir, { recursive: true })
+    const stamp = now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')
+    for (let n = 1; ; n++) {
+      const name = `image-${stamp}${n > 1 ? `-${n}` : ''}${extension}`
+      if (existsSync(join(dir, name))) continue
+      writeFileSync(join(dir, name), bytes, { flag: 'wx' })
+      return `${ATTACHMENTS}/${name}`
+    }
+  }
+}
+
+const ATTACHMENTS = 'attachments'
+
+function firstLineWith(text: string, needle: string): { line: number; snippet: string } | null {
+  const lines = text.split('\n')
+  const index = lines.findIndex((l) => l.toLowerCase().includes(needle))
+  if (index < 0) return null
+  const line = lines[index].trim()
+  const at = line.toLowerCase().indexOf(needle)
+  const from = Math.max(0, at - 40)
+  return { line: index + 1, snippet: (from > 0 ? '…' : '') + line.slice(from, from + 160) }
+}

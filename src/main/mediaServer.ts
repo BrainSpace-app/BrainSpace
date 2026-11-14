@@ -44,7 +44,8 @@ async function uploadChatFile(req: IncomingMessage, res: ServerResponse, dir: st
   }
 }
 
-export function startMediaServer(media: MediaStore): Promise<MediaServer> {
+/** `noteFile` gives where a path in the notes folder is on disk (it throws for a path outside it). */
+export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string): Promise<MediaServer> {
   const chatFiles = join(media.dir, 'chat-files')
   const token = randomBytes(18).toString('base64url')
   const server: Server = createServer((req, res) => {
@@ -62,8 +63,11 @@ export function startMediaServer(media: MediaStore): Promise<MediaServer> {
         const name = safeMediaName(decodeURIComponent(rest[1]))
         if (name) file = join(chatFiles, name)
       }
+      // only the images of the notes folder, never the notes themselves
+      if (first === token && rest.length >= 2 && rest[0] === 'notes' && noteFile && TYPES[extname(rest.at(-1)!).toLowerCase()])
+        file = noteFile(rest.slice(1).map(decodeURIComponent).join('/'))
     } catch {
-      // malformed escape sequence
+      // malformed escape sequence, or a path outside the notes folder
     }
     if (req.method === 'DELETE' && file && rest[0] === 'chat' && rest.length === 2) {
       removePendingFile(chatFiles, basename(file))

@@ -1,6 +1,6 @@
 // first: importing it starts the start check for CI, and imports run in this order, before this file's own code
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
-import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrobun/main'
+import Electrobun, { BrowserView, BrowserWindow, Utils, type RPCSchema } from 'electrobun/main'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +16,7 @@ import { DialogController } from './dialog'
 import { createHandlers, type Handlers } from './handlers'
 import { McpController } from './mcp'
 import { MediaStore } from './media'
+import { currentNotes, notesHandlers } from './notesHandlers'
 import { startMediaServer } from './mediaServer'
 import { buildMenu } from './menu'
 import { Service } from './service'
@@ -51,8 +52,10 @@ mkdirSync(dataDir, { recursive: true })
 const databasePath = join(dataDir, 'brainspace.db')
 const store = new Store(databasePath)
 const media = new MediaStore(join(dataDir, 'media'))
-const mediaServer = await startMediaServer(media)
 const service = new Service(store)
+// while developing (BRAINSPACE_DATA_DIR), notes stay in the data folder instead of Documents
+const notesFolder = process.env.BRAINSPACE_DATA_DIR ? join(dataDir, 'notes') : join(Utils.paths.documents, 'BrainSpace Notes')
+const mediaServer = await startMediaServer(media, (path) => currentNotes(service, notesFolder).absolute(path))
 // fit the scheduling to how the user remembers: now, and again as answers come in (it does nothing until enough did)
 const personalize = (): void => void service.personalize().catch((error: unknown) => console.error('fitting FSRS failed', error))
 personalize()
@@ -74,7 +77,8 @@ const chat = new ChatController({
   loadSdk: () => import('@anthropic-ai/claude-agent-sdk/core'),
   emit: (event) => emit('chat:event', event),
   changed: () => emit('data:changed'),
-  workDir: join(dataDir, 'assistant')
+  workDir: join(dataDir, 'assistant'),
+  readNote: (path) => currentNotes(service, notesFolder).read(path)
 })
 
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
@@ -94,6 +98,7 @@ const takeOpenedFile = (): string | null => {
 
 const handlers: Handlers = {
   ...createHandlers({ service, store, media, mcp, voice, chat, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  ...notesHandlers(service, notesFolder),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }
