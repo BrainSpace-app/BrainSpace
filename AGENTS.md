@@ -12,4 +12,5 @@ Electrobun (Bun main process, system webview) + React + TypeScript + SQLite flas
 - Use icons from `lucide-react`, the icon set shadcn uses. Do not draw new SVG icons or add them to `components/Icons.tsx`.
 - Keep comments rare. Use clear names and small functions so the code explains itself. Write a comment only for a reason the code cannot show, such as a workaround, a non-obvious constraint, or a link to an issue. Do not add comments that restate the code, narrate steps, or describe the change you just made.
 - Commit often: make a commit after each small, working step (typecheck and tests passing) instead of one large commit at the end. Each commit should hold one logical change.
+- Never put yourself in a commit message or pull request. Do not add attribution lines such as `Co-Authored-By: Claude …` or `🤖 Generated with …`, and do not use the 🤖 emoji in commits or pull requests.
 - Commit messages and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), for example `fix(scheduler): keep the due date`. Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
