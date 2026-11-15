@@ -22,6 +22,12 @@ import '../print.css'
 
 type Answers = 'below' | 'end'
 
+/** The cover's topic list in columns, filled top to bottom: one up to 8 topics, then two, three from 30. */
+const coverColumns = (n: number): CSSProperties => {
+  const cols = n > 30 ? 3 : n > 8 ? 2 : 1
+  return { '--cols': cols, '--rows': Math.ceil(n / cols) } as CSSProperties
+}
+
 /** Which step of printing runs (see `steps`), and how far it is when it counts something. */
 type Progress = { step: number; done: number; total: number }
 /** Black and white saves ink and prints well on a laser printer; it goes with each design. */
@@ -357,7 +363,7 @@ function PrintSheet({
           <span><i className="emoji">📅</i> {date}</span>
         </div>
         {sections.length > 1 && (
-          <ol className="cover-topics">
+          <ol className={`cover-topics ${sections.length > 12 ? 'many' : ''}`} style={coverColumns(sections.length)}>
             {sections.map((s, i) => (
               <li key={s.deck.id} style={{ '--c': COLORS[i % COLORS.length] } as CSSProperties}>
                 <span className="dot" />

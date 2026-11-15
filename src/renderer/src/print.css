@@ -49,8 +49,13 @@
 .cover-chips span { background: #fff; border-radius: 99px; padding: 2mm 5mm; font-weight: 700; font-size: 11pt; }
 .cover-topics {
   list-style: none; margin: 10mm 0 0; padding: 5mm 6mm; width: 100%; box-sizing: border-box;
-  background: #ffffffb8; border-radius: 6mm; columns: 2; column-gap: 8mm;
+  background: #ffffffb8; border-radius: 6mm; display: grid; grid-auto-flow: column; column-gap: 8mm;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), auto);
 }
+/* many topics: smaller, so the cover keeps to its page */
+.cover-topics.many { margin-top: 6mm; padding: 3.5mm 5mm; font-size: 9.5pt; }
+.cover-topics.many li { padding: 0.8mm 0; }
+.cover-topics li > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cover-topics li { display: flex; align-items: center; gap: 2.5mm; padding: 1.4mm 0; break-inside: avoid; font-weight: 600; }
 .cover-topics .dot { width: 3mm; height: 3mm; border-radius: 50%; background: var(--c); flex-shrink: 0; }
 .cover-topics .count { margin-left: auto; color: var(--soft-ink); font-variant-numeric: tabular-nums; }

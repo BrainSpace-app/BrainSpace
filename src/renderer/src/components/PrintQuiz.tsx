@@ -1,4 +1,5 @@
 import { LETTERS, printOrder, printedAnswer, type Variant } from '../../../shared/cardTypes'
+import { Fragment } from 'react'
 import styles from '../css/PrintQuiz.module.css'
 import { CardContent } from './CardContent'
 
@@ -50,22 +51,22 @@ export function PrintQuiz({ variant, front, seed }: { variant: Variant; front: s
       return (
         <div className={styles.quiz}>
           <p className={styles.question}>{variant.prompt || 'Match the pairs'}</p>
-          <p className={styles.how}>Write the letter of the matching item in each box</p>
-          <div className={styles.columns}>
-            <ol>
-              {variant.pairs.map((pair, i) => (
-                <li key={i}>
-                  <span className={styles.label}>{i + 1}.</span> {pair.left} <Box />
-                </li>
-              ))}
-            </ol>
-            <ol>
-              {order.map((r, place) => (
-                <li key={r}>
-                  <span className={styles.label}>{LETTERS[place]}.</span> {variant.pairs[r].right}
-                </li>
-              ))}
-            </ol>
+          <p className={styles.how}>Draw a line from each item to its match</p>
+          {/* the items face each other with a dot each and room between them for the line */}
+          <div className={styles.matching}>
+            {variant.pairs.map((pair, i) => (
+              <Fragment key={i}>
+                <span className={styles.left}>
+                  <span className={styles.label}>{i + 1}.</span> {pair.left}
+                </span>
+                <span className={styles.dot} aria-hidden="true" />
+                <span className={styles.track} aria-hidden="true" />
+                <span className={styles.dot} aria-hidden="true" />
+                <span className={styles.right}>
+                  <span className={styles.label}>{LETTERS[i]}.</span> {variant.pairs[order[i]].right}
+                </span>
+              </Fragment>
+            ))}
           </div>
         </div>
       )
