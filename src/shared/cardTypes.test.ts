@@ -133,8 +133,6 @@ describe('choosing how a card is shown', () => {
       model: 'sonnet'
     })
     expect(readCardTypeSettings({ on: false, autoAi: true, model: ' ' })).toMatchObject({ on: false, autoAi: true, model: null })
-    expect(readCardTypeSettings({}).autoNext).toBe(true)
-    expect(readCardTypeSettings({ autoNext: false }).autoNext).toBe(false)
     expect(readCardTypeSettings('x').enabled).toEqual([...VARIANT_TYPES])
   })
 })

@@ -81,8 +81,6 @@ export interface CardTypeSettings {
   autoAi: boolean
   /** The Claude model for card types, or null for Claude Code's default. */
   model: string | null
-  /** A right answer is rated as suggested (Good) and the next card follows, without a click. */
-  autoNext: boolean
 }
 
 export const CARD_TYPE_SETTING = 'cardTypes'
@@ -96,13 +94,12 @@ export const DEFAULT_CARD_TYPE_SETTINGS: CardTypeSettings = {
   typeAnyCard: false,
   claudeChecks: true,
   autoAi: false,
-  model: null,
-  autoNext: true
+  model: null
 }
 
 export function readCardTypeSettings(stored: unknown): CardTypeSettings {
   const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<CardTypeSettings>
-  const bool = (key: 'on' | 'typeAnyCard' | 'claudeChecks' | 'autoAi' | 'autoNext'): boolean =>
+  const bool = (key: 'on' | 'typeAnyCard' | 'claudeChecks' | 'autoAi'): boolean =>
     typeof s[key] === 'boolean' ? s[key] : DEFAULT_CARD_TYPE_SETTINGS[key]
   return {
     on: bool('on'),
@@ -110,8 +107,7 @@ export function readCardTypeSettings(stored: unknown): CardTypeSettings {
     model: typeof s.model === 'string' && s.model.trim() ? s.model : null,
     enabled: Array.isArray(s.enabled) ? VARIANT_TYPES.filter((t) => s.enabled!.includes(t)) : DEFAULT_CARD_TYPE_SETTINGS.enabled,
     typeAnyCard: bool('typeAnyCard'),
-    claudeChecks: bool('claudeChecks'),
-    autoNext: bool('autoNext')
+    claudeChecks: bool('claudeChecks')
   }
 }
 

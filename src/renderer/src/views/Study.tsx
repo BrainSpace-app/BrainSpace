@@ -94,6 +94,8 @@ export function Study({
   const shown = item && item.presentation.type !== 'basic' ? item.presentation : null
   /** The rating checking suggests; Enter or space picks it. */
   const suggested = result?.verdict ? SUGGESTED_RATING[result.verdict] : null
+  /** The card whose four ratings were asked for, instead of the one suggested. */
+  const [allRatingsFor, setAllRatingsFor] = useState<number | null>(null)
 
   /** Asks Claude to judge a typed answer, once per card and answer. */
   const judge = (text: string): Promise<TypedJudgement> | null => {
@@ -161,15 +163,6 @@ export function Study({
       answered.current++
     })
   }
-  // a right answer is rated Good and the next card follows, after a moment to see that it was right
-  const autoRating = revealed && !judging && cardTypes.autoNext && result?.verdict === 'right' ? SUGGESTED_RATING.right : null
-  useEffect(() => {
-    if (autoRating === null) return
-    const timer = setTimeout(() => answer(autoRating), 900)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per checked card
-  }, [autoRating, item?.card.id])
-
   const undo = (): void => {
     void act(async () => {
       for (let last = done.current.pop(); last?.kind === 'suspend'; last = done.current.pop()) {
@@ -281,7 +274,6 @@ export function Study({
                     <p className={result?.verdict ? styles[result.verdict] : 'muted'}>
                       {result?.verdict === 'right' ? 'Right' : result?.verdict === 'partly' ? 'Partly right' : result?.verdict === 'wrong' ? 'Not right' : 'Compare with the answer and rate yourself'}
                       {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
-                      {autoRating !== null && <span className={styles.feedback}> · next card…</span>}
                     </p>
                     <hr />
                     <CardContent content={item.card.back} side="back" />
@@ -301,7 +293,19 @@ export function Study({
               </>
             )}
           </div>
-          {revealed && judging ? null : revealed ? (
+          {revealed && judging ? null : revealed && suggested !== null && allRatingsFor !== item.card.id ? (
+            // checking said how it went: one button rates it that way and goes on
+            <div className="answer-buttons">
+              <button className={`answer big r${suggested} ${styles.nextButton}`} onClick={() => answer(suggested)}>
+                <small>{item.intervals[suggested - 1]}</small>
+                <span>Rate {BUTTONS[suggested - 1].label} · Next</span>
+                <kbd>↵</kbd>
+              </button>
+              <button className={styles.otherRating} onClick={() => setAllRatingsFor(item.card.id)}>
+                Other rating
+              </button>
+            </div>
+          ) : revealed ? (
             <div className="answer-buttons">
               {BUTTONS.map(({ rating, label }) => (
                 <button
