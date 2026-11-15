@@ -69,6 +69,13 @@ export function CardTypeSettings() {
               ))}
             </select>
           </SettingRow>
+          <SettingRow label="Right answers">
+            <label className="switch">
+              <input type="checkbox" checked={settings.autoNext} onChange={(e) => change({ autoNext: e.target.checked })} />
+              <span className="switch-track" />
+              Rate them Good and go on to the next card
+            </label>
+          </SettingRow>
           <SettingRow label="Typed answers">
             <label className="switch">
               <input

@@ -161,6 +161,15 @@ export function Study({
       answered.current++
     })
   }
+  // a right answer is rated Good and the next card follows, after a moment to see that it was right
+  const autoRating = revealed && !judging && cardTypes.autoNext && result?.verdict === 'right' ? SUGGESTED_RATING.right : null
+  useEffect(() => {
+    if (autoRating === null) return
+    const timer = setTimeout(() => answer(autoRating), 900)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per checked card
+  }, [autoRating, item?.card.id])
+
   const undo = (): void => {
     void act(async () => {
       for (let last = done.current.pop(); last?.kind === 'suspend'; last = done.current.pop()) {
@@ -272,6 +281,7 @@ export function Study({
                     <p className={result?.verdict ? styles[result.verdict] : 'muted'}>
                       {result?.verdict === 'right' ? 'Right' : result?.verdict === 'partly' ? 'Partly right' : result?.verdict === 'wrong' ? 'Not right' : 'Compare with the answer and rate yourself'}
                       {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
+                      {autoRating !== null && <span className={styles.feedback}> · next card…</span>}
                     </p>
                     <hr />
                     <CardContent content={item.card.back} side="back" />
