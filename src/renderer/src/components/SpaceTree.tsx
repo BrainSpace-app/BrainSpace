@@ -54,6 +54,7 @@ export function SpaceTree({
   onForgetDeck,
   onPrintDeck,
   onShareDeck,
+  onImportDeckFile,
   reload,
   reloadNotes,
   notify,
@@ -72,6 +73,8 @@ export function SpaceTree({
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
   onShareDeck: (deck: DeckInfo) => void
+  /** Pick a deck file (.bsdeck) to import into this space. */
+  onImportDeckFile: () => void
   reload: () => Promise<void>
   reloadNotes: () => Promise<void>
   notify: Notify
@@ -387,6 +390,9 @@ export function SpaceTree({
             <DropdownMenuItem onSelect={() => (picked.current = () => startDeck(null))}>New deck</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => (picked.current = () => startNote('note', space.notesFolder))}>New note</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => (picked.current = () => startNote('folder', space.notesFolder))}>New folder</DropdownMenuItem>
+            <DropdownMenuItem title={`Import a deck file (.bsdeck) into ${space.name} (⌘O)`} onSelect={() => (picked.current = onImportDeckFile)}>
+              Import deck…
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

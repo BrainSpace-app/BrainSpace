@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckInfo, SpaceInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { examText, type Notify } from '../util'
-import { ChevronIcon, GearIcon, ImportIcon } from './Icons'
+import { ChevronIcon, GearIcon } from './Icons'
 import { SearchField } from './SearchField'
 import { SearchResults } from './SearchResults'
 import { SpaceBadge } from './SpaceBadge'
@@ -129,6 +129,7 @@ export function SpaceSidebar({
             onForgetDeck={onForgetDeck}
             onPrintDeck={onPrintDeck}
             onShareDeck={onShareDeck}
+            onImportDeckFile={onImportDeckFile}
             reload={reload}
             reloadNotes={reloadNotes}
             notify={notify}
@@ -136,13 +137,6 @@ export function SpaceSidebar({
           />
         </nav>
       )}
-
-      <div className={styles.foot}>
-        <button className={styles.footButton} onClick={onImportDeckFile} title={`Import a deck file (.bsdeck) into ${space.name} (⌘O)`}>
-          <ImportIcon />
-          Import deck…
-        </button>
-      </div>
 
       {editingSpace === space.id && <SpaceSettingsDialog key={space.id} space={space} notify={notify}
         onClose={() => setEditingSpace(null)} onSaved={reload}

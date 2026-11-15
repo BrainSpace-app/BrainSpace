@@ -181,6 +181,7 @@ function Tree({
       onForgetDeck={vi.fn()}
       onPrintDeck={vi.fn()}
       onShareDeck={vi.fn()}
+      onImportDeckFile={vi.fn()}
       reload={() => Promise.resolve(setShownDecks(decks))}
       reloadNotes={reloadNotes}
       notify={vi.fn()}
