@@ -6,8 +6,14 @@
 //
 // WebKit lays out and paginates the page (its print styles, page breaks), then the footer is drawn into
 // each page's bottom margin. Exits with 0, or prints the error and exits with 1.
+//
+// Page numbers: an element with `data-page-of="<mark>"` gets the page on which the text `<mark>` is printed, for
+// the table of contents on the cover. The page is printed once to find the marks (in elements with
+// `data-page-mark`), then loaded again, the numbers filled in and the marks removed, and printed. Both take up the
+// same room (print.css), so the second print is laid out like the first.
 
 import AppKit
+import PDFKit
 import WebKit
 
 let args = CommandLine.arguments
@@ -70,6 +76,8 @@ final class Printer: NSObject, WKNavigationDelegate {
   let window: NSWindow
   let view: WKWebView
   let printed = FileManager.default.temporaryDirectory.appendingPathComponent("brainspace-\(UUID().uuidString).pdf")
+  /** The page of each mark, once the first print found them; the page is then loaded again and printed with them. */
+  var pages: [String: Int]? = nil
 
   override init() {
     // WebKit only prints a view that is in a window; this one is never shown
@@ -85,7 +93,22 @@ final class Printer: NSObject, WKNavigationDelegate {
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     // images are in the page already (data: URLs); wait for them to decode and for the fonts
     webView.evaluateJavaScript("Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode().catch(() => {}))]).then(() => true)") { _, _ in
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.print() }
+      guard let pages = self.pages else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.print() }
+        return
+      }
+      let json = String(data: try! JSONSerialization.data(withJSONObject: pages), encoding: .utf8)!
+      let script = """
+        (() => {
+          const pages = \(json);
+          for (const e of document.querySelectorAll('[data-page-of]')) if (pages[e.dataset.pageOf]) e.textContent = 'p. ' + pages[e.dataset.pageOf];
+          for (const e of document.querySelectorAll('[data-page-mark]')) e.textContent = '';
+          return true;
+        })()
+        """
+      webView.evaluateJavaScript(script) { _, _ in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.print() }
+      }
     }
   }
 
@@ -120,6 +143,34 @@ final class Printer: NSObject, WKNavigationDelegate {
 
   @objc func done(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
     guard success else { fail("printing failed") }
+    if pages != nil { return finish() }
+    // after the print operation has ended: WebKit cannot run scripts from inside it
+    DispatchQueue.main.async {
+      self.view.evaluateJavaScript("[...document.querySelectorAll('[data-page-of]')].map((e) => e.dataset.pageOf)") { result, _ in
+        self.findPages(result as? [String] ?? [])
+      }
+    }
+  }
+
+  /**
+   * Finds the page of each mark in the first print, then loads the page again to print it with the numbers: a page
+   * printed a second time in the same view is laid out wrongly.
+   */
+  func findPages(_ marks: [String]) {
+    guard !marks.isEmpty, let document = PDFDocument(url: printed) else { return finish() }
+    var found: [String: Int] = [:]
+    for mark in marks {
+      if let page = document.findString(mark, withOptions: []).first?.pages.first {
+        found[mark] = document.index(for: page) + 1
+      }
+    }
+    if found.isEmpty { return finish() }
+    pages = found
+    try? FileManager.default.removeItem(at: printed)
+    view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+  }
+
+  func finish() {
     addFooter(from: printed, to: out)
     try? FileManager.default.removeItem(at: printed)
     exit(0)
