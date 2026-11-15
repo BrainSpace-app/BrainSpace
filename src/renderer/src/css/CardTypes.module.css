@@ -49,6 +49,12 @@
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.6667rem;
   padding: 0.5333rem 0.5333rem 0.5333rem 0.6667rem; border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface);
 }
+.tileOpenable { position: relative; }
+.tileOpenable:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.tileOpen { position: absolute; inset: 0; z-index: 0; padding: 0; border: 0; border-radius: inherit; background: none; }
+.tileOpen:hover:not(:disabled) { background: none; }
+.tileOpenable > :not(.tileOpen) { position: relative; z-index: 1; pointer-events: none; }
+.tileOpenable > .tileActions { pointer-events: auto; }
 .tileSuggested { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
 .tileIcon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.6rem; background: var(--accent-soft); color: var(--accent); }
 .tileText { display: grid; min-width: 0; }
@@ -62,18 +68,26 @@
 .suggestBar { display: flex; align-items: center; gap: 0.5333rem; justify-content: flex-end; font-size: 0.85rem; }
 .suggestBar > span { display: inline-flex; align-items: center; gap: 0.3333rem; margin-right: auto; color: var(--accent); font-weight: 600; }
 .suggestBar button { padding: 0.2667rem 0.7333rem; font-size: 0.82rem; }
-.addRow { display: flex; align-items: flex-start; gap: 0.6667rem; flex-wrap: wrap; }
-.chips { display: flex; flex-wrap: wrap; gap: 0.3333rem; flex: 1; min-width: 14rem; }
 .chip {
   display: inline-flex; align-items: center; gap: 0.3333rem; padding: 0.2667rem 0.6667rem; border-radius: 99px;
   font-size: 0.82rem; color: var(--muted); border-style: dashed;
 }
 .chip:hover:not(:disabled) { color: var(--text); border-style: solid; }
+.addRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3333rem; }
+.addLabel { margin-right: 0.2667rem; color: var(--muted); font-size: 0.82rem; font-weight: 600; }
 .aiButton {
-  display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.8667rem; border-radius: 99px; font-size: 0.85rem; font-weight: 600;
-  color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft);
+  display: flex; align-items: center; gap: 0.9333rem; width: 100%; padding: 1rem 1.2rem; border-radius: 1rem; text-align: left;
+  color: var(--accent-text); border: 0; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #b86bff));
+  box-shadow: 0 0.4rem 1.2rem color-mix(in srgb, var(--accent) 30%, transparent);
 }
-.aiButton:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.aiButton:hover:not(:disabled) { filter: brightness(1.07); background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #b86bff)); }
+.aiButton:disabled { box-shadow: none; }
+.aiIcon { display: grid; place-items: center; flex: none; width: 2.6667rem; height: 2.6667rem; border-radius: 0.8rem; background: #ffffff2e; }
+.aiText { display: grid; gap: 0.1333rem; }
+.aiText b { font-size: 1rem; }
+.aiText span { font-size: 0.82rem; opacity: 0.85; font-weight: 500; }
+.formSuggested { border-style: dashed; }
+.formActions button { display: inline-flex; align-items: center; gap: 0.3333rem; }
 .variantForm {
   display: grid; gap: 0.6rem; padding: 0.8rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   border-radius: 0.9333rem; background: var(--surface); box-shadow: 0 0 0 0.2rem var(--accent-soft);
