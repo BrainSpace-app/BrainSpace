@@ -113,12 +113,9 @@
 .error { margin: 0; color: var(--again); font-size: 0.88rem; }
 
 /* --- studying --- */
-.typeTag {
-  display: inline-flex; align-items: center; gap: 0.3333rem; justify-self: start; padding: 0.2rem 0.6667rem; border-radius: 99px;
-  background: var(--accent-soft); color: var(--accent); font-size: 0.78rem; font-weight: 600; white-space: nowrap;
-}
 .study { display: grid; gap: 0.8rem; justify-items: center; text-align: center; }
-.study .typeTag { justify-self: center; }
+.study /* bottom left of the card (or the viewer's preview box), out of the question's way */
+.cornerType { position: absolute; left: 1rem; bottom: 0.8667rem; display: inline-flex; color: var(--muted); opacity: 0.7; }
 .question { margin: 0; font-size: 1.15rem; font-weight: 600; }
 .options { display: grid; gap: 0.5333rem; width: min(100%, 32rem); }
 .option {
@@ -194,4 +191,4 @@ th.colTypes { width: 9.3333rem; }
 }
 .previewButton:hover { color: var(--accent); border-color: var(--accent); }
 .previewOn, .previewOn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.previewBody { display: grid; gap: 0.8rem; justify-items: center; width: 100%; padding: 1.0667rem; border: 1px dashed var(--border); border-radius: var(--radius); }
+.previewBody { position: relative; display: grid; gap: 0.8rem; justify-items: center; width: 100%; padding: 1.0667rem; border: 1px dashed var(--border); border-radius: var(--radius); }
