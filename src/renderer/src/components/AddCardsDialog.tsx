@@ -2,7 +2,7 @@ import tagStyles from '../css/TagInput.module.css'
 import styles from '../css/CardTypes.module.css'
 import type { LexicalEditor } from 'lexical'
 import { ArrowLeftIcon, CheckIcon, LoaderCircleIcon, RectangleHorizontalIcon, SlidersHorizontalIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
-import { Suspense, lazy, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { plainText, typesToGenerate, type Variant } from '../../../shared/cardTypes'
 import { useRun } from '../hooks'
@@ -38,11 +38,13 @@ interface Added {
   back: string
   variants: Variant[]
   ai: 'working' | 'done' | 'failed' | 'off'
+  /** The types AI made, once it is done: an open review takes them in. */
+  made?: Variant[]
 }
 
 /**
  * Adds cards one after another over the current page; the deck can be switched in between. Simple asks only for the
- * front and back. With "AI card types" on, each added card gets more card types from AI in the background; they are
+ * front and back. With "Automatically add other card types" on, each added card gets more card types from AI in the background; they are
  * saved with it, and can be looked at and changed afterwards, but need not be.
  */
 export function AddCardsDialog({
@@ -76,15 +78,23 @@ export function AddCardsDialog({
   const ready = front.trim() !== '' && back.trim() !== ''
 
   const update = (id: number, change: Partial<Added>): void => setAdded((list) => list.map((a) => (a.id === id ? { ...a, ...change } : a)))
+  /** The cards just added as they are now, for AI's answer that arrives later. */
+  const latest = useRef<Added[]>([])
+  useEffect(() => {
+    latest.current = added
+  }, [added])
 
-  /** Lets AI make more types for a card just added, and saves them with it. Goes on if the dialog closes. */
+  /**
+   * Lets AI make more types for a card just added, and saves them with it. Meanwhile the card can be reviewed and
+   * changed: AI's types join what it has by then. Goes on if the dialog closes.
+   */
   const generate = (card: Added): void => {
     window.api
       .suggestVariants(card.front, card.back, typesToGenerate(cardTypes.enabled))
       .then(async (made) => {
-        const all = [...card.variants, ...made]
+        const all = [...(latest.current.find((a) => a.id === card.id)?.variants ?? card.variants), ...made]
         await window.api.setCardVariants(card.id, all)
-        update(card.id, { variants: all, ai: 'done' })
+        update(card.id, { variants: all, made, ai: 'done' })
       })
       .catch((e) => {
         update(card.id, { ai: 'failed' })
@@ -157,9 +167,9 @@ export function AddCardsDialog({
           </button>
         </div>
         {cardTypes.on && (
-          <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI makes more card types (multiple choice, cloze, …) with your Claude Code subscription">
+          <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with your Claude Code subscription">
             <SparklesIcon size={15} />
-            AI card types
+            Automatically add other card types
             <input type="checkbox" checked={ai} onChange={(e) => changeCardTypes({ autoAi: e.target.checked })} />
             <span className="switch-track" />
           </label>
@@ -220,11 +230,10 @@ export function AddCardsDialog({
                   <span className="muted small">Basic card</span>
                 )}
               </span>
-              {card.ai !== 'working' && (
-                <button type="button" className={styles.reviewButton} onClick={() => setReviewing(card.id)}>
-                  {card.variants.length ? `${plural(card.variants.length, 'type')} · Review` : 'Add types'}
-                </button>
-              )}
+              {/* also while AI works: its types join the review when they come */}
+              <button type="button" className={styles.reviewButton} onClick={() => setReviewing(card.id)}>
+                {card.variants.length ? `${plural(card.variants.length, 'type')} · Review` : card.ai === 'working' ? 'Open' : 'Add types'}
+              </button>
             </div>
           ))}
         </div>
@@ -248,6 +257,10 @@ function ReviewTypes({
   onClose: () => void
 }) {
   const [variants, setVariants] = useState(card.variants)
+  // AI finished while the review was open: its types join the list, after what was changed here
+  useEffect(() => {
+    if (card.made) setVariants((now) => [...now, ...card.made!.filter((v) => !now.includes(v))])
+  }, [card.made])
   return (
     <Modal
       title="Card types"
@@ -265,6 +278,12 @@ function ReviewTypes({
         </>
       }
     >
+      {card.ai === 'working' && (
+        <p className={styles.working}>
+          <LoaderCircleIcon size={14} className={styles.spin} /> AI is still adding card types; they appear here when ready.
+          You can change the card's types meanwhile.
+        </p>
+      )}
       <div className={styles.reviewCard}>
         <span className={styles.sectionTitle}>The card</span>
         <p className={styles.reviewFront}>{plainText(card.front)}</p>

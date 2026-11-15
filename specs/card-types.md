@@ -38,9 +38,9 @@ and suggests the rating; for typed answers Claude can judge what was meant.
       "Suggest with Claude", which proposes variants for the front and back that the user keeps or discards before
       saving.
 - [ ] "Add cards" starts simple (deck, front, back) and switches to Advanced for tags and card types; both choices
-      are kept. A switch on the right, "AI card types", lets AI make more types for each card added: the card is saved
+      are kept. A switch on the right, "Automatically add other card types", lets AI add types to each card added: the card is saved
       at once, the types follow in the background and are saved with it, and can be reviewed and edited afterwards,
-      but need not be. Types show as tiles with an icon; in the card editor they are folded away until opened.
+      but need not be; while AI works, the card can already be reviewed and changed, and AI's types join it. Types show as tiles with an icon; in the card editor they are folded away until opened.
 - [ ] Deck files carry card types (an optional `variants` field, no new format version); CSV exports them as JSON in a
       `types` column when there are some and imports them back; the Anki import turns cloze notes into cards with a
       cloze type.

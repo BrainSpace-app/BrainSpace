@@ -77,7 +77,7 @@ export interface CardTypeSettings {
   typeAnyCard: boolean
   /** Let Claude judge typed answers that are not an exact match. */
   claudeChecks: boolean
-  /** AI makes card types for every card added in the app ("AI card types" in Add cards). */
+  /** AI makes card types for every card added in the app ("Automatically add other card types" in Add cards). */
   autoAi: boolean
   /** The Claude model for card types, or null for Claude Code's default. */
   model: string | null

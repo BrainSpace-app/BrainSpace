@@ -54,7 +54,7 @@ export function CardTypeSettings() {
             <label className="switch">
               <input type="checkbox" checked={settings.autoAi} onChange={(e) => change({ autoAi: e.target.checked })} />
               <span className="switch-track" />
-              AI makes card types for every card you add
+              Automatically add other card types to every card you add
             </label>
           </SettingRow>
           <SettingRow label="AI model">
