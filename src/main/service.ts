@@ -13,6 +13,7 @@ import type {
   ImportProgress,
   ImportResult,
   SpaceInfo,
+  CollectionInfo,
   StudySession
 } from '../shared/api'
 import { isWithin, movedPath, noteCount, type NoteEntry } from '../shared/notes'
@@ -187,8 +188,9 @@ export class Service {
     })
   }
 
-  createSpace(name: string): SpaceInfo {
-    const { id } = this.store.createSpace(cleanName(name), this.clock())
+  /** A new space, in `collectionId` if given. */
+  createSpace(name: string, collectionId: number | null = null): SpaceInfo {
+    const { id } = this.store.createSpace(cleanName(name), this.clock(), collectionId)
     return this.spaces().find((s) => s.id === id)!
   }
 
@@ -202,6 +204,29 @@ export class Service {
   /** Deletes the space; its decks are then in no space. */
   deleteSpace(id: number): void {
     this.store.deleteSpace(id)
+  }
+
+  moveSpaceToCollection(spaceId: number, collectionId: number | null): void {
+    this.store.setSpaceCollection(spaceId, collectionId)
+  }
+
+  // --- collections ---
+
+  collections(): CollectionInfo[] {
+    return this.store.listCollections()
+  }
+
+  createCollection(name: string): CollectionInfo {
+    return this.store.createCollection(cleanName(name), this.clock())
+  }
+
+  renameCollection(id: number, name: string): void {
+    this.store.renameCollection(id, cleanName(name))
+  }
+
+  /** Deletes the collection; its spaces are then in no collection. */
+  deleteCollection(id: number): void {
+    this.store.deleteCollection(id)
   }
 
   moveDeckToSpace(deckId: number, spaceId: number | null): void {

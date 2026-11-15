@@ -22,7 +22,7 @@
   font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s;
 }
 button.tile:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
-.tile:focus-visible, .newTile:focus-visible, .outsideTrigger:focus-visible, .outsideOpen:focus-visible {
+.tile:focus-visible, .outsideTrigger:focus-visible, .outsideOpen:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 .tileHead { display: flex; align-items: center; gap: 0.8rem; }
@@ -34,15 +34,6 @@ button.tile:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--bor
 .due { margin-top: auto; color: var(--accent); font-size: 0.9333rem; font-weight: 600; }
 .done { margin-top: auto; color: var(--good); font-size: 0.9333rem; font-weight: 600; }
 
-.newTile {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5333rem;
-  min-height: 13.3333rem; border: 2px dashed var(--border); border-radius: 0.8rem; background: transparent;
-  color: color-mix(in srgb, var(--text) 80%, var(--muted)); font: inherit; font-size: 1.0667rem; font-weight: 600; cursor: pointer;
-}
-.newTile:hover { border-color: var(--muted); color: var(--text); }
-.plus { display: grid; place-items: center; width: 2.6667rem; height: 2.6667rem; border-radius: 50%; background: var(--surface-2); }
-.plus svg { width: 1.2rem; height: 1.2rem; }
-.newForm { cursor: default; justify-content: center; }
 .formButtons { display: flex; gap: 0.5333rem; justify-content: flex-end; flex-wrap: wrap; }
 
 .outside { border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface); }
@@ -67,3 +58,41 @@ button.tile:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--bor
 @media (max-width: 40rem) {
   .page { padding: 1.3333rem 1.0667rem 2.1333rem; }
 }
+
+.header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1.0667rem; }
+.header [data-slot='button'] svg { width: 1rem; height: 1rem; }
+.nameForm {
+  display: flex; flex-direction: column; gap: 0.6667rem; max-width: 30rem; padding: 1.0667rem 1.3333rem;
+  border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface);
+}
+
+.collection { display: flex; flex-direction: column; gap: 0.8rem; }
+.collectionHead { display: flex; align-items: center; gap: 0.5333rem; border-bottom: 1px solid var(--border); padding-bottom: 0.4rem; }
+.collectionTrigger {
+  display: flex; flex: 1; align-items: baseline; gap: 0.6667rem; min-width: 0; padding: 0.2667rem 0;
+  border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.collectionTrigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 0.2667rem; }
+.collectionTrigger svg { align-self: center; width: 1rem; height: 1rem; color: var(--muted); transition: transform 0.15s; }
+.collectionTrigger[data-state='open'] svg { transform: rotate(90deg); }
+.collectionName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.3333rem; font-weight: 600; }
+.sectionTitle { margin: 0; padding-bottom: 0.4rem; border-bottom: 1px solid var(--border); font-size: 1.3333rem; font-weight: 600; }
+.empty { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 0.9333rem; }
+
+.tileWrap { position: relative; display: flex; }
+.tileWrap > .tile { flex: 1; min-width: 0; }
+.tileMenu { position: absolute; top: 0.8rem; right: 0.8rem; opacity: 0; transition: opacity 0.15s; }
+.tileWrap:hover .tileMenu, .tileMenu:focus-visible, .tileMenu[data-state='open'] { opacity: 1; }
+.tileWrap .tileName { padding-right: 1.6rem; }
+
+.dragging { opacity: 0.45; }
+.dropOver {
+  border-radius: 0.8rem; outline: 2px dashed var(--accent); outline-offset: 0.4rem;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.splitMenu { padding-inline: 0.8rem; }
+.splitMenu svg { transform: rotate(90deg); }
+.dialog { --dialog-width: min(30rem, calc(100vw - 3.2rem)); }
+.dialogForm { display: flex; flex-direction: column; gap: 1.0667rem; }
+.dialogFields { display: flex; flex-direction: column; gap: 0.5333rem; padding: 0 1.6rem; }
+.dialogFields label:not(:first-child) { margin-top: 0.5333rem; }

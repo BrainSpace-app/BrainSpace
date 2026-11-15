@@ -19,4 +19,12 @@ function DialogContent({ className = '', children, ...props }: ComponentProps<ty
   )
 }
 
-export { Dialog, DialogTrigger, DialogClose, DialogContent, DialogTitle, DialogDescription }
+function DialogHeader({ className = '', ...props }: ComponentProps<'div'>) {
+  return <div data-slot="dialog-header" className={`${styles.header} ${className}`} {...props} />
+}
+
+function DialogFooter({ className = '', ...props }: ComponentProps<'div'>) {
+  return <div data-slot="dialog-footer" className={`${styles.footer} ${className}`} {...props} />
+}
+
+export { Dialog, DialogTrigger, DialogClose, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription }

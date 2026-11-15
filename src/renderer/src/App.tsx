@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckFilePreview, DeckInfo, MenuCommand, SpaceInfo } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, CollectionInfo, MenuCommand, SpaceInfo } from '../../shared/api'
 import { isWithin, movedPath, noteName, type NoteEntry } from '../../shared/notes'
 import { spaceOfNote } from '../../shared/spaces'
 import { useAppearance } from './appearance'
@@ -74,6 +74,7 @@ export function App() {
   const route = history.stack[history.at]
   const [decks, setDecks] = useState<DeckInfo[]>([])
   const [spaces, setSpaces] = useState<SpaceInfo[]>([])
+  const [collections, setCollections] = useState<CollectionInfo[]>([])
   const [notes, setNotes] = useState<NoteEntry[]>([])
   const [lastNotes, setLastNotes] = useSetting('lastNotes', readLastNotes)
   /** Bumped on every reload, so pages refetch their cards and statistics. */
@@ -115,9 +116,10 @@ export function App() {
   }, [])
 
   const reload = useCallback(async () => {
-    const [nextDecks, nextSpaces] = await Promise.all([window.api.decks(), window.api.spaces()])
+    const [nextDecks, nextSpaces, nextCollections] = await Promise.all([window.api.decks(), window.api.spaces(), window.api.collections()])
     setDecks(nextDecks)
     setSpaces(nextSpaces)
+    setCollections(nextCollections)
     setVersion((v) => v + 1)
   }, [])
 
@@ -404,6 +406,7 @@ export function App() {
     ) : (
       <Spaces
         spaces={spaces}
+        collections={collections}
         decks={decks}
         notes={notes}
         onOpenSpace={openSpace}

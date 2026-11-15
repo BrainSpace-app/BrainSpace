@@ -28,8 +28,8 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
     },
     'notes:tree': () => notes().tree(),
     'spaces:list': () => service.spaces(notes().tree()),
-    'spaces:create': (name: string) => {
-      const { id, notesFolder } = service.createSpace(name)
+    'spaces:create': (name: string, collectionId?: number | null) => {
+      const { id, notesFolder } = service.createSpace(name, collectionId ?? null)
       const folder = notes()
       folder.ensureFolder(notesFolder)
       return service.spaces(folder.tree()).find((s) => s.id === id)!

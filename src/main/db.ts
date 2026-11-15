@@ -140,7 +140,7 @@ const LEARNING = `('learning', 'relearning')`
  */
 export const LEARN_AHEAD_MS = 20 * 60_000
 const DECK_COLUMNS = `id, name, parent_id AS parentId, space_id AS spaceId, icon, cover, description, dashboard`
-const SPACE_COLUMNS = `id, name, color, exam_date AS examDate, notes_folder AS notesFolder, position`
+const SPACE_COLUMNS = `id, name, color, exam_date AS examDate, notes_folder AS notesFolder, position, collection_id AS collectionId`
 
 export interface SpaceRow {
   id: number
@@ -148,6 +148,13 @@ export interface SpaceRow {
   color: string
   examDate: string | null
   notesFolder: string
+  position: number
+  collectionId: number | null
+}
+
+export interface CollectionRow {
+  id: number
+  name: string
   position: number
 }
 
@@ -538,6 +545,20 @@ export class Store {
         this.db.pragma(`user_version = ${Math.max(version, 14)}`)
       })()
     }
+    if (missing('spaces', 'collection_id')) {
+      this.db.transaction(() => {
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS collections (
+            id         INTEGER PRIMARY KEY,
+            name       TEXT    NOT NULL,
+            position   INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+          );
+          ALTER TABLE spaces ADD COLUMN collection_id INTEGER REFERENCES collections (id);
+        `)
+        this.db.pragma(`user_version = ${Math.max(version, 15)}`)
+      })()
+    }
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */
@@ -592,7 +613,7 @@ export class Store {
   }
 
   /** A new space at the end, with the next color and a notes folder no other space has (case aside). */
-  createSpace(name: string, now: number): SpaceRow {
+  createSpace(name: string, now: number, collectionId: number | null = null): SpaceRow {
     return this.db.transaction(() => {
       const spaces = this.listSpaces()
       const used = new Set(spaces.map((s) => s.notesFolder.toLowerCase()))
@@ -600,7 +621,8 @@ export class Store {
       const color = spaceColor(spaces.length)
       const notesFolder = uniqueFolder(folderName(name), used)
       const id = this.insertSpace(name, color, notesFolder, position, now)
-      return { id, name, color, examDate: null, notesFolder, position }
+      if (collectionId !== null) this.setSpaceCollection(id, collectionId)
+      return { id, name, color, examDate: null, notesFolder, position, collectionId }
     })()
   }
 
@@ -619,6 +641,41 @@ export class Store {
     this.db.transaction(() => {
       this.db.prepare(`UPDATE decks SET space_id = NULL WHERE space_id = ?`).run(id)
       this.db.prepare(`DELETE FROM spaces WHERE id = ?`).run(id)
+    })()
+  }
+
+  setSpaceCollection(spaceId: number, collectionId: number | null): void {
+    if (collectionId !== null && !this.db.prepare(`SELECT 1 FROM collections WHERE id = ?`).get(collectionId))
+      throw new Error('That collection does not exist')
+    const { changes } = this.db.prepare(`UPDATE spaces SET collection_id = ? WHERE id = ?`).run(collectionId, spaceId)
+    if (!changes) throw new Error('That space does not exist')
+  }
+
+  // --- collections ---
+
+  listCollections(): CollectionRow[] {
+    return this.db.prepare(`SELECT id, name, position FROM collections ORDER BY position, id`).all() as CollectionRow[]
+  }
+
+  /** A new collection at the end. */
+  createCollection(name: string, now: number): CollectionRow {
+    const { position } = this.db.prepare(`SELECT IFNULL(MAX(position) + 1, 0) AS position FROM collections`).get() as { position: number }
+    const { lastInsertRowid } = this.db
+      .prepare(`INSERT INTO collections (name, position, created_at) VALUES (?, ?, ?)`)
+      .run(name, position, now)
+    return { id: Number(lastInsertRowid), name, position }
+  }
+
+  renameCollection(id: number, name: string): void {
+    const { changes } = this.db.prepare(`UPDATE collections SET name = ? WHERE id = ?`).run(name, id)
+    if (!changes) throw new Error('That collection does not exist')
+  }
+
+  /** Deletes the collection; its spaces stay, in no collection. */
+  deleteCollection(id: number): void {
+    this.db.transaction(() => {
+      this.db.prepare(`UPDATE spaces SET collection_id = NULL WHERE collection_id = ?`).run(id)
+      this.db.prepare(`DELETE FROM collections WHERE id = ?`).run(id)
     })()
   }
 

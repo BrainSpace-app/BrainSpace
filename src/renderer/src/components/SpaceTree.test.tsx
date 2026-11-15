@@ -65,6 +65,7 @@ const space: SpaceInfo = {
   color: '#6FD3A8',
   examDate: null,
   notesFolder: 'Bio',
+  collectionId: null,
   position: 0,
   deckIds: [1],
   counts: { new: 0, learning: 0, review: 12 },

@@ -70,6 +70,8 @@ export interface SpaceInfo {
   /** Its folder in the notes folder, e.g. "Organic Chemistry". */
   notesFolder: string
   position: number
+  /** The collection it is in, or null when it is in none. */
+  collectionId: number | null
   /** Its top-level decks; their subdecks belong to it too. */
   deckIds: number[]
   /** What is left to study today in all its decks. */
@@ -79,6 +81,13 @@ export interface SpaceInfo {
   total: number
   /** Notes in its folder and the folders inside. */
   noteCount: number
+}
+
+/** A named group of spaces on the start screen; a space is in at most one. */
+export interface CollectionInfo {
+  id: number
+  name: string
+  position: number
 }
 
 export interface CardProgress {
@@ -333,13 +342,21 @@ export interface BrainSpaceApi {
 
   /** The spaces in their order. */
   spaces(): Promise<SpaceInfo[]>
-  /** Creates a space with its folder in the notes folder. */
-  createSpace(name: string): Promise<SpaceInfo>
+  /** Creates a space with its folder in the notes folder, in `collectionId` if given. */
+  createSpace(name: string, collectionId?: number | null): Promise<SpaceInfo>
   updateSpace(id: number, patch: SpacePatch): Promise<void>
   /** Deletes the space only: its decks are then in no space, and its notes folder stays. */
   deleteSpace(id: number): Promise<void>
   /** Puts a top-level deck in a space (null: in none). */
   moveDeckToSpace(deckId: number, spaceId: number | null): Promise<void>
+  /** The collections in their order. */
+  collections(): Promise<CollectionInfo[]>
+  createCollection(name: string): Promise<CollectionInfo>
+  renameCollection(id: number, name: string): Promise<void>
+  /** Deletes the collection only: its spaces are then in no collection. */
+  deleteCollection(id: number): Promise<void>
+  /** Puts a space in a collection (null: in none). */
+  moveSpaceToCollection(spaceId: number, collectionId: number | null): Promise<void>
   setDeckOptions(id: number, options: DeckOptions): Promise<void>
 
   addCard(input: CardInput): Promise<CardView>

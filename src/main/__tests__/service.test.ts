@@ -707,6 +707,54 @@ describe('spaces', () => {
   })
 })
 
+describe('collections', () => {
+  it('creates collections at the end, renames them and checks the names', () => {
+    const school = service.createCollection(' School ')
+    const hobby = service.createCollection('Hobbies')
+    service.renameCollection(hobby.id, 'Free time')
+    expect(service.collections()).toEqual([
+      { id: school.id, name: 'School', position: 0 },
+      { id: hobby.id, name: 'Free time', position: 1 }
+    ])
+    expect(() => service.createCollection(' ')).toThrow('empty')
+    expect(() => service.renameCollection(999, 'Nope')).toThrow('does not exist')
+  })
+
+  it('creates a space right in a collection, checking that it exists', () => {
+    const school = service.createCollection('School')
+    expect(service.createSpace('Chemistry', school.id).collectionId).toBe(school.id)
+    expect(() => service.createSpace('Law', 999)).toThrow('collection does not exist')
+    expect(service.spaces().map((s) => s.name)).toEqual(['Default', 'Chemistry'])
+  })
+
+  it('holds several spaces; a space is in at most one collection', () => {
+    const school = service.createCollection('School')
+    const uni = service.createCollection('University')
+    const chem = service.createSpace('Chemistry')
+    const law = service.createSpace('Law')
+    expect(chem.collectionId).toBeNull()
+    service.moveSpaceToCollection(chem.id, school.id)
+    service.moveSpaceToCollection(law.id, school.id)
+    service.moveSpaceToCollection(law.id, uni.id)
+    const collectionOf = () => Object.fromEntries(service.spaces().map((s) => [s.name, s.collectionId]))
+    expect(collectionOf()).toEqual({ Default: null, Chemistry: school.id, Law: uni.id })
+    service.moveSpaceToCollection(law.id, null)
+    expect(collectionOf().Law).toBeNull()
+    expect(() => service.moveSpaceToCollection(chem.id, 999)).toThrow('collection does not exist')
+    expect(() => service.moveSpaceToCollection(999, school.id)).toThrow('space does not exist')
+  })
+
+  it('deletes only the collection: its spaces and their decks stay, in no collection', () => {
+    const school = service.createCollection('School')
+    const chem = service.createSpace('Chemistry')
+    const bonds = service.createDeck('Bonds', null, chem.id)
+    service.moveSpaceToCollection(chem.id, school.id)
+    service.deleteCollection(school.id)
+    expect(service.collections()).toEqual([])
+    expect(service.spaces().find((s) => s.id === chem.id)).toMatchObject({ collectionId: null, deckIds: [bonds.id] })
+  })
+})
+
 describe('migration', () => {
   it('turns each top-level deck of a database from before spaces into a space, keeping subdecks and cards', () => {
     store.close()
@@ -731,7 +779,7 @@ describe('migration', () => {
     ])
     expect(service.decks().find((d) => d.id === 3)!.spaceId).toBe(service.spaces()[2].id)
     const check = new Database(join(dir, 'test.db'))
-    expect(check.pragma('user_version', { simple: true })).toBe(14)
+    expect(check.pragma('user_version', { simple: true })).toBe(15)
     check.close()
 
     // starting again changes nothing
