@@ -59,7 +59,7 @@ export function CardTypeSettings() {
           </SettingRow>
           <SettingRow label="AI model">
             <select className={styles.modelSelect} value={settings.model ?? ''} onChange={(e) => change({ model: e.target.value || null })}>
-              <option value="">Claude Code’s default</option>
+              <option value="">Claude Code’s default · Haiku for checking</option>
               {/* a model chosen before stays listed, also when Claude Code no longer offers it */}
               {settings.model && !models.some((m) => m.value === settings.model) && <option value={settings.model}>{settings.model}</option>}
               {models.map((m) => (

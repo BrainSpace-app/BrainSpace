@@ -504,6 +504,9 @@ export function checkAnswer(variant: Variant, given: GivenAnswer): Verdict | nul
 // --- Claude ---
 
 /** Claude's judgement of a typed answer. */
+/** Checking a typed answer waits on AI, so without a chosen model it uses a fast one (Claude Code's alias). */
+export const JUDGE_MODEL = 'haiku'
+
 export interface TypedJudgement {
   verdict: Verdict
   /** One or two sentences for the learner, in the card's language. */
