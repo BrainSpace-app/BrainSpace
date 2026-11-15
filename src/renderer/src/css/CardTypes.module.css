@@ -196,3 +196,20 @@ th.colTypes { width: 9.3333rem; }
 .previewButton:hover { color: var(--accent); border-color: var(--accent); }
 .previewOn, .previewOn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .previewBody { position: relative; display: grid; gap: 0.8rem; justify-items: center; width: 100%; padding: 1.0667rem; border: 1px dashed var(--border); border-radius: var(--radius); }
+/* a card type with its solution, in the card viewer */
+.solved { display: grid; gap: 0.6667rem; justify-items: center; width: min(100%, 32rem); }
+.solutionList { display: grid; gap: 0.3333rem; width: 100%; margin: 0; padding: 0; list-style: none; text-align: left; }
+.solutionList li { display: flex; align-items: center; gap: 0.6667rem; padding: 0.4667rem 0.8rem; border: 1px solid var(--border); border-radius: 0.6667rem; }
+.solutionMark { display: inline-grid; place-items: center; width: 1.2rem; flex-shrink: 0; color: var(--muted); font-size: 0.82rem; font-weight: 650; }
+.solutionRight { color: var(--good); font-weight: 600; }
+.solutionRight .solutionMark { color: var(--good); }
+.solutionList li.solutionRight { border-color: var(--good); }
+.solutionOther { color: var(--muted); }
+.solutionPairs { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.4rem 0.8rem; margin: 0; padding: 0; list-style: none; }
+.solutionPairs li { display: contents; }
+.solutionPairs li > span:first-child { text-align: right; }
+.solutionPairs li > span:last-child { text-align: left; }
+.solutionArrow { color: var(--muted); }
+.clozeSolution { margin: 0; font-size: 1.05rem; line-height: 1.7; }
+.solutionGap { padding: 0.0667rem 0.4rem; border-radius: 0.4rem; background: var(--accent-soft); color: var(--good); font-weight: 600; }
+.previewTabs { display: flex; gap: 0.4rem; justify-content: center; }

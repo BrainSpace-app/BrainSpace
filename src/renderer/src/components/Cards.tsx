@@ -610,15 +610,23 @@ function CardTypeIcons({ variants }: { variants: Variant[] }) {
 }
 
 const StudyQuestion = lazy(() => import('./StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
+const VariantSolution = lazy(() => import('./VariantSolution').then((m) => ({ default: m.VariantSolution })))
 
-/** In the card viewer: buttons for the card's types, each showing the card as it is asked that way, to try out. */
+/** In the card viewer: buttons for the card's types, each showing that type with its solution, and to try it out. */
 function TypePreview({ card }: { card: CardRecord }) {
   const [shown, setShown] = useState<number | null>(null)
+  // the solution first; "Try it" asks the card that way
+  const [trying, setTrying] = useState(false)
   const [checked, setChecked] = useState(false)
   const [round, setRound] = useState(0)
   const checkRef = useRef<(() => void) | null>(null)
   const pick = (index: number | null): void => {
     setShown(index === shown ? null : index)
+    setTrying(false)
+    setChecked(false)
+  }
+  const retry = (): void => {
+    setTrying(true)
     setChecked(false)
     setRound((r) => r + 1)
   }
@@ -643,20 +651,31 @@ function TypePreview({ card }: { card: CardRecord }) {
       {variant && (
         <div className={typeStyles.previewBody}>
           <Suspense fallback={null}>
-            <StudyQuestion
-              key={round}
-              shown={{ ...variant, index: shown }}
-              front={card.front}
-              seed={`${card.id}:${round}`}
-              checked={checked}
-              onCheck={() => setChecked(true)}
-              checkRef={checkRef}
-            />
+            {trying ? (
+              <StudyQuestion
+                key={round}
+                shown={{ ...variant, index: shown }}
+                front={card.front}
+                seed={`${card.id}:${round}`}
+                checked={checked}
+                onCheck={() => setChecked(true)}
+                checkRef={checkRef}
+              />
+            ) : (
+              <VariantSolution variant={variant} front={card.front} />
+            )}
           </Suspense>
-          {checked && (
-            <button type="button" className="with-icon" onClick={() => { setChecked(false); setRound((r) => r + 1) }}>
-              <ResetIcon /> Try again
-            </button>
+          {(!trying || checked) && (
+            <div className={typeStyles.previewTabs}>
+              <button type="button" className="with-icon" onClick={retry}>
+                <PlayIcon /> {trying ? 'Try again' : 'Try it'}
+              </button>
+              {trying && (
+                <button type="button" onClick={() => setTrying(false)}>
+                  Show solution
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
