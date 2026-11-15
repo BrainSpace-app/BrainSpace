@@ -14,7 +14,8 @@ import { CardContent } from './CardContent'
 import { ChevronIcon, EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
 import type { VariantsEditor as Editor } from './VariantsEditor'
-import { CardTypeIcon } from './CardTypeIcon'
+import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
+import { TYPE_LABELS, variantSummary, type Variant } from '../../../shared/cardTypes'
 import { useCardTypeSettings } from './CardTypeSettings'
 import { ChevronRightIcon } from 'lucide-react'
 import typeStyles from '../css/CardTypes.module.css'
@@ -49,6 +50,7 @@ export function CardList({
   notify: Notify
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
+  const [cardTypes] = useCardTypeSettings()
   /** The card shown in the viewer, while it is open. */
   const [viewing, setViewing] = useState<{ id: number; edit: boolean } | null>(null)
   const closeViewer = useCallback(() => setViewing(null), [])
@@ -151,6 +153,8 @@ export function CardList({
     return () => window.removeEventListener('keydown', onKey)
   }, [cards, selected.size])
   const chosen = cards.filter((c) => selected.has(c.id))
+  // a column for the card types, when a listed card has some
+  const showTypes = cardTypes.on && cards.some((c) => c.variants.length > 0)
   const allChosen = cards.length > 0 && chosen.length === cards.length
 
   /**
@@ -245,6 +249,11 @@ export function CardList({
                 <th>Front</th>
                 <th>Back</th>
                 <th className="col-tags">Tags</th>
+                {showTypes && (
+                  <th className={typeStyles.colTypes} title="Other ways the card is asked while studying">
+                    Types
+                  </th>
+                )}
                 <th className="col-status">Status</th>
                 <th className="col-actions" />
               </tr>
@@ -274,6 +283,11 @@ export function CardList({
                   <td>{previewText(c.front)}</td>
                   <td>{previewText(c.back)}</td>
                   <td className="col-tags"><TagList tags={c.tags} onTag={onTag} /></td>
+                  {showTypes && (
+                    <td className={typeStyles.colTypes}>
+                      <CardTypeIcons variants={c.variants} />
+                    </td>
+                  )}
                   <td>
                     <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
                       {c.suspended ? 'Suspended' : KIND_LABEL[c.kind]}
@@ -385,6 +399,7 @@ export function CardViewer({
 }) {
   const [id, setId] = useState(startId)
   const [editing, setEditing] = useState(editOnly || startEditing)
+  const [cardTypes] = useCardTypeSettings()
   const run = useRun(notify)
   // the card shown; after it was deleted, the one that took its place
   const lastIndex = useRef(0)
@@ -482,6 +497,7 @@ export function CardViewer({
             </>
           )}
           <CardContent content={card.back} side="back" />
+          {cardTypes.on && card.variants.length > 0 && <TypePreview key={card.id} card={card} />}
           {!!parseTags(card.tags).length && (
             <div className={tagStyles.cardTags}>{parseTags(card.tags).map((tag) => <TagChip key={tag} tag={tag} />)}</div>
           )}
@@ -576,6 +592,73 @@ function CardTypesSection(props: Parameters<typeof Editor>[0]) {
         <Suspense fallback={null}>
           <VariantsEditor {...props} />
         </Suspense>
+      )}
+    </div>
+  )
+}
+
+/** The icons of a card's types, once each, named in the tooltip. */
+function CardTypeIcons({ variants }: { variants: Variant[] }) {
+  const types = [...new Set(variants.map((v) => v.type))]
+  return (
+    <span className={typeStyles.rowIcons} title={`Also studied as: ${types.map((t) => TYPE_LABELS[t]).join(', ')}`}>
+      {types.map((t) => (
+        <CardTypeIcon key={t} type={t} size={14} />
+      ))}
+    </span>
+  )
+}
+
+const StudyQuestion = lazy(() => import('./StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
+
+/** In the card viewer: buttons for the card's types, each showing the card as it is asked that way, to try out. */
+function TypePreview({ card }: { card: CardRecord }) {
+  const [shown, setShown] = useState<number | null>(null)
+  const [checked, setChecked] = useState(false)
+  const [round, setRound] = useState(0)
+  const checkRef = useRef<(() => void) | null>(null)
+  const pick = (index: number | null): void => {
+    setShown(index === shown ? null : index)
+    setChecked(false)
+    setRound((r) => r + 1)
+  }
+  const variant = shown === null ? null : card.variants[shown]
+  return (
+    <div className={typeStyles.preview}>
+      <div className={typeStyles.previewButtons} role="group" aria-label="Show the card as">
+        {card.variants.map((v, i) => (
+          <button
+            key={i}
+            type="button"
+            className={`${typeStyles.previewButton} ${shown === i ? typeStyles.previewOn : ''}`}
+            aria-pressed={shown === i}
+            title={`${TYPE_HINTS[v.type]} · ${variantSummary(v)}`}
+            onClick={() => pick(i)}
+          >
+            <CardTypeIcon type={v.type} size={14} />
+            {TYPE_LABELS[v.type]}
+          </button>
+        ))}
+      </div>
+      {variant && (
+        <div className={typeStyles.previewBody}>
+          <Suspense fallback={null}>
+            <StudyQuestion
+              key={round}
+              shown={{ ...variant, index: shown }}
+              front={card.front}
+              seed={`${card.id}:${round}`}
+              checked={checked}
+              onCheck={() => setChecked(true)}
+              checkRef={checkRef}
+            />
+          </Suspense>
+          {checked && (
+            <button type="button" className="with-icon" onClick={() => { setChecked(false); setRound((r) => r + 1) }}>
+              <ResetIcon /> Try again
+            </button>
+          )}
+        </div>
       )}
     </div>
   )

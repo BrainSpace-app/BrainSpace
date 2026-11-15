@@ -178,3 +178,20 @@
 .verdictBox .wrong { color: var(--again); }
 .feedback { color: var(--text); font-weight: 400; }
 .suggestedRating { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
+
+/* --- the card list and viewer --- */
+/* the Types column; in a very narrow list it gives way, so front and back keep their room */
+th.colTypes { width: 9.3333rem; }
+.rowIcons { display: inline-flex; align-items: center; gap: 0.2667rem; vertical-align: middle; color: var(--accent); }
+@container (max-width: 36rem) {
+  .colTypes { display: none; }
+}
+.preview { display: grid; gap: 0.8rem; justify-items: center; }
+.previewButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
+.previewButton {
+  display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3333rem 0.8rem; border: 1px solid var(--border); border-radius: 99px;
+  background: var(--surface); color: var(--muted); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+}
+.previewButton:hover { color: var(--accent); border-color: var(--accent); }
+.previewOn, .previewOn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.previewBody { display: grid; gap: 0.8rem; justify-items: center; width: 100%; padding: 1.0667rem; border: 1px dashed var(--border); border-radius: var(--radius); }
