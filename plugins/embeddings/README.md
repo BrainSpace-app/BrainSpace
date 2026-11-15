@@ -24,7 +24,22 @@ again into the same folder keeps a downloaded model.
 `main.mjs` is run by the app's own Bun and answers JSON lines on stdin with JSON lines on stdout: `status`, `prepare`
 (downloads the model, with progress) and `embed` (one normalized vector per text). See `src/main/plugins.ts`.
 
-## Memory
+## Memory and speed
 
-It reads 128 tokens of a text and embeds one text at a time: at most about 650–760 MB while embedding, and it stops
-a minute after the last request. `profile.mjs` measures it; the numbers and why: `docs/embedding-plugin-memory.md`.
+Measured on an M1 Pro with a collection of 7,258 cards:
+
+| | |
+|---|---|
+| While embedding, at most | about 760 MB (the multilingual tokenizer alone about 210 MB, the model 125 MB) |
+| Embedding all cards the first time | 46 s; afterwards they come from the app's cache |
+| Without requests | it stops after a minute |
+
+It reads at most 128 tokens of a text, as the model was trained; with 512 it grew to about 3 GB. And it embeds one
+text at a time: the int8 model scales its numbers by the whole batch, so in a batch a card's vector would depend on
+the cards beside it. Alone, a card always gets the same vector, and it is as fast.
+
+To measure again (the model downloaded; `texts.json` a JSON array of card texts):
+
+```sh
+node plugins/embeddings/profile.mjs build/plugins/embeddings texts.json --runtime <the app's bun>
+```

@@ -1,7 +1,7 @@
 // Measures the built "Meaning" plug-in as the app uses it: started with Bun, spoken to in JSON lines, texts sent in
 // batches of 64 (src/main/embeddings.ts). Prints how long loading the model and embedding take, and the process's
 // memory (resident set, sampled every 100 ms): at its peak, and at rest after loading and after embedding. Also checks
-// that a text gets the same vector in another batch. See docs/embedding-plugin-memory.md.
+// that a text gets the same vector in another batch. See README.md.
 //
 //   node plugins/embeddings/profile.mjs <built plug-in folder> <texts.json> [--runtime <bun>]
 //
