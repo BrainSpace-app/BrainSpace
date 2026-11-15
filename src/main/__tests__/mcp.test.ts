@@ -250,6 +250,15 @@ it('lets an assistant give cards variants, and says how a card is studied', asyn
   const [card] = (await call(client, 'search_cards', { query: 'ATP' })) as { id: number; variants: unknown[] }[]
   expect(card.variants).toEqual([quiz])
 
+  // the tools describe each card type's fields, so an assistant need not guess them
+  const { tools } = await client.listTools()
+  const schema = JSON.stringify(tools.find((t) => t.name === 'update_card')!.inputSchema)
+  expect(schema).toContain('"const":"choice"')
+  expect(schema).toMatch(/"options":\{[^}]*"type":"array","items":\{"type":"object","properties":\{"text"/)
+  expect(schema).toContain('"required":["type","statement","correct"]')
+  expect(schema).toContain('"steps"')
+  await expect(call(client, 'update_card', { id: card.id, variants: [{ type: 'choice', options: ['a', 'b'], correct: [0] }] })).rejects.toThrow()
+
   const cloze = { type: 'cloze', text: 'The {{mitochondrion}} makes ATP.' }
   await call(client, 'update_card', { id: card.id, variants: [quiz, cloze] })
   expect(service.getCard(card.id).variants).toEqual([quiz, cloze])

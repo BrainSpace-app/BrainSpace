@@ -256,3 +256,20 @@ describe('telling AI assistants', () => {
     expect(cardTypesStatus({ ...DEFAULT_CARD_TYPE_SETTINGS, on: false })).toMatch(/switched card types off/)
   })
 })
+
+describe('card types written by AI assistants', () => {
+  it('accepts options as plain texts and true/false with "answer"', () => {
+    expect(parseVariants([{ type: 'choice', question: '6?', options: ['sei', 'sette', 'otto'], correct: [0] }])).toEqual([
+      { type: 'choice', question: '6?', options: [{ text: 'sei', correct: true }, { text: 'sette', correct: false }, { text: 'otto', correct: false }] }
+    ])
+    expect(parseVariant({ type: 'choice', options: ['sei', 'sette'], correct: 'sette' })).toMatchObject({ options: [{ correct: false }, { correct: true }] })
+    expect(parseVariant({ type: 'trueFalse', statement: '„sette“ bedeutet 7.', answer: true })).toEqual({ type: 'trueFalse', statement: '„sette“ bedeutet 7.', correct: true })
+  })
+
+  it('says which card type is wrong and how it is written', () => {
+    expect(() => parseVariants([{ type: 'typed', answer: 'sei' }, { type: 'trueFalse', statement: 'x' }])).toThrow(
+      'Card type 2 (trueFalse): Say whether the statement is true or false. Write it as {"type":"trueFalse","statement":"…","correct":true}.'
+    )
+    expect(() => parseVariants([{ type: 'drawing' }])).toThrow(/^Card type 1: Unknown card type "drawing"\.$/)
+  })
+})

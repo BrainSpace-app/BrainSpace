@@ -738,8 +738,11 @@ export class ChatController {
     turn.tools.delete(block.tool_use_id)
     const text = typeof block.content === 'string' ? block.content : (block.content ?? []).map((c) => c.text ?? '').join('')
     const tool = message.tool
-    if (block.is_error) tool.state = session.denied.has(block.tool_use_id) || text.includes(DENIED) ? 'denied' : 'failed'
-    else {
+    if (block.is_error) {
+      tool.state = session.denied.has(block.tool_use_id) || text.includes(DENIED) ? 'denied' : 'failed'
+      // BrainSpace's own message, shown with the step; Claude Code's wrapping and long texts are left out
+      if (tool.state === 'failed') tool.error = failureText(text)
+    } else {
       tool.state = 'done'
       let result: Record<string, unknown> | unknown[] = {}
       try {
@@ -972,6 +975,16 @@ export class ChatController {
     this.deps.changed()
     return message
   }
+}
+
+/** The reason a tool failed, short enough for the step's row. */
+export function failureText(text: string): string | undefined {
+  const line = text
+    .replace(/<\/?tool_use_error>/g, '')
+    .replace(/^(MCP error -?\d+:\s*)?(Error:\s*)?/i, '')
+    .trim()
+  if (!line) return undefined
+  return line.length > 300 ? `${line.slice(0, 297).trimEnd()}…` : line
 }
 
 /** What went wrong with a one-off request (`complete`), for the learner. */

@@ -11,7 +11,7 @@ import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
-import { CARD_TYPE_SETTING, VARIANT_GUIDE, VARIANT_TYPES, cardTypesStatus, readCardTypeSettings, type Variant, type VariantType } from '../shared/cardTypes'
+import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -113,10 +113,26 @@ export function registerTools(
 ): void {
   const deckId = z.number().int().describe('A deck id, from list_decks')
   // checked in full by the service (parseVariants), which says what is wrong
-  const variants = z
-    .array(z.object({ type: z.enum(VARIANT_TYPES as [VariantType, ...VariantType[]]) }).passthrough())
-    .max(20)
-    .describe('Other ways to ask the card while studying; see the card guide')
+  // the exact form of each card type, so an assistant writes them right the first time; the service checks the rest
+  const plain = z.string().describe('Plain text, not HTML')
+  const optionalQuestion = z.string().optional().describe("Leave out or empty to ask the card's front")
+  const variant = z.discriminatedUnion('type', [
+    z.object({
+      type: z.literal('choice'),
+      question: optionalQuestion,
+      options: z.array(z.object({ text: plain, correct: z.boolean() })).min(2).max(12).describe('One or several with correct: true')
+    }),
+    z.object({ type: z.literal('trueFalse'), statement: plain, correct: z.boolean().describe('Whether the statement is true') }),
+    z.object({
+      type: z.literal('matching'),
+      prompt: z.string().optional(),
+      pairs: z.array(z.object({ left: plain, right: plain })).min(2).max(12)
+    }),
+    z.object({ type: z.literal('cloze'), text: z.string().describe('Each gap written {{answer}}') }),
+    z.object({ type: z.literal('ordering'), prompt: z.string().optional(), steps: z.array(plain).min(3).max(12).describe('In the right order') }),
+    z.object({ type: z.literal('typed'), question: optionalQuestion, answer: plain })
+  ])
+  const variants = z.array(variant).max(20).describe('Card types: other ways to ask the card while studying; see the card guide')
   const ids = z.array(z.number().int()).min(1).max(1000).describe('Card ids, from search_cards')
   // each change is shown in the app right away
   const changing = <T>(fn: () => T): T => {

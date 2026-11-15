@@ -135,9 +135,40 @@ function list<T>(value: unknown, what: string, min: number, item: (v: unknown, i
   return value.map(item)
 }
 
+/**
+ * Common other ways AI assistants write a variant, turned into BrainSpace's: multiple choice options as plain texts
+ * with `correct` as their indexes or texts, and true/false with `answer` or `value` instead of `correct`.
+ */
+function normalized(v: Record<string, unknown>): Record<string, unknown> {
+  const options: unknown[] = Array.isArray(v.options) ? v.options : []
+  if (v.type === 'choice' && options.some((o) => typeof o === 'string')) {
+    const given: unknown[] = Array.isArray(v.correct) ? v.correct : v.correct === undefined ? [] : [v.correct]
+    const right = new Set(given.map(String))
+    return {
+      ...v,
+      options: options.map((o, i) => (typeof o === 'string' ? { text: o, correct: right.has(String(i)) || right.has(o) } : o))
+    }
+  }
+  if (v.type === 'trueFalse' && typeof v.correct !== 'boolean') {
+    const given = typeof v.answer === 'boolean' ? v.answer : v.value
+    if (typeof given === 'boolean') return { ...v, correct: given }
+  }
+  return v
+}
+
+/** How each type is written, for error messages. */
+const SHAPES: Record<VariantType, string> = {
+  choice: '{"type":"choice","question":"…","options":[{"text":"…","correct":true},{"text":"…","correct":false}]}',
+  trueFalse: '{"type":"trueFalse","statement":"…","correct":true}',
+  matching: '{"type":"matching","prompt":"…","pairs":[{"left":"…","right":"…"}]}',
+  cloze: '{"type":"cloze","text":"The {{answer}} …"}',
+  ordering: '{"type":"ordering","prompt":"…","steps":["first","second","third"]}',
+  typed: '{"type":"typed","question":"…","answer":"…"}'
+}
+
 /** Checks one variant and returns it cleaned up; throws a message for the user when it cannot be studied. */
 export function parseVariant(value: unknown): Variant {
-  const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const v = normalized((value && typeof value === 'object' ? value : {}) as Record<string, unknown>)
   switch (v.type) {
     case 'choice': {
       const options = list(v.options, 'Multiple choice options', 2, (o, i) => {
@@ -181,7 +212,16 @@ export function parseVariants(value: unknown): Variant[] {
   if (value === undefined || value === null) return []
   if (!Array.isArray(value)) throw new Error('Variants must be a list')
   if (value.length > 20) throw new Error('A card can have at most 20 variants')
-  return value.map(parseVariant)
+  return value.map((v, i) => {
+    try {
+      return parseVariant(v)
+    } catch (e) {
+      // say which one, and how it is written: an AI assistant fixes it in one go
+      const type = (v as { type?: unknown } | null)?.type
+      const shape = VARIANT_TYPES.includes(type as VariantType) ? ` Write it as ${SHAPES[type as VariantType]}.` : ''
+      throw new Error(`Card type ${i + 1}${shape ? ` (${String(type)})` : ''}: ${e instanceof Error ? e.message : String(e)}.${shape}`, { cause: e })
+    }
+  })
 }
 
 /** The items of a pasted list, one per line, without bullets or numbers ("- ", "1. ", "a) "). */

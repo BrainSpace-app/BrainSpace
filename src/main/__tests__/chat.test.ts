@@ -14,6 +14,7 @@ import {
   claudeEntrypoint,
   claudeVersion,
   classifyError,
+  failureText,
   findClaude,
   withContext,
   type AgentSdk
@@ -311,6 +312,14 @@ describe('the study assistant', () => {
       behavior: 'allow',
       updatedInput: { query: 'x' }
     })
+  })
+
+  it('keeps BrainSpace’s reason when a step fails', () => {
+    expect(failureText('<tool_use_error>MCP error -32602: Error: Card type 2 (trueFalse): Say whether the statement is true or false.</tool_use_error>')).toBe(
+      'Card type 2 (trueFalse): Say whether the statement is true or false.'
+    )
+    expect(failureText('  ')).toBeUndefined()
+    expect(failureText('x'.repeat(400))?.length).toBe(298)
   })
 
   it('tells the assistant about card types and the learner’s settings', async () => {
