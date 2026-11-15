@@ -10,6 +10,8 @@ import { CardContent } from './CardContent'
 import { loadMath } from './MathView'
 import { Modal } from './Modal'
 import { ProgressSteps } from './ProgressSteps'
+import { PrintQuiz, QuizKey, quizKeyStyles } from './PrintQuiz'
+import { printedVariant } from '../../../shared/cardTypes'
 import { DialogButtons, Segmented, SettingRow } from './ui'
 import '../print.css'
 
@@ -33,10 +35,14 @@ const DESIGNS: { id: Design; label: string; hint: string }[] = [
   { id: 'classic', label: 'Classic', hint: 'Serif, like a book' }
 ]
 
+/** Question and answer, or cards that have other types (shared/cardTypes.ts) as a quiz to tick on paper. */
+type Asked = 'qa' | 'quiz'
+
 interface PrintOptions {
   design: Design
   answers: Answers
   colors: Colors
+  asked: Asked
 }
 
 /** The options last used, kept in the settings; anything unknown falls back to the default. */
@@ -45,7 +51,8 @@ function readOptions(stored: unknown): PrintOptions {
   return {
     design: DESIGNS.some((d) => d.id === o.design) ? (o.design as Design) : 'playful',
     answers: o.answers === 'end' ? 'end' : 'below',
-    colors: o.colors === 'bw' ? 'bw' : 'color'
+    colors: o.colors === 'bw' ? 'bw' : 'color',
+    asked: o.asked === 'quiz' ? 'quiz' : 'qa'
   }
 }
 
@@ -276,6 +283,22 @@ export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; 
               ]}
             />
           </SettingRow>
+          <SettingRow label="Cards">
+            <Segmented
+              value={options.asked}
+              onChange={(asked) => set({ asked })}
+              options={[
+                ['qa', 'Question & answer'],
+                ['quiz', 'Quiz to tick']
+              ]}
+            />
+          </SettingRow>
+          {options.asked === 'quiz' && (
+            <p className="muted small">
+              Cards with other types (multiple choice, matching, …) become tasks to tick, match or fill in on paper; the
+              others stay question and answer.
+            </p>
+          )}
           <SettingRow label="Colors">
             <Segmented
               value={options.colors}
@@ -297,7 +320,7 @@ function PrintSheet({
   ref,
   root,
   sections,
-  options: { design, answers, colors }
+  options: { design, answers, colors, asked }
 }: {
   ref: Ref<HTMLDivElement>
   root: DeckInfo
@@ -309,6 +332,8 @@ function PrintSheet({
   const cheer = CHEERS[root.id % CHEERS.length]
   const parents = root.path.split('::').slice(0, -1)
   let number = 0
+  /** In a quiz, the type a card is printed as; null prints it as question and answer. */
+  const quizOf = (card: CardRecord) => (asked === 'quiz' ? printedVariant(card.variants) : null)
 
   return (
     <div className={`print-sheet design-${design} ${colors}`} ref={ref}>
@@ -361,13 +386,15 @@ function PrintSheet({
             </header>
             {s.cards.map((card) => {
               number++
+              const quiz = quizOf(card)
               return (
                 <article className="print-card" key={card.id}>
                   <span className="card-number">{number}</span>
                   <div className="card-body">
-                    <CardContent content={card.front} side="front" />
+                    {quiz ? <PrintQuiz variant={quiz} front={card.front} seed={String(card.id)} /> : <CardContent content={card.front} side="front" />}
                     {answers === 'below' && (
                       <div className="card-a">
+                        {quiz && <QuizKey variant={quiz} seed={String(card.id)} />}
                         <CardContent content={card.back} side="back" />
                       </div>
                     )}
@@ -383,12 +410,18 @@ function PrintSheet({
             {answers === 'end' && (
               <div className="answer-key">
                 <h3>✨ Answers</h3>
-                {s.cards.map((card, j) => (
-                  <div className="key-row" key={card.id}>
-                    <span className="card-number">{first + j}</span>
-                    <CardContent content={card.back} side="back" />
-                  </div>
-                ))}
+                {s.cards.map((card, j) => {
+                  const quiz = quizOf(card)
+                  return (
+                    <div className="key-row" key={card.id}>
+                      <span className="card-number">{first + j}</span>
+                      <div className={quizKeyStyles.keyBody}>
+                        {quiz && <QuizKey variant={quiz} seed={String(card.id)} />}
+                        <CardContent content={card.back} side="back" />
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </section>

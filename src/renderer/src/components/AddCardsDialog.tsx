@@ -2,9 +2,9 @@ import tagStyles from '../css/TagInput.module.css'
 import styles from '../css/CardTypes.module.css'
 import type { LexicalEditor } from 'lexical'
 import { ArrowLeftIcon, CheckIcon, LoaderCircleIcon, RectangleHorizontalIcon, SlidersHorizontalIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
-import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Suspense, lazy, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { plainText, type Variant } from '../../../shared/cardTypes'
+import { plainText, typesToGenerate, type Variant } from '../../../shared/cardTypes'
 import { useRun } from '../hooks'
 import { keys } from '../platform'
 import { useSetting } from '../settings'
@@ -15,7 +15,9 @@ import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
 import { Modal } from './Modal'
 import { TagInput } from './TagInput'
-import { VariantsEditor, typesToGenerate } from './VariantsEditor'
+
+// loaded when first shown: adding plain cards needs none of it
+const VariantsEditor = lazy(() => import('./VariantsEditor').then((m) => ({ default: m.VariantsEditor })))
 
 const FORM_ID = 'add-cards-form'
 
@@ -181,7 +183,9 @@ export function AddCardsDialog({
               <span className={styles.sectionTitle}>
                 Card types <em className="hint">optional{prefs.ai ? ' · AI adds more when you add the card' : ''}</em>
               </span>
-              <VariantsEditor front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
+              <Suspense fallback={null}>
+                <VariantsEditor front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
+              </Suspense>
             </div>
           </>
         )}
@@ -262,7 +266,9 @@ function ReviewTypes({
         <p className={styles.reviewFront}>{plainText(card.front)}</p>
         <p className={styles.reviewBack}>{plainText(card.back)}</p>
       </div>
-      <VariantsEditor front={card.front} back={card.back} variants={variants} onChange={setVariants} notify={notify} />
+      <Suspense fallback={null}>
+        <VariantsEditor front={card.front} back={card.back} variants={variants} onChange={setVariants} notify={notify} />
+      </Suspense>
     </Modal>
   )
 }

@@ -1417,6 +1417,7 @@ export class Store {
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, origin = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, origin, id)
+    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
   }
 
   setCardOrigin(id: number, origin: string): void {

@@ -1,5 +1,5 @@
 import tagStyles from '../css/TagInput.module.css'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { TagChip, TagInput, TagList } from './TagInput'
 import { parseTags } from '../tags'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
@@ -13,7 +13,7 @@ import { Modal } from './Modal'
 import { CardContent } from './CardContent'
 import { ChevronIcon, EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
-import { VariantsEditor } from './VariantsEditor'
+import type { VariantsEditor as Editor } from './VariantsEditor'
 import { CardTypeIcon } from './CardTypeIcon'
 import { ChevronRightIcon } from 'lucide-react'
 import typeStyles from '../css/CardTypes.module.css'
@@ -550,7 +550,10 @@ function CardForm({
 }
 
 /** The card's other types, folded away until wanted: most cards are fine as they are. */
-function CardTypesSection(props: Parameters<typeof VariantsEditor>[0]) {
+// loaded when first opened
+const VariantsEditor = lazy(() => import('./VariantsEditor').then((m) => ({ default: m.VariantsEditor })))
+
+function CardTypesSection(props: Parameters<typeof Editor>[0]) {
   const [open, setOpen] = useState(props.variants.length > 0)
   return (
     <div className={typeStyles.section}>
@@ -567,7 +570,11 @@ function CardTypesSection(props: Parameters<typeof VariantsEditor>[0]) {
           <em className="hint">optional · multiple choice, cloze, …</em>
         )}
       </button>
-      {open && <VariantsEditor {...props} />}
+      {open && (
+        <Suspense fallback={null}>
+          <VariantsEditor {...props} />
+        </Suspense>
+      )}
     </div>
   )
 }

@@ -14,7 +14,7 @@ import type {
   ImportResult,
   StudySession
 } from '../shared/api'
-import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
+import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell } from '../shared/csv'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
@@ -596,9 +596,11 @@ export class Service {
 
   exportText(deckId: number | null): { text: string; count: number } {
     const cards = this.store.cardsForExport(deckId)
+    // the card types (shared/cardTypes.ts) only when there are some, so other apps get the plain four columns
+    const types = cards.some((c) => c.variants.length > 0)
     const rows = [
-      ['front', 'back', 'tags', 'deck'],
-      ...cards.map((c) => [c.front, c.back, c.tags, c.deckName])
+      ['front', 'back', 'tags', 'deck', ...(types ? ['types'] : [])],
+      ...cards.map((c) => [c.front, c.back, c.tags, c.deckName, ...(types ? [variantsCell(c.variants)] : [])])
     ]
     return { text: toCsv(rows), count: cards.length }
   }

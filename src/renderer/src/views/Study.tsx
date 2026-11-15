@@ -1,14 +1,17 @@
 import { CardContent } from '../components/CardContent'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
-import { StudyQuestion, type CheckResult } from '../components/StudyQuestion'
+import type { CheckResult } from '../components/StudyQuestion'
 import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer } from '../../../shared/cardTypes'
 import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
 import { errorMessage, formatIn, type Notify } from '../util'
+
+// loaded with the first card that is asked as one of its other types
+const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
 
 const BUTTONS: { rating: Rating; label: string }[] = [
   { rating: 1, label: 'Again' },
@@ -223,15 +226,17 @@ export function Study({
           <div className="flashcard">
             {shown ? (
               <>
-                <StudyQuestion
-                  key={`${item.card.id}:${shown.type}:${shown.index}`}
-                  shown={shown}
-                  front={item.card.front}
-                  seed={`${item.card.id}:${item.intervals.join()}`}
-                  checked={revealed}
-                  onCheck={check}
-                  checkRef={checkRef}
-                />
+                <Suspense fallback={null}>
+                  <StudyQuestion
+                    key={`${item.card.id}:${shown.type}:${shown.index}`}
+                    shown={shown}
+                    front={item.card.front}
+                    seed={`${item.card.id}:${item.intervals.join()}`}
+                    checked={revealed}
+                    onCheck={check}
+                    checkRef={checkRef}
+                  />
+                </Suspense>
                 {revealed && (
                   <div className={`reveal ${styles.verdictBox}`}>
                     {judging ? (

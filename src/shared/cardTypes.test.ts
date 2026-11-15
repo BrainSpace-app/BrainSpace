@@ -4,6 +4,12 @@ import {
   VARIANT_TYPES,
   checkAnswer,
   clozeGaps,
+  fromAnkiCloze,
+  printOrder,
+  printedAnswer,
+  printedVariant,
+  listLines,
+  pairFromLine,
   compareTyped,
   parseJudgement,
   parseSuggestions,
@@ -180,5 +186,53 @@ describe('Claude', () => {
 
   it('compares the text of a card, not its HTML', () => {
     expect(plainText('<p>Mito&shy;</p><p><b>chondria</b> &amp; ATP</p>')).toBe('Mito&shy;\nchondria & ATP')
+  })
+})
+
+describe('pasting lists', () => {
+  it('takes one item per line, without bullets or numbers', () => {
+    expect(listLines('- Prophase\n2. Metaphase\r\n\n• Anaphase\nb) Telophase\n')).toEqual(['Prophase', 'Metaphase', 'Anaphase', 'Telophase'])
+  })
+
+  it('reads a matching pair from one line', () => {
+    expect(pairFromLine('Mitochondrium – Zellatmung')).toEqual({ left: 'Mitochondrium', right: 'Zellatmung' })
+    expect(pairFromLine('H: Hydrogen')).toEqual({ left: 'H', right: 'Hydrogen' })
+    expect(pairFromLine('Ribosom\tProteinsynthese')).toEqual({ left: 'Ribosom', right: 'Proteinsynthese' })
+    expect(pairFromLine('ATP')).toEqual({ left: 'ATP', right: '' })
+  })
+})
+
+describe('printing', () => {
+  it('prints the type that is easiest to tick on paper', () => {
+    expect(printedVariant([cloze, ordering, choice])).toBe(choice)
+    expect(printedVariant([cloze, ordering])).toBe(ordering)
+    expect(printedVariant([])).toBeNull()
+  })
+
+  it('gives the answer in the letters it was printed with', () => {
+    expect(printedAnswer(choice, 's')).toBe('Mitochondrion · Ribosome')
+    expect(printedAnswer(cloze, 's')).toBe('mitochondrion · ATP')
+    const order = printOrder(matching, 'seed')
+    // the right item of pair 1 is printed at the letter of its place in the shuffled column
+    expect(printedAnswer(matching, 'seed').split(', ')[0]).toBe(`1 → ${'ABC'[order.indexOf(0)]}`)
+    const steps = printOrder(ordering, 'seed')
+    expect(printedAnswer(ordering, 'seed').split(' → ').map((l) => (ordering as { steps: string[] }).steps[steps['ABCD'.indexOf(l)]])).toEqual([
+      'Prophase',
+      'Metaphase',
+      'Anaphase',
+      'Telophase'
+    ])
+  })
+})
+
+describe('other apps', () => {
+  it('turns an Anki cloze note into a card with a cloze type', () => {
+    expect(fromAnkiCloze('The {{c1::mitochondrion}} makes {{c2::<b>ATP</b>::energy}}.', '')).toEqual({
+      front: 'The […] makes [energy].',
+      back: 'The <b>mitochondrion</b> makes <b><b>ATP</b></b>.',
+      variants: [{ type: 'cloze', text: 'The {{mitochondrion}} makes {{ATP}}.' }]
+    })
+    expect(fromAnkiCloze('A {{c1::gap}}', 'Extra')?.back).toBe('A <b>gap</b><br><br>Extra')
+    expect(fromAnkiCloze('No cloze here', 'Back')).toBeNull()
   })
 })

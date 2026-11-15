@@ -85,11 +85,12 @@
 .item input { flex: 1; min-width: 0; }
 .item :global(.icon-button) { width: 2rem; height: 2rem; flex: none; border-color: transparent; background: none; color: var(--muted); }
 .addItem { justify-self: start; display: inline-flex; align-items: center; gap: 0.3333rem; padding: 0.2667rem 0.6667rem; font-size: 0.82rem; color: var(--muted); border-style: dashed; }
-.rightToggle {
-  display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; padding: 0; border-radius: 50%;
-  color: var(--muted); background: var(--surface-2);
+.tick {
+  display: grid; place-items: center; flex: none; width: 1.3333rem; height: 1.3333rem; padding: 0; border-radius: 0.3333rem;
+  border: 0.1333rem solid color-mix(in srgb, var(--muted) 60%, var(--border)); background: none; color: #fff;
 }
-.rightToggle.isRight, .rightToggle.isRight:hover:not(:disabled) { color: #fff; background: var(--good); border-color: var(--good); }
+.tick.ticked, .tick.ticked:hover:not(:disabled) { background: var(--good); border-color: var(--good); }
+.item input.rightText { border-color: color-mix(in srgb, var(--good) 55%, var(--border)); }
 .pairArrow { color: var(--muted); }
 .stepNumber { display: grid; place-items: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--surface-2); color: var(--muted); font-size: 0.78rem; font-weight: 600; }
 .fieldHint { color: var(--muted); font-size: 0.82rem; }

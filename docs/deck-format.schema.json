@@ -55,7 +55,16 @@
         "deck": { "type": "string", "description": "The uid of its deck." },
         "front": { "type": "string", "description": "HTML; images are <img src=\"<media name>\">." },
         "back": { "type": "string" },
-        "tags": { "type": "string", "description": "Separated by spaces." }
+        "tags": { "type": "string", "description": "Separated by spaces." },
+        "variants": {
+          "type": "array",
+          "description": "The card's other types (multiple choice, true/false, matching, cloze, ordering, typed answer), see src/shared/cardTypes.ts. Left out when it has none.",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "properties": { "type": { "enum": ["choice", "trueFalse", "matching", "cloze", "ordering", "typed"] } }
+          }
+        }
       }
     },
     "progressFile": {

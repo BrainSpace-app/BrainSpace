@@ -41,6 +41,14 @@ and suggests the rating; for typed answers Claude can judge what was meant.
       are kept. A switch on the right, "AI card types", lets AI make more types for each card added: the card is saved
       at once, the types follow in the background and are saved with it, and can be reviewed and edited afterwards,
       but need not be. Types show as tiles with an icon; in the card editor they are folded away until opened.
+- [ ] Deck files carry card types (an optional `variants` field, no new format version); CSV exports them as JSON in a
+      `types` column when there are some and imports them back; the Anki import turns cloze notes into cards with a
+      cloze type.
+- [ ] The PDF study sheet prints question and answer by default; "Quiz to tick" prints cards with other types as
+      tasks to tick, match, number or fill in, with the answers below or at the end.
+- [ ] Multiple choice is written as a list to tick, where several answers can be right; a pasted list fills in
+      several options (or steps, or pairs) at once.
+- [ ] The study questions and the card types editor load only when first needed.
 - [ ] MCP: `add_cards` and `update_card` take `variants`; card listings return them; `study_next` says how the card
       is shown. The card guide explains the types. The study assistant uses the same tools.
 - [ ] Tests cover validating variants, choosing the type, checking answers, the near-match of typed answers, the
@@ -56,6 +64,5 @@ and suggests the rating; for typed answers Claude can judge what was meant.
 
 ## Out of scope
 
-- Variants in deck files, CSV and Anki export (they are left out; the basic card is exported).
-- Variants in the PDF study sheet and the voice dialog mode (both keep using front and back).
+- Variants in the voice dialog mode (it keeps using front and back).
 - Rich formatting (formulas, images) inside variant fields.

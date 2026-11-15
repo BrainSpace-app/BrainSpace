@@ -79,6 +79,9 @@ export interface CardTypeSettings {
 
 export const CARD_TYPE_SETTING = 'cardTypes'
 
+/** The types the learner studies with, or all when none is chosen: what AI makes. */
+export const typesToGenerate = (enabled: readonly VariantType[]): VariantType[] => (enabled.length ? [...enabled] : [...VARIANT_TYPES])
+
 export const DEFAULT_CARD_TYPE_SETTINGS: CardTypeSettings = { enabled: [...VARIANT_TYPES], typeAnyCard: false, claudeChecks: true }
 
 export function readCardTypeSettings(stored: unknown): CardTypeSettings {
@@ -163,6 +166,19 @@ export function parseVariants(value: unknown): Variant[] {
   return value.map(parseVariant)
 }
 
+/** The items of a pasted list, one per line, without bullets or numbers ("- ", "1. ", "a) "). */
+export const listLines = (text: string): string[] =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)]|[a-z][.)])\s+/i, '').trim())
+    .filter(Boolean)
+
+/** "term – definition", "term: definition", "term = definition" or "term<tab>definition" as a matching pair. */
+export function pairFromLine(line: string): { left: string; right: string } {
+  const [left, ...rest] = line.split(/\s+[–—-]\s+|\t|:\s+|\s*=\s*/)
+  return { left: left.trim(), right: rest.join(' ').trim() }
+}
+
 // --- choosing ---
 
 /** How a card is shown while studying: as itself, or as one of its variants. */
@@ -222,6 +238,68 @@ export function shuffled<T>(items: readonly T[], seed: string): T[] {
     ;[out[i], out[j]] = [out[j], out[i]]
   }
   return out
+}
+
+// --- other apps ---
+
+const ANKI_CLOZE = /\{\{c\d+::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g
+
+/**
+ * An Anki cloze note (its Text field `front`, its Back Extra field `back`) as a BrainSpace card: the gaps shown as
+ * […] (or Anki's hint) on the front, the whole text with the answers in bold on the back, and a cloze variant to fill
+ * in while studying. Null when `front` has no cloze.
+ */
+export function fromAnkiCloze(front: string, back: string): { front: string; back: string; variants: Variant[] } | null {
+  if (!/\{\{c\d+::/.test(front)) return null
+  const shown = front.replace(ANKI_CLOZE, (_, _answer: string, hint?: string) => `[${hint?.trim() || '…'}]`)
+  const solved = front.replace(ANKI_CLOZE, (_, answer: string) => `<b>${answer}</b>`)
+  let variants: Variant[] = []
+  try {
+    variants = [parseVariant({ type: 'cloze', text: plainText(front).replace(ANKI_CLOZE, (_, answer: string) => `{{${answer.trim()}}}`) })]
+  } catch {
+    // a gap Anki allows that a cloze here does not, e.g. an empty one: the card stays front and back
+  }
+  return { front: shown, back: back.trim() ? `${solved}<br><br>${back}` : solved, variants }
+}
+
+// --- printing ---
+
+/** Which of a card's types a printed quiz uses: the first that is ticked on paper most easily. */
+const PRINT_ORDER: readonly VariantType[] = ['choice', 'trueFalse', 'matching', 'ordering', 'cloze', 'typed']
+
+export const printedVariant = (variants: readonly Variant[]): Variant | null =>
+  PRINT_ORDER.map((type) => variants.find((v) => v.type === type)).find((v) => v !== undefined) ?? null
+
+export const LETTERS = 'ABCDEFGHIJKL'
+
+/**
+ * How a printed quiz lays out its items, shuffled by `seed` as on screen: for matching the order of the right
+ * column, for ordering the order of the steps, as indexes into the variant's own list.
+ */
+export function printOrder(variant: Variant, seed: string): number[] {
+  if (variant.type === 'choice') return shuffled(variant.options.map((_, i) => i), seed)
+  if (variant.type === 'matching') return shuffled(variant.pairs.map((_, i) => i), seed)
+  if (variant.type === 'ordering') return shuffled(variant.steps.map((_, i) => i), seed)
+  return []
+}
+
+/** The answer to a printed quiz, in the letters and numbers it was printed with. */
+export function printedAnswer(variant: Variant, seed: string): string {
+  const order = printOrder(variant, seed)
+  switch (variant.type) {
+    case 'choice':
+      return variant.options.filter((o) => o.correct).map((o) => o.text).join(' · ')
+    case 'trueFalse':
+      return variant.correct ? 'True' : 'False'
+    case 'matching':
+      return variant.pairs.map((_, i) => `${i + 1} → ${LETTERS[order.indexOf(i)]}`).join(', ')
+    case 'ordering':
+      return variant.steps.map((_, step) => LETTERS[order.indexOf(step)]).join(' → ')
+    case 'cloze':
+      return clozeGaps(variant.text).join(' · ')
+    case 'typed':
+      return variant.answer
+  }
 }
 
 // --- checking ---

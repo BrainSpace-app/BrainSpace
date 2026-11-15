@@ -30,11 +30,14 @@ free name and show the file), Anki `.apkg` import (including images, the learnin
 Card types (`src/shared/cardTypes.ts`): besides its front and back, a card can have variants: multiple choice,
 true/false, matching, cloze (gaps written `{{answer}}`), ordering and typed answer. They are edited in the card
 editor and in Add cards (Advanced), by hand or with "Suggest with AI"; with "AI card types" switched on in Add
-cards, AI makes them for each card added, to review afterwards if you like, and through MCP (`add_cards` and `update_card` take
-`variants`). A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
+cards, AI makes them for each card added, to review afterwards if you like. Through MCP, `add_cards` and
+`update_card` take `variants`. A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
 variants, among the types enabled in Settings › Card types. BrainSpace checks the answer and suggests a rating, which
 Enter accepts. Typed answers that match apart from case, accents or a typo count as right; otherwise Claude judges
-them when "Claude checks typed answers" is on. Variants are not part of deck files, CSV or the PDF study sheet.
+them when "Claude checks typed answers" is on. Deck files carry the card types, CSV exports them as JSON in a
+`types` column (only when there are some), and the Anki import turns cloze notes into cards with a cloze type. The
+PDF study sheet prints question and answer by default; "Quiz to tick" prints cards with other types as tasks to tick,
+match, number or fill in, with the answers below or at the end. The voice dialog mode keeps using front and back.
 
 "Print as PDF…" (in a deck's ⋯ menu, its right-click menu, or File › ⌘P) saves the deck with its subdecks as a
 study sheet: a cover page with the topics, then every card with its answer below it or, to test yourself, the

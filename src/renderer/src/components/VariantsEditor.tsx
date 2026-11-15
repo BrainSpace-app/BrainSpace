@@ -1,6 +1,6 @@
 import { CheckIcon, LoaderCircleIcon, PencilIcon, PlusIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { TYPE_LABELS, VARIANT_TYPES, parseVariant, variantSummary, type Variant, type VariantType } from '../../../shared/cardTypes'
+import { TYPE_LABELS, VARIANT_TYPES, listLines, typesToGenerate, pairFromLine, parseVariant, variantSummary, type Variant, type VariantType } from '../../../shared/cardTypes'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/CardTypes.module.css'
 import { useCardTypeSettings } from './CardTypeSettings'
@@ -23,9 +23,6 @@ function blank(type: VariantType): Variant {
       return { type, question: '', answer: '' }
   }
 }
-
-/** The types the learner studies with, or all when none is chosen: what AI makes. */
-export const typesToGenerate = (enabled: readonly VariantType[]): VariantType[] => (enabled.length ? [...enabled] : [...VARIANT_TYPES])
 
 /**
  * A card's other types (variants, shared/cardTypes.ts) as tiles: add one by hand with the type chips, or let AI
@@ -270,7 +267,8 @@ function ItemList<T>({
   onChange,
   make,
   render,
-  addLabel
+  addLabel,
+  fromLine
 }: {
   items: T[]
   min: number
@@ -278,11 +276,34 @@ function ItemList<T>({
   make: () => T
   render: (item: T, set: (item: T) => void, index: number) => ReactNode
   addLabel: string
+  /** Turns a pasted line into an item: a list pasted into a field becomes one item per line. */
+  fromLine: (line: string) => T
 }) {
+  /** Several pasted lines fill this item and the empty ones after it, and add more as needed (at most 12). */
+  const paste = (at: number, text: string): boolean => {
+    const lines = listLines(text)
+    if (lines.length < 2) return false
+    const next = [...items]
+    let i = at
+    for (const line of lines) {
+      while (i < next.length && i !== at && !isEmpty(next[i])) i++
+      if (i >= 12) break
+      next[i] = fromLine(line)
+      i++
+    }
+    onChange(next)
+    return true
+  }
   return (
     <div className={styles.items}>
       {items.map((item, i) => (
-        <div key={i} className={styles.item}>
+        <div
+          key={i}
+          className={styles.item}
+          onPaste={(e) => {
+            if ((e.target as HTMLElement).tagName === 'INPUT' && paste(i, e.clipboardData.getData('text/plain'))) e.preventDefault()
+          }}
+        >
           {render(item, (next) => onChange(items.map((old, j) => (j === i ? next : old))), i)}
           {items.length > min && (
             <button type="button" className="icon-button" title="Remove" onClick={() => onChange(items.filter((_, j) => j !== i))}>
@@ -300,6 +321,10 @@ function ItemList<T>({
   )
 }
 
+/** Whether a list item has nothing typed in yet. */
+const isEmpty = (item: unknown): boolean =>
+  typeof item === 'string' ? !item.trim() : Object.values(item as Record<string, unknown>).every((v) => typeof v !== 'string' || !v.trim())
+
 const OPTIONAL_QUESTION = "Question · empty asks the card's front"
 
 function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: Variant) => void }) {
@@ -308,24 +333,35 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
       return (
         <>
           <input autoFocus placeholder={OPTIONAL_QUESTION} value={draft.question} onChange={(e) => onChange({ ...draft, question: e.target.value })} />
+          <span className={styles.fieldHint}>
+            Tick every right answer; several can be right. Paste a list to fill in several options at once.
+          </span>
           <ItemList
             items={draft.options}
             min={2}
             addLabel="Option"
             make={() => ({ text: '', correct: false })}
+            fromLine={(text) => ({ text, correct: false })}
             onChange={(options) => onChange({ ...draft, options })}
             render={(option, set, i) => (
               <>
                 <button
                   type="button"
-                  className={`${styles.rightToggle} ${option.correct ? styles.isRight : ''}`}
-                  aria-pressed={option.correct}
-                  title={option.correct ? 'Right answer' : 'Wrong answer · click to mark as right'}
+                  role="checkbox"
+                  className={`${styles.tick} ${option.correct ? styles.ticked : ''}`}
+                  aria-checked={option.correct}
+                  aria-label={`Option ${i + 1} is right`}
+                  title={option.correct ? 'Right · click to make it wrong' : 'Wrong · click to make it right'}
                   onClick={() => set({ ...option, correct: !option.correct })}
                 >
-                  {option.correct ? <CheckIcon size={14} /> : <XIcon size={14} />}
+                  {option.correct && <CheckIcon size={13} strokeWidth={3} />}
                 </button>
-                <input placeholder={option.correct ? 'Right answer' : `Wrong answer ${i}`} value={option.text} onChange={(e) => set({ ...option, text: e.target.value })} />
+                <input
+                  className={option.correct ? styles.rightText : ''}
+                  placeholder={`Option ${i + 1}`}
+                  value={option.text}
+                  onChange={(e) => set({ ...option, text: e.target.value })}
+                />
               </>
             )}
           />
@@ -360,6 +396,7 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
             min={2}
             addLabel="Pair"
             make={() => ({ left: '', right: '' })}
+            fromLine={pairFromLine}
             onChange={(pairs) => onChange({ ...draft, pairs })}
             render={(pair, set, i) => (
               <>
@@ -389,6 +426,7 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
             min={3}
             addLabel="Step"
             make={() => ''}
+            fromLine={(line) => line}
             onChange={(steps) => onChange({ ...draft, steps })}
             render={(step, set, i) => (
               <>
@@ -397,7 +435,7 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
               </>
             )}
           />
-          <span className={styles.fieldHint}>In the right order; they are shuffled while studying.</span>
+          <span className={styles.fieldHint}>In the right order; they are shuffled while studying. Paste a list to fill in all steps.</span>
         </>
       )
     case 'typed':

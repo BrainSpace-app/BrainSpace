@@ -4,6 +4,7 @@ import { decompress } from 'fzstd'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fromAnkiCloze } from '../shared/cardTypes'
 import type { ImportRow } from '../shared/csv'
 import { progressFromAnki, type AnkiCard, type AnkiReview } from './ankiSchedule'
 import { mediaRefs, safeMediaName } from './media'
@@ -119,13 +120,23 @@ export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: 
     const rows: ImportRow[] = []
     let skipped = 0
     for (const note of notes) {
-      const [front, ...rest] = note.flds.split('\x1f')
-      const back = rest.join('\n\n')
+      const [text, ...rest] = note.flds.split('\x1f')
+      // a cloze note becomes a card with a cloze type (shared/cardTypes.ts); its Back Extra field is often empty
+      const cloze = fromAnkiCloze(text ?? '', rest.join('\n\n'))
+      const front = cloze?.front ?? text
+      const back = cloze?.back ?? rest.join('\n\n')
       if (!front?.trim() || !back.trim()) { skipped++; continue }
       // a card in a filtered deck belongs to its original deck
       const deckId = note.odid || note.did
       const progress = progressFromAnki(note, reviews.get(note.cid) ?? [], crt) ?? undefined
-      rows.push({ front, back, tags: note.tags.trim(), deck: decks[String(deckId)]?.name ?? 'Imported Anki', progress })
+      rows.push({
+        front,
+        back,
+        tags: note.tags.trim(),
+        deck: decks[String(deckId)]?.name ?? 'Imported Anki',
+        progress,
+        ...(cloze?.variants.length && { variants: cloze.variants })
+      })
     }
     return { rows, skipped, media: wantedMedia(entries.media, rows) }
   } finally {

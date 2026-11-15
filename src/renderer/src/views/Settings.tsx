@@ -150,9 +150,9 @@ export function Settings({
           <button onClick={() => run(() => backup(notify))}>Back up database</button>
         </div>
         <p className="muted small">
-          The Anki import keeps note fields, images and the deck hierarchy; templates, cloze rendering and review history
-          are not imported. CSV export contains the cards only; a database backup also keeps scheduling and review
-          history.
+          The Anki import keeps note fields, images and the deck hierarchy, and turns cloze notes into cards with a cloze
+          type; templates are not imported. CSV export contains the cards and their card types; a database backup also
+          keeps scheduling and review history.
         </p>
       </section>
     </div>

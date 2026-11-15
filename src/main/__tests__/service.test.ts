@@ -1084,6 +1084,22 @@ describe('card types', () => {
     expect(() => service.setCardVariants(card.id, [{ type: 'typed', question: '', answer: '' }])).toThrow(/empty/)
   })
 
+  it('exports card types to CSV only when there are some, and imports them back', () => {
+    add('Plain')
+    expect(service.exportText(null).text.split('\n')[0]).toBe('front,back,tags,deck')
+    service.addCard({ deckId: 1, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    const { text } = service.exportText(null)
+    expect(text.split('\n')[0]).toBe('front,back,tags,deck,types')
+    const other = new Store(join(dir, 'other.db'))
+    try {
+      new Service(other, () => now).importText(text, 1)
+      expect(other.getCard(2)?.variants).toEqual([quiz])
+      expect(other.getCard(1)?.variants).toEqual([])
+    } finally {
+      other.close()
+    }
+  })
+
   it('adds cards with variants in a batch', () => {
     service.addCards('Biology', [{ front: 'What makes ATP?', back: 'Mitochondria', variants: [quiz] }])
     expect(service.searchCards('ATP', null)[0].variants).toEqual([quiz])
