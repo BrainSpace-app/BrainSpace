@@ -388,7 +388,8 @@ kbd {
 .heatmap-stats b { color: var(--good); margin-left: 0.2667rem; }
 
 /* subdeck tiles */
-.deck-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(16.6667rem, 1fr)); gap: 1.0667rem; }
+/* fixed-width cards: stretching them to fill the row made them grow and snap back while the window was resized */
+.deck-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 19rem)); gap: 1.0667rem; }
 .deck-tiles.list { grid-template-columns: 1fr; gap: 0.5333rem; }
 .deck-tile {
   display: grid; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);

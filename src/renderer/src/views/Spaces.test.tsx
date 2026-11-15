@@ -32,6 +32,7 @@ let root: Root
 let host: HTMLElement
 let api: { [K in 'createSpace' | 'createCollection' | 'renameCollection' | 'deleteCollection' | 'moveSpaceToCollection']: ReturnType<typeof vi.fn> }
 let reload: ReturnType<typeof vi.fn<() => Promise<void>>>
+let openSpace: ReturnType<typeof vi.fn<(id: number) => void>>
 
 beforeEach(() => {
   api = {
@@ -43,6 +44,7 @@ beforeEach(() => {
   }
   ;(window as unknown as { api: Partial<BrainSpaceApi> }).api = api as unknown as Partial<BrainSpaceApi>
   reload = vi.fn<() => Promise<void>>(() => Promise.resolve())
+  openSpace = vi.fn<(id: number) => void>()
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -53,7 +55,7 @@ beforeEach(() => {
         collections={collections}
         decks={[]}
         notes={[]}
-        onOpenSpace={() => {}}
+        onOpenSpace={openSpace}
         onOpenDeck={() => {}}
         onOpenNote={() => {}}
         onStudy={() => {}}
@@ -156,6 +158,15 @@ describe('start screen collections', () => {
     expect(api.createCollection).toHaveBeenCalledWith('Hobbies')
     expect(reload).toHaveBeenCalled()
     expect(document.querySelector('#new-collection-name')).toBeNull()
+  })
+
+  it('opens a space from anywhere on its card, but not from its menu', async () => {
+    const card = menuButton('Spanish').closest<HTMLElement>('[data-slot="card"]')!
+    act(() => card.querySelector<HTMLElement>('[data-slot="card-footer"]')!.click())
+    expect(openSpace).toHaveBeenCalledTimes(1)
+    expect(openSpace).toHaveBeenCalledWith(12)
+    await pick(menuButton('Spanish'), 'Move to Languages')
+    expect(openSpace).toHaveBeenCalledTimes(1)
   })
 
   it('moves a space between collections from its tile menu', async () => {

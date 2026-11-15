@@ -6,6 +6,7 @@ import { ChevronIcon, MoreIcon, NoteIcon, PlusIcon } from '../components/Icons'
 import { SpaceBadge } from '../components/SpaceBadge'
 import { Button } from '../components/shadcn/button'
 import { ButtonGroup } from '../components/shadcn/button-group'
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../components/shadcn/card'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/shadcn/dialog'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../components/shadcn/collapsible'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/shadcn/dropdown-menu'
@@ -381,8 +382,8 @@ function SpaceTile({
   const others = collections.filter((c) => c.id !== s.collectionId)
   const inOne = collections.some((c) => c.id === s.collectionId)
   return (
-    <div
-      className={`${styles.tileWrap} ${dragging ? styles.dragging : ''}`}
+    <Card
+      className={`${styles.tile} ${dragging ? styles.dragging : ''}`}
       draggable={collections.length > 0}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = 'move'
@@ -390,45 +391,59 @@ function SpaceTile({
         onDragStart()
       }}
       onDragEnd={onDragEnd}
+      // a click anywhere opens the space, except in its ⋯ menu (whose items React bubbles here from their portal)
+      onClick={(e) => {
+        const target = e.target as Element
+        if (e.currentTarget.contains(target) && !target.closest('[data-slot="card-action"]')) onOpen()
+      }}
     >
-      <button className={styles.tile} onClick={onOpen}>
-        <span className={styles.tileHead}>
+      <CardHeader className={styles.tileHeader}>
+        <div className={styles.tileHead}>
           <SpaceBadge space={s} />
-          <span className={styles.tileName}>
-            <span>{s.name}</span>
-            {s.examDate !== null && <span className={styles.small}>{examText(s.examDate)}</span>}
-          </span>
-        </span>
+          <div className={styles.tileName}>
+            <CardTitle className={styles.tileTitle}>
+              {/* for the keyboard; its click reaches the card's */}
+              <button className={styles.tileOpen}>{s.name}</button>
+            </CardTitle>
+            {s.examDate !== null && <CardDescription>{examText(s.examDate)}</CardDescription>}
+          </div>
+        </div>
+        {collections.length > 0 && (
+          <CardAction className={styles.tileAction}>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" className={styles.tileMenu} aria-label={`${s.name}: more`} title="More">
+                  <MoreIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {others.map((c) => (
+                  <DropdownMenuItem key={c.id} onSelect={() => onMove(c)}>
+                    Move to {c.name}
+                  </DropdownMenuItem>
+                ))}
+                {inOne && <DropdownMenuItem onSelect={() => onMove(null)}>Remove from collection</DropdownMenuItem>}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </CardAction>
+        )}
+      </CardHeader>
+      <CardContent className={styles.tileBody}>
         <span className={styles.tileCounts}>
           {plural(s.total, 'card')} · {plural(s.deckIds.length, 'deck')} · {plural(s.noteCount, 'note')}
         </span>
-        <span className={styles.learned}>
-          <span className={styles.learnedRow}>
+        <div className={styles.learned}>
+          <div className={styles.learnedRow}>
             <span>Learned</span>
             <span>{learned}%</span>
-          </span>
+          </div>
           <Progress value={learned} color={s.color} aria-label={`${s.name}: ${learned}% learned`} />
-        </span>
+        </div>
+      </CardContent>
+      <CardFooter className={styles.tileFooter}>
         <span className={due ? styles.due : styles.done}>{due ? `${plural(due, 'card')} to review` : 'All done for today'}</span>
-      </button>
-      {collections.length > 0 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className={styles.tileMenu} aria-label={`${s.name}: more`} title="More">
-              <MoreIcon />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {others.map((c) => (
-              <DropdownMenuItem key={c.id} onSelect={() => onMove(c)}>
-                Move to {c.name}
-              </DropdownMenuItem>
-            ))}
-            {inOne && <DropdownMenuItem onSelect={() => onMove(null)}>Remove from collection</DropdownMenuItem>}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-    </div>
+      </CardFooter>
+    </Card>
   )
 }
 

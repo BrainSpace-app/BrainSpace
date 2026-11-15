@@ -15,24 +15,32 @@
 .continueText { flex: 1 1 17rem; min-width: 0; }
 .continueTitle { margin-top: 0.1333rem; font-size: 1.3333rem; font-weight: 600; }
 
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16.6667rem, 1fr)); gap: 1.0667rem; }
+/* fixed-width cards: stretching them to fill the row made them grow and snap back while the window was resized */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 23rem), 23rem)); gap: 1.0667rem; }
+/* a space's card (shadcn Card): a click anywhere on it opens the space */
 .tile {
-  display: flex; flex-direction: column; gap: 0.9333rem; min-height: 13.3333rem; padding: 1.3333rem;
-  border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface); color: var(--text);
-  font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s;
+  min-height: 13.3333rem; cursor: pointer; gap: 0.9333rem; padding-block: 1.3333rem;
+  transition: border-color 0.15s, background 0.15s;
 }
-button.tile:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
-.tile:focus-visible, .outsideTrigger:focus-visible, .outsideOpen:focus-visible {
+.tile:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
+.tile:has(.tileOpen:focus-visible), .outsideTrigger:focus-visible, .outsideOpen:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
-.tileHead { display: flex; align-items: center; gap: 0.8rem; }
-.tileName { display: flex; flex-direction: column; min-width: 0; font-size: 1.1333rem; font-weight: 600; }
-.tileName > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tileHeader, .tileBody, .tileFooter { padding-inline: 1.3333rem; }
+.tileBody { display: flex; flex-direction: column; gap: 0.9333rem; }
+.tileFooter { margin-top: auto; }
+.tileOpen {
+  display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; outline: none;
+}
+.tileHead { display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
+.tileName { display: flex; flex-direction: column; min-width: 0; }
+.tileTitle { min-width: 0; }
 .tileCounts { color: color-mix(in srgb, var(--text) 80%, var(--muted)); font-size: 0.9333rem; }
 .learned { display: flex; flex-direction: column; gap: 0.4rem; }
 .learnedRow { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.8667rem; }
-.due { margin-top: auto; color: var(--accent); font-size: 0.9333rem; font-weight: 600; }
-.done { margin-top: auto; color: var(--good); font-size: 0.9333rem; font-weight: 600; }
+.due { color: var(--accent); font-size: 0.9333rem; font-weight: 600; }
+.done { color: var(--good); font-size: 0.9333rem; font-weight: 600; }
 
 .formButtons { display: flex; gap: 0.5333rem; justify-content: flex-end; flex-wrap: wrap; }
 
@@ -79,11 +87,8 @@ button.tile:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--bor
 .sectionTitle { margin: 0; padding-bottom: 0.4rem; border-bottom: 1px solid var(--border); font-size: 1.3333rem; font-weight: 600; }
 .empty { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 0.9333rem; }
 
-.tileWrap { position: relative; display: flex; }
-.tileWrap > .tile { flex: 1; min-width: 0; }
-.tileMenu { position: absolute; top: 0.8rem; right: 0.8rem; opacity: 0; transition: opacity 0.15s; }
-.tileWrap:hover .tileMenu, .tileMenu:focus-visible, .tileMenu[data-state='open'] { opacity: 1; }
-.tileWrap .tileName { padding-right: 1.6rem; }
+.tileMenu { opacity: 0; transition: opacity 0.15s; }
+.tile:hover .tileMenu, .tileMenu:focus-visible, .tileMenu[data-state='open'] { opacity: 1; }
 
 .dragging { opacity: 0.45; }
 .dropOver {
