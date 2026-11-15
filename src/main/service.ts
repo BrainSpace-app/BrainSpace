@@ -249,6 +249,12 @@ export class Service {
     this.store.updateCard(id, cleanCard(input))
   }
 
+  /** Replaces a card's variants, e.g. after Claude made them for a card just added. */
+  setCardVariants(id: number, variants: Variant[]): void {
+    const card = this.getCard(id)
+    this.store.updateCard(id, { deckId: card.deckId, front: card.front, back: card.back, tags: card.tags, variants: parseVariants(variants) })
+  }
+
   // Deleting, suspending and resetting return a token that `undoChange` takes to put the cards back.
 
   deleteCards(ids: number[]): number {

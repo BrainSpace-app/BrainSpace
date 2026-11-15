@@ -37,6 +37,10 @@ and suggests the rating; for typed answers Claude can judge what was meant.
 - [ ] The card editor and "Add cards" have a Variants section: add, edit and remove each type by hand, and
       "Suggest with Claude", which proposes variants for the front and back that the user keeps or discards before
       saving.
+- [ ] "Add cards" starts simple (deck, front, back) and switches to Advanced for tags and card types; both choices
+      are kept. A switch on the right, "AI card types", lets AI make more types for each card added: the card is saved
+      at once, the types follow in the background and are saved with it, and can be reviewed and edited afterwards,
+      but need not be. Types show as tiles with an icon; in the card editor they are folded away until opened.
 - [ ] MCP: `add_cards` and `update_card` take `variants`; card listings return them; `study_next` says how the card
       is shown. The card guide explains the types. The study assistant uses the same tools.
 - [ ] Tests cover validating variants, choosing the type, checking answers, the near-match of typed answers, the

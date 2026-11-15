@@ -14,6 +14,9 @@ import { CardContent } from './CardContent'
 import { ChevronIcon, EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
 import { VariantsEditor } from './VariantsEditor'
+import { CardTypeIcon } from './CardTypeIcon'
+import { ChevronRightIcon } from 'lucide-react'
+import typeStyles from '../css/CardTypes.module.css'
 import { DialogButtons, IconButton } from './ui'
 
 const PAGE = 200
@@ -527,7 +530,7 @@ function CardForm({
         Deck
         <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />
       </label>
-      <VariantsEditor front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
+      <CardTypesSection front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
       <p className="muted small">
         Reviewed {card.reps} times{card.lapses > 0 ? `, forgotten ${card.lapses} times` : ''}.
       </p>
@@ -542,6 +545,29 @@ function CardForm({
         )}
         <DialogButtons onCancel={onCancel} onConfirm={save} />
       </div>
+    </div>
+  )
+}
+
+/** The card's other types, folded away until wanted: most cards are fine as they are. */
+function CardTypesSection(props: Parameters<typeof VariantsEditor>[0]) {
+  const [open, setOpen] = useState(props.variants.length > 0)
+  return (
+    <div className={typeStyles.section}>
+      <button type="button" className={typeStyles.disclosure} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRightIcon size={15} className={open ? typeStyles.turned : ''} />
+        Card types
+        {props.variants.length > 0 ? (
+          <span className={typeStyles.typeIcons}>
+            {props.variants.map((v, i) => (
+              <CardTypeIcon key={i} type={v.type} size={13} />
+            ))}
+          </span>
+        ) : (
+          <em className="hint">optional · multiple choice, cloze, …</em>
+        )}
+      </button>
+      {open && <VariantsEditor {...props} />}
     </div>
   )
 }

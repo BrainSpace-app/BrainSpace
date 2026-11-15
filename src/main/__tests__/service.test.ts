@@ -1076,8 +1076,12 @@ describe('card types', () => {
     const token = service.deleteCards([card.id])
     service.undoChange(token)
     expect(service.getCard(card.id).variants).toEqual([quiz])
-    service.updateCard(card.id, { deckId: 1, front: 'x', back: 'y', tags: '', variants: [] })
+    service.updateCard(card.id, { deckId: 1, front: 'x', back: 'y', tags: 'cell', variants: [] })
     expect(service.getCard(card.id).variants).toEqual([])
+    // setting only the variants keeps the rest of the card
+    service.setCardVariants(card.id, [quiz])
+    expect(service.getCard(card.id)).toMatchObject({ front: 'x', back: 'y', tags: 'cell', variants: [quiz] })
+    expect(() => service.setCardVariants(card.id, [{ type: 'typed', question: '', answer: '' }])).toThrow(/empty/)
   })
 
   it('adds cards with variants in a batch', () => {

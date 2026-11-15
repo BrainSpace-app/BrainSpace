@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { CheckIcon, LoaderCircleIcon, PencilIcon, PlusIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { TYPE_LABELS, VARIANT_TYPES, parseVariant, variantSummary, type Variant, type VariantType } from '../../../shared/cardTypes'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/CardTypes.module.css'
 import { useCardTypeSettings } from './CardTypeSettings'
+import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
 
 /** A new variant of a type, to fill in. */
 function blank(type: VariantType): Variant {
@@ -22,9 +24,12 @@ function blank(type: VariantType): Variant {
   }
 }
 
+/** The types the learner studies with, or all when none is chosen: what AI makes. */
+export const typesToGenerate = (enabled: readonly VariantType[]): VariantType[] => (enabled.length ? [...enabled] : [...VARIANT_TYPES])
+
 /**
- * A card's variants: other ways to ask it while studying (shared/cardTypes.ts). Each is added and edited by hand, or
- * suggested by Claude from the card's front and back, and kept or discarded before the card is saved.
+ * A card's other types (variants, shared/cardTypes.ts) as tiles: add one by hand with the type chips, or let AI
+ * suggest some, which are kept or discarded one by one. Each tile opens into its few fields to edit.
  */
 export function VariantsEditor({
   front,
@@ -40,17 +45,17 @@ export function VariantsEditor({
   notify: Notify
 }) {
   const [settings] = useCardTypeSettings()
-  /** The variant being edited: its index, or `variants.length` for a new one. */
+  /** The tile open for editing: an index in `variants`, or `variants.length` for a new one. */
   const [editing, setEditing] = useState<{ index: number; draft: Variant; error: string | null } | null>(null)
   const [suggested, setSuggested] = useState<Variant[]>([])
   const [suggesting, setSuggesting] = useState(false)
+  const canAsk = front.trim() !== '' && back.trim() !== ''
 
   const save = (): void => {
     if (!editing) return
     try {
-      const variant = parseVariant(editing.draft)
       const next = [...variants]
-      next[editing.index] = variant
+      next[editing.index] = parseVariant(editing.draft)
       onChange(next)
       setEditing(null)
     } catch (e) {
@@ -60,130 +65,205 @@ export function VariantsEditor({
 
   const suggest = (): void => {
     setSuggesting(true)
-    // the types the learner studies with, or all when none is chosen
-    const types = settings.enabled.length ? settings.enabled : [...VARIANT_TYPES]
     window.api
-      .suggestVariants(front, back, types)
+      .suggestVariants(front, back, typesToGenerate(settings.enabled))
       .then(setSuggested, (e) => notify(errorMessage(e), 'error'))
       .finally(() => setSuggesting(false))
   }
 
-  const keep = (variant: Variant): void => {
-    onChange([...variants, variant])
-    setSuggested((s) => s.filter((v) => v !== variant))
-  }
+  const form = editing && (
+    <VariantForm
+      draft={editing.draft}
+      error={editing.error}
+      isNew={editing.index >= variants.length}
+      onChange={(draft) => setEditing({ ...editing, draft, error: null })}
+      onCancel={() => setEditing(null)}
+      onSave={save}
+    />
+  )
 
   return (
     <div className={styles.editor}>
-      <div className={styles.editorHead}>
-        <span>
-          Variants <em className="hint">optional · other ways to ask this card while studying</em>
-        </span>
-        <div className={styles.headActions}>
-          <select
-            aria-label="Add a variant"
-            value=""
-            onChange={(e) => {
-              const type = e.target.value as VariantType
-              if (type) setEditing({ index: variants.length, draft: blank(type), error: null })
-            }}
-          >
-            <option value="">Add…</option>
-            {VARIANT_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {TYPE_LABELS[type]}
-              </option>
-            ))}
-          </select>
-          <button type="button" disabled={suggesting || !front.trim() || !back.trim()} onClick={suggest} title="Claude suggests variants from the front and back">
-            {suggesting ? 'Asking Claude…' : 'Suggest with Claude'}
-          </button>
-        </div>
+      {variants.length === 0 && suggested.length === 0 && !editing && (
+        <p className={styles.empty}>Ask this card in other ways while studying. Add a type below, or let AI suggest some.</p>
+      )}
+
+      <div className={styles.tiles}>
+        {variants.map((variant, index) =>
+          editing?.index === index ? (
+            <div key={index}>{form}</div>
+          ) : (
+            <VariantTile
+              key={index}
+              variant={variant}
+              actions={
+                <>
+                  <button type="button" className="icon-button" title="Edit" onClick={() => setEditing({ index, draft: variant, error: null })}>
+                    <PencilIcon size={15} />
+                  </button>
+                  <button type="button" className="icon-button" title="Remove" onClick={() => onChange(variants.filter((_, i) => i !== index))}>
+                    <Trash2Icon size={15} />
+                  </button>
+                </>
+              }
+            />
+          )
+        )}
+        {editing && editing.index >= variants.length && form}
+
+        {suggested.map((variant, i) => (
+          <VariantTile
+            key={`s${i}`}
+            variant={variant}
+            suggested
+            actions={
+              <>
+                <button type="button" className="icon-button" title="Discard" onClick={() => setSuggested((s) => s.filter((v) => v !== variant))}>
+                  <XIcon size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={styles.keep}
+                  onClick={() => {
+                    onChange([...variants, variant])
+                    setSuggested((s) => s.filter((v) => v !== variant))
+                  }}
+                >
+                  <CheckIcon size={14} /> Keep
+                </button>
+              </>
+            }
+          />
+        ))}
       </div>
 
-      {variants.length > 0 && (
-        <ul className={styles.variantList}>
-          {variants.map((variant, index) => (
-            <li key={index} className={styles.variantRow}>
-              <span className={styles.typeTag}>{TYPE_LABELS[variant.type]}</span>
-              <span className={styles.summary}>{variantSummary(variant)}</span>
-              <button type="button" onClick={() => setEditing({ index, draft: variant, error: null })}>
-                Edit
-              </button>
-              <button type="button" onClick={() => onChange(variants.filter((_, i) => i !== index))}>
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {suggested.length > 0 && (
-        <div className={styles.suggested}>
-          <div className={styles.editorHead}>
-            <span>Suggested by Claude</span>
-            <div className="row-actions">
-              <button type="button" onClick={() => setSuggested([])}>
-                Discard all
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => {
-                  onChange([...variants, ...suggested])
-                  setSuggested([])
-                }}
-              >
-                Keep all
-              </button>
-            </div>
-          </div>
-          <ul className={styles.variantList}>
-            {suggested.map((variant, i) => (
-              <li key={i} className={styles.variantRow}>
-                <span className={styles.typeTag}>{TYPE_LABELS[variant.type]}</span>
-                <span className={styles.summary}>{variantSummary(variant)}</span>
-                <button type="button" onClick={() => setSuggested((s) => s.filter((v) => v !== variant))}>
-                  Discard
-                </button>
-                <button type="button" onClick={() => keep(variant)}>
-                  Keep
-                </button>
-              </li>
-            ))}
-          </ul>
+      {suggested.length > 1 && (
+        <div className={styles.suggestBar}>
+          <span>
+            <SparklesIcon size={14} /> {suggested.length} suggestions
+          </span>
+          <button type="button" onClick={() => setSuggested([])}>
+            Discard all
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              onChange([...variants, ...suggested])
+              setSuggested([])
+            }}
+          >
+            Keep all
+          </button>
         </div>
       )}
 
-      {editing && (
-        <div
-          className={styles.variantForm}
-          // Enter in a field saves the variant, instead of submitting the card's form around it
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && (e.target as HTMLElement).tagName === 'INPUT') {
-              e.preventDefault()
-              save()
-            }
-          }}
-        >
-          <strong>{TYPE_LABELS[editing.draft.type]}</strong>
-          <VariantFields draft={editing.draft} onChange={(draft) => setEditing({ ...editing, draft, error: null })} />
-          {editing.error && <p className={styles.error}>{editing.error}</p>}
-          <div className="row-actions">
-            <button type="button" onClick={() => setEditing(null)}>
-              Cancel
-            </button>
-            <button type="button" className="primary" onClick={save}>
-              {editing.index < variants.length ? 'Update variant' : 'Add variant'}
-            </button>
+      {!editing && (
+        <div className={styles.addRow}>
+          <div className={styles.chips}>
+            {VARIANT_TYPES.map((type) => (
+              <button
+                key={type}
+                type="button"
+                className={styles.chip}
+                title={`Add: ${TYPE_HINTS[type]}`}
+                onClick={() => setEditing({ index: variants.length, draft: blank(type), error: null })}
+              >
+                <CardTypeIcon type={type} size={14} />
+                {TYPE_LABELS[type]}
+              </button>
+            ))}
           </div>
+          <button
+            type="button"
+            className={styles.aiButton}
+            disabled={suggesting || !canAsk}
+            title={canAsk ? 'AI suggests card types from the front and back' : 'Fill in the front and back first'}
+            onClick={suggest}
+          >
+            {suggesting ? <LoaderCircleIcon size={15} className={styles.spin} /> : <SparklesIcon size={15} />}
+            {suggesting ? 'Thinking…' : 'Suggest with AI'}
+          </button>
         </div>
       )}
     </div>
   )
 }
 
-/** A list of text items that can grow and shrink. */
+/** A variant at a glance: its type's icon and name, and what it asks. */
+export function VariantTile({ variant, actions, suggested }: { variant: Variant; actions?: ReactNode; suggested?: boolean }) {
+  return (
+    <div className={`${styles.tile} ${suggested ? styles.tileSuggested : ''}`}>
+      <span className={styles.tileIcon}>
+        <CardTypeIcon type={variant.type} size={16} />
+      </span>
+      <span className={styles.tileText}>
+        <span className={styles.tileLabel}>
+          {TYPE_LABELS[variant.type]}
+          {suggested && <em> · suggested</em>}
+        </span>
+        <span className={styles.tileSummary}>{variantSummary(variant)}</span>
+      </span>
+      {actions && <span className={styles.tileActions}>{actions}</span>}
+    </div>
+  )
+}
+
+/** The fields of one variant, in a tile opened for editing. Enter in a field saves it. */
+function VariantForm({
+  draft,
+  error,
+  isNew,
+  onChange,
+  onCancel,
+  onSave
+}: {
+  draft: Variant
+  error: string | null
+  isNew: boolean
+  onChange: (draft: Variant) => void
+  onCancel: () => void
+  onSave: () => void
+}) {
+  return (
+    <div
+      className={styles.variantForm}
+      // Enter saves the variant, instead of submitting the card's form around it
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          onCancel()
+        }
+        if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && (e.target as HTMLElement).tagName === 'INPUT') {
+          e.preventDefault()
+          onSave()
+        }
+      }}
+    >
+      <div className={styles.formHead}>
+        <span className={styles.tileIcon}>
+          <CardTypeIcon type={draft.type} size={16} />
+        </span>
+        <span className={styles.tileText}>
+          <span className={styles.tileLabel}>{TYPE_LABELS[draft.type]}</span>
+          <span className={styles.tileSummary}>{TYPE_HINTS[draft.type]}</span>
+        </span>
+      </div>
+      <VariantFields draft={draft} onChange={onChange} />
+      {error && <p className={styles.error}>{error}</p>}
+      <div className={styles.formActions}>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="primary" onClick={onSave}>
+          {isNew ? 'Add' : 'Done'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** A list of fields that can grow and shrink. */
 function ItemList<T>({
   items,
   min,
@@ -196,7 +276,7 @@ function ItemList<T>({
   min: number
   onChange: (items: T[]) => void
   make: () => T
-  render: (item: T, set: (item: T) => void, index: number) => React.ReactNode
+  render: (item: T, set: (item: T) => void, index: number) => ReactNode
   addLabel: string
 }) {
   return (
@@ -204,37 +284,48 @@ function ItemList<T>({
       {items.map((item, i) => (
         <div key={i} className={styles.item}>
           {render(item, (next) => onChange(items.map((old, j) => (j === i ? next : old))), i)}
-          <button type="button" className="icon-button" title="Remove" disabled={items.length <= min} onClick={() => onChange(items.filter((_, j) => j !== i))}>
-            ×
-          </button>
+          {items.length > min && (
+            <button type="button" className="icon-button" title="Remove" onClick={() => onChange(items.filter((_, j) => j !== i))}>
+              <XIcon size={14} />
+            </button>
+          )}
         </div>
       ))}
       {items.length < 12 && (
         <button type="button" className={styles.addItem} onClick={() => onChange([...items, make()])}>
-          {addLabel}
+          <PlusIcon size={14} /> {addLabel}
         </button>
       )}
     </div>
   )
 }
 
+const OPTIONAL_QUESTION = "Question · empty asks the card's front"
+
 function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: Variant) => void }) {
   switch (draft.type) {
     case 'choice':
       return (
         <>
-          <input placeholder="Question (empty: the card's front)" value={draft.question} onChange={(e) => onChange({ ...draft, question: e.target.value })} />
-          <span className="muted small">Tick the right options; one or several may be right.</span>
+          <input autoFocus placeholder={OPTIONAL_QUESTION} value={draft.question} onChange={(e) => onChange({ ...draft, question: e.target.value })} />
           <ItemList
             items={draft.options}
             min={2}
-            addLabel="Add option"
+            addLabel="Option"
             make={() => ({ text: '', correct: false })}
             onChange={(options) => onChange({ ...draft, options })}
             render={(option, set, i) => (
               <>
-                <input type="checkbox" aria-label={`Option ${i + 1} is right`} checked={option.correct} onChange={(e) => set({ ...option, correct: e.target.checked })} />
-                <input placeholder={`Option ${i + 1}`} value={option.text} onChange={(e) => set({ ...option, text: e.target.value })} />
+                <button
+                  type="button"
+                  className={`${styles.rightToggle} ${option.correct ? styles.isRight : ''}`}
+                  aria-pressed={option.correct}
+                  title={option.correct ? 'Right answer' : 'Wrong answer · click to mark as right'}
+                  onClick={() => set({ ...option, correct: !option.correct })}
+                >
+                  {option.correct ? <CheckIcon size={14} /> : <XIcon size={14} />}
+                </button>
+                <input placeholder={option.correct ? 'Right answer' : `Wrong answer ${i}`} value={option.text} onChange={(e) => set({ ...option, text: e.target.value })} />
               </>
             )}
           />
@@ -243,13 +334,19 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
     case 'trueFalse':
       return (
         <>
-          <input placeholder="Statement" value={draft.statement} onChange={(e) => onChange({ ...draft, statement: e.target.value })} />
-          <div className="row-actions">
+          <input autoFocus placeholder="A statement that is clearly true or false" value={draft.statement} onChange={(e) => onChange({ ...draft, statement: e.target.value })} />
+          <div className={styles.segment}>
             {[true, false].map((value) => (
-              <label key={String(value)} className={styles.inline}>
-                <input type="radio" checked={draft.correct === value} onChange={() => onChange({ ...draft, correct: value })} />
+              <button
+                key={String(value)}
+                type="button"
+                aria-pressed={draft.correct === value}
+                className={draft.correct === value ? styles.segmentOn : ''}
+                onClick={() => onChange({ ...draft, correct: value })}
+              >
+                {value ? <CheckIcon size={14} /> : <XIcon size={14} />}
                 {value ? 'True' : 'False'}
-              </label>
+              </button>
             ))}
           </div>
         </>
@@ -257,17 +354,19 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
     case 'matching':
       return (
         <>
-          <input placeholder="Task (optional), e.g. Match each enzyme with its step" value={draft.prompt} onChange={(e) => onChange({ ...draft, prompt: e.target.value })} />
+          <input placeholder="Task · optional, e.g. Match each enzyme with its step" value={draft.prompt} onChange={(e) => onChange({ ...draft, prompt: e.target.value })} />
           <ItemList
             items={draft.pairs}
             min={2}
-            addLabel="Add pair"
+            addLabel="Pair"
             make={() => ({ left: '', right: '' })}
             onChange={(pairs) => onChange({ ...draft, pairs })}
             render={(pair, set, i) => (
               <>
-                <input placeholder={`Item ${i + 1}`} value={pair.left} onChange={(e) => set({ ...pair, left: e.target.value })} />
-                <span aria-hidden>↔</span>
+                <input autoFocus={i === 0} placeholder="Term" value={pair.left} onChange={(e) => set({ ...pair, left: e.target.value })} />
+                <span className={styles.pairArrow} aria-hidden>
+                  ↔
+                </span>
                 <input placeholder="belongs to" value={pair.right} onChange={(e) => set({ ...pair, right: e.target.value })} />
               </>
             )}
@@ -277,30 +376,35 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
     case 'cloze':
       return (
         <>
-          <textarea rows={3} placeholder="The {{mitochondrion}} makes {{ATP}}." value={draft.text} onChange={(e) => onChange({ ...draft, text: e.target.value })} />
-          <span className="muted small">Put each gap in double braces: {'{{answer}}'}.</span>
+          <textarea autoFocus rows={3} placeholder="The {{mitochondrion}} makes {{ATP}}." value={draft.text} onChange={(e) => onChange({ ...draft, text: e.target.value })} />
+          <span className={styles.fieldHint}>Put each gap in double braces: {'{{answer}}'}</span>
         </>
       )
     case 'ordering':
       return (
         <>
-          <input placeholder="Task (optional), e.g. Put the phases of mitosis in order" value={draft.prompt} onChange={(e) => onChange({ ...draft, prompt: e.target.value })} />
-          <span className="muted small">Write the steps in the right order; they are shuffled while studying.</span>
+          <input placeholder="Task · optional, e.g. Put the phases of mitosis in order" value={draft.prompt} onChange={(e) => onChange({ ...draft, prompt: e.target.value })} />
           <ItemList
             items={draft.steps}
             min={3}
-            addLabel="Add step"
+            addLabel="Step"
             make={() => ''}
             onChange={(steps) => onChange({ ...draft, steps })}
-            render={(step, set, i) => <input placeholder={`Step ${i + 1}`} value={step} onChange={(e) => set(e.target.value)} />}
+            render={(step, set, i) => (
+              <>
+                <span className={styles.stepNumber}>{i + 1}</span>
+                <input autoFocus={i === 0} placeholder={i === 0 ? 'First step' : `Step ${i + 1}`} value={step} onChange={(e) => set(e.target.value)} />
+              </>
+            )}
           />
+          <span className={styles.fieldHint}>In the right order; they are shuffled while studying.</span>
         </>
       )
     case 'typed':
       return (
         <>
-          <input placeholder="Question (empty: the card's front)" value={draft.question} onChange={(e) => onChange({ ...draft, question: e.target.value })} />
-          <input placeholder="Expected answer, short" value={draft.answer} onChange={(e) => onChange({ ...draft, answer: e.target.value })} />
+          <input placeholder={OPTIONAL_QUESTION} value={draft.question} onChange={(e) => onChange({ ...draft, question: e.target.value })} />
+          <input autoFocus placeholder="Expected answer, short" value={draft.answer} onChange={(e) => onChange({ ...draft, answer: e.target.value })} />
         </>
       )
   }

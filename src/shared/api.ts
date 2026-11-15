@@ -478,6 +478,8 @@ export interface BrainSpaceApi {
   chatModels(): Promise<ChatModel[]>
   /** Takes back what a tool row of the conversation changed. */
   chatUndo(messageId: number, conversationId: number): Promise<ChatMessage>
+  /** Replaces a card's variants (shared/cardTypes.ts), leaving the rest of the card as it is. */
+  setCardVariants(id: number, variants: Variant[]): Promise<void>
   /** Claude's suggested variants for a card's front and back, of these types (shared/cardTypes.ts). */
   suggestVariants(front: string, back: string, types: VariantType[]): Promise<Variant[]>
   /** Claude's judgement of a typed answer that is not an exact match. */

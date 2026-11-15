@@ -20,7 +20,7 @@ import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dia
 import type { McpConfig } from '../shared/mcpTools'
 import type { ChatAttachment } from '../shared/chat'
 import type { ChatController } from './chat'
-import { JUDGEMENT_SCHEMA, SUGGESTION_SCHEMA, VARIANT_TYPES, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type VariantType } from '../shared/cardTypes'
+import { JUDGEMENT_SCHEMA, SUGGESTION_SCHEMA, VARIANT_TYPES, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type Variant, type VariantType } from '../shared/cardTypes'
 import type { Service } from './service'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
@@ -202,6 +202,7 @@ export function createHandlers(
   handle('chat:undo', (messageId: number, conversationId: number) => chat.undo(messageId, conversationId))
 
   // card types (shared/cardTypes.ts), with the learner's own Claude Code
+  handle('cards:setVariants', (id: number, variants: Variant[]) => service.setCardVariants(id, variants))
   handle('cardTypes:suggest', async (front: string, back: string, types: VariantType[]) => {
     const asked = VARIANT_TYPES.filter((t) => types.includes(t))
     if (!asked.length) throw new Error('Choose at least one card type')

@@ -29,7 +29,8 @@ free name and show the file), Anki `.apkg` import (including images, the learnin
 
 Card types (`src/shared/cardTypes.ts`): besides its front and back, a card can have variants: multiple choice,
 true/false, matching, cloze (gaps written `{{answer}}`), ordering and typed answer. They are edited in the card
-editor and in Add cards, by hand or with "Suggest with Claude", and through MCP (`add_cards` and `update_card` take
+editor and in Add cards (Advanced), by hand or with "Suggest with AI"; with "AI card types" switched on in Add
+cards, AI makes them for each card added, to review afterwards if you like, and through MCP (`add_cards` and `update_card` take
 `variants`). A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
 variants, among the types enabled in Settings › Card types. BrainSpace checks the answer and suggests a rating, which
 Enter accepts. Typed answers that match apart from case, accents or a typo count as right; otherwise Claude judges

@@ -2,6 +2,7 @@ import { CARD_TYPE_SETTING, TYPE_LABELS, VARIANT_TYPES, readCardTypeSettings, ty
 import { useSetting } from '../settings'
 import styles from '../css/CardTypes.module.css'
 import { SettingRow } from './ui'
+import { CardTypeIcon } from './CardTypeIcon'
 
 /** The learner's card types settings, shared by Settings, the card editor and studying. */
 export const useCardTypeSettings = (): [Settings, (change: Partial<Settings>) => void] => {
@@ -28,6 +29,7 @@ export function CardTypeSettings() {
           {VARIANT_TYPES.map((type) => (
             <label key={type} className={styles.check}>
               <input type="checkbox" checked={settings.enabled.includes(type)} onChange={(e) => toggle(type, e.target.checked)} />
+              <CardTypeIcon type={type} size={14} />
               {TYPE_LABELS[type]}
             </label>
           ))}

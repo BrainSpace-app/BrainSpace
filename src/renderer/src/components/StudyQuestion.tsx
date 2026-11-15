@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
-import { TYPE_LABELS, clozeGaps, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
+import { clozeGaps, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
 import styles from '../css/CardTypes.module.css'
 import { CardContent } from './CardContent'
+import { TypeTag } from './CardTypeIcon'
 
 type Shown = Exclude<Presentation, { type: 'basic' }>
 
@@ -36,7 +37,7 @@ export function StudyQuestion({
 
   return (
     <div className={styles.study}>
-      <span className={styles.typeTag}>{TYPE_LABELS[shown.type]}</span>
+      <TypeTag type={shown.type} />
       {shown.type === 'choice' && (
         <Choice shown={shown} seed={seed} checked={checked} onCheck={onCheck} checkRef={checkRef} question={question(shown.question)} />
       )}
