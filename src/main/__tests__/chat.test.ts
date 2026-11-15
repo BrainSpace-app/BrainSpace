@@ -313,6 +313,18 @@ describe('the study assistant', () => {
     })
   })
 
+  it('tells the assistant about card types and the learner’s settings', async () => {
+    service.setSetting('cardTypes', { enabled: ['cloze', 'typed'] })
+    script = (_prompt, q) => q.result('s')
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Hi', [])
+    await until(() => queries.length === 1)
+    const prompt = queries[0].options.systemPrompt as string
+    expect(prompt).toMatch(/Card types: give the cards you create the types that clearly fit them/)
+    expect(prompt).toMatch(/Types that come up while studying: cloze, typed answer/)
+  })
+
   it('asks Claude Code one structured question, without tools or a saved session', async () => {
     script = (prompt, q) => {
       expect(prompt).toContain('<answer>Kraftwerk der Zelle</answer>')

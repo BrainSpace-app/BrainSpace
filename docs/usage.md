@@ -31,7 +31,9 @@ Card types (`src/shared/cardTypes.ts`): besides its front and back, a card can h
 true/false, matching, cloze (gaps written `{{answer}}`), ordering and typed answer. They are edited in the card
 editor and in Add cards (Advanced), by hand or with "Suggest with AI"; with "Automatically add other card types" switched on in Add
 cards, AI makes them for each card added, to review afterwards if you like. Through MCP, `add_cards` and
-`update_card` take `variants`. A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
+`update_card` take `variants`. The MCP server's instructions and the study assistant explain to the AI why card types
+help, which type suits which knowledge, how to add them through the tools, and whether the learner has them switched
+on. A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
 variants, among the types enabled in Settings › Card types. There the whole feature can be switched off (cards are
 then studied as front and back, and the editors and the PDF quiz hide card types), AI can make card types for every
 card added, and the Claude model it uses can be chosen. BrainSpace checks the answer and suggests a rating, which

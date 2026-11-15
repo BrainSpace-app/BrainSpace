@@ -11,7 +11,7 @@ import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
-import { VARIANT_GUIDE, VARIANT_TYPES, type Variant, type VariantType } from '../shared/cardTypes'
+import { CARD_TYPE_SETTING, VARIANT_GUIDE, VARIANT_TYPES, cardTypesStatus, readCardTypeSettings, type Variant, type VariantType } from '../shared/cardTypes'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -80,12 +80,22 @@ rename and move decks), give each deck a description of what it covers, an emoji
 Look at the existing decks first (list_decks, get_deck) and keep to their style and language.
 
 ${VARIANT_GUIDE}
-Give variants with add_cards or update_card ("variants"); update_card replaces all of a card's variants, [] removes
-them. The learner chooses in Settings which types come up while studying.`
+
+Using them through the tools:
+- New cards: give the fitting types right away, in the same add_cards call ("variants" on each card).
+- Existing cards: find them with search_cards or list_cards, which show a card's current "variants"; then update_card
+  with the full list, as it replaces all of them ([] removes them). Keep the types a card has unless they are wrong.
+- When asked to improve a deck, adding fitting types to its cards is one of the most useful things to do.
+- Quizzing: study_next says in "shown_as" how the app would ask the card now; ask it that way, and grade as the app
+  would (right → 3 Good, partly → 2 Hard, wrong → 1 Again) when recording a rating with answer_card.`
+
+/** The card guide with the learner's current card type settings, as the server's instructions. */
+export const cardGuide = (service: Service): string =>
+  `${CARD_GUIDE}\n\n${cardTypesStatus(readCardTypeSettings(service.settings()[CARD_TYPE_SETTING]))}`
 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
 function buildServer(service: Service, media: MediaStore, changed: () => void): McpServer {
-  const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: CARD_GUIDE })
+  const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
   registerTools(server, service, media, changed, { addImage: true })
   return server
 }

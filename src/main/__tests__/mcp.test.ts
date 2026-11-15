@@ -262,6 +262,14 @@ it('lets an assistant give cards variants, and says how a card is studied', asyn
   const next = (await call(client, 'study_next', { deck_id: decks.find((d) => d.path === 'Biology')!.id })) as { shown_as: { type: string } }
   expect(['basic', 'trueFalse', 'cloze']).toContain(next.shown_as.type)
 
-  const { instructions } = client.getInstructions() ? { instructions: client.getInstructions()! } : { instructions: '' }
+  // the instructions explain why and when to use card types, how through the tools, and the learner's settings
+  const instructions = client.getInstructions() ?? ''
   expect(instructions).toContain('{"type":"cloze"')
+  expect(instructions).toMatch(/No extra cards/)
+  expect(instructions).toMatch(/- ordering: a sequence/)
+  expect(instructions).toMatch(/update_card\s+with the full list/)
+  expect(instructions).toMatch(/Card types are on\. Types that come up while studying: multiple choice/)
+  service.setSetting('cardTypes', { on: false })
+  const later = await connect(token)
+  expect(later.getInstructions()).toMatch(/switched card types off/)
 })

@@ -3,6 +3,7 @@ import {
   DEFAULT_CARD_TYPE_SETTINGS,
   VARIANT_TYPES,
   checkAnswer,
+  cardTypesStatus,
   clozeGaps,
   fromAnkiCloze,
   printOrder,
@@ -245,5 +246,13 @@ describe('other apps', () => {
     })
     expect(fromAnkiCloze('A {{c1::gap}}', 'Extra')?.back).toBe('A <b>gap</b><br><br>Extra')
     expect(fromAnkiCloze('No cloze here', 'Back')).toBeNull()
+  })
+})
+
+describe('telling AI assistants', () => {
+  it('says whether card types are on and which come up', () => {
+    expect(cardTypesStatus(DEFAULT_CARD_TYPE_SETTINGS)).toMatch(/^Card types are on\. Types that come up while studying: multiple choice, true or false/)
+    expect(cardTypesStatus({ ...DEFAULT_CARD_TYPE_SETTINGS, enabled: ['cloze'], autoAi: true })).toMatch(/cloze; the app also adds types automatically/)
+    expect(cardTypesStatus({ ...DEFAULT_CARD_TYPE_SETTINGS, on: false })).toMatch(/switched card types off/)
   })
 })
