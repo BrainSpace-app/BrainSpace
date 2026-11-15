@@ -139,19 +139,72 @@ function list<T>(value: unknown, what: string, min: number, item: (v: unknown, i
  * Common other ways AI assistants write a variant, turned into BrainSpace's: multiple choice options as plain texts
  * with `correct` as their indexes or texts, and true/false with `answer` or `value` instead of `correct`.
  */
-function normalized(v: Record<string, unknown>): Record<string, unknown> {
-  const options: unknown[] = Array.isArray(v.options) ? v.options : []
-  if (v.type === 'choice' && options.some((o) => typeof o === 'string')) {
-    const given: unknown[] = Array.isArray(v.correct) ? v.correct : v.correct === undefined ? [] : [v.correct]
-    const right = new Set(given.map(String))
-    return {
-      ...v,
-      options: options.map((o, i) => (typeof o === 'string' ? { text: o, correct: right.has(String(i)) || right.has(o) } : o))
+/** Type names assistants write instead of the exact ones. */
+const TYPE_ALIASES: Record<string, VariantType> = {
+  choice: 'choice', multiplechoice: 'choice', mc: 'choice', quiz: 'choice',
+  truefalse: 'trueFalse', tf: 'trueFalse', boolean: 'trueFalse',
+  matching: 'matching', match: 'matching', pairs: 'matching',
+  cloze: 'cloze', gap: 'cloze', gaps: 'cloze', fillin: 'cloze', fillintheblank: 'cloze',
+  ordering: 'ordering', order: 'ordering', sequence: 'ordering', sort: 'ordering',
+  typed: 'typed', typedanswer: 'typed', text: 'typed', input: 'typed', shortanswer: 'typed'
+}
+
+/** The first of these fields that is set. */
+const first = (v: Record<string, unknown>, keys: string[]): unknown => keys.map((k) => v[k]).find((x) => x !== undefined)
+
+/**
+ * Accepts the forms assistants commonly write instead of the exact one: type names like "multiple_choice", options as
+ * strings with `correct` indexes or texts, `answer` for true/false, `items` for ordering steps, pairs as `[left, right]`.
+ * Anything else is returned as given, for the checks to explain.
+ */
+export function normalizeVariant(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const v = { ...(value as Record<string, unknown>) }
+  if (typeof v.type === 'string') v.type = TYPE_ALIASES[v.type.replace(/[^a-z]/gi, '').toLowerCase()] ?? v.type
+  switch (v.type) {
+    case 'choice': {
+      if (v.options === undefined) v.options = first(v, ['choices', 'answers', 'items'])
+      const options: unknown[] = Array.isArray(v.options) ? v.options : []
+      if (options.some((o) => typeof o === 'string')) {
+        const given = first(v, ['correct', 'answer', 'answers_correct'])
+        const right = new Set((Array.isArray(given) ? given : given === undefined ? [] : [given]).map(String))
+        v.options = options.map((o, i) => (typeof o === 'string' ? { text: o, correct: right.has(String(i)) || right.has(o) } : o))
+        delete v.correct
+      } else
+        v.options = options.map((o) =>
+          o && typeof o === 'object' && !('text' in o) ? { ...o, text: first(o as Record<string, unknown>, ['option', 'label', 'value']) } : o
+        )
+      if (v.question === undefined) v.question = first(v, ['prompt', 'front'])
+      break
     }
-  }
-  if (v.type === 'trueFalse' && typeof v.correct !== 'boolean') {
-    const given = typeof v.answer === 'boolean' ? v.answer : v.value
-    if (typeof given === 'boolean') return { ...v, correct: given }
+    case 'trueFalse':
+      if (typeof v.correct !== 'boolean') {
+        const given = first(v, ['answer', 'value', 'isTrue', 'true'])
+        if (typeof given === 'boolean') v.correct = given
+        else if (given === 'true' || given === 'false') v.correct = given === 'true'
+      }
+      if (v.statement === undefined) v.statement = first(v, ['question', 'text', 'prompt'])
+      break
+    case 'matching': {
+      const pairs = v.pairs ?? first(v, ['items', 'matches'])
+      const asPair = (p: unknown): unknown => (Array.isArray(p) && p.length === 2 ? { left: p[0] as unknown, right: p[1] as unknown } : p)
+      v.pairs = Array.isArray(pairs)
+        ? (pairs as unknown[]).map(asPair)
+        : pairs && typeof pairs === 'object'
+          ? Object.entries(pairs as Record<string, unknown>).map(([left, right]) => ({ left, right }))
+          : pairs
+      break
+    }
+    case 'cloze':
+      if (v.text === undefined) v.text = first(v, ['cloze', 'sentence', 'statement'])
+      break
+    case 'ordering':
+      if (v.steps === undefined) v.steps = first(v, ['items', 'order', 'sequence', 'elements'])
+      break
+    case 'typed':
+      if (v.answer === undefined) v.answer = first(v, ['expected', 'expectedAnswer', 'solution'])
+      if (v.question === undefined) v.question = first(v, ['prompt'])
+      break
   }
   return v
 }
@@ -168,7 +221,8 @@ const SHAPES: Record<VariantType, string> = {
 
 /** Checks one variant and returns it cleaned up; throws a message for the user when it cannot be studied. */
 export function parseVariant(value: unknown): Variant {
-  const v = normalized((value && typeof value === 'object' ? value : {}) as Record<string, unknown>)
+  const given = normalizeVariant(value)
+  const v = (given && typeof given === 'object' ? given : {}) as Record<string, unknown>
   switch (v.type) {
     case 'choice': {
       const options = list(v.options, 'Multiple choice options', 2, (o, i) => {

@@ -257,7 +257,13 @@ it('lets an assistant give cards variants, and says how a card is studied', asyn
   expect(schema).toMatch(/"options":\{[^}]*"type":"array","items":\{"type":"object","properties":\{"text"/)
   expect(schema).toContain('"required":["type","statement","correct"]')
   expect(schema).toContain('"steps"')
-  await expect(call(client, 'update_card', { id: card.id, variants: [{ type: 'choice', options: ['a', 'b'], correct: [0] }] })).rejects.toThrow()
+  // the forms assistants slip into are taken as meant
+  await call(client, 'update_card', { id: card.id, variants: [{ type: 'ordering', items: ['one', 'two', 'three'] }, { type: 'choice', options: ['a', 'b'], correct: [0] }] })
+  expect(service.getCard(card.id).variants).toEqual([
+    { type: 'ordering', prompt: '', steps: ['one', 'two', 'three'] },
+    { type: 'choice', question: '', options: [{ text: 'a', correct: true }, { text: 'b', correct: false }] }
+  ])
+  await expect(call(client, 'update_card', { id: card.id, variants: [{ type: 'ordering', things: ['a', 'b', 'c'] }] })).rejects.toThrow(/steps/)
 
   const cloze = { type: 'cloze', text: 'The {{mitochondrion}} makes ATP.' }
   await call(client, 'update_card', { id: card.id, variants: [quiz, cloze] })

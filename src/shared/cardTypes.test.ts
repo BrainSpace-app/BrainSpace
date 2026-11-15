@@ -266,6 +266,15 @@ describe('card types written by AI assistants', () => {
     expect(parseVariant({ type: 'trueFalse', statement: '„sette“ bedeutet 7.', answer: true })).toEqual({ type: 'trueFalse', statement: '„sette“ bedeutet 7.', correct: true })
   })
 
+  it('accepts other names for the types and their fields', () => {
+    expect(parseVariant({ type: 'ordering', items: ['sei', 'sette', 'otto'] })).toEqual({ type: 'ordering', prompt: '', steps: ['sei', 'sette', 'otto'] })
+    expect(parseVariant({ type: 'multiple_choice', choices: ['a', 'b'], answer: 'b' })).toMatchObject({ type: 'choice', options: [{ correct: false }, { correct: true }] })
+    expect(parseVariant({ type: 'true_false', question: 'x', answer: 'false' })).toEqual({ type: 'trueFalse', statement: 'x', correct: false })
+    expect(parseVariant({ type: 'matching', pairs: [['uno', '1'], ['due', '2']] })).toMatchObject({ pairs: [{ left: 'uno', right: '1' }, { left: 'due', right: '2' }] })
+    expect(parseVariant({ type: 'matching', pairs: { uno: '1', due: '2' } })).toMatchObject({ pairs: [{ left: 'uno', right: '1' }, { left: 'due', right: '2' }] })
+    expect(parseVariant({ type: 'typed_answer', expected: 'sei' })).toEqual({ type: 'typed', question: '', answer: 'sei' })
+  })
+
   it('says which card type is wrong and how it is written', () => {
     expect(() => parseVariants([{ type: 'typed', answer: 'sei' }, { type: 'trueFalse', statement: 'x' }])).toThrow(
       'Card type 2 (trueFalse): Say whether the statement is true or false. Write it as {"type":"trueFalse","statement":"…","correct":true}.'
