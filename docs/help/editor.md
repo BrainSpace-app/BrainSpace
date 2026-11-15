@@ -11,6 +11,8 @@ Escape closes the dialog. Changes you have not saved or added are lost.
 
 Inside a field, Enter starts a new paragraph. [[⌘Z]] undoes your last change in the field, and [[⇧⌘Z]] does it again.
 
+![A card being edited: the front and the back, each with its toolbar, the back with a formula, a list and a word in red, and below them the card's tags and deck.](screenshots/editor.webp)
+
 ## Text and paragraph styles
 
 The first button in the toolbar sets the style of the paragraph the cursor is in:

@@ -8,11 +8,11 @@ const ORDER = ['getting-started', 'studying', 'decks', 'editor', 'shortcuts', 'd
 
 const files = import.meta.glob<string>('../../../docs/help/*.md', { query: '?raw', import: 'default', eager: true })
 
-// the website's screenshots, which the pages show; bundled too, so they need no network
-const screenshots = import.meta.glob<string>('../../../site/screenshots/*.webp', { query: '?url', import: 'default', eager: true })
+// the app's screenshots in docs/help/screenshots, each also as <name>.dark.webp; bundled too, so they need no network
+const screenshots = import.meta.glob<string>('../../../docs/help/screenshots/*.webp', { query: '?url', import: 'default', eager: true })
 
 /** The bundled URL of an image in a page, by its file name; undefined if it is not one of the screenshots. */
-const screenshotUrl = (href: string): string | undefined => screenshots[`../../../site/screenshots/${href.split('/').pop()}`]
+const screenshotUrl = (href: string): string | undefined => screenshots[`../../../docs/help/screenshots/${href.split('/').pop()}`]
 
 export interface HelpSection {
   /** The heading's slug, the anchor in links such as `studying#deck-options`. */
@@ -125,9 +125,14 @@ const markedFor = (mac: boolean): Marked =>
         if (href.startsWith('help:')) return `<a href="#" data-help="${escape(href.slice(5))}">${text}</a>`
         return `<span class="help-url">${text}</span>`
       },
+      // a screenshot in light and, if there is one, in dark; the help's styles show the one of the app's theme
       image({ href, text }: Tokens.Image) {
         const url = screenshotUrl(href)
-        return url ? `<img src="${escape(url)}" alt="${escape(text)}" loading="lazy">` : ''
+        if (!url) return ''
+        const dark = screenshotUrl(href.replace(/\.webp$/, '.dark.webp'))
+        const img = (src: string, theme?: string): string =>
+          `<img src="${escape(src)}" alt="${escape(text)}" loading="lazy"${theme ? ` data-theme="${theme}"` : ''}>`
+        return dark ? img(url, 'light') + img(dark, 'dark') : img(url)
       }
     }
   })

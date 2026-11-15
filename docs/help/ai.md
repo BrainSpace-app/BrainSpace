@@ -9,7 +9,7 @@ an OpenAI model quiz you by voice. None of them works until you set it up.
 The study assistant answers questions, explains topics, quizzes you and makes flashcards from your material. It
 is separate from the MCP server below, which you do not need for it.
 
-![The study assistant's panel next to a deck's dashboard, with an explanation, a note that 3 cards were added to the deck, and a quiz question.](../../site/screenshots/assistant.webp)
+![The study assistant's panel next to a deck's dashboard, offering to explain a topic, practice with you or make flashcards.](screenshots/assistant.webp)
 
 ### Setting it up
 

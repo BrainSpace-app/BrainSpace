@@ -95,6 +95,8 @@ and choose **Share**.
 You can add your name, which is optional, and choose **Include my learning progress**. Click
 **Save deck file…** and choose a folder. BrainSpace saves the file there and shows it.
 
+![The Share dialog of a deck: a field for your name, Include my learning progress, the number of cards and images and the file's size, and Save deck file….](screenshots/share.webp)
+
 ### Importing a deck file
 
 Start the import in one of these places:
@@ -131,6 +133,8 @@ In the dialog you choose:
   highlighter) or Classic (serif, like a book).
 - **Answers:** below each question, or at the end of each topic to test yourself.
 - **Colors:** color, or black and white to save ink.
+
+![The Print dialog of a deck: the four designs Playful, Clean, Notebook and Classic, the choices for Answers and Colors, and Save as PDF….](screenshots/print.webp)
 
 BrainSpace remembers your choice for next time.
 

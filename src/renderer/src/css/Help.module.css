@@ -31,6 +31,13 @@
 .text pre code { padding: 0; background: none; }
 .text a[data-help] { color: var(--accent); }
 .text img { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+/* screenshots of both themes: the one of the app's theme shows (see styles.css for how the theme is chosen) */
+.text img[data-theme='dark'], :global(:root[data-theme='dark']) .text img[data-theme='light'] { display: none; }
+:global(:root[data-theme='dark']) .text img[data-theme='dark'] { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme='light'])) .text img[data-theme='light'] { display: none; }
+  :global(:root:not([data-theme='light'])) .text img[data-theme='dark'] { display: inline; }
+}
 .link {
   display: inline-grid; place-items: center; width: 1.3333rem; height: 1.3333rem; padding: 0; margin-left: 0.4rem;
   border-radius: 50%; font-size: 0.75rem; font-weight: 700; line-height: 1; color: var(--muted); vertical-align: middle;
