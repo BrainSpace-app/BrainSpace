@@ -262,6 +262,8 @@ export interface DeckFileChoices {
   takeTheirs: string[]
   /** The deck to put a new deck in; none for the top level. A deck imported before stays where it is. */
   parentId?: number | null
+  /** Destination for a new top-level deck. Updates keep their existing space. */
+  spaceId?: number | null
 }
 
 export interface DeckFileResult {

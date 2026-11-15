@@ -8,7 +8,6 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Input } from '../components/shadcn/input'
 import { Progress } from '../components/shadcn/progress'
 import { Separator } from '../components/shadcn/separator'
-import { SpaceSettingsDialog } from '../components/SpaceSettings'
 import { DeckIcon } from '../components/ui'
 import { useRun } from '../hooks'
 import { plural, timeAgo, type Notify } from '../util'
@@ -25,7 +24,6 @@ export function SpaceOverview({
   onStudy,
   onOpenDeck,
   onOpenNote,
-  onDeleted,
   reload,
   notify
 }: {
@@ -37,12 +35,9 @@ export function SpaceOverview({
   onStudy: (deckId: number) => void
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
-  /** The space was deleted. */
-  onDeleted: () => void
   reload: () => Promise<void>
   notify: Notify
 }) {
-  const [settings, setSettings] = useState(false)
   const [settingExam, setSettingExam] = useState(false)
   const run = useRun(notify)
 
@@ -75,9 +70,6 @@ export function SpaceOverview({
             {plural(space.total, 'card')}, {plural(spaceNotes.length, 'note')}
           </p>
         </div>
-        <Button variant="outline" size="lg" onClick={() => setSettings(true)}>
-          Edit space
-        </Button>
       </div>
 
       <div className={styles.cards}>
@@ -224,20 +216,6 @@ export function SpaceOverview({
         ))}
       </Card>
 
-      {settings && (
-        <SpaceSettingsDialog
-          space={space}
-          notify={notify}
-          onClose={() => setSettings(false)}
-          onSaved={reload}
-          onDeleted={async () => {
-            setSettings(false)
-            onDeleted()
-            await reload()
-            notify(`Deleted the space “${space.name}”. Its decks and notes are kept.`)
-          }}
-        />
-      )}
     </div>
   )
 }

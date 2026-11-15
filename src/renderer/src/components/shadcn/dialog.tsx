@@ -1,0 +1,22 @@
+import type { ComponentProps } from 'react'
+import { Dialog as DialogPrimitive } from 'radix-ui'
+import styles from '../../css/dialog.module.css'
+
+const Dialog = DialogPrimitive.Root
+const DialogTrigger = DialogPrimitive.Trigger
+const DialogClose = DialogPrimitive.Close
+const DialogTitle = DialogPrimitive.Title
+const DialogDescription = DialogPrimitive.Description
+
+function DialogContent({ className = '', children, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
+  return (
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay data-slot="dialog-overlay" className={styles.overlay} />
+      <DialogPrimitive.Content data-slot="dialog-content" className={`${styles.content} ${className}`} {...props}>
+        {children}
+      </DialogPrimitive.Content>
+    </DialogPrimitive.Portal>
+  )
+}
+
+export { Dialog, DialogTrigger, DialogClose, DialogContent, DialogTitle, DialogDescription }

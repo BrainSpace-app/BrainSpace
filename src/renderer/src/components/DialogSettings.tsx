@@ -1,3 +1,6 @@
+import styles from '../css/SettingsFields.module.css'
+import { Input } from './shadcn/input'
+import { Button } from './shadcn/button'
 import { useEffect, useState } from 'react'
 import {
   DIALOG_LANGUAGES,
@@ -12,8 +15,7 @@ import {
 import { useRun } from '../hooks'
 import { loadVoices, speak } from '../speech'
 import type { Notify } from '../util'
-import { Segmented, SettingRow } from './ui'
-import '../dialog.css'
+import { SettingsSelect, SettingRow, SettingsSection, SettingsSwitch } from './SettingsFields'
 
 const OTHER = '__other'
 
@@ -52,9 +54,8 @@ export function DialogSettings({ notify }: { notify: Notify }) {
   const sampleLanguage = status.language === 'auto' ? 'de' : status.language
 
   return (
-    <section className="panel settings">
-      <h2>Dialog mode</h2>
-      <p className="muted small mcp-intro">
+    <SettingsSection title="Dialog mode">
+      <p className={styles.description}>
         Study by talking: BrainSpace reads each card aloud as a question, listens to your answer with macOS speech
         recognition, and an OpenAI model checks it and tells you what was missing. Start it with “Talk” on a deck. The
         cards’ text is sent to OpenAI; your voice stays on this Mac. With the default model, a card costs a fraction of
@@ -64,16 +65,16 @@ export function DialogSettings({ notify }: { notify: Notify }) {
       <SettingRow label="OpenAI API key">
         {status.hasKey ? (
           <>
-            <code className="mcp-value">sk-…{status.keyEnd}</code>
-            <button className="small-button" onClick={() => void run(async () => setStatus(await window.api.dialogSetKey('')))}>
+            <code className={styles.value}>sk-…{status.keyEnd}</code>
+            <Button variant="outline" size="sm" onClick={() => void run(async () => setStatus(await window.api.dialogSetKey('')))}>
               Remove
-            </button>
+            </Button>
           </>
         ) : (
           <>
-            <input
+            <Input
               type="password"
-              className="key-input"
+              aria-label="OpenAI API key"
               placeholder="sk-…"
               value={key}
               onChange={(e) => setKey(e.target.value)}
@@ -81,8 +82,7 @@ export function DialogSettings({ notify }: { notify: Notify }) {
               autoComplete="off"
               spellCheck={false}
             />
-            <button
-              className="small-button"
+            <Button variant="outline" size="sm"
               disabled={!key.trim()}
               onClick={() =>
                 void run(async () => {
@@ -93,40 +93,28 @@ export function DialogSettings({ notify }: { notify: Notify }) {
               }
             >
               Save
-            </button>
+            </Button>
           </>
         )}
       </SettingRow>
       {!status.hasKey && (
-        <p className="muted small">
+        <p className={styles.description}>
           Create one at platform.openai.com › API keys. It is kept in the local database, never shown again, and only
           used for the dialog mode.
         </p>
       )}
 
       <SettingRow label="Model">
-        <select
-          value={otherModel ? OTHER : status.model}
-          onChange={(e) => {
-            if (e.target.value === OTHER) {
-              setOtherModel(true)
-              setModelId('')
-            } else {
-              setOtherModel(false)
-              change({ model: e.target.value })
-            }
-          }}
-        >
-          {DIALOG_MODELS.map(([id, label]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-          <option value={OTHER}>Other model…</option>
-        </select>
+        <SettingsSelect value={otherModel ? OTHER : status.model}
+          options={[...DIALOG_MODELS, [OTHER, 'Other model…']]}
+          onChange={(model) => {
+            setOtherModel(model === OTHER)
+            if (model === OTHER) setModelId('')
+            else change({ model })
+          }} />
         {otherModel && (
-          <input
-            className="key-input"
+          <Input
+            aria-label="Custom model ID"
             placeholder="Model id, e.g. gpt-5.4-nano"
             value={modelId}
             onChange={(e) => setModelId(e.target.value)}
@@ -137,60 +125,40 @@ export function DialogSettings({ notify }: { notify: Notify }) {
         )}
       </SettingRow>
       <SettingRow label="Card images">
-        <label className="switch">
-          <input type="checkbox" checked={status.sendImages} onChange={(e) => change({ sendImages: e.target.checked })} />
-          <span className="switch-track" />
-          {status.sendImages ? 'Sent to OpenAI' : 'Not sent'}
-        </label>
+        <SettingsSwitch checked={status.sendImages} onCheckedChange={(sendImages) => change({ sendImages })} />
       </SettingRow>
-      <p className="muted small">
+      <p className={styles.description}>
         {status.sendImages
           ? 'The model sees the cards’ images (at low detail, a few hundred tokens each) and also grades what you say about them.'
           : 'When an answer includes an image, you are asked to describe it and then grade yourself: say “again”, “hard”, “good” or “easy”, or click.'}
       </p>
       <SettingRow label="Language">
-        <select value={status.language} onChange={(e) => change({ language: e.target.value as DialogLanguage, voice: null })}>
-          {DIALOG_LANGUAGES.map(([l, label]) => (
-            <option key={l} value={l}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <span className="muted small">Default; each deck can have its own in the dialog.</span>
+        <SettingsSelect value={status.language} options={DIALOG_LANGUAGES}
+          onChange={(language: DialogLanguage) => change({ language, voice: null })} />
+        <span className={styles.description}>Default; each deck can have its own in the dialog.</span>
       </SettingRow>
       <SettingRow label="Voice from">
-        <Segmented value={status.engine} options={VOICE_ENGINES} onChange={(engine: VoiceEngine) => change({ engine })} />
+        <SettingsSelect value={status.engine} options={VOICE_ENGINES} onChange={(engine: VoiceEngine) => change({ engine })} />
       </SettingRow>
       <SettingRow label="Voice">
         {status.engine === 'openai' && (
-          <select value={status.openaiVoice} onChange={(e) => change({ openaiVoice: e.target.value })}>
-            {OPENAI_VOICES.map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
+          <SettingsSelect value={status.openaiVoice} options={OPENAI_VOICES} label="OpenAI voice"
+            onChange={(openaiVoice) => change({ openaiVoice })} />
         )}
-        {status.engine === 'system' && <span className="muted small">The system voice set in macOS (see below)</span>}
+        {status.engine === 'system' && <span className={styles.description}>The system voice set in macOS (see below)</span>}
         {status.engine === 'browser' && (
-          <select value={status.voice ?? ''} onChange={(e) => change({ voice: e.target.value || null })}>
-            <option value="">Best available</option>
-            {shown.map((v) => (
-              <option key={v.name} value={v.name}>
-                {v.name} ({v.lang})
-              </option>
-            ))}
-          </select>
+          <SettingsSelect value={status.voice ?? ''} label="Browser voice"
+            options={[["", 'Best available'], ...shown.map((voice): [string, string] => [voice.name, `${voice.name} (${voice.lang})`]) ]}
+            onChange={(voice) => change({ voice: voice || null })} />
         )}
-        <button
-          className="small-button"
+        <Button variant="outline" size="sm"
           onClick={() => void run(() => speak(SAMPLE[sampleLanguage] ?? SAMPLE.en, sampleLanguage, status))}
         >
           Listen
-        </button>
+        </Button>
       </SettingRow>
       <SettingRow label="Speed">
-        <Segmented
+        <SettingsSelect
           value={String(status.rate)}
           options={[
             ['0.85', 'Slow'],
@@ -200,7 +168,7 @@ export function DialogSettings({ notify }: { notify: Notify }) {
           onChange={(rate) => change({ rate: Number(rate) })}
         />
       </SettingRow>
-      <p className="muted small">
+      <p className={styles.description}>
         {status.engine === 'openai' &&
           'The most natural voice, in any language; it uses your API key (roughly 1–2 cents per minute of speech).'}
         {status.engine === 'system' &&
@@ -209,8 +177,8 @@ export function DialogSettings({ notify }: { notify: Notify }) {
           'Nicer voices: System Settings › Accessibility › Spoken Content › System voice › Manage Voices, e.g. a “Premium” one. Restart BrainSpace afterwards.'}
       </p>
       {!status.speechAvailable && (
-        <p className="dialog-error small">Speech recognition is missing: it needs macOS and the Xcode command line tools (run pnpm native).</p>
+        <p className={styles.error}>Speech recognition is missing: it needs macOS and the Xcode command line tools (run pnpm native).</p>
       )}
-    </section>
+    </SettingsSection>
   )
 }

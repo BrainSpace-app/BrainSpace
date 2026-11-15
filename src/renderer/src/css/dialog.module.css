@@ -1,0 +1,24 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #0a0c10a8;
+}
+
+.content {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 40;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  width: var(--dialog-width, min(37.3333rem, calc(100vw - 3.2rem)));
+  max-height: var(--dialog-max-height, 90vh);
+  border: 1px solid var(--border);
+  border-radius: 1.2rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1.6rem 5.3333rem #0006;
+  outline: none;
+}

@@ -1,8 +1,11 @@
+import styles from '../css/SettingsFields.module.css'
+import { Input } from './shadcn/input'
+import { Button } from './shadcn/button'
 import { useEffect, useState } from 'react'
 import type { ClaudeStatus } from '../../../shared/chat'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
-import { SettingRow } from './ui'
+import { SettingRow, SettingsSection, SettingsDetails } from './SettingsFields'
 
 const INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash'
 const DOCS = 'https://code.claude.com/docs/en/setup'
@@ -22,32 +25,31 @@ export function AssistantSettings({ notify }: { notify: Notify }) {
   }, [run])
 
   return (
-    <section className="panel settings">
-      <h2>Study assistant</h2>
-      <p className="muted small">
+    <SettingsSection title="Study assistant">
+      <p className={styles.description}>
         The Assistant uses Claude Code, installed on this computer and signed in with your own Claude subscription.
         BrainSpace never asks for or stores a password, API key or token, and never installs or updates Claude Code.
       </p>
 
       <SettingRow label="Claude Code">
         {status === null ? (
-          <span className="muted">Looking for it…</span>
+          <span className={styles.description}>Looking for it…</span>
         ) : status.found && !status.error ? (
           <span>
-            Version {status.version} <span className="muted small">· {status.path}</span>
+            Version {status.version} <span className={styles.description}>· {status.path}</span>
           </span>
         ) : (
-          <span className="mcp-state error">{status.error ?? 'Not found'}</span>
+          <span className={styles.error}>{status.error ?? 'Not found'}</span>
         )}
       </SettingRow>
 
       {status && !status.found && (
-        <div className="assistant-install">
-          <p className="small">To use the Assistant, install Claude Code in a terminal, then run <code>claude</code> once and sign in:</p>
-          <pre className="code-view">
+        <div className={styles.setup}>
+          <p className={styles.description}>To use the Assistant, install Claude Code in a terminal, then run <code>claude</code> once and sign in:</p>
+          <pre className={styles.code}>
             <code>{INSTALL}</code>
           </pre>
-          <p className="small">
+          <p className={styles.description}>
             Other ways to install it:{' '}
             <a
               href={DOCS}
@@ -65,29 +67,31 @@ export function AssistantSettings({ notify }: { notify: Notify }) {
 
       <SettingRow label="Path">
         <form
-          className="row-actions left"
+          className={styles.actions}
           onSubmit={(e) => {
             e.preventDefault()
             void run(async () => update(await window.api.chatSetClaudePath(path.trim() || null)))
           }}
         >
-          <input value={path} placeholder={status?.path ?? '/usr/local/bin/claude'} onChange={(e) => setPath(e.target.value)} aria-label="Path to claude" />
-          <button type="submit">Use this path</button>
+          <Input value={path} placeholder={status?.path ?? '/usr/local/bin/claude'} onChange={(e) => setPath(e.target.value)} aria-label="Path to claude" />
+          <Button variant="outline" size="sm" type="submit">Use this path</Button>
           {status?.override && (
-            <button type="button" onClick={() => void run(async () => update(await window.api.chatSetClaudePath(null)))}>
+            <Button variant="outline" size="sm" type="button" onClick={() => void run(async () => update(await window.api.chatSetClaudePath(null)))}>
               Find automatically
-            </button>
+            </Button>
           )}
         </form>
       </SettingRow>
 
-      <p className="muted small">
+      <SettingsDetails title="Privacy and permissions">
+      <p className={styles.description}>
         Your messages, and the decks and cards Claude looks at to answer them, are sent to Anthropic, and your
         subscription's usage limits apply. Claude can read your decks and cards and add new cards; editing, moving,
         pausing or deleting cards or decks, changing deck options and recording study ratings each wait for your
         approval. It has no access to your files, the terminal or the web. Conversations are kept in BrainSpace's
         database on this computer; delete one from its ⋯ menu in the Assistant.
       </p>
-    </section>
+      </SettingsDetails>
+    </SettingsSection>
   )
 }

@@ -27,7 +27,7 @@ import { Button } from './components/shadcn/button'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
-import { Settings } from './views/Settings'
+import { Settings, type AppSettingsSection } from './views/Settings'
 import { Study } from './views/Study'
 import { Dialog } from './views/Dialog'
 import { Assistant } from './views/Assistant'
@@ -49,7 +49,6 @@ type Route =
   | { page: 'study'; id: number }
   /** The dialog mode: studying by voice. */
   | { page: 'talk'; id: number }
-  | { page: 'settings' }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
   | { page: 'note'; path: string; line?: number }
 
@@ -82,6 +81,12 @@ export function App() {
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
   /** The study assistant's panel is showing. */
   const [assistantOpen, setAssistantOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<AppSettingsSection>('appearance')
+  const openSettings = (section: AppSettingsSection = 'appearance'): void => {
+    setSettingsSection(section)
+    setSettingsOpen(true)
+  }
   /** The deck the "Add cards" dialog opens with, while it is open. */
   const [addingTo, setAddingTo] = useState<number | null>(null)
   /** The deck waiting for the user to confirm deleting it. */
@@ -94,6 +99,7 @@ export function App() {
   const [sharing, setSharing] = useState<DeckInfo | null>(null)
   /** The deck file opened to import, while its dialog is open. */
   const [deckFile, setDeckFile] = useState<DeckFilePreview | null>(null)
+  const [deckFileSpace, setDeckFileSpace] = useState<SpaceInfo | null>(null)
   /** What is typed in the start screen's search. */
   const [query, setQuery] = useState('')
   const [toast, setToast] = useState<Toast | null>(null)
@@ -165,6 +171,11 @@ export function App() {
           ? spaceOfNote(spaces, route.path)
           : undefined
 
+  const showDeckFile = (preview: DeckFilePreview): void => {
+    setDeckFileSpace(space ?? null)
+    setDeckFile(preview)
+  }
+
   // the open deck or space was deleted: go back to the start screen
   const routeDeck = route.page === 'deck' || route.page === 'study' || route.page === 'talk' ? route.id : null
   const routeSpace = route.page === 'space' ? route.id : null
@@ -225,7 +236,7 @@ export function App() {
         current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
       exportDeck: () => void run(() => exportCsv(current, notify)),
       exportAll: () => void run(() => exportCsv(null, notify)),
-      importDeckFile: () => void run(() => openDeckFile(setDeckFile)),
+      importDeckFile: () => void run(() => openDeckFile(showDeckFile)),
       exportDeckFile: () => {
         const deck = deckOf(current)
         if (deck) setSharing(deck)
@@ -237,7 +248,7 @@ export function App() {
         else notify('Open the deck to print first')
       },
       backup: () => void run(() => backup(notify)),
-      settings: () => go({ page: 'settings' }),
+      settings: () => openSettings(),
       toggleSidebar,
       allDecks: () => go(HOME),
       back: () => step(-1),
@@ -256,7 +267,10 @@ export function App() {
 
   // a deck file opened in Finder, now or before the window loaded
   useEffect(() => {
-    const open = (): void => void run(() => openDeckFile(setDeckFile, true))
+    const open = (): void => void run(() => openDeckFile((preview) => {
+      setDeckFileSpace(null)
+      setDeckFile(preview)
+    }, true))
     open()
     return window.api.onDeckFileOpened(open)
   }, [run])
@@ -343,8 +357,7 @@ export function App() {
 
   // where the page is: All spaces / the space / parent decks or folders / the deck or note (/ Study)
   const crumbs: Crumb[] = [{ label: 'All spaces', icon: <Logo />, onClick: route.page === 'spaces' ? undefined : () => go(HOME) }]
-  if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
-  else if (route.page === 'space' && space) crumbs.push({ label: space.name })
+  if (route.page === 'space' && space) crumbs.push({ label: space.name })
   else if (route.page === 'note') {
     const folder = space ? space.notesFolder.split('/') : []
     const parts = route.path.split('/').slice(folder.length)
@@ -363,7 +376,7 @@ export function App() {
     if (route.page === 'talk') crumbs.push({ label: 'Dialog', icon: <MicIcon /> })
   }
 
-  let content: ReactNode
+  let content: ReactNode = null
   if (route.page === 'spaces') {
     content = query.trim() ? (
       <div className={styles.searchPage}>
@@ -412,7 +425,6 @@ export function App() {
         onStudy={(id) => go({ page: 'study', id })}
         onOpenDeck={open}
         onOpenNote={openNote}
-        onDeleted={() => go(HOME)}
         reload={reload}
         notify={notify}
       />
@@ -433,7 +445,7 @@ export function App() {
         onPrintDeck={setPrinting}
         onAskAi={askAi}
         onShareDeck={setSharing}
-        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+        onImportDeckFile={() => void run(() => openDeckFile(showDeckFile))}
         onOpenNote={openNote}
         reload={reload}
         notify={notify}
@@ -459,7 +471,7 @@ export function App() {
         deckId={deck.id}
         deckName={deck.name}
         onDone={() => open(deck.id)}
-        onSettings={() => go({ page: 'settings' })}
+        onSettings={() => openSettings('study')}
         onChanged={() => void reload()}
         notify={notify}
       />
@@ -473,19 +485,9 @@ export function App() {
           void reloadNotes()
         }} />
     )
-  } else {
-    content = (
-      <Settings
-        appearance={appearance}
-        onChange={setAppearance}
-        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
-        reload={reload}
-        notify={notify}
-      />
-    )
   }
 
-  const companionToggle = !assistantOpen && (
+  const companionToggle = route.page !== 'spaces' && !assistantOpen && (
     <button className={styles.companionToggle} title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}>
       <AssistantIcon />
     </button>
@@ -504,23 +506,17 @@ export function App() {
           sidebarHidden={appearance.sidebarHidden}
           showWindowControls={!assistantOpen}
           actions={
-            route.page === 'spaces' ? (
-              <>
-                <SearchField
-                  className={styles.homeSearch}
-                  value={query}
-                  onChange={setQuery}
-                  placeholder="Search all spaces"
-                  focusRequest={searchRequest}
-                />
-                <Button variant="outline" size="lg" onClick={() => go({ page: 'settings' })}>
-                  Settings
+            <>
+              {route.page === 'spaces' && <>
+                <SearchField className={styles.homeSearch} value={query} onChange={setQuery}
+                  placeholder="Search all spaces" focusRequest={searchRequest} />
+                <Button variant="ghost" size="icon-sm" className={styles.settingsToggle}
+                  aria-label="App settings" title="App settings" onClick={() => openSettings()}>
+                  <GearIcon />
                 </Button>
-                {companionToggle}
-              </>
-            ) : (
-              companionToggle
-            )
+              </>}
+              {companionToggle}
+            </>
           }
         />
         <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
@@ -529,7 +525,7 @@ export function App() {
       {assistantOpen && (
         <CompanionPanel>
           <Assistant decks={decks} notify={notify} onOpenDeck={open}
-            onSettings={() => { setAssistantOpen(false); go({ page: 'settings' }) }}
+            onSettings={() => openSettings('assistant')}
             onClose={() => setAssistantOpen(false)}
             contextDeck={deckOf(routeDeck) ?? null}
             windowControls={hasOwnTitleBar ? <WindowControls /> : undefined} />
@@ -541,7 +537,7 @@ export function App() {
   return (
     <>
       {space ? (
-        <div className="shell">
+        <div className="shell" inert={settingsOpen}>
           <SpaceSidebar
             space={space}
             spaces={spaces}
@@ -561,8 +557,7 @@ export function App() {
             onForgetDeck={askForget}
             onPrintDeck={setPrinting}
             onShareDeck={setSharing}
-            onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
-            onSettings={() => go({ page: 'settings' })}
+            onImportDeckFile={() => void run(() => openDeckFile(showDeckFile))}
             reload={reload}
             reloadNotes={reloadNotes}
             notify={notify}
@@ -573,7 +568,17 @@ export function App() {
           {workspace}
         </div>
       ) : (
-        <div className={styles.bare}>{workspace}</div>
+        <div className={styles.bare} inert={settingsOpen}>{workspace}</div>
+      )}
+
+      {settingsOpen && (
+        <Settings
+          appearance={appearance}
+          onChange={setAppearance}
+          onClose={() => setSettingsOpen(false)}
+          initialSection={settingsSection}
+          notify={notify}
+        />
       )}
 
       {addingTo !== null && (
@@ -601,6 +606,7 @@ export function App() {
       {deckFile && (
         <ImportDeckFileDialog
           preview={deckFile}
+          space={deckFileSpace}
           decks={decks}
           notify={notify}
           onClose={() => setDeckFile(null)}
@@ -628,7 +634,7 @@ export function App() {
       <ImportProgressOverlay />
 
       {toast && (
-        <div className={`toast ${toast.kind}`} role="status">
+        <div className={`${styles.toast} toast ${toast.kind}`} role="status">
           {toast.message}
           {toast.undo && (
             <button

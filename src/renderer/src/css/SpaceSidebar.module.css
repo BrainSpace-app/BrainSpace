@@ -6,7 +6,7 @@
 .back:hover { background: var(--surface-2); color: var(--text); }
 .back svg { width: 1.0667rem; height: 1.0667rem; }
 .space { display: flex; align-items: center; gap: 0.6667rem; padding: 0.2667rem 0.5333rem; }
-.spaceText { min-width: 0; }
+.spaceText { min-width: 0; flex: 1; }
 .spaceName { overflow: hidden; font-size: 1.0667rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .exam { color: var(--muted); font-size: 0.8667rem; }
 .nav { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 0.2667rem; }
@@ -25,3 +25,6 @@
 }
 .footButton:hover { background: var(--surface-2); color: var(--text); }
 .footButton svg { width: 1.0667rem; height: 1.0667rem; color: var(--muted); }
+
+.spaceSettings { flex-shrink: 0; color: var(--muted); }
+.spaceSettings svg { width: 1.1rem; height: 1.1rem; }

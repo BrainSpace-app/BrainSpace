@@ -667,6 +667,7 @@ export class Service {
     onProgress?: (progress: ImportProgress) => void
   ): Promise<DeckFileResult> {
     if (choices.parentId != null && !this.decks().some((d) => d.id === choices.parentId)) throw new Error('That deck does not exist')
+    if (choices.spaceId != null && !this.spaces().some((s) => s.id === choices.spaceId)) throw new Error('That space does not exist')
     const { result, undo } = await applyImport(this.store, media, file, choices, this.clock(), onProgress)
     return { ...result, undoToken: this.remember({ imported: undo }) }
   }

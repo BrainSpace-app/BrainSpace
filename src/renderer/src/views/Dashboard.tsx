@@ -167,7 +167,7 @@ export function Dashboard({
       ? [
           ['New subdeck', openSubdeckForm],
           ['Icon & background…', () => setDialog('look')],
-          ['Options…', () => setDialog('options')],
+          ['Deck settings…', () => setDialog('options')],
           ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
           ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
           ['Print as PDF…', () => onPrintDeck(deck)],

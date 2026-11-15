@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { DeckFileInfo, DeckFilePreview, DeckFileResult, DeckInfo, ImportProgress } from '../../../shared/api'
+import type { DeckFileInfo, DeckFilePreview, DeckFileResult, DeckInfo, ImportProgress, SpaceInfo } from '../../../shared/api'
 import { displayPath } from '../decks'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
@@ -156,6 +156,7 @@ function ShareCard({ preview }: { preview: DeckFilePreview }) {
 /** Shows an opened deck file and imports it with the user's choices. */
 export function ImportDeckFileDialog({
   preview,
+  space,
   decks,
   notify,
   onClose,
@@ -163,6 +164,7 @@ export function ImportDeckFileDialog({
   onUndone
 }: {
   preview: DeckFilePreview
+  space?: SpaceInfo | null
   decks: DeckInfo[]
   notify: Notify
   onClose: () => void
@@ -197,7 +199,8 @@ export function ImportDeckFileDialog({
         progress,
         deleteRemoved: [...deleteRemoved],
         takeTheirs: [...takeTheirs],
-        parentId
+        parentId,
+        spaceId: space?.id
       })
       await onImported(r.deckId)
       setResult(r)
@@ -280,7 +283,7 @@ export function ImportDeckFileDialog({
 
   return (
     <Modal
-      title={plan.update ? 'Update deck' : 'Import deck'}
+      title={plan.update ? 'Update deck' : space ? `Import deck into “${space.name}”` : 'Import deck'}
       onClose={onClose}
       footer={<DialogButtons onCancel={onClose} onConfirm={importIt} confirmLabel={plan.update ? 'Update' : 'Import'} />}
     >
@@ -295,7 +298,8 @@ export function ImportDeckFileDialog({
         {plan.deckId === null ? (
           <label className="import-where">
             Import into
-            <DeckSelect decks={decks} value={parentId} onChange={setParentId} noneLabel="All decks (top level)" />
+            <DeckSelect decks={space ? decks.filter((deck) => deck.spaceId === space.id) : decks} value={parentId} onChange={setParentId}
+              noneLabel={space ? `${space.name} (top level)` : 'All decks (top level)'} />
           </label>
         ) : (
           updated && (

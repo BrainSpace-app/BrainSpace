@@ -6,6 +6,8 @@ import { ChevronIcon, GearIcon, ImportIcon } from './Icons'
 import { SearchField } from './SearchField'
 import { SearchResults } from './SearchResults'
 import { SpaceBadge } from './SpaceBadge'
+import { SpaceSettingsDialog } from './SpaceSettings'
+import { Button } from './shadcn/button'
 import { SpaceTree } from './SpaceTree'
 import styles from '../css/SpaceSidebar.module.css'
 
@@ -30,7 +32,6 @@ export function SpaceSidebar({
   onPrintDeck,
   onShareDeck,
   onImportDeckFile,
-  onSettings,
   reload,
   reloadNotes,
   notify,
@@ -57,7 +58,6 @@ export function SpaceSidebar({
   onPrintDeck: (deck: DeckInfo) => void
   onShareDeck: (deck: DeckInfo) => void
   onImportDeckFile: () => void
-  onSettings: () => void
   reload: () => Promise<void>
   reloadNotes: () => Promise<void>
   notify: Notify
@@ -69,6 +69,7 @@ export function SpaceSidebar({
   searchRequest: number
 }) {
   const [query, setQuery] = useState('')
+  const [editingSpace, setEditingSpace] = useState<number | null>(null)
   useEffect(() => setQuery(''), [space.id])
   const deckIds = new Set(decks.filter((d) => d.spaceId === space.id).map((d) => d.id))
   const done = (open: () => void) => (): void => {
@@ -89,6 +90,10 @@ export function SpaceSidebar({
           <div className={styles.spaceName}>{space.name}</div>
           {space.examDate !== null && <div className={styles.exam}>{examText(space.examDate)}</div>}
         </div>
+        <Button variant="ghost" size="icon-sm" className={styles.spaceSettings}
+          aria-label={`Space settings for ${space.name}`} title="Space settings" onClick={() => setEditingSpace(space.id)}>
+          <GearIcon />
+        </Button>
       </div>
 
       <SearchField value={query} onChange={setQuery} placeholder="Search this space" focusRequest={searchRequest} />
@@ -133,15 +138,20 @@ export function SpaceSidebar({
       )}
 
       <div className={styles.foot}>
-        <button className={styles.footButton} onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
+        <button className={styles.footButton} onClick={onImportDeckFile} title={`Import a deck file (.bsdeck) into ${space.name} (⌘O)`}>
           <ImportIcon />
-          Import deck file
-        </button>
-        <button className={styles.footButton} onClick={onSettings}>
-          <GearIcon />
-          Settings
+          Import deck…
         </button>
       </div>
+
+      {editingSpace === space.id && <SpaceSettingsDialog key={space.id} space={space} notify={notify}
+        onClose={() => setEditingSpace(null)} onSaved={reload}
+        onDeleted={async () => {
+          setEditingSpace(null)
+          onAllSpaces()
+          await reload()
+          notify(`Deleted the space “${space.name}”. Its decks and notes are kept.`)
+        }} />}
     </aside>
   )
 }

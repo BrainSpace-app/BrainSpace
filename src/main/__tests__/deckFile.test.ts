@@ -286,6 +286,29 @@ describe('deck files', () => {
     await expect(receiver.service.importDeckFile(receiver.media, file, { ...NONE, parentId: 999 })).rejects.toThrow()
   })
 
+  it('imports a new deck and its subdecks into the chosen space, preserves placement on update, and supports undo', async () => {
+    const { top } = biology()
+    const space = receiver.service.createSpace('Biology course')
+    const other = receiver.service.createSpace('Other course')
+    const file = exportDeck(sharer, top)
+    const result = await receiver.service.importDeckFile(receiver.media, file, { ...NONE, spaceId: space.id })
+    const root = receiver.service.decks().find((deck) => deck.id === result.deckId)!
+    expect(root).toMatchObject({ spaceId: space.id, parentId: null })
+    expect(receiver.service.decks().find((deck) => deck.parentId === root.id)?.spaceId).toBe(space.id)
+    await receiver.service.importDeckFile(receiver.media, file, { ...NONE, spaceId: other.id })
+    expect(receiver.service.decks().find((deck) => deck.id === root.id)?.spaceId).toBe(space.id)
+    receiver.service.undoChange(result.undoToken)
+    expect(receiver.service.decks().some((deck) => deck.id === root.id)).toBe(false)
+    expect(receiver.service.spaces().some((entry) => entry.id === space.id)).toBe(true)
+  })
+
+  it('rejects an import destination space that no longer exists before adding decks', async () => {
+    const { top } = biology()
+    const before = receiver.service.decks()
+    await expect(receiver.service.importDeckFile(receiver.media, exportDeck(sharer, top), { ...NONE, spaceId: 999 })).rejects.toThrow('That space does not exist')
+    expect(receiver.service.decks()).toEqual(before)
+  })
+
   it('tell how far they are, and take everything back when a part fails', async () => {
     const { top } = biology()
     const file = exportDeck(sharer, top)

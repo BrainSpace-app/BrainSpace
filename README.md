@@ -19,7 +19,7 @@ Not yet supported: filtered decks, preview mode and the load balancer.
 ## Study assistant
 
 Install [Claude Code](https://code.claude.com/docs/en/setup) and run `claude` once to sign in with your
-subscription. BrainSpace finds it on `PATH`; you can also choose its path in Settings › Study assistant.
+subscription. BrainSpace finds it on `PATH`; you can also choose its path in App settings › Study assistant.
 BrainSpace does not install Claude Code, handle its sign-in or store its credentials. It removes API keys
 and provider overrides from the child environment to keep the session on your subscription.
 

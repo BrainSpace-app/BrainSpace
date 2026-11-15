@@ -53,7 +53,7 @@ export function SpaceSettingsDialog({
 
   return (
     <Modal
-      title="Edit space"
+      title={`Space settings · ${space.name}`}
       onClose={onClose}
       footer={
         <>

@@ -4,7 +4,7 @@
 
 The assistant runs [Claude Code](https://code.claude.com/docs/en/setup) through the Claude Agent SDK
 (`@anthropic-ai/claude-agent-sdk`). Install Claude Code yourself and run `claude` once in a terminal to sign in with
-your Claude subscription; BrainSpace finds it on `PATH` (or at the path set in Settings › Study assistant), never
+your Claude subscription; BrainSpace finds it on `PATH` (or at the path set in App settings › Study assistant), never
 installs or updates it, has no sign-in of its own and stores no credentials. `ANTHROPIC_API_KEY` and
 `ANTHROPIC_AUTH_TOKEN`, provider routing overrides, and parent Claude Code session variables are removed from the child environment so it uses the subscription.
 
@@ -66,7 +66,7 @@ The model sees the session's last cards (questions, answers, grades), so each qu
 Say "repeat" or "stop", or type the answer instead. Images on the front show while it asks, and the card with its
 images shows after each answer. When the back has an image, the question asks you to describe it; the model only sees
 images if "Card images" is on in Settings, otherwise you grade yourself (say again, hard, good or easy, or click). Each deck can have its own language, chosen in the dialog; its
-subdecks use it too. The API key is entered in Settings › Dialog mode, stored in the local database, and only used in
+subdecks use it too. The API key is entered in App settings › Study defaults › Dialog mode, stored in the local database, and only used in
 the main process (`src/main/dialog.ts`). The speech recognition is a small Swift program (`native/speech/`), built
 into `build/speech/` by `pnpm native` (with the PDF helper; also run by `pnpm dev` and `pnpm build`; needs the Xcode command line tools).
 macOS asks once for the microphone and speech recognition, for "BrainSpace Speech".
@@ -76,7 +76,7 @@ work with your cards: list decks, search, add and edit cards, suspend or delete 
 statistics, and study (next card, answer). Assistants are told how cards can be designed (headings, highlights,
 colors, tables, foldable hints, formulas, code) and can shape whole decks (`create_deck`, `get_deck`, `update_deck` for name, place in the tree, description, icon,
 background and study options, `move_cards`) and put images on cards: `add_image` stores a picture from a web
-address, a file on the Mac or base64, and returns the `<img>` to use. It is off until switched on in Settings, listens only on
+address, a file on the Mac or base64, and returns the `<img>` to use. It is off until switched on in App settings › Integrations, listens only on
 `127.0.0.1` while the app runs, and needs a bearer token; Settings shows the setup for Claude Code, Claude
 Desktop and other clients. Changes made through it show in the window right away. See `src/main/mcp.ts`.
 

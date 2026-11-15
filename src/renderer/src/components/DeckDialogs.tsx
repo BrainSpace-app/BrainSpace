@@ -180,7 +180,7 @@ export function DeckOptionsModal({
 
   return (
     <Modal
-      title="Deck options"
+      title={`Deck settings · ${deck.name}`}
       onClose={onClose}
       footer={
         <>

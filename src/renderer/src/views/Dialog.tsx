@@ -326,7 +326,7 @@ export function Dialog({
           <h2>Dialog mode needs a little setup</h2>
           {!status.hasKey && (
             <p className="muted">
-              The questions are worded and your answers checked by an OpenAI model. Add your own API key in Settings ›
+              The questions are worded and your answers checked by an OpenAI model. Add your own API key in App settings › Study defaults ›
               Dialog mode.
             </p>
           )}
@@ -339,7 +339,7 @@ export function Dialog({
             <button onClick={onDone}>Back to deck</button>
             {!status.hasKey && (
               <button className="primary" onClick={onSettings}>
-                Open Settings
+                Open study defaults
               </button>
             )}
           </div>

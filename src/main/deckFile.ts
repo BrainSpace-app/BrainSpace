@@ -671,6 +671,7 @@ export async function applyImport(
       const parentId = d.parent ? deckIds.get(d.parent) ?? null : choices.parentId ?? null
       const name = freeName(store, parentId, fields.name)
       const id = store.insertDeck({ ...fields, name, base: baseOf(name), parent_id: parentId, created_at: now, uid: d.uid })
+      if (parentId === null && choices.spaceId != null) store.setDeckSpace(id, choices.spaceId)
       deckIds.set(d.uid, id)
       undo.addedDecks.push(id)
       result.decksAdded++

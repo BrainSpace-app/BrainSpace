@@ -1,8 +1,12 @@
+import { Badge } from './shadcn/badge'
+import styles from '../css/SettingsFields.module.css'
+import { Input } from './shadcn/input'
+import { Button } from './shadcn/button'
 import { useEffect, useState } from 'react'
 import { MCP_TOOLS, type McpStatus } from '../../../shared/mcpTools'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
-import { Segmented, SettingRow } from './ui'
+import { SettingsChoices, SettingRow, SettingsSection, SettingsSwitch, SettingsDetails } from './SettingsFields'
 
 type Client = 'claude-code' | 'claude-desktop' | 'other'
 
@@ -54,44 +58,36 @@ export function McpSettings({ notify }: { notify: Notify }) {
 
   if (!status) return null
   const { code, hint } = setup(client, status.url, status.token)
-  const state = status.error ? 'error' : status.running ? 'on' : 'off'
 
   return (
-    <section className="panel settings">
-      <h2>MCP server</h2>
-      <p className="muted small mcp-intro">
+    <SettingsSection title="MCP server">
+      <p className={styles.description}>
         Lets AI assistants such as Claude use BrainSpace through the Model Context Protocol: create cards from your
         notes, look things up, or quiz you. It only listens on this computer, while BrainSpace is open, and every
         request needs the token below.
       </p>
 
       <SettingRow label="Server">
-        <label className="switch">
-          <input
-            type="checkbox"
-            checked={status.enabled}
-            onChange={(e) => void run(async () => update(await window.api.mcpConfigure({ enabled: e.target.checked })))}
-          />
-          <span className="switch-track" />
-          {status.enabled ? 'On' : 'Off'}
-        </label>
-        <span className={`mcp-state ${state}`}>
+        <SettingsSwitch checked={status.enabled}
+          onCheckedChange={(enabled) => void run(async () => update(await window.api.mcpConfigure({ enabled })))} />
+        <Badge variant={status.error ? 'destructive' : 'secondary'}>
           {status.error ?? (status.running ? 'Running' : 'Not running')}
-        </span>
+        </Badge>
       </SettingRow>
 
       {status.enabled && (
         <>
           <SettingRow label="Address">
-            <code className="selectable mcp-value">{status.url}</code>
-            <button className="small-button" onClick={() => copy(status.url, 'Address')}>
+            <code className={styles.value}>{status.url}</code>
+            <Button variant="outline" size="sm" onClick={() => copy(status.url, 'Address')}>
               Copy
-            </button>
+            </Button>
           </SettingRow>
           <SettingRow label="Port">
-            <input
-              className="mcp-port"
+            <Input
+              className={styles.port}
               type="number"
+              aria-label="MCP server port"
               min={1024}
               max={65535}
               value={port}
@@ -103,15 +99,14 @@ export function McpSettings({ notify }: { notify: Notify }) {
             />
           </SettingRow>
           <SettingRow label="Token">
-            <code className="selectable mcp-value">{showToken ? status.token : '•'.repeat(24)}</code>
-            <button className="small-button" onClick={() => setShowToken(!showToken)}>
+            <code className={styles.value}>{showToken ? status.token : '•'.repeat(24)}</code>
+            <Button variant="outline" size="sm" onClick={() => setShowToken(!showToken)}>
               {showToken ? 'Hide' : 'Show'}
-            </button>
-            <button className="small-button" onClick={() => copy(status.token, 'Token')}>
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => copy(status.token, 'Token')}>
               Copy
-            </button>
-            <button
-              className="small-button"
+            </Button>
+            <Button variant="outline" size="sm"
               title="Clients set up with the old token stop working"
               onClick={() =>
                 void run(async () => {
@@ -121,11 +116,12 @@ export function McpSettings({ notify }: { notify: Notify }) {
               }
             >
               New token
-            </button>
+            </Button>
           </SettingRow>
 
-          <div className="mcp-setup">
-            <Segmented
+          <div className={styles.setup}>
+            <SettingsChoices
+              label="MCP client"
               value={client}
               options={[
                 ['claude-code', 'Claude Code'],
@@ -134,29 +130,30 @@ export function McpSettings({ notify }: { notify: Notify }) {
               ]}
               onChange={setClient}
             />
-            <p className="muted small">{hint}</p>
-            <div className="mcp-code">
-              <pre className="selectable">{code}</pre>
-              <button className="small-button" onClick={() => copy(code, 'Setup')}>
+            <p className={styles.description}>{hint}</p>
+            <div className={styles.setup}>
+              <pre className={styles.code}>{code}</pre>
+              <Button variant="outline" size="sm" onClick={() => copy(code, 'Setup')}>
                 Copy
-              </button>
+              </Button>
             </div>
-            <p className="muted small">The setup contains your token: keep it to yourself.</p>
+            <p className={styles.description}>The setup contains your token: keep it to yourself.</p>
           </div>
         </>
       )}
 
-      <details className="mcp-tools">
-        <summary>{MCP_TOOLS.length} tools for assistants</summary>
+      <SettingsDetails title={`${MCP_TOOLS.length} tools for assistants`}>
+        <div className={styles.tools}>
         <ul>
           {MCP_TOOLS.map((t) => (
             <li key={t.name}>
               <code>{t.name}</code>
-              <span className="muted">{t.description}</span>
+              <span className={styles.description}>{t.description}</span>
             </li>
           ))}
         </ul>
-      </details>
-    </section>
+        </div>
+      </SettingsDetails>
+    </SettingsSection>
   )
 }

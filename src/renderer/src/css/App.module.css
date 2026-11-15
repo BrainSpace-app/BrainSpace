@@ -8,10 +8,24 @@
 :global(.topbar-actions:last-child) > .companionToggle { margin-right: -0.3333rem; }
 .companionToggle svg { width: 1.1333rem; height: 1.1333rem; }
 
-/* pages outside a space (the start screen, Settings): no sidebar */
+/* Pages outside a space have no sidebar. */
 .bare { display: grid; grid-template-columns: minmax(0, 1fr); height: 100vh; }
 /* the macOS window buttons sit top left, where the sidebar would be */
 :global(:root[data-mac]) .bare :global(.topbar) { padding-left: 5.6rem; }
 .bare :global(.topbar-actions) { flex: 1; justify-content: flex-end; align-items: center; }
 .homeSearch { flex: 0 1 30rem; margin-right: auto; }
 .searchPage { width: 100%; max-width: 50rem; margin: 0 auto; padding: 1.3333rem 1.3333rem 2.6667rem; }
+
+/* Settings actions can report success or errors while the dialog is open. */
+.toast { z-index: 50; }
+
+.settingsToggle {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  flex-shrink: 0;
+  color: var(--muted);
+  -webkit-app-region: no-drag;
+}
+.settingsToggle:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
+.settingsToggle svg { width: 1.1333rem; height: 1.1333rem; }

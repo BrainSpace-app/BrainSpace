@@ -455,7 +455,7 @@ function Message({
           <p>{CHAT_ERROR_TEXT[kind]}</p>
           {(kind === 'missing_claude' || kind === 'unsupported') && (
             <Button variant="link" className={styles.settingsLink} onClick={onSettings}>
-              Open Settings
+              Open study assistant settings
             </Button>
           )}
           {kind === 'resume_failed' && (
