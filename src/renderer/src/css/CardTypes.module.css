@@ -116,6 +116,7 @@
 .study { display: grid; gap: 0.8rem; justify-items: center; text-align: center; }
 .study /* bottom left of the card (or the viewer's preview box), out of the question's way */
 .cornerType { position: absolute; left: 1rem; bottom: 0.8667rem; display: inline-flex; color: var(--muted); opacity: 0.7; }
+.checking { display: inline-flex; align-items: center; gap: 0.5333rem; margin: 0; color: var(--muted); }
 .question { margin: 0; font-size: 1.15rem; font-weight: 600; }
 .options { display: grid; gap: 0.5333rem; width: min(100%, 32rem); }
 .option {

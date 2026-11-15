@@ -22,7 +22,9 @@ export function StudyQuestion({
   seed,
   checked,
   onCheck,
-  checkRef
+  checkRef,
+  checking = false,
+  onDraft
 }: {
   shown: Shown
   /** The card's front, asked when the variant has no question of its own. */
@@ -32,6 +34,10 @@ export function StudyQuestion({
   checked: boolean
   onCheck: (given: GivenAnswer) => void
   checkRef: MutableRefObject<(() => void) | null>
+  /** AI is checking the typed answer: it waits, and the answer stays hidden until then. */
+  checking?: boolean
+  /** A typed answer as it is being written, so AI can start checking it early. */
+  onDraft?: (text: string) => void
 }) {
   const question = (text: string) => (text ? <p className={styles.question}>{text}</p> : <CardContent content={front} side="front" />)
 
@@ -48,7 +54,7 @@ export function StudyQuestion({
       {shown.type === 'matching' && <Matching shown={shown} seed={seed} checked={checked} onCheck={onCheck} checkRef={checkRef} />}
       {shown.type === 'cloze' && <Cloze shown={shown} checked={checked} onCheck={onCheck} checkRef={checkRef} />}
       {shown.type === 'ordering' && <Ordering shown={shown} seed={seed} checked={checked} onCheck={onCheck} checkRef={checkRef} />}
-      {shown.type === 'typed' && <Typed shown={shown} checked={checked} onCheck={onCheck} checkRef={checkRef} question={question(shown.question)} />}
+      {shown.type === 'typed' && <Typed shown={shown} checked={checked} checking={checking} onDraft={onDraft} onCheck={onCheck} checkRef={checkRef} question={question(shown.question)} />}
     </div>
   )
 }
@@ -368,7 +374,15 @@ function Ordering({ shown, seed, checked, onCheck, checkRef }: Props<'ordering'>
   )
 }
 
-function Typed({ shown, checked, onCheck, checkRef, question }: Props<'typed'> & { question: React.ReactNode }) {
+function Typed({
+  shown,
+  checked,
+  checking,
+  onDraft,
+  onCheck,
+  checkRef,
+  question
+}: Props<'typed'> & { checking: boolean; onDraft?: (text: string) => void; question: React.ReactNode }) {
   const [text, setText] = useState('')
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [])
@@ -384,13 +398,20 @@ function Typed({ shown, checked, onCheck, checkRef, question }: Props<'typed'> &
         ref={input}
         className={styles.typed}
         placeholder="Type your answer"
-        disabled={checked}
+        disabled={checked || checking}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value)
+          onDraft?.(e.target.value)
+        }}
         onKeyDown={(e) => {
           if (e.key !== 'Enter') return
           e.preventDefault()
           check()
+        }}
+        // leaving the field checks the answer; not when the whole window loses focus
+        onBlur={() => {
+          if (!checked && !checking && document.hasFocus()) check()
         }}
       />
       {checked && (
@@ -398,7 +419,13 @@ function Typed({ shown, checked, onCheck, checkRef, question }: Props<'typed'> &
           Expected: <b>{shown.answer}</b>
         </p>
       )}
-      {!checked && <CheckButton onClick={check} disabled={!answered} />}
+      {checking ? (
+        <p className={styles.checking} role="status">
+          <span className="spinner" /> Checking your answer…
+        </p>
+      ) : (
+        !checked && <CheckButton onClick={check} disabled={!answered} />
+      )}
     </>
   )
 }

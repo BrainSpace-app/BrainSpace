@@ -5,7 +5,7 @@ import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
-import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer } from '../../../shared/cardTypes'
+import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJudgement } from '../../../shared/cardTypes'
 import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
 import { errorMessage, formatIn, type Notify } from '../util'
@@ -43,6 +43,9 @@ export function Study({
   const checkRef = useRef<(() => void) | null>(null)
   /** Counts the judgements asked of Claude, so only the latest one is shown. */
   const judgement = useRef(0)
+  /** Claude's judgements of typed answers, asked while the learner still types, by card and answer. */
+  const early = useRef(new Map<string, Promise<TypedJudgement>>())
+  const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [cardTypes] = useCardTypeSettings()
   const busy = useRef(false)
   /** Answers given in this session, for the progress bar. */
@@ -54,6 +57,8 @@ export function Study({
     setResult(null)
     setJudging(false)
     judgement.current++
+    early.current.clear()
+    clearTimeout(draftTimer.current)
   }, [deckId])
 
   useEffect(() => {
@@ -90,6 +95,27 @@ export function Study({
   /** The rating checking suggests; Enter or space picks it. */
   const suggested = result?.verdict ? SUGGESTED_RATING[result.verdict] : null
 
+  /** Asks Claude to judge a typed answer, once per card and answer. */
+  const judge = (text: string): Promise<TypedJudgement> | null => {
+    if (!item || shown?.type !== 'typed') return null
+    const key = `${item.card.id}\n${text.trim()}`
+    let asked = early.current.get(key)
+    if (!asked) {
+      asked = window.api.judgeTypedAnswer(shown.question || plainText(item.card.front), shown.answer, text)
+      asked.catch(() => early.current.delete(key))
+      early.current.set(key, asked)
+    }
+    return asked
+  }
+
+  /** While a typed answer is written: after a short pause, Claude starts judging it, so checking is quick. */
+  const draft = (text: string): void => {
+    clearTimeout(draftTimer.current)
+    if (!cardTypes.claudeChecks || shown?.type !== 'typed' || !text.trim()) return
+    if (checkAnswer(shown, { type: 'typed', text }) !== null) return
+    draftTimer.current = setTimeout(() => void judge(text)?.catch(() => {}), 700)
+  }
+
   /** Checks a variant's answer; a typed answer that is not a clear match goes to Claude, when the learner wants that. */
   const check = (given: GivenAnswer): void => {
     if (!item || !shown || revealed) return
@@ -107,7 +133,8 @@ export function Study({
       setJudging(false)
     }
     setJudging(true)
-    window.api.judgeTypedAnswer(shown.question || plainText(item.card.front), shown.answer, given.text).then(
+    clearTimeout(draftTimer.current)
+    ;(judge(given.text) ?? Promise.reject(new Error('Nothing to check'))).then(
       (j) => done({ verdict: j.verdict, feedback: j.feedback }),
       (e) => {
         notify(`${errorMessage(e)} Compare the answers yourself.`, 'error')
@@ -232,21 +259,20 @@ export function Study({
                     shown={shown}
                     front={item.card.front}
                     seed={`${item.card.id}:${item.intervals.join()}`}
-                    checked={revealed}
+                    // while AI checks a typed answer, the answer stays hidden
+                    checked={revealed && !judging}
+                    checking={judging}
+                    onDraft={draft}
                     onCheck={check}
                     checkRef={checkRef}
                   />
                 </Suspense>
-                {revealed && (
+                {revealed && !judging && (
                   <div className={`reveal ${styles.verdictBox}`}>
-                    {judging ? (
-                      <p className="muted">Claude is checking your answer…</p>
-                    ) : (
-                      <p className={result?.verdict ? styles[result.verdict] : 'muted'}>
-                        {result?.verdict === 'right' ? 'Right' : result?.verdict === 'partly' ? 'Partly right' : result?.verdict === 'wrong' ? 'Not right' : 'Compare with the answer and rate yourself'}
-                        {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
-                      </p>
-                    )}
+                    <p className={result?.verdict ? styles[result.verdict] : 'muted'}>
+                      {result?.verdict === 'right' ? 'Right' : result?.verdict === 'partly' ? 'Partly right' : result?.verdict === 'wrong' ? 'Not right' : 'Compare with the answer and rate yourself'}
+                      {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
+                    </p>
                     <hr />
                     <CardContent content={item.card.back} side="back" />
                   </div>
@@ -265,7 +291,7 @@ export function Study({
               </>
             )}
           </div>
-          {revealed ? (
+          {revealed && judging ? null : revealed ? (
             <div className="answer-buttons">
               {BUTTONS.map(({ rating, label }) => (
                 <button
