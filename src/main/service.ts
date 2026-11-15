@@ -446,7 +446,9 @@ export class Service {
     const deckOf = this.store.studiedCardDecks()
     const rollover = new Map<number, number>()
     const rolloverHour = (cardId: number): number => {
-      const deckId = deckOf.get(cardId) ?? 0
+      const deckId = deckOf.get(cardId)
+      // a card without a deck here cannot be (its answers come from the cards' table), but it must not stop the fit
+      if (deckId === undefined) return DEFAULT_CONFIG.rolloverHour
       if (!rollover.has(deckId)) rollover.set(deckId, this.store.deckConfig(deckId).rolloverHour)
       return rollover.get(deckId)!
     }

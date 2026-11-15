@@ -472,6 +472,14 @@ describe('fitting FSRS to the user', () => {
     expect(firstInterval('on')).toBe(1)
   })
 
+  it('fits also with cards that are new again but keep their answers, as imported from Anki', async () => {
+    forgetful()
+    // as an Anki package can bring them: answers in the review log, the card new (reset in Anki)
+    const db = (store as unknown as { db: { prepare(sql: string): { run(...params: unknown[]): unknown } } }).db
+    db.prepare(`UPDATE cards SET state = json_set(state, '$.kind', 'new') WHERE front IN ('card 0', 'card 1')`).run()
+    expect(await service.personalize()).toBe(true)
+  })
+
   it('forgets the fit on reset, until the next one', async () => {
     forgetful()
     await service.personalize()

@@ -1130,9 +1130,12 @@ export class Store {
     return row.n
   }
 
-  /** The deck of every card that was studied, by card id. */
+  /**
+   * The deck of every card that was answered, by card id: also of a card that is new again but keeps its answers, e.g.
+   * one imported from Anki with its review history after it was reset there.
+   */
   studiedCardDecks(): Map<number, number> {
-    const rows = this.db.prepare(`SELECT id, deck_id AS deckId FROM cards WHERE kind != 'new'`).all() as {
+    const rows = this.db.prepare(`SELECT id, deck_id AS deckId FROM cards WHERE id IN (SELECT card_id FROM revlog)`).all() as {
       id: number
       deckId: number
     }[]
