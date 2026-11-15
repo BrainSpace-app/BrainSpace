@@ -14,7 +14,7 @@ import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './comp
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
-import { AssistantIcon, HomeIcon, GearIcon, HelpIcon, MicIcon, StudyIcon } from './components/Icons'
+import { AssistantIcon, HomeIcon, GearIcon, MicIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, type Crumb } from './components/TopBar'
@@ -24,7 +24,6 @@ import { Study } from './views/Study'
 import { Dialog } from './views/Dialog'
 import { Assistant } from './views/Assistant'
 import { Help } from './views/Help'
-import { findHelp } from './help'
 import { askAbout } from './assistant'
 import { errorMessage, previewText, type Notify } from './util'
 
@@ -35,8 +34,6 @@ type Route =
   /** The dialog mode: studying by voice. */
   | { page: 'talk'; id: number }
   | { page: 'settings' }
-  /** A help page, e.g. "studying", or a section of it, "studying#deck-options". */
-  | { page: 'help'; to: string }
 
 interface Toast {
   id: number
@@ -56,6 +53,8 @@ export function App() {
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
   /** The study assistant's panel is showing. */
   const [assistantOpen, setAssistantOpen] = useState(false)
+  /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
+  const [helpAt, setHelpAt] = useState<string | null>(null)
   /** The deck the "Add cards" dialog opens with, while it is open. */
   const [addingTo, setAddingTo] = useState<number | null>(null)
   /** The deck waiting for the user to confirm deleting it. */
@@ -117,12 +116,14 @@ export function App() {
   const step = (by: -1 | 1): void =>
     setHistory(({ stack, at }) => ({ stack, at: Math.min(Math.max(at + by, 0), stack.length - 1) }))
   const open = (id: number | null): void => go({ page: 'deck', id })
-  const openHelp = (to: string): void => go({ page: 'help', to })
+  const openHelp = (to: string): void => setHelpAt(to)
   const toggleSidebar = (): void => setAppearance({ sidebarHidden: !appearance.sidebarHidden })
 
   // the mouse's back and forward buttons move through the history (⌘[ and ⌘] are in the Go menu)
   useEffect(() => {
     const onMouse = (e: MouseEvent): void => {
+      // not under the help, which leaves the page as it is
+      if (helpAt !== null) return
       if (e.button === 3) step(-1)
       if (e.button === 4) step(1)
     }
@@ -250,10 +251,7 @@ export function App() {
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
   if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
-  else if (route.page === 'help') {
-    crumbs.push({ label: 'Help', icon: <HelpIcon />, onClick: () => openHelp('getting-started') })
-    crumbs.push({ label: findHelp(route.to)?.topic.title ?? 'Help' })
-  } else {
+  else {
     const deck = deckOf(route.id)
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
@@ -314,8 +312,6 @@ export function App() {
         notify={notify}
       />
     )
-  } else if (route.page === 'help') {
-    content = <Help to={route.to} onOpen={openHelp} />
   } else {
     content = (
       <Settings
@@ -345,7 +341,7 @@ export function App() {
           onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
           onHelp={() => openHelp('getting-started')}
           settingsOpen={route.page === 'settings'}
-          helpOpen={route.page === 'help'}
+          helpOpen={helpAt !== null}
           reload={reload}
           notify={notify}
           newDeckRequest={newDeckRequest}
@@ -428,6 +424,8 @@ export function App() {
             }}
           />
         )}
+
+        {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
 
         <ImportProgressOverlay />
 
