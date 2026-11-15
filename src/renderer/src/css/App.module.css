@@ -12,8 +12,10 @@
 .bare { display: grid; grid-template-columns: minmax(0, 1fr); height: 100vh; }
 /* the macOS window buttons sit top left, where the sidebar would be */
 :global(:root[data-mac]) .bare :global(.topbar) { padding-left: 5.6rem; }
-.bare :global(.topbar-actions) { flex: 1; justify-content: flex-end; align-items: center; }
-.homeSearch { flex: 0 1 30rem; margin-right: auto; }
+.bare :global(.topbar-actions) { flex: 1; min-width: 0; justify-content: flex-end; align-items: center; }
+/* the breadcrumb keeps its width; the search field gives way on a narrow window */
+.bare :global(.topbar-crumbs) { flex: 0 1 auto; }
+.homeSearch { flex: 0 1 30rem; min-width: 0; margin-right: auto; }
 .searchPage { width: 100%; max-width: 50rem; margin: 0 auto; padding: 1.3333rem 1.3333rem 2.6667rem; }
 
 /* Settings actions can report success or errors while the dialog is open. */
