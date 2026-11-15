@@ -57,13 +57,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
 }
 
 // Stable component types keep code/math state while the answer streams.
-const components: Components = {
-  h1: ({ children }) => <h3>{children}</h3>,
-  h2: ({ children }) => <h3>{children}</h3>,
-  h3: ({ children }) => <h4>{children}</h4>,
-  h4: ({ children }) => <h5>{children}</h5>,
-  h5: ({ children }) => <h5>{children}</h5>,
-  h6: ({ children }) => <h5>{children}</h5>,
+const documentComponents: Components = {
   a: ({ href, children }) =>
     href ? (
       <a href={href} onClick={open(href)} title={href} rel="noreferrer">{children}</a>
@@ -90,12 +84,24 @@ const components: Components = {
   }
 }
 
+// in answers, headings stay small next to the text around them
+const components: Components = {
+  ...documentComponents,
+  h1: ({ children }) => <h3>{children}</h3>,
+  h2: ({ children }) => <h3>{children}</h3>,
+  h3: ({ children }) => <h4>{children}</h4>,
+  h4: ({ children }) => <h5>{children}</h5>,
+  h5: ({ children }) => <h5>{children}</h5>,
+  h6: ({ children }) => <h5>{children}</h5>
+}
+
 const remarkPlugins = [remarkGfm, remarkMath, remarkDisplayMath, remarkBreaks]
 
-export function Markdown({ text }: { text: string }) {
+/** `document` keeps headings at full size, as in a note. */
+export function Markdown({ text, document }: { text: string; document?: boolean }) {
   const source = useMemo(() => prepareMarkdown(text), [text])
   return (
-    <ReactMarkdown remarkPlugins={remarkPlugins} components={components} urlTransform={safeHref}>
+    <ReactMarkdown remarkPlugins={remarkPlugins} components={document ? documentComponents : components} urlTransform={safeHref}>
       {source}
     </ReactMarkdown>
   )

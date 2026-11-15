@@ -3,6 +3,8 @@
 export const isMac = navigator.userAgent.includes('Mac')
 /** Linux has no application menu: the window handles the menu's shortcuts itself. */
 export const isLinux = !isMac && navigator.userAgent.includes('Linux')
+/** The system as the main process names it, for the shortcuts the window catches (shared/shortcuts.ts). */
+export const platform = isMac ? 'darwin' : isLinux ? 'linux' : 'win32'
 
 /**
  * Whether the top bar is the window's title bar, with its own window buttons (Linux). The main process says so

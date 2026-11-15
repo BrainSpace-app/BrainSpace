@@ -1,7 +1,8 @@
 # BrainSpace
 
 Spaced-repetition flashcards for macOS, Windows and Linux, built with [Electrobun](https://electrobun.dev),
-React, TypeScript and SQLite. Uses Anki's v3 scheduler with FSRS-6 or SM-2.
+React, TypeScript and SQLite. Uses Anki's v3 scheduler with FSRS-6 or SM-2. FSRS is fitted to your own answers
+once there are enough of them (it can be switched off in Settings).
 
 ## Features
 
@@ -15,7 +16,7 @@ React, TypeScript and SQLite. Uses Anki's v3 scheduler with FSRS-6 or SM-2.
 - Optional sync across devices through a cloud folder (iCloud Drive, Dropbox, …) or WebDAV, end-to-end encrypted with a
   sync password if you set one ([how it works](docs/usage.md#sync-across-devices))
 
-Not yet supported: filtered decks, preview mode, the load balancer and FSRS parameter optimisation.
+Not yet supported: filtered decks, preview mode and the load balancer.
 
 ## Study assistant
 

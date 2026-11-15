@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
+import type { NoteMatch } from '../../../shared/notes'
 import { displayPath, hasChildren, subtreeIds, totals } from '../decks'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
-import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, PlusIcon, SearchIcon } from './Icons'
+import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
+import { NotesTree } from './NotesTree'
 import { useContextMenu } from './RowMenu'
 import { DeckIcon, IconButton, NameForm } from './ui'
 import { keys } from '../platform'
 
 const CARD_RESULTS = 12
+const NOTE_RESULTS = 8
 
 const readExpanded = (stored: unknown): Set<number> =>
   new Set(Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
@@ -30,6 +33,9 @@ export function Sidebar({
   onPrintDeck,
   onShareDeck,
   onImportDeckFile,
+  activeNote,
+  onOpenNote,
+  onNoteMoved,
   settingsOpen,
   reload,
   notify,
@@ -53,6 +59,10 @@ export function Sidebar({
   onShareDeck: (deck: DeckInfo) => void
   /** Asks for a deck file to import. */
   onImportDeckFile: () => void
+  activeNote: string | null
+  onOpenNote: (path: string, line?: number) => void
+  /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
+  onNoteMoved: (from: string, to: string | null) => void
   settingsOpen: boolean
   reload: () => Promise<void>
   notify: Notify
@@ -65,6 +75,7 @@ export function Sidebar({
 }) {
   const [query, setQuery] = useState('')
   const [cards, setCards] = useState<CardRecord[]>([])
+  const [notes, setNotes] = useState<NoteMatch[]>([])
   // which decks are open in the tree, remembered in the database
   const [expanded, setExpanded] = useSetting('expandedDecks', readExpanded)
   const [adding, setAdding] = useState<Adding>(null)
@@ -109,15 +120,17 @@ export function Sidebar({
   }, [searchRequest])
 
   useEffect(() => {
-    if (!query.trim()) return setCards([])
-    const timer = setTimeout(
-      () =>
-        window.api
-          .searchCards(query, null)
-          .then(setCards)
-          .catch((e) => notify(errorMessage(e), 'error')),
-      150
-    )
+    if (!query.trim()) {
+      setNotes([])
+      return setCards([])
+    }
+    const timer = setTimeout(() => {
+      window.api
+        .searchCards(query, null)
+        .then(setCards)
+        .catch((e) => notify(errorMessage(e), 'error'))
+      window.api.searchNotes(query).then(setNotes, () => setNotes([]))
+    }, 150)
     return () => clearTimeout(timer)
   }, [query, notify])
 
@@ -201,7 +214,7 @@ export function Sidebar({
         <input
           ref={searchInput}
           type="search"
-          placeholder="Search decks & cards"
+          placeholder="Search decks, cards & notes"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -232,6 +245,26 @@ export function Sidebar({
               <span className="result-text">
                 <span>{d.name}</span>
                 {d.parentId !== null && <span className="muted small">{displayPath(d.path)}</span>}
+              </span>
+            </button>
+          ))}
+          {notes.length > 0 && <div className="tree-label">Notes</div>}
+          {notes.slice(0, NOTE_RESULTS).map((n) => (
+            <button
+              key={n.path}
+              className="result"
+              title={n.path}
+              onClick={() => {
+                onOpenNote(n.path, n.line ?? undefined)
+                setQuery('')
+              }}
+            >
+              <span className="tree-icon">
+                <NoteIcon />
+              </span>
+              <span className="result-text">
+                <span>{n.name}</span>
+                {n.snippet && <span className="muted small">{n.snippet}</span>}
               </span>
             </button>
           ))}
@@ -359,6 +392,8 @@ export function Sidebar({
           {decks.length > 0 && (
             <p className="muted small tree-hint">Drag decks to nest them. Drop on “All decks” to move one back to the top.</p>
           )}
+
+          <NotesTree activePath={activeNote} onOpen={onOpenNote} onMoved={onNoteMoved} notify={notify} />
         </nav>
       )}
 

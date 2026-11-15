@@ -1,6 +1,6 @@
 // first: importing it starts the start check for CI, and imports run in this order, before this file's own code
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
-import Electrobun, { BrowserView, BrowserWindow, type RPCSchema } from 'electrobun/main'
+import Electrobun, { BrowserView, BrowserWindow, Utils, type RPCSchema } from 'electrobun/main'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +16,7 @@ import { DialogController } from './dialog'
 import { createHandlers, type Handlers } from './handlers'
 import { McpController } from './mcp'
 import { MediaStore } from './media'
+import { currentNotes, notesHandlers } from './notesHandlers'
 import { startMediaServer } from './mediaServer'
 import { buildMenu } from './menu'
 import { Service } from './service'
@@ -52,8 +53,15 @@ mkdirSync(dataDir, { recursive: true })
 const databasePath = join(dataDir, 'brainspace.db')
 const store = new Store(databasePath)
 const media = new MediaStore(join(dataDir, 'media'))
-const mediaServer = await startMediaServer(media)
 const service = new Service(store)
+// while developing (BRAINSPACE_DATA_DIR), notes stay in the data folder instead of Documents
+const notesFolder = process.env.BRAINSPACE_DATA_DIR ? join(dataDir, 'notes') : join(Utils.paths.documents, 'BrainSpace Notes')
+const mediaServer = await startMediaServer(media, (path) => currentNotes(service, notesFolder).absolute(path))
+// fit the scheduling to how the user remembers, once startup is done and again as answers come in
+// (it does nothing until enough did)
+const personalize = (): void => void service.personalize().catch((error: unknown) => console.error('fitting FSRS failed', error))
+setTimeout(personalize, 2 * 60_000)
+setInterval(personalize, 30 * 60_000)
 
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {
@@ -71,7 +79,8 @@ const chat = new ChatController({
   loadSdk: () => import('@anthropic-ai/claude-agent-sdk/core'),
   emit: (event) => emit('chat:event', event),
   changed: () => emit('data:changed'),
-  workDir: join(dataDir, 'assistant')
+  workDir: join(dataDir, 'assistant'),
+  readNote: (path) => currentNotes(service, notesFolder).read(path)
 })
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
@@ -101,6 +110,7 @@ const takeOpenedFile = (): string | null => {
 
 const handlers: Handlers = {
   ...createHandlers({ service, store, media, mcp, voice, chat, sync, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  ...notesHandlers(service, notesFolder),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }
@@ -155,7 +165,13 @@ const windowActions: Record<WindowAction, () => void> = {
   devTools: () => win?.webview.toggleDevTools(),
   zoomIn: () => zoom(1),
   zoomOut: () => zoom(-1),
-  resetZoom: () => zoom(0)
+  resetZoom: () => zoom(0),
+  // Ctrl+Q on Linux; the before-quit handlers close the database and the chats as with any other quit
+  quit: () => void Utils.quit(),
+  // Ctrl+W on Linux, as the window's close button: the last window closing quits the app
+  close: () => win?.close(),
+  // F11 off the Mac; macOS has the menu's Toggle Full Screen (⌃⌘F)
+  fullScreen: () => win?.setFullScreen(!win.isFullScreen())
 }
 buildMenu(dev, (action) => {
   if (isWindowAction(action)) windowActions[action]()
