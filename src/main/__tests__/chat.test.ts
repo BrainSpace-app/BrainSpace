@@ -323,6 +323,10 @@ describe('the study assistant', () => {
     const [q] = queries
     expect(q.options).toMatchObject({ tools: [], settingSources: [], persistSession: false, outputFormat: { type: 'json_schema', schema: { type: 'object' } } })
     expect(q.options.mcpServers).toBeUndefined()
+    expect(q.options.model).toBeUndefined()
+    script = (_prompt, q2) => q2.emit({ type: 'result', subtype: 'success', is_error: false, result: '{"ok":true}' })
+    expect(await controller().complete('x', {}, { model: 'sonnet' })).toEqual({ ok: true })
+    expect(queries[1].options.model).toBe('sonnet')
     expect(q.options.env).not.toHaveProperty('ANTHROPIC_API_KEY')
     expect(q.closed).toBe(true)
   })
@@ -334,7 +338,7 @@ describe('the study assistant', () => {
     script = (_prompt, q) => q.emit({ type: 'result', subtype: 'success', is_error: false, result: 'Sure! Here you go' })
     await expect(controller().complete('x', {})).rejects.toThrow(/expected form/)
     script = () => {}
-    await expect(controller().complete('x', {}, 20)).rejects.toThrow(/too long/)
+    await expect(controller().complete('x', {}, { timeoutMs: 20 })).rejects.toThrow(/too long/)
   })
 
   it('adds cards through the in-process tools, with counts and the deck', async () => {

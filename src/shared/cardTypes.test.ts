@@ -111,6 +111,11 @@ describe('choosing how a card is shown', () => {
     for (let id = 1; id < 100; id++) expect(presentationFor(card(id, []), { ...settings, enabled: ['choice'] }).type).toBe('basic')
   })
 
+  it('shows every card as it is when card types are off', () => {
+    const off = { ...DEFAULT_CARD_TYPE_SETTINGS, on: false, typeAnyCard: true }
+    for (let id = 1; id < 60; id++) expect(presentationFor(card(id, [choice, cloze]), off)).toEqual({ type: 'basic' })
+  })
+
   it('shuffles in a stable order', () => {
     const items = ['a', 'b', 'c', 'd', 'e']
     expect(shuffled(items, 's')).toEqual(shuffled(items, 's'))
@@ -120,7 +125,13 @@ describe('choosing how a card is shown', () => {
 
   it('reads the settings, also damaged or from an older version', () => {
     expect(readCardTypeSettings(undefined)).toEqual(DEFAULT_CARD_TYPE_SETTINGS)
-    expect(readCardTypeSettings({ enabled: ['cloze', 'nonsense'], typeAnyCard: true })).toEqual({ enabled: ['cloze'], typeAnyCard: true, claudeChecks: true })
+    expect(readCardTypeSettings({ enabled: ['cloze', 'nonsense'], typeAnyCard: true, model: 'sonnet' })).toEqual({
+      ...DEFAULT_CARD_TYPE_SETTINGS,
+      enabled: ['cloze'],
+      typeAnyCard: true,
+      model: 'sonnet'
+    })
+    expect(readCardTypeSettings({ on: false, autoAi: true, model: ' ' })).toMatchObject({ on: false, autoAi: true, model: null })
     expect(readCardTypeSettings('x').enabled).toEqual([...VARIANT_TYPES])
   })
 })

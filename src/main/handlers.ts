@@ -20,7 +20,7 @@ import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dia
 import type { McpConfig } from '../shared/mcpTools'
 import type { ChatAttachment } from '../shared/chat'
 import type { ChatController } from './chat'
-import { JUDGEMENT_SCHEMA, SUGGESTION_SCHEMA, VARIANT_TYPES, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type Variant, type VariantType } from '../shared/cardTypes'
+import { CARD_TYPE_SETTING, JUDGEMENT_SCHEMA, SUGGESTION_SCHEMA, VARIANT_TYPES, readCardTypeSettings, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type Variant, type VariantType } from '../shared/cardTypes'
 import type { Service } from './service'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
@@ -203,16 +203,23 @@ export function createHandlers(
 
   // card types (shared/cardTypes.ts), with the learner's own Claude Code
   handle('cards:setVariants', (id: number, variants: Variant[]) => service.setCardVariants(id, variants))
+  /** The learner's card type settings: whether the feature is on, and the Claude model it uses. */
+  const cardTypes = () => readCardTypeSettings(service.settings()[CARD_TYPE_SETTING])
+  const cardTypesOn = (): void => {
+    if (!cardTypes().on) throw new Error('Card types are switched off in Settings')
+  }
   handle('cardTypes:suggest', async (front: string, back: string, types: VariantType[]) => {
+    cardTypesOn()
     const asked = VARIANT_TYPES.filter((t) => types.includes(t))
     if (!asked.length) throw new Error('Choose at least one card type')
-    const variants = parseSuggestions(await chat.complete(suggestionPrompt(front, back, asked), SUGGESTION_SCHEMA), asked)
+    const variants = parseSuggestions(await chat.complete(suggestionPrompt(front, back, asked), SUGGESTION_SCHEMA, { model: cardTypes().model }), asked)
     if (!variants.length) throw new Error('Claude found no variant that suits this card')
     return variants
   })
-  handle('cardTypes:judge', async (question: string, expected: string, given: string) =>
-    parseJudgement(await chat.complete(judgementPrompt(question, expected, given), JUDGEMENT_SCHEMA, 60_000))
-  )
+  handle('cardTypes:judge', async (question: string, expected: string, given: string) => {
+    cardTypesOn()
+    return parseJudgement(await chat.complete(judgementPrompt(question, expected, given), JUDGEMENT_SCHEMA, { timeoutMs: 60_000, model: cardTypes().model }))
+  })
 
   handle('data:import', async (deckId: number): Promise<ImportResult | null> => {
     const file = await chooseFile(['csv', 'tsv', 'txt'])

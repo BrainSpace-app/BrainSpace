@@ -15,6 +15,7 @@ import { ChevronIcon, EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashI
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
 import type { VariantsEditor as Editor } from './VariantsEditor'
 import { CardTypeIcon } from './CardTypeIcon'
+import { useCardTypeSettings } from './CardTypeSettings'
 import { ChevronRightIcon } from 'lucide-react'
 import typeStyles from '../css/CardTypes.module.css'
 import { DialogButtons, IconButton } from './ui'
@@ -511,6 +512,7 @@ function CardForm({
   const [tags, setTags] = useState(card.tags)
   const [deckId, setDeckId] = useState(card.deckId)
   const [variants, setVariants] = useState(card.variants)
+  const [cardTypes] = useCardTypeSettings()
   const run = useRun(notify)
   const save = (): Promise<void> =>
     run(async () => {
@@ -530,7 +532,7 @@ function CardForm({
         Deck
         <DeckSelect decks={decks} value={deckId} onChange={(id) => id !== null && setDeckId(id)} />
       </label>
-      <CardTypesSection front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
+      {cardTypes.on && <CardTypesSection front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />}
       <p className="muted small">
         Reviewed {card.reps} times{card.lapses > 0 ? `, forgotten ${card.lapses} times` : ''}.
       </p>

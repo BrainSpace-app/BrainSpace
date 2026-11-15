@@ -11,6 +11,7 @@ import { loadMath } from './MathView'
 import { Modal } from './Modal'
 import { ProgressSteps } from './ProgressSteps'
 import { PrintQuiz, QuizKey, quizKeyStyles } from './PrintQuiz'
+import { useCardTypeSettings } from './CardTypeSettings'
 import { printedVariant } from '../../../shared/cardTypes'
 import { DialogButtons, Segmented, SettingRow } from './ui'
 import '../print.css'
@@ -180,7 +181,10 @@ async function untilRendered(root: HTMLElement, onImage: (done: number, total: n
 }
 
 export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; decks: DeckInfo[]; notify: Notify; onClose: () => void }) {
-  const [options, setOptions] = useSetting('print', readOptions)
+  const [stored, setOptions] = useSetting('print', readOptions)
+  const [cardTypes] = useCardTypeSettings()
+  // with card types off, every card is question and answer
+  const options = cardTypes.on ? stored : { ...stored, asked: 'qa' as const }
   const set = (change: Partial<PrintOptions>): void => setOptions((current) => ({ ...current, ...change }))
   const [sheet, setSheet] = useState<Section[] | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
@@ -283,16 +287,18 @@ export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; 
               ]}
             />
           </SettingRow>
-          <SettingRow label="Cards">
-            <Segmented
-              value={options.asked}
-              onChange={(asked) => set({ asked })}
-              options={[
-                ['qa', 'Question & answer'],
-                ['quiz', 'Quiz to tick']
-              ]}
-            />
-          </SettingRow>
+          {cardTypes.on && (
+            <SettingRow label="Cards">
+              <Segmented
+                value={options.asked}
+                onChange={(asked) => set({ asked })}
+                options={[
+                  ['qa', 'Question & answer'],
+                  ['quiz', 'Quiz to tick']
+                ]}
+              />
+            </SettingRow>
+          )}
           {options.asked === 'quiz' && (
             <p className="muted small">
               Cards with other types (multiple choice, matching, …) become tasks to tick, match or fill in on paper; the

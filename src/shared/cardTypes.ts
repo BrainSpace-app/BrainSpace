@@ -69,12 +69,18 @@ export type Variant = ChoiceVariant | TrueFalseVariant | MatchingVariant | Cloze
 
 /** What the user decides in Settings › Card types. */
 export interface CardTypeSettings {
+  /** The whole feature: off, cards are studied as front and back, and the editors and the PDF quiz are hidden. */
+  on: boolean
   /** The variant types that come up while studying. */
   enabled: VariantType[]
   /** Ask any card as a typed answer, its back being the expected answer. */
   typeAnyCard: boolean
   /** Let Claude judge typed answers that are not an exact match. */
   claudeChecks: boolean
+  /** AI makes card types for every card added in the app ("AI card types" in Add cards). */
+  autoAi: boolean
+  /** The Claude model for card types, or null for Claude Code's default. */
+  model: string | null
 }
 
 export const CARD_TYPE_SETTING = 'cardTypes'
@@ -82,14 +88,26 @@ export const CARD_TYPE_SETTING = 'cardTypes'
 /** The types the learner studies with, or all when none is chosen: what AI makes. */
 export const typesToGenerate = (enabled: readonly VariantType[]): VariantType[] => (enabled.length ? [...enabled] : [...VARIANT_TYPES])
 
-export const DEFAULT_CARD_TYPE_SETTINGS: CardTypeSettings = { enabled: [...VARIANT_TYPES], typeAnyCard: false, claudeChecks: true }
+export const DEFAULT_CARD_TYPE_SETTINGS: CardTypeSettings = {
+  on: true,
+  enabled: [...VARIANT_TYPES],
+  typeAnyCard: false,
+  claudeChecks: true,
+  autoAi: false,
+  model: null
+}
 
 export function readCardTypeSettings(stored: unknown): CardTypeSettings {
   const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<CardTypeSettings>
+  const bool = (key: 'on' | 'typeAnyCard' | 'claudeChecks' | 'autoAi'): boolean =>
+    typeof s[key] === 'boolean' ? s[key] : DEFAULT_CARD_TYPE_SETTINGS[key]
   return {
+    on: bool('on'),
+    autoAi: bool('autoAi'),
+    model: typeof s.model === 'string' && s.model.trim() ? s.model : null,
     enabled: Array.isArray(s.enabled) ? VARIANT_TYPES.filter((t) => s.enabled!.includes(t)) : DEFAULT_CARD_TYPE_SETTINGS.enabled,
-    typeAnyCard: typeof s.typeAnyCard === 'boolean' ? s.typeAnyCard : DEFAULT_CARD_TYPE_SETTINGS.typeAnyCard,
-    claudeChecks: typeof s.claudeChecks === 'boolean' ? s.claudeChecks : DEFAULT_CARD_TYPE_SETTINGS.claudeChecks
+    typeAnyCard: bool('typeAnyCard'),
+    claudeChecks: bool('claudeChecks')
   }
 }
 
@@ -204,6 +222,7 @@ function unit(seed: string): number {
  * review. With `typeAnyCard`, a typed answer of the card's back is one more choice.
  */
 export function presentationFor(card: { id: number; reps: number; back: string; variants: Variant[] }, settings: CardTypeSettings): Presentation {
+  if (!settings.on) return { type: 'basic' }
   const choices: Presentation[] = [{ type: 'basic' }]
   card.variants.forEach((variant, index) => {
     if (settings.enabled.includes(variant.type)) choices.push({ ...variant, index })

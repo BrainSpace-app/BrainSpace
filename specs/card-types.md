@@ -49,6 +49,9 @@ and suggests the rating; for typed answers Claude can judge what was meant.
 - [ ] Multiple choice is written as a list to tick, where several answers can be right; a pasted list fills in
       several options (or steps, or pairs) at once.
 - [ ] The study questions and the card types editor load only when first needed.
+- [ ] Settings › Card types has a main switch for the whole feature (off: every card is studied as front and back,
+      the editors and the PDF quiz hide card types, AI calls for them are refused), "AI makes card types for every card
+      you add" (the same switch as in Add cards), and the Claude model to use, or Claude Code's default.
 - [ ] MCP: `add_cards` and `update_card` take `variants`; card listings return them; `study_next` says how the card
       is shown. The card guide explains the types. The study assistant uses the same tools.
 - [ ] Tests cover validating variants, choosing the type, checking answers, the near-match of typed answers, the

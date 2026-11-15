@@ -32,7 +32,9 @@ true/false, matching, cloze (gaps written `{{answer}}`), ordering and typed answ
 editor and in Add cards (Advanced), by hand or with "Suggest with AI"; with "AI card types" switched on in Add
 cards, AI makes them for each card added, to review afterwards if you like. Through MCP, `add_cards` and
 `update_card` take `variants`. A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
-variants, among the types enabled in Settings › Card types. BrainSpace checks the answer and suggests a rating, which
+variants, among the types enabled in Settings › Card types. There the whole feature can be switched off (cards are
+then studied as front and back, and the editors and the PDF quiz hide card types), AI can make card types for every
+card added, and the Claude model it uses can be chosen. BrainSpace checks the answer and suggests a rating, which
 Enter accepts. Typed answers that match apart from case, accents or a typo count as right; otherwise Claude judges
 them when "Claude checks typed answers" is on. Deck files carry the card types, CSV exports them as JSON in a
 `types` column (only when there are some), and the Anki import turns cloze notes into cards with a cloze type. The

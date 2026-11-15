@@ -25,12 +25,10 @@ const FORM_ID = 'add-cards-form'
 interface AddPrefs {
   /** Advanced also shows tags and the card's other types. */
   advanced: boolean
-  /** AI makes more card types for each card added. */
-  ai: boolean
 }
 const readPrefs = (stored: unknown): AddPrefs => {
   const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<AddPrefs>
-  return { advanced: s.advanced === true, ai: s.ai === true }
+  return { advanced: s.advanced === true }
 }
 
 /** A card added in this dialog, with what AI is doing for it. */
@@ -62,7 +60,9 @@ export function AddCardsDialog({
   notify: Notify
 }) {
   const [prefs, setPrefs] = useSetting('addCards', readPrefs)
-  const [cardTypes] = useCardTypeSettings()
+  const [cardTypes, changeCardTypes] = useCardTypeSettings()
+  // the switch in Settings › Card types; off, the dialog shows no card types at all
+  const ai = cardTypes.on && cardTypes.autoAi
   const [deckId, setDeckId] = useState(initialDeckId)
   const [front, setFront] = useState('')
   const [back, setBack] = useState('')
@@ -96,11 +96,11 @@ export function AddCardsDialog({
     e?.preventDefault()
     if (!ready) return
     void run(async () => {
-      const own = prefs.advanced ? variants : []
+      const own = prefs.advanced && cardTypes.on ? variants : []
       const card = await window.api.addCard({ deckId, front, back, tags: prefs.advanced ? tags : '', variants: own })
-      const entry: Added = { id: card.id, front, back, variants: own, ai: prefs.ai ? 'working' : 'off' }
+      const entry: Added = { id: card.id, front, back, variants: own, ai: ai ? 'working' : 'off' }
       setAdded((list) => [entry, ...list].slice(0, 20))
-      if (prefs.ai) generate(entry)
+      if (ai) generate(entry)
       setFront('')
       setBack('')
       setVariants([])
@@ -156,12 +156,14 @@ export function AddCardsDialog({
             <SlidersHorizontalIcon size={14} /> Advanced
           </button>
         </div>
-        <label className={`switch ${styles.aiSwitch} ${prefs.ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI makes more card types (multiple choice, cloze, …) with your Claude Code subscription">
-          <SparklesIcon size={15} />
-          AI card types
-          <input type="checkbox" checked={prefs.ai} onChange={(e) => setPrefs({ ...prefs, ai: e.target.checked })} />
-          <span className="switch-track" />
-        </label>
+        {cardTypes.on && (
+          <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI makes more card types (multiple choice, cloze, …) with your Claude Code subscription">
+            <SparklesIcon size={15} />
+            AI card types
+            <input type="checkbox" checked={ai} onChange={(e) => changeCardTypes({ autoAi: e.target.checked })} />
+            <span className="switch-track" />
+          </label>
+        )}
       </div>
 
       <form id={FORM_ID} className="form-grid" onSubmit={submit} onKeyDown={onKeyDown}>
@@ -179,14 +181,16 @@ export function AddCardsDialog({
               </span>
               <TagInput value={tags} onChange={setTags} />
             </div>
-            <div className={styles.section}>
-              <span className={styles.sectionTitle}>
-                Card types <em className="hint">optional{prefs.ai ? ' · AI adds more when you add the card' : ''}</em>
-              </span>
-              <Suspense fallback={null}>
-                <VariantsEditor front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
-              </Suspense>
-            </div>
+            {cardTypes.on && (
+              <div className={styles.section}>
+                <span className={styles.sectionTitle}>
+                  Card types <em className="hint">optional{ai ? ' · AI adds more when you add the card' : ''}</em>
+                </span>
+                <Suspense fallback={null}>
+                  <VariantsEditor front={front} back={back} variants={variants} onChange={setVariants} notify={notify} />
+                </Suspense>
+              </div>
+            )}
           </>
         )}
       </form>

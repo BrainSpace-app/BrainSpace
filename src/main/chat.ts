@@ -414,10 +414,10 @@ export class ChatController {
 
   /**
    * One question to Claude Code that is answered as JSON matching `schema`, outside any conversation: suggesting a
-   * card's variants or judging a typed answer (shared/cardTypes.ts). No tools, nothing saved, Claude Code's default
-   * model. Throws a message for the learner when Claude Code is missing or the request fails.
+   * card's variants or judging a typed answer (shared/cardTypes.ts). No tools, nothing saved; `model` null uses
+   * Claude Code's default. Throws a message for the learner when Claude Code is missing or the request fails.
    */
-  async complete(prompt: string, schema: Record<string, unknown>, timeoutMs = 120_000): Promise<unknown> {
+  async complete(prompt: string, schema: Record<string, unknown>, { timeoutMs = 120_000, model = null }: { timeoutMs?: number; model?: string | null } = {}): Promise<unknown> {
     const status = await this.claudeStatus()
     if (!status.found || !status.path) throw new Error(COMPLETE_ERRORS.missing_claude)
     if (status.error) throw new Error(status.error)
@@ -434,6 +434,7 @@ export class ChatController {
         ...(/\.m?js$/i.test(status.path) && { executable: 'node' as const }),
         cwd: this.deps.workDir,
         env: chatEnv(this.env),
+        ...(model && { model }),
         systemPrompt: 'You help a learner with flashcards inside the app BrainSpace. Answer only with the requested structured output.',
         tools: [],
         disallowedTools: BUILT_IN_TOOLS,
