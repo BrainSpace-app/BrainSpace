@@ -1,0 +1,168 @@
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { SyncStatus } from '../../shared/sync'
+import { Store } from '../db'
+import { MediaStore } from '../media'
+import { Service } from '../service'
+import { scrubBackup, SYNC_SETTING, SyncController } from '../sync'
+
+let dir: string
+let cloud: string
+let open: { store: Store; sync: SyncController }[]
+
+interface Device {
+  name: string
+  store: Store
+  service: Service
+  media: MediaStore
+  sync: SyncController
+  statuses: SyncStatus[]
+  changes: number
+}
+
+function device(name: string): Device {
+  const store = new Store(join(dir, `${name}.db`))
+  const service = new Service(store)
+  const media = new MediaStore(join(dir, `${name}-media`))
+  const d: Device = { name, store, service, media, statuses: [], changes: 0, sync: null as unknown as SyncController }
+  d.sync = new SyncController({ store, service, media, backupDir: join(dir, `${name}-backups`), emit: (s) => d.statuses.push(s), changed: () => d.changes++ })
+  open.push(d)
+  return d
+}
+
+const fronts = (d: Device): string[] => d.service.searchCards('', null, 100).map((c) => c.front).sort()
+const folder = (): { kind: 'folder'; path: string } => ({ kind: 'folder', path: cloud })
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'brainspace-synccontrol-'))
+  cloud = join(dir, 'cloud')
+  mkdirSync(cloud)
+  open = []
+})
+afterEach(async () => {
+  for (const d of open) {
+    await d.sync.stop()
+    d.store.close()
+  }
+  rmSync(dir, { recursive: true, force: true })
+})
+
+describe('sync in the app', () => {
+  it('is off until a target is connected, then syncs two devices through a folder', async () => {
+    const a = device('a')
+    expect(a.sync.status()).toMatchObject({ target: null, state: 'off', pending: false })
+    a.service.addCard({ deckId: 1, front: 'hello', back: 'x', tags: '' })
+    a.media.save('pic.png', new Uint8Array([1, 2, 3]))
+    a.service.addCard({ deckId: 1, front: '<img src="pic.png">', back: 'x', tags: '' })
+
+    expect(await a.sync.inspect(folder())).toEqual({ target: folder(), exists: false, encrypted: false })
+    const connected = await a.sync.connect({ target: folder(), password: null })
+    expect(connected.recoveryKey).toBeNull()
+    expect(connected.status).toMatchObject({ target: folder(), encrypted: false, state: 'idle', error: null, pending: false })
+    expect(connected.status.lastSync).toBeGreaterThan(0)
+
+    const b = device('b')
+    expect(await b.sync.inspect(folder())).toMatchObject({ exists: true, encrypted: false })
+    await b.sync.connect({ target: folder(), password: null })
+    expect(fronts(b)).toEqual(['<img src="pic.png">', 'hello'])
+    expect(readdirSync(join(dir, 'b-media'))).toEqual(['pic.png'])
+    expect(b.changes).toBe(1)
+
+    b.service.addCard({ deckId: b.service.decks()[0].id, front: 'back to a', back: 'y', tags: '' })
+    expect(b.sync.status().pending).toBe(true)
+    await b.sync.now()
+    expect(b.sync.status().pending).toBe(false)
+    await a.sync.now()
+    expect(fronts(a)).toEqual(['<img src="pic.png">', 'back to a', 'hello'])
+    expect(a.statuses.some((s) => s.state === 'syncing')).toBe(true)
+  })
+
+  it('uses a BrainSpace folder inside a folder that holds other things', async () => {
+    writeFileSync(join(cloud, 'holiday.jpg'), 'x')
+    const a = device('a')
+    const found = await a.sync.inspect(folder())
+    expect(found).toEqual({ target: { kind: 'folder', path: join(cloud, 'BrainSpace') }, exists: false, encrypted: false })
+    await a.sync.connect({ target: found.target, password: null })
+    expect(readdirSync(cloud).sort()).toEqual(['BrainSpace', 'holiday.jpg'])
+    // the next device is pointed at the outer folder too and finds the data
+    expect(await device('b').sync.inspect(folder())).toEqual({ target: found.target, exists: true, encrypted: false })
+  })
+
+  it('encrypts with a password; another device joins with it or with the recovery key', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
+    const { recoveryKey, status } = await a.sync.connect({ target: folder(), password: 'correct horse' })
+    expect(status.encrypted).toBe(true)
+    expect(recoveryKey).toMatch(/^([0-9A-Z]{4}-){12}[0-9A-Z]{4}$/)
+
+    const b = device('b')
+    expect(await b.sync.inspect(folder())).toMatchObject({ exists: true, encrypted: true })
+    await expect(b.sync.connect({ target: folder(), password: null })).rejects.toThrow(/is encrypted/)
+    await expect(b.sync.connect({ target: folder(), password: 'wrong' })).rejects.toThrow(/Wrong sync password/)
+    expect(b.sync.status().target).toBeNull()
+    await b.sync.connect({ target: folder(), password: 'correct horse' })
+    expect(fronts(b)).toEqual(['secret'])
+
+    const c = device('c')
+    await c.sync.connect({ target: folder(), password: recoveryKey })
+    expect(fronts(c)).toEqual(['secret'])
+
+    await a.sync.changePassword('new one')
+    const d = device('d')
+    await expect(d.sync.connect({ target: folder(), password: 'correct horse' })).rejects.toThrow(/Wrong sync password/)
+    await d.sync.connect({ target: folder(), password: 'new one' })
+    expect(fronts(d)).toEqual(['secret'])
+  })
+
+  it('keeps the data when disconnected, and merges without duplicates when connected again', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'one', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: null })
+    expect(await a.sync.disconnect()).toMatchObject({ target: null, state: 'off' })
+    expect(fronts(a)).toEqual(['one'])
+    a.service.addCard({ deckId: 1, front: 'two', back: 'x', tags: '' })
+    expect(a.sync.status().pending).toBe(false)
+    await a.sync.connect({ target: folder(), password: null })
+    expect(fronts(a)).toEqual(['one', 'two'])
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: null })
+    expect(fronts(b)).toEqual(['one', 'two'])
+  })
+
+  it('shows an error and stays connected when the target cannot be used', async () => {
+    const a = device('a')
+    await a.sync.connect({ target: folder(), password: null })
+    rmSync(cloud, { recursive: true })
+    writeFileSync(cloud, 'not a folder any more')
+    a.service.addCard({ deckId: 1, front: 'offline', back: 'x', tags: '' })
+    const status = await a.sync.now()
+    expect(status.state).toBe('error')
+    expect(status.error).toBeTruthy()
+    expect(status.pending).toBe(true)
+    expect(fronts(a)).toEqual(['offline'])
+  })
+
+  it('keeps a copy of the database before the first sync, and no secrets in copies', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'mine', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: 'pw' })
+    expect(a.service.settings()[SYNC_SETTING]).toMatchObject({ target: folder() })
+
+    const [copy] = readdirSync(join(dir, 'a-backups'))
+    expect(copy).toMatch(/^before-sync-.*\.db$/)
+    const backup = join(dir, 'backup.db')
+    await a.store.backup(backup)
+    scrubBackup(backup)
+    for (const file of [backup, join(dir, 'a-backups', copy)]) {
+      const db = new Database(file, { readonly: true })
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM settings WHERE key = 'sync'`).get()).toEqual({ n: 0 })
+      expect(db.prepare(`SELECT (SELECT COUNT(*) FROM sync_docs) + (SELECT COUNT(*) FROM sync_log) AS n`).get()).toEqual({ n: 0 })
+      expect(db.prepare(`SELECT tracking FROM sync_state`).get()).toEqual({ tracking: 0 })
+      expect(db.prepare(`SELECT front FROM cards`).all()).toEqual([{ front: 'mine' }])
+      db.close()
+    }
+  })
+})

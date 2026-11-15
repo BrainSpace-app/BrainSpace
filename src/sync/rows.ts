@@ -1,0 +1,324 @@
+import type { Store } from '../main/db'
+import type { SqliteDatabase } from '../main/sqlite'
+
+// The sync's view of the database: rows by uid, the changes the triggers noted, and the stored Yjs documents
+// (see `Store.migrateSync` for the tables).
+
+export type DirtyKind = 'deck' | 'card' | 'progress' | 'review'
+
+export interface DeckRow {
+  id: number
+  uid: string
+  parent_id: number | null
+  name: string
+  config: string
+  created_at: number
+  icon: string | null
+  cover: string | null
+  description: string
+  dashboard: string | null
+}
+
+export interface CardRow {
+  id: number
+  uid: string
+  deck_id: number
+  front: string
+  back: string
+  tags: string
+  created_at: number
+  state: string
+  due: number
+  reps: number
+  last_review: number | null
+  suspended: number
+  /** The uid of the review a reset came after, or null. */
+  reset_uid: string | null
+}
+
+export interface ReviewRow {
+  uid: string
+  card_uid: string
+  rating: number
+  reviewed_at: number
+  state_before: string
+  state_after: string
+  due: number
+  prev_due: number | null
+  prev_last_review: number | null
+  taken_ms: number
+  imported: number
+  leech_tagged: number
+  leech_suspended: number
+}
+
+export interface StoredDoc {
+  docId: string
+  state: Uint8Array
+  cursor: string | null
+  /** The updates since `state`, oldest first. */
+  log: { id: number; data: Uint8Array; pending: boolean }[]
+}
+
+const DECK = `id, uid, parent_id, name, config, created_at, icon, cover, description, dashboard`
+const CARD = `c.id, c.uid, c.deck_id, c.front, c.back, c.tags, c.created_at, c.state, c.due, c.reps, c.last_review, c.suspended,
+  (SELECT r.uid FROM revlog r WHERE r.id = c.reset_after_review_id) AS reset_uid`
+const REVIEW = `r.uid, c.uid AS card_uid, r.rating, r.reviewed_at, r.state_before, r.state_after, r.due, r.prev_due, r.prev_last_review,
+  r.taken_ms, r.imported, r.leech_tagged, r.leech_suspended`
+
+const bytes = (value: unknown): Uint8Array => new Uint8Array(value as ArrayBufferLike)
+
+export class SyncRows {
+  private readonly db: SqliteDatabase
+
+  constructor(private readonly store: Store) {
+    this.db = store.connection()
+  }
+
+  transaction<R>(fn: () => R): R {
+    return this.store.transaction(fn)
+  }
+
+  // --- what changed here ---
+
+  tracking(): boolean {
+    return (this.db.prepare(`SELECT tracking FROM sync_state`).get() as { tracking: number }).tracking === 1
+  }
+
+  setTracking(on: boolean): void {
+    this.db.prepare(`UPDATE sync_state SET tracking = ?`).run(on ? 1 : 0)
+  }
+
+  /** Runs `fn` without the triggers noting what it changes: it writes what other devices did. */
+  applying<R>(fn: () => R): R {
+    this.db.exec(`UPDATE sync_state SET applying = 1`)
+    try {
+      return fn()
+    } finally {
+      this.db.exec(`UPDATE sync_state SET applying = 0`)
+    }
+  }
+
+  /** The noted changes; they are forgotten with this. */
+  takeDirty(): { kind: DirtyKind; uid: string }[] {
+    const rows = this.db.prepare(`SELECT kind, uid FROM sync_dirty`).all() as { kind: DirtyKind; uid: string }[]
+    if (rows.length) this.db.exec(`DELETE FROM sync_dirty`)
+    return rows
+  }
+
+  hasDirty(): boolean {
+    return this.db.prepare(`SELECT 1 FROM sync_dirty LIMIT 1`).get() !== undefined
+  }
+
+  markDirty(kind: DirtyKind, uid: string): void {
+    this.db.prepare(`INSERT OR IGNORE INTO sync_dirty (kind, uid) VALUES (?, ?)`).run(kind, uid)
+  }
+
+  /** Every row as a change, for the first sync. */
+  everything(): { kind: DirtyKind; uid: string }[] {
+    const uids = (table: string): string[] => (this.db.prepare(`SELECT uid FROM ${table} ORDER BY id`).all() as { uid: string }[]).map((r) => r.uid)
+    const cards = uids('cards')
+    return [
+      ...uids('decks').map((uid) => ({ kind: 'deck' as const, uid })),
+      ...cards.map((uid) => ({ kind: 'card' as const, uid })),
+      ...uids('revlog').map((uid) => ({ kind: 'review' as const, uid })),
+      ...cards.map((uid) => ({ kind: 'progress' as const, uid }))
+    ]
+  }
+
+  // --- decks ---
+
+  decks(): DeckRow[] {
+    return this.db.prepare(`SELECT ${DECK} FROM decks ORDER BY id`).all() as DeckRow[]
+  }
+
+  deck(uid: string): DeckRow | undefined {
+    return this.db.prepare(`SELECT ${DECK} FROM decks WHERE uid = ?`).get(uid) as DeckRow | undefined
+  }
+
+  deckById(id: number): DeckRow | undefined {
+    return this.db.prepare(`SELECT ${DECK} FROM decks WHERE id = ?`).get(id) as DeckRow | undefined
+  }
+
+  deckNamed(parentId: number | null, name: string): DeckRow | undefined {
+    return this.db.prepare(`SELECT ${DECK} FROM decks WHERE IFNULL(parent_id, 0) = ? AND name = ?`).get(parentId ?? 0, name) as DeckRow | undefined
+  }
+
+  childDecks(id: number): DeckRow[] {
+    return this.db.prepare(`SELECT ${DECK} FROM decks WHERE parent_id = ?`).all(id) as DeckRow[]
+  }
+
+  firstDeck(): DeckRow | undefined {
+    return this.db.prepare(`SELECT ${DECK} FROM decks ORDER BY id LIMIT 1`).get() as DeckRow | undefined
+  }
+
+  /** Whether nothing was ever put into or set on the deck, like the Default deck of a new installation. */
+  untouched(deck: DeckRow): boolean {
+    if (deck.config !== '{}' || deck.icon || deck.cover || deck.description || deck.dashboard) return false
+    const used = this.db
+      .prepare(`SELECT EXISTS (SELECT 1 FROM cards WHERE deck_id = ?) OR EXISTS (SELECT 1 FROM decks WHERE parent_id = ?) AS used`)
+      .get(deck.id, deck.id) as { used: number }
+    return used.used === 0
+  }
+
+  insertDeck(d: Omit<DeckRow, 'id'>): number {
+    const { lastInsertRowid } = this.db
+      .prepare(`INSERT INTO decks (uid, parent_id, name, config, created_at, icon, cover, description, dashboard) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(d.uid, d.parent_id, d.name, d.config, d.created_at, d.icon, d.cover, d.description, d.dashboard)
+    return Number(lastInsertRowid)
+  }
+
+  updateDeck(d: DeckRow): void {
+    this.db
+      .prepare(`UPDATE decks SET parent_id = ?, name = ?, config = ?, created_at = ?, icon = ?, cover = ?, description = ?, dashboard = ? WHERE id = ?`)
+      .run(d.parent_id, d.name, d.config, d.created_at, d.icon, d.cover, d.description, d.dashboard, d.id)
+  }
+
+  /** Deletes the deck alone: its cards and subdecks must be gone or moved before. */
+  deleteDeck(id: number): void {
+    this.db.prepare(`DELETE FROM decks WHERE id = ?`).run(id)
+  }
+
+  deckCount(): number {
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM decks`).get() as { n: number }).n
+  }
+
+  // --- cards ---
+
+  card(uid: string): CardRow | undefined {
+    return this.db.prepare(`SELECT ${CARD} FROM cards c WHERE c.uid = ?`).get(uid) as CardRow | undefined
+  }
+
+  cardsIn(deckId: number): CardRow[] {
+    return this.db.prepare(`SELECT ${CARD} FROM cards c WHERE c.deck_id = ?`).all(deckId) as CardRow[]
+  }
+
+  cardUidsIn(deckIds: readonly number[]): string[] {
+    const rows = this.db.prepare(`SELECT uid FROM cards WHERE deck_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(deckIds)) as { uid: string }[]
+    return rows.map((r) => r.uid)
+  }
+
+  /** A new card as another device made it; its schedule follows with its progress. */
+  insertCard(c: { uid: string; deck_id: number; front: string; back: string; tags: string; created_at: number }): number {
+    const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
+    const { lastInsertRowid } = this.db
+      .prepare(`INSERT INTO cards (uid, deck_id, front, back, tags, state, due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(c.uid, c.deck_id, c.front, c.back, c.tags, JSON.stringify({ kind: 'new', position: n }), c.created_at, c.created_at)
+    return Number(lastInsertRowid)
+  }
+
+  updateCard(id: number, c: { deck_id: number; front: string; back: string; tags: string; created_at: number }): void {
+    this.db.prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, created_at = ? WHERE id = ?`).run(c.deck_id, c.front, c.back, c.tags, c.created_at, id)
+  }
+
+  moveCard(id: number, deckId: number): void {
+    this.db.prepare(`UPDATE cards SET deck_id = ? WHERE id = ?`).run(deckId, id)
+  }
+
+  /** Deletes the card and, with it, its reviews. */
+  deleteCard(id: number): void {
+    this.db.prepare(`DELETE FROM cards WHERE id = ?`).run(id)
+  }
+
+  setProgress(id: number, p: { state: string; due: number; reps: number; last_review: number | null; suspended: number; reset_uid: string | null }): void {
+    this.db
+      .prepare(
+        `UPDATE cards SET state = ?, due = ?, reps = ?, last_review = ?, suspended = ?,
+           reset_after_review_id = IFNULL((SELECT id FROM revlog WHERE uid = ?), 0) WHERE id = ?`
+      )
+      .run(p.state, p.due, p.reps, p.last_review, p.suspended, p.reset_uid, id)
+  }
+
+  // --- reviews ---
+
+  review(uid: string): ReviewRow | undefined {
+    return this.db.prepare(`SELECT ${REVIEW} FROM revlog r JOIN cards c ON c.id = r.card_id WHERE r.uid = ?`).get(uid) as ReviewRow | undefined
+  }
+
+  reviewUidsOf(cardId: number): string[] {
+    return (this.db.prepare(`SELECT uid FROM revlog WHERE card_id = ?`).all(cardId) as { uid: string }[]).map((r) => r.uid)
+  }
+
+  insertReview(cardId: number, r: ReviewRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO revlog (uid, card_id, rating, reviewed_at, state_before, state_after, due, prev_due, prev_last_review, taken_ms, imported, leech_tagged, leech_suspended)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(r.uid, cardId, r.rating, r.reviewed_at, r.state_before, r.state_after, r.due, r.prev_due, r.prev_last_review, r.taken_ms, r.imported, r.leech_tagged, r.leech_suspended)
+  }
+
+  deleteReview(uid: string): void {
+    this.db.prepare(`DELETE FROM revlog WHERE uid = ?`).run(uid)
+  }
+
+  // --- the stored documents ---
+
+  docs(): StoredDoc[] {
+    const docs = this.db.prepare(`SELECT doc_id AS docId, state, cursor FROM sync_docs ORDER BY doc_id`).all() as { docId: string; state: unknown; cursor: string | null }[]
+    const log = this.db.prepare(`SELECT id, data, pending FROM sync_log WHERE doc_id = ? ORDER BY id`)
+    return docs.map((d) => ({
+      docId: d.docId,
+      state: bytes(d.state),
+      cursor: d.cursor,
+      log: (log.all(d.docId) as { id: number; data: unknown; pending: number }[]).map((l) => ({ id: l.id, data: bytes(l.data), pending: l.pending === 1 }))
+    }))
+  }
+
+  /** How far the target has been read, by document; without loading the documents. */
+  cursors(): Map<string, string | null> {
+    const rows = this.db.prepare(`SELECT doc_id, cursor FROM sync_docs`).all() as { doc_id: string; cursor: string | null }[]
+    return new Map(rows.map((r) => [r.doc_id, r.cursor]))
+  }
+
+  createDoc(docId: string, state: Uint8Array): void {
+    this.db.prepare(`INSERT OR IGNORE INTO sync_docs (doc_id, state) VALUES (?, ?)`).run(docId, state)
+  }
+
+  /** Adds an update to the document's log; returns the entry's id. */
+  logUpdate(docId: string, data: Uint8Array, pending: boolean): number {
+    return Number(this.db.prepare(`INSERT INTO sync_log (doc_id, data, pending) VALUES (?, ?, ?)`).run(docId, data, pending ? 1 : 0).lastInsertRowid)
+  }
+
+  /** The log entries up to `lastId` have reached the sync target. */
+  pushed(docId: string, lastId: number): void {
+    this.db.prepare(`UPDATE sync_log SET pending = 0 WHERE doc_id = ? AND id <= ?`).run(docId, lastId)
+  }
+
+  /** The updates that have not reached the sync target, by document. */
+  pending(): Map<string, { lastId: number; updates: Uint8Array[] }> {
+    const rows = this.db.prepare(`SELECT id, doc_id, data FROM sync_log WHERE pending = 1 ORDER BY id`).all() as { id: number; doc_id: string; data: unknown }[]
+    const out = new Map<string, { lastId: number; updates: Uint8Array[] }>()
+    for (const row of rows) {
+      const entry = out.get(row.doc_id) ?? { lastId: 0, updates: [] }
+      entry.lastId = row.id
+      entry.updates.push(bytes(row.data))
+      out.set(row.doc_id, entry)
+    }
+    return out
+  }
+
+  setCursor(docId: string, cursor: string | null): void {
+    this.db.prepare(`UPDATE sync_docs SET cursor = ? WHERE doc_id = ?`).run(cursor, docId)
+  }
+
+  /** Replaces the state by one that holds the log entries up to `lastId`, and drops those that are not pending. */
+  compact(docId: string, state: Uint8Array, lastId: number): void {
+    this.db.prepare(`UPDATE sync_docs SET state = ? WHERE doc_id = ?`).run(state, docId)
+    this.db.prepare(`DELETE FROM sync_log WHERE doc_id = ? AND id <= ? AND pending = 0`).run(docId, lastId)
+  }
+
+  /** For another sync target: nothing has been read from it, and it needs everything. */
+  retarget(states: ReadonlyMap<string, Uint8Array>): void {
+    this.db.exec(`DELETE FROM sync_log; UPDATE sync_docs SET cursor = NULL`)
+    for (const [docId, state] of states) {
+      this.db.prepare(`UPDATE sync_docs SET state = ? WHERE doc_id = ?`).run(state, docId)
+      this.logUpdate(docId, state, true)
+    }
+  }
+
+  /** Forgets the sync: the documents, what was noted, and that changes are noted at all. The data stays. */
+  forget(): void {
+    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_dirty; UPDATE sync_state SET tracking = 0`)
+  }
+}

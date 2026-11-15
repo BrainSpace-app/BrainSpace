@@ -1,6 +1,7 @@
 import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQuestion, DialogStatus, ListenEvent } from './dialog'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
+import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
 import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
 import type { Rating } from './scheduler'
 import type { WindowAction } from './shortcuts'
@@ -359,6 +360,20 @@ export interface BrainSpaceApi {
   mcpConfigure(change: Partial<McpConfig>): Promise<McpStatus>
   /** Replaces the token; clients need the new one. */
   mcpNewToken(): Promise<McpStatus>
+  syncStatus(): Promise<SyncStatus>
+  /** Asks for the folder to sync through and tells what is in it; null when cancelled. */
+  syncChooseFolder(): Promise<SyncInspect | null>
+  /** Tells what is at a WebDAV address (or in a folder) before connecting. */
+  syncInspect(target: SyncTarget): Promise<SyncInspect>
+  /** Sets sync up and syncs for the first time. */
+  syncConnect(input: SyncConnect): Promise<SyncConnected>
+  syncNow(): Promise<SyncStatus>
+  /** Sets another sync password on an encrypted target; the recovery key and the other devices keep working. */
+  syncChangePassword(password: string): Promise<SyncStatus>
+  /** Ends sync on this device; the data here and on the target stays. */
+  syncDisconnect(): Promise<SyncStatus>
+  /** Called when the sync's status changes. Returns the unsubscribe function. */
+  onSyncStatus(handler: (status: SyncStatus) => void): () => void
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */
   windowAction(action: WindowAction): Promise<void>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */

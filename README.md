@@ -12,6 +12,8 @@ React, TypeScript and SQLite. Uses Anki's v3 scheduler with FSRS-6 or SM-2.
 - A study assistant that explains topics, quizzes you and creates flashcards using your Claude subscription
 - Voice quizzes on macOS using OpenAI (API key configured in Settings)
 - An optional MCP server for external AI assistants, enabled in Settings
+- Optional sync across devices through a cloud folder (iCloud Drive, Dropbox, …) or WebDAV, end-to-end encrypted with a
+  sync password if you set one ([how it works](docs/usage.md#sync-across-devices))
 
 Not yet supported: filtered decks, preview mode, the load balancer and FSRS parameter optimisation.
 
@@ -28,7 +30,7 @@ Anthropic; your subscription's usage limits apply. Claude can read your material
 changes to existing material and recorded study ratings require your approval. It has no shell or web access.
 Conversations and attachments are saved locally; delete them from the conversation's ⋯ menu.
 
-See the [usage guide](docs/usage.md) for attachment limits, editing, studying, voice mode and MCP setup.
+See the [usage guide](docs/usage.md) for attachment limits, editing, studying, voice mode, MCP setup and sync.
 
 ## Development
 

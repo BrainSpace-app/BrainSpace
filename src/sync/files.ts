@@ -1,0 +1,232 @@
+import type { Pulled, SyncTransport } from './transport'
+import { sha256 } from './transport'
+
+// A sync target made of files: a folder that a cloud client keeps in sync (iCloud Drive, Dropbox, Syncthing, …) or
+// a WebDAV server. The layout is described in docs/sync-format.md:
+//
+//   format.json                              what this is, and whether it is encrypted
+//   keys.json                                the vault key, wrapped with the sync password (encrypted targets)
+//   docs/<doc>/<device>/<seq>.yupd           an update a device wrote
+//   docs/<doc>/<device>/snapshot-<seq>.ysnap the document's whole state as that device had it after update <seq>
+//   docs/<doc>/keys/<key id>.key             a key of the document, wrapped with the vault key
+//   docs/<doc>/media/<id>                    an image
+//
+// A device only writes files in its own <device> folders and never changes one, so two devices never write the
+// same file and the cloud client has nothing to resolve.
+
+export const FORMAT = 'brainspace-sync'
+/** The version this BrainSpace writes; `compatible` is the oldest version that can read a target. */
+export const FORMAT_VERSION = 1
+
+/** The files of a target, by path with `/`. */
+export interface Files {
+  /** The names directly in the folder; none when it does not exist. */
+  list(dir: string): Promise<string[]>
+  read(path: string): Promise<Uint8Array | null>
+  /** Writes the whole file, creating its folders; a reader never finds half of it under that name. */
+  write(path: string, data: Uint8Array): Promise<void>
+  remove(path: string): Promise<void>
+  watch?(onChange: () => void): () => void
+}
+
+export type BlobKind = 'update' | 'snapshot' | 'media'
+
+/** How blobs are stored: as they are, or encrypted (crypto.ts). */
+export interface Codec {
+  readonly encryption: 'none' | 'aes-256-gcm'
+  seal(doc: string, kind: BlobKind, data: Uint8Array): Promise<Uint8Array>
+  /** The content, or null when the blob is incomplete, changed or not for this document. */
+  open(doc: string, kind: BlobKind, blob: Uint8Array): Promise<Uint8Array | null>
+  /** The names an image with this content hash may have on the target, the one to write it under first. */
+  mediaIds(doc: string, hash: string): Promise<string[]>
+}
+
+export interface Format {
+  format: typeof FORMAT
+  version: number
+  compatible: number
+  encryption: 'none' | 'aes-256-gcm'
+}
+
+const text = new TextEncoder()
+const PLAIN = text.encode('BSP1')
+
+const concat = (...parts: Uint8Array[]): Uint8Array => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+  let at = 0
+  for (const part of parts) {
+    out.set(part, at)
+    at += part.length
+  }
+  return out
+}
+
+const startsWith = (data: Uint8Array, prefix: Uint8Array): boolean => data.length >= prefix.length && prefix.every((b, i) => data[i] === b)
+
+const fromHex = (hex: string): Uint8Array => new Uint8Array(hex.match(/../g)?.map((b) => parseInt(b, 16)) ?? [])
+
+/** Unencrypted: updates carry a checksum, so a file the cloud client has only half delivered is not read. */
+export const plainCodec: Codec = {
+  encryption: 'none',
+  async seal(_doc, kind, data) {
+    return kind === 'media' ? data : concat(PLAIN, data, fromHex(await sha256(data)))
+  },
+  async open(_doc, kind, blob) {
+    if (kind === 'media') return blob
+    if (!startsWith(blob, PLAIN) || blob.length < PLAIN.length + 32) return null
+    const data = blob.subarray(PLAIN.length, blob.length - 32)
+    const sum = blob.subarray(blob.length - 32)
+    return fromHex(await sha256(data)).every((b, i) => b === sum[i]) ? data : null
+  },
+  mediaIds: (_doc, hash) => Promise.resolve([hash])
+}
+
+/** What a target is, or null when the place holds none yet. */
+export async function readFormat(files: Files): Promise<Format | null> {
+  const data = await files.read('format.json')
+  if (!data) return null
+  let format: Partial<Format>
+  try {
+    format = JSON.parse(new TextDecoder().decode(data)) as Partial<Format>
+  } catch {
+    throw new Error('This is not a BrainSpace sync folder: format.json cannot be read.')
+  }
+  if (format.format !== FORMAT || typeof format.compatible !== 'number') throw new Error('This is not a BrainSpace sync folder.')
+  if (format.compatible > FORMAT_VERSION) throw new Error('This sync folder was made by a newer BrainSpace. Update BrainSpace to use it.')
+  return { format: FORMAT, version: format.version ?? format.compatible, compatible: format.compatible, encryption: format.encryption === 'aes-256-gcm' ? 'aes-256-gcm' : 'none' }
+}
+
+export async function writeFormat(files: Files, encryption: Format['encryption']): Promise<void> {
+  const format: Format = { format: FORMAT, version: FORMAT_VERSION, compatible: 1, encryption }
+  await files.write('format.json', text.encode(JSON.stringify(format, null, 2)))
+}
+
+const SEQ = /^(\d{12})\.yupd$/
+const SNAPSHOT = /^snapshot-(\d{12})\.ysnap$/
+const pad = (seq: number): string => String(seq).padStart(12, '0')
+/** A device's folder holds this many updates before they are replaced by a snapshot. */
+const SNAPSHOT_AFTER = 50
+const RESERVED = new Set(['keys', 'media'])
+
+type Cursor = Record<string, { u: number; s: number }>
+
+/** A sync target in `files`, written to as `device`. */
+export class FileTransport implements SyncTransport {
+  /** Files of the last sync that could not be read; they are tried again the next time. */
+  readonly problems: string[] = []
+  /** This device's folder per document: the last number used, and which updates are there. */
+  private readonly own = new Map<string, { last: number; updates: Set<number> }>()
+  /** Updates this device wrote in this session: it need not read them back. */
+  private readonly written = new Map<string, Set<number>>()
+
+  constructor(
+    private readonly files: Files,
+    private readonly device: string,
+    private readonly codec: Codec
+  ) {}
+
+  async listDocs(): Promise<string[]> {
+    this.problems.length = 0
+    return (await this.files.list('docs')).filter((name) => !name.startsWith('.'))
+  }
+
+  async pull(doc: string, cursor: string | null): Promise<Pulled> {
+    const at = (cursor ? JSON.parse(cursor) : {}) as Cursor
+    const updates: Uint8Array[] = []
+    const devices = (await this.files.list(`docs/${doc}`)).filter((name) => !RESERVED.has(name) && !name.startsWith('.'))
+    for (const device of devices) {
+      const dir = `docs/${doc}/${device}`
+      const names = await this.files.list(dir)
+      const seen = (at[device] ??= { u: 0, s: 0 })
+      const written = device === this.device ? this.written.get(doc) : undefined
+      const snapshot = Math.max(0, ...names.map((n) => Number(SNAPSHOT.exec(n)?.[1] ?? 0)))
+      if (snapshot > seen.s && !(written?.has(snapshot) && seen.u >= snapshot)) {
+        const data = await this.open(doc, 'snapshot', `${dir}/snapshot-${pad(snapshot)}.ysnap`)
+        if (data) {
+          updates.push(data)
+          seen.s = snapshot
+          seen.u = Math.max(seen.u, snapshot)
+        }
+      }
+      const seqs = names.map((n) => Number(SEQ.exec(n)?.[1] ?? 0)).filter((seq) => seq > seen.u).sort((a, b) => a - b)
+      for (const seq of seqs) {
+        if (!written?.has(seq)) {
+          const data = await this.open(doc, 'update', `${dir}/${pad(seq)}.yupd`)
+          // unreadable for now: the later ones wait, so none is skipped for good
+          if (!data) break
+          updates.push(data)
+        }
+        seen.u = seq
+      }
+    }
+    return { updates, cursor: JSON.stringify(at) }
+  }
+
+  private async open(doc: string, kind: BlobKind, path: string): Promise<Uint8Array | null> {
+    const blob = await this.files.read(path)
+    const data = blob && (await this.codec.open(doc, kind, blob))
+    if (!data) this.problems.push(path)
+    return data
+  }
+
+  private async mine(doc: string): Promise<{ last: number; updates: Set<number> }> {
+    const known = this.own.get(doc)
+    if (known) return known
+    const names = await this.files.list(`docs/${doc}/${this.device}`)
+    const updates = new Set(names.map((n) => Number(SEQ.exec(n)?.[1] ?? 0)).filter(Boolean))
+    const snapshots = names.map((n) => Number(SNAPSHOT.exec(n)?.[1] ?? 0))
+    const mine = { last: Math.max(0, ...updates, ...snapshots), updates }
+    this.own.set(doc, mine)
+    return mine
+  }
+
+  async push(doc: string, update: Uint8Array): Promise<void> {
+    const mine = await this.mine(doc)
+    const seq = mine.last + 1
+    await this.files.write(`docs/${doc}/${this.device}/${pad(seq)}.yupd`, await this.codec.seal(doc, 'update', update))
+    mine.last = seq
+    mine.updates.add(seq)
+    this.written.set(doc, (this.written.get(doc) ?? new Set()).add(seq))
+  }
+
+  wantsSnapshot(doc: string): boolean {
+    return (this.own.get(doc)?.updates.size ?? 0) >= SNAPSHOT_AFTER
+  }
+
+  /** `state` holds everything this device has pushed: it replaces the device's updates. */
+  async snapshot(doc: string, state: Uint8Array): Promise<void> {
+    const mine = await this.mine(doc)
+    const dir = `docs/${doc}/${this.device}`
+    const before = (await this.files.list(dir)).filter((n) => SNAPSHOT.test(n))
+    await this.files.write(`${dir}/snapshot-${pad(mine.last)}.ysnap`, await this.codec.seal(doc, 'snapshot', state))
+    this.written.set(doc, (this.written.get(doc) ?? new Set()).add(mine.last))
+    for (const seq of [...mine.updates]) {
+      await this.files.remove(`${dir}/${pad(seq)}.yupd`)
+      mine.updates.delete(seq)
+    }
+    for (const name of before) if (name !== `snapshot-${pad(mine.last)}.ysnap`) await this.files.remove(`${dir}/${name}`)
+  }
+
+  async hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]> {
+    const there = new Set(await this.files.list(`docs/${doc}/media`))
+    return Promise.all(hashes.map(async (hash) => (await this.codec.mediaIds(doc, hash)).some((id) => there.has(id))))
+  }
+
+  async getMedia(doc: string, hash: string): Promise<Uint8Array | null> {
+    for (const id of await this.codec.mediaIds(doc, hash)) {
+      const blob = await this.files.read(`docs/${doc}/media/${id}`)
+      const data = blob && (await this.codec.open(doc, 'media', blob))
+      if (data) return data
+    }
+    return null
+  }
+
+  async putMedia(doc: string, hash: string, data: Uint8Array): Promise<void> {
+    const [id] = await this.codec.mediaIds(doc, hash)
+    await this.files.write(`docs/${doc}/media/${id}`, await this.codec.seal(doc, 'media', data))
+  }
+
+  watch(onChange: () => void): () => void {
+    return this.files.watch?.(onChange) ?? (() => {})
+  }
+}

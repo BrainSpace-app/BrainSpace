@@ -188,6 +188,9 @@ export interface CardSnapshot {
   uid: string | null
   origin: string | null
 }
+/** A random UUID (version 4) made by SQLite, for rows that are inserted without a uid. */
+const SQL_UUID = `(lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' ||
+  substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))))`
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 
 export class Store {
@@ -491,6 +494,81 @@ export class Store {
         this.db.pragma(`user_version = ${Math.max(version, 13)}`)
       })()
     }
+    this.migrateSync(missing)
+  }
+
+  /**
+   * Sync (see src/sync/): every deck, card and review has a uid, the id it has on every device. While sync is set up
+   * (`tracking`), triggers note each changed row in `sync_dirty`, whatever wrote it (the window, an import, MCP, the
+   * assistant); while the sync itself writes what other devices changed (`applying`), they note nothing.
+   * `sync_docs` and `sync_log` hold the Yjs documents: a state, and the updates since, of which the `pending` ones
+   * have not reached the sync target yet.
+   */
+  private migrateSync(missing: (table: string, column: string) => boolean): void {
+    this.db.transaction(() => {
+      if (missing('revlog', 'uid')) this.db.exec(`ALTER TABLE revlog ADD COLUMN uid TEXT;`)
+      const tracked = `(SELECT tracking AND NOT applying FROM sync_state)`
+      const note = (kind: string, row: string): string => `INSERT OR IGNORE INTO sync_dirty (kind, uid) SELECT '${kind}', ${row}.uid WHERE ${row}.uid IS NOT NULL;`
+      // an update may also change the uid (a deck file brings its own): then the old one is gone
+      const renamed = (kind: string): string => `INSERT OR IGNORE INTO sync_dirty (kind, uid) SELECT '${kind}', OLD.uid WHERE OLD.uid IS NOT NULL AND OLD.uid IS NOT NEW.uid;`
+      const triggers = (table: string, kinds: [kind: string, columns: string][]): string =>
+        `
+        CREATE TRIGGER IF NOT EXISTS ${table}_set_uid AFTER INSERT ON ${table} WHEN NEW.uid IS NULL
+          BEGIN UPDATE ${table} SET uid = ${SQL_UUID} WHERE id = NEW.id; END;
+        CREATE TRIGGER IF NOT EXISTS sync_${table}_insert AFTER INSERT ON ${table} WHEN NEW.uid IS NOT NULL AND ${tracked}
+          BEGIN ${kinds.map(([kind]) => note(kind, 'NEW')).join(' ')} END;
+        CREATE TRIGGER IF NOT EXISTS sync_${table}_delete AFTER DELETE ON ${table} WHEN ${tracked}
+          BEGIN ${kinds.map(([kind]) => note(kind, 'OLD')).join(' ')} END;
+        ` +
+        kinds
+          .map(
+            ([kind, columns]) => `
+        CREATE TRIGGER IF NOT EXISTS sync_${table}_${kind}_update AFTER UPDATE OF ${columns}, uid ON ${table} WHEN ${tracked}
+          BEGIN ${note(kind, 'NEW')} ${renamed(kind)} END;`
+          )
+          .join('')
+      this.db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS revlog_uid ON revlog (uid);
+        UPDATE decks SET uid = ${SQL_UUID} WHERE uid IS NULL;
+        UPDATE cards SET uid = ${SQL_UUID} WHERE uid IS NULL;
+        UPDATE revlog SET uid = ${SQL_UUID} WHERE uid IS NULL;
+        CREATE TABLE IF NOT EXISTS sync_state (
+          id       INTEGER PRIMARY KEY CHECK (id = 1),
+          tracking INTEGER NOT NULL DEFAULT 0,
+          applying INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT OR IGNORE INTO sync_state (id) VALUES (1);
+        UPDATE sync_state SET applying = 0;
+        CREATE TABLE IF NOT EXISTS sync_dirty (
+          kind TEXT NOT NULL, -- deck, card, progress, review
+          uid  TEXT NOT NULL,
+          PRIMARY KEY (kind, uid)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_docs (
+          doc_id TEXT PRIMARY KEY,
+          state  BLOB NOT NULL,
+          cursor TEXT          -- how far the sync target has been read
+        );
+        CREATE TABLE IF NOT EXISTS sync_log (
+          id      INTEGER PRIMARY KEY AUTOINCREMENT,
+          doc_id  TEXT    NOT NULL,
+          data    BLOB    NOT NULL,
+          pending INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS sync_log_doc ON sync_log (doc_id, id);
+        ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
+        ${triggers('cards', [
+          ['card', 'deck_id, front, back, tags, created_at'],
+          ['progress', 'state, due, reps, last_review, suspended, reset_after_review_id']
+        ])}
+        ${triggers('revlog', [['review', 'card_id, rating, reviewed_at, state_before, state_after, due']])}
+      `)
+    })()
+  }
+
+  /** The connection, for src/sync/rows.ts, which keeps the sync's SQL out of this file. */
+  connection(): SqliteDatabase {
+    return this.db
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */

@@ -1,0 +1,40 @@
+// Sync across devices (see src/sync/): what the window and the main process tell each other about it.
+
+/** Where the data is synced to. */
+export type SyncTarget = { kind: 'folder'; path: string } | { kind: 'webdav'; url: string; user: string; password: string }
+
+/** What is at a place the user named, before connecting to it. */
+export interface SyncInspect {
+  /** The target as it will be used: for a folder that holds other things, a BrainSpace folder inside it. */
+  target: SyncTarget
+  /** Whether BrainSpace data is there already. */
+  exists: boolean
+  /** Whether it is encrypted: connecting needs its sync password or recovery key. */
+  encrypted: boolean
+}
+
+export interface SyncConnect {
+  target: SyncTarget
+  /** For an encrypted target its password or recovery key; for a new target the password to encrypt it with, or null for none. */
+  password: string | null
+}
+
+export interface SyncStatus {
+  /** Null: sync is off. The WebDAV password stays in the main process. */
+  target: { kind: 'folder'; path: string } | { kind: 'webdav'; url: string; user: string } | null
+  encrypted: boolean
+  state: 'off' | 'idle' | 'syncing' | 'error'
+  /** Epoch ms of the last successful sync. */
+  lastSync: number | null
+  error: string | null
+  /** Changes made here that the target has not got yet. */
+  pending: boolean
+  /** Files on the target that could not be read; they are tried again. */
+  unreadable: number
+}
+
+export interface SyncConnected {
+  status: SyncStatus
+  /** Shown once, when a new target was encrypted: it opens the target when the password is lost. */
+  recoveryKey: string | null
+}

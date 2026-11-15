@@ -3,6 +3,7 @@ import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appeara
 import { AssistantSettings } from '../components/AssistantSettings'
 import { DialogSettings } from '../components/DialogSettings'
 import { McpSettings } from '../components/McpSettings'
+import { SyncSettings } from '../components/SyncSettings'
 import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
 import { backup, exportCsv, importApkg } from '../data'
 import { useRun } from '../hooks'
@@ -118,6 +119,8 @@ export function Settings({
       <AssistantSettings notify={notify} />
 
       <McpSettings notify={notify} />
+
+      <SyncSettings notify={notify} />
 
       <section className="panel">
         <h2>Your data</h2>

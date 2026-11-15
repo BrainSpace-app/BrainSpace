@@ -1,0 +1,92 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SyncStatus } from '../../../shared/sync'
+import { SyncSettings } from './SyncSettings'
+
+const OFF: SyncStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0 }
+const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
+
+let root: Root
+let host: HTMLElement
+let api: Record<string, ReturnType<typeof vi.fn>>
+
+const flush = (): Promise<void> => act(async () => {
+  await Promise.resolve()
+  await Promise.resolve()
+})
+const button = (label: string): HTMLButtonElement => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!
+const click = async (label: string): Promise<void> => {
+  act(() => button(label).click())
+  await flush()
+}
+const type = async (placeholder: string, value: string): Promise<void> => {
+  const input = host.querySelector<HTMLInputElement>(`input[placeholder="${placeholder}"]`)!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await flush()
+}
+
+beforeEach(async () => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  api = {
+    syncStatus: vi.fn(() => Promise.resolve(OFF)),
+    onSyncStatus: vi.fn(() => () => {}),
+    syncChooseFolder: vi.fn(() => Promise.resolve({ target: FOLDER, exists: false, encrypted: false })),
+    syncConnect: vi.fn(() => Promise.resolve({ status: { ...OFF, target: FOLDER, encrypted: true, state: 'idle', lastSync: 1 }, recoveryKey: 'AAAA-BBBB' })),
+    syncDisconnect: vi.fn(() => Promise.resolve(OFF)),
+    copyText: vi.fn(() => Promise.resolve())
+  }
+  ;(window as unknown as { api: unknown }).api = api
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  act(() => root.render(<SyncSettings notify={() => {}} />))
+  await flush()
+})
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+})
+
+describe('the Sync settings', () => {
+  it('starts an encrypted sync in a chosen folder and shows the recovery key once', async () => {
+    expect(host.textContent).toContain('Keeps your decks')
+    await click('Choose folder…')
+    expect(host.textContent).toContain('/cloud/BrainSpace')
+    expect(host.textContent).toContain('Nothing is here yet')
+    expect(button('Start syncing').disabled).toBe(false)
+
+    act(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
+    expect(button('Start syncing').disabled).toBe(true)
+    await type('Choose a sync password', 'secret')
+    await type('Repeat it', 'other')
+    expect(host.textContent).toContain('The two passwords differ')
+    await type('Repeat it', 'secret')
+    await click('Start syncing')
+
+    expect(api.syncConnect).toHaveBeenCalledWith({ target: FOLDER, password: 'secret' })
+    expect(host.textContent).toContain('AAAA-BBBB')
+    expect(host.textContent).toContain('Encrypted with your sync password')
+    await click('I have saved it')
+    expect(host.textContent).not.toContain('AAAA-BBBB')
+
+    await click('Disconnect…')
+    await click('Disconnect')
+    expect(api.syncDisconnect).toHaveBeenCalled()
+    expect(host.textContent).toContain('Keeps your decks')
+  })
+
+  it('asks for the password of an encrypted target and sends none for a plain new one', async () => {
+    api.syncChooseFolder.mockResolvedValueOnce({ target: FOLDER, exists: true, encrypted: true })
+    await click('Choose folder…')
+    expect(host.textContent).toContain('encrypted BrainSpace data')
+    expect(button('Connect and merge').disabled).toBe(true)
+    await type('Sync password or recovery key', 'pw')
+    await click('Connect and merge')
+    expect(api.syncConnect).toHaveBeenLastCalledWith({ target: FOLDER, password: 'pw' })
+  })
+})

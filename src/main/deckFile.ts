@@ -121,7 +121,7 @@ const sortedKeys = (o: Record<string, unknown>): [string, unknown][] => Object.e
 // --- images in a deck's texts ---
 
 /** The images of a dashboard layout: image blocks' files and the images in text blocks. */
-function layoutImages(layout: unknown): string[] {
+export function layoutImages(layout: unknown): string[] {
   if (!Array.isArray(layout)) return []
   return layout.flatMap((b: { image?: unknown; html?: unknown }) => [
     ...(typeof b?.image === 'string' ? [b.image] : []),

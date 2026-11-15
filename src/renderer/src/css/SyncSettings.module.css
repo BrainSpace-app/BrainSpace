@@ -1,0 +1,18 @@
+/* The Sync section of the Settings page. */
+.intro { margin: -0.4rem 0 0; line-height: 1.5; }
+.note { margin: 0; line-height: 1.5; }
+.path { font: 0.82rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0.2667rem 0.5333rem; border-radius: 0.4rem; background: var(--surface-2); overflow-wrap: anywhere; }
+.input { flex: 1; min-width: 12rem; max-width: 26rem; }
+.state { font-size: 0.82rem; font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); }
+.state::before { content: ''; width: 0.5333rem; height: 0.5333rem; border-radius: 50%; background: var(--muted); }
+.ok { color: var(--good); }
+.ok::before { background: var(--good); box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--good) 25%, transparent); }
+.busy { color: var(--accent); }
+.busy::before { background: var(--accent); }
+.failed { color: var(--again); }
+.failed::before { background: var(--again); }
+.error { margin: 0; color: var(--again); font-size: 0.85rem; line-height: 1.45; overflow-wrap: anywhere; }
+.recovery { display: grid; gap: 0.6667rem; padding: 0.9333rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 0.6rem; background: var(--accent-soft); }
+.recovery p { margin: 0; line-height: 1.5; }
+.key { font: 0.95rem ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; padding: 0.5333rem 0.6667rem; border-radius: 0.4rem; background: var(--surface); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6667rem; align-items: center; }

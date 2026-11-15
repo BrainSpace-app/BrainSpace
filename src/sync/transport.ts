@@ -1,0 +1,70 @@
+// Where the sync keeps the documents: a folder, a WebDAV server, later BrainSpace's own server. A target only stores
+// and returns bytes; merging happens in the app (engine.ts).
+
+export interface Pulled {
+  /** Yjs updates (or whole states) the caller has not seen, in any order. */
+  updates: Uint8Array[]
+  /** Where to continue the next time; the transport's own format. */
+  cursor: string | null
+}
+
+export interface SyncTransport {
+  /** The ids of the documents the target holds. */
+  listDocs(): Promise<string[]>
+  /** What the target got for the document since `cursor` (null: everything). */
+  pull(doc: string, cursor: string | null): Promise<Pulled>
+  push(doc: string, update: Uint8Array): Promise<void>
+  /** Whether the target would like the document's whole state, to replace many small updates. */
+  wantsSnapshot?(doc: string): boolean
+  snapshot?(doc: string, state: Uint8Array): Promise<void>
+  /** For each image of the document, by the SHA-256 of its content, whether the target has it. */
+  hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]>
+  getMedia(doc: string, hash: string): Promise<Uint8Array | null>
+  putMedia(doc: string, hash: string, data: Uint8Array): Promise<void>
+  /** Calls `onChange` when the target may have something new; returns how to stop. */
+  watch?(onChange: () => void): () => void
+}
+
+/** The image files on this device, by name (the app's MediaStore). */
+export interface SyncMedia {
+  has(name: string): boolean
+  read(name: string): Uint8Array | null
+  write(name: string, data: Uint8Array): void
+}
+
+const hex = (data: ArrayBuffer): string => [...new Uint8Array(data)].map((b) => b.toString(16).padStart(2, '0')).join('')
+
+export const sha256 = async (data: Uint8Array): Promise<string> => hex(await crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>))
+
+/** A target in memory, for tests: what one engine pushes, the others pull. */
+export class MemoryTransport implements SyncTransport {
+  readonly docs = new Map<string, Uint8Array[]>()
+  readonly media = new Map<string, Uint8Array>()
+
+  listDocs(): Promise<string[]> {
+    return Promise.resolve([...this.docs.keys()])
+  }
+
+  pull(doc: string, cursor: string | null): Promise<Pulled> {
+    const all = this.docs.get(doc) ?? []
+    return Promise.resolve({ updates: all.slice(Number(cursor ?? 0)), cursor: String(all.length) })
+  }
+
+  push(doc: string, update: Uint8Array): Promise<void> {
+    this.docs.set(doc, [...(this.docs.get(doc) ?? []), update])
+    return Promise.resolve()
+  }
+
+  hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]> {
+    return Promise.resolve(hashes.map((hash) => this.media.has(`${doc}/${hash}`)))
+  }
+
+  getMedia(doc: string, hash: string): Promise<Uint8Array | null> {
+    return Promise.resolve(this.media.get(`${doc}/${hash}`) ?? null)
+  }
+
+  putMedia(doc: string, hash: string, data: Uint8Array): Promise<void> {
+    this.media.set(`${doc}/${hash}`, data)
+    return Promise.resolve()
+  }
+}

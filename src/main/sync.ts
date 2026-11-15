@@ -1,0 +1,284 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from '../shared/sync'
+import { changePassword, createVault, EncryptedCodec, recoveryKey, unlockVault } from '../sync/crypto'
+import { SyncEngine } from '../sync/engine'
+import { FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
+import { folderFiles } from '../sync/folder'
+import type { SyncMedia } from '../sync/transport'
+import { webdavFiles, webdavUrl } from '../sync/webdav'
+import type { Store } from './db'
+import { layoutImages } from './deckFile'
+import type { MediaStore } from './media'
+import type { Service } from './service'
+import { openDatabase } from './sqlite'
+
+// Sync in the app: keeps the target and its secrets (in the settings, never sent to the window), builds the
+// transport, and runs the engine at start, after changes, when the target changes and every few minutes.
+
+/** The setting that holds the sync's configuration; private, like the dialog mode's API key. */
+export const SYNC_SETTING = 'sync'
+
+/** The folder made inside a chosen folder that holds other things. */
+const FOLDER_NAME = 'BrainSpace'
+const TICK_MS = 5_000
+/** How often the target is looked at when nothing changed here: a folder on this computer often, a server less so. */
+const FOLDER_INTERVAL_MS = 20_000
+const INTERVAL_MS = 5 * 60_000
+const RETRY_MS = 15_000
+const WEBDAV_GAP_MS = 30_000
+/** The engine's documents leave the memory after this long without anything to sync. */
+const RELEASE_MS = 2 * 60_000
+
+interface Stored {
+  /** This installation's id on the target. */
+  device: string
+  target: SyncTarget | null
+  /** The target's vault key (base64) when it is encrypted. */
+  vault: string | null
+  lastSync: number | null
+}
+
+const base64 = (data: Uint8Array): string => Buffer.from(data).toString('base64')
+
+const mediaFiles = (media: MediaStore): SyncMedia => ({
+  has: (name) => {
+    const path = media.path(name)
+    return !!path && existsSync(path)
+  },
+  read: (name) => {
+    const path = media.path(name)
+    return path && existsSync(path) ? new Uint8Array(readFileSync(path)) : null
+  },
+  write: (name, data) => {
+    const path = media.path(name)
+    if (path) writeFileSync(path, data)
+  }
+})
+
+/**
+ * Takes the sync out of a copy of the database: its secrets, and its state, which belongs to this installation
+ * (a copy restored elsewhere must not write to the target as this device).
+ */
+export function scrubBackup(file: string): void {
+  const db = openDatabase(file, { fileMustExist: true })
+  try {
+    db.prepare(`DELETE FROM settings WHERE key = ?`).run(SYNC_SETTING)
+    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_dirty; UPDATE sync_state SET tracking = 0, applying = 0`)
+  } finally {
+    db.close()
+  }
+}
+
+export interface SyncDeps {
+  store: Store
+  service: Service
+  media: MediaStore
+  /** Where the copy of the database made before the first sync goes. */
+  backupDir: string
+  /** Tells the window the status. */
+  emit: (status: SyncStatus) => void
+  /** Tells the window that data changed. */
+  changed: () => void
+  clock?: () => number
+  /** For tests. */
+  fetch?: typeof fetch
+}
+
+export class SyncController {
+  private readonly engine: SyncEngine
+  private readonly clock: () => number
+  private config: Stored
+  private transport: FileTransport | null = null
+  private unwatch: (() => void) | null = null
+  private timer: ReturnType<typeof setInterval> | null = null
+  private running: Promise<void> | null = null
+  private syncing = false
+  private error: string | null = null
+  private failures = 0
+  private nextAt = 0
+  private lastAttempt = 0
+  private lastActive = 0
+  /** The target said it may have something new. */
+  private poked = false
+
+  constructor(private readonly deps: SyncDeps) {
+    this.clock = deps.clock ?? Date.now
+    const stored = deps.service.settings()[SYNC_SETTING] as Partial<Stored> | undefined
+    this.config = { device: stored?.device ?? crypto.randomUUID(), target: stored?.target ?? null, vault: stored?.vault ?? null, lastSync: stored?.lastSync ?? null }
+    this.engine = new SyncEngine({ store: deps.store, device: this.config.device, media: mediaFiles(deps.media), layoutImages, clock: this.clock })
+  }
+
+  private save(change: Partial<Stored>): void {
+    this.config = { ...this.config, ...change }
+    this.deps.service.setSetting(SYNC_SETTING, this.config)
+  }
+
+  private files(target: SyncTarget): Files {
+    return target.kind === 'folder' ? folderFiles(target.path) : webdavFiles({ ...target, fetch: this.deps.fetch })
+  }
+
+  status(): SyncStatus {
+    const { target } = this.config
+    return {
+      target: !target ? null : target.kind === 'folder' ? target : { kind: 'webdav', url: target.url, user: target.user },
+      encrypted: !!this.config.vault,
+      state: !target ? 'off' : this.syncing ? 'syncing' : this.error ? 'error' : 'idle',
+      lastSync: this.config.lastSync,
+      error: this.error,
+      pending: !!target && this.engine.hasWork(),
+      unreadable: this.transport?.problems.length ?? 0
+    }
+  }
+
+  private tell(): SyncStatus {
+    const status = this.status()
+    this.deps.emit(status)
+    return status
+  }
+
+  /** What is at the place: BrainSpace data, encrypted or not, or nothing yet. */
+  async inspect(target: SyncTarget): Promise<SyncInspect> {
+    if (target.kind === 'webdav') {
+      const clean = { ...target, url: webdavUrl(target.url), user: target.user.trim() }
+      const format = await readFormat(this.files(clean))
+      return { target: clean, exists: !!format, encrypted: format?.encryption === 'aes-256-gcm' }
+    }
+    if (!existsSync(target.path)) throw new Error('That folder does not exist.')
+    // the folder itself when it is a sync folder or empty, else a BrainSpace folder in it
+    const inner = { kind: 'folder' as const, path: join(target.path, FOLDER_NAME) }
+    for (const candidate of [target, inner]) {
+      const format = await readFormat(this.files(candidate))
+      if (format) return { target: candidate, exists: true, encrypted: format.encryption === 'aes-256-gcm' }
+    }
+    const empty = readdirSync(target.path).filter((name) => !name.startsWith('.')).length === 0
+    return { target: empty ? target : inner, exists: false, encrypted: false }
+  }
+
+  /** Sets the target up (a new one gets its format, and its keys when a password is given) and syncs for the first time. */
+  async connect(input: SyncConnect): Promise<SyncConnected> {
+    if (this.config.target) throw new Error('Sync is already set up. Disconnect first.')
+    const { target } = input.target.kind === 'folder' ? { target: input.target } : await this.inspect(input.target)
+    if (target.kind === 'folder') mkdirSync(target.path, { recursive: true })
+    const files = this.files(target)
+    const format = await readFormat(files)
+    let vault: Uint8Array | null = null
+    let recovery: string | null = null
+    if (format?.encryption === 'aes-256-gcm') {
+      if (!input.password) throw new Error('This sync target is encrypted: enter its sync password or recovery key.')
+      vault = await unlockVault(files, input.password)
+    } else if (!format) {
+      if (input.password) {
+        vault = await createVault(files, input.password)
+        recovery = recoveryKey(vault)
+      }
+      await writeFormat(files, vault ? 'aes-256-gcm' : 'none')
+    }
+    // a copy of the database as it was: the first sync merges it with what the target has
+    if (this.deps.store.connection().prepare(`SELECT 1 FROM cards LIMIT 1`).get()) {
+      mkdirSync(this.deps.backupDir, { recursive: true })
+      const copy = join(this.deps.backupDir, `before-sync-${new Date(this.clock()).toISOString().replace(/[:.]/g, '-')}.db`)
+      await this.deps.store.backup(copy)
+      scrubBackup(copy)
+    }
+    if (this.engine.started()) this.engine.retarget()
+    this.save({ target, vault: vault ? base64(vault) : null, lastSync: null })
+    this.open()
+    await this.now()
+    return { status: this.status(), recoveryKey: recovery }
+  }
+
+  /** Builds the transport for the configured target and watches the target. */
+  private open(): void {
+    this.close()
+    const { target, vault } = this.config
+    if (!target) return
+    const files = this.files(target)
+    this.transport = new FileTransport(files, this.config.device, vault ? new EncryptedCodec(files, new Uint8Array(Buffer.from(vault, 'base64'))) : plainCodec)
+    this.unwatch = this.transport.watch(() => {
+      this.poked = true
+    })
+  }
+
+  private close(): void {
+    this.unwatch?.()
+    this.unwatch = null
+    this.transport = null
+  }
+
+  /** Syncs now, or waits for the sync that is running; errors show in the status. */
+  now(): Promise<SyncStatus> {
+    this.running ??= this.run().finally(() => {
+      this.running = null
+      this.tell()
+    })
+    return this.running.then(() => this.status())
+  }
+
+  private async run(): Promise<void> {
+    if (!this.transport) return
+    this.poked = false
+    this.lastAttempt = this.clock()
+    this.syncing = true
+    this.tell()
+    try {
+      const result = await this.engine.sync(this.transport)
+      this.error = null
+      this.failures = 0
+      this.nextAt = 0
+      this.save({ lastSync: this.clock() })
+      if (result.changed || result.pulled || result.pushed) this.lastActive = this.clock()
+      if (result.changed) this.deps.changed()
+    } catch (e) {
+      this.error = e instanceof Error ? e.message : String(e)
+      // wait longer after each failure, e.g. while offline
+      this.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** this.failures++)
+    } finally {
+      this.syncing = false
+    }
+  }
+
+  async changePassword(password: string): Promise<SyncStatus> {
+    const { target, vault } = this.config
+    if (!target || !vault) throw new Error('This sync target is not encrypted.')
+    if (!password) throw new Error('Enter a password.')
+    await changePassword(this.files(target), new Uint8Array(Buffer.from(vault, 'base64')), password)
+    return this.status()
+  }
+
+  /** Ends the sync on this device. The data here and the target's files stay. */
+  async disconnect(): Promise<SyncStatus> {
+    await this.running
+    this.close()
+    this.engine.forget()
+    this.error = null
+    this.failures = 0
+    this.save({ target: null, vault: null, lastSync: null })
+    return this.tell()
+  }
+
+  /** Starts syncing in the background when a target is set up. */
+  start(): void {
+    this.open()
+    this.timer = setInterval(() => this.tick(), TICK_MS)
+    if (this.config.target) void this.now()
+  }
+
+  private tick(): void {
+    if (!this.transport || this.running) return
+    const now = this.clock()
+    if (now - this.lastActive > RELEASE_MS && !this.engine.hasWork()) this.engine.release()
+    // a server is asked less often than a folder on this computer
+    if (now < this.nextAt || now - this.lastAttempt < (this.config.target?.kind === 'webdav' ? WEBDAV_GAP_MS : 0)) return
+    const interval = this.config.target?.kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
+    if (this.poked || now - this.lastAttempt >= interval || this.engine.hasWork()) void this.now()
+  }
+
+  /** Stops the background sync; waits for a running one to end. */
+  async stop(): Promise<void> {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    await this.running
+    this.close()
+  }
+}

@@ -541,6 +541,8 @@ describe('migration', () => {
     const card = add('a')
     store.close()
     const raw = new Database(join(dir, 'test.db'))
+    // that version had no sync triggers either; they refer to the uid
+    for (const { name } of raw.prepare(`SELECT name FROM sqlite_schema WHERE type = 'trigger'`).all() as { name: string }[]) raw.exec(`DROP TRIGGER ${name}`)
     raw.exec(`
       DROP INDEX decks_uid; DROP INDEX cards_uid;
       ALTER TABLE decks DROP COLUMN uid; ALTER TABLE decks DROP COLUMN origin; ALTER TABLE decks DROP COLUMN base;

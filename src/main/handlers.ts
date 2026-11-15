@@ -21,6 +21,8 @@ import type { McpConfig } from '../shared/mcpTools'
 import type { ChatAttachment } from '../shared/chat'
 import type { ChatController } from './chat'
 import type { Service } from './service'
+import type { SyncConnect, SyncTarget } from '../shared/sync'
+import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
@@ -104,13 +106,14 @@ async function chooseFile(extensions: string[]): Promise<string | null> {
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, voice, chat, mediaBase, takeOpenedFile }: {
+  { service, store, media, mcp, voice, chat, sync, mediaBase, takeOpenedFile }: {
     service: Service
     store: Store
     media: MediaStore
     mcp: McpController
     voice: DialogController
     chat: ChatController
+    sync: SyncController
     mediaBase: string
     /** The deck file opened in Finder that the window has not taken yet, if any; taking it clears it. */
     takeOpenedFile: () => string | null
@@ -162,7 +165,7 @@ export function createHandlers(
   // without the OpenAI key, which only the main process uses
   handle('settings:get', () => {
     const settings = service.settings()
-    for (const key of PRIVATE_SETTINGS) delete settings[key]
+    for (const key of [...PRIVATE_SETTINGS, SYNC_SETTING]) delete settings[key]
     return settings
   })
   handle('dialog:status', () => voice.status())
@@ -180,7 +183,27 @@ export function createHandlers(
   handle('mcp:status', () => mcp.status())
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
-  handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))
+  handle('settings:set', (key: string, value: unknown) => {
+    // the sync's settings hold its secrets and are only changed through the sync channels
+    if (key === SYNC_SETTING) throw new Error('This setting cannot be changed from the window')
+    service.setSetting(key, value)
+  })
+
+  handle('sync:status', () => sync.status())
+  handle('sync:chooseFolder', async () => {
+    const [folder] = await Utils.openFileDialog({
+      startingFolder: Utils.paths.documents,
+      canChooseFiles: false,
+      canChooseDirectory: true,
+      allowsMultipleSelection: false
+    })
+    return folder ? sync.inspect({ kind: 'folder', path: folder }) : null
+  })
+  handle('sync:inspect', (target: SyncTarget) => sync.inspect(target))
+  handle('sync:connect', (input: SyncConnect) => sync.connect(input))
+  handle('sync:now', () => sync.now())
+  handle('sync:changePassword', (password: string) => sync.changePassword(password))
+  handle('sync:disconnect', () => sync.disconnect())
 
   handle('chat:claudeStatus', () => chat.claudeStatus())
   handle('chat:setClaudePath', (path: string | null) => chat.setClaudePath(path))
@@ -227,6 +250,8 @@ export function createHandlers(
     const path = await chooseSavePath(`brainspace-backup-${stamp()}.db`)
     if (!path) return null
     await store.backup(path)
+    // without the sync's secrets and state: a restored copy sets sync up anew
+    scrubBackup(path)
     Utils.showItemInFolder(path)
     return path
   })

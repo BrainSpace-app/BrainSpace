@@ -1,0 +1,94 @@
+# BrainSpace sync targets
+
+A sync target is a set of files in a folder (kept in sync by a cloud client) or on a WebDAV server. Devices exchange
+changes only through these files. The code is in `src/sync/`: `files.ts` (the layout), `crypto.ts` (encryption),
+`folder.ts` and `webdav.ts` (where the files are), `engine.ts` (what the files mean).
+
+This document describes **format version 1**.
+
+## Layout
+
+| Path                                       | Content                                                                 |
+| ------------------------------------------ | ----------------------------------------------------------------------- |
+| `format.json`                              | What this is and whether it is encrypted                                |
+| `keys.json`                                | Encrypted targets: the vault key, wrapped with the sync password        |
+| `docs/<doc>/<device>/<seq>.yupd`           | An update a device wrote; `<seq>` is a 12-digit number, counting up     |
+| `docs/<doc>/<device>/snapshot-<seq>.ysnap` | The document's whole state as the device had it after its update `<seq>` |
+| `docs/<doc>/keys/<key id>.key`             | Encrypted targets: a key of the document, wrapped with the vault key    |
+| `docs/<doc>/media/<id>`                    | An image the document's cards or decks use                              |
+
+`<device>` is a random id each installation makes for itself. **A device only writes files in its own `<device>`
+folders, and never changes a file once it is written** (it is written under a temporary name `.tmp-…` and renamed;
+readers ignore names they do not know). Two devices therefore never write the same file, and a cloud client never
+has a conflict to resolve. Images are named by their content and written once. The exception is `keys.json`, which
+changing the sync password rewrites.
+
+A device with 50 updates of a document writes a snapshot and removes its own updates the snapshot covers, and its
+older snapshots. Readers remember per device the last update and the last snapshot they read. A file that cannot be
+read (still arriving, damaged, changed) is skipped together with that device's later updates and tried again on the
+next sync.
+
+## `format.json`
+
+```json
+{ "format": "brainspace-sync", "version": 1, "compatible": 1, "encryption": "aes-256-gcm" }
+```
+
+- `version`: the format version the target was created with.
+- `compatible`: the oldest format version that can use the target. A BrainSpace older than that refuses it and asks
+  to be updated.
+- `encryption`: `none` or `aes-256-gcm`.
+
+## Documents
+
+Updates and snapshots are [Yjs](https://yjs.dev) updates (`Y.encodeStateAsUpdate`, update format 1). Applying them
+in any order, any number of times, gives the same document.
+
+- `d-<uid of a top-level deck>`: that deck with its subdecks and their cards.
+  - `decks`: map of deck uid → map `name`, `parent` (uid or null), `description`, `icon`, `cover`, `dashboard`
+    (JSON text or null), `config` (JSON text of the study options that differ from the defaults), `createdAt`.
+  - `cards`: map of card uid → map `deck` (uid), `front`, `back`, `tags`, `createdAt`.
+  - `media`: map of image file name → SHA-256 of its content (hex).
+- `user`: what is the user's own.
+  - `docs`: map of document id → 1, the deck documents this user has.
+  - `reviews`: map of review uid → `{ c: card uid, r: rating, t: reviewed at, b: state before, a: state after, d: due,
+    pd: previous due, pl: previous last review, ms: time taken, im: imported, lt: leech tag added, ls: leech
+    suspended }`. Reviews are only added, or removed when an answer is undone.
+  - `progress`: map of `<card uid>/<device>` → `{ state, due, reps, lastReview, suspended, resetAfter, at }`. Each
+    device writes its own entry; the entry with the newest `at` (epoch ms) is the card's progress.
+
+Times are epoch milliseconds; card states are the JSON the scheduler stores.
+
+A deck or card that is in several deck documents (two devices moved it to different places at the same time)
+counts in the one whose id sorts first.
+
+## Unencrypted blobs
+
+Updates and snapshots: the bytes `BSP1`, the Yjs update, and the SHA-256 of the update (32 bytes), so an incomplete
+file is recognised. Images are stored as they are, under the SHA-256 of their content (hex).
+
+## Encrypted blobs
+
+- **Vault key**: 32 random bytes per target. `keys.json` holds it encrypted with AES-256-GCM (additional data
+  `brainspace-vault`) under a key derived from the sync password (NFKC) with PBKDF2-SHA-256; salt and iterations are
+  in the file. `check` is the text `brainspace` encrypted with the vault key, to verify a recovery key. The recovery
+  key is the vault key in Crockford base32, in groups of four.
+- **Document keys**: 32 random bytes, id 8 random bytes (hex). `docs/<doc>/keys/<id>.key` is `BSK1`, a 12-byte
+  nonce, and the key encrypted with the vault key (additional data `key|<doc>|<id>`). Writers use the document's
+  first key by id; readers use the key a blob names.
+- **Blobs** (updates, snapshots, images): `BSE1`, the key id (8 bytes), a 12-byte nonce, and the content encrypted
+  with AES-256-GCM under the document key, with `<kind>|<doc>` as additional data (`kind`: `update`, `snapshot`,
+  `media`). A blob moved to another document or kind does not decrypt.
+- **Image names**: HMAC-SHA-256 of the content's SHA-256 (hex text) under the document key, in hex.
+
+Not hidden from whoever can read the target: the number of documents (top-level decks) and devices, the sizes of
+files and when they are written.
+
+```json
+{
+  "version": 1,
+  "kdf": { "name": "PBKDF2", "hash": "SHA-256", "iterations": 600000, "salt": "<base64>" },
+  "vault": { "nonce": "<base64>", "data": "<base64>" },
+  "check": { "nonce": "<base64>", "data": "<base64>" }
+}
+```

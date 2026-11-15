@@ -1,0 +1,320 @@
+import { createServer, type Server } from 'node:http'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Store } from '../../main/db'
+import { Service } from '../../main/service'
+import { changePassword, createVault, EncryptedCodec, parseRecoveryKey, recoveryKey, unlockVault } from '../crypto'
+import { SyncEngine } from '../engine'
+import { FileTransport, plainCodec, readFormat, writeFormat, type Codec, type Files } from '../files'
+import { folderFiles } from '../folder'
+import type { SyncMedia } from '../transport'
+import { webdavFiles, webdavUrl } from '../webdav'
+
+// few rounds: the tests derive many keys
+const ITERATIONS = 1000
+
+let dir: string
+let now: number
+let closers: (() => void)[]
+
+interface Device {
+  service: Service
+  engine: SyncEngine
+  media: Map<string, Uint8Array>
+  transport: FileTransport
+  sync(): Promise<boolean>
+}
+
+function device(name: string, files: Files, codec: Codec): Device {
+  const store = new Store(join(dir, `${name}.db`))
+  closers.push(() => store.close())
+  const service = new Service(store, () => now)
+  const images = new Map<string, Uint8Array>()
+  const media: SyncMedia = { has: (n) => images.has(n), read: (n) => images.get(n) ?? null, write: (n, d) => void images.set(n, d) }
+  const engine = new SyncEngine({ store, device: name, clock: () => now, media })
+  const transport = new FileTransport(files, name, codec)
+  return { service, engine, media: images, transport, sync: async () => (await engine.sync(transport)).changed }
+}
+
+const fronts = (d: Device): string[] => d.service.searchCards('', null, 1000).map((c) => c.front).sort()
+
+/** Every file below `root`, by its path. */
+function tree(root: string, prefix = ''): Map<string, Buffer> {
+  const out = new Map<string, Buffer>()
+  for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) for (const [k, v] of tree(root, path)) out.set(k, v)
+    else out.set(path, readFileSync(join(root, path)))
+  }
+  return out
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'brainspace-target-'))
+  now = new Date(2026, 2, 10, 12).getTime()
+  closers = []
+})
+afterEach(() => {
+  for (const close of closers) close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+describe('a folder', () => {
+  it('syncs two devices, each writing only its own files', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    await writeFormat(files, 'none')
+    const a = device('a', files, plainCodec)
+    const b = device('b', files, plainCodec)
+    a.service.addCard({ deckId: 1, front: 'from a', back: 'x', tags: '' })
+    a.media.set('pic.png', new Uint8Array([1, 2, 3]))
+    a.service.addCard({ deckId: 1, front: '<img src="pic.png">', back: 'x', tags: '' })
+    await a.sync()
+    await b.sync()
+    b.service.addCard({ deckId: b.service.decks()[0].id, front: 'from b', back: 'y', tags: '' })
+    await b.sync()
+    await a.sync()
+    expect(fronts(a)).toEqual(['<img src="pic.png">', 'from a', 'from b'])
+    expect(fronts(b)).toEqual(fronts(a))
+    expect(b.media.get('pic.png')).toEqual(new Uint8Array([1, 2, 3]))
+
+    const paths = [...tree(join(dir, 'cloud')).keys()]
+    expect(paths).toContain('format.json')
+    for (const path of paths.filter((p) => p.endsWith('.yupd'))) expect(path).toMatch(/^docs\/[^/]+\/[ab]\/\d{12}\.yupd$/)
+    expect(paths.some((p) => /^docs\/d-[^/]+\/media\/[0-9a-f]{64}$/.test(p))).toBe(true)
+    expect(paths.some((p) => p.includes('.tmp-'))).toBe(false)
+    expect(await readFormat(files)).toMatchObject({ encryption: 'none', version: 1 })
+  })
+
+  it('skips a file that has not arrived completely and reads it later', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    const a = device('a', files, plainCodec)
+    const b = device('b', files, plainCodec)
+    await a.sync()
+    await b.sync()
+    a.service.addCard({ deckId: 1, front: 'first', back: 'x', tags: '' })
+    await a.sync()
+    a.service.addCard({ deckId: 1, front: 'second', back: 'x', tags: '' })
+    await a.sync()
+
+    // the cloud client has delivered only half of a's first update of the deck
+    const [path, whole] = [...tree(root)].filter(([p]) => /^docs\/d-[^/]+\/a\//.test(p)).sort(([x], [y]) => (x < y ? -1 : 1)).at(-2)!
+    writeFileSync(join(root, path), whole.subarray(0, whole.length - 5))
+    await b.sync()
+    expect(fronts(b)).toEqual([])
+    expect(b.transport.problems).toEqual([path])
+
+    writeFileSync(join(root, path), whole)
+    await b.sync()
+    expect(fronts(b)).toEqual(['first', 'second'])
+    expect(b.transport.problems).toEqual([])
+  })
+
+  it('replaces many updates by a snapshot, which a new device reads', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    const a = device('a', files, plainCodec)
+    for (let i = 0; i < 55; i++) {
+      a.service.addCard({ deckId: 1, front: `card ${String(i).padStart(2, '0')}`, back: 'x', tags: '' })
+      await a.sync()
+    }
+    const mine = [...tree(root).keys()].filter((p) => /^docs\/d-[^/]+\/a\//.test(p))
+    expect(mine.filter((p) => p.endsWith('.ysnap'))).toHaveLength(1)
+    expect(mine.filter((p) => p.endsWith('.yupd')).length).toBeLessThan(10)
+
+    const b = device('b', files, plainCodec)
+    await b.sync()
+    expect(fronts(b)).toHaveLength(55)
+    a.service.addCard({ deckId: 1, front: 'after', back: 'x', tags: '' })
+    await a.sync()
+    await b.sync()
+    expect(fronts(b)).toHaveLength(56)
+  })
+
+  it('refuses a target made by a newer version', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    await files.write('format.json', new TextEncoder().encode(JSON.stringify({ format: 'brainspace-sync', version: 9, compatible: 9, encryption: 'none' })))
+    await expect(readFormat(files)).rejects.toThrow(/newer BrainSpace/)
+    await files.write('format.json', new TextEncoder().encode('{"something":"else"}'))
+    await expect(readFormat(files)).rejects.toThrow(/not a BrainSpace sync folder/)
+  })
+})
+
+describe('encryption', () => {
+  it('leaves no card text, deck name or image on the target', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    await writeFormat(files, 'aes-256-gcm')
+    const vault = await createVault(files, 'correct horse', ITERATIONS)
+    const a = device('a', files, new EncryptedCodec(files, vault))
+    const image = new TextEncoder().encode('PRETEND-THIS-IS-A-PNG-WITH-A-SECRET')
+    a.media.set('secret.png', image)
+    const deck = a.service.createDeck('Tagebuch')
+    a.service.addCard({ deckId: deck.id, front: 'Geheimnis <img src="secret.png">', back: 'niemandem sagen', tags: 'privat' })
+    a.service.answer(a.service.searchCards('Geheimnis', null, 1)[0].id, 3)
+    await a.sync()
+
+    const all = tree(root)
+    expect([...all.keys()].some((p) => p.endsWith('.yupd'))).toBe(true)
+    expect([...all.keys()].some((p) => /\/media\//.test(p))).toBe(true)
+    for (const [path, data] of all) {
+      for (const secret of ['Geheimnis', 'niemandem', 'Tagebuch', 'privat', 'secret.png', 'PRETEND-THIS']) {
+        expect(data.includes(secret), `${secret} in ${path}`).toBe(false)
+      }
+    }
+    const hash = Buffer.from(await crypto.subtle.digest('SHA-256', image)).toString('hex')
+    expect([...all.keys()].some((p) => p.includes(hash))).toBe(false)
+
+    // a second device with the password reads it
+    const b = device('b', files, new EncryptedCodec(files, await unlockVault(files, 'correct horse')))
+    await b.sync()
+    expect(fronts(b)).toEqual(['Geheimnis <img src="secret.png">'])
+    expect(b.media.get('secret.png')).toEqual(image)
+    expect(b.service.searchCards('Geheimnis', null, 1)[0].reps).toBe(1)
+  })
+
+  it('opens with the password or the recovery key, and with nothing else', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    const vault = await createVault(files, 'correct horse', ITERATIONS)
+    expect(await unlockVault(files, 'correct horse')).toEqual(vault)
+    const recovery = recoveryKey(vault)
+    expect(recovery).toMatch(/^([0-9A-Z]{4}-){12}[0-9A-Z]{4}$/)
+    expect(parseRecoveryKey(recovery)).toEqual(vault)
+    expect(await unlockVault(files, recovery.toLowerCase().replace(/-/g, ' '))).toEqual(vault)
+    await expect(unlockVault(files, 'wrong')).rejects.toThrow(/Wrong sync password/)
+    await expect(unlockVault(files, recoveryKey(new Uint8Array(32).fill(7)))).rejects.toThrow(/Wrong sync password/)
+  })
+
+  it('keeps the other devices working when the password changes', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    await writeFormat(files, 'aes-256-gcm')
+    const vault = await createVault(files, 'old', ITERATIONS)
+    const a = device('a', files, new EncryptedCodec(files, vault))
+    const b = device('b', files, new EncryptedCodec(files, await unlockVault(files, 'old')))
+    a.service.addCard({ deckId: 1, front: 'before', back: 'x', tags: '' })
+    await a.sync()
+    await changePassword(files, vault, 'new', ITERATIONS)
+    a.service.addCard({ deckId: 1, front: 'after', back: 'x', tags: '' })
+    await a.sync()
+    await b.sync()
+    expect(fronts(b)).toEqual(['after', 'before'])
+    await expect(unlockVault(files, 'old')).rejects.toThrow()
+    expect(await unlockVault(files, 'new')).toEqual(vault)
+    expect(await unlockVault(files, recoveryKey(vault))).toEqual(vault)
+  })
+
+  it('rejects a changed blob, a blob moved to another document, and another target\'s key', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    const codec = new EncryptedCodec(files, await createVault(files, 'pw', ITERATIONS))
+    const data = new TextEncoder().encode('an update')
+    const blob = await codec.seal('d-one', 'update', data)
+    expect(await codec.open('d-one', 'update', blob)).toEqual(data)
+    const changed = blob.slice()
+    changed[changed.length - 1] ^= 1
+    expect(await codec.open('d-one', 'update', changed)).toBeNull()
+    expect(await codec.open('d-one', 'update', blob.subarray(0, blob.length - 3))).toBeNull()
+    expect(await codec.open('d-one', 'snapshot', blob)).toBeNull()
+    await codec.seal('d-two', 'update', data)
+    expect(await codec.open('d-two', 'update', blob)).toBeNull()
+    const stranger = new EncryptedCodec(files, new Uint8Array(32).fill(1))
+    expect(await stranger.open('d-one', 'update', blob)).toBeNull()
+  })
+
+  it('applies nothing of an update that was tampered with', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    const vault = await createVault(files, 'pw', ITERATIONS)
+    const a = device('a', files, new EncryptedCodec(files, vault))
+    const b = device('b', files, new EncryptedCodec(files, vault))
+    a.service.addCard({ deckId: 1, front: 'q', back: 'a', tags: '' })
+    await a.sync()
+    for (const [path, data] of tree(root)) {
+      if (!path.endsWith('.yupd')) continue
+      data[data.length - 1] ^= 1
+      writeFileSync(join(root, path), data)
+    }
+    await b.sync()
+    expect(fronts(b)).toEqual([])
+    expect(b.transport.problems.length).toBeGreaterThan(0)
+  })
+})
+
+/** A small WebDAV server over a map of files. */
+function webdavServer(user: string, password: string): Promise<{ server: Server; url: string; files: Map<string, Buffer>; folders: Set<string> }> {
+  const files = new Map<string, Buffer>()
+  const folders = new Set<string>()
+  const expected = `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => chunks.push(chunk))
+    req.on('end', () => {
+      const path = decodeURIComponent(new URL(req.url!, 'http://x').pathname).replace(/\/+$/, '')
+      const answer = (status: number, body: string | Buffer = ''): void => void res.writeHead(status).end(body)
+      if (req.headers.authorization !== expected) return answer(401)
+      if (!path.startsWith('/dav')) return answer(404)
+      const parent = path.slice(0, path.lastIndexOf('/'))
+      if (req.method === 'MKCOL') {
+        if (folders.has(path)) return answer(405)
+        if (parent !== '' && !folders.has(parent)) return answer(409)
+        folders.add(path)
+        return answer(201)
+      }
+      if (req.method === 'PUT') {
+        if (!folders.has(parent)) return answer(409)
+        files.set(path, Buffer.concat(chunks))
+        return answer(201)
+      }
+      if (req.method === 'GET') return files.has(path) ? answer(200, files.get(path)) : answer(404)
+      if (req.method === 'DELETE') return files.delete(path) ? answer(204) : answer(404)
+      if (req.method === 'PROPFIND') {
+        if (!folders.has(path)) return answer(404)
+        const children = [...folders, ...files.keys()].filter((p) => p.slice(0, p.lastIndexOf('/')) === path)
+        const hrefs = [path + '/', ...children.map((p) => (folders.has(p) ? p + '/' : p))].map((p) => p.split('/').map(encodeURIComponent).join('/'))
+        return answer(207, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${hrefs.map((h) => `<d:response><d:href>${h}</d:href></d:response>`).join('')}</d:multistatus>`)
+      }
+      answer(405)
+    })
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/dav/Brain Space`, files, folders })))
+}
+
+describe('WebDAV', () => {
+  it('syncs two devices through a WebDAV server, encrypted', async () => {
+    const dav = await webdavServer('ada', 'pass word')
+    closers.push(() => dav.server.close())
+    dav.folders.add('/dav')
+    const files = (): Files => webdavFiles({ url: dav.url, user: 'ada', password: 'pass word' })
+    await writeFormat(files(), 'aes-256-gcm')
+    const vault = await createVault(files(), 'pw', ITERATIONS)
+    const a = device('a', files(), new EncryptedCodec(files(), vault))
+    const b = device('b', files(), new EncryptedCodec(files(), await unlockVault(files(), 'pw')))
+    a.media.set('pic.png', new Uint8Array([4, 5, 6]))
+    a.service.addCard({ deckId: 1, front: 'über WebDAV <img src="pic.png">', back: 'x', tags: '' })
+    await a.sync()
+    await b.sync()
+    b.service.addCard({ deckId: b.service.decks()[0].id, front: 'zurück', back: 'y', tags: '' })
+    await b.sync()
+    await a.sync()
+    expect(fronts(a)).toEqual(['zurück', 'über WebDAV <img src="pic.png">'])
+    expect(fronts(b)).toEqual(fronts(a))
+    expect(b.media.get('pic.png')).toEqual(new Uint8Array([4, 5, 6]))
+    expect(dav.files.has('/dav/Brain Space/format.json')).toBe(true)
+    for (const data of dav.files.values()) expect(data.includes('WebDAV')).toBe(false)
+  })
+
+  it('says when the password is wrong', async () => {
+    const dav = await webdavServer('ada', 'right')
+    closers.push(() => dav.server.close())
+    await expect(webdavFiles({ url: dav.url, user: 'ada', password: 'wrong' }).list('')).rejects.toThrow(/refused the user name or password/)
+  })
+
+  it('accepts https addresses only, except on this computer', () => {
+    expect(webdavUrl(' https://cloud.example.org/dav/BrainSpace/ ')).toBe('https://cloud.example.org/dav/BrainSpace')
+    expect(webdavUrl('http://localhost:8080/dav')).toBe('http://localhost:8080/dav')
+    expect(() => webdavUrl('http://cloud.example.org/dav')).toThrow(/https/)
+    expect(() => webdavUrl('cloud.example.org')).toThrow(/https/)
+  })
+})
