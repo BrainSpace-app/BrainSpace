@@ -113,6 +113,57 @@ describe('a folder', () => {
     expect(b.transport.problems).toEqual([])
   })
 
+  it('waits for a file that arrives after a later one', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    const a = device('a', files, plainCodec)
+    const b = device('b', files, plainCodec)
+    await a.sync()
+    await b.sync()
+    a.service.addCard({ deckId: 1, front: 'first', back: 'x', tags: '' })
+    await a.sync()
+    a.service.addCard({ deckId: 1, front: 'second', back: 'x', tags: '' })
+    await a.sync()
+
+    // the cloud client has delivered a's last update of the deck, but not yet the one before
+    const [path, whole] = [...tree(root)].filter(([p]) => /^docs\/d-[^/]+\/a\//.test(p)).sort(([x], [y]) => (x < y ? -1 : 1)).at(-2)!
+    rmSync(join(root, path))
+    await b.sync()
+    expect(fronts(b)).toEqual([])
+    expect(b.transport.problems).toEqual([path])
+
+    writeFileSync(join(root, path), whole)
+    await b.sync()
+    expect(fronts(b)).toEqual(['first', 'second'])
+    expect(b.transport.problems).toEqual([])
+  })
+
+  it('reads on after a gap once a snapshot covers it', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    const a = device('a', files, plainCodec)
+    const b = device('b', files, plainCodec)
+    await a.sync()
+    await b.sync()
+    a.service.addCard({ deckId: 1, front: 'first', back: 'x', tags: '' })
+    await a.sync()
+    a.service.addCard({ deckId: 1, front: 'second', back: 'x', tags: '' })
+    await a.sync()
+    const [path] = [...tree(root)].filter(([p]) => /^docs\/d-[^/]+\/a\//.test(p)).sort(([x], [y]) => (x < y ? -1 : 1)).at(-2)!
+    rmSync(join(root, path))
+    await b.sync()
+    expect(fronts(b)).toEqual([])
+
+    // the file never comes; a's snapshot replaces its updates
+    for (let i = 0; i < 50; i++) {
+      a.service.addCard({ deckId: 1, front: `more ${String(i).padStart(2, '0')}`, back: 'x', tags: '' })
+      await a.sync()
+    }
+    await b.sync()
+    expect(fronts(b)).toEqual(fronts(a))
+    expect(b.transport.problems).toEqual([])
+  })
+
   it('replaces many updates by a snapshot, which a new device reads', async () => {
     const root = join(dir, 'cloud')
     const files = folderFiles(root)

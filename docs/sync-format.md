@@ -26,7 +26,9 @@ changing the sync password rewrites.
 A device with 50 updates of a document writes a snapshot and removes its own updates the snapshot covers, and its
 older snapshots. Readers remember per device the last update and the last snapshot they read. A file that cannot be
 read (still arriving, damaged, changed) is skipped together with that device's later updates and tried again on the
-next sync.
+next sync. The same goes for an update that is not there yet while a later one is: a device's updates are numbered
+without gaps and read in that order, so none is left out when a cloud client delivers them out of order. A newer
+snapshot of that device covers the gap.
 
 ## `format.json`
 

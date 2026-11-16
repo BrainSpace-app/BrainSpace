@@ -150,6 +150,12 @@ export class FileTransport implements SyncTransport {
       }
       const seqs = names.map((n) => Number(SEQ.exec(n)?.[1] ?? 0)).filter((seq) => seq > seen.u).sort((a, b) => a - b)
       for (const seq of seqs) {
+        // A cloud client can deliver a later file first. Reading on would leave the missing one out for good, and
+        // Yjs cannot use what builds on it; a snapshot that arrives covers the gap.
+        if (seq !== seen.u + 1) {
+          this.problems.push(`${dir}/${pad(seen.u + 1)}.yupd`)
+          break
+        }
         if (!written?.has(seq)) {
           const data = await this.open(doc, 'update', `${dir}/${pad(seq)}.yupd`)
           // unreadable for now: the later ones wait, so none is skipped for good
