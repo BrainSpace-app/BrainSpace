@@ -5,7 +5,10 @@ import styles from '../css/ShareDialog.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
 import { Modal } from './Modal'
-import { Segmented } from './ui'
+import { Button } from './shadcn/button'
+import { Input } from './shadcn/input'
+import { Spinner } from './shadcn/spinner'
+import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 
 const ROLES: Record<SyncRole, string> = { owner: 'Owner', write: 'Can edit', read: 'Can read' }
 
@@ -43,7 +46,7 @@ export function ShareDialog({
 
   const owner = info?.role === 'owner'
   return (
-    <Modal title={`Share “${deck.name}”`} onClose={onClose} footer={<><span className="spacer" /><button onClick={onClose}>Done</button></>}>
+    <Modal title={`Share “${deck.name}”`} onClose={onClose} footer={<><span className="spacer" /><Button variant="outline" onClick={onClose}>Done</Button></>}>
       {!info ? (
         <p className="muted">Looking it up on the sync server…</p>
       ) : !info.available ? (
@@ -52,9 +55,9 @@ export function ShareDialog({
           {onExport && (
             <p className="muted small">
               To give someone a copy without a server,{' '}
-              <button className={`link ${styles.link}`} onClick={onExport}>
+              <Button variant="link" className={styles.link} onClick={onExport}>
                 export the deck as a file
-              </button>
+              </Button>
               .
             </p>
           )}
@@ -74,8 +77,10 @@ export function ShareDialog({
                 </span>
                 <span className={styles.role}>{ROLES[member.role]}</span>
                 {member.role !== 'owner' && (owner || member.name === info.me) && (
-                  <button
-                    className="small-button danger"
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    className={styles.remove}
                     disabled={busy}
                     title={member.name === info.me ? 'You keep what you have as your own copy' : 'They keep what they have; they get nothing new'}
                     onClick={() =>
@@ -86,7 +91,7 @@ export function ShareDialog({
                     }
                   >
                     {member.name === info.me ? 'Leave' : 'Remove'}
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}
@@ -95,7 +100,8 @@ export function ShareDialog({
           {owner ? (
             <>
               <div className={styles.add}>
-                <input
+                <Input
+                  className={styles.user}
                   value={name}
                   placeholder="User name on the sync server"
                   autoCapitalize="none"
@@ -104,17 +110,21 @@ export function ShareDialog({
                     setPerson(null)
                   }}
                 />
-                <Segmented
+                <ToggleGroup
+                  type="single"
                   value={role}
-                  options={[
-                    ['read', 'Can read'],
-                    ['write', 'Can edit']
-                  ]}
-                  onChange={setRole}
-                />
-                <button disabled={busy || !name.trim()} onClick={() => work(async () => setPerson(await window.api.syncSharePerson(name)))}>
+                  aria-label="What they can do"
+                  onValueChange={(next) => {
+                    // a click on the chosen one would choose none
+                    if (next) setRole(next as typeof role)
+                  }}
+                >
+                  <ToggleGroupItem value="read">Can read</ToggleGroupItem>
+                  <ToggleGroupItem value="write">Can edit</ToggleGroupItem>
+                </ToggleGroup>
+                <Button variant="outline" size="sm" disabled={busy || !name.trim()} onClick={() => work(async () => setPerson(await window.api.syncSharePerson(name)))}>
                   Find
-                </button>
+                </Button>
               </div>
               {person && (
                 <div className={styles.person}>
@@ -126,8 +136,7 @@ export function ShareDialog({
                     (Settings › Sync on their device shows theirs). A server that cannot be trusted could put another key here.
                   </p>
                   <div className={styles.actions}>
-                    <button
-                      className="primary"
+                    <Button
                       disabled={busy}
                       onClick={() =>
                         work(async () => {
@@ -138,8 +147,9 @@ export function ShareDialog({
                         })
                       }
                     >
+                      {busy && <Spinner />}
                       {busy ? 'Sharing…' : `Share with ${person.name}`}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}

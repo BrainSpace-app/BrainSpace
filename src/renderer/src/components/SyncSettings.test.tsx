@@ -62,7 +62,7 @@ describe('the Sync settings', () => {
     expect(host.textContent).toContain('Nothing is here yet')
     expect(button('Start syncing').disabled).toBe(false)
 
-    act(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
+    act(() => host.querySelector<HTMLButtonElement>('button[role="switch"]')!.click())
     expect(button('Start syncing').disabled).toBe(true)
     await type('Choose a sync password', 'secret')
     await type('Repeat it', 'other')
@@ -96,7 +96,7 @@ describe('the Sync settings', () => {
     expect(host.textContent).toContain('ada')
     expect(host.textContent).toContain('It is not the password of your account')
     // a server is always encrypted: no switch, and no start without a password
-    expect(host.querySelector('input[type="checkbox"]')).toBeNull()
+    expect(host.querySelector('button[role="switch"]')).toBeNull()
     expect(button('Start syncing').disabled).toBe(true)
     await type('Choose a sync password', 'secret')
     await type('Repeat it', 'secret')

@@ -3,7 +3,13 @@ import type { SyncInspect, SyncPlace, SyncPlaceStatus, SyncServerInfo, SyncStatu
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
-import { Segmented, SettingRow } from './ui'
+import { Alert, AlertDescription } from './shadcn/alert'
+import { Button } from './shadcn/button'
+import { Input } from './shadcn/input'
+import { Spinner } from './shadcn/spinner'
+import { Switch } from './shadcn/switch'
+import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
+import { SettingRow } from './ui'
 
 type Kind = 'folder' | 'webdav'
 
@@ -80,15 +86,17 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
   }
 
   const recovery = recoveryKey && (
-    <div className={styles.recovery}>
-      <p>
-        <b>Your recovery key.</b> It opens your synced data if you forget the sync password. Keep it somewhere safe: it is
-        shown only now, and without the password and this key the data on the sync target cannot be read by anyone.
-      </p>
-      <code className={`selectable ${styles.key}`}>{recoveryKey}</code>
-      <div className={styles.actions}>
-        <button
-          className="small-button"
+    <Alert className={styles.recovery}>
+      <AlertDescription className={styles.recoveryBody}>
+        <p>
+          <b>Your recovery key.</b> It opens your synced data if you forget the sync password. Keep it somewhere safe: it is
+          shown only now, and without the password and this key the data on the sync target cannot be read by anyone.
+        </p>
+        <code className={`selectable ${styles.key}`}>{recoveryKey}</code>
+        <div className={styles.actions}>
+        <Button
+          variant="outline"
+          size="sm"
           onClick={() =>
             void run(async () => {
               await window.api.copyText(recoveryKey)
@@ -97,12 +105,13 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           }
         >
           Copy
-        </button>
-        <button className="small-button" onClick={() => setRecoveryKey(null)}>
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setRecoveryKey(null)}>
           I have saved it
-        </button>
-      </div>
-    </div>
+        </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
   )
 
   if (status.target) {
@@ -125,17 +134,18 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         <SettingRow label="Encryption">
           <span>{status.encrypted ? 'Encrypted with your sync password' : 'Not encrypted'}</span>
           {status.encrypted && !changing && (
-            <button className="small-button" onClick={() => setChanging(true)}>
+            <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
               Change password
-            </button>
+            </Button>
           )}
         </SettingRow>
         {changing && (
           <SettingRow label="New password">
-            <input className={styles.input} type="password" value={password} placeholder="New sync password" onChange={(e) => setPassword(e.target.value)} />
-            <input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />
-            <button
-              className="small-button"
+            <Input className={styles.input} type="password" value={password} placeholder="New sync password" onChange={(e) => setPassword(e.target.value)} />
+            <Input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />
+            <Button
+              variant="outline"
+              size="sm"
               disabled={busy || !password || password !== repeat}
               onClick={() =>
                 work(async () => {
@@ -147,25 +157,30 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
               }
             >
               Save
-            </button>
-            <button
-              className="small-button"
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => {
                 setChanging(false)
                 reset()
               }}
             >
               Cancel
-            </button>
+            </Button>
           </SettingRow>
         )}
         <SettingRow label="Status">
           <span className={`${styles.state} ${look}`}>{text}</span>
-          <button className="small-button" disabled={busy || status.state === 'syncing'} onClick={() => work(async () => setStatus(await window.api.syncNow()))}>
+          <Button variant="outline" size="sm" disabled={busy || status.state === 'syncing'} onClick={() => work(async () => setStatus(await window.api.syncNow()))}>
             Sync now
-          </button>
+          </Button>
         </SettingRow>
-        {status.error && <p className={styles.error}>{status.error}</p>}
+        {status.error && (
+          <Alert variant="destructive">
+            <AlertDescription className={styles.error}>{status.error}</AlertDescription>
+          </Alert>
+        )}
         {status.unreadable > 0 && (
           <p className={`muted small ${styles.note}`}>
             {status.unreadable} {status.unreadable === 1 ? 'file' : 'files'} on the sync target could not be read yet. This is usual
@@ -180,8 +195,9 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                   ? `This device signs out of the server${both ? ' and keeps syncing through your cloud storage' : ' and stops syncing'}. Your data here and on the server stays.`
                   : `This device stops syncing here${both ? ' and keeps syncing with the server' : ''}. Your data here and on the sync target stays.`}
               </span>
-              <button
-                className="small-button danger"
+              <Button
+                variant="destructive"
+                size="sm"
                 disabled={busy}
                 onClick={() =>
                   work(async () => {
@@ -193,15 +209,15 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                 }
               >
                 Disconnect
-              </button>
-              <button className="small-button" onClick={() => setLeaving(false)}>
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setLeaving(false)}>
                 Cancel
-              </button>
+              </Button>
             </>
           ) : (
-            <button className="small-button" onClick={() => setLeaving(true)}>
+            <Button variant="outline" size="sm" onClick={() => setLeaving(true)}>
               Disconnect…
-            </button>
+            </Button>
           )}
         </div>
       </section>
@@ -235,25 +251,29 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
       </p>
       {place === 'cloud' && (
         <SettingRow label="Sync through">
-          <Segmented
+          <ToggleGroup
+            type="single"
             value={kind}
-            options={[
-              ['folder', 'A folder'],
-              ['webdav', 'WebDAV']
-            ]}
-            onChange={(next) => {
-              setKind(next)
+            aria-label="Sync through"
+            onValueChange={(next) => {
+              // a click on the chosen one would choose none
+              if (!next) return
+              setKind(next as Kind)
               reset()
             }}
-          />
+          >
+            <ToggleGroupItem value="folder">A folder</ToggleGroupItem>
+            <ToggleGroupItem value="webdav">WebDAV</ToggleGroupItem>
+          </ToggleGroup>
         </SettingRow>
       )}
 
       {place === 'server' ? null : kind === 'folder' ? (
         <SettingRow label="Folder">
           {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.path}</code>}
-          <button
-            className="small-button"
+          <Button
+            variant="outline"
+              size="sm"
             disabled={busy}
             onClick={() =>
               work(async () => {
@@ -266,13 +286,13 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             }
           >
             {found ? 'Choose another…' : 'Choose folder…'}
-          </button>
+          </Button>
         </SettingRow>
       ) : null}
       {place === 'server' ? (
         <>
           <SettingRow label="Address">
-            <input
+            <Input
               className={styles.input}
               type="url"
               value={address}
@@ -283,27 +303,27 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                 reset()
               }}
             />
-            <button className="small-button" disabled={busy || !address.trim()} onClick={() => work(async () => setServerInfo(await window.api.syncServerInfo(address)))}>
+            <Button variant="outline" size="sm" disabled={busy || !address.trim()} onClick={() => work(async () => setServerInfo(await window.api.syncServerInfo(address)))}>
               Check
-            </button>
+            </Button>
           </SettingRow>
           {serverInfo && !found && (
             <SettingRow label="Account">
               {signingIn ? (
                 <>
                   <span className={`${styles.state} ${styles.busy}`}>Waiting for you to sign in…</span>
-                  <button className="small-button" onClick={() => void window.api.syncStopSignIn()}>
+                  <Button variant="outline" size="sm" onClick={() => void window.api.syncStopSignIn()}>
                     Cancel
-                  </button>
+                  </Button>
                 </>
               ) : (
                 <>
-                  <button className="small-button" disabled={busy} onClick={() => signIn('window')}>
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => signIn('window')}>
                     Sign in…
-                  </button>
-                  <button className="small-button" disabled={busy} onClick={() => signIn('browser')} title="For providers that do not allow signing in inside an app, and for password managers">
+                  </Button>
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => signIn('browser')} title="For providers that do not allow signing in inside an app, and for password managers">
                     Sign in with the browser
-                  </button>
+                  </Button>
                   <span className="muted small">
                     {[
                       serverInfo.local && (serverInfo.registration ? 'with your email and password, or create an account' : 'with your email and password'),
@@ -325,7 +345,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
       ) : kind === 'folder' ? null : (
         <>
           <SettingRow label="Address">
-            <input
+            <Input
               className={styles.input}
               type="url"
               value={webdav.url}
@@ -337,18 +357,19 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             />
           </SettingRow>
           <SettingRow label="User">
-            <input className={styles.input} value={webdav.user} autoComplete="off" onChange={(e) => setWebdav({ ...webdav, user: e.target.value })} />
+            <Input className={styles.input} value={webdav.user} autoComplete="off" onChange={(e) => setWebdav({ ...webdav, user: e.target.value })} />
           </SettingRow>
           <SettingRow label="Password">
-            <input
+            <Input
               className={styles.input}
               type="password"
               value={webdav.password}
               placeholder="An app password, if your server offers them"
               onChange={(e) => setWebdav({ ...webdav, password: e.target.value })}
             />
-            <button
-              className="small-button"
+            <Button
+              variant="outline"
+              size="sm"
               disabled={busy || !webdav.url.trim()}
               onClick={() =>
                 work(async () => {
@@ -358,7 +379,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
               }
             >
               Check
-            </button>
+            </Button>
           </SettingRow>
         </>
       )}
@@ -378,9 +399,8 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           </p>
           {!found.exists && found.target.kind !== 'server' && (
             <SettingRow label="Encryption">
-              <label className="switch">
-                <input type="checkbox" checked={encrypt} onChange={(e) => setEncrypt(e.target.checked)} />
-                <span className="switch-track" />
+              <label className={styles.toggle}>
+                <Switch checked={encrypt} onCheckedChange={setEncrypt} />
                 {encrypt ? 'Encrypt with a password' : 'Off'}
               </label>
               <span className="muted small">Then nobody who can see the folder or server can read your cards.</span>
@@ -388,14 +408,14 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           )}
           {needsPassword && (
             <SettingRow label="Sync password">
-              <input
+              <Input
                 className={styles.input}
                 type="password"
                 value={password}
                 placeholder={creating ? 'Choose a sync password' : 'Sync password or recovery key'}
                 onChange={(e) => setPassword(e.target.value)}
               />
-              {creating && <input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
+              {creating && <Input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
             </SettingRow>
           )}
           {creating && (
@@ -405,8 +425,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             </p>
           )}
           <div className={styles.actions}>
-            <button
-              className="primary"
+            <Button
               disabled={busy || (needsPassword && !password) || mismatch}
               onClick={() =>
                 work(async () => {
@@ -418,8 +437,9 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                 })
               }
             >
+              {busy && <Spinner />}
               {busy ? 'Connecting…' : found.exists ? 'Connect and merge' : 'Start syncing'}
-            </button>
+            </Button>
             {mismatch && <span className="muted small">The two passwords differ.</span>}
           </div>
         </>

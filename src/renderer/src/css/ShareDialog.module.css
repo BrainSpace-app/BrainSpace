@@ -4,11 +4,10 @@
 .name { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .role { color: var(--muted); font-size: 0.85rem; }
 .add { display: flex; flex-wrap: wrap; gap: 0.6667rem; align-items: center; margin: 0 0 0.6667rem; }
-.add input { flex: 1; min-width: 10rem; }
+.user { flex: 1; min-width: 10rem; }
 .person { display: grid; gap: 0.5333rem; padding: 0.8rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 0.6rem; background: var(--accent-soft); margin: 0 0 0.6667rem; }
 .person p { margin: 0; line-height: 1.5; }
 .code { font: 0.95rem ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.6667rem; align-items: center; }
-.link { margin: 1rem 0 0; }
-
-.link { color: var(--accent); font-weight: 500; }
+.link { display: inline; height: auto; padding: 0; font-size: inherit; }
+.remove { color: var(--again); }
