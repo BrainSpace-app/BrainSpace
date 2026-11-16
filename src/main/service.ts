@@ -18,7 +18,8 @@ import type {
 } from '../shared/api'
 import { isWithin, movedPath, noteCount, type NoteEntry } from '../shared/notes'
 import { addUp, findFolder, isExamDate, isSpaceColor, spaceColor, type SpacePatch } from '../shared/spaces'
-import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
+import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell } from '../shared/csv'
+import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type SpaceScope, type StoredCard } from './db'
@@ -68,7 +69,9 @@ function cleanCard(input: CardInput): CardInput {
   const front = input.front.trim()
   const back = input.back.trim()
   if (!front || !back) throw new Error('Front and back cannot be empty')
-  return { deckId: input.deckId, front, back, tags: normalizeTags(input.tags) }
+  const card: CardInput = { deckId: input.deckId, front, back, tags: normalizeTags(input.tags) }
+  if (input.variants !== undefined) card.variants = parseVariants(input.variants)
+  return card
 }
 
 function cleanSteps(steps: number[]): number[] {
@@ -81,6 +84,7 @@ const view = ({ id, front, back }: StoredCard): CardView => ({ id, front, back }
 
 const record = (card: StoredCard): CardRecord => ({
   ...view(card),
+  variants: card.variants,
   deckId: card.deckId,
   deckName: card.deckName,
   tags: card.tags,
@@ -362,6 +366,27 @@ export class Service {
     this.store.updateCard(id, cleanCard(input))
   }
 
+  /** Replaces a card's variants, e.g. after Claude made them for a card just added. */
+  setCardVariants(id: number, variants: Variant[]): void {
+    const card = this.getCard(id)
+    this.store.updateCard(id, { deckId: card.deckId, front: card.front, back: card.back, tags: card.tags, variants: parseVariants(variants) })
+  }
+
+  /**
+   * Adds types to the ones the card has now, e.g. AI's that arrive while the card is edited elsewhere: what was
+   * changed or removed meanwhile stays so. Types it has already are not added again. Returns the card's types, or
+   * null when the card is gone.
+   */
+  addCardVariants(id: number, variants: Variant[]): Variant[] | null {
+    const card = this.store.getCard(id)
+    if (!card) return null
+    const has = new Set(card.variants.map((v) => JSON.stringify(v)))
+    const added = parseVariants(variants).filter((v) => !has.has(JSON.stringify(v)))
+    const all = parseVariants([...card.variants, ...added].slice(0, 20))
+    this.store.updateCard(id, { deckId: card.deckId, front: card.front, back: card.back, tags: card.tags, variants: all })
+    return all
+  }
+
   // Deleting, suspending and resetting return a token that `undoChange` takes to put the cards back.
 
   deleteCards(ids: number[]): number {
@@ -429,9 +454,9 @@ export class Service {
    * Adds cards to the deck at `deckPath` (e.g. "Semester 1::Math", starting in `space`), creating its levels if
    * needed. Cards that are there already (same deck, front and back) are skipped.
    */
-  addCards(deckPath: string, cards: { front: string; back: string; tags?: string }[], space: SpaceScope = 'any'): ImportResult {
+  addCards(deckPath: string, cards: { front: string; back: string; tags?: string; variants?: Variant[] }[], space: SpaceScope = 'any'): ImportResult {
     if (!deckPath.trim()) throw new Error('Name a deck')
-    const rows = cards.map((c) => cleanCard({ deckId: 0, front: c.front, back: c.back, tags: c.tags ?? '' }))
+    const rows = cards.map((c) => cleanCard({ deckId: 0, front: c.front, back: c.back, tags: c.tags ?? '', variants: c.variants }))
     return { ...this.store.importCards(rows.map((r) => ({ ...r, deck: deckPath })), 0, this.clock(), space), skipped: 0 }
   }
 
@@ -617,7 +642,8 @@ export class Service {
       item = {
         card: view(card),
         intervals: [label('again'), label('hard'), label('good'), label('easy')],
-        queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning'
+        queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning',
+        presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]))
       }
     }
     return {
@@ -704,9 +730,11 @@ export class Service {
 
   exportText(deckId: number | null): { text: string; count: number } {
     const cards = this.store.cardsForExport(deckId)
+    // the card types (shared/cardTypes.ts) only when there are some, so other apps get the plain four columns
+    const types = cards.some((c) => c.variants.length > 0)
     const rows = [
-      ['front', 'back', 'tags', 'deck'],
-      ...cards.map((c) => [c.front, c.back, c.tags, c.deckName])
+      ['front', 'back', 'tags', 'deck', ...(types ? ['types'] : [])],
+      ...cards.map((c) => [c.front, c.back, c.tags, c.deckName, ...(types ? [variantsCell(c.variants)] : [])])
     ]
     return { text: toCsv(rows), count: cards.length }
   }

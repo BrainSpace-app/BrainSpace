@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { ThemeGallery } from '../components/ThemeGallery'
 import { AssistantSettings } from '../components/AssistantSettings'
+import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DialogSettings } from '../components/DialogSettings'
 import { McpSettings } from '../components/McpSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
@@ -152,6 +153,7 @@ export function Settings({
 
             {section === 'study' && <>
               <SchedulerSettings notify={notify} />
+              <CardTypeSettings />
               {isMac && <DialogSettings notify={notify} />}
             </>}
 
@@ -165,7 +167,7 @@ export function Settings({
                 <p className={fieldStyles.description}>
                   Export and backup include every space. To export a single deck, use its ⋯ menu.
                 </p>
-                <Row label="Export cards" description="Save all cards as CSV, without scheduling or review history.">
+                <Row label="Export cards" description="Save all cards and their card types as CSV, without scheduling or review history.">
                   <Button variant="outline" size="sm" onClick={() => run(() => exportCsv(null, notify))}>Export all cards (CSV)</Button>
                 </Row>
                 <Row label="Database backup" description="Keep cards, scheduling, and review history. Back up the media folder separately.">

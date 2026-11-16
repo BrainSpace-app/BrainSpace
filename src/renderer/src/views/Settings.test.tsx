@@ -133,7 +133,8 @@ it('persists the scheduling switch and displays the resulting status', async () 
   const setEnabled = vi.fn((enabled: boolean) => Promise.resolve({ enabled, last: null }))
   window.api = {
     fsrsFit: () => Promise.resolve({ enabled: false, last: null }),
-    setFsrsFitEnabled: setEnabled
+    setFsrsFitEnabled: setEnabled,
+    chatModels: () => Promise.resolve([])
   } as Partial<BrainSpaceApi> as BrainSpaceApi
   await show()
   await act(() => { button('Study defaults').click(); return Promise.resolve() })

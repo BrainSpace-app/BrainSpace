@@ -502,6 +502,7 @@ function Message({
           </ToolDetailsTrigger>
         )}
       </ToolHeader>
+      {tool.state === 'failed' && tool.error && <p className={styles.toolError}>{tool.error}</p>}
       {!quiet && tool.cards && (
         <ToolContent>
           <ul className={styles.toolCards}>

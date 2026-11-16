@@ -11,6 +11,7 @@ import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
+import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, normalizeVariant, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -51,7 +52,8 @@ const cardSummary = (c: CardRecord) => ({
   status: c.suspended ? 'suspended' : c.kind,
   due: c.kind === 'new' || c.suspended ? null : new Date(c.due).toISOString(),
   reviews: c.reps,
-  lapses: c.lapses
+  lapses: c.lapses,
+  ...(c.variants.length && { variants: c.variants })
 })
 
 /**
@@ -78,11 +80,25 @@ the formatting the user has in the card editor, and nothing beyond it (anything 
 Decks are yours to shape too: build a structure of subdecks (create_deck with "Course::Topic", or update_deck to
 rename and move decks), give each deck a description of what it covers, an emoji icon and a background image
 (add_image, then update_deck), set its study options, and move cards where they belong (move_cards).
-Look at the existing decks first (list_decks, get_deck) and keep to their style and language.`
+Look at the existing decks first (list_decks, get_deck) and keep to their style and language.
+
+${VARIANT_GUIDE}
+
+Using them through the tools:
+- New cards: give the fitting types right away, in the same add_cards call ("variants" on each card).
+- Existing cards: find them with search_cards or list_cards, which show a card's current "variants"; then update_card
+  with the full list, as it replaces all of them ([] removes them). Keep the types a card has unless they are wrong.
+- When asked to improve a deck, adding fitting types to its cards is one of the most useful things to do.
+- Quizzing: study_next says in "shown_as" how the app would ask the card now; ask it that way, and grade as the app
+  would (right → 3 Good, partly → 2 Hard, wrong → 1 Again) when recording a rating with answer_card.`
+
+/** The card guide with the learner's current card type settings, as the server's instructions. */
+export const cardGuide = (service: Service): string =>
+  `${CARD_GUIDE}\n\n${cardTypesStatus(readCardTypeSettings(service.settings()[CARD_TYPE_SETTING]))}`
 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
 function buildServer(service: Service, media: MediaStore, changed: () => void): McpServer {
-  const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: CARD_GUIDE })
+  const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
   registerTools(server, service, media, changed, { addImage: true })
   return server
 }
@@ -99,6 +115,28 @@ export function registerTools(
   { addImage }: { addImage: boolean }
 ): void {
   const deckId = z.number().int().describe('A deck id, from list_decks')
+  // the exact form of each card type, so an assistant writes them right the first time; the service checks the rest
+  const plain = z.string().describe('Plain text, not HTML')
+  const optionalQuestion = z.string().optional().describe("Leave out or empty to ask the card's front")
+  // common slips (items for steps, options as strings, …) are put right before they are checked
+  const variant = z.preprocess(normalizeVariant, z.discriminatedUnion('type', [
+    z.object({
+      type: z.literal('choice'),
+      question: optionalQuestion,
+      options: z.array(z.object({ text: plain, correct: z.boolean() })).min(2).max(12).describe('One or several with correct: true')
+    }),
+    z.object({ type: z.literal('trueFalse'), statement: plain, correct: z.boolean().describe('Whether the statement is true') }),
+    z.object({
+      type: z.literal('matching'),
+      prompt: z.string().optional(),
+      pairs: z.array(z.object({ left: plain, right: plain })).min(2).max(12)
+    }),
+    z.object({ type: z.literal('cloze'), text: z.string().describe('Each gap written {{answer}}') }),
+    z.object({ type: z.literal('ordering'), prompt: z.string().optional(), steps: z.array(plain).min(3).max(12).describe('In the right order') }),
+    z.object({ type: z.literal('typed'), question: optionalQuestion, answer: plain }),
+    z.object({ type: z.literal('reversed') }).describe("The card asked back to front: its back is shown, its front is the answer; at most one")
+  ]))
+  const variants = z.array(variant).max(20).describe('Card types: other ways to ask the card while studying; see the card guide')
   const ids = z.array(z.number().int()).min(1).max(1000).describe('Card ids, from search_cards')
   // each change is shown in the app right away
   const changing = <T>(fn: () => T): T => {
@@ -285,13 +323,28 @@ export function registerTools(
         deck: z.string().min(1).describe('Deck path like "Semester 1::Math"; missing levels are created'),
         space_id: spaceId,
         cards: z
-          .array(z.object({ front: z.string().min(1), back: z.string().min(1), tags: z.string().optional().describe('Space-separated') }))
+          .array(
+            z.object({
+              front: z.string().min(1),
+              back: z.string().min(1),
+              tags: z.string().optional().describe('Space-separated'),
+              variants: variants.optional()
+            })
+          )
           .min(1)
           .max(500)
       }
     },
     ({ deck, cards, space_id }) =>
-      text(changing(() => service.addCards(deck, cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back) })), space_id === undefined ? 'any' : space_id)))
+      text(
+        changing(() =>
+          service.addCards(
+            deck,
+            cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back), variants: c.variants as Variant[] | undefined })),
+            space_id === undefined ? 'any' : space_id
+          )
+        )
+      )
   )
 
   if (addImage) server.registerTool(
@@ -343,17 +396,19 @@ export function registerTools(
         front: z.string().min(1).optional(),
         back: z.string().min(1).optional(),
         tags: z.string().optional(),
-        deck_id: deckId.optional()
+        deck_id: deckId.optional(),
+        variants: variants.optional().describe('Replaces all of the card\'s variants; [] removes them; leave out to keep them')
       }
     },
-    ({ id, front, back, tags, deck_id }) => {
+    ({ id, front, back, tags, deck_id, variants: given }) => {
       const card = service.getCard(id)
       changing(() =>
         service.updateCard(id, {
           deckId: deck_id ?? card.deckId,
           front: front === undefined ? card.front : toEditorHtml(front),
           back: back === undefined ? card.back : toEditorHtml(back),
-          tags: tags ?? card.tags
+          tags: tags ?? card.tags,
+          variants: given as Variant[] | undefined
         })
       )
       return text(cardSummary(service.getCard(id)))
@@ -420,6 +475,8 @@ export function registerTools(
         front: session.item.card.front,
         back: session.item.card.back,
         queue: session.item.queue,
+        // how the app would show it now; ask it that way when quizzing
+        shown_as: session.item.presentation,
         next_interval_if: { again, hard, good, easy },
         left_today: session.counts
       })

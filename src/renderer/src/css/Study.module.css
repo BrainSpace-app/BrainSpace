@@ -4,6 +4,7 @@
 .buttons {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5333rem; width: 100%; max-width: 46rem; margin: 0 auto;
 }
+.suggested { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5333rem; width: 100%; max-width: 46rem; margin: 0 auto; }
 .page .answer { min-width: 0; min-height: 3.2rem; font-size: 1rem; border-bottom-width: 0.2rem; }
 .page .show { grid-column: 1 / -1; min-height: 3.2rem; }
 @media (max-width: 34rem) {

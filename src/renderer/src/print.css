@@ -49,11 +49,21 @@
 .cover-chips span { background: #fff; border-radius: 99px; padding: 2mm 5mm; font-weight: 700; font-size: 11pt; }
 .cover-topics {
   list-style: none; margin: 10mm 0 0; padding: 5mm 6mm; width: 100%; box-sizing: border-box;
-  background: #ffffffb8; border-radius: 6mm; columns: 2; column-gap: 8mm;
+  background: #ffffffb8; border-radius: 6mm; display: grid; grid-auto-flow: column; column-gap: 8mm;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), auto);
 }
+/* many topics: smaller, so the cover keeps to its page */
+.cover-topics.many { margin-top: 6mm; padding: 3.5mm 5mm; font-size: 9.5pt; }
+.cover-topics.many li { padding: 0.8mm 0; }
+.cover-topics li > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cover-topics li { display: flex; align-items: center; gap: 2.5mm; padding: 1.4mm 0; break-inside: avoid; font-weight: 600; }
 .cover-topics .dot { width: 3mm; height: 3mm; border-radius: 50%; background: var(--c); flex-shrink: 0; }
 .cover-topics .count { margin-left: auto; color: var(--soft-ink); font-variant-numeric: tabular-nums; }
+/* the topic's page; its room is kept when empty, so filling it in does not move anything (native/pdf/main.swift) */
+.cover-topics .topic-page { flex-shrink: 0; width: 9mm; text-align: right; color: var(--soft-ink); font-variant-numeric: tabular-nums; font-weight: 500; }
+/* text by which the PDF helper finds a topic's page: printed, but not to be seen, and taking no room; in the middle
+   of the heading, away from a page's edge, so it is printed on the heading's page only */
+.page-mark { position: absolute; left: 0; top: 50%; font-size: 2pt; line-height: 1; color: #fff; opacity: 0.02; white-space: nowrap; pointer-events: none; }
 .cover-how {
   margin-top: auto; background: #fff; border-radius: 6mm; padding: 5mm 6mm; max-width: 120mm;
   border: 0.6mm dashed #9b5de5; color: var(--soft-ink);
@@ -64,7 +74,7 @@
 .print-topic { margin-bottom: 5mm; }
 .topic-head {
   display: flex; align-items: center; gap: 3mm; padding: 2.5mm 4mm; margin-bottom: 2.5mm; border-radius: 3.5mm;
-  background: color-mix(in srgb, var(--c) 16%, #fff); border-left: 1.5mm solid var(--c); break-after: avoid;
+  background: color-mix(in srgb, var(--c) 16%, #fff); border-left: 1.5mm solid var(--c); break-after: avoid; position: relative;
 }
 .topic-emoji { font-size: 14pt; line-height: 1; }
 .topic-head h2 { margin: 0; font-size: 12pt; font-weight: 800; }
