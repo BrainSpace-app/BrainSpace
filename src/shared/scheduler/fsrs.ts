@@ -100,6 +100,20 @@ export class FSRS {
     return validateState(state)
   }
 
+  /**
+   * The memory state of a card that was scheduled without FSRS, from its interval and ease: the interval is
+   * taken as the time after which `sm2Retention` of such cards are still known.
+   */
+  memoryStateFromSm2(easeFactor: number, interval: number, sm2Retention = 0.9): MemoryState {
+    const w = this.w
+    const decay = -w[20]
+    const factor = Math.pow(0.9, 1 / decay) - 1
+    const stability = clamp((Math.max(interval, S_MIN) * factor) / (Math.pow(sm2Retention, 1 / decay) - 1), S_MIN, S_MAX)
+    const growth = Math.exp(w[8]) * Math.pow(stability, -w[9]) * (Math.exp((1 - sm2Retention) * w[10]) - 1)
+    const difficulty = 11 - (easeFactor - 1) / growth
+    return validateState({ stability, difficulty: clamp(Number.isFinite(difficulty) ? difficulty : D_MAX, D_MIN, D_MAX) })
+  }
+
   retrievability(state: MemoryState, daysElapsed: number): number {
     return powerForgettingCurve(this.w, daysElapsed, state.stability)
   }
@@ -180,7 +194,8 @@ function stabilityShortTerm(w: readonly number[], lastS: number, rating: number)
   return lastS * (rating >= 2 ? Math.max(sinc, 1) : sinc)
 }
 
-function step(
+/** The memory state after one answer; `nth` is the answer's position in the card's history. */
+export function step(
   w: readonly number[],
   deltaT: number,
   rating: number,

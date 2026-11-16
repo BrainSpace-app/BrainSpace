@@ -601,7 +601,7 @@ table.cards tbody tr:hover { background: var(--accent-soft); }
 table.cards tr.suspended td { opacity: 0.5; }
 table.cards th.col-deck { width: 8rem; }
 table.cards th.col-status { width: 12.6667rem; }
-table.cards th.col-tags { width: 15rem; }
+table.cards th.col-tags { width: 11rem; }
 table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
 table.cards .col-check { width: 2.6667rem; padding-right: 0; }
 table.cards .col-check input { margin: 0; cursor: pointer; }
@@ -728,12 +728,18 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .count { gap: 0.4rem; }
 .flashcard { min-height: 21.3333rem; }
 .table-wrap { overflow-x: auto; container-type: inline-size; }
-/* below this the list scrolls sideways; a narrow box (a half-width dashboard block) gets narrower columns first, so
-   the list fits next to a vertical scrollbar that takes space (Linux, Windows) */
-table.cards { min-width: 30rem; }
-@container (max-width: 42rem) {
-  .table-wrap table.cards th.col-status { width: 8.6667rem; }
-  .table-wrap table.cards .col-num { width: 2.4rem; }
+/* Front and back are what the list is for, so they keep room: in a narrower box (a half-width dashboard block) the
+   other columns give way first, the number and the tags (still on the card itself), then the hover buttons. Below
+   the table's minimum width the list scrolls sideways. */
+table.cards { min-width: 22rem; }
+@container (max-width: 52rem) {
+  /* the status alone; its due date would be cut off, and shows in the full list and on the card */
+  .table-wrap table.cards th.col-status { width: 7.6rem; }
+  .table-wrap table.cards .due { display: none; }
+  .table-wrap table.cards .col-tags, .table-wrap table.cards .col-num { display: none; }
+}
+@container (max-width: 30rem) {
+  .table-wrap table.cards .col-actions { display: none; }
 }
 .table-note { padding: 0.6667rem 0.9333rem; margin: 0; text-align: center; }
 /* the card list scrolls in its own box; its header row and the selection bar stay in view */
@@ -1030,10 +1036,6 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .content { position: relative; }
 .study-workspace { display: flex; min-width: 0; min-height: 0; overflow: hidden; }
 .study-workspace > .content { flex: 1; }
-.study-workspace .topbar { padding-right: 3.6rem; }
-.assistant-toggle { position: absolute; right: 1rem; top: 0.7333rem; z-index: 5; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 0.5333rem; background: var(--accent-soft); color: var(--accent); -webkit-app-region: no-drag; }
-.assistant-toggle:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.assistant-toggle svg { width: 1.1333rem; height: 1.1333rem; }
 .study-companion { position: relative; flex-grow: 0; flex-shrink: 0; max-width: 65%; min-width: 320px; height: 100%; border-left: 1px solid var(--border); background: var(--surface); }
 .companion-resizer { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 10; cursor: col-resize; touch-action: none; }
 .companion-resizer:hover, .companion-resizer:focus-visible { background: var(--accent-soft); outline: none; border-left: 2px solid var(--accent); }

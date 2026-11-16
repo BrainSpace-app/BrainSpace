@@ -19,6 +19,7 @@ import {
 import { FieldInput } from '../components/FieldInput'
 import { readImage, shrinkImage } from '../images'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
+import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
 import {AssistantIcon, CheckIcon, EditIcon, ImportIcon, MicIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
@@ -47,6 +48,7 @@ export function Dashboard({
   onAskAi,
   onShareDeck,
   onImportDeckFile,
+  onOpenNote,
   reload,
   notify
 }: {
@@ -69,6 +71,7 @@ export function Dashboard({
   onShareDeck: (deck: DeckInfo) => void
   /** Asks for a deck file to import. */
   onImportDeckFile: () => void
+  onOpenNote: (path: string) => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -255,6 +258,7 @@ export function Dashboard({
         </>
       )
     },
+    notes: { body: <DashboardNotes onOpen={onOpenNote} /> },
     heatmap: { body: <Heatmap deckId={deckId} version={version} notify={notify} /> },
     subdecks: {
       extra: (

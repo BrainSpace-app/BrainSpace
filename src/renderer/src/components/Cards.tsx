@@ -268,7 +268,7 @@ export function CardList({
                   <td className="col-num">{i + 1}</td>
                   <td>{previewText(c.front)}</td>
                   <td>{previewText(c.back)}</td>
-                  <td><TagList tags={c.tags} onTag={onTag} /></td>
+                  <td className="col-tags"><TagList tags={c.tags} onTag={onTag} /></td>
                   <td>
                     <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
                       {c.suspended ? 'Suspended' : KIND_LABEL[c.kind]}

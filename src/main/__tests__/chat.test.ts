@@ -353,6 +353,14 @@ describe('the study assistant', () => {
     expect(answer).toMatchObject({ role: 'assistant', text: 'Added 2 cards.' })
   })
 
+  it('puts an attached note\'s text in the prompt, cut at the limit', () => {
+    const note = { kind: 'note' as const, id: 'bio/cells.md', title: 'bio/cells' }
+    const prompt = withContext('Quiz me', [note], new Map([[note.id, 'Mitochondria make ATP.']]))
+    expect(prompt).toContain('<note>\nMitochondria make ATP.\n</note>')
+    expect(prompt.endsWith('Quiz me')).toBe(true)
+    expect(withContext('Quiz me', [note], new Map([[note.id, 'x'.repeat(40_000)]]))).toContain('It was cut short.')
+  })
+
   it('asks before deleting cards: declining keeps them, accepting deletes them with undo', async () => {
     const card = service.addCard({ deckId: service.createDeck('History', null).id, front: 'When did Rome fall?', back: '476', tags: '' })
     let decision: unknown

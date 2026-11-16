@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { listenForShortcuts } from './linuxShortcuts'
+import { listenForShortcuts } from './windowShortcuts'
 
 describe('listenForShortcuts', () => {
   const onWindowAction = vi.fn()
@@ -30,7 +30,7 @@ describe('listenForShortcuts', () => {
   }
 
   it('runs shortcuts pressed in a dialog, which stops key presses from going further', () => {
-    stop = listenForShortcuts(window, onWindowAction, onMenu)
+    stop = listenForShortcuts(window, 'linux', onWindowAction, onMenu)
     const field = dialogField()
     expect(press(field, { key: '=', ctrlKey: true }).defaultPrevented).toBe(true)
     press(field, { key: '-', ctrlKey: true })
@@ -39,8 +39,18 @@ describe('listenForShortcuts', () => {
     expect(onMenu.mock.calls).toEqual([['addCards']])
   })
 
+  it('catches only the system\'s own shortcuts on Windows, whose menu has the rest', () => {
+    stop = listenForShortcuts(window, 'win32', onWindowAction, onMenu)
+    const field = dialogField()
+    expect(press(field, { key: 'F11' }).defaultPrevented).toBe(true)
+    expect(press(field, { key: 'n', ctrlKey: true }).defaultPrevented).toBe(false)
+    expect(press(field, { key: 'q', ctrlKey: true }).defaultPrevented).toBe(false)
+    expect(onWindowAction.mock.calls).toEqual([['fullScreen']])
+    expect(onMenu).not.toHaveBeenCalled()
+  })
+
   it('leaves other keys to the page, and stops listening', () => {
-    stop = listenForShortcuts(window, onWindowAction, onMenu)
+    stop = listenForShortcuts(window, 'linux', onWindowAction, onMenu)
     const field = dialogField()
     expect(press(field, { key: 'a', ctrlKey: true }).defaultPrevented).toBe(false)
     stop()

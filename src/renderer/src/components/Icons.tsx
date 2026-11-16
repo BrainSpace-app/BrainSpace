@@ -125,17 +125,34 @@ export const MoreIcon = () => (
   </Svg>
 )
 
+// The app icon ("cards in orbit", resources/icon.svg) drawn small: the same shapes on the icon's 824px tile,
+// without the stars and glows, and with a heavier ring, moon and text lines so they still read at 28px.
 export const Logo = () => (
-  <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+  <svg width="28" height="28" viewBox="100 100 824 824" aria-hidden="true">
     <defs>
-      <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#818cf8" />
-        <stop offset="1" stopColor="#6366f1" />
+      <radialGradient id="logo-tile" gradientUnits="userSpaceOnUse" cx="512" cy="380" r="700">
+        <stop offset="0" stopColor="#24305a" />
+        <stop offset="0.55" stopColor="#111729" />
+        <stop offset="1" stopColor="#080a12" />
+      </radialGradient>
+      <linearGradient id="logo-ring" gradientUnits="userSpaceOnUse" x1="169" y1="710" x2="835" y2="494">
+        <stop offset="0" stopColor="#dcd2c9" />
+        <stop offset="0.4" stopColor="#f6eadc" />
+        <stop offset="1" stopColor="#fff4e4" />
       </linearGradient>
     </defs>
-    <rect width="28" height="28" rx="8" fill="url(#logo)" />
-    <rect x="8" y="9.5" width="12" height="9" rx="2" fill="#fff" fillOpacity="0.4" transform="rotate(-8 14 14)" />
-    <rect x="8" y="9.5" width="12" height="9" rx="2" fill="#fff" />
+    <rect x="100" y="100" width="824" height="824" rx="190" fill="url(#logo-tile)" />
+    <path d="M169 710A350 108 -18 0 1 835 494" fill="none" stroke="#8e8985" strokeWidth="34" />
+    <rect x="291" y="321" width="322" height="418" rx="40" fill="#e46c51" transform="rotate(-16 452 530)" />
+    <rect x="411" y="321" width="322" height="418" rx="40" fill="#f29878" transform="rotate(14 572 530)" />
+    <rect x="347" y="291" width="330" height="428" rx="44" fill="#fdf1e6" />
+    <path
+      d="M512 372C525 439 533 448 594 462C533 476 525 485 512 552C499 485 491 476 430 462C491 448 499 439 512 372Z"
+      fill="#f08560"
+    />
+    <path d="M432 608H592" stroke="#4b5272" strokeWidth="30" strokeLinecap="round" />
+    <path d="M169 710A350 108 -18 0 0 835 494" fill="none" stroke="url(#logo-ring)" strokeWidth="34" />
+    <circle cx="835" cy="494" r="46" fill="#f9c74a" />
   </svg>
 )
 export const CheckIcon = () => (
@@ -168,4 +185,22 @@ export const AssistantIcon = () => (
     <path d="M18.5 15.5Q19.3 17.7 21.5 18.5Q19.3 19.3 18.5 21.5Q17.7 19.3 15.5 18.5Q17.7 17.7 18.5 15.5Z" />
     <circle cx="19" cy="5" r="0.9" />
   </svg>
+)
+const FOLDER = 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'
+export const FolderIcon = () => (
+  <Svg>
+    <path d={FOLDER} />
+  </Svg>
+)
+export const FolderPlusIcon = () => (
+  <Svg>
+    <path d={FOLDER} />
+    <path d="M12 10v6M9 13h6" />
+  </Svg>
+)
+export const NoteIcon = () => (
+  <Svg>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+    <path d="M14 3v5h5M9 13h6M9 17h6" />
+  </Svg>
 )
