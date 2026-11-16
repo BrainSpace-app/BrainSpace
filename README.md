@@ -1,19 +1,22 @@
 # BrainSpace
 
 Spaced-repetition flashcards for macOS, Windows and Linux, built with [Electrobun](https://electrobun.dev),
-React, TypeScript and SQLite. Uses Anki's v3 scheduler with FSRS-6 or SM-2.
+React, TypeScript and SQLite. Uses Anki's v3 scheduler with FSRS-6 or SM-2. FSRS is fitted to your own answers
+once there are enough of them (it can be switched off in Settings).
 
 ## Features
 
 - Nested decks, daily study limits, keyboard shortcuts, tags, search and statistics
 - Customizable deck dashboards and a rich text editor with formulas, code, tables and images
+- Card types: a card can also be studied as multiple choice, true/false, matching, cloze, ordering, typed answer or reversed (back to front),
+  written by hand or suggested by Claude, with typed answers optionally checked by Claude
 - Share decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)); on macOS they open with a double-click
 - Anki `.apkg` and CSV/TSV import, export, database backup and PDF study sheets
 - A study assistant that explains topics, quizzes you and creates flashcards using your Claude subscription
 - Voice quizzes on macOS using OpenAI (API key configured in Settings)
 - An optional MCP server for external AI assistants, enabled in Settings
 
-Not yet supported: filtered decks, preview mode, the load balancer and FSRS parameter optimisation.
+Not yet supported: filtered decks, preview mode and the load balancer.
 
 ## Study assistant
 

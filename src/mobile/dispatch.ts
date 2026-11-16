@@ -23,7 +23,7 @@ export async function dispatch(handlers: Handlers, { id, channel, args }: Worker
 }
 
 /** Channels that need the desktop app, by prefix or name. */
-const DESKTOP_ONLY = ['chat:', 'dialog:', 'mcp:', 'data:', 'media:convertHeic']
+const DESKTOP_ONLY = ['chat:', 'dialog:', 'mcp:', 'data:', 'media:convertHeic', 'notes:', 'cardTypes:']
 
 export const unavailable = (channel: string): boolean => DESKTOP_ONLY.some((p) => channel === p || (p.endsWith(':') && channel.startsWith(p)))
 

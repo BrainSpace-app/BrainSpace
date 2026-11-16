@@ -11,6 +11,18 @@ export interface ChatReference {
   title: string
 }
 
+/** A Markdown note from the notes folder; its text goes into the message when it is sent. */
+export interface ChatNote {
+  kind: 'note'
+  /** The note's path in the notes folder. */
+  id: string
+  title: string
+}
+
+/** The most of one note, and of all notes in a message, that the assistant is given. */
+export const CHAT_NOTE_CHARS = 30_000
+export const CHAT_NOTES_TOTAL_CHARS = 60_000
+
 /** `id` is the app-owned file name: a pending upload while in a draft, a conversation's file once sent. */
 export interface ChatImage {
   kind: 'image'
@@ -33,8 +45,9 @@ export interface ChatPdf {
 export type ChatFile = ChatImage | ChatPdf
 /** What an upload returns; the window adds the title it knows. */
 export type StoredChatFile = Omit<ChatImage, 'title'> | Omit<ChatPdf, 'title'>
-export type ChatAttachment = ChatReference | ChatFile
+export type ChatAttachment = ChatReference | ChatNote | ChatFile
 export const isChatFile = (a: ChatAttachment): a is ChatFile => a.kind === 'image' || a.kind === 'pdf'
+export const isChatNote = (a: ChatAttachment): a is ChatNote => a.kind === 'note'
 
 export const CHAT_FILE_LIMIT = 5
 export const CHAT_FILE_BYTES: Record<ChatFile['kind'], { max: number; tooLarge: string }> = {
@@ -93,6 +106,8 @@ export interface ToolInfo {
   undone?: boolean
   /** The cards it touched, for the details. */
   cards?: { front: string; back?: string }[]
+  /** Why it failed, as BrainSpace said, e.g. what is wrong with a card type. */
+  error?: string
 }
 
 export interface ChatMessage {

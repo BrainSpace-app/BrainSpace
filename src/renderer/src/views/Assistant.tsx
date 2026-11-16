@@ -1,6 +1,6 @@
 import styles from '@/css/Assistant.module.css'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, EllipsisIcon, HistoryIcon, LayersIcon, LightbulbIcon, MessageCircleQuestionIcon, PlusIcon, TriangleAlertIcon, XIcon, type LucideIcon } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, EllipsisIcon, HistoryIcon, LayersIcon, LightbulbIcon, MessageCircleQuestionIcon, PanelRightCloseIcon, PlusIcon, TriangleAlertIcon, XIcon, type LucideIcon } from 'lucide-react'
 import { useStickToBottomContext } from 'use-stick-to-bottom'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation'
 import { Message as ChatBubble, MessageAction, MessageActions, MessageContent } from '@/components/ai-elements/message'
@@ -33,6 +33,7 @@ import { AssistantIcon } from '../components/Icons'
 import { AttachmentLabel, ChatComposer, attachmentChip } from '../components/ChatComposer'
 import { Markdown } from '../components/Markdown'
 import { NameForm } from '../components/ui'
+import { onTitleBarMouseDown } from '../components/TopBar'
 import { useCopy, useRun } from '../hooks'
 import { errorMessage, plural, previewText, type Notify } from '../util'
 
@@ -106,9 +107,12 @@ export function Assistant({
   onOpenDeck,
   onSettings,
   onClose,
-  contextDeck
+  contextDeck,
+  windowControls
 }: {
   onClose: () => void
+  /** The window buttons, where the header is the window's title bar (Linux): it then also moves the window. */
+  windowControls?: ReactNode
   contextDeck: DeckInfo | null
   decks: DeckInfo[]
   notify: Notify
@@ -190,7 +194,7 @@ export function Assistant({
       </aside>}
 
       <section className={styles.main}>
-        <header className={styles.header}>
+        <header className={`${styles.header} ${windowControls ? styles.titleBar : ''}`} onMouseDown={windowControls ? onTitleBarMouseDown : undefined}>
           <Button variant="ghost" size="icon-sm" className={styles.iconButton} title="History" aria-label="History" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}><HistoryIcon /></Button>
           {renaming && conversation ? (
             <NameForm
@@ -217,7 +221,8 @@ export function Assistant({
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          <Button variant="ghost" size="icon-sm" className={styles.iconButton} title="Close companion" aria-label="Close study companion" onClick={onClose}><XIcon /></Button>
+          <Button variant="ghost" size="icon-sm" className={styles.iconButton} title="Close companion" aria-label="Close study companion" onClick={onClose}>{windowControls ? <PanelRightCloseIcon /> : <XIcon />}</Button>
+          {windowControls}
         </header>
 
         {empty ? (
@@ -494,6 +499,7 @@ function Message({
           </ToolDetailsTrigger>
         )}
       </ToolHeader>
+      {tool.state === 'failed' && tool.error && <p className={styles.toolError}>{tool.error}</p>}
       {!quiet && tool.cards && (
         <ToolContent>
           <ul className={styles.toolCards}>

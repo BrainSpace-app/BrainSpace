@@ -9,12 +9,15 @@ import type {
   DeckLook,
   DeckOptions,
   ExportResult,
+  FsrsFitStatus,
   ImportProgress,
   ImportResult,
   StudySession
 } from '../shared/api'
-import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
+import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell } from '../shared/csv'
+import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
+import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
 import type { MediaStore } from './media'
@@ -25,12 +28,28 @@ import {
   dayStart,
   describeInterval,
   dueAt,
-  schedulingStates
+  lacksMemoryState,
+  memoryStateFromHistory,
+  reviewItems,
+  schedulingStates,
+  withMemoryState,
+  type DeckConfig,
+  type PastAnswer
 } from './study'
 
 /** Cards per search; the list asks for more as it scrolls. */
 /** The decks studying was started in, newest first. */
 const RECENT_SETTING = 'recentDecks'
+/** The FSRS parameters fitted to the user's answers (see `personalize`). */
+const FIT_SETTING = 'fsrsFit'
+/** A new fit is due when the answers have grown by this factor since the last one. */
+const REFIT_GROWTH = 1.25
+/** The newest answers say most about how the user learns now, and bound how long a fit takes. */
+const MAX_FIT_ANSWERS = 20_000
+/** Whether FSRS is fitted to the user's answers at all: off, the default parameters are used. */
+const FIT_ENABLED_SETTING = 'fsrsFitEnabled'
+/** How much better (relative log loss) the fit has to predict held-out answers to replace the defaults: less is noise. */
+const MIN_GAIN = 0.005
 const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
@@ -46,7 +65,9 @@ function cleanCard(input: CardInput): CardInput {
   const front = input.front.trim()
   const back = input.back.trim()
   if (!front || !back) throw new Error('Front and back cannot be empty')
-  return { deckId: input.deckId, front, back, tags: normalizeTags(input.tags) }
+  const card: CardInput = { deckId: input.deckId, front, back, tags: normalizeTags(input.tags) }
+  if (input.variants !== undefined) card.variants = parseVariants(input.variants)
+  return card
 }
 
 function cleanSteps(steps: number[]): number[] {
@@ -59,6 +80,7 @@ const view = ({ id, front, back }: StoredCard): CardView => ({ id, front, back }
 
 const record = (card: StoredCard): CardRecord => ({
   ...view(card),
+  variants: card.variants,
   deckId: card.deckId,
   deckName: card.deckName,
   tags: card.tags,
@@ -72,10 +94,21 @@ const record = (card: StoredCard): CardRecord => ({
 /** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks; or what an import did. */
 type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo }
 
+/** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
+interface StoredFit {
+  parameters: number[]
+  /** How many answers there were to fit on. */
+  answers: number
+  fittedAt: number
+  defaultLoss: number
+  fittedLoss: number
+}
+
 /** The app's operations, independent of Electrobun so they can be tested. */
 export class Service {
   private readonly undoStack = new Map<number, Snapshot>()
   private lastToken = 0
+  private fitting = false
 
   constructor(
     private readonly store: Store,
@@ -216,6 +249,27 @@ export class Service {
     this.store.updateCard(id, cleanCard(input))
   }
 
+  /** Replaces a card's variants, e.g. after Claude made them for a card just added. */
+  setCardVariants(id: number, variants: Variant[]): void {
+    const card = this.getCard(id)
+    this.store.updateCard(id, { deckId: card.deckId, front: card.front, back: card.back, tags: card.tags, variants: parseVariants(variants) })
+  }
+
+  /**
+   * Adds types to the ones the card has now, e.g. AI's that arrive while the card is edited elsewhere: what was
+   * changed or removed meanwhile stays so. Types it has already are not added again. Returns the card's types, or
+   * null when the card is gone.
+   */
+  addCardVariants(id: number, variants: Variant[]): Variant[] | null {
+    const card = this.store.getCard(id)
+    if (!card) return null
+    const has = new Set(card.variants.map((v) => JSON.stringify(v)))
+    const added = parseVariants(variants).filter((v) => !has.has(JSON.stringify(v)))
+    const all = parseVariants([...card.variants, ...added].slice(0, 20))
+    this.store.updateCard(id, { deckId: card.deckId, front: card.front, back: card.back, tags: card.tags, variants: all })
+    return all
+  }
+
   // Deleting, suspending and resetting return a token that `undoChange` takes to put the cards back.
 
   deleteCards(ids: number[]): number {
@@ -283,9 +337,9 @@ export class Service {
    * Adds cards to the deck at `deckPath` (e.g. "Semester 1::Math"), creating its levels if needed.
    * Cards that are there already (same deck, front and back) are skipped.
    */
-  addCards(deckPath: string, cards: { front: string; back: string; tags?: string }[]): ImportResult {
+  addCards(deckPath: string, cards: { front: string; back: string; tags?: string; variants?: Variant[] }[]): ImportResult {
     if (!deckPath.trim()) throw new Error('Name a deck')
-    const rows = cards.map((c) => cleanCard({ deckId: 0, front: c.front, back: c.back, tags: c.tags ?? '' }))
+    const rows = cards.map((c) => cleanCard({ deckId: 0, front: c.front, back: c.back, tags: c.tags ?? '', variants: c.variants }))
     return { ...this.store.importCards(rows.map((r) => ({ ...r, deck: deckPath })), 0, this.clock()), skipped: 0 }
   }
 
@@ -338,23 +392,141 @@ export class Service {
     this.setSetting(RECENT_SETTING, [{ id: deckId, at: now }, ...list.filter((r) => r.id !== deckId)].slice(0, 20))
   }
 
+  private storedFit(): StoredFit | null {
+    const fit = this.settings()[FIT_SETTING] as Partial<StoredFit> | null | undefined
+    const parameters = fit?.parameters
+    if (!Array.isArray(parameters) || !parameters.every((value) => Number.isFinite(value))) return null
+    if (parameters.length !== 0 && parameters.length !== 21) return null
+    return { parameters, answers: Number(fit?.answers) || 0, fittedAt: 0, defaultLoss: 0, fittedLoss: 0, ...fit }
+  }
+
+  private fitEnabled(): boolean {
+    return this.settings()[FIT_ENABLED_SETTING] !== false
+  }
+
+  /** The deck's options as scheduling uses them: FSRS runs on the parameters fitted to the user, unless the deck has its own. */
+  private schedulingConfig(deckId: number): DeckConfig {
+    const config = this.store.deckConfig(deckId)
+    if (!config.fsrs || config.fsrsParams.length > 0 || !this.fitEnabled()) return config
+    return { ...config, fsrsParams: this.storedFit()?.parameters ?? [] }
+  }
+
+  /**
+   * The card as FSRS should see it. A card studied without FSRS, here or in another app, has no memory state,
+   * and FSRS would schedule it like a new card: a card known for months would come back in two days.
+   */
+  private remembered(card: StoredCard, config: DeckConfig): StoredCard {
+    if (!lacksMemoryState(card.state, config)) return card
+    const history = this.store.reviewHistories(card.id).get(card.id) ?? []
+    return { ...card, state: withMemoryState(card.state, memoryStateFromHistory(card.state, history, config)) }
+  }
+
+  /** Whether FSRS is fitted to the user's answers, and how the last fit went (Settings). */
+  fsrsFit(): FsrsFitStatus {
+    const last = this.storedFit()
+    return {
+      enabled: this.fitEnabled(),
+      last: last && { answers: last.answers, fittedAt: last.fittedAt, used: last.parameters.length > 0 }
+    }
+  }
+
+  /** Turns fitting on or off; off, every deck without its own parameters uses the default ones. */
+  setFsrsFitEnabled(enabled: boolean): FsrsFitStatus {
+    if (enabled !== this.fitEnabled()) {
+      this.store.setSetting(FIT_ENABLED_SETTING, enabled)
+      this.refreshMemoryStates()
+    }
+    return this.fsrsFit()
+  }
+
+  /** Forgets the fit: the default parameters are used until the next fit, which starts over from all answers. */
+  resetFsrsFit(): FsrsFitStatus {
+    if (this.storedFit()) {
+      this.store.setSetting(FIT_SETTING, null)
+      this.refreshMemoryStates()
+    }
+    return this.fsrsFit()
+  }
+
+  /**
+   * Fits FSRS to how the user remembers, from all their answers, when enough answers came in since the last
+   * fit. The fitted parameters are used only when they predict cards kept out of the fit clearly better than the
+   * default parameters do; then every card's memory state is worked out again with them (due dates stay). Runs
+   * in small steps with `pause` between them. Returns whether the parameters changed.
+   */
+  async personalize(pause: () => Promise<void> = () => new Promise((resolve) => setImmediate(resolve))): Promise<boolean> {
+    if (this.fitting || !this.fitEnabled()) return false
+    const last = this.storedFit()
+    // a count first: on most checks there are too few new answers, and the whole review log need not be read
+    const enough = last ? last.answers * REFIT_GROWTH : MIN_REVIEWS
+    if (this.store.answerCount() < enough) return false
+    const complete = [...this.store.reviewHistories().entries()].filter(([, history]) => history[0].kindBefore === 'new')
+    const answers = complete.reduce((n, [, history]) => n + history.length, 0)
+    if (answers < enough) return false
+
+    const newestFirst = complete.sort(([, a], [, b]) => b.at(-1)!.at - a.at(-1)!.at)
+    const chosen: [number, PastAnswer[]][] = []
+    for (let n = 0, i = 0; i < newestFirst.length && n < MAX_FIT_ANSWERS; n += newestFirst[i++][1].length) chosen.push(newestFirst[i])
+    // days are counted as scheduling counts them: from each deck's own rollover hour
+    const deckOf = this.store.studiedCardDecks()
+    const rollover = new Map<number, number>()
+    const rolloverHour = (cardId: number): number => {
+      const deckId = deckOf.get(cardId) ?? 0
+      if (!rollover.has(deckId)) rollover.set(deckId, this.store.deckConfig(deckId).rolloverHour)
+      return rollover.get(deckId)!
+    }
+
+    this.fitting = true
+    try {
+      const fit = await fitParameters(
+        chosen.map(([id, history]) => reviewItems(history, rolloverHour(id))!),
+        pause
+      )
+      if (!fit) return false
+      const parameters = fit.fittedLoss < fit.defaultLoss * (1 - MIN_GAIN) ? fit.parameters : []
+      const stored: StoredFit = { parameters, answers, fittedAt: this.clock(), defaultLoss: fit.defaultLoss, fittedLoss: fit.fittedLoss }
+      this.store.setSetting(FIT_SETTING, stored)
+      if (parameters.length === 0 && (last?.parameters.length ?? 0) === 0) return false
+      this.refreshMemoryStates()
+      return true
+    } finally {
+      this.fitting = false
+    }
+  }
+
+  /** Works out the memory state of every FSRS card again from its answers; a card without its full history keeps its own. */
+  private refreshMemoryStates(): void {
+    const histories = this.store.reviewHistories()
+    const configs = new Map<number, DeckConfig>()
+    const changed: { id: number; state: StoredCard['state'] }[] = []
+    for (const { id, deckId, state } of this.store.studiedCardStates()) {
+      if (!configs.has(deckId)) configs.set(deckId, this.schedulingConfig(deckId))
+      const config = configs.get(deckId)!
+      const history = histories.get(id)
+      if (!config.fsrs || history?.[0].kindBefore !== 'new') continue
+      changed.push({ id, state: withMemoryState(state, memoryStateFromHistory(state, history, config)) })
+    }
+    this.store.setCardStates(changed)
+  }
+
   study(deckId: number): StudySession {
     const now = this.clock()
     this.noteStudied(deckId, now)
-    const config = this.store.deckConfig(deckId)
+    const config = this.schedulingConfig(deckId)
     const todayStart = dayStart(now, config.rolloverHour)
     const { counts, card } = this.store.studyQueue(deckId, now, todayStart)
     let item: StudySession['item'] = null
     if (card) {
       // answer() schedules with the options of the card's own deck, which may be a subdeck of the one studied:
       // the intervals shown must come from the same options
-      const own = card.deckId === deckId ? config : this.store.deckConfig(card.deckId)
-      const states = schedulingStates(card, now, own)
+      const own = card.deckId === deckId ? config : this.schedulingConfig(card.deckId)
+      const states = schedulingStates(this.remembered(card, own), now, own)
       const label = (key: keyof typeof states): string => describeInterval(states[key], now, own)
       item = {
         card: view(card),
         intervals: [label('again'), label('hard'), label('good'), label('easy')],
-        queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning'
+        queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning',
+        presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]))
       }
     }
     return {
@@ -373,8 +545,8 @@ export class Service {
     const now = this.clock()
     const card = this.store.getCard(cardId)
     if (!card) throw new Error(`card ${cardId} not found`)
-    const config = this.store.deckConfig(card.deckId)
-    const next = schedulingStates(card, now, config)[RATING_KEYS[rating]]
+    const config = this.schedulingConfig(card.deckId)
+    const next = schedulingStates(this.remembered(card, config), now, config)[RATING_KEYS[rating]]
     const taken = Math.min(Math.max(Math.round(takenMs) || 0, 0), MAX_ANSWER_MS)
     const review = next.kind === 'relearning' ? next.review : next.kind === 'review' ? next : null
     const leech = rating === 1 && review !== null && review.leeched
@@ -439,9 +611,11 @@ export class Service {
 
   exportText(deckId: number | null): { text: string; count: number } {
     const cards = this.store.cardsForExport(deckId)
+    // the card types (shared/cardTypes.ts) only when there are some, so other apps get the plain four columns
+    const types = cards.some((c) => c.variants.length > 0)
     const rows = [
-      ['front', 'back', 'tags', 'deck'],
-      ...cards.map((c) => [c.front, c.back, c.tags, c.deckName])
+      ['front', 'back', 'tags', 'deck', ...(types ? ['types'] : [])],
+      ...cards.map((c) => [c.front, c.back, c.tags, c.deckName, ...(types ? [variantsCell(c.variants)] : [])])
     ]
     return { text: toCsv(rows), count: cards.length }
   }

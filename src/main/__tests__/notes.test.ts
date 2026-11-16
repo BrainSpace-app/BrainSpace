@@ -1,0 +1,191 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Notes } from '../notes'
+import { movedPath, noteCount, relink, resolveNotePath, wordCount } from '../../shared/notes'
+
+let root: string
+let notes: Notes
+
+beforeEach(() => {
+  root = join(mkdtempSync(join(tmpdir(), 'brainspace-notes-')), 'Notes')
+  notes = new Notes(root)
+})
+afterEach(() => rmSync(join(root, '..'), { recursive: true, force: true }))
+
+describe('Notes', () => {
+  it('lists folders first, then notes, by name, leaving out other and hidden files', () => {
+    mkdirSync(join(root, 'Neuroscience', 'Lectures'), { recursive: true })
+    mkdirSync(join(root, '.git'))
+    writeFileSync(join(root, 'Inbox.md'), '')
+    writeFileSync(join(root, 'picture.png'), '')
+    writeFileSync(join(root, 'Neuroscience', 'Synapses.md'), '')
+    writeFileSync(join(root, 'Neuroscience', 'Lectures', 'Week 10.md'), '')
+    writeFileSync(join(root, 'Neuroscience', 'Lectures', 'Week 2.md'), '')
+
+    expect(notes.tree()).toEqual([
+      {
+        kind: 'folder',
+        path: 'Neuroscience',
+        name: 'Neuroscience',
+        children: [
+          {
+            kind: 'folder',
+            path: 'Neuroscience/Lectures',
+            name: 'Lectures',
+            children: [
+              { kind: 'note', path: 'Neuroscience/Lectures/Week 2.md', name: 'Week 2' },
+              { kind: 'note', path: 'Neuroscience/Lectures/Week 10.md', name: 'Week 10' }
+            ]
+          },
+          { kind: 'note', path: 'Neuroscience/Synapses.md', name: 'Synapses' }
+        ]
+      },
+      { kind: 'note', path: 'Inbox.md', name: 'Inbox' }
+    ])
+  })
+
+  it('creates the notes folder when it is missing', () => {
+    expect(notes.tree()).toEqual([])
+  })
+
+  it('creates, writes and reads notes as .md files on disk', () => {
+    const folder = notes.createFolder('', 'Spanish')
+    const path = notes.createNote(folder, ' Verbs ')
+    expect(path).toBe('Spanish/Verbs.md')
+    notes.write(path, '# Verbs\n')
+    expect(readFileSync(join(root, 'Spanish', 'Verbs.md'), 'utf8')).toBe('# Verbs\n')
+    expect(notes.read(path)).toBe('# Verbs\n')
+  })
+
+  it('refuses names that exist already or are not one plain name', () => {
+    notes.createNote('', 'Inbox')
+    expect(() => notes.createNote('', 'Inbox')).toThrow('“Inbox.md” already exists')
+    expect(() => notes.createNote('', 'a/b')).toThrow('A name cannot contain')
+    expect(() => notes.createFolder('', '.hidden')).toThrow('cannot start with a dot')
+    expect(() => notes.createNote('', '  ')).toThrow('Enter a name')
+  })
+
+  it('never reaches outside the notes folder', () => {
+    expect(() => notes.read('../secret.md')).toThrow('Not a path in the notes folder')
+    expect(() => notes.createNote('a/../..', 'x')).toThrow('Not a path in the notes folder')
+  })
+
+  it('renames notes, keeping .md, and folders with what is inside', () => {
+    const folder = notes.createFolder('', 'Lectures')
+    notes.createNote(folder, 'Week 1')
+    expect(notes.rename('Lectures/Week 1.md', 'Week 1 – Neurons')).toBe('Lectures/Week 1 – Neurons.md')
+    expect(notes.rename('Lectures', 'Talks')).toBe('Talks')
+    expect(notes.read('Talks/Week 1 – Neurons.md')).toBe('')
+  })
+
+  it('does not rename over another note', () => {
+    notes.createNote('', 'A')
+    notes.createNote('', 'B')
+    expect(() => notes.rename('A.md', 'B')).toThrow('“B.md” already exists')
+  })
+
+  it('does not write a note that was moved away', () => {
+    const path = notes.createNote('', 'Old')
+    notes.rename(path, 'New')
+    expect(() => notes.write(path, 'text')).toThrow('This note was moved or deleted')
+    expect(notes.tree()).toEqual([{ kind: 'note', path: 'New.md', name: 'New' }])
+  })
+})
+
+describe('links between notes', () => {
+  const write = (path: string, text: string): void => {
+    mkdirSync(join(root, path, '..'), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  const text = (path: string): string => readFileSync(join(root, path), 'utf8')
+
+  it('keeps the links to a renamed note', () => {
+    write('Neuro/Synapses.md', 'A synapse.')
+    write('Inbox.md', 'See [[Synapses]], [[synapses|these]], [[Neuro/Synapses#Types]] and [[Other]].')
+    expect(notes.rename('Neuro/Synapses.md', 'Junctions')).toBe('Neuro/Junctions.md')
+    expect(text('Inbox.md')).toBe('See [[Junctions]], [[Junctions|these]], [[Neuro/Junctions#Types]] and [[Other]].')
+  })
+
+  it('moves a note or folder into another folder, and links by path follow', () => {
+    write('Neuro/Lectures/Week 1.md', 'Start.')
+    write('Inbox.md', '[[Week 1]] [[Neuro/Lectures/Week 1]]')
+    mkdirSync(join(root, 'Archive'))
+    expect(notes.move('Neuro/Lectures', 'Archive')).toBe('Archive/Lectures')
+    expect(text('Inbox.md')).toBe('[[Week 1]] [[Archive/Lectures/Week 1]]')
+    expect(notes.move('Inbox.md', 'Archive')).toBe('Archive/Inbox.md')
+    expect(existsSync(join(root, 'Inbox.md'))).toBe(false)
+    expect(() => notes.move('Archive', 'Archive/Lectures')).toThrow('into itself')
+    write('Inbox.md', '')
+    expect(() => notes.move('Archive/Inbox.md', '')).toThrow('already exists')
+  })
+
+  it('finds the notes that link to a note', () => {
+    write('Synapses.md', '')
+    write('A.md', 'First line\nabout [[Synapses|them]] here\n')
+    write('B.md', 'Nothing. [[Synapse]]')
+    expect(notes.backlinks('Synapses.md')).toEqual([{ path: 'A.md', name: 'A', line: 'about [[Synapses|them]] here' }])
+  })
+
+  it('leaves a link alone when its note did not move', () => {
+    const before = [{ kind: 'note' as const, path: 'A.md', name: 'A' }]
+    expect(relink('[[A]] [[B]]', before, (path) => path)).toBe('[[A]] [[B]]')
+  })
+})
+
+describe('searching notes', () => {
+  it('finds notes by name first, then by a line of their text', () => {
+    writeFileSync(join((mkdirSync(root, { recursive: true }), root), 'Dopamine.md'), 'A transmitter.')
+    writeFileSync(join(root, 'Week 3.md'), '# Reward\n\nThe role of DOPAMINE in learning.')
+    writeFileSync(join(root, 'Other.md'), 'Nothing here.')
+    expect(notes.search('dopamine')).toEqual([
+      { path: 'Dopamine.md', name: 'Dopamine', line: null, snippet: '' },
+      { path: 'Week 3.md', name: 'Week 3', line: 3, snippet: 'The role of DOPAMINE in learning.' }
+    ])
+    expect(notes.search('  ')).toEqual([])
+  })
+})
+
+describe('images in notes', () => {
+  it('keeps a pasted image beside the note and never overwrites one', () => {
+    mkdirSync(join(root, 'Neuro'), { recursive: true })
+    const now = new Date('2026-11-12T09:30:05Z')
+    expect(notes.saveImage('Neuro/Synapses.md', 'image/png', new Uint8Array([1, 2]), now)).toBe('attachments/image-20261112-093005.png')
+    expect(notes.saveImage('Neuro/Synapses.md', 'image/png', new Uint8Array([3]), now)).toBe('attachments/image-20261112-093005-2.png')
+    expect([...readFileSync(join(root, 'Neuro', 'attachments', 'image-20261112-093005.png'))]).toEqual([1, 2])
+    expect(() => notes.saveImage('Neuro/Synapses.md', 'image/svg+xml', new Uint8Array([1]))).toThrow('Only PNG')
+  })
+
+  it('resolves an address beside a note, inside the notes folder only', () => {
+    expect(resolveNotePath('Neuro/Synapses.md', 'attachments/a.png')).toBe('Neuro/attachments/a.png')
+    expect(resolveNotePath('Neuro/Synapses.md', '../shared/a.png')).toBe('shared/a.png')
+    expect(resolveNotePath('Synapses.md', '../a.png')).toBeNull()
+  })
+})
+
+describe('note paths', () => {
+  it('counts words, also with apostrophes and in other scripts', () => {
+    expect(wordCount("It's a well-known fact: Größe zählt.")).toBe(6)
+    expect(wordCount('  ')).toBe(0)
+  })
+
+  it('follows a renamed folder', () => {
+    expect(movedPath('Neuro/Lectures/W1.md', 'Neuro', 'Brain')).toBe('Brain/Lectures/W1.md')
+    expect(movedPath('Neurons.md', 'Neuro', 'Brain')).toBe('Neurons.md')
+  })
+
+  it('counts the notes in a folder and its subfolders', () => {
+    expect(
+      noteCount({
+        kind: 'folder',
+        path: 'A',
+        name: 'A',
+        children: [
+          { kind: 'note', path: 'A/x.md', name: 'x' },
+          { kind: 'folder', path: 'A/B', name: 'B', children: [{ kind: 'note', path: 'A/B/y.md', name: 'y' }] }
+        ]
+      })
+    ).toBe(2)
+  })
+})

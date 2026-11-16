@@ -17,11 +17,13 @@ export function detectPlatform(userAgent: string, mobileBuild: boolean): Platfor
   return { mobile, mac, linux: !mobile && !mac && userAgent.includes('Linux') }
 }
 
-const platform = detectPlatform(navigator.userAgent, import.meta.env.MODE === 'mobile')
-export const isMobile = platform.mobile
-export const isMac = platform.mac
+const detected = detectPlatform(navigator.userAgent, import.meta.env.MODE === 'mobile')
+export const isMobile = detected.mobile
+export const isMac = detected.mac
 /** Linux has no application menu: the window handles the menu's shortcuts itself. */
-export const isLinux = platform.linux
+export const isLinux = detected.linux
+/** The system as the main process names it, for the shortcuts the window catches (shared/shortcuts.ts). */
+export const platform = isMac ? 'darwin' : isLinux ? 'linux' : 'win32'
 
 /**
  * Whether the top bar is the window's title bar, with its own window buttons (Linux). The main process says so

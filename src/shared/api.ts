@@ -1,15 +1,14 @@
 import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQuestion, DialogStatus, ListenEvent } from './dialog'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
+import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
 import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
 import type { Rating } from './scheduler'
+import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
 
 export type { Heatmap, Stats }
-/**
- * Card images are served from the media folder by a small server of the main process, on 127.0.0.1 with a
- * secret token in the path: `<base>/<file name>`. The window learns the base when it starts (`mediaBase`).
- */
+
 let mediaBase = ''
 export const setMediaBase = (base: string): void => {
   mediaBase = base
@@ -17,6 +16,8 @@ export const setMediaBase = (base: string): void => {
 export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURIComponent(name)}`
 /** Files attached to conversations have their own storage, separate from card media. */
 export const chatFileUrl = (name: string): string => `${mediaBase}/chat/${encodeURIComponent(name)}`
+/** An image in the notes folder, by its path there. */
+export const noteFileUrl = (path: string): string => `${mediaBase}/notes/${path.split('/').map(encodeURIComponent).join('/')}`
 export const chatFileUploadUrl = (): string => `${mediaBase}/chat`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
@@ -93,6 +94,8 @@ export interface CardView {
 }
 
 export interface CardRecord extends CardView {
+  /** Other ways to ask the card while studying (shared/cardTypes.ts). */
+  variants: Variant[]
   deckId: number
   deckName: string
   tags: string
@@ -109,6 +112,8 @@ export interface CardInput {
   front: string
   back: string
   tags: string
+  /** Checked when saved. Left out when updating: the card keeps its variants. */
+  variants?: Variant[]
 }
 
 export interface StudyItem {
@@ -117,6 +122,23 @@ export interface StudyItem {
   intervals: [string, string, string, string]
   /** Which of the three counts the card is from. */
   queue: keyof Counts
+  /** How the card is shown this time: chosen at random among the basic card and its enabled variants. */
+  presentation: Presentation
+}
+
+/** How FSRS is fitted to the user's answers, for Settings. */
+export interface FsrsFitStatus {
+  /** Off: the default parameters are used, and no fit runs. */
+  enabled: boolean
+  /** The last fit, or null before there were enough answers for one. */
+  last: {
+    /** How many answers it was fitted to. */
+    answers: number
+    /** Epoch ms. */
+    fittedAt: number
+    /** False when the default parameters predicted the user's answers as well, so they are still used. */
+    used: boolean
+  } | null
 }
 
 export interface StudySession {
@@ -321,6 +343,13 @@ export interface BrainSpaceApi {
   /** Every study day, for the dashboard heatmap. */
   heatmap(deckId: number | null): Promise<Heatmap>
 
+  /** Whether FSRS is fitted to the user's answers, and how the last fit went. */
+  fsrsFit(): Promise<FsrsFitStatus>
+  /** Off: every deck without its own FSRS parameters uses the default ones. */
+  setFsrsFitEnabled(enabled: boolean): Promise<FsrsFitStatus>
+  /** Forgets the fit: the default parameters are used until the next fit. */
+  resetFsrsFit(): Promise<FsrsFitStatus>
+
   /** App-wide settings stored in the database, e.g. `appearance` and `dashboard`. */
   settings(): Promise<Record<string, unknown>>
   setSetting(key: string, value: unknown): Promise<void>
@@ -361,6 +390,33 @@ export interface BrainSpaceApi {
   mcpNewToken(): Promise<McpStatus>
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */
   windowAction(action: WindowAction): Promise<void>
+  /** The folder on disk that holds the Markdown notes. */
+  notesFolder(): Promise<string>
+  /** Asks for another notes folder and uses it from now on; null when cancelled. */
+  chooseNotesFolder(): Promise<string | null>
+  /** The notes folder's folders and `.md` files. */
+  noteTree(): Promise<NoteEntry[]>
+  readNote(path: string): Promise<string>
+  /** Saves an existing note; fails when it was moved or deleted meanwhile. */
+  writeNote(path: string, text: string): Promise<void>
+  /** Creates an empty note named `name`.md in `folder` ('' for the top level). Returns its path. */
+  createNote(folder: string, name: string): Promise<string>
+  /** Creates a folder in `parent`. Returns its path. */
+  createNoteFolder(parent: string, name: string): Promise<string>
+  /** Renames a note or folder in place; links to it in other notes follow. Returns its new path. */
+  renameNote(path: string, name: string): Promise<string>
+  /** Moves a note or folder into `folder` ('' for the top level); links follow. Returns its new path. */
+  moveNote(path: string, folder: string): Promise<string>
+  /** The notes that link to this one. */
+  noteBacklinks(path: string): Promise<NoteBacklink[]>
+  /** Notes by name and by their text. */
+  searchNotes(query: string): Promise<NoteMatch[]>
+  /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
+  saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
+  /** Moves a note or folder to the system's Trash. */
+  deleteNote(path: string): Promise<void>
+  /** Shows a note or folder in Finder (Explorer, the file manager). */
+  revealNote(path: string): Promise<void>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
@@ -422,6 +478,14 @@ export interface BrainSpaceApi {
   chatModels(): Promise<ChatModel[]>
   /** Takes back what a tool row of the conversation changed. */
   chatUndo(messageId: number, conversationId: number): Promise<ChatMessage>
+  /** Replaces a card's variants (shared/cardTypes.ts), leaving the rest of the card as it is. */
+  setCardVariants(id: number, variants: Variant[]): Promise<void>
+  /** Adds types to the ones the card has now; its types afterwards, or null when the card is gone. */
+  addCardVariants(id: number, variants: Variant[]): Promise<Variant[] | null>
+  /** Claude's suggested variants for a card's front and back, of these types (shared/cardTypes.ts). */
+  suggestVariants(front: string, back: string, types: VariantType[]): Promise<Variant[]>
+  /** Claude's judgement of a typed answer that is not an exact match. */
+  judgeTypedAnswer(question: string, expected: string, given: string): Promise<TypedJudgement>
   onChatEvent(handler: (event: ChatEvent) => void): () => void
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */

@@ -241,3 +241,50 @@ it('undoes a move after the old deck was deleted without hiding the card', async
   expect(service.study(b.id).counts.new).toBe(1)
   await client.close()
 })
+
+it('lets an assistant give cards variants, and says how a card is studied', async () => {
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  const quiz = { type: 'trueFalse', statement: 'Ribosomes make ATP', correct: false }
+  await call(client, 'add_cards', { deck: 'Biology', cards: [{ front: 'What makes ATP?', back: 'Mitochondria', variants: [quiz] }] })
+  const [card] = (await call(client, 'search_cards', { query: 'ATP' })) as { id: number; variants: unknown[] }[]
+  expect(card.variants).toEqual([quiz])
+
+  // the tools describe each card type's fields, so an assistant need not guess them
+  const { tools } = await client.listTools()
+  const schema = JSON.stringify(tools.find((t) => t.name === 'update_card')!.inputSchema)
+  expect(schema).toContain('"const":"choice"')
+  expect(schema).toMatch(/"options":\{[^}]*"type":"array","items":\{"type":"object","properties":\{"text"/)
+  expect(schema).toContain('"required":["type","statement","correct"]')
+  expect(schema).toContain('"steps"')
+  // the forms assistants slip into are taken as meant
+  await call(client, 'update_card', { id: card.id, variants: [{ type: 'ordering', items: ['one', 'two', 'three'] }, { type: 'choice', options: ['a', 'b'], correct: [0] }] })
+  expect(service.getCard(card.id).variants).toEqual([
+    { type: 'ordering', prompt: '', steps: ['one', 'two', 'three'] },
+    { type: 'choice', question: '', options: [{ text: 'a', correct: true }, { text: 'b', correct: false }] }
+  ])
+  await expect(call(client, 'update_card', { id: card.id, variants: [{ type: 'ordering', things: ['a', 'b', 'c'] }] })).rejects.toThrow(/steps/)
+
+  const cloze = { type: 'cloze', text: 'The {{mitochondrion}} makes ATP.' }
+  await call(client, 'update_card', { id: card.id, variants: [quiz, cloze] })
+  expect(service.getCard(card.id).variants).toEqual([quiz, cloze])
+  await expect(call(client, 'update_card', { id: card.id, variants: [{ type: 'cloze', text: 'no gap' }] })).rejects.toThrow(/gap/)
+  // leaving variants out keeps them
+  await call(client, 'update_card', { id: card.id, tags: 'cell' })
+  expect(service.getCard(card.id).variants).toHaveLength(2)
+
+  const decks = (await call(client, 'list_decks')) as { id: number; path: string }[]
+  const next = (await call(client, 'study_next', { deck_id: decks.find((d) => d.path === 'Biology')!.id })) as { shown_as: { type: string } }
+  expect(['basic', 'trueFalse', 'cloze']).toContain(next.shown_as.type)
+
+  // the instructions explain why and when to use card types, how through the tools, and the learner's settings
+  const instructions = client.getInstructions() ?? ''
+  expect(instructions).toContain('{"type":"cloze"')
+  expect(instructions).toMatch(/No extra cards/)
+  expect(instructions).toMatch(/- ordering: a sequence/)
+  expect(instructions).toMatch(/update_card\s+with the full list/)
+  expect(instructions).toMatch(/Card types are on\. Types that come up while studying: multiple choice/)
+  service.setSetting('cardTypes', { on: false })
+  const later = await connect(token)
+  expect(later.getInstructions()).toMatch(/switched card types off/)
+})

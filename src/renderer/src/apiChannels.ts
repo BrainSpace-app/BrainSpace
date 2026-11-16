@@ -104,6 +104,29 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     isWindowMaximized: call('window:isMaximized'),
     closeWindow: call('window:close'),
     onWindowMaximized: on<boolean>('window:maximized'),
-    onBack: on<void>('app:back')
+    onBack: on<void>('app:back'),
+
+    // added on the desktop since: card types, FSRS fitting and notes
+    addCardVariants: call('cards:addVariants'),
+    chooseNotesFolder: call('notes:chooseFolder'),
+    createNote: call('notes:createNote'),
+    createNoteFolder: call('notes:createFolder'),
+    deleteNote: call('notes:delete'),
+    fsrsFit: call('fsrs:fit'),
+    judgeTypedAnswer: call('cardTypes:judge'),
+    moveNote: call('notes:move'),
+    noteBacklinks: call('notes:backlinks'),
+    noteTree: call('notes:tree'),
+    notesFolder: call('notes:folder'),
+    readNote: call('notes:read'),
+    renameNote: call('notes:rename'),
+    resetFsrsFit: call('fsrs:resetFit'),
+    revealNote: call('notes:reveal'),
+    saveNoteImage: call('notes:saveImage'),
+    searchNotes: call('notes:search'),
+    setCardVariants: call('cards:setVariants'),
+    setFsrsFitEnabled: call('fsrs:setFitEnabled'),
+    suggestVariants: call('cardTypes:suggest'),
+    writeNote: call('notes:write')
   }
 }
