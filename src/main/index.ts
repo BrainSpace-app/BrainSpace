@@ -58,6 +58,11 @@ const service = new Service(store)
 // while developing (BRAINSPACE_DATA_DIR), notes stay in the data folder instead of Documents
 const notesFolder = process.env.BRAINSPACE_DATA_DIR ? join(dataDir, 'notes') : join(Utils.paths.documents, 'BrainSpace Notes')
 const mediaServer = await startMediaServer(media, (path) => currentNotes(service, notesFolder).absolute(path))
+// fit the scheduling to how the user remembers, once startup is done and again as answers come in
+// (it does nothing until enough did)
+const personalize = (): void => void service.personalize().catch((error: unknown) => console.error('fitting FSRS failed', error))
+setTimeout(personalize, 2 * 60_000)
+setInterval(personalize, 30 * 60_000)
 
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {

@@ -81,6 +81,9 @@ export const api: BrainSpaceApi = {
   undo: call('study:undo'),
   stats: call('stats:get'),
   heatmap: call('stats:heatmap'),
+  fsrsFit: call('fsrs:fit'),
+  setFsrsFitEnabled: call('fsrs:setFitEnabled'),
+  resetFsrsFit: call('fsrs:resetFit'),
   settings: call('settings:get'),
   setSetting: call('settings:set'),
 

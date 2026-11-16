@@ -160,6 +160,9 @@ export function createHandlers(
   handle('stats:get', (deckId: number | null) => service.stats(deckId))
   handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
   // without the OpenAI key, which only the main process uses
+  handle('fsrs:fit', () => service.fsrsFit())
+  handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
+  handle('fsrs:resetFit', () => service.resetFsrsFit())
   handle('settings:get', () => {
     const settings = service.settings()
     for (const key of PRIVATE_SETTINGS) delete settings[key]

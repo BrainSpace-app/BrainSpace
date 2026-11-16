@@ -119,6 +119,21 @@ export interface StudyItem {
   queue: keyof Counts
 }
 
+/** How FSRS is fitted to the user's answers, for Settings. */
+export interface FsrsFitStatus {
+  /** Off: the default parameters are used, and no fit runs. */
+  enabled: boolean
+  /** The last fit, or null before there were enough answers for one. */
+  last: {
+    /** How many answers it was fitted to. */
+    answers: number
+    /** Epoch ms. */
+    fittedAt: number
+    /** False when the default parameters predicted the user's answers as well, so they are still used. */
+    used: boolean
+  } | null
+}
+
 export interface StudySession {
   item: StudyItem | null
   counts: Counts
@@ -320,6 +335,13 @@ export interface BrainSpaceApi {
   stats(deckId: number | null): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */
   heatmap(deckId: number | null): Promise<Heatmap>
+
+  /** Whether FSRS is fitted to the user's answers, and how the last fit went. */
+  fsrsFit(): Promise<FsrsFitStatus>
+  /** Off: every deck without its own FSRS parameters uses the default ones. */
+  setFsrsFitEnabled(enabled: boolean): Promise<FsrsFitStatus>
+  /** Forgets the fit: the default parameters are used until the next fit. */
+  resetFsrsFit(): Promise<FsrsFitStatus>
 
   /** App-wide settings stored in the database, e.g. `appearance` and `dashboard`. */
   settings(): Promise<Record<string, unknown>>
