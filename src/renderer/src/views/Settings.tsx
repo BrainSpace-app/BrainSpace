@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { AssistantSettings } from '../components/AssistantSettings'
+import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DialogSettings } from '../components/DialogSettings'
 import { McpSettings } from '../components/McpSettings'
 import { SyncSettings } from '../components/SyncSettings'
@@ -116,6 +117,8 @@ export function Settings({
 
       <SchedulerSettings notify={notify} />
 
+      <CardTypeSettings />
+
       {/* the dialog mode listens with macOS's speech recognition */}
       {isMac && <DialogSettings notify={notify} />}
 
@@ -150,9 +153,9 @@ export function Settings({
           <button onClick={() => run(() => backup(notify))}>Back up database</button>
         </div>
         <p className="muted small">
-          The Anki import keeps note fields, images and the deck hierarchy; templates, cloze rendering and review history
-          are not imported. CSV export contains the cards only; a database backup also keeps scheduling and review
-          history.
+          The Anki import keeps note fields, images and the deck hierarchy, and turns cloze notes into cards with a cloze
+          type; templates are not imported. CSV export contains the cards and their card types; a database backup also
+          keeps scheduling and review history.
         </p>
       </section>
     </div>

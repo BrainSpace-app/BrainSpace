@@ -10,6 +10,9 @@ import { CardContent } from './CardContent'
 import { loadMath } from './MathView'
 import { Modal } from './Modal'
 import { ProgressSteps } from './ProgressSteps'
+import { PrintQuiz, QuizKey, quizKeyStyles } from './PrintQuiz'
+import { useCardTypeSettings } from './CardTypeSettings'
+import { printedVariant } from '../../../shared/cardTypes'
 import { DialogButtons, Segmented, SettingRow } from './ui'
 import '../print.css'
 
@@ -18,6 +21,15 @@ import '../print.css'
 // with WebKit on macOS (native/pdf), with Edge or Chrome on Windows and Linux. No PDF library is needed.
 
 type Answers = 'below' | 'end'
+
+/** The cover's topic list in columns, filled top to bottom: one up to 8 topics, then two, three from 30. */
+const coverColumns = (n: number): CSSProperties => {
+  const cols = n > 30 ? 3 : n > 8 ? 2 : 1
+  return { '--cols': cols, '--rows': Math.ceil(n / cols) } as CSSProperties
+}
+
+/** Text printed invisibly with a topic's heading, so its page can be found in the PDF (native/pdf/main.swift). */
+const topicMark = (deckId: number): string => `BSTOPIC${deckId}X`
 
 /** Which step of printing runs (see `steps`), and how far it is when it counts something. */
 type Progress = { step: number; done: number; total: number }
@@ -33,10 +45,14 @@ const DESIGNS: { id: Design; label: string; hint: string }[] = [
   { id: 'classic', label: 'Classic', hint: 'Serif, like a book' }
 ]
 
+/** Question and answer, or cards that have other types (shared/cardTypes.ts) as a quiz to tick on paper. */
+type Asked = 'qa' | 'quiz'
+
 interface PrintOptions {
   design: Design
   answers: Answers
   colors: Colors
+  asked: Asked
 }
 
 /** The options last used, kept in the settings; anything unknown falls back to the default. */
@@ -45,7 +61,8 @@ function readOptions(stored: unknown): PrintOptions {
   return {
     design: DESIGNS.some((d) => d.id === o.design) ? (o.design as Design) : 'playful',
     answers: o.answers === 'end' ? 'end' : 'below',
-    colors: o.colors === 'bw' ? 'bw' : 'color'
+    colors: o.colors === 'bw' ? 'bw' : 'color',
+    asked: o.asked === 'quiz' ? 'quiz' : 'qa'
   }
 }
 
@@ -173,7 +190,10 @@ async function untilRendered(root: HTMLElement, onImage: (done: number, total: n
 }
 
 export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; decks: DeckInfo[]; notify: Notify; onClose: () => void }) {
-  const [options, setOptions] = useSetting('print', readOptions)
+  const [stored, setOptions] = useSetting('print', readOptions)
+  const [cardTypes] = useCardTypeSettings()
+  // with card types off, every card is question and answer
+  const options = cardTypes.on ? stored : { ...stored, asked: 'qa' as const }
   const set = (change: Partial<PrintOptions>): void => setOptions((current) => ({ ...current, ...change }))
   const [sheet, setSheet] = useState<Section[] | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
@@ -276,6 +296,24 @@ export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; 
               ]}
             />
           </SettingRow>
+          {cardTypes.on && (
+            <SettingRow label="Cards">
+              <Segmented
+                value={options.asked}
+                onChange={(asked) => set({ asked })}
+                options={[
+                  ['qa', 'Question & answer'],
+                  ['quiz', 'Quiz to tick']
+                ]}
+              />
+            </SettingRow>
+          )}
+          {options.asked === 'quiz' && (
+            <p className="muted small">
+              Cards with other types (multiple choice, matching, …) become tasks to tick, match or fill in on paper; the
+              others stay question and answer.
+            </p>
+          )}
           <SettingRow label="Colors">
             <Segmented
               value={options.colors}
@@ -297,7 +335,7 @@ function PrintSheet({
   ref,
   root,
   sections,
-  options: { design, answers, colors }
+  options: { design, answers, colors, asked }
 }: {
   ref: Ref<HTMLDivElement>
   root: DeckInfo
@@ -309,6 +347,8 @@ function PrintSheet({
   const cheer = CHEERS[root.id % CHEERS.length]
   const parents = root.path.split('::').slice(0, -1)
   let number = 0
+  /** In a quiz, the type a card is printed as; null prints it as question and answer. */
+  const quizOf = (card: CardRecord) => (asked === 'quiz' ? printedVariant(card.variants) : null)
 
   return (
     <div className={`print-sheet design-${design} ${colors}`} ref={ref}>
@@ -326,12 +366,14 @@ function PrintSheet({
           <span><i className="emoji">📅</i> {date}</span>
         </div>
         {sections.length > 1 && (
-          <ol className="cover-topics">
+          <ol className={`cover-topics ${sections.length > 12 ? 'many' : ''}`} style={coverColumns(sections.length)}>
             {sections.map((s, i) => (
               <li key={s.deck.id} style={{ '--c': COLORS[i % COLORS.length] } as CSSProperties}>
                 <span className="dot" />
                 <span>{s.deck.icon && <i className="emoji">{s.deck.icon} </i>}{s.deck.name}</span>
                 <span className="count">{s.cards.length}</span>
+                {/* its page, filled in where the PDF is made (native/pdf/main.swift); empty elsewhere */}
+                <span className="topic-page" data-page-of={topicMark(s.deck.id)} />
               </li>
             ))}
           </ol>
@@ -351,6 +393,12 @@ function PrintSheet({
         return (
           <section className="print-topic" key={s.deck.id} style={style}>
             <header className="topic-head">
+              {/* only with a table of contents on the cover, which needs the pages */}
+              {sections.length > 1 && (
+                <span className="page-mark" data-page-mark aria-hidden="true">
+                  {topicMark(s.deck.id)}
+                </span>
+              )}
               <span className="topic-emoji">{s.deck.icon ?? ['🌈', '🚀', '🍀', '🎈', '🦄', '🌻'][i % 6]}</span>
               <div>
                 {/* where a deeper subdeck sits below the printed deck */}
@@ -361,13 +409,15 @@ function PrintSheet({
             </header>
             {s.cards.map((card) => {
               number++
+              const quiz = quizOf(card)
               return (
                 <article className="print-card" key={card.id}>
                   <span className="card-number">{number}</span>
                   <div className="card-body">
-                    <CardContent content={card.front} side="front" />
+                    {quiz ? <PrintQuiz variant={quiz} front={card.front} seed={String(card.id)} /> : <CardContent content={card.front} side="front" />}
                     {answers === 'below' && (
                       <div className="card-a">
+                        {quiz && <QuizKey variant={quiz} seed={String(card.id)} />}
                         <CardContent content={card.back} side="back" />
                       </div>
                     )}
@@ -383,12 +433,18 @@ function PrintSheet({
             {answers === 'end' && (
               <div className="answer-key">
                 <h3>✨ Answers</h3>
-                {s.cards.map((card, j) => (
-                  <div className="key-row" key={card.id}>
-                    <span className="card-number">{first + j}</span>
-                    <CardContent content={card.back} side="back" />
-                  </div>
-                ))}
+                {s.cards.map((card, j) => {
+                  const quiz = quizOf(card)
+                  return (
+                    <div className="key-row" key={card.id}>
+                      <span className="card-number">{first + j}</span>
+                      <div className={quizKeyStyles.keyBody}>
+                        {quiz && <QuizKey variant={quiz} seed={String(card.id)} />}
+                        <CardContent content={card.back} side="back" />
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </section>

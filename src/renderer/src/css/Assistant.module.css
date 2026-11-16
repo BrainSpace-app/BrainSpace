@@ -381,6 +381,7 @@
   box-shadow: none;
 }
 
+.toolError { margin: 0; padding: 0 0.8rem 0.6667rem 2.6rem; color: var(--muted); font-size: 0.82rem; line-height: 1.4; }
 .failedTool {
   border-color: color-mix(in srgb, var(--again) 25%, transparent);
   background-color: color-mix(in srgb, var(--again) 5%, transparent);

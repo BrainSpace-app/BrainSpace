@@ -14,6 +14,7 @@ import {
   claudeEntrypoint,
   claudeVersion,
   classifyError,
+  failureText,
   findClaude,
   withContext,
   type AgentSdk
@@ -311,6 +312,54 @@ describe('the study assistant', () => {
       behavior: 'allow',
       updatedInput: { query: 'x' }
     })
+  })
+
+  it('keeps BrainSpace’s reason when a step fails', () => {
+    expect(failureText('<tool_use_error>MCP error -32602: Error: Card type 2 (trueFalse): Say whether the statement is true or false.</tool_use_error>')).toBe(
+      'Card type 2 (trueFalse): Say whether the statement is true or false.'
+    )
+    expect(failureText('  ')).toBeUndefined()
+    expect(failureText('x'.repeat(400))?.length).toBe(298)
+  })
+
+  it('tells the assistant about card types and the learner’s settings', async () => {
+    service.setSetting('cardTypes', { enabled: ['cloze', 'typed'] })
+    script = (_prompt, q) => q.result('s')
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Hi', [])
+    await until(() => queries.length === 1)
+    const prompt = queries[0].options.systemPrompt as string
+    expect(prompt).toMatch(/Card types: give the cards you create the types that clearly fit them/)
+    expect(prompt).toMatch(/Types that come up while studying: cloze, typed answer/)
+  })
+
+  it('asks Claude Code one structured question, without tools or a saved session', async () => {
+    script = (prompt, q) => {
+      expect(prompt).toContain('<answer>Kraftwerk der Zelle</answer>')
+      q.emit({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { verdict: 'right', feedback: 'Stimmt.' } })
+    }
+    const answer = await controller().complete('<answer>Kraftwerk der Zelle</answer>', { type: 'object' })
+    expect(answer).toEqual({ verdict: 'right', feedback: 'Stimmt.' })
+    const [q] = queries
+    expect(q.options).toMatchObject({ tools: [], settingSources: [], persistSession: false, outputFormat: { type: 'json_schema', schema: { type: 'object' } } })
+    expect(q.options.mcpServers).toBeUndefined()
+    expect(q.options.model).toBeUndefined()
+    script = (_prompt, q2) => q2.emit({ type: 'result', subtype: 'success', is_error: false, result: '{"ok":true}' })
+    expect(await controller().complete('x', {}, { model: 'sonnet' })).toEqual({ ok: true })
+    expect(queries[1].options.model).toBe('sonnet')
+    expect(q.options.env).not.toHaveProperty('ANTHROPIC_API_KEY')
+    expect(q.closed).toBe(true)
+  })
+
+  it('says why a structured question failed', async () => {
+    await expect(controller(null).complete('x', {})).rejects.toThrow(/Claude Code was not found/)
+    script = (_prompt, q) => q.emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Not logged in · Please run /login'] })
+    await expect(controller().complete('x', {})).rejects.toThrow(/not signed in/)
+    script = (_prompt, q) => q.emit({ type: 'result', subtype: 'success', is_error: false, result: 'Sure! Here you go' })
+    await expect(controller().complete('x', {})).rejects.toThrow(/expected form/)
+    script = () => {}
+    await expect(controller().complete('x', {}, { timeoutMs: 20 })).rejects.toThrow(/too long/)
   })
 
   it('adds cards through the in-process tools, with counts and the deck', async () => {

@@ -555,7 +555,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .flashcard {
   background: var(--surface); border: 1px solid var(--border); border-radius: 1.3333rem;
   padding: 2rem 2.6667rem 2.5333rem; min-height: 17.3333rem; display: grid; align-content: center; gap: 0.9333rem; min-width: 0;
-  text-align: center; box-shadow: var(--shadow);
+  text-align: center; box-shadow: var(--shadow); position: relative;
 }
 .flashcard hr { width: 100%; border: 0; border-top: 1px dashed var(--border); margin: 0.4rem 0 0.8rem; }
 .reveal { display: grid; gap: 0.9333rem; animation: fade-in 0.18s ease-out; }
@@ -600,7 +600,7 @@ table.cards tbody tr { cursor: pointer; transition: background 0.1s; }
 table.cards tbody tr:hover { background: var(--accent-soft); }
 table.cards tr.suspended td { opacity: 0.5; }
 table.cards th.col-deck { width: 8rem; }
-table.cards th.col-status { width: 12.6667rem; }
+table.cards th.col-status { width: 10.6667rem; }
 table.cards th.col-tags { width: 11rem; }
 table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
 table.cards .col-check { width: 2.6667rem; padding-right: 0; }
