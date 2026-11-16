@@ -3,6 +3,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
+import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
 import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJudgement } from '../../../shared/cardTypes'
@@ -91,7 +92,11 @@ export function Study({
   )
 
   const item = session?.item ?? null
-  const shown = item && item.presentation.type !== 'basic' ? item.presentation : null
+  // reversed is studied like the basic card, front and back swapped; the other types are questions to answer
+  const reversed = item?.presentation.type === 'reversed'
+  const shown = item && item.presentation.type !== 'basic' && item.presentation.type !== 'reversed' ? item.presentation : null
+  const question = item ? (reversed ? item.card.back : item.card.front) : ''
+  const solution = item ? (reversed ? item.card.front : item.card.back) : ''
   /** The rating checking suggests; Enter or space picks it. */
   const suggested = result?.verdict ? SUGGESTED_RATING[result.verdict] : null
   /** The card whose four ratings were asked for, instead of the one suggested. */
@@ -283,12 +288,17 @@ export function Study({
             ) : (
               <>
                 {/* with "only the answer", the question goes away once the answer shows */}
-                {(!revealed || session.showQuestionWithAnswer) && <CardContent content={item.card.front} side="front" />}
+                {(!revealed || session.showQuestionWithAnswer) && <CardContent content={question} side="front" />}
                 {revealed && (
                   <div className="reveal">
                     {session.showQuestionWithAnswer && <hr />}
-                    <CardContent content={item.card.back} side="back" />
+                    <CardContent content={solution} side="back" />
                   </div>
+                )}
+                {reversed && (
+                  <span className={styles.cornerType} title="Reversed: the back is asked, the front is the answer" aria-label="Reversed">
+                    <CardTypeIcon type="reversed" size={14} />
+                  </span>
                 )}
               </>
             )}

@@ -662,10 +662,11 @@ function TypePreview({ card }: { card: CardRecord }) {
                 checkRef={checkRef}
               />
             ) : (
-              <VariantSolution variant={variant} front={card.front} />
+              <VariantSolution variant={variant} front={card.front} back={card.back} />
             )}
           </Suspense>
-          {(!trying || checked) && (
+          {/* reversed has nothing to try: its solution is the card itself */}
+          {variant.type !== 'reversed' && (!trying || checked) && (
             <div className={typeStyles.previewTabs}>
               <button type="button" className="with-icon" onClick={retry}>
                 <PlayIcon /> {trying ? 'Try again' : 'Try it'}

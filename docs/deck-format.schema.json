@@ -58,11 +58,11 @@
         "tags": { "type": "string", "description": "Separated by spaces." },
         "variants": {
           "type": "array",
-          "description": "The card's other types (multiple choice, true/false, matching, cloze, ordering, typed answer), see src/shared/cardTypes.ts. Left out when it has none.",
+          "description": "The card's other types (multiple choice, true/false, matching, cloze, ordering, typed answer, reversed), see src/shared/cardTypes.ts. Left out when it has none.",
           "items": {
             "type": "object",
             "required": ["type"],
-            "properties": { "type": { "enum": ["choice", "trueFalse", "matching", "cloze", "ordering", "typed"] } }
+            "properties": { "type": { "enum": ["choice", "trueFalse", "matching", "cloze", "ordering", "typed", "reversed"] } }
           }
         }
       }

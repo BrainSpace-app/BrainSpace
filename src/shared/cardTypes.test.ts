@@ -20,6 +20,7 @@ import {
   presentationFor,
   readCardTypeSettings,
   shuffled,
+  variantSummary,
   type CardTypeSettings,
   type Variant
 } from './cardTypes'
@@ -47,6 +48,30 @@ const ordering: Variant = { type: 'ordering', prompt: 'Mitosis', steps: ['Propha
 const cloze: Variant = { type: 'cloze', text: 'The {{mitochondrion}} makes {{ATP}}.' }
 
 describe('variants', () => {
+  it('has a reversed type without fields, at most once per card', () => {
+    expect(parseVariant({ type: 'reversed', extra: 'dropped' })).toEqual({ type: 'reversed' })
+    expect(parseVariant({ type: 'back_to_front' })).toEqual({ type: 'reversed' })
+    expect(parseVariants([{ type: 'reversed' }, cloze, { type: 'reversed' }])).toEqual([{ type: 'reversed' }, cloze])
+    expect(variantSummary({ type: 'reversed' })).toBe('Back → front')
+    // studied like the basic card, so it is never printed as a quiz
+    expect(printedVariant([{ type: 'reversed' }])).toBeNull()
+    expect(() => checkAnswer({ type: 'reversed' }, { type: 'typed', text: 'x' })).toThrow()
+  })
+
+  it('turns on a type added after the settings were saved', () => {
+    // saved before reversed existed, with matching switched off
+    expect(readCardTypeSettings({ enabled: ['choice', 'cloze'] }).enabled).toEqual(['choice', 'cloze', 'reversed'])
+    // saved knowing reversed, switched off
+    expect(readCardTypeSettings({ enabled: ['choice'], known: [...VARIANT_TYPES] }).enabled).toEqual(['choice'])
+  })
+
+  it('shows a reversed card among the others while studying', () => {
+    const seen = new Set<string>()
+    for (let id = 1; id < 200; id++)
+      seen.add(presentationFor({ id, reps: 0, back: 'b', variants: [{ type: 'reversed' }] }, DEFAULT_CARD_TYPE_SETTINGS).type)
+    expect([...seen].sort()).toEqual(['basic', 'reversed'])
+  })
+
   it('accepts every type and trims its texts', () => {
     expect(parseVariant({ ...choice, question: '  Which?  ' })).toMatchObject({ question: 'Which?' })
     expect(parseVariant({ type: 'trueFalse', statement: 'Water boils at 100 °C at sea level', correct: true })).toMatchObject({ correct: true })
@@ -128,7 +153,7 @@ describe('choosing how a card is shown', () => {
     expect(readCardTypeSettings(undefined)).toEqual(DEFAULT_CARD_TYPE_SETTINGS)
     expect(readCardTypeSettings({ enabled: ['cloze', 'nonsense'], typeAnyCard: true, model: 'sonnet' })).toEqual({
       ...DEFAULT_CARD_TYPE_SETTINGS,
-      enabled: ['cloze'],
+      enabled: ['cloze', 'reversed'],
       typeAnyCard: true,
       model: 'sonnet'
     })

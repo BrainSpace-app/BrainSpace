@@ -4,10 +4,10 @@ import type { Rating } from './scheduler'
 // other ways to ask the same knowledge. While studying, one of them is chosen at random. Variant fields are plain
 // text. No Electrobun or DOM here: the main process, the window, the MCP server and the tests share it.
 
-export type VariantType = 'choice' | 'trueFalse' | 'matching' | 'cloze' | 'ordering' | 'typed'
+export type VariantType = 'choice' | 'trueFalse' | 'matching' | 'cloze' | 'ordering' | 'typed' | 'reversed'
 export type CardType = 'basic' | VariantType
 
-export const VARIANT_TYPES: readonly VariantType[] = ['choice', 'trueFalse', 'matching', 'cloze', 'ordering', 'typed']
+export const VARIANT_TYPES: readonly VariantType[] = ['choice', 'trueFalse', 'matching', 'cloze', 'ordering', 'typed', 'reversed']
 
 export const TYPE_LABELS: Record<CardType, string> = {
   basic: 'Basic',
@@ -16,7 +16,8 @@ export const TYPE_LABELS: Record<CardType, string> = {
   matching: 'Matching',
   cloze: 'Cloze',
   ordering: 'Ordering',
-  typed: 'Typed answer'
+  typed: 'Typed answer',
+  reversed: 'Reversed'
 }
 
 export interface ChoiceOption {
@@ -65,7 +66,12 @@ export interface TypedVariant {
   answer: string
 }
 
-export type Variant = ChoiceVariant | TrueFalseVariant | MatchingVariant | ClozeVariant | OrderingVariant | TypedVariant
+/** Front and back swapped: the back is asked, the front is the answer. It has no fields of its own. */
+export interface ReversedVariant {
+  type: 'reversed'
+}
+
+export type Variant = ChoiceVariant | TrueFalseVariant | MatchingVariant | ClozeVariant | OrderingVariant | TypedVariant | ReversedVariant
 
 /** What the user decides in Settings › Card types. */
 export interface CardTypeSettings {
@@ -81,6 +87,8 @@ export interface CardTypeSettings {
   autoAi: boolean
   /** The Claude model for card types, or null for Claude Code's default. */
   model: string | null
+  /** The types there were when the settings were saved: a type added later starts enabled. */
+  known: VariantType[]
 }
 
 export const CARD_TYPE_SETTING = 'cardTypes'
@@ -94,8 +102,12 @@ export const DEFAULT_CARD_TYPE_SETTINGS: CardTypeSettings = {
   typeAnyCard: false,
   claudeChecks: true,
   autoAi: false,
-  model: null
+  model: null,
+  known: [...VARIANT_TYPES]
 }
+
+/** The types before `known` was saved with the settings. */
+const FIRST_TYPES: readonly VariantType[] = ['choice', 'trueFalse', 'matching', 'cloze', 'ordering', 'typed']
 
 export function readCardTypeSettings(stored: unknown): CardTypeSettings {
   const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<CardTypeSettings>
@@ -105,7 +117,10 @@ export function readCardTypeSettings(stored: unknown): CardTypeSettings {
     on: bool('on'),
     autoAi: bool('autoAi'),
     model: typeof s.model === 'string' && s.model.trim() ? s.model : null,
-    enabled: Array.isArray(s.enabled) ? VARIANT_TYPES.filter((t) => s.enabled!.includes(t)) : DEFAULT_CARD_TYPE_SETTINGS.enabled,
+    enabled: Array.isArray(s.enabled)
+      ? VARIANT_TYPES.filter((t) => s.enabled!.includes(t) || !(Array.isArray(s.known) ? s.known : FIRST_TYPES).includes(t))
+      : DEFAULT_CARD_TYPE_SETTINGS.enabled,
+    known: [...VARIANT_TYPES],
     typeAnyCard: bool('typeAnyCard'),
     claudeChecks: bool('claudeChecks')
   }
@@ -146,7 +161,8 @@ const TYPE_ALIASES: Record<string, VariantType> = {
   matching: 'matching', match: 'matching', pairs: 'matching',
   cloze: 'cloze', gap: 'cloze', gaps: 'cloze', fillin: 'cloze', fillintheblank: 'cloze',
   ordering: 'ordering', order: 'ordering', sequence: 'ordering', sort: 'ordering',
-  typed: 'typed', typedanswer: 'typed', text: 'typed', input: 'typed', shortanswer: 'typed'
+  typed: 'typed', typedanswer: 'typed', text: 'typed', input: 'typed', shortanswer: 'typed',
+  reversed: 'reversed', reverse: 'reversed', backtofront: 'reversed', flipped: 'reversed', swapped: 'reversed'
 }
 
 /** The first of these fields that is set. */
@@ -216,7 +232,8 @@ const SHAPES: Record<VariantType, string> = {
   matching: '{"type":"matching","prompt":"…","pairs":[{"left":"…","right":"…"}]}',
   cloze: '{"type":"cloze","text":"The {{answer}} …"}',
   ordering: '{"type":"ordering","prompt":"…","steps":["first","second","third"]}',
-  typed: '{"type":"typed","question":"…","answer":"…"}'
+  typed: '{"type":"typed","question":"…","answer":"…"}',
+  reversed: '{"type":"reversed"}'
 }
 
 /** Checks one variant and returns it cleaned up; throws a message for the user when it cannot be studied. */
@@ -257,6 +274,8 @@ export function parseVariant(value: unknown): Variant {
     }
     case 'typed':
       return { type: 'typed', question: str(v.question, 'The question', true), answer: str(v.answer, 'The expected answer') }
+    case 'reversed':
+      return { type: 'reversed' }
     default:
       throw new Error(`Unknown card type ${JSON.stringify(v.type)}`)
   }
@@ -266,7 +285,7 @@ export function parseVariants(value: unknown): Variant[] {
   if (value === undefined || value === null) return []
   if (!Array.isArray(value)) throw new Error('Variants must be a list')
   if (value.length > 20) throw new Error('A card can have at most 20 variants')
-  return value.map((v, i) => {
+  const parsed = value.map((v, i) => {
     try {
       return parseVariant(v)
     } catch (e) {
@@ -276,6 +295,8 @@ export function parseVariants(value: unknown): Variant[] {
       throw new Error(`Card type ${i + 1}${shape ? ` (${String(type)})` : ''}: ${e instanceof Error ? e.message : String(e)}.${shape}`, { cause: e })
     }
   })
+  // a card is reversed once: further ones would only be asked more often
+  return parsed.filter((v, i) => v.type !== 'reversed' || parsed.findIndex((w) => w.type === 'reversed') === i)
 }
 
 /** The items of a pasted list, one per line, without bullets or numbers ("- ", "1. ", "a) "). */
@@ -412,6 +433,8 @@ export function printedAnswer(variant: Variant, seed: string): string {
       return clozeGaps(variant.text).join(' · ')
     case 'typed':
       return variant.answer
+    case 'reversed':
+      return ''
   }
 }
 
@@ -497,6 +520,9 @@ export function checkAnswer(variant: Variant, given: GivenAnswer): Verdict | nul
     case 'typed':
       if (given.type !== 'typed') break
       return compareTyped(given.text, variant.answer)
+    case 'reversed':
+      // recalled and rated by the learner, like the basic card
+      break
   }
   throw new Error('The answer does not fit the card type')
 }
@@ -570,7 +596,7 @@ export const SUGGESTION_SCHEMA = {
 
 /** Why card types help learning; for AI assistants (MCP card guide, study assistant). */
 export const VARIANT_BENEFITS = `Card types: a card can also be asked in other ways than front and back: multiple choice, true/false, matching,
-cloze, ordering and typed answer. They are worth adding because:
+cloze, ordering, typed answer and reversed (back to front). They are worth adding because:
 - Variety: the same knowledge asked in different forms is remembered more firmly and is not learned as the wording
   of one card. Recognition (choice, true/false), connecting (matching, ordering) and free recall (cloze, typed) train
   different things.
@@ -593,6 +619,9 @@ export const VARIANT_WHEN = `Which type suits which knowledge (give a card only 
 - ordering: a sequence with one right order, 3–8 steps: phases of a process, steps of an algorithm, historical events.
 - cloze: a sentence or definition in which one to three key terms matter; the gaps must be short and unambiguous.
 - typed: a short exact answer (a term, a name, a number, a formula symbol), where recalling it freely is the goal.
+- reversed: the card asked the other way round, back to front, when both directions are worth knowing and the back is
+  short enough to be a question: vocabulary (Italian → German and German → Italian), terms and their short
+  definitions, symbols and their names, countries and capitals. Not for explanations or long backs.
 Plain front/back stays best for explanations, reasons and long answers: leave those without types.`
 
 /** How the variant types are written; for AI in the app and the MCP card guide. */
@@ -603,7 +632,8 @@ export const VARIANT_FORMATS = `Card types are given as "variants" (a list); the
 - {"type":"matching","prompt":"…","pairs":[{"left":"term","right":"definition"}]}: 2–12 pairs.
 - {"type":"cloze","text":"The {{mitochondrion}} makes {{ATP}}."}: each gap in {{ }}.
 - {"type":"ordering","prompt":"…","steps":["first","second","third"]}: 3–12 steps, in the right order (shuffled when studied).
-- {"type":"typed","question":"…","answer":"…"}: an empty question asks the card's front.`
+- {"type":"typed","question":"…","answer":"…"}: an empty question asks the card's front.
+- {"type":"reversed"}: no fields; the card's back is asked and its front is the answer. At most one per card.`
 
 /** Everything an AI assistant should know about card types. */
 export const VARIANT_GUIDE = `${VARIANT_BENEFITS}
@@ -665,5 +695,7 @@ export function variantSummary(v: Variant): string {
       return `${v.prompt || 'Order'} · ${v.steps.length} steps`
     case 'typed':
       return `${v.question || 'Front'} → ${v.answer}`
+    case 'reversed':
+      return 'Back → front'
   }
 }

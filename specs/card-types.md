@@ -12,14 +12,16 @@ Issue #4. The owner's decisions on its open questions:
 
 ## Goal
 
-A card can be studied as multiple choice, true/false, matching, cloze, ordering or typed answer, not only front and
+A card can be studied as multiple choice, true/false, matching, cloze, ordering, typed answer or reversed, not only front and
 back. Variants are written by hand or suggested by Claude, and also set through MCP. BrainSpace checks the answer
 and suggests the rating; for typed answers Claude can judge what was meant.
 
 ## Acceptance criteria
 
 - [ ] A card has optional variants: `choice` (one or several right options), `trueFalse`, `matching` (pairs),
-      `cloze` (gaps written as `{{answer}}`), `ordering` (steps in the right order) and `typed` (an expected answer).
+      `cloze` (gaps written as `{{answer}}`), `ordering` (steps in the right order), `typed` (an expected answer) and
+      `reversed` (no fields: the back is asked and the front is the answer, studied and rated like the basic card;
+      at most one per card, not printed as a quiz).
       They are stored with the card (`cards.variants`, JSON), validated when saved, and survive edits and undo.
 - [ ] Existing cards, Anki import, CSV, deck files and printing keep working unchanged; a card without variants is
       studied exactly as before.

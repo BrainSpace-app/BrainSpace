@@ -4,7 +4,7 @@ import styles from '../css/CardTypes.module.css'
 import { CardContent } from './CardContent'
 
 /** A card type with its solution, as plain reading: what is asked and what is right. */
-export function VariantSolution({ variant, front }: { variant: Variant; front: string }) {
+export function VariantSolution({ variant, front, back }: { variant: Variant; front: string; back: string }) {
   const question = (text: string) => (text ? <p className={styles.question}>{text}</p> : <CardContent content={front} side="front" />)
   switch (variant.type) {
     case 'choice':
@@ -78,6 +78,14 @@ export function VariantSolution({ variant, front }: { variant: Variant; front: s
         <div className={styles.solved}>
           {question(variant.question)}
           <p className={styles.solutionRight}>{variant.answer}</p>
+        </div>
+      )
+    case 'reversed':
+      return (
+        <div className={styles.solved}>
+          <CardContent content={back} side="front" />
+          <p className={styles.howReversed}>↓ answer: the front</p>
+          <CardContent content={front} side="back" />
         </div>
       )
   }

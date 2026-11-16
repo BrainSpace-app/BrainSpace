@@ -213,3 +213,4 @@ th.colTypes { width: 9.3333rem; }
 .clozeSolution { margin: 0; font-size: 1.05rem; line-height: 1.7; }
 .solutionGap { padding: 0.0667rem 0.4rem; border-radius: 0.4rem; background: var(--accent-soft); color: var(--good); font-weight: 600; }
 .previewTabs { display: flex; gap: 0.4rem; justify-content: center; }
+.howReversed { margin: 0; color: var(--muted); font-size: 0.82rem; }

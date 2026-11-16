@@ -8,6 +8,7 @@ import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
 
 /** Whether a variant has nothing typed in yet: a new one left like that is simply dropped. */
 const isBlank = (v: Variant): boolean =>
+  v.type !== 'reversed' &&
   JSON.stringify(v, (key, value: unknown) => (key === 'type' || typeof value !== 'string' ? value : value.trim() ? value : undefined)) ===
   JSON.stringify(blank(v.type), (key, value: unknown) => (key === 'type' || typeof value !== 'string' ? value : undefined))
 
@@ -26,6 +27,8 @@ function blank(type: VariantType): Variant {
       return { type, prompt: '', steps: ['', '', ''] }
     case 'typed':
       return { type, question: '', answer: '' }
+    case 'reversed':
+      return { type }
   }
 }
 
@@ -242,7 +245,8 @@ export function VariantsEditor({
 
       <div className={styles.addRow}>
         <span className={styles.addLabel}>{variants.length || editing ? 'Add another' : 'Add yourself'}</span>
-        {VARIANT_TYPES.map((type) => (
+        {/* a card is reversed once */}
+        {VARIANT_TYPES.filter((type) => type !== 'reversed' || !variants.some((v) => v.type === 'reversed')).map((type) => (
           <button
             key={type}
             type="button"
@@ -566,5 +570,7 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
           <input autoFocus placeholder="Expected answer, short" value={draft.answer} onChange={(e) => onChange({ ...draft, answer: e.target.value })} />
         </>
       )
+    case 'reversed':
+      return <span className={styles.fieldHint}>The card is also asked the other way round: its back is shown, and you recall its front.</span>
   }
 }
