@@ -438,6 +438,7 @@ export class SyncEngine {
           front: row.front,
           back: row.back,
           tags: row.tags,
+          variants: row.variants,
           createdAt: row.created_at
         })
       }
@@ -598,6 +599,7 @@ export class SyncEngine {
         front: str(found.entry.get('front')),
         back: str(found.entry.get('back')),
         tags: str(found.entry.get('tags')),
+        variants: strOrNull(found.entry.get('variants')),
         created_at: num(found.entry.get('createdAt'), this.clock())
       }
       if (local) this.rows.updateCard(local.id, fields)

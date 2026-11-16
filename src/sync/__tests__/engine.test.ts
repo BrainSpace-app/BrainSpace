@@ -174,6 +174,25 @@ describe('cards', () => {
     expect(reviews(b)).toBe(1)
   })
 
+  it('sends a card\'s variants, also when they are added to a card that is synced already', async () => {
+    const [a, b] = await pair()
+    const choice = { type: 'trueFalse' as const, statement: 'RNA has uracil', correct: true }
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '', variants: [choice] })
+    await settle(a, b)
+    const variants = (d: Device, front: string) => d.service.searchCards(front, null, 10).find((c) => c.front === front)!.variants
+    expect(variants(b, 'RNA')).toEqual([choice])
+    expect(variants(b, 'DNA')).toEqual([])
+
+    b.service.setCardVariants(cardId(b, 'DNA'), [{ type: 'reversed' }])
+    await settle(a, b)
+    expect(variants(a, 'DNA')).toEqual([{ type: 'reversed' }])
+    // a change to the text on one device keeps the variants made on the other
+    a.service.updateCard(cardId(a, 'RNA'), { deckId: deckId(a, 'Biology'), front: 'RNA', back: 'ribonucleic acid', tags: '' })
+    await settle(a, b)
+    expect(variants(b, 'RNA')).toEqual([choice])
+    expect(cards(b).find((c) => c.front === 'RNA')!.back).toBe('ribonucleic acid')
+  })
+
   it('does not send back what it received', async () => {
     const [a, b] = await pair()
     a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })

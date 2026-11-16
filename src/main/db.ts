@@ -535,8 +535,12 @@ export class Store {
       const note = (kind: string, row: string): string => `INSERT OR IGNORE INTO sync_dirty (kind, uid) SELECT '${kind}', ${row}.uid WHERE ${row}.uid IS NOT NULL;`
       // an update may also change the uid (a deck file brings its own): then the old one is gone
       const renamed = (kind: string): string => `INSERT OR IGNORE INTO sync_dirty (kind, uid) SELECT '${kind}', OLD.uid WHERE OLD.uid IS NOT NULL AND OLD.uid IS NOT NEW.uid;`
+      // made anew at every start, so a column that is synced since a later version is watched too
       const triggers = (table: string, kinds: [kind: string, columns: string][]): string =>
         `
+        DROP TRIGGER IF EXISTS sync_${table}_insert;
+        DROP TRIGGER IF EXISTS sync_${table}_delete;
+        ${kinds.map(([kind]) => `DROP TRIGGER IF EXISTS sync_${table}_${kind}_update;`).join(' ')}
         CREATE TRIGGER IF NOT EXISTS ${table}_set_uid AFTER INSERT ON ${table} WHEN NEW.uid IS NULL
           BEGIN UPDATE ${table} SET uid = ${SQL_UUID} WHERE id = NEW.id; END;
         CREATE TRIGGER IF NOT EXISTS sync_${table}_insert AFTER INSERT ON ${table} WHEN NEW.uid IS NOT NULL AND ${tracked}
@@ -582,7 +586,7 @@ export class Store {
         CREATE INDEX IF NOT EXISTS sync_log_doc ON sync_log (doc_id, id);
         ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
         ${triggers('cards', [
-          ['card', 'deck_id, front, back, tags, created_at'],
+          ['card', 'deck_id, front, back, tags, variants, created_at'],
           ['progress', 'state, due, reps, last_review, suspended, reset_after_review_id']
         ])}
         ${triggers('revlog', [['review', 'card_id, rating, reviewed_at, state_before, state_after, due']])}

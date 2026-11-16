@@ -49,7 +49,8 @@ in any order, any number of times, gives the same document.
 - `d-<uid of a top-level deck>`: that deck with its subdecks and their cards.
   - `decks`: map of deck uid → map `name`, `parent` (uid or null), `description`, `icon`, `cover`, `dashboard`
     (JSON text or null), `config` (JSON text of the study options that differ from the defaults), `createdAt`.
-  - `cards`: map of card uid → map `deck` (uid), `front`, `back`, `tags`, `createdAt`.
+  - `cards`: map of card uid → map `deck` (uid), `front`, `back`, `tags`, `variants` (the card's
+    variants as a JSON array in a string, or null), `createdAt`.
   - `media`: map of image file name → SHA-256 of its content (hex).
 - `user`: what is the user's own.
   - `docs`: map of document id → 1, the deck documents this user has.

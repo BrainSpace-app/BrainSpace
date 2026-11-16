@@ -26,6 +26,8 @@ export interface CardRow {
   front: string
   back: string
   tags: string
+  /** JSON array of the card's variants, or null. */
+  variants: string | null
   created_at: number
   state: string
   due: number
@@ -61,7 +63,7 @@ export interface StoredDoc {
 }
 
 const DECK = `id, uid, parent_id, name, config, created_at, icon, cover, description, dashboard`
-const CARD = `c.id, c.uid, c.deck_id, c.front, c.back, c.tags, c.created_at, c.state, c.due, c.reps, c.last_review, c.suspended,
+const CARD = `c.id, c.uid, c.deck_id, c.front, c.back, c.tags, c.variants, c.created_at, c.state, c.due, c.reps, c.last_review, c.suspended,
   (SELECT r.uid FROM revlog r WHERE r.id = c.reset_after_review_id) AS reset_uid`
 const REVIEW = `r.uid, c.uid AS card_uid, r.rating, r.reviewed_at, r.state_before, r.state_after, r.due, r.prev_due, r.prev_last_review,
   r.taken_ms, r.imported, r.leech_tagged, r.leech_suspended`
@@ -199,16 +201,18 @@ export class SyncRows {
   }
 
   /** A new card as another device made it; its schedule follows with its progress. */
-  insertCard(c: { uid: string; deck_id: number; front: string; back: string; tags: string; created_at: number }): number {
+  insertCard(c: { uid: string; deck_id: number; front: string; back: string; tags: string; variants: string | null; created_at: number }): number {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
     const { lastInsertRowid } = this.db
-      .prepare(`INSERT INTO cards (uid, deck_id, front, back, tags, state, due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(c.uid, c.deck_id, c.front, c.back, c.tags, JSON.stringify({ kind: 'new', position: n }), c.created_at, c.created_at)
+      .prepare(`INSERT INTO cards (uid, deck_id, front, back, tags, variants, state, due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(c.uid, c.deck_id, c.front, c.back, c.tags, c.variants, JSON.stringify({ kind: 'new', position: n }), c.created_at, c.created_at)
     return Number(lastInsertRowid)
   }
 
-  updateCard(id: number, c: { deck_id: number; front: string; back: string; tags: string; created_at: number }): void {
-    this.db.prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, created_at = ? WHERE id = ?`).run(c.deck_id, c.front, c.back, c.tags, c.created_at, id)
+  updateCard(id: number, c: { deck_id: number; front: string; back: string; tags: string; variants: string | null; created_at: number }): void {
+    this.db
+      .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, variants = ?, created_at = ? WHERE id = ?`)
+      .run(c.deck_id, c.front, c.back, c.tags, c.variants, c.created_at, id)
   }
 
   moveCard(id: number, deckId: number): void {
