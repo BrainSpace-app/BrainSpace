@@ -214,3 +214,13 @@ th.colTypes { width: 9.3333rem; }
 .solutionGap { padding: 0.0667rem 0.4rem; border-radius: 0.4rem; background: var(--accent-soft); color: var(--good); font-weight: 600; }
 .previewTabs { display: flex; gap: 0.4rem; justify-content: center; }
 .howReversed { margin: 0; color: var(--muted); font-size: 0.82rem; }
+.withMark { display: flex; align-items: center; gap: 0.6667rem; }
+.tickBox, .radioDot {
+  display: inline-grid; place-items: center; flex-shrink: 0; width: 1.0667rem; height: 1.0667rem;
+  border: 0.1333rem solid var(--border); background: var(--surface); color: var(--accent);
+}
+.tickBox { border-radius: 0.2667rem; }
+.radioDot { border-radius: 50%; }
+.picked .tickBox, .picked .radioDot { border-color: var(--accent); }
+.picked .tickBox { background: var(--accent); color: var(--surface); }
+.dotFill { width: 0.5333rem; height: 0.5333rem; border-radius: 50%; background: var(--accent); }

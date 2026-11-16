@@ -1,3 +1,4 @@
+import { CheckIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { TYPE_LABELS, clozeGaps, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
 import styles from '../css/CardTypes.module.css'
@@ -96,7 +97,7 @@ function Choice({ shown, seed, checked, onCheck, checkRef, question }: Props<'ch
   return (
     <>
       {question}
-      <p className="muted small">{several ? 'Choose all right answers' : 'Choose the right answer'}</p>
+      <p className="muted small">{several ? 'Several answers are right: tick all of them' : 'Choose the right answer'}</p>
       <div className={styles.options}>
         {order.map((i) => {
           const option = shown.options[i]
@@ -109,7 +110,7 @@ function Choice({ shown, seed, checked, onCheck, checkRef, question }: Props<'ch
               type="button"
               aria-pressed={picked}
               disabled={checked}
-              className={`${styles.option} ${picked ? styles.picked : ''} ${mark}`}
+              className={`${styles.option} ${styles.withMark} ${picked ? styles.picked : ''} ${mark}`}
               onClick={() =>
                 setChosen((now) => {
                   const next = new Set(several ? now : [])
@@ -119,6 +120,10 @@ function Choice({ shown, seed, checked, onCheck, checkRef, question }: Props<'ch
                 })
               }
             >
+              {/* boxes to tick when several are right, a dot to pick one otherwise */}
+              <span className={several ? styles.tickBox : styles.radioDot} aria-hidden="true">
+                {picked && (several ? <CheckIcon size={12} strokeWidth={3} /> : <span className={styles.dotFill} />)}
+              </span>
               {option.text}
             </button>
           )
