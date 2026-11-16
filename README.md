@@ -10,7 +10,7 @@ once there are enough of them (it can be switched off in Settings).
 - Customizable deck dashboards and a rich text editor with formulas, code, tables and images
 - Card types: a card can also be studied as multiple choice, true/false, matching, cloze, ordering, typed answer or reversed (back to front),
   written by hand or suggested by Claude, with typed answers optionally checked by Claude
-- Share decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)); on macOS they open with a double-click
+- Export decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)); on macOS they open with a double-click
 - Anki `.apkg` and CSV/TSV import, export, database backup and PDF study sheets
 - A study assistant that explains topics, quizzes you and creates flashcards using your Claude subscription
 - Voice quizzes on macOS using OpenAI (API key configured in Settings)
@@ -18,6 +18,7 @@ once there are enough of them (it can be switched off in Settings).
 - Optional sync across devices through a cloud folder (iCloud Drive, Dropbox, …), WebDAV or a
   [sync server you run yourself](docs/self-hosting.md), end-to-end encrypted with a sync password
   ([how it works](docs/usage.md#sync-across-devices))
+- Share decks with other people on a sync server; everyone keeps their own progress
 
 Not yet supported: filtered decks, preview mode and the load balancer.
 

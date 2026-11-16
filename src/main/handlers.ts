@@ -22,7 +22,7 @@ import type { ChatAttachment } from '../shared/chat'
 import type { ChatController } from './chat'
 import { CARD_TYPE_SETTING, JUDGEMENT_SCHEMA, JUDGE_MODEL, SUGGESTION_SCHEMA, VARIANT_TYPES, readCardTypeSettings, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type Variant, type VariantType } from '../shared/cardTypes'
 import type { Service } from './service'
-import type { SyncConnect, SyncPlace, SyncTarget } from '../shared/sync'
+import type { SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
@@ -211,6 +211,10 @@ export function createHandlers(
   handle('sync:serverInfo', (address: string) => sync.serverInfo(address))
   handle('sync:signIn', (address: string, how: 'window' | 'browser') => sync.signIn(address, how))
   handle('sync:stopSignIn', () => sync.stopSignIn())
+  handle('sync:shareInfo', (deckId: number) => sync.shareInfo(deckId))
+  handle('sync:sharePerson', (name: string) => sync.sharePerson(name))
+  handle('sync:share', (deckId: number, name: string, role: Exclude<SyncRole, 'owner'>) => sync.share(deckId, name, role))
+  handle('sync:unshare', (deckId: number, name: string) => sync.unshare(deckId, name))
 
   handle('chat:claudeStatus', () => chat.claudeStatus())
   handle('chat:setClaudePath', (path: string | null) => chat.setClaudePath(path))

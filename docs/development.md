@@ -87,7 +87,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `engine.ts` - the Yjs documents next to the database: writes local changes into them and remote changes back
   - `rows.ts` - the engine's SQL; the tables and the triggers that note changes are made in `db.ts` (`migrateSync`)
   - `transport.ts` - what a sync target must do; `files.ts` - a target made of files; `folder.ts`, `webdav.ts` - where
-    the files are; `server.ts` - BrainSpace's sync server as a target; `crypto.ts` - end-to-end
+    the files are; `server.ts` - BrainSpace's sync server as a target, and sharing; `crypto.ts` - end-to-end
     encryption with WebCrypto
 - `server/` - the sync server (Go): `internal/config`, `internal/store` (SQLite and Postgres), `internal/server`
   (sign-in, API), `cmd/brainspace-sync`; see [self-hosting.md](self-hosting.md). `go test ./...` in `server/`; with

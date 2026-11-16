@@ -25,7 +25,7 @@ export interface SyncConnect {
 
 /**
  * The two places the data can be synced to, each on its own or both at once: cloud storage (a folder or a WebDAV
- * server) and a BrainSpace sync server. Both get everything.
+ * server) and a BrainSpace sync server. Both get everything; decks are shared with other people through the server.
  */
 export type SyncPlace = 'cloud' | 'server'
 
@@ -46,6 +46,8 @@ export interface SyncPlaceStatus {
   pending: boolean
   /** Files on the target that could not be read; they are tried again. */
   unreadable: number
+  /** On a sync server: the short code of this user's key, which others compare before sharing a deck with them. */
+  fingerprint: string | null
 }
 
 export type SyncStatus = Record<SyncPlace, SyncPlaceStatus>
@@ -65,4 +67,24 @@ export interface SyncServerInfo {
   registration: boolean
   /** The names of the OpenID Connect providers one can sign in with. */
   providers: string[]
+}
+
+export type SyncRole = 'owner' | 'write' | 'read'
+
+/** Who a deck is shared with. */
+export interface SyncShare {
+  /** Whether the deck can be shared; if not, `reason` says why. */
+  available: boolean
+  reason: string | null
+  /** This user's name on the server, and what they may do with the deck. */
+  me: string
+  role: SyncRole | null
+  members: { name: string; role: SyncRole }[]
+}
+
+/** Another user of the server, before a deck is shared with them. */
+export interface SyncPerson {
+  name: string
+  /** A short code of their key: comparing it with them (by phone, in person) shows that the server names the right key. */
+  fingerprint: string
 }

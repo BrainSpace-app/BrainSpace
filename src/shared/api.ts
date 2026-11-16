@@ -2,7 +2,7 @@ import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQ
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
-import type { SyncConnect, SyncConnected, SyncInspect, SyncPlace, SyncServerInfo, SyncStatus, SyncTarget } from './sync'
+import type { SyncConnect, SyncConnected, SyncInspect, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncShare, SyncStatus, SyncTarget } from './sync'
 import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -276,6 +276,7 @@ export type MenuCommand =
   | 'exportAll'
   | 'importDeckFile'
   | 'exportDeckFile'
+  | 'shareDeck'
   | 'print'
   | 'backup'
   | 'settings'
@@ -410,6 +411,13 @@ export interface BrainSpaceApi {
   syncSignIn(address: string, how: 'window' | 'browser'): Promise<SyncInspect>
   /** Gives up a sign-in that is waiting for the user. */
   syncStopSignIn(): Promise<void>
+  /** Who a deck is shared with, and whether it can be shared (top-level decks, with a sync server). */
+  syncShareInfo(deckId: number): Promise<SyncShare>
+  /** Finds another user of the server and the short code of their key. */
+  syncSharePerson(name: string): Promise<SyncPerson>
+  syncShare(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>): Promise<SyncShare>
+  /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
+  syncUnshare(deckId: number, name: string): Promise<SyncShare>
   /** Called when the sync's status changes. Returns the unsubscribe function. */
   onSyncStatus(handler: (status: SyncStatus) => void): () => void
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */

@@ -32,6 +32,7 @@ export function Sidebar({
   onForgetDeck,
   onPrintDeck,
   onShareDeck,
+  onExportDeck,
   onImportDeckFile,
   activeNote,
   onOpenNote,
@@ -56,7 +57,10 @@ export function Sidebar({
   /** Opens the dialog to print a deck as a PDF study sheet. */
   onPrintDeck: (deck: DeckInfo) => void
   /** Opens the dialog to save a deck as a deck file, to share it. */
+  /** Shares the deck with people through the sync server. */
   onShareDeck: (deck: DeckInfo) => void
+  /** Saves the deck as a deck file. */
+  onExportDeck: (deck: DeckInfo) => void
   /** Asks for a deck file to import. */
   onImportDeckFile: () => void
   activeNote: string | null
@@ -336,6 +340,7 @@ export function Sidebar({
                         }
                       ],
                       ['Share…', () => onShareDeck(deck)],
+                      ['Export deck…', () => onExportDeck(deck)],
                       ['Print as PDF…', () => onPrintDeck(deck)],
                       ['Forget & relearn…', () => onForgetDeck(deck)],
                       ['Delete…', () => onDeleteDeck(deck), true]

@@ -147,13 +147,16 @@ WebDAV server) and a **BrainSpace sync server** ("Sync server"). Use either, or 
   password or through a provider the server offers. Where the server allows it, you can create an account or have
   a link to set a new password sent to you on that page. "Sign in with the browser" does the same in your browser, for providers that
   do not allow signing in inside an app, and for password managers. Then choose a sync password (on the first
-  device) or enter it (on the others). Changes arrive within seconds. A server always encrypts.
+  device) or enter it (on the others). Changes arrive within seconds. A server always encrypts, and it is the only
+  target through which decks can be shared with other people (see below).
 
 **Cloud storage and a server at once.** Setting up the server does not replace the folder or WebDAV sync, and the
 other way round: with both, both get all decks, cards, images, progress and reviews, and each has its own status,
 sync password and Disconnect. A device that has both passes on what one brings to the other, so a device that only
 uses the folder and one that only uses the server still end up the same, as long as one device with both syncs now
-and then. When one of the two cannot be reached, the other goes on.
+and then. When one of the two cannot be reached, the other goes on. Decks that other people share with you through
+the server are synced to your cloud storage like your own: encrypt it with a sync password if their content should
+not lie there in the clear.
 
 The first device starts the sync and sends everything. Each further device is connected to the same place: what is
 there is merged with what is on the device, and a copy of the device's database is saved first in `backups/` in the
@@ -177,8 +180,27 @@ password and the recovery key both lost, the data on the target cannot be read b
 data, and you can disconnect and start a new sync in an empty folder. Changing the password (Settings › Sync)
 keeps the recovery key and the other devices working. Without a sync password the target is not encrypted.
 
+**Sharing decks with people.** With a sync server, choose Share on a top-level deck (the button on its
+page, its context menu in the sidebar, or File › Share Current Deck…), enter the other person's user name on the
+server and choose whether they can read or edit. They get the deck with its subdecks and images on their next sync,
+and every change after that. Everyone keeps their own learning progress. To give someone a copy without a server,
+use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they import.
+
+- Before you share, the dialog shows a short code of the other person's key. The same code is in their Settings ›
+  Sync ("Your key"). Compare the two, by phone or in person, to be sure the server gave you the right person's key.
+- The server only passes on what your device encrypted for the other person; it cannot read the deck.
+- "Can edit" means everything: adding, changing, deleting cards and subdecks, for everyone. Changes made to a deck
+  that is shared for reading stay on that device (and are sent should the owner allow editing later).
+- Removing someone stops what they receive and gives the deck a new key. What they already have stays with them.
+  They can also leave a shared deck themselves; it then stays on their device as their own copy.
+- A deck cannot be shared with someone who already has the same deck as their own, for example from the same deck
+  file.
+- If a shared deck has the same name as one of yours, the newer of the two gets a number, as with your own devices.
+  With "Can edit" that new name is the deck's name for everyone.
+
 Disconnect stops syncing with that place on this device (and signs it out of a sync server); its data and what is on
-the target stay, and the other place, when set up, goes on. The sync passwords, a WebDAV password and the sync's state are stored in the database on this device and are left out of database backups, so a
-restored backup sets sync up anew.
+the target stay, and the other place, when set up, goes on. The sync passwords, a WebDAV password and the sync's
+state are stored in the database on this device and are left out of database backups, so a restored backup sets
+sync up anew.
 
 The files on the target are described in [sync-format.md](sync-format.md).

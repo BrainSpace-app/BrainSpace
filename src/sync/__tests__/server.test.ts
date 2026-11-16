@@ -6,7 +6,7 @@ import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { createVault, EncryptedCodec, readKeyPair, recoveryKey, unlockVault } from '../crypto'
 import { SyncEngine } from '../engine'
-import { account, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, SignedOutError, startSignIn, type Tokens } from '../server'
+import { account, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, share, SignedOutError, startSignIn, unshare, type Tokens } from '../server'
 import type { SyncMedia } from '../transport'
 import { available, fillInSignIn, startTestServer, type TestServer } from './serverHarness'
 
@@ -129,7 +129,7 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     const vault = await unlockVault(store, 'sync secret of bob')
     expect(await unlockVault(serverVault(a.client), recoveryKey(vault))).toEqual(vault)
     await expect(unlockVault(serverVault(a.client), 'the password of the account')).rejects.toThrow(/Wrong sync password/)
-    expect((await readKeyPair(store, vault))?.publicKey).toBeTruthy()
+    expect((await readKeyPair(store, vault))?.publicKey).toBe((await lookUp(a.client, 'bob')).publicKey)
 
     // an access token that has run out is renewed with the refresh token, once
     const tokens = await signIn('bob', 'password of bob')
@@ -139,6 +139,81 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     expect(renewed).toHaveLength(1)
     const gone = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, onTokens: () => {} })
     await expect(account(gone)).rejects.toBeInstanceOf(SignedOutError)
+  })
+
+  it('shares a deck: read only, then for writing, and ends it with a new key', async () => {
+    const ada = await device('s-ada', 'ada')
+    const bob = await device('s-bob', 'bob')
+    const eve = await device('s-eve', 'eve')
+    await settle(ada, bob, eve)
+    const deck = ada.service.createDeck('Shared biology')
+    ada.media.set('cell.png', new Uint8Array([1, 2, 3]))
+    ada.service.addCard({ deckId: deck.id, front: 'DNA <img src="cell.png">', back: 'genome', tags: '' })
+    now += 60_000
+    ada.service.answer(cardId(ada, 'DNA <img src="cell.png">'), 4)
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+    expect(ada.engine.deckDoc(deckId(ada, 'Default'))).not.toBe(doc)
+
+    // nothing yet
+    await bob.sync()
+    expect(names(bob)).not.toContain('Shared biology')
+    await expect(share(ada.client, ada.codec, doc, 'nobody', 'read')).rejects.toThrow(/no user "nobody"/)
+    expect((await lookUp(ada.client, 'bob')).fingerprint).toMatch(/^([0-9A-F]{4}-){3}[0-9A-F]{4}$/)
+
+    // read only: bob gets the deck and its image, with his own progress; what he changes stays with him
+    await share(ada.client, ada.codec, doc, 'bob', 'read')
+    expect(await members(ada.client, doc)).toEqual([{ name: 'ada', role: 'owner' }, { name: 'bob', role: 'read' }])
+    expect(await bob.sync()).toBe(true)
+    expect(names(bob)).toContain('Shared biology')
+    expect(bob.media.get('cell.png')).toEqual(new Uint8Array([1, 2, 3]))
+    expect(bob.service.searchCards('DNA', null, 1)[0]).toMatchObject({ kind: 'new', reps: 0 })
+    expect(bob.transport.role(doc)).toBe('read')
+    now += 60_000
+    bob.service.answer(cardId(bob, 'DNA <img src="cell.png">'), 1)
+    bob.service.addCard({ deckId: deckId(bob, 'Shared biology'), front: 'only at bob', back: 'x', tags: '' })
+    await settle(bob, ada)
+    expect(fronts(ada, 'Shared biology')).toEqual(['DNA <img src="cell.png">'])
+    expect(ada.service.searchCards('DNA', null, 1)[0]).toMatchObject({ kind: 'review', reps: 1 })
+    expect(bob.service.searchCards('DNA', null, 1)[0]).toMatchObject({ kind: 'learning', reps: 1 })
+    // eve, who it is not shared with, has nothing
+    await eve.sync()
+    expect(names(eve)).not.toContain('Shared biology')
+
+    // for writing: bob's cards reach ada, and ada's reach bob
+    await share(ada.client, ada.codec, doc, 'bob', 'write')
+    await bob.sync()
+    bob.service.addCard({ deckId: deckId(bob, 'Shared biology'), front: 'from bob', back: 'y', tags: '' })
+    ada.service.addCard({ deckId: deck.id, front: 'from ada', back: 'z', tags: '' })
+    await settle(bob, ada)
+    // with it comes what bob had changed while he could only read
+    expect(fronts(ada, 'Shared biology')).toEqual(['DNA <img src="cell.png">', 'from ada', 'from bob', 'only at bob'])
+    expect(fronts(bob, 'Shared biology')).toContain('from ada')
+
+    // ended: bob keeps what he has and gets nothing new, and cannot open what is written from now on
+    await unshare(ada.client, ada.codec, 'ada', doc, 'bob')
+    expect(await members(ada.client, doc)).toEqual([{ name: 'ada', role: 'owner' }])
+    ada.service.addCard({ deckId: deck.id, front: 'after bob left', back: 'secret', tags: '' })
+    await ada.sync()
+    await ada.transport.snapshot(doc, ada.engine.state(doc)!)
+    const before = fronts(bob, 'Shared biology')
+    await bob.sync()
+    expect(fronts(bob, 'Shared biology')).toEqual(before)
+    expect(fronts(bob, 'Shared biology')).not.toContain('after bob left')
+    const raw = await ada.client.call('GET', `/docs/${doc}/updates?after=0`)
+    const blob = new Uint8Array(await raw.arrayBuffer())
+    expect(await bob.codec.open(doc, 'update', blob.subarray(12, 12 + new DataView(blob.buffer).getUint32(8)))).toBeNull()
+    // what bob has is his own copy now, also on his other devices
+    await bob.sync()
+    const bobs = await device('s-bob-2', 'bob')
+    await bobs.sync()
+    expect(fronts(bobs, 'Shared biology')).toEqual(before)
+    expect(bobs.media.get('cell.png')).toEqual(new Uint8Array([1, 2, 3]))
+    expect(await members(bob.client, doc)).toEqual([{ name: 'bob', role: 'owner' }])
+    // a new device of ada still reads everything, under the new key
+    const again = await device('s-ada-2', 'ada')
+    await again.sync()
+    expect(fronts(again, 'Shared biology')).toEqual(fronts(ada, 'Shared biology'))
   })
 
   it('tells a listening device at once that something changed', async () => {

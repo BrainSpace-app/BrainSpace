@@ -134,7 +134,7 @@ export function Settings({
         <h2>Your data</h2>
         <p className="muted">
           Everything is stored in one local file. A deck file (.bsdeck) holds a deck with its subdecks, cards, images
-          and options: to share a deck, use Share deck in its ⋯ menu. Import also accepts CSV, TSV and Anki text exports
+          and options: to save one, use Export deck in the deck's ⋯ menu. Import also accepts CSV, TSV and Anki text exports
           (columns: front, back, tags, deck). Subdecks are written as in Anki: Parent::Child. To import into a specific
           deck, use Import CSV in that deck's ⋯ menu.
         </p>

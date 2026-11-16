@@ -1,8 +1,9 @@
 # Running a BrainSpace sync server
 
 The sync server lets your BrainSpace apps sync without a cloud folder (or next to one: an app can sync with a folder
-or WebDAV and with the server at once). It is a small Go service in [`server/`](../server). Everything it stores is encrypted by the apps
-with each user's sync password: whoever runs the server can see accounts, how many decks and devices there are, sizes
+or WebDAV and with the server at once), and lets you share decks with other people on the same server. It is a
+small Go service in [`server/`](../server). Everything it stores is encrypted by the apps with each user's sync
+password: whoever runs the server can see accounts, how many decks and devices there are, sizes
 and times, but no card, image or deck name.
 
 You need a computer that your devices can reach, Docker with Compose, and an address with HTTPS.
@@ -115,7 +116,7 @@ cannot be read by anyone. Their devices still have their data and can start anew
 ## Limits
 
 In `.env`: `MAX_UPLOAD_MB` (default 64) is the largest single upload, an image or one large change. `QUOTA_MB`
-(default 2048, 0 for none) is what the decks a user owns may hold in all.
+(default 2048, 0 for none) is what the decks a user owns may hold in all; shared decks count for their owner.
 
 ## Backup
 

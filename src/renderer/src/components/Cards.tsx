@@ -180,7 +180,7 @@ export function CardList({
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
       ...(group.some((c) => c.suspended) ? [[`Unsuspend${n}`, () => act(ids, 'unsuspend')] as MenuItem] : []),
       [`Move${n} to deck…`, () => setMoving(ids)],
-      [`Share${n}…`, () => setSharing(ids)],
+      [`Export${n} as a deck file…`, () => setSharing(ids)],
       ...(group.some((c) => c.kind !== 'new') ? [[`Reset${n} to new`, () => act(ids, 'reset')] as MenuItem] : []),
       [`Delete${n}`, () => act(ids, 'delete'), true]
     ]

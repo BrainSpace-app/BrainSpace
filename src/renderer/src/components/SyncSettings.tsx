@@ -116,6 +116,12 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             {status.target.kind === 'folder' ? status.target.path : `${status.target.url} (${status.target.user})`}
           </code>
         </SettingRow>
+        {status.fingerprint && (
+          <SettingRow label="Your key">
+            <code className={`selectable ${styles.path}`}>{status.fingerprint}</code>
+            <span className="muted small">Someone who shares a deck with you can compare this code.</span>
+          </SettingRow>
+        )}
         <SettingRow label="Encryption">
           <span>{status.encrypted ? 'Encrypted with your sync password' : 'Not encrypted'}</span>
           {status.encrypted && !changing && (
@@ -222,7 +228,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
       <h2>{title}</h2>
       <p className={`muted small ${styles.intro}`}>
         {place === 'server'
-          ? `A BrainSpace sync server keeps your decks, cards, images and learning progress the same on all your devices. Everything is encrypted on this device before it goes there. ${
+          ? `A BrainSpace sync server keeps your decks, cards, images and learning progress the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
               both ? 'It gets everything your cloud storage gets; the two are kept the same.' : 'You can use it on its own or together with the sync through a folder or WebDAV: then both get everything.'
             }`
           : 'Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …) or a WebDAV server such as Nextcloud. BrainSpace works as before without it. Settings and assistant conversations are not synced.'}

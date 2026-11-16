@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
 import { SyncSettings } from './SyncSettings'
 
-const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0 }
+const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null }
 const OFF: SyncStatus = { cloud: NONE, server: NONE }
 const SERVER = { kind: 'server' as const, url: 'https://sync.example.org', user: 'ada' }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
@@ -85,7 +85,7 @@ describe('the Sync settings', () => {
   it('signs in to a BrainSpace server and sets the sync password there', async () => {
     api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: ['Company'] }))
     api.syncSignIn = vi.fn(() => Promise.resolve({ target: SERVER, exists: false, encrypted: true }))
-    api.syncConnect.mockResolvedValueOnce({ status: { ...OFF, server: { ...NONE, target: SERVER, encrypted: true, state: 'idle', lastSync: 1 } }, recoveryKey: 'CCCC-DDDD' })
+    api.syncConnect.mockResolvedValueOnce({ status: { ...OFF, server: { ...NONE, target: SERVER, encrypted: true, state: 'idle', lastSync: 1, fingerprint: '1A2B-3C4D-5E6F-7A8B' } }, recoveryKey: 'CCCC-DDDD' })
     // the server has a section of its own, next to the one for a folder or WebDAV
     expect(host.textContent).toContain('together with the sync through a folder or WebDAV')
     await type('https://sync.example.org', 'sync.example.org')
@@ -103,6 +103,7 @@ describe('the Sync settings', () => {
     await click('Start syncing')
     expect(api.syncConnect).toHaveBeenLastCalledWith({ target: SERVER, password: 'secret' })
     expect(host.textContent).toContain('CCCC-DDDD')
+    expect(host.textContent).toContain('1A2B-3C4D-5E6F-7A8B')
     expect(host.textContent).toContain('https://sync.example.org (ada)')
     // the folder can still be set up
     expect(button('Choose folder…')).toBeTruthy()
@@ -111,7 +112,7 @@ describe('the Sync settings', () => {
   it('shows both when cloud storage and a server are set up, and disconnects one of them', async () => {
     const BOTH: SyncStatus = {
       cloud: { ...NONE, target: FOLDER, state: 'idle', lastSync: 1 },
-      server: { ...NONE, target: SERVER, encrypted: true, state: 'error', lastSync: 1, error: 'The server cannot be reached.' }
+      server: { ...NONE, target: SERVER, encrypted: true, state: 'error', lastSync: 1, error: 'The server cannot be reached.', fingerprint: '1A2B-3C4D-5E6F-7A8B' }
     }
     api.syncStatus.mockResolvedValue(BOTH)
     api.syncDisconnect.mockResolvedValue({ ...BOTH, server: NONE })

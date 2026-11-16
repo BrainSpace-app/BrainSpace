@@ -47,6 +47,7 @@ export function Dashboard({
   onPrintDeck,
   onAskAi,
   onShareDeck,
+  onExportDeck,
   onImportDeckFile,
   onOpenNote,
   reload,
@@ -68,7 +69,10 @@ export function Dashboard({
   /** Opens the study assistant about the deck (null: All decks) or one of its cards. */
   onAskAi: (deck: DeckInfo | null, card?: CardRecord) => void
   /** Opens the dialog to save a deck as a deck file, to share it. */
+  /** Shares the deck with people through the sync server. */
   onShareDeck: (deck: DeckInfo) => void
+  /** Saves the deck as a deck file. */
+  onExportDeck: (deck: DeckInfo) => void
   /** Asks for a deck file to import. */
   onImportDeckFile: () => void
   onOpenNote: (path: string) => void
@@ -169,6 +173,7 @@ export function Dashboard({
           ['Icon & background…', () => setDialog('look')],
           ['Options…', () => setDialog('options')],
           ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
+          ['Export deck…', () => onExportDeck(deck)],
           ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
           ['Print as PDF…', () => onPrintDeck(deck)],
           ['Forget & relearn…', () => onForgetDeck(deck)],
@@ -410,7 +415,7 @@ export function Dashboard({
               <AssistantIcon /> Ask AI
             </button>
             {deck && (
-              <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
+              <button className="with-icon" onClick={() => onShareDeck(deck)} title="Share the deck with other people through a BrainSpace sync server: they get every change">
                 <ShareIcon /> Share
               </button>
             )}

@@ -1,4 +1,4 @@
-import { EncryptedCodec, type KeyStore, type VaultStore } from './crypto'
+import { EncryptedCodec, fingerprint, wrapForUser, type KeyStore, type VaultStore } from './crypto'
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
 
@@ -365,4 +365,52 @@ export class ServerTransport implements SyncTransport {
     void listen()
     return () => stop.abort()
   }
+}
+
+// --- sharing ---
+
+export interface Member {
+  name: string
+  role: 'owner' | 'write' | 'read'
+}
+
+export const members = async (client: ServerClient, doc: string): Promise<Member[]> => (await client.json<Member[]>('GET', `/docs/${doc}/members`, undefined, [404])) ?? []
+
+/** Another user's public key and its short code, to compare with them before sharing. */
+export async function lookUp(client: ServerClient, name: string): Promise<{ name: string; publicKey: string; fingerprint: string }> {
+  const response = await client.call('GET', `/users/${encodeURIComponent(name.trim())}/key`)
+  if (response.status === 404) throw new Error(`There is no user "${name.trim()}" on this server. Enter their user name, not their email address.`)
+  // an account without a key: nothing can be encrypted for it yet
+  if (response.status === 409) {
+    throw new Error(`${name.trim()} has an account but has not set up sync yet. They need to sign in to this server in BrainSpace (Settings › Sync server) and choose a sync password once; then you can share with them.`)
+  }
+  if (!response.ok) throw await problem(response)
+  const user = (await response.json()) as { name: string; publicKey: string }
+  return { ...user, fingerprint: await fingerprint(user.publicKey) }
+}
+
+/** Shares a document: the user becomes a member and gets the document's keys, wrapped for their public key. */
+export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write'): Promise<void> {
+  const user = await lookUp(client, name)
+  const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: base64(await wrapForUser(user.publicKey, doc, id, raw)) })))
+  const response = await client.call('PUT', `/docs/${doc}/members/${encodeURIComponent(user.name)}`, { body: JSON.stringify({ role, keys }), headers: { 'Content-Type': 'application/json' } })
+  if (response.status === 409) throw new Error(`${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
+  if (!response.ok) throw await problem(response)
+}
+
+/**
+ * Ends sharing with a user. They keep what they have fetched; so that they cannot read what comes after, the
+ * document gets a new key, which the remaining members receive.
+ */
+export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string): Promise<void> {
+  const response = await client.call('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`)
+  if (!response.ok && response.status !== 404) throw await problem(response)
+  const key = await codec.newKey(doc)
+  const copies: Record<string, string> = { [me]: base64(key.wrapped) }
+  for (const member of await members(client, doc)) {
+    if (member.name === me) continue
+    copies[member.name] = base64(await wrapForUser((await lookUp(client, member.name)).publicKey, doc, key.id, key.raw))
+  }
+  await client.json('PUT', `/docs/${doc}/keys/${key.id}`, copies)
+  codec.forget(doc)
 }

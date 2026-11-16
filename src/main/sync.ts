@@ -3,12 +3,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { SYNC_PLACES, syncPlaceOf } from '../shared/sync'
-import type { SyncConnect, SyncConnected, SyncInspect, SyncPlace, SyncPlaceStatus, SyncServerInfo, SyncStatus, SyncTarget } from '../shared/sync'
-import { changePassword, createVault, EncryptedCodec, readKeyPair, recoveryKey, unlockVault } from '../sync/crypto'
+import type { SyncConnect, SyncConnected, SyncInspect, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncShare, SyncStatus, SyncTarget } from '../shared/sync'
+import { changePassword, createVault, EncryptedCodec, fingerprint, readKeyPair, recoveryKey, unlockVault } from '../sync/crypto'
 import { SyncEngine } from '../sync/engine'
 import { FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
-import { account, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, startSignIn, type Tokens } from '../sync/server'
+import { account, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, share, startSignIn, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
@@ -123,6 +123,8 @@ interface ServerSide {
   client: ServerClient
   codec: EncryptedCodec
   user: string
+  /** The short code of the user's own key. */
+  fingerprint: string | null
 }
 
 /** One of the two places while the app runs. */
@@ -140,6 +142,8 @@ interface Live {
 }
 
 const idle = (): Live => ({ transport: null, server: null, unwatch: null, syncing: false, error: null, failures: 0, nextAt: 0, lastAttempt: 0, poked: false })
+
+const NO_SERVER = 'Decks are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
 
 const SIGNED_IN_PAGE = `<!doctype html><meta charset="utf-8"><title>BrainSpace</title>
 <body style="font: 16px system-ui, sans-serif; display: grid; place-items: center; min-height: 90vh; color-scheme: light dark">
@@ -213,7 +217,8 @@ export class SyncController {
       lastSync: stored?.lastSync ?? null,
       error: live.error,
       pending: !!target && this.engine.hasWork([this.target(place)]),
-      unreadable: live.transport?.problems.length ?? 0
+      unreadable: live.transport?.problems.length ?? 0,
+      fingerprint: live.server?.fingerprint ?? null
     }
   }
 
@@ -381,7 +386,7 @@ export class SyncController {
       const key = fromBase64(vault)
       const pair = await readKeyPair(serverVault(client), key)
       const codec = new EncryptedCodec(serverKeys(client, target.user), key, pair)
-      live.server = { client, codec, user: target.user }
+      live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null }
       live.transport = new ServerTransport(client, codec)
     } else {
       const files = this.files(target)
@@ -469,6 +474,70 @@ export class SyncController {
     if (this.connected().length) this.engine.drop(place)
     else this.engine.forget()
     return this.tell()
+  }
+
+  // --- sharing decks (sync servers only) ---
+
+  private async sharing(deckId: number): Promise<{ side: ServerSide; doc: string } | string> {
+    if (!this.config.server) return NO_SERVER
+    const doc = this.engine.deckDoc(deckId)
+    if (!doc) return 'Only top-level decks can be shared; their subdecks are shared with them.'
+    await this.open('server')
+    return { side: this.live.server.server!, doc }
+  }
+
+  /** Who the deck is shared with, and whether this user can share it. */
+  async shareInfo(deckId: number): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    const me = this.config.server?.target.kind === 'server' ? this.config.server.target.user : ''
+    if (typeof found === 'string') return { available: false, reason: found, me, role: null, members: [] }
+    let list = await members(found.side.client, found.doc)
+    if (!list.length) {
+      // a deck the server has not got yet
+      await this.now(['server'])
+      list = await members(found.side.client, found.doc)
+    }
+    const role = list.find((m) => m.name === me)?.role ?? null
+    if (!role) return { available: false, reason: this.live.server.error ?? 'This deck has not reached the sync server yet.', me, role, members: list }
+    return { available: true, reason: null, me, role, members: list }
+  }
+
+  /** Looks another user up before sharing with them. */
+  async sharePerson(name: string): Promise<SyncPerson> {
+    await this.open('server')
+    const side = this.live.server.server
+    if (!side) throw new Error(NO_SERVER)
+    if (name.trim().toLowerCase() === side.user) throw new Error('That is you.')
+    const { name: found, fingerprint } = await lookUp(side.client, name)
+    return { name: found, fingerprint }
+  }
+
+  async share(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    // what is here goes to the server first, so the other user gets all of it
+    await this.now(['server'])
+    await share(found.side.client, found.side.codec, found.doc, name, role)
+    return this.shareInfo(deckId)
+  }
+
+  /** Ends sharing with a user; naming oneself leaves a deck someone else shared. */
+  async unshare(deckId: number, name: string): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    const { side, doc } = found
+    if (name === side.user) {
+      await side.client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
+      await this.now(['server'])
+      return { available: false, reason: 'You left this deck. What you have of it stays on this device as your own copy.', me: side.user, role: null, members: [] }
+    }
+    await unshare(side.client, side.codec, side.user, doc, name)
+    // everything again under the new key, in place of what the removed user could read
+    await this.now(['server'])
+    const state = this.engine.state(doc)
+    const { transport } = this.live.server
+    if (state && transport instanceof ServerTransport) await transport.snapshot(doc, state)
+    return this.shareInfo(deckId)
   }
 
   // --- in the background ---
