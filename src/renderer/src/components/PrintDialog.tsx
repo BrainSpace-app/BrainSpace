@@ -28,6 +28,9 @@ const coverColumns = (n: number): CSSProperties => {
   return { '--cols': cols, '--rows': Math.ceil(n / cols) } as CSSProperties
 }
 
+/** Text printed invisibly with a topic's heading, so its page can be found in the PDF (native/pdf/main.swift). */
+const topicMark = (deckId: number): string => `BSTOPIC${deckId}X`
+
 /** Which step of printing runs (see `steps`), and how far it is when it counts something. */
 type Progress = { step: number; done: number; total: number }
 /** Black and white saves ink and prints well on a laser printer; it goes with each design. */
@@ -369,6 +372,8 @@ function PrintSheet({
                 <span className="dot" />
                 <span>{s.deck.icon && <i className="emoji">{s.deck.icon} </i>}{s.deck.name}</span>
                 <span className="count">{s.cards.length}</span>
+                {/* its page, filled in where the PDF is made (native/pdf/main.swift); empty elsewhere */}
+                <span className="topic-page" data-page-of={topicMark(s.deck.id)} />
               </li>
             ))}
           </ol>
@@ -388,6 +393,12 @@ function PrintSheet({
         return (
           <section className="print-topic" key={s.deck.id} style={style}>
             <header className="topic-head">
+              {/* only with a table of contents on the cover, which needs the pages */}
+              {sections.length > 1 && (
+                <span className="page-mark" data-page-mark aria-hidden="true">
+                  {topicMark(s.deck.id)}
+                </span>
+              )}
               <span className="topic-emoji">{s.deck.icon ?? ['🌈', '🚀', '🍀', '🎈', '🦄', '🌻'][i % 6]}</span>
               <div>
                 {/* where a deeper subdeck sits below the printed deck */}

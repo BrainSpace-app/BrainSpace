@@ -13,7 +13,7 @@ import { dialogFileTypes } from './fileDialog'
 import { heicToJpeg } from './heic'
 import type { MediaStore } from './media'
 import { helperPath } from './native'
-import { chromiumCandidates, chromiumPdfArgs, pageFooterCss } from './studySheet'
+import { chromiumCandidates, chromiumPdfArgs, pageFooterCss, withoutPageMarks } from './studySheet'
 import { newToken, type McpController } from './mcp'
 import { PRIVATE_SETTINGS, type DialogController } from './dialog'
 import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dialog'
@@ -323,7 +323,7 @@ export function createHandlers(
     mkdirSync(folder, { recursive: true })
     const page = join(folder, `${basename(safeFileName(name))}.html`)
     // for browsers: the footer from the @page rule (the macOS helper draws its own)
-    const withFooter = html.replace('</head>', `<style>${pageFooterCss(footer)}</style></head>`)
+    const withFooter = withoutPageMarks(html).replace('</head>', `<style>${pageFooterCss(footer)}</style></head>`)
     const maker = pdfMaker()
     if ('browser' in target || !maker) {
       writeFileSync(page, withFooter, 'utf8')
