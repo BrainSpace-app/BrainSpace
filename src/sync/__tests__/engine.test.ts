@@ -234,6 +234,28 @@ describe('studying', () => {
   })
 })
 
+describe('progress changed on two devices', () => {
+  it('keeps the newer answer, also when the older one is synced later', async () => {
+    const [a, b] = await pair()
+    // a answers and stays offline; the app notes the change when it is made
+    now += MIN
+    a.service.answer(cardId(a, 'DNA'), 1)
+    a.engine.flush()
+    now += 60 * MIN
+    b.service.answer(cardId(b, 'DNA'), 4)
+    await b.sync()
+    const newer = cards(b)[0]
+    expect(newer.kind).toBe('review')
+
+    now += 60 * MIN
+    await settle(a, b)
+    expect(cards(a)[0]).toEqual(newer)
+    expect(cards(b)[0]).toEqual(newer)
+    expect(reviews(a)).toBe(2)
+    expect(reviews(b)).toBe(2)
+  })
+})
+
 describe('decks', () => {
   it('sends a deck\'s name, look, options and place', async () => {
     const [a, b] = await pair()

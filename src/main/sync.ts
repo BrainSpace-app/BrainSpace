@@ -264,10 +264,25 @@ export class SyncController {
     if (this.config.target) void this.now()
   }
 
+  /**
+   * Writes what changed here into the sync's documents now, whether or not the target can be reached: a change
+   * counts from when it was made, not from when it is sent.
+   */
+  note(): void {
+    if (!this.config.target) return
+    try {
+      if (this.engine.flush()) this.lastActive = this.clock()
+    } catch (e) {
+      this.error = e instanceof Error ? e.message : String(e)
+    }
+  }
+
   private tick(): void {
+    this.note()
     if (!this.transport || this.running) return
     const now = this.clock()
-    if (now - this.lastActive > RELEASE_MS && !this.engine.hasWork()) this.engine.release()
+    // while the target cannot be reached, changes wait: the documents need not stay in memory for that
+    if (now - this.lastActive > RELEASE_MS && (this.error !== null || !this.engine.hasWork())) this.engine.release()
     // a server is asked less often than a folder on this computer
     if (now < this.nextAt || now - this.lastAttempt < (this.config.target?.kind === 'webdav' ? WEBDAV_GAP_MS : 0)) return
     const interval = this.config.target?.kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
@@ -279,6 +294,7 @@ export class SyncController {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     await this.running
+    this.note()
     this.close()
   }
 }

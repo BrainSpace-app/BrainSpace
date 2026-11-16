@@ -132,6 +132,28 @@ describe('sync in the app', () => {
     expect(fronts(b)).toEqual(['one', 'two'])
   })
 
+  it('counts a change from when it was made, not from when it is synced', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'q', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: null })
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: null })
+    const card = (d: Device) => d.service.searchCards('q', null, 1)[0]
+
+    // a answers and does not sync yet; the app notes changes every few seconds
+    a.service.answer(card(a).id, 1)
+    a.sync.note()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    b.service.answer(card(b).id, 4)
+    await b.sync.now()
+    const newer = card(b)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    await a.sync.now()
+    await b.sync.now()
+    expect(card(a)).toMatchObject({ kind: newer.kind, due: newer.due })
+    expect(card(b)).toMatchObject({ kind: newer.kind, due: newer.due })
+  })
+
   it('shows an error and stays connected when the target cannot be used', async () => {
     const a = device('a')
     await a.sync.connect({ target: folder(), password: null })

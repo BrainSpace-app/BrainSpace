@@ -341,11 +341,16 @@ export class SyncEngine {
 
   // --- from the database into the documents ---
 
-  /** Writes what changed here into the documents. Does nothing before the first sync. */
-  flush(): void {
-    if (!this.rows.tracking() || !this.rows.hasDirty()) return
+  /**
+   * Writes what changed here into the documents; whether there was anything. Does nothing before the first sync.
+   * A card's progress gets its time here, and the newest wins on every device: so this has to run soon after the
+   * change, also while the target cannot be reached, not only with the next sync.
+   */
+  flush(): boolean {
+    if (!this.rows.tracking() || !this.rows.hasDirty()) return false
     this.open()
     this.guarded(() => this.rows.transaction(() => this.write(this.rows.takeDirty())))
+    return true
   }
 
   /** Whether there is something to send: noted changes, or updates the target has not got. */
