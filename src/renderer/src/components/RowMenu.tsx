@@ -84,7 +84,7 @@ export function useContextMenu(): { show: (e: MouseEvent, items: MenuItem[]) => 
     e.preventDefault()
     e.stopPropagation()
     // keep the menu inside the window
-    setState({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 40 * items.length - 16), items })
+    setState({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.max(8, Math.min(e.clientY, window.innerHeight - 40 * items.length - 16)), items })
   }
   // on the body, so no scroll box or section around the clicked element covers or clips it
   const menu =

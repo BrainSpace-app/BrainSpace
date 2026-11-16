@@ -118,6 +118,7 @@ export function SpaceSidebar({
           </button>
           <SpaceTree
             space={space}
+            spaces={spaces}
             decks={decks}
             notes={notes}
             activeDeckId={activeDeckId}

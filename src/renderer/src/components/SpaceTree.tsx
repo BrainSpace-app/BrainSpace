@@ -43,6 +43,7 @@ const indent = (depth: number): number => 8 + depth * 18
 /** A space's shared folders with its notes, decks and study subdecks. */
 export function SpaceTree({
   space,
+  spaces,
   decks,
   notes,
   activeDeckId,
@@ -61,6 +62,8 @@ export function SpaceTree({
   newDeckRequest
 }: {
   space: SpaceInfo
+  /** All spaces, for "Move to space". */
+  spaces: SpaceInfo[]
   decks: DeckInfo[]
   notes: NoteEntry[]
   activeDeckId: number | null
@@ -229,6 +232,23 @@ export function SpaceTree({
       })
     ])
 
+  /** A top-level deck or a note goes to the top of another space. */
+  const spaceItems = (node: SpaceNode): MenuItem[] =>
+    node.kind === 'folder' || (node.kind === 'deck' && node.deck.parentId !== null)
+      ? []
+      : spaces
+          .filter((other) => other.id !== space.id)
+          .map((other) => [
+            `Move to space “${other.name}”`,
+            () => void run(async () => {
+              if (node.kind === 'deck') {
+                await window.api.moveDeckToSpace(node.deck.id, other.id)
+                await reload()
+              } else await relocate(node.entry.path, () => window.api.moveNote(node.entry.path, other.notesFolder))
+              notify(`Moved “${node.kind === 'deck' ? node.deck.name : node.entry.name}” to “${other.name}”`)
+            })
+          ])
+
   const menu = (node: SpaceNode): MenuItem[] => {
     if (node.kind === 'deck') {
       const { deck } = node
@@ -236,6 +256,7 @@ export function SpaceTree({
         ['Open', () => onOpenDeck(deck.id)],
         ['New subdeck', () => startDeck(deck.id)],
         ...moveItems(node),
+        ...spaceItems(node),
         ['Share…', () => onShareDeck(deck)],
         ['Print as PDF…', () => onPrintDeck(deck)],
         ['Forget & relearn…', () => onForgetDeck(deck)],
@@ -249,6 +270,7 @@ export function SpaceTree({
         ? [['New deck', () => startDeck(null, entry.path)] satisfies MenuItem, ['New note', () => startNote('note', entry.path)] satisfies MenuItem, ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem]
         : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem]),
       ...moveItems(node),
+      ...spaceItems(node),
       ['Rename…', () => setEditing({ kind: 'rename', path: entry.path })],
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
       ['Move to Trash', () => trash(entry), true]

@@ -73,6 +73,7 @@ const space: SpaceInfo = {
   total: 12,
   noteCount: 5
 }
+const otherSpace: SpaceInfo = { ...space, id: 8, name: 'Languages', notesFolder: 'Lang', deckIds: [4] }
 
 let decks: DeckInfo[]
 let moves: [number, number | null][]
@@ -124,6 +125,10 @@ beforeEach(() => {
       decks = [...decks, made]
       return Promise.resolve(made)
     },
+    moveDeckToSpace: (id, spaceId) => {
+      decks = decks.map((d) => (d.id === id ? { ...d, spaceId, folderPath: null } : d))
+      return Promise.resolve()
+    },
     moveDeckToFolder: (id, folder) => {
       moves.push([id, null])
       decks = decks.map((d) => d.id === id ? { ...d, parentId: null, folderPath: folder === 'Bio' ? null : folder } : d)
@@ -171,6 +176,7 @@ function Tree({
   return (
     <SpaceTree
       space={space}
+      spaces={[space, otherSpace]}
       decks={shownDecks}
       notes={notes}
       activeDeckId={activeDeckId}
@@ -266,6 +272,23 @@ describe('SpaceTree', () => {
     act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Move to Contents')!.click())
     await settle()
     expect(row('Cells').getAttribute('aria-level')).toBe('1')
+  })
+
+  it('moves a top-level deck and a note to another space from the organize menu, but not a folder', async () => {
+    await showTree()
+    const items = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    const organize = (name: string): void => act(() => host.querySelector<HTMLButtonElement>(`[aria-label="Organize ${name}"]`)!.click())
+    organize('Neuroscience')
+    expect(items().some((b) => b.textContent === 'Move to space “Languages”')).toBe(false)
+    organize('Inbox')
+    act(() => items().find((b) => b.textContent === 'Move to space “Languages”')!.click())
+    await settle()
+    expect(files.has('Lang/Inbox.md')).toBe(true)
+    expect(files.has('Bio/Inbox.md')).toBe(false)
+    organize('Cells')
+    act(() => items().find((b) => b.textContent === 'Move to space “Languages”')!.click())
+    await settle()
+    expect(decks.find((d) => d.id === 1)?.spaceId).toBe(8)
   })
 
   it('creates a deck inside a folder from its organize menu', async () => {
