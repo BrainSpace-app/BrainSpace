@@ -132,7 +132,8 @@ Sync is off until you set it up in Settings › Sync. It keeps decks, cards, the
 and the review history the same on all your devices. Settings, appearance and assistant conversations are not synced.
 BrainSpace works as before when the sync target cannot be reached; changes wait and are sent later.
 
-Two kinds of target:
+There are two places to sync with, each with its own section in Settings: **cloud storage** ("Sync": a folder or a
+WebDAV server) and a **BrainSpace sync server** ("Sync server"). Use either, or both at once (see below).
 
 - **A folder** that a cloud service keeps in sync on each computer: iCloud Drive, Dropbox, OneDrive, Syncthing, the
   Nextcloud client. Choose the same folder on every device. If the folder holds other things, BrainSpace makes a
@@ -141,6 +142,18 @@ Two kinds of target:
 - **A WebDAV server** (Nextcloud, ownCloud, many NAS): enter the folder's address (`https://…`), your user name and
   a password; use an app password if the server offers them. The server is asked every 5 minutes, and half a minute
   after a change here.
+- **A BrainSpace sync server** that you or someone you know runs ([how to run one](self-hosting.md)): enter its
+  address and sign in on the server's page, which opens in a window of the app, with your email address and
+  password or through a provider the server offers. Where the server allows it, you can create an account or have
+  a link to set a new password sent to you on that page. "Sign in with the browser" does the same in your browser, for providers that
+  do not allow signing in inside an app, and for password managers. Then choose a sync password (on the first
+  device) or enter it (on the others). Changes arrive within seconds. A server always encrypts.
+
+**Cloud storage and a server at once.** Setting up the server does not replace the folder or WebDAV sync, and the
+other way round: with both, both get all decks, cards, images, progress and reviews, and each has its own status,
+sync password and Disconnect. A device that has both passes on what one brings to the other, so a device that only
+uses the folder and one that only uses the server still end up the same, as long as one device with both syncs now
+and then. When one of the two cannot be reached, the other goes on.
 
 The first device starts the sync and sends everything. Each further device is connected to the same place: what is
 there is merged with what is on the device, and a copy of the device's database is saved first in `backups/` in the
@@ -164,8 +177,8 @@ password and the recovery key both lost, the data on the target cannot be read b
 data, and you can disconnect and start a new sync in an empty folder. Changing the password (Settings › Sync)
 keeps the recovery key and the other devices working. Without a sync password the target is not encrypted.
 
-Disconnect stops syncing on this device; its data and the files on the target stay. The sync password, a WebDAV
-password and the sync's state are stored in the database on this device and are left out of database backups, so a
+Disconnect stops syncing with that place on this device (and signs it out of a sync server); its data and what is on
+the target stay, and the other place, when set up, goes on. The sync passwords, a WebDAV password and the sync's state are stored in the database on this device and are left out of database backups, so a
 restored backup sets sync up anew.
 
 The files on the target are described in [sync-format.md](sync-format.md).

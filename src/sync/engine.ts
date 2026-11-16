@@ -12,7 +12,11 @@ import { sha256, type SyncMedia, type SyncTransport } from './transport'
 // - one `user` document: the learning progress and the reviews, which stay each user's own.
 //
 // `flush` writes what changed here into the documents (the database's triggers noted it, see Store.migrateSync);
-// `sync` exchanges updates with the target and writes what other devices changed into the database.
+// `sync` exchanges updates with a target and writes what other devices changed into the database.
+//
+// There can be several targets at once (cloud storage and a sync server), each with a name. All of them get
+// everything: what comes from one is passed on to the others, and a target that is new, or new to a document, gets
+// what it lacks of the document as it is here.
 //
 // How changes merge:
 // - a deck's or card's fields are entries of a Y.Map: of two changes to the same field one wins, changes to
@@ -27,6 +31,8 @@ const isDeckDoc = (docId: string): boolean => docId.startsWith('d-')
 
 const LOCAL = 'local'
 const REMOTE = 'remote'
+/** The name of the target when there is only one. */
+export const DEFAULT_TARGET = 'main'
 /** A document's log is folded into its state when it has this many entries. */
 const LOG_LIMIT = 200
 
@@ -65,7 +71,6 @@ interface Review {
 interface Loaded {
   id: string
   doc: Y.Doc
-  cursor: string | null
   logged: number
   lastLog: number
 }
@@ -213,13 +218,15 @@ export class SyncEngine {
   private changed: Changed = { decks: new Set(), cards: new Set(), reviews: new Set(), progress: new Set() }
   /** Deck documents whose images have to be looked at again. */
   private readonly mediaStale = new Set<string>()
-  /** Images known to be on the target, as `doc/hash`. */
+  /** Images known to be on a target, as `target/doc/hash`. */
   private readonly uploaded = new Set<string>()
   private readonly hashes = new Map<string, string>()
   /** Whether the documents are in memory. They are large, so they are only loaded when there is something to do. */
   private live = false
   /** Images that cards refer to and that neither this device nor the target has yet. */
   private mediaWaiting = true
+  /** The target whose updates are being applied. */
+  private from: string | null = null
 
   constructor(options: EngineOptions) {
     this.rows = new SyncRows(options.store)
@@ -239,7 +246,7 @@ export class SyncEngine {
       const doc = new Y.Doc()
       Y.applyUpdate(doc, stored.state, REMOTE)
       for (const entry of stored.log) Y.applyUpdate(doc, entry.data, REMOTE)
-      this.attach({ id: stored.docId, doc, cursor: stored.cursor, logged: stored.log.length, lastLog: stored.log.at(-1)?.id ?? 0 })
+      this.attach({ id: stored.docId, doc, logged: stored.log.length, lastLog: stored.log.at(-1)?.id ?? 0 })
     }
     for (const id of this.docs.keys()) if (isDeckDoc(id)) this.mediaStale.add(id)
     this.live = true
@@ -261,7 +268,7 @@ export class SyncEngine {
     const { doc, id } = loaded
     this.docs.set(id, loaded)
     doc.on('update', (update: Uint8Array, origin: unknown) => {
-      loaded.lastLog = this.rows.logUpdate(id, update, origin !== REMOTE)
+      loaded.lastLog = this.rows.logUpdate(id, update, origin === REMOTE ? this.from : null)
       loaded.logged++
     })
     if (id === USER_DOC) {
@@ -292,7 +299,7 @@ export class SyncEngine {
     if (existing) return existing
     const doc = new Y.Doc()
     this.rows.createDoc(id, Y.encodeStateAsUpdate(doc))
-    const loaded: Loaded = { id, doc, cursor: null, logged: 0, lastLog: 0 }
+    const loaded: Loaded = { id, doc, logged: 0, lastLog: 0 }
     this.attach(loaded)
     return loaded
   }
@@ -353,9 +360,17 @@ export class SyncEngine {
     return true
   }
 
-  /** Whether there is something to send: noted changes, or updates the target has not got. */
-  hasWork(): boolean {
-    return this.rows.tracking() && (this.rows.hasDirty() || this.rows.pending().size > 0)
+  /**
+   * Whether there is something to send: noted changes, or something one of the targets has not got (and may get:
+   * `canWrite` tells for a document shared for reading only that it stays here).
+   */
+  hasWork(targets: readonly { target: string; canWrite?: (doc: string) => boolean }[] = [{ target: DEFAULT_TARGET }]): boolean {
+    if (!this.rows.tracking()) return false
+    return this.rows.hasDirty() || targets.some((t) => this.waiting(t.target, t.canWrite))
+  }
+
+  private waiting(target: string, canWrite?: (doc: string) => boolean): boolean {
+    return this.rows.pendingDocs(target).some((doc) => canWrite?.(doc) ?? true)
   }
 
   private guarded<R>(fn: () => R): R {
@@ -684,36 +699,51 @@ export class SyncEngine {
   // --- with the target ---
 
   /**
-   * Exchanges changes with the target. The first time, what the target has is taken over first (cards with a uid
-   * known here are updated, the others added), then everything here is sent.
+   * Exchanges changes with a target. The first time, what the target has is taken over first (cards with a uid
+   * known here are updated, the others added), then everything here is sent. With several targets, each is synced
+   * under its own name; what one brings goes to the others at their next sync.
    */
-  async sync(transport: SyncTransport): Promise<SyncResult> {
-    const cursors = this.rows.cursors()
+  async sync(transport: SyncTransport, target: string = DEFAULT_TARGET): Promise<SyncResult> {
+    const cursors = this.rows.cursors(target)
     const ids = new Set([USER_DOC, ...(await transport.listDocs()), ...cursors.keys()])
-    const pulled: { id: string; updates: Uint8Array[]; cursor: string | null }[] = []
+    const pulled: { id: string; updates: Uint8Array[]; cursor: string | null; gone?: boolean }[] = []
     for (const id of ids) pulled.push({ id, ...(await transport.pull(id, cursors.get(id) ?? null)) })
 
     // nothing came and nothing is to be sent: the documents need not be loaded for that
-    const nothing = pulled.every((p) => !p.updates.length && p.cursor === (cursors.get(p.id) ?? null))
-    if (nothing && !this.live && !this.mediaWaiting && this.rows.tracking() && !this.rows.hasDirty() && !this.rows.pending().size) {
+    const nothing = pulled.every((p) => !p.updates.length && !p.gone && p.cursor === (cursors.get(p.id) ?? null))
+    if (nothing && !this.live && !this.mediaWaiting && this.rows.tracking() && !this.rows.hasDirty() && !this.waiting(target, transport.canWrite?.bind(transport))) {
       return { changed: false, pulled: 0, pushed: 0 }
     }
     this.open()
 
+    /** All the target has of a document, where this sync read it from the start. */
+    const theirs = new Map<string, Uint8Array[]>()
     const changed = this.guarded(() =>
       this.rows.transaction(() => {
         const first = !this.rows.tracking()
         // what changed here goes in before what others changed, so the documents merge the two
         if (!first) this.write(this.rows.takeDirty())
         this.changed = { decks: new Set(), cards: new Set(), reviews: new Set(), progress: new Set() }
-        for (const p of pulled) {
-          if (!p.updates.length && !this.docs.has(p.id)) continue
-          const loaded = this.ensure(p.id)
-          for (const update of p.updates) Y.applyUpdate(loaded.doc, update, REMOTE)
-          if (p.cursor !== loaded.cursor) {
-            this.rows.setCursor(p.id, p.cursor)
-            loaded.cursor = p.cursor
+        this.from = target
+        try {
+          for (const p of pulled) {
+            const known = this.docs.has(p.id)
+            if (!p.updates.length && !known) continue
+            const loaded = this.ensure(p.id)
+            if (p.gone) {
+              // no longer shared with this user: what is here becomes their own document, sent whole
+              this.rows.resend(target, p.id)
+              for (const key of this.uploaded) if (key.startsWith(`${target}/${p.id}/`)) this.uploaded.delete(key)
+              continue
+            }
+            // a document that comes from the target: only what is added to it here is sent there
+            if (!known) this.rows.setSent(target, p.id, 0)
+            else if (!cursors.get(p.id)) theirs.set(p.id, p.updates)
+            for (const update of p.updates) Y.applyUpdate(loaded.doc, update, REMOTE)
+            if (p.cursor !== (cursors.get(p.id) ?? null)) this.rows.setCursor(target, p.id, p.cursor)
           }
+        } finally {
+          this.from = null
         }
         const any = this.rows.applying(() => this.apply(this.changed))
         if (first) {
@@ -727,17 +757,51 @@ export class SyncEngine {
 
     await this.registerMedia()
     let pushed = 0
-    for (const [docId, pending] of this.rows.pending()) {
+    for (const [docId, pending] of this.rows.pending(target)) {
+      // shared for reading only: what was changed here stays here, and waits. It is not dropped, as later
+      // updates of this device build on it, should the user be allowed to write one day
+      if (transport.canWrite && !transport.canWrite(docId)) continue
+      if (pending.whole) {
+        const loaded = this.docs.get(docId)
+        if (!loaded) continue
+        const lastId = this.rows.lastLogId()
+        const update = this.lacking(loaded.doc, theirs.get(docId) ?? [])
+        if (update) {
+          await transport.push(docId, update)
+          pushed++
+        }
+        this.rows.setSent(target, docId, lastId)
+        continue
+      }
       await transport.push(docId, pending.updates.length === 1 ? pending.updates[0] : Y.mergeUpdates(pending.updates))
-      this.rows.pushed(docId, pending.lastId)
+      this.rows.setSent(target, docId, pending.lastId)
       pushed += pending.updates.length
     }
-    const fetched = await this.transferMedia(transport)
+    const fetched = await this.transferMedia(transport, target)
     for (const loaded of this.docs.values()) {
       if (transport.wantsSnapshot?.(loaded.id)) await transport.snapshot?.(loaded.id, Y.encodeStateAsUpdate(loaded.doc))
     }
     this.compact(false)
     return { changed: changed || fetched, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+  }
+
+  /** What a target that has `theirs` of a document lacks of it; null when it has everything. */
+  private lacking(doc: Y.Doc, theirs: readonly Uint8Array[]): Uint8Array | null {
+    if (!theirs.length) return Y.encodeStateAsUpdate(doc)
+    const there = new Y.Doc()
+    try {
+      for (const update of theirs) Y.applyUpdate(there, update)
+      const update = Y.encodeStateAsUpdate(doc, Y.encodeStateVector(there))
+      // the update always carries the deletions; whether it says anything new shows when it is applied
+      let news = false
+      there.on('update', () => {
+        news = true
+      })
+      Y.applyUpdate(there, update)
+      return news ? update : null
+    } finally {
+      there.destroy()
+    }
   }
 
   /** Folds long logs into the documents' states. */
@@ -749,12 +813,20 @@ export class SyncEngine {
     }
   }
 
-  /** For another target: it has to be read from the start, and needs everything that is here. */
-  retarget(): void {
-    this.open()
-    this.rows.transaction(() => this.rows.retarget(new Map([...this.docs.values()].map((d) => [d.id, Y.encodeStateAsUpdate(d.doc)]))))
-    this.uploaded.clear()
-    this.load()
+  /** Forgets a target: should it be set up again, it is read from the start and gets everything that is here. */
+  drop(target: string = DEFAULT_TARGET): void {
+    this.rows.transaction(() => this.rows.dropTarget(target))
+    for (const key of this.uploaded) if (key.startsWith(`${target}/`)) this.uploaded.delete(key)
+  }
+
+  /** Gives a target another name, keeping what is known about it. */
+  rename(from: string, to: string): void {
+    this.rows.transaction(() => this.rows.renameTarget(from, to))
+  }
+
+  /** The targets something is known about. */
+  targets(): string[] {
+    return this.rows.targets()
   }
 
   /** Ends the sync on this device: the documents go, the data stays. */
@@ -762,6 +834,19 @@ export class SyncEngine {
     this.rows.transaction(() => this.rows.forget())
     this.uploaded.clear()
     this.load()
+  }
+
+  /** The document of a top-level deck, by the deck's id in the database; null for a subdeck or an unknown deck. */
+  deckDoc(deckId: number): string | null {
+    const deck = this.rows.deckById(deckId)
+    return deck && deck.parent_id === null ? deckDocId(deck.uid) : null
+  }
+
+  /** The document's whole state, e.g. to replace what a target holds of it; null when there is no such document. */
+  state(docId: string): Uint8Array | null {
+    this.open()
+    const loaded = this.docs.get(docId)
+    return loaded ? Y.encodeStateAsUpdate(loaded.doc) : null
   }
 
   /** Whether this device has synced before. */
@@ -821,7 +906,7 @@ export class SyncEngine {
   }
 
   /** Sends the images the target lacks and fetches the ones missing here; whether any arrived. */
-  private async transferMedia(transport: SyncTransport): Promise<boolean> {
+  private async transferMedia(transport: SyncTransport, target: string): Promise<boolean> {
     if (!this.media) {
       this.mediaWaiting = false
       return false
@@ -836,20 +921,22 @@ export class SyncEngine {
       known.forEach((hash, name) => {
         if (!referenced.has(name)) return
         if (!this.media!.has(name)) fetch.push([name, hash])
-        else if (!this.uploaded.has(`${loaded.id}/${hash}`)) send.push([name, hash])
+        else if (!this.uploaded.has(`${target}/${loaded.id}/${hash}`)) send.push([name, hash])
       })
       if (!send.length && !fetch.length) continue
       const wanted = [...send, ...fetch].map(([, hash]) => hash)
       const there = await transport.hasMedia(loaded.id, wanted)
       const has = new Map(wanted.map((hash, i) => [hash, there[i]]))
+      const writable = transport.canWrite?.(loaded.id) ?? true
       for (const [name, hash] of send) {
         if (!has.get(hash)) {
+          if (!writable) continue
           // another image of that name than the document means: it stays here
           if ((await this.hash(name)) !== hash) continue
           await transport.putMedia(loaded.id, hash, this.media.read(name)!)
           has.set(hash, true)
         }
-        this.uploaded.add(`${loaded.id}/${hash}`)
+        this.uploaded.add(`${target}/${loaded.id}/${hash}`)
       }
       for (const [name, hash] of fetch) {
         const data = has.get(hash) ? await transport.getMedia(loaded.id, hash) : null
@@ -859,7 +946,7 @@ export class SyncEngine {
         }
         this.media.write(name, data)
         this.hashes.set(name, hash)
-        this.uploaded.add(`${loaded.id}/${hash}`)
+        this.uploaded.add(`${target}/${loaded.id}/${hash}`)
         fetched = true
       }
     }

@@ -2,7 +2,7 @@ import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQ
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
-import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
+import type { SyncConnect, SyncConnected, SyncInspect, SyncPlace, SyncServerInfo, SyncStatus, SyncTarget } from './sync'
 import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -398,9 +398,18 @@ export interface BrainSpaceApi {
   syncConnect(input: SyncConnect): Promise<SyncConnected>
   syncNow(): Promise<SyncStatus>
   /** Sets another sync password on an encrypted target; the recovery key and the other devices keep working. */
-  syncChangePassword(password: string): Promise<SyncStatus>
+  syncChangePassword(place: SyncPlace, password: string): Promise<SyncStatus>
   /** Ends sync on this device; the data here and on the target stays. */
-  syncDisconnect(): Promise<SyncStatus>
+  syncDisconnect(place: SyncPlace): Promise<SyncStatus>
+  /** Asks a BrainSpace sync server what it is and how one signs in. */
+  syncServerInfo(address: string): Promise<SyncServerInfo>
+  /**
+   * Shows the server's sign-in page, in a window of the app or in the browser, and waits until the user has signed
+   * in. Tells whether the account has synced data already; `syncConnect` then takes the sync password.
+   */
+  syncSignIn(address: string, how: 'window' | 'browser'): Promise<SyncInspect>
+  /** Gives up a sign-in that is waiting for the user. */
+  syncStopSignIn(): Promise<void>
   /** Called when the sync's status changes. Returns the unsubscribe function. */
   onSyncStatus(handler: (status: SyncStatus) => void): () => void
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */

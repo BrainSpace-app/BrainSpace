@@ -211,6 +211,9 @@ export interface CardSnapshot {
   variants: string | null
 }
 /** A random UUID (version 4) made by SQLite, for rows that are inserted without a uid. */
+/** The one sync target of databases from before there could be two. */
+export const LEGACY_SYNC_TARGET = 'legacy'
+
 const SQL_UUID = `(lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' ||
   substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))))`
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
@@ -525,8 +528,10 @@ export class Store {
    * Sync (see src/sync/): every deck, card and review has a uid, the id it has on every device. While sync is set up
    * (`tracking`), triggers note each changed row in `sync_dirty`, whatever wrote it (the window, an import, MCP, the
    * assistant); while the sync itself writes what other devices changed (`applying`), they note nothing.
-   * `sync_docs` and `sync_log` hold the Yjs documents: a state, and the updates since, of which the `pending` ones
-   * have not reached the sync target yet.
+   * `sync_docs` and `sync_log` hold the Yjs documents: a state, and the updates since. There can be several sync
+   * targets at once (cloud storage and a sync server): `sync_cursors` holds how far each has been read, `sync_sent`
+   * up to which log entry each has got a document. An update that came from a target (`source`) is not sent back to
+   * it, but goes to the others. A target without a `sync_sent` row for a document gets the whole document.
    */
   private migrateSync(missing: (table: string, column: string) => boolean): void {
     this.db.transaction(() => {
@@ -574,16 +579,27 @@ export class Store {
         ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sync_docs (
           doc_id TEXT PRIMARY KEY,
-          state  BLOB NOT NULL,
-          cursor TEXT          -- how far the sync target has been read
+          state  BLOB NOT NULL
         );
         CREATE TABLE IF NOT EXISTS sync_log (
           id      INTEGER PRIMARY KEY AUTOINCREMENT,
           doc_id  TEXT    NOT NULL,
           data    BLOB    NOT NULL,
-          pending INTEGER NOT NULL DEFAULT 0
+          source  TEXT             -- the target it came from, NULL when it was made here
         );
         CREATE INDEX IF NOT EXISTS sync_log_doc ON sync_log (doc_id, id);
+        CREATE TABLE IF NOT EXISTS sync_cursors (
+          target TEXT NOT NULL,
+          doc_id TEXT NOT NULL,
+          cursor TEXT,
+          PRIMARY KEY (target, doc_id)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_sent (
+          target  TEXT    NOT NULL,
+          doc_id  TEXT    NOT NULL,
+          last_id INTEGER NOT NULL,
+          PRIMARY KEY (target, doc_id)
+        ) WITHOUT ROWID;
         ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
         ${triggers('cards', [
           ['card', 'deck_id, front, back, tags, variants, created_at'],
@@ -591,6 +607,21 @@ export class Store {
         ])}
         ${triggers('revlog', [['review', 'card_id, rating, reviewed_at, state_before, state_after, due']])}
       `)
+      // From when there was one target only, with its cursor and a `pending` mark in these tables: it becomes the
+      // target LEGACY_SYNC_TARGET, which the app then names (main/sync.ts).
+      if (missing('sync_log', 'source')) {
+        this.db.exec(`
+          ALTER TABLE sync_log ADD COLUMN source TEXT;
+          UPDATE sync_log SET source = '${LEGACY_SYNC_TARGET}' WHERE pending = 0;
+          INSERT INTO sync_cursors (target, doc_id, cursor) SELECT '${LEGACY_SYNC_TARGET}', doc_id, cursor FROM sync_docs;
+          INSERT INTO sync_sent (target, doc_id, last_id)
+            SELECT '${LEGACY_SYNC_TARGET}', d.doc_id,
+              IFNULL((SELECT MIN(l.id) - 1 FROM sync_log l WHERE l.doc_id = d.doc_id AND l.pending = 1), (SELECT IFNULL(MAX(id), 0) FROM sync_log))
+            FROM sync_docs d;
+          ALTER TABLE sync_log DROP COLUMN pending;
+          ALTER TABLE sync_docs DROP COLUMN cursor;
+        `)
+      }
     })()
   }
 

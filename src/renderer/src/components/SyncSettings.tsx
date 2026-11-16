@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { SyncInspect, SyncStatus } from '../../../shared/sync'
+import type { SyncInspect, SyncPlace, SyncPlaceStatus, SyncServerInfo, SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -10,19 +10,53 @@ type Kind = 'folder' | 'webdav'
 const time = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 /** What the status row says, and its color. */
-function summary(status: SyncStatus): { text: string; look: string } {
+function summary(status: SyncPlaceStatus): { text: string; look: string } {
   if (status.state === 'syncing') return { text: 'Syncing…', look: styles.busy }
   if (status.state === 'error') return { text: 'Not synced', look: styles.failed }
   if (!status.lastSync) return { text: 'Not synced yet', look: '' }
   return { text: status.pending ? `Changes waiting · last sync ${time(status.lastSync)}` : `Up to date · last sync ${time(status.lastSync)}`, look: styles.ok }
 }
 
-/** The Settings section for syncing across devices: choose a folder or a WebDAV server, see the status, disconnect. */
+/**
+ * The Settings sections for syncing across devices. There are two places to sync with, each set up on its own:
+ * cloud storage (a folder or a WebDAV server) and a BrainSpace sync server. With both, both get everything.
+ */
 export function SyncSettings({ notify }: { notify: Notify }) {
   const [status, setStatus] = useState<SyncStatus | null>(null)
+  const run = useRun(notify)
+
+  useEffect(() => {
+    void run(async () => setStatus(await window.api.syncStatus()))
+    return window.api.onSyncStatus(setStatus)
+  }, [run])
+
+  if (!status) return null
+  return (
+    <>
+      <PlaceSettings place="cloud" status={status.cloud} both={!!status.server.target} onStatus={setStatus} notify={notify} />
+      <PlaceSettings place="server" status={status.server} both={!!status.cloud.target} onStatus={setStatus} notify={notify} />
+    </>
+  )
+}
+
+interface PlaceProps {
+  place: SyncPlace
+  status: SyncPlaceStatus
+  /** Whether the other place is set up as well. */
+  both: boolean
+  onStatus: (status: SyncStatus) => void
+  notify: Notify
+}
+
+/** One of the two places: set it up, see its status, disconnect it. */
+function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: PlaceProps) {
+  const title = place === 'server' ? 'Sync server' : 'Sync'
   const [kind, setKind] = useState<Kind>('folder')
   const [found, setFound] = useState<SyncInspect | null>(null)
   const [webdav, setWebdav] = useState({ url: '', user: '', password: '' })
+  const [address, setAddress] = useState('')
+  const [serverInfo, setServerInfo] = useState<SyncServerInfo | null>(null)
+  const [signingIn, setSigningIn] = useState(false)
   const [encrypt, setEncrypt] = useState(false)
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
@@ -31,11 +65,6 @@ export function SyncSettings({ notify }: { notify: Notify }) {
   const [changing, setChanging] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const run = useRun(notify)
-
-  useEffect(() => {
-    void run(async () => setStatus(await window.api.syncStatus()))
-    return window.api.onSyncStatus(setStatus)
-  }, [run])
 
   /** Runs an action that takes a while, with the buttons disabled meanwhile. */
   const work = (action: () => Promise<unknown>): void => {
@@ -49,8 +78,6 @@ export function SyncSettings({ notify }: { notify: Notify }) {
     setRepeat('')
     setEncrypt(false)
   }
-
-  if (!status) return null
 
   const recovery = recoveryKey && (
     <div className={styles.recovery}>
@@ -82,9 +109,9 @@ export function SyncSettings({ notify }: { notify: Notify }) {
     const { text, look } = summary(status)
     return (
       <section className="panel settings">
-        <h2>Sync</h2>
+        <h2>{title}</h2>
         {recovery}
-        <SettingRow label={status.target.kind === 'folder' ? 'Folder' : 'WebDAV'}>
+        <SettingRow label={status.target.kind === 'folder' ? 'Folder' : status.target.kind === 'webdav' ? 'WebDAV' : 'Server'}>
           <code className={`selectable ${styles.path}`}>
             {status.target.kind === 'folder' ? status.target.path : `${status.target.url} (${status.target.user})`}
           </code>
@@ -106,7 +133,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
               disabled={busy || !password || password !== repeat}
               onClick={() =>
                 work(async () => {
-                  setStatus(await window.api.syncChangePassword(password))
+                  setStatus(await window.api.syncChangePassword(place, password))
                   setChanging(false)
                   reset()
                   notify('Sync password changed. Your other devices and the recovery key keep working.')
@@ -142,13 +169,17 @@ export function SyncSettings({ notify }: { notify: Notify }) {
         <div className={styles.actions}>
           {leaving ? (
             <>
-              <span className="muted small">This device stops syncing. Your data here and on the sync target stays.</span>
+              <span className="muted small">
+                {place === 'server'
+                  ? `This device signs out of the server${both ? ' and keeps syncing through your cloud storage' : ' and stops syncing'}. Your data here and on the server stays.`
+                  : `This device stops syncing here${both ? ' and keeps syncing with the server' : ''}. Your data here and on the sync target stays.`}
+              </span>
               <button
                 className="small-button danger"
                 disabled={busy}
                 onClick={() =>
                   work(async () => {
-                    setStatus(await window.api.syncDisconnect())
+                    setStatus(await window.api.syncDisconnect(place))
                     setLeaving(false)
                     setRecoveryKey(null)
                     reset()
@@ -171,31 +202,48 @@ export function SyncSettings({ notify }: { notify: Notify }) {
     )
   }
 
-  const mismatch = !found?.exists && encrypt && password !== repeat
-  const needsPassword = found?.encrypted || (!found?.exists && encrypt)
+  // a new target with a password to choose: a server is always encrypted, a folder or WebDAV when wanted
+  const creating = !!found && !found.exists && (encrypt || found.target.kind === 'server')
+  const mismatch = creating && password !== repeat
+  const needsPassword = found?.encrypted || creating
+  const signIn = (how: 'window' | 'browser'): void => {
+    setSigningIn(true)
+    work(async () => {
+      try {
+        reset()
+        setFound(await window.api.syncSignIn(address, how))
+      } finally {
+        setSigningIn(false)
+      }
+    })
+  }
   return (
     <section className="panel settings">
-      <h2>Sync</h2>
+      <h2>{title}</h2>
       <p className={`muted small ${styles.intro}`}>
-        Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a
-        cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …) or a WebDAV server such as Nextcloud.
-        BrainSpace works as before without it. Settings and assistant conversations are not synced.
+        {place === 'server'
+          ? `A BrainSpace sync server keeps your decks, cards, images and learning progress the same on all your devices. Everything is encrypted on this device before it goes there. ${
+              both ? 'It gets everything your cloud storage gets; the two are kept the same.' : 'You can use it on its own or together with the sync through a folder or WebDAV: then both get everything.'
+            }`
+          : 'Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …) or a WebDAV server such as Nextcloud. BrainSpace works as before without it. Settings and assistant conversations are not synced.'}
       </p>
-      <SettingRow label="Sync through">
-        <Segmented
-          value={kind}
-          options={[
-            ['folder', 'A folder'],
-            ['webdav', 'WebDAV']
-          ]}
-          onChange={(next) => {
-            setKind(next)
-            reset()
-          }}
-        />
-      </SettingRow>
+      {place === 'cloud' && (
+        <SettingRow label="Sync through">
+          <Segmented
+            value={kind}
+            options={[
+              ['folder', 'A folder'],
+              ['webdav', 'WebDAV']
+            ]}
+            onChange={(next) => {
+              setKind(next)
+              reset()
+            }}
+          />
+        </SettingRow>
+      )}
 
-      {kind === 'folder' ? (
+      {place === 'server' ? null : kind === 'folder' ? (
         <SettingRow label="Folder">
           {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.path}</code>}
           <button
@@ -214,7 +262,61 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             {found ? 'Choose another…' : 'Choose folder…'}
           </button>
         </SettingRow>
-      ) : (
+      ) : null}
+      {place === 'server' ? (
+        <>
+          <SettingRow label="Address">
+            <input
+              className={styles.input}
+              type="url"
+              value={address}
+              placeholder="https://sync.example.org"
+              onChange={(e) => {
+                setAddress(e.target.value)
+                setServerInfo(null)
+                reset()
+              }}
+            />
+            <button className="small-button" disabled={busy || !address.trim()} onClick={() => work(async () => setServerInfo(await window.api.syncServerInfo(address)))}>
+              Check
+            </button>
+          </SettingRow>
+          {serverInfo && !found && (
+            <SettingRow label="Account">
+              {signingIn ? (
+                <>
+                  <span className={`${styles.state} ${styles.busy}`}>Waiting for you to sign in…</span>
+                  <button className="small-button" onClick={() => void window.api.syncStopSignIn()}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button className="small-button" disabled={busy} onClick={() => signIn('window')}>
+                    Sign in…
+                  </button>
+                  <button className="small-button" disabled={busy} onClick={() => signIn('browser')} title="For providers that do not allow signing in inside an app, and for password managers">
+                    Sign in with the browser
+                  </button>
+                  <span className="muted small">
+                    {[
+                      serverInfo.local && (serverInfo.registration ? 'with your email and password, or create an account' : 'with your email and password'),
+                      ...serverInfo.providers.map((name) => `through ${name}`)
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </span>
+                </>
+              )}
+            </SettingRow>
+          )}
+          {found && found.target.kind === 'server' && (
+            <SettingRow label="Account">
+              <code className={`selectable ${styles.path}`}>{found.target.user}</code>
+            </SettingRow>
+          )}
+        </>
+      ) : kind === 'folder' ? null : (
         <>
           <SettingRow label="Address">
             <input
@@ -258,13 +360,17 @@ export function SyncSettings({ notify }: { notify: Notify }) {
       {found && (
         <>
           <p className={`muted small ${styles.note}`}>
-            {found.exists
+            {found.target.kind === 'server'
+              ? found.exists
+                ? 'This account has synced data. Enter its sync password or recovery key; the data is merged with what is on this device.'
+                : 'Choose a sync password. Everything is encrypted with it on this device before it goes to the server, which cannot read it. It is not the password of your account.'
+              : found.exists
               ? found.encrypted
                 ? 'There is encrypted BrainSpace data here. Enter its sync password or recovery key to join; it is merged with what is on this device.'
                 : 'There is BrainSpace data here. It is merged with what is on this device; a copy of your database is kept first.'
               : 'Nothing is here yet: this device starts the sync. Then connect your other devices to the same place.'}
           </p>
-          {!found.exists && (
+          {!found.exists && found.target.kind !== 'server' && (
             <SettingRow label="Encryption">
               <label className="switch">
                 <input type="checkbox" checked={encrypt} onChange={(e) => setEncrypt(e.target.checked)} />
@@ -280,13 +386,13 @@ export function SyncSettings({ notify }: { notify: Notify }) {
                 className={styles.input}
                 type="password"
                 value={password}
-                placeholder={found.encrypted ? 'Sync password or recovery key' : 'Choose a sync password'}
+                placeholder={creating ? 'Choose a sync password' : 'Sync password or recovery key'}
                 onChange={(e) => setPassword(e.target.value)}
               />
-              {!found.exists && <input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
+              {creating && <input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
             </SettingRow>
           )}
-          {!found.exists && encrypt && (
+          {creating && (
             <p className={`muted small ${styles.note}`}>
               You need this password on each device. If you lose it and the recovery key shown next, the data on the sync target
               cannot be read any more; what is on your devices stays.
@@ -298,7 +404,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
               disabled={busy || (needsPassword && !password) || mismatch}
               onClick={() =>
                 work(async () => {
-                  const target = kind === 'webdav' && found.target.kind === 'webdav' ? { ...found.target, password: webdav.password } : found.target
+                  const target = found.target.kind === 'webdav' ? { ...found.target, password: webdav.password } : found.target
                   const connected = await window.api.syncConnect({ target, password: needsPassword ? password : null })
                   setStatus(connected.status)
                   setRecoveryKey(connected.recoveryKey)

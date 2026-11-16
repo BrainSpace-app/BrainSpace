@@ -1,0 +1,147 @@
+# Running a BrainSpace sync server
+
+The sync server lets your BrainSpace apps sync without a cloud folder (or next to one: an app can sync with a folder
+or WebDAV and with the server at once). It is a small Go service in [`server/`](../server). Everything it stores is encrypted by the apps
+with each user's sync password: whoever runs the server can see accounts, how many decks and devices there are, sizes
+and times, but no card, image or deck name.
+
+You need a computer that your devices can reach, Docker with Compose, and an address with HTTPS.
+
+## Start
+
+```sh
+git clone https://github.com/BrainSpace-app/BrainSpace.git
+cd BrainSpace/server
+cp .env.example .env          # set PUBLIC_URL to the address your devices use
+docker compose up -d
+docker compose exec server brainspace-sync user add ada ada@example.org   # asks for a password (at least 10 characters)
+```
+
+Then, in BrainSpace: Settings › Sync › BrainSpace server, enter the address, sign in, and choose a sync password.
+
+This runs one container with the built-in database (SQLite). Accounts, documents and images are in the volume `data`.
+The server runs its database migrations itself when it starts.
+
+### With Postgres
+
+```sh
+# in .env: DB_PASSWORD=<a long random password>
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+```
+
+Accounts and documents then go to Postgres (volume `db`); images stay in `data`. The server waits for Postgres to be
+ready. Use the same two `-f` options for every later `docker compose` command. SQLite is enough for a household, a
+study group or a school; Postgres is for those who run it anyway or want several server instances.
+
+## HTTPS
+
+Apps refuse a server that is not `https://`, except on the same computer. Either put a reverse proxy in front, for
+example [Caddy](https://caddyserver.com), which gets a certificate by itself:
+
+```
+sync.example.org {
+    reverse_proxy localhost:8080 {
+        flush_interval -1
+    }
+}
+```
+
+(`flush_interval -1` passes the server's change notifications on at once; with nginx use `proxy_buffering off`.) Or
+let the server serve HTTPS itself: put the certificate and its key into `config/` next to `docker-compose.yml` and set
+`TLS_CERT=/config/cert.pem` and `TLS_KEY=/config/key.pem` in `.env`.
+
+## Who may sign in
+
+Without a configuration file there are accounts with passwords, which you add with `user add`. People sign in with
+their email address or their user name. For more, copy
+[`config.example.yaml`](../server/config.example.yaml) to `config/config.yaml` and restart:
+
+```yaml
+auth:
+  local:
+    enabled: true          # accounts with an email address and a password on this server
+    registration: false    # true: anyone who reaches the server can create an account on the sign-in page
+  oidc:
+    enabled: true
+    providers:
+      - id: company
+        name: Company account
+        issuer: https://id.example.org/realms/main
+        client_id: brainspace
+        client_secret_env: OIDC_COMPANY_SECRET   # set it in .env
+        scopes: [openid, email, profile]
+        create_users: true                        # false: only people who have an account here already
+```
+
+- `auth.local.enabled: false` removes the password form; `auth.oidc.enabled: false` removes all providers. At least
+  one way must be enabled, or the server does not start.
+- Each provider gets a button on the sign-in page. At the provider, register a confidential client with the redirect
+  address `<PUBLIC_URL>/oidc/<id>/callback`.
+- The first sign-in through a provider creates an account named after the provider's `preferred_username` (or the
+  email's first part); a taken name gets a number. An account is tied to the provider's issuer and subject, never to
+  an email address.
+
+### Mail: confirming addresses and forgotten passwords
+
+Set the `SMTP_…` values in `.env` (see [`.env.example`](../server/.env.example)) and the server can send mail. Then:
+
+- The sign-in page has "Forgot your password?": the server sends a link to the account's address that sets a new
+  password. The link works once, for an hour; setting the password signs the account out on all devices.
+- Someone who creates an account themselves (with `registration: true`) gets a link to confirm their address and can
+  sign in after opening it. An address you give with `user add` or `user email` needs no confirming.
+- The pages say the same whether or not an address has an account, and send at most one mail a minute to an address.
+
+Without SMTP the server sends nothing: you set forgotten passwords with `user passwd`, and addresses are taken as
+given. With open registration, set up mail.
+
+The app shows the server's sign-in page in a window of its own. Some providers (Google, for one) refuse to work
+inside an app window: "Sign in with the browser" in the app does the same in the system's browser.
+
+## Accounts
+
+```sh
+docker compose exec server brainspace-sync user list
+docker compose exec server brainspace-sync user add <name> [email]
+docker compose exec server brainspace-sync user email <name> <email>   # the address to sign in and reset the password with
+docker compose exec server brainspace-sync user passwd <name>
+docker compose exec server brainspace-sync user disable <name>    # blocks the account and signs it out everywhere
+docker compose exec server brainspace-sync user enable <name>
+```
+
+The account's password is not the sync password. A new account password, set by you or through the link in a mail,
+lets the user sign in again; it does not open their data. If a user loses both their sync password and their recovery key, what the server holds for them
+cannot be read by anyone. Their devices still have their data and can start anew.
+
+## Limits
+
+In `.env`: `MAX_UPLOAD_MB` (default 64) is the largest single upload, an image or one large change. `QUOTA_MB`
+(default 2048, 0 for none) is what the decks a user owns may hold in all.
+
+## Backup
+
+Back up the volume `data` (the database file `brainspace-sync.db` and the folder `media/`), and with Postgres the
+database too:
+
+```sh
+docker compose stop server
+docker run --rm -v server_data:/data -v "$PWD":/backup alpine tar czf /backup/brainspace-data.tar.gz -C /data .
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml exec db pg_dump -U brainspace brainspace > brainspace.sql   # with Postgres
+docker compose start server
+```
+
+(The volume's name starts with the folder's name, here `server_`; `docker volume ls` shows it.) A backup holds only
+encrypted content. Every device also has its user's full data, so a lost server loses no cards: set a new one up and
+connect the devices again.
+
+## Update
+
+```sh
+git pull
+docker compose build
+docker compose up -d
+```
+
+## What the server is made of
+
+[`server/openapi.yaml`](../server/openapi.yaml) describes its API. It is AGPL-3.0-or-later like BrainSpace; the
+licenses of the libraries it is built from are in the image under `/licenses`.

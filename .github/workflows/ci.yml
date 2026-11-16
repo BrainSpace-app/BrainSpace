@@ -182,9 +182,86 @@ jobs:
           # counts against the account's storage; the release job has copied a tag's packages by then
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 3 || 1 }}
 
+  # the sync server (server/, Go): its own tests on SQLite and Postgres, the licenses of what it is built from, its
+  # Docker image, and the app's tests against the real server
+  server:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: sync server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: brainspace
+          POSTGRES_USER: brainspace
+          POSTGRES_PASSWORD: brainspace
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U brainspace" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Format, vet and test
+        working-directory: server
+        env:
+          TEST_DATABASE_URL: postgres://brainspace:brainspace@localhost:5432/brainspace?sslmode=disable
+        run: |
+          unformatted=$(gofmt -l .)
+          [ -z "$unformatted" ] || { echo "::error::gofmt: $unformatted"; exit 1; }
+          go vet ./...
+          # one package at a time: the Postgres tests share one database
+          go test -p 1 ./...
+
+      # a dependency under a license outside this list fails the job (the Dockerfile checks the same)
+      - name: Licenses
+        working-directory: server
+        run: |
+          go install github.com/google/go-licenses/v2@v2.0.1
+          go-licenses check ./... --ignore github.com/BrainSpace-app/BrainSpace/server \
+            --allowed_licenses=MIT,BSD-2-Clause,BSD-3-Clause,ISC,Apache-2.0,MPL-2.0
+
+      - name: Docker image
+        run: docker build -t brainspace-sync server
+
+      # the image starts with the built-in database and answers
+      - name: Start check
+        run: |
+          docker run -d --name sync -p 8080:8080 -e PUBLIC_URL=http://localhost:8080 brainspace-sync
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/v1/info && break; sleep 1; done
+          curl -fsS http://localhost:8080/api/v1/info | grep -q brainspace-sync
+          docker exec -e PASSWORD=a-long-password sync brainspace-sync user add ada
+          docker rm -f sync
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The app against the server
+        run: |
+          (cd server && go build -o "$RUNNER_TEMP/brainspace-sync" ./cmd/brainspace-sync)
+          BRAINSPACE_SYNC_SERVER="$RUNNER_TEMP/brainspace-sync" pnpm vitest run src/sync/__tests__/server.test.ts src/main/__tests__/syncServer.test.ts
+
   check:
     name: Check
-    needs: [changes, build]
+    needs: [changes, build, server]
     # also after a failure or a cancellation, which would otherwise skip this job and count as passed
     if: always()
     runs-on: ubuntu-24.04
@@ -194,10 +271,12 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
           BUILD: ${{ needs.build.result }}
+          SERVER: ${{ needs.server.result }}
         run: |
-          echo "changes=$CHANGES code=$CODE build=$BUILD"
+          echo "changes=$CHANGES code=$CODE build=$BUILD server=$SERVER"
           [ "$CHANGES" = success ] || exit 1
           [ "$BUILD" = success ] || { [ "$CODE" = false ] && [ "$BUILD" = skipped ]; }
+          [ "$SERVER" = success ] || { [ "$CODE" = false ] && [ "$SERVER" = skipped ]; }
 
   release:
     needs: build

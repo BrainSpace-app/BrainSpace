@@ -15,8 +15,9 @@ once there are enough of them (it can be switched off in Settings).
 - A study assistant that explains topics, quizzes you and creates flashcards using your Claude subscription
 - Voice quizzes on macOS using OpenAI (API key configured in Settings)
 - An optional MCP server for external AI assistants, enabled in Settings
-- Optional sync across devices through a cloud folder (iCloud Drive, Dropbox, …) or WebDAV, end-to-end encrypted with a
-  sync password if you set one ([how it works](docs/usage.md#sync-across-devices))
+- Optional sync across devices through a cloud folder (iCloud Drive, Dropbox, …), WebDAV or a
+  [sync server you run yourself](docs/self-hosting.md), end-to-end encrypted with a sync password
+  ([how it works](docs/usage.md#sync-across-devices))
 
 Not yet supported: filtered decks, preview mode and the load balancer.
 

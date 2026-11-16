@@ -95,3 +95,22 @@ files and when they are written.
   "check": { "nonce": "<base64>", "data": "<base64>" }
 }
 ```
+
+## On a BrainSpace sync server
+
+A sync server ([self-hosting.md](self-hosting.md), API in `server/openapi.yaml`) holds the same documents with the
+same encrypted blobs, always encrypted. What differs from a folder:
+
+- Updates are kept per document in the order they arrive, each with a number; a device remembers the last number it
+  read. A snapshot is an update like any other (kind `update`) that replaces the ones up to its number.
+- The user's keys (`/api/v1/keys`) are the `keys.json` above plus a key pair: `publicKey` (ECDH P-256, the raw point
+  in base64), which the server hands to other users, and `privateKey` (PKCS #8, encrypted with the vault key,
+  additional data `brainspace-private-key`).
+- Every member of a document has their own copies of its keys. The owner's and their devices' are wrapped with the
+  vault key (`BSK1`, as above). A copy for someone the document is shared with is `BSK2`: a public key made for this
+  one wrapping (65 bytes), a 12-byte nonce, and the document key encrypted with AES-256-GCM under
+  HKDF-SHA-256(ECDH(that key, the member's key), salt of 32 zero bytes, info `key|<doc>|<key id>`), with the same
+  info as additional data.
+- The key to write with is the document's newest. When sharing ends, the owner makes a new key, gives the remaining
+  members their copies, and replaces the document's updates by a snapshot under it.
+- A key's short code, shown to compare before sharing, is the first 8 bytes of the SHA-256 of the public key, in hex.

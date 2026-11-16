@@ -2,10 +2,12 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SyncStatus } from '../../../shared/sync'
+import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
 import { SyncSettings } from './SyncSettings'
 
-const OFF: SyncStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0 }
+const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0 }
+const OFF: SyncStatus = { cloud: NONE, server: NONE }
+const SERVER = { kind: 'server' as const, url: 'https://sync.example.org', user: 'ada' }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
 
 let root: Root
@@ -36,7 +38,7 @@ beforeEach(async () => {
     syncStatus: vi.fn(() => Promise.resolve(OFF)),
     onSyncStatus: vi.fn(() => () => {}),
     syncChooseFolder: vi.fn(() => Promise.resolve({ target: FOLDER, exists: false, encrypted: false })),
-    syncConnect: vi.fn(() => Promise.resolve({ status: { ...OFF, target: FOLDER, encrypted: true, state: 'idle', lastSync: 1 }, recoveryKey: 'AAAA-BBBB' })),
+    syncConnect: vi.fn(() => Promise.resolve({ status: { ...OFF, cloud: { ...NONE, target: FOLDER, encrypted: true, state: 'idle', lastSync: 1 } }, recoveryKey: 'AAAA-BBBB' })),
     syncDisconnect: vi.fn(() => Promise.resolve(OFF)),
     copyText: vi.fn(() => Promise.resolve())
   }
@@ -76,8 +78,62 @@ describe('the Sync settings', () => {
 
     await click('Disconnect…')
     await click('Disconnect')
-    expect(api.syncDisconnect).toHaveBeenCalled()
+    expect(api.syncDisconnect).toHaveBeenCalledWith('cloud')
     expect(host.textContent).toContain('Keeps your decks')
+  })
+
+  it('signs in to a BrainSpace server and sets the sync password there', async () => {
+    api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: ['Company'] }))
+    api.syncSignIn = vi.fn(() => Promise.resolve({ target: SERVER, exists: false, encrypted: true }))
+    api.syncConnect.mockResolvedValueOnce({ status: { ...OFF, server: { ...NONE, target: SERVER, encrypted: true, state: 'idle', lastSync: 1 } }, recoveryKey: 'CCCC-DDDD' })
+    // the server has a section of its own, next to the one for a folder or WebDAV
+    expect(host.textContent).toContain('together with the sync through a folder or WebDAV')
+    await type('https://sync.example.org', 'sync.example.org')
+    await click('Check')
+    expect(host.textContent).toContain('with your email and password, through Company')
+    await click('Sign in…')
+    expect(api.syncSignIn).toHaveBeenCalledWith('sync.example.org', 'window')
+    expect(host.textContent).toContain('ada')
+    expect(host.textContent).toContain('It is not the password of your account')
+    // a server is always encrypted: no switch, and no start without a password
+    expect(host.querySelector('input[type="checkbox"]')).toBeNull()
+    expect(button('Start syncing').disabled).toBe(true)
+    await type('Choose a sync password', 'secret')
+    await type('Repeat it', 'secret')
+    await click('Start syncing')
+    expect(api.syncConnect).toHaveBeenLastCalledWith({ target: SERVER, password: 'secret' })
+    expect(host.textContent).toContain('CCCC-DDDD')
+    expect(host.textContent).toContain('https://sync.example.org (ada)')
+    // the folder can still be set up
+    expect(button('Choose folder…')).toBeTruthy()
+  })
+
+  it('shows both when cloud storage and a server are set up, and disconnects one of them', async () => {
+    const BOTH: SyncStatus = {
+      cloud: { ...NONE, target: FOLDER, state: 'idle', lastSync: 1 },
+      server: { ...NONE, target: SERVER, encrypted: true, state: 'error', lastSync: 1, error: 'The server cannot be reached.' }
+    }
+    api.syncStatus.mockResolvedValue(BOTH)
+    api.syncDisconnect.mockResolvedValue({ ...BOTH, server: NONE })
+    act(() => root.unmount())
+    root = createRoot(host)
+    act(() => root.render(<SyncSettings notify={() => {}} />))
+    await flush()
+    expect([...host.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Sync', 'Sync server'])
+    expect(host.textContent).toContain('/cloud/BrainSpace')
+    expect(host.textContent).toContain('Up to date')
+    expect(host.textContent).toContain('https://sync.example.org (ada)')
+    expect(host.textContent).toContain('The server cannot be reached.')
+
+    const leave = [...host.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Disconnect…')
+    expect(leave).toHaveLength(2)
+    act(() => leave[1].click())
+    await flush()
+    expect(host.textContent).toContain('keeps syncing through your cloud storage')
+    await click('Disconnect')
+    expect(api.syncDisconnect).toHaveBeenCalledWith('server')
+    expect(host.textContent).toContain('/cloud/BrainSpace')
+    expect(host.textContent).toContain('A BrainSpace sync server keeps your decks')
   })
 
   it('asks for the password of an encrypted target and sends none for a plain new one', async () => {

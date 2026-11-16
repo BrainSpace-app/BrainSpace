@@ -1,0 +1,368 @@
+import { EncryptedCodec, type KeyStore, type VaultStore } from './crypto'
+import type { Pulled, SyncTransport } from './transport'
+import { sha256 } from './transport'
+
+// BrainSpace's own sync server (server/ in this repository) as a sync target, with fetch only. The server stores
+// what the apps encrypt: it never sees a card, an image or a key in the clear. Its API is described in
+// server/openapi.yaml.
+
+export interface Tokens {
+  access: string
+  refresh: string
+}
+
+/** What a server says about itself before anyone signs in. */
+export interface ServerInfo {
+  /** The address as it is used from now on. */
+  url: string
+  local: boolean
+  registration: boolean
+  /** The names of the OpenID Connect providers users can sign in with. */
+  providers: string[]
+}
+
+/** Thrown when the server no longer accepts this device's sign-in: the user has to sign in again. */
+export class SignedOutError extends Error {
+  constructor() {
+    super('This device is signed out of the sync server. Disconnect and sign in again.')
+  }
+}
+
+/** The server's address as it is used, or an error: tokens and data must not travel unencrypted. */
+export function serverUrl(value: string): string {
+  let url: URL
+  try {
+    url = new URL(/^[a-z]+:\/\//i.test(value.trim()) ? value.trim() : `https://${value.trim()}`)
+  } catch {
+    throw new Error('Enter the address of the sync server, e.g. https://sync.example.org')
+  }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('The address of the sync server must start with https://')
+  url.hash = ''
+  url.search = ''
+  return url.href.replace(/\/+$/, '')
+}
+
+const unreachable = (e: unknown): Error => new Error(`The sync server cannot be reached: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
+
+/** Asks a server what it is and how one signs in. */
+export async function serverInfo(address: string, request: typeof fetch = fetch): Promise<ServerInfo> {
+  const url = serverUrl(address)
+  let response: Response
+  try {
+    response = await request(`${url}/api/v1/info`)
+  } catch (e) {
+    throw unreachable(e)
+  }
+  const info = response.ok ? ((await response.json().catch(() => null)) as { name?: string; api?: number; auth?: { local?: boolean; registration?: boolean; oidc?: { name: string }[] } } | null) : null
+  if (info?.name !== 'brainspace-sync') throw new Error('There is no BrainSpace sync server at this address.')
+  if ((info.api ?? 0) > 1) throw new Error('This sync server is newer than this BrainSpace. Update BrainSpace to use it.')
+  return { url, local: !!info.auth?.local, registration: !!info.auth?.registration, providers: (info.auth?.oidc ?? []).map((p) => p.name) }
+}
+
+// --- signing in (authorization code with PKCE, see server/internal/server/auth.go) ---
+
+const base64url = (data: Uint8Array): string => btoa(String.fromCharCode(...data)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const base64 = (data: Uint8Array): string => btoa(String.fromCharCode(...data))
+const fromBase64 = (value: string): Uint8Array => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
+const fromHex = (value: string): Uint8Array => new Uint8Array(value.match(/../g)?.map((b) => parseInt(b, 16)) ?? [])
+
+/** A sign-in the app starts: the page to open, and what turns the server's answer into tokens. */
+export interface SignIn {
+  /** The server's sign-in page, to open in a window. */
+  page: string
+  state: string
+  /** Exchanges the code the server sent back to `redirectUri`. */
+  finish(code: string): Promise<Tokens>
+}
+
+export async function startSignIn(url: string, redirectUri: string, request: typeof fetch = fetch): Promise<SignIn> {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
+  const state = base64url(crypto.getRandomValues(new Uint8Array(16)))
+  const challenge = base64url(fromHex(await sha256(new TextEncoder().encode(verifier))))
+  const query = new URLSearchParams({ response_type: 'code', client_id: 'brainspace', redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: 'S256' })
+  return {
+    page: `${url}/authorize?${query.toString()}`,
+    state,
+    finish: (code) => tokenRequest(url, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri }, request)
+  }
+}
+
+async function tokenRequest(url: string, form: Record<string, string>, request: typeof fetch): Promise<Tokens> {
+  let response: Response
+  try {
+    response = await request(`${url}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() })
+  } catch (e) {
+    throw unreachable(e)
+  }
+  if (response.status === 400) throw new SignedOutError()
+  if (!response.ok) throw new Error(`The sync server answered ${response.status} when signing in.`)
+  const tokens = (await response.json()) as { access_token: string; refresh_token: string }
+  return { access: tokens.access_token, refresh: tokens.refresh_token }
+}
+
+// --- requests ---
+
+export interface ClientOptions {
+  url: string
+  tokens: Tokens
+  /** Called with the new tokens whenever they were renewed, to keep them. */
+  onTokens: (tokens: Tokens) => void
+  fetch?: typeof fetch
+}
+
+/** Requests to the server's API as the signed-in user; renews the access token when it has run out. */
+export class ServerClient {
+  private tokens: Tokens
+  private readonly request: typeof fetch
+  private renewing: Promise<void> | null = null
+
+  constructor(private readonly options: ClientOptions) {
+    this.tokens = options.tokens
+    this.request = options.fetch ?? fetch
+  }
+
+  get url(): string {
+    return this.options.url
+  }
+
+  private renew(): Promise<void> {
+    this.renewing ??= tokenRequest(this.options.url, { grant_type: 'refresh_token', refresh_token: this.tokens.refresh }, this.request)
+      .then((tokens) => {
+        this.tokens = tokens
+        this.options.onTokens(tokens)
+      })
+      .finally(() => {
+        this.renewing = null
+      })
+    return this.renewing
+  }
+
+  /** A request to /api/v1; the answer whatever its status, except that a sign-in that ended is an error. */
+  async call(method: string, path: string, init: { body?: Uint8Array | string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
+    const send = async (): Promise<Response> => {
+      try {
+        return await this.request(`${this.options.url}/api/v1${path}`, {
+          method,
+          headers: { Authorization: `Bearer ${this.tokens.access}`, ...init.headers },
+          body: init.body as Uint8Array<ArrayBuffer> | string | undefined,
+          signal: init.signal
+        })
+      } catch (e) {
+        if (init.signal?.aborted) throw e
+        throw unreachable(e)
+      }
+    }
+    let response = await send()
+    if (response.status === 401) {
+      await this.renew()
+      response = await send()
+      if (response.status === 401) throw new SignedOutError()
+    }
+    return response
+  }
+
+  /** The answer's JSON; any status but `ok` (and the ones named in `allow`, which give null) is an error. */
+  async json<T>(method: string, path: string, body?: unknown, allow: number[] = []): Promise<T | null> {
+    const response = await this.call(method, path, body === undefined ? {} : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+    if (allow.includes(response.status)) return null
+    if (!response.ok) throw await problem(response)
+    return response.status === 204 ? null : ((await response.json()) as T)
+  }
+
+  async signOut(): Promise<void> {
+    await this.call('POST', '/logout').catch(() => {})
+  }
+}
+
+/** The server's own words for what went wrong. */
+async function problem(response: Response): Promise<Error> {
+  const body = (await response.json().catch(() => null)) as { error?: string } | null
+  const said = body?.error ? `: ${body.error}` : ''
+  if (response.status === 507) return new Error(`The storage on the sync server is full${said}.`)
+  if (response.status === 413) return new Error('This is too large for the sync server (a single image or a very large change).')
+  return new Error(`The sync server answered ${response.status}${said}.`)
+}
+
+export interface Account {
+  name: string
+  usedBytes: number
+  quotaBytes: number
+}
+
+export const account = async (client: ServerClient): Promise<Account> => (await client.json<Account>('GET', '/me'))!
+
+// --- the user's keys and the documents' keys ---
+
+/** The user's keys on the server: replaced only by who has read the current ones, so two devices setting up at once cannot overwrite each other. */
+export function serverVault(client: ServerClient): VaultStore {
+  let etag: string | null = null
+  return {
+    async read() {
+      const response = await client.call('GET', '/keys')
+      if (response.status === 404) return null
+      if (!response.ok) throw await problem(response)
+      const data = new Uint8Array(await response.arrayBuffer())
+      etag = `"${await sha256(data)}"`
+      return data
+    },
+    async write(data) {
+      const response = await client.call('PUT', '/keys', { body: data, headers: { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : {}) } })
+      if (response.status === 412) throw new Error('The keys on the sync server were changed by another device meanwhile. Try again.')
+      if (!response.ok) throw await problem(response)
+      etag = `"${await sha256(data)}"`
+    }
+  }
+}
+
+/** The documents' keys on the server: each member has their own wrapped copies, the newest first. */
+export function serverKeys(client: ServerClient, user: string): KeyStore {
+  const known = new Map<string, Map<string, Uint8Array>>()
+  const fetchKeys = async (doc: string): Promise<Map<string, Uint8Array>> => {
+    const list = (await client.json<{ id: string; wrapped: string }[]>('GET', `/docs/${doc}/keys`, undefined, [404])) ?? []
+    const keys = new Map(list.map((k) => [k.id, fromBase64(k.wrapped)]))
+    known.set(doc, keys)
+    return keys
+  }
+  return {
+    list: async (doc) => [...(await fetchKeys(doc)).keys()],
+    read: async (doc, id) => known.get(doc)?.get(id) ?? (await fetchKeys(doc)).get(id) ?? null,
+    write: async (doc, id, wrapped) => {
+      await client.json('PUT', `/docs/${doc}/keys/${id}`, { [user]: base64(wrapped) })
+    }
+  }
+}
+
+// --- the transport ---
+
+/** A document holds this many updates on the server before a device replaces them by a snapshot. */
+const SNAPSHOT_AFTER = 100
+
+export class ServerTransport implements SyncTransport {
+  /** Updates of the last sync that could not be opened; they are tried again the next time. */
+  readonly problems: string[] = []
+  private readonly roles = new Map<string, string>()
+  /** Per document: how far it was read in this session, and how many updates the server holds. */
+  private readonly read = new Map<string, { seq: number; count: number }>()
+
+  constructor(
+    private readonly client: ServerClient,
+    private readonly codec: EncryptedCodec
+  ) {}
+
+  async listDocs(): Promise<string[]> {
+    this.problems.length = 0
+    const docs = (await this.client.json<{ id: string; role: string }[]>('GET', '/docs')) ?? []
+    this.roles.clear()
+    for (const doc of docs) this.roles.set(doc.id, doc.role)
+    return docs.map((d) => d.id)
+  }
+
+  /** Whether the user may change the document: not one that is shared with them for reading. */
+  canWrite(doc: string): boolean {
+    return this.roles.get(doc) !== 'read'
+  }
+
+  /** The user's role in the document as of the last sync, or null when the server does not have it for them. */
+  role(doc: string): string | null {
+    return this.roles.get(doc) ?? null
+  }
+
+  async pull(doc: string, cursor: string | null): Promise<Pulled> {
+    let seq = Number(cursor ?? 0)
+    const updates: Uint8Array[] = []
+    for (let more = true; more; ) {
+      const response = await this.client.call('GET', `/docs/${doc}/updates?after=${seq}`)
+      // not on the server yet; or, when it was read before, no longer shared with this user
+      if (response.status === 404) {
+        // its keys were the sharer's: the user's own copy gets its own
+        if (cursor !== null) this.codec.forget(doc)
+        return { updates, cursor, gone: cursor !== null }
+      }
+      if (!response.ok) throw await problem(response)
+      const data = new Uint8Array(await response.arrayBuffer())
+      const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+      for (let at = 0; at + 12 <= data.length; ) {
+        const number = Number(view.getBigUint64(at))
+        const size = view.getUint32(at + 8)
+        const opened = await this.codec.open(doc, 'update', data.subarray(at + 12, at + 12 + size))
+        if (!opened) {
+          // unreadable for now (its key may not have arrived): the later ones wait
+          this.problems.push(`${doc} #${number}`)
+          return { updates, cursor: seq ? String(seq) : cursor }
+        }
+        updates.push(opened)
+        seq = number
+        at += 12 + size
+      }
+      more = response.headers.get('X-More') === '1' && data.length > 0
+      this.read.set(doc, { seq, count: Number(response.headers.get('X-Update-Count') ?? 0) })
+    }
+    return { updates, cursor: seq ? String(seq) : cursor }
+  }
+
+  async push(doc: string, update: Uint8Array): Promise<void> {
+    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body: await this.codec.seal(doc, 'update', update) })
+    if (!response.ok) throw await problem(response)
+    this.roles.set(doc, this.roles.get(doc) ?? 'owner')
+  }
+
+  wantsSnapshot(doc: string): boolean {
+    return this.canWrite(doc) && (this.read.get(doc)?.count ?? 0) >= SNAPSHOT_AFTER
+  }
+
+  /** `state` holds everything read from the server so far: it replaces those updates. */
+  async snapshot(doc: string, state: Uint8Array): Promise<void> {
+    const read = this.read.get(doc)
+    if (!read?.seq) return
+    const response = await this.client.call('PUT', `/docs/${doc}/snapshot?upto=${read.seq}`, { body: await this.codec.seal(doc, 'update', state) })
+    if (!response.ok && response.status !== 404) throw await problem(response)
+    read.count = 1
+  }
+
+  async hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]> {
+    const ids = await Promise.all(hashes.map((hash) => this.codec.imageIds(doc, hash, this.canWrite(doc))))
+    const there = new Set((await this.client.json<string[]>('POST', `/docs/${doc}/media/query`, ids.flat(), [404])) ?? [])
+    return ids.map((list) => list.some((id) => there.has(id)))
+  }
+
+  async getMedia(doc: string, hash: string): Promise<Uint8Array | null> {
+    for (const id of await this.codec.imageIds(doc, hash, false)) {
+      const response = await this.client.call('GET', `/docs/${doc}/media/${id}`)
+      if (response.status === 404) continue
+      if (!response.ok) throw await problem(response)
+      const data = await this.codec.open(doc, 'media', new Uint8Array(await response.arrayBuffer()))
+      if (data) return data
+    }
+    return null
+  }
+
+  async putMedia(doc: string, hash: string, data: Uint8Array): Promise<void> {
+    const [id] = await this.codec.mediaIds(doc, hash)
+    const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body: await this.codec.seal(doc, 'media', data) })
+    if (!response.ok) throw await problem(response)
+  }
+
+  /** Listens to the server's events; `onChange` is called when a document of the user changed. */
+  watch(onChange: () => void): () => void {
+    const stop = new AbortController()
+    const listen = async (): Promise<void> => {
+      for (let wait = 1000; !stop.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
+        try {
+          const response = await this.client.call('GET', '/events', { signal: stop.signal })
+          const reader = response.ok ? response.body?.getReader() : undefined
+          const decoder = new TextDecoder()
+          for (let chunk = await reader?.read(); chunk && !chunk.done; chunk = await reader!.read()) {
+            wait = 1000
+            if (decoder.decode(chunk.value as Uint8Array, { stream: true }).includes('event: doc')) onChange()
+          }
+        } catch {
+          // not reachable, or signed out: the regular sync says so
+        }
+        await new Promise((resolve) => setTimeout(resolve, wait))
+      }
+    }
+    void listen()
+    return () => stop.abort()
+  }
+}

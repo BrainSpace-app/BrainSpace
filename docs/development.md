@@ -87,7 +87,15 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `engine.ts` - the Yjs documents next to the database: writes local changes into them and remote changes back
   - `rows.ts` - the engine's SQL; the tables and the triggers that note changes are made in `db.ts` (`migrateSync`)
   - `transport.ts` - what a sync target must do; `files.ts` - a target made of files; `folder.ts`, `webdav.ts` - where
-    the files are; `crypto.ts` - end-to-end encryption with WebCrypto
+    the files are; `server.ts` - BrainSpace's sync server as a target; `crypto.ts` - end-to-end
+    encryption with WebCrypto
+- `server/` - the sync server (Go): `internal/config`, `internal/store` (SQLite and Postgres), `internal/server`
+  (sign-in, API), `cmd/brainspace-sync`; see [self-hosting.md](self-hosting.md). `go test ./...` in `server/`; with
+  Go installed, `pnpm test` also runs the app against the real server (`src/sync/__tests__/server.test.ts`)
+- `src/renderer/src/theme.css` - the look the app shares with the sync server's sign-in pages: colors, type, controls
+  and panels (`styles.css` imports it). The server is built with a copy of it and of `resources/icon.svg`
+  (`server/internal/server/assets/`): run `pnpm server:assets` after changing either, the server's tests fail until
+  then. Styles that only the app uses stay in `styles.css`
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/shared/rpc.ts`, `wire.ts` - the messages between the main process and the window (bytes as base64)
 - `src/renderer/` - React UI; `bridge.ts` makes `window.api` from the RPC

@@ -22,7 +22,7 @@ import type { ChatAttachment } from '../shared/chat'
 import type { ChatController } from './chat'
 import { CARD_TYPE_SETTING, JUDGEMENT_SCHEMA, JUDGE_MODEL, SUGGESTION_SCHEMA, VARIANT_TYPES, readCardTypeSettings, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type Variant, type VariantType } from '../shared/cardTypes'
 import type { Service } from './service'
-import type { SyncConnect, SyncTarget } from '../shared/sync'
+import type { SyncConnect, SyncPlace, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
@@ -206,8 +206,11 @@ export function createHandlers(
   handle('sync:inspect', (target: SyncTarget) => sync.inspect(target))
   handle('sync:connect', (input: SyncConnect) => sync.connect(input))
   handle('sync:now', () => sync.now())
-  handle('sync:changePassword', (password: string) => sync.changePassword(password))
-  handle('sync:disconnect', () => sync.disconnect())
+  handle('sync:changePassword', (place: SyncPlace, password: string) => sync.changePassword(place, password))
+  handle('sync:disconnect', (place: SyncPlace) => sync.disconnect(place))
+  handle('sync:serverInfo', (address: string) => sync.serverInfo(address))
+  handle('sync:signIn', (address: string, how: 'window' | 'browser') => sync.signIn(address, how))
+  handle('sync:stopSignIn', () => sync.stopSignIn())
 
   handle('chat:claudeStatus', () => chat.claudeStatus())
   handle('chat:setClaudePath', (path: string | null) => chat.setClaudePath(path))

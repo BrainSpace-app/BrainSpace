@@ -1,0 +1,80 @@
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+// The real sync server (server/ in this repository) for tests. They need its binary: BRAINSPACE_SYNC_SERVER names
+// one (as the server's CI job does), else it is built when Go is installed on a developer's computer, else the
+// tests are skipped. In CI they only run where the binary is given, not on every system the app is built on.
+
+const root = join(import.meta.dirname, '../../..')
+const go = [process.env.GO, 'go', join(homedir(), 'sdk/go/bin/go')].find((candidate) => {
+  if (!candidate || process.env.CI) return false
+  try {
+    execFileSync(candidate, ['version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+})
+const given = process.env.BRAINSPACE_SYNC_SERVER
+
+/** Whether the tests can run here. */
+export const available = !!(given && existsSync(given)) || !!go
+
+const freePort = (): Promise<number> =>
+  new Promise((resolve) => {
+    const probe = createServer()
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as { port: number }
+      probe.close(() => resolve(port))
+    })
+  })
+
+export interface TestServer {
+  url: string
+  /** Where the server keeps its database and images. */
+  data: string
+  stop(): void
+}
+
+/** Starts a server with accounts for `users`, each with the password `password of <name>`. */
+export async function startTestServer(users: string[]): Promise<TestServer> {
+  const work = mkdtempSync(join(tmpdir(), 'brainspace-server-'))
+  const binary = given && existsSync(given) ? given : join(work, 'brainspace-sync')
+  if (binary !== given) execFileSync(go!, ['build', '-o', binary, './cmd/brainspace-sync'], { cwd: join(root, 'server'), stdio: 'inherit' })
+  const url = `http://127.0.0.1:${await freePort()}`
+  const env = { ...process.env, DATA_DIR: join(work, 'data'), PUBLIC_URL: url, PORT: new URL(url).port, CONFIG_FILE: '' }
+  for (const user of users) execFileSync(binary, ['user', 'add', user], { env: { ...env, PASSWORD: `password of ${user}` } })
+  const server: ChildProcess = spawn(binary, [], { env, stdio: 'ignore' })
+  for (let tries = 0; ; tries++) {
+    if (await fetch(`${url}/healthz`).then((r) => r.ok, () => false)) break
+    if (tries > 100) throw new Error('the sync server did not start')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return {
+    url,
+    data: join(work, 'data'),
+    stop: () => {
+      server.kill()
+      rmSync(work, { recursive: true, force: true })
+    }
+  }
+}
+
+/** Fills in the server's sign-in page as a user would; returns the address the server sends the window back to. */
+export async function fillInSignIn(page: string, name: string, password: string): Promise<URL> {
+  const shown = await fetch(page)
+  const cookie = shown.headers.get('set-cookie')!.split(';')[0]
+  const request = /name="request" value="([^"]+)"/.exec(await shown.text())![1]
+  const answer = await fetch(`${new URL(page).origin}/login`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie },
+    body: new URLSearchParams({ request, username: name, password }).toString()
+  })
+  const location = answer.headers.get('location')
+  if (!location) throw new Error(`signing in as ${name} failed: ${answer.status}`)
+  return new URL(location)
+}

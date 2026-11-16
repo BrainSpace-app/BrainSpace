@@ -485,3 +485,143 @@ describe('images', () => {
     expect(b.media.get('late.png')).toEqual(new Uint8Array([7, 7]))
   })
 })
+
+describe('several targets', () => {
+  const pushes = (t: MemoryTransport): number => [...t.docs.values()].reduce((n, updates) => n + updates.length, 0)
+
+  it('gives a target that is added later everything, and passes on what one target brings to the other', async () => {
+    const cloud = new MemoryTransport()
+    const server = new MemoryTransport()
+    const both = device('both')
+    const deck = both.service.createDeck('Biology')
+    both.service.addCard({ deckId: deck.id, front: 'DNA', back: 'genome', tags: '' })
+    both.media.set('cell.png', new Uint8Array([1, 2, 3]))
+    both.service.addCard({ deckId: deck.id, front: '<img src="cell.png">', back: 'a cell', tags: '' })
+    await both.engine.sync(cloud, 'cloud')
+    expect(both.engine.hasWork([{ target: 'cloud' }])).toBe(false)
+    // the second target is new: it lacks everything
+    expect(both.engine.hasWork([{ target: 'cloud' }, { target: 'server' }])).toBe(true)
+    await both.engine.sync(server, 'server')
+    expect(both.engine.hasWork([{ target: 'cloud' }, { target: 'server' }])).toBe(false)
+    expect([...server.media.keys()]).toEqual([...cloud.media.keys()])
+
+    const onServer = device('on-server')
+    await onServer.engine.sync(server)
+    expect(cards(onServer)).toEqual(cards(both))
+    expect(onServer.media.get('cell.png')).toEqual(new Uint8Array([1, 2, 3]))
+
+    // a device that only has the cloud storage writes; the device with both passes it on to the server
+    const onCloud = device('on-cloud')
+    await onCloud.engine.sync(cloud)
+    onCloud.service.addCard({ deckId: deckId(onCloud, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
+    await onCloud.engine.sync(cloud)
+    expect((await both.engine.sync(cloud, 'cloud')).changed).toBe(true)
+    expect(both.engine.hasWork([{ target: 'cloud' }])).toBe(false)
+    expect(both.engine.hasWork([{ target: 'server' }])).toBe(true)
+    await both.engine.sync(server, 'server')
+    await onServer.engine.sync(server)
+    expect(cards(onServer).map((c) => c.front)).toContain('RNA')
+
+    // and the other way round, with an answer
+    now += MIN
+    onServer.service.answer(cardId(onServer, 'DNA'), 3)
+    await onServer.engine.sync(server)
+    await both.engine.sync(server, 'server')
+    await both.engine.sync(cloud, 'cloud')
+    await onCloud.engine.sync(cloud)
+    expect(cards(onCloud)).toEqual(cards(onServer))
+    expect(reviews(onCloud)).toBe(1)
+
+    // once everyone has everything, nothing goes back and forth
+    for (let round = 0; round < 2; round++) {
+      for (const d of [both, onCloud, onServer]) {
+        if (d !== onServer) await d.engine.sync(cloud, d === both ? 'cloud' : undefined)
+        if (d !== onCloud) await d.engine.sync(server, d === both ? 'server' : undefined)
+      }
+    }
+    const sent = [pushes(cloud), pushes(server)]
+    for (const d of [both, onCloud, onServer]) {
+      if (d !== onServer) expect(await d.engine.sync(cloud, d === both ? 'cloud' : undefined)).toEqual({ changed: false, pulled: 0, pushed: 0 })
+      if (d !== onCloud) expect(await d.engine.sync(server, d === both ? 'server' : undefined)).toEqual({ changed: false, pulled: 0, pushed: 0 })
+    }
+    expect([pushes(cloud), pushes(server)]).toEqual(sent)
+  })
+
+  it('does not send a target what it has already, when a second device joins both', async () => {
+    const cloud = new MemoryTransport()
+    const server = new MemoryTransport()
+    const first = device('first')
+    first.service.addCard({ deckId: 1, front: 'one', back: 'x', tags: '' })
+    await first.engine.sync(cloud, 'cloud')
+    await first.engine.sync(server, 'server')
+
+    const second = device('second')
+    await second.engine.sync(cloud, 'cloud')
+    await second.engine.sync(cloud, 'cloud')
+    const before = pushes(server)
+    // everything this device has came from the cloud storage, and the server has it too
+    expect((await second.engine.sync(server, 'server')).pushed).toBe(0)
+    expect(pushes(server)).toBe(before)
+    expect(second.engine.hasWork([{ target: 'cloud' }, { target: 'server' }])).toBe(false)
+
+    // but what the server lacks, it gets: here a card made while only the cloud storage was set up
+    const third = device('third')
+    await third.engine.sync(cloud, 'cloud')
+    third.service.addCard({ deckId: deckId(third, 'Default'), front: 'two', back: 'y', tags: '' })
+    await third.engine.sync(cloud, 'cloud')
+    await third.engine.sync(server, 'server')
+    const reader = device('reader')
+    await reader.engine.sync(server)
+    expect(cards(reader).map((c) => c.front)).toEqual(['one', 'two'])
+  })
+
+  it('reads a dropped target from the start again, and keeps the other', async () => {
+    const cloud = new MemoryTransport()
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'one', back: 'x', tags: '' })
+    await a.engine.sync(cloud, 'cloud')
+    await a.engine.sync(new MemoryTransport(), 'server')
+    a.engine.drop('server')
+    expect(a.engine.targets()).toEqual(['cloud'])
+    expect(a.engine.hasWork([{ target: 'cloud' }])).toBe(false)
+    const other = new MemoryTransport()
+    await a.engine.sync(other, 'server')
+    const b = device('b')
+    await b.engine.sync(other)
+    expect(cards(b)).toEqual(cards(a))
+  })
+
+  it('takes over the one target of a database from before there could be two', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'sent', back: 'x', tags: '' })
+    await a.sync()
+    a.service.addCard({ deckId: 1, front: 'waiting', back: 'x', tags: '' })
+    a.engine.flush()
+    a.store.close()
+    devices.splice(devices.indexOf(a), 1)
+    // as it was: the cursor with the document, and a mark on the updates that wait
+    const raw = new Database(a.file)
+    raw.exec(`
+      ALTER TABLE sync_docs ADD COLUMN cursor TEXT;
+      UPDATE sync_docs SET cursor = (SELECT c.cursor FROM sync_cursors c WHERE c.doc_id = sync_docs.doc_id);
+      ALTER TABLE sync_log ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+      UPDATE sync_log SET pending = 1 WHERE source IS NULL AND id > (SELECT s.last_id FROM sync_sent s WHERE s.doc_id = sync_log.doc_id);
+      ALTER TABLE sync_log DROP COLUMN source;
+      DROP TABLE sync_cursors;
+      DROP TABLE sync_sent;
+    `)
+    expect((raw.prepare(`SELECT COUNT(*) AS n FROM sync_log WHERE pending = 1`).get() as { n: number }).n).toBeGreaterThan(0)
+    raw.close()
+
+    const again = device('a', a.file)
+    expect(again.engine.targets()).toEqual(['legacy'])
+    again.engine.rename('legacy', 'main')
+    const before = pushes(target)
+    // only what waited is sent: the card in its deck's document, its progress in the user's
+    expect(await again.engine.sync(target)).toMatchObject({ changed: false, pushed: 2 })
+    expect(pushes(target)).toBe(before + 2)
+    const b = device('b')
+    await b.sync()
+    expect(cards(b).map((c) => c.front)).toEqual(['sent', 'waiting'])
+  })
+})

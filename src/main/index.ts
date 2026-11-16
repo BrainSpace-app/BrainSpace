@@ -90,7 +90,21 @@ const sync = new SyncController({
   media,
   backupDir: join(dataDir, 'backups'),
   emit: (status) => emit('sync:status', status),
-  changed: () => emit('data:changed')
+  changed: () => emit('data:changed'),
+  // a sync server's sign-in page, in a window of its own: sandboxed, so the page cannot reach the app
+  openLogin: (url, onClosed) => {
+    const login = new BrowserWindow({ title: 'Sign in to BrainSpace sync', url, frame: { width: 480, height: 700 }, titleBarStyle: 'default', sandbox: true })
+    let open = true
+    login.on('close', () => {
+      open = false
+      onClosed()
+    })
+    return () => {
+      if (open) login.close()
+      open = false
+    }
+  },
+  openExternal: (url) => void Utils.openExternal(url)
 })
 
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe

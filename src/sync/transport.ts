@@ -6,6 +6,11 @@ export interface Pulled {
   updates: Uint8Array[]
   /** Where to continue the next time; the transport's own format. */
   cursor: string | null
+  /**
+   * The target had the document and no longer has it for this user: a deck someone shared and took back, or one the
+   * user left. What is here of it is then the user's own copy.
+   */
+  gone?: boolean
 }
 
 export interface SyncTransport {
@@ -14,6 +19,8 @@ export interface SyncTransport {
   /** What the target got for the document since `cursor` (null: everything). */
   pull(doc: string, cursor: string | null): Promise<Pulled>
   push(doc: string, update: Uint8Array): Promise<void>
+  /** Whether the user may change the document; false for one that is shared with them for reading only. */
+  canWrite?(doc: string): boolean
   /** Whether the target would like the document's whole state, to replace many small updates. */
   wantsSnapshot?(doc: string): boolean
   snapshot?(doc: string, state: Uint8Array): Promise<void>
