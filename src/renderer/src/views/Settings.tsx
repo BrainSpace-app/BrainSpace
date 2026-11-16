@@ -69,16 +69,21 @@ export function Settings({
             ]}
             onChange={(sidebarSide) => onChange({ sidebarSide })}
           />
-          <Segmented
-            value={(Object.entries(SIDEBAR_PRESETS).find(([, px]) => px === appearance.sidebarWidth)?.[0] ?? '') as keyof typeof SIDEBAR_PRESETS}
-            options={[
-              ['narrow', 'Narrow'],
-              ['normal', 'Normal'],
-              ['wide', 'Wide']
-            ]}
-            onChange={(size) => onChange({ sidebarWidth: SIDEBAR_PRESETS[size] })}
-          />
-          <span className="muted small">or drag its edge</span>
+          {/* the width only matters beside the page, set with a mouse; on a phone the sidebar slides over it */}
+          {!isMobile && (
+            <>
+              <Segmented
+                value={(Object.entries(SIDEBAR_PRESETS).find(([, px]) => px === appearance.sidebarWidth)?.[0] ?? '') as keyof typeof SIDEBAR_PRESETS}
+                options={[
+                  ['narrow', 'Narrow'],
+                  ['normal', 'Normal'],
+                  ['wide', 'Wide']
+                ]}
+                onChange={(size) => onChange({ sidebarWidth: SIDEBAR_PRESETS[size] })}
+              />
+              <span className="muted small">or drag its edge</span>
+            </>
+          )}
         </Row>
         <Row label="Content width">
           <Segmented

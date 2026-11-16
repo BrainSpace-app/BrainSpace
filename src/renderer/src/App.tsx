@@ -41,6 +41,25 @@ interface Toast {
   undo?: () => Promise<void>
 }
 
+/** In the mobile app, whether the screen is wide enough for the sidebar beside the page (an iPad across). */
+function useDocked(): boolean {
+  const query = '(min-width: 60rem)'
+  const [docked, setDocked] = useState(() => isMobile && window.matchMedia(query).matches)
+  useEffect(() => {
+    if (!isMobile) return
+    const list = window.matchMedia(query)
+    const apply = (): void => {
+      setDocked(list.matches)
+      if (list.matches) document.documentElement.dataset.docked = ''
+      else delete document.documentElement.dataset.docked
+    }
+    apply()
+    list.addEventListener('change', apply)
+    return () => list.removeEventListener('change', apply)
+  }, [])
+  return docked
+}
+
 export function App() {
   const [appearance, setAppearance] = useAppearance()
   // pages visited, for back and forward
@@ -113,10 +132,13 @@ export function App() {
   const step = (by: -1 | 1): void =>
     setHistory(({ stack, at }) => ({ stack, at: Math.min(Math.max(at + by, 0), stack.length - 1) }))
   const open = (id: number | null): void => go({ page: 'deck', id })
-  // on a phone the sidebar slides over the page and starts closed, without changing the desktop's setting
+  // on a phone (and a tablet held upright) the sidebar slides over the page and starts closed, without changing the
+  // desktop's setting; on a wide tablet it stays beside the page, as on the desktop
+  const docked = useDocked()
+  const drawer = isMobile && !docked
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const sidebarHidden = isMobile ? !drawerOpen : appearance.sidebarHidden
-  const toggleSidebar = (): void => (isMobile ? setDrawerOpen(!drawerOpen) : setAppearance({ sidebarHidden: !appearance.sidebarHidden }))
+  const sidebarHidden = drawer ? !drawerOpen : appearance.sidebarHidden
+  const toggleSidebar = (): void => (drawer ? setDrawerOpen(!drawerOpen) : setAppearance({ sidebarHidden: !appearance.sidebarHidden }))
   // and closes when it took the user somewhere
   useEffect(() => setDrawerOpen(false), [route])
 
@@ -343,8 +365,8 @@ export function App() {
   }
 
   return (
-    <div className={`shell ${drawerOpen ? 'drawer-open' : ''}`}>
-      {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
+    <div className={`shell ${drawer && drawerOpen ? 'drawer-open' : ''}`}>
+      {drawer && drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
       <Sidebar
         decks={decks}
         activeId={'id' in route ? route.id : undefined}

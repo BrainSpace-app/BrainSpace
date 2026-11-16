@@ -16,7 +16,19 @@ if (isMac) document.documentElement.dataset.mac = ''
 // Linux draws the window with WebKitGTK, which scrolls slowly under blur and large shadows (see styles.css)
 else if (isLinux) document.documentElement.dataset.linux = ''
 // the mobile app: phone layout and touch (see styles.css)
-else if (isMobile) document.documentElement.dataset.mobile = ''
+else if (isMobile) {
+  document.documentElement.dataset.mobile = ''
+  // the on-screen keyboard's height, which the page does not shrink by on iOS: dialogs keep their buttons above it
+  const viewport = window.visualViewport
+  const onResize = (): void => {
+    const covered = viewport ? Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop)) : 0
+    document.documentElement.style.setProperty('--keyboard', `${covered}px`)
+    if (covered > 80) document.documentElement.dataset.keyboard = ''
+    else delete document.documentElement.dataset.keyboard
+  }
+  viewport?.addEventListener('resize', onResize)
+  viewport?.addEventListener('scroll', onResize)
+}
 import './styles.css'
 import './css/chat.module.css'
 

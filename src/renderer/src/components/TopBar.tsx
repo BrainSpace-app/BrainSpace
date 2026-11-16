@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { ChevronIcon, CloseIcon, MaximizeIcon, MinimizeIcon, RestoreIcon, SidebarIcon } from './Icons'
 import { IconButton } from './ui'
-import { hasOwnTitleBar, keys } from '../platform'
+import { hasOwnTitleBar, isMobile, keys } from '../platform'
 
 export interface Crumb {
   label: string
@@ -37,7 +37,7 @@ export function TopBar({
   return (
     <header className="topbar" onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
       <div className="topbar-nav">
-        <IconButton small icon={<SidebarIcon />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />
+        <IconButton small icon={<SidebarIcon />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar${isMobile ? '' : ` (${keys('⌘\\')})`}`} onClick={onToggleSidebar} />
         <IconButton small icon={<ChevronIcon left />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
         <IconButton small icon={<ChevronIcon />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />
       </div>

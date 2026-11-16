@@ -19,6 +19,7 @@ import {
 } from '@lexical/table'
 import { $findMatchingParent, mergeRegister } from '@lexical/utils'
 import {
+  SKIP_DOM_SELECTION_TAG,
   $createParagraphNode,
   $getNearestNodeFromDOMNode,
   $getNodeByKey,
@@ -162,7 +163,10 @@ function ValuePlugin({ value, onChange }: { value: string; onChange: (value: str
   useEffect(() => {
     if (value === last.current) return
     last.current = value
-    editor.update(() => $importField(editor, value), { tag: IMPORT_TAG, discrete: true })
+    // a field that is not being typed in does not take the focus: else loading or clearing the back after the front
+    // put the cursor into the back (Add cards opened, and after each card added)
+    const typing = !!editor.getRootElement()?.contains(document.activeElement)
+    editor.update(() => $importField(editor, value), { tag: typing ? IMPORT_TAG : [IMPORT_TAG, SKIP_DOM_SELECTION_TAG], discrete: true })
     editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
   }, [editor, value])
 
