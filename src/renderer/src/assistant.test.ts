@@ -95,7 +95,7 @@ it('retains image-only drafts on failure, merges attachments into the latest dra
   expect(assistant.useAssistant().drafts[1].attachments).toEqual([image, { kind: 'deck', id: 3, title: 'Biology' }])
   api.chatSend = vi.fn(() => Promise.resolve(user))
   await assistant.send(1, '', attachments)
-  expect(api.chatSend).toHaveBeenCalledWith(1, '', attachments)
+  expect(api.chatSend).toHaveBeenCalledWith(1, '', attachments, null)
   expect(assistant.useAssistant().drafts[1]).toBeUndefined()
 })
 

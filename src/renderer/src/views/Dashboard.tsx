@@ -177,7 +177,7 @@ export function Dashboard({
       : [
           ['New deck', openSubdeckForm],
           ['Import deck file…', onImportDeckFile],
-          ['Import Anki package…', () => run(() => importApkg(notify, reload))],
+          ['Import Anki package…', () => run(() => importApkg(null, notify, reload))],
           ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))]
         ]) as MenuItem[]),
   ]

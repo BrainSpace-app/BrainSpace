@@ -233,7 +233,7 @@ export function App() {
         showSidebar()
         setNewDeckRequest((n) => n + 1)
       },
-      importApkg: () => void run(() => importApkg(notify, reload)),
+      importApkg: () => void run(() => importApkg(space?.id ?? null, notify, reload)),
       importCsv: () =>
         current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
       exportDeck: () => void run(() => exportCsv(current, notify)),
@@ -531,6 +531,7 @@ export function App() {
             onSettings={() => openSettings('assistant')}
             onClose={() => setAssistantOpen(false)}
             contextDeck={deckOf(routeDeck) ?? null}
+            spaceId={space?.id ?? null}
             windowControls={hasOwnTitleBar ? <WindowControls /> : undefined} />
         </CompanionPanel>
       )}

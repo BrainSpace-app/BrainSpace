@@ -20,6 +20,8 @@ export async function importApkgFile(
   file: string,
   store: Store,
   media: MediaStore,
+  /** Where the package's top-level decks go: a space, or null for none. */
+  spaceId: number | null,
   onProgress: (progress: ImportProgress) => void
 ): Promise<ImportResult> {
   onProgress({ phase: 'reading', done: 0, total: 1 })
@@ -47,7 +49,7 @@ export async function importApkgFile(
   const result: ImportResult = { added: 0, updated: 0, duplicates: 0, decksCreated: 0, skipped }
   const now = Date.now()
   for (let i = 0; i < fixed.length; i += CARD_BATCH) {
-    const r = store.importCards(fixed.slice(i, i + CARD_BATCH), 0, now)
+    const r = store.importCards(fixed.slice(i, i + CARD_BATCH), 0, now, spaceId)
     result.added += r.added
     result.updated += r.updated
     result.duplicates += r.duplicates

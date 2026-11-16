@@ -446,7 +446,7 @@ export class ChatController {
    * Sends the learner's message and starts the answer, which arrives as events. Resolves once the message is
    * saved, not when the answer is done.
    */
-  async send(conversationId: number, text: string, attachments: ChatAttachment[] = []): Promise<ChatMessage> {
+  async send(conversationId: number, text: string, attachments: ChatAttachment[] = [], spaceId: number | null = null): Promise<ChatMessage> {
     if (!text.trim() && !attachments.some(isChatFile)) throw new Error('Write a message or attach a file first')
     // Reading a PDF yields, so the checks that a later step relies on come after it.
     const files = await readPendingFiles(this.filesDir, attachments)
@@ -455,7 +455,9 @@ export class ChatController {
     const pages = pdfPages(files.map(({ file }) => file))
     if (pages && pages + this.pdfPagesSent(conversationId) > CHAT_PDF_PAGES)
       throw new Error(`A conversation can hold at most ${CHAT_PDF_PAGES} PDF pages. Start a new conversation for this PDF.`)
-    const prompt = withContext(text.trim() || 'Help me understand the attached files.', attachments, this.noteTexts(attachments))
+    const spaceName = spaceId === null ? undefined : this.deps.service.spaceNames().get(spaceId)
+    const space = spaceId !== null && spaceName !== undefined ? { id: spaceId, name: spaceName } : null
+    const prompt = withContext(text.trim() || 'Help me understand the attached files.', attachments, this.noteTexts(attachments), space)
     const content: SDKUserMessage['message']['content'] = files.length ? [...files.map(fileBlock), { type: 'text', text: prompt }] : prompt
     const saved: ChatAttachment[] = attachments.filter((a) => !isChatFile(a))
     let message: ChatMessage
@@ -650,7 +652,8 @@ export class ChatController {
     })
     if (name === 'add_cards' && Array.isArray(input.cards))
       return { deck, deckId, cards: (input.cards as { front: string; back: string }[]).slice(0, 50).map(({ front, back }) => ({ front, back })) }
-    return { deck, deckId: deckId ?? decks.find((d) => d.path === deck)?.id ?? null, ...(cards.length && { cards }) }
+    const inSpace = (d: { spaceId: number | null }): boolean => input.space_id === undefined || d.spaceId === input.space_id
+    return { deck, deckId: deckId ?? decks.find((d) => d.path === deck && inSpace(d))?.id ?? null, ...(cards.length && { cards }) }
   }
 
   private toolFinished(session: Session, block: { tool_use_id: string; content?: string | { type: string; text?: string }[]; is_error?: boolean }): void {
@@ -922,11 +925,18 @@ const fileBlock = ({ file, bytes }: { file: ChatFile; bytes: Buffer }): Exclude<
     : { type: 'image', source: { type: 'base64', media_type: file.mediaType, data } }
 }
 
-export function withContext(text: string, attachments: ChatAttachment[], notes: ReadonlyMap<string, string> = new Map()): string {
+/** `space` is the space the learner has open, where new decks belong. */
+export function withContext(
+  text: string,
+  attachments: ChatAttachment[],
+  notes: ReadonlyMap<string, string> = new Map(),
+  space: { id: number; name: string } | null = null
+): string {
   const references = attachments.filter((a): a is ChatReference => a.kind === 'deck' || a.kind === 'card')
   const attachedNotes = attachments.filter(isChatNote)
-  if (!references.length && !attachedNotes.length) return text
+  if (!references.length && !attachedNotes.length && !space) return text
   const parts: string[] = []
+  if (space) parts.push(`[The learner is working in the space “${space.name}” (space_id ${space.id}). Pass this space_id to create_deck and add_cards, so a new deck is in this space.]`)
   if (references.length) {
     const items = references.map((a) => (a.kind === 'deck' ? `the deck “${a.title}” (deck_id ${a.id})` : `the card “${a.title}” (card id ${a.id})`))
     parts.push(`[The learner attached ${items.join(' and ')}. Look it up with BrainSpace's tools before answering.]`)

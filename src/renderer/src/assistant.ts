@@ -186,7 +186,8 @@ export function askAbout(attachment: ChatAttachment | null): void {
 }
 
 /** Sends the draft; a new conversation is created for the start page's. The draft clears once it is saved. */
-export async function send(id: number | null, text: string, attachments: ChatAttachment[]): Promise<void> {
+/** `spaceId` is the space that is open, where the assistant puts new decks. */
+export async function send(id: number | null, text: string, attachments: ChatAttachment[], spaceId: number | null = null): Promise<void> {
   const key = id ?? 0
   if (state.drafts[key]?.pendingFiles) throw new Error('Wait for the attachments to finish uploading')
   if (sending.has(key) || (id !== null && thread(id).running)) throw new Error('Wait for the answer, or stop it first')
@@ -205,7 +206,7 @@ export async function send(id: number | null, text: string, attachments: ChatAtt
     }
     scrolls.set(target, null)
     setThread(target, { running: true })
-    await window.api.chatSend(target, text, attachments)
+    await window.api.chatSend(target, text, attachments, spaceId)
     const drafts = { ...state.drafts }
     // Preserve anything the learner typed while the send request was in flight.
     for (const draftKey of new Set([key, target])) {

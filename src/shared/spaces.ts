@@ -39,8 +39,12 @@ export function initials(name: string): string {
   return letters.toUpperCase()
 }
 
-export const isExamDate = (value: string): boolean =>
-  /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(`${value}T00:00:00`).getTime())
+/** A real day as YYYY-MM-DD: not 2026-02-30, which `Date` would roll over to March. */
+export const isExamDate = (value: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
 
 /** Whole days from `today` to the exam: 0 on its day, negative once it is over. */
 export function daysUntil(examDate: string, today: Date): number {

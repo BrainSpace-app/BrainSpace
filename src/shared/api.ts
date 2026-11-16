@@ -407,7 +407,8 @@ export interface BrainSpaceApi {
    * Each of these opens a native file dialog and resolves to null when cancelled. Exports ask for the folder
    * to save in (there is no native save dialog), save there under a new name, and show the file.
    */
-  importApkg(): Promise<ImportResult | null>
+  /** The package's top-level decks go in `spaceId`, or in no space. */
+  importApkg(spaceId?: number | null): Promise<ImportResult | null>
   importCsv(deckId: number): Promise<ImportResult | null>
   exportCsv(deckId: number | null): Promise<ExportResult | null>
   backup(): Promise<string | null>
@@ -514,7 +515,8 @@ export interface BrainSpaceApi {
   /** A page of the newest messages before `beforeId`, oldest first; null for the newest. */
   chatMessages(id: number, beforeId: number | null): Promise<ChatPage>
   /** Saves the learner's message and starts the answer, which comes through `onChatEvent`. */
-  chatSend(id: number, text: string, attachments: ChatAttachment[]): Promise<ChatMessage>
+  /** `spaceId` is the space that is open, where the assistant puts new decks. */
+  chatSend(id: number, text: string, attachments: ChatAttachment[], spaceId?: number | null): Promise<ChatMessage>
   /** Stops the running answer; changes made so far stay. */
   chatStop(id: number): Promise<void>
   /** Accepts or declines a change preview. */

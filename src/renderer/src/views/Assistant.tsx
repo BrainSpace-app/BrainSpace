@@ -108,12 +108,15 @@ export function Assistant({
   onSettings,
   onClose,
   contextDeck,
+  spaceId,
   windowControls
 }: {
   onClose: () => void
   /** The window buttons, where the header is the window's title bar (Linux): it then also moves the window. */
   windowControls?: ReactNode
   contextDeck: DeckInfo | null
+  /** The space that is open, where the assistant puts new decks. */
+  spaceId: number | null
   decks: DeckInfo[]
   notify: Notify
   onOpenDeck: (id: number) => void
@@ -151,7 +154,7 @@ export function Assistant({
   const submit = (): void => {
     const text = draft.text.trim()
     if ((!text && !draft.attachments.some(isChatFile)) || running || sending || draft.pendingFiles) return
-    void send(id, text, draft.attachments).catch((e) => notify(errorMessage(e), 'error'))
+    void send(id, text, draft.attachments, spaceId).catch((e) => notify(errorMessage(e), 'error'))
     composer.current?.focus()
   }
 

@@ -28,10 +28,13 @@ const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
 })
 
-const deckSummary = (d: DeckInfo) => ({
+const deckSummary = (d: DeckInfo, spaces: ReadonlyMap<number, string>) => ({
   id: d.id,
   path: d.path,
   parent_id: d.parentId,
+  // two spaces can each have a deck at the same path
+  space_id: d.spaceId,
+  ...(d.spaceId !== null && spaces.has(d.spaceId) ? { space: spaces.get(d.spaceId) } : {}),
   ...(d.icon ? { icon: d.icon } : {}),
   ...(d.description ? { description: d.description } : {}),
   cards: d.total,
@@ -105,8 +108,19 @@ export function registerTools(
   }
 
   server.registerTool('list_decks', { description: description('list_decks'), annotations: { readOnlyHint: true } }, () =>
-    text(service.decks().map(deckSummary))
+    text(summaries(service.decks()))
   )
+
+  const summaries = (decks: DeckInfo[]) => {
+    const spaces = service.spaceNames()
+    return decks.map((d) => deckSummary(d, spaces))
+  }
+  const spaceId = z
+    .number()
+    .int()
+    .nullable()
+    .optional()
+    .describe("The space of the path's first level, a space_id from list_decks; null for no space. Leave it out to use the deck wherever it is; a new top-level deck is then in no space")
 
   const deckById = (id: number): DeckInfo => {
     const deck = service.decks().find((d) => d.id === id)
@@ -117,7 +131,7 @@ export function registerTools(
     const deck = deckById(id)
     const o = service.getDeckOptions(id)
     return {
-      ...deckSummary(deck),
+      ...summaries([deck])[0],
       icon: deck.icon,
       description: deck.description,
       background_image: deck.cover,
@@ -146,18 +160,18 @@ export function registerTools(
     'create_deck',
     {
       description: description('create_deck'),
-      inputSchema: { name: z.string().min(1).describe('Name, or a path like "Parent::Child"'), parent_id: deckId.optional(), ...look }
+      inputSchema: { name: z.string().min(1).describe('Name, or a path like "Parent::Child"'), parent_id: deckId.optional(), space_id: spaceId, ...look }
     },
-    ({ name, parent_id, description: about, icon }) =>
+    ({ name, parent_id, space_id, description: about, icon }) =>
       text(
-        deckSummary(
+        summaries([
           changing(() => {
-            const deck = service.createDeck(name, parent_id ?? null)
+            const deck = service.createDeck(name, parent_id ?? null, space_id === undefined ? 'any' : space_id)
             if (about !== undefined || icon !== undefined)
               service.setDeckLook(deck.id, { icon: icon ?? null, cover: null, description: about ?? '' })
             return deckById(deck.id)
           })
-        )
+        ])[0]
       )
   )
 
@@ -269,14 +283,15 @@ export function registerTools(
       description: `${description('add_cards')}\n\n${CARD_GUIDE}`,
       inputSchema: {
         deck: z.string().min(1).describe('Deck path like "Semester 1::Math"; missing levels are created'),
+        space_id: spaceId,
         cards: z
           .array(z.object({ front: z.string().min(1), back: z.string().min(1), tags: z.string().optional().describe('Space-separated') }))
           .min(1)
           .max(500)
       }
     },
-    ({ deck, cards }) =>
-      text(changing(() => service.addCards(deck, cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back) })))))
+    ({ deck, cards, space_id }) =>
+      text(changing(() => service.addCards(deck, cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back) })), space_id === undefined ? 'any' : space_id)))
   )
 
   if (addImage) server.registerTool(

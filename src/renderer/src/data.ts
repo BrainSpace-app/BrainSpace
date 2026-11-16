@@ -13,8 +13,9 @@ function importSummary(r: ImportResult): string {
   return parts.join(', ')
 }
 
-export async function importApkg(notify: Notify, reload: () => Promise<void>): Promise<void> {
-  const r = await window.api.importApkg()
+/** `spaceId`: the space the package's decks go in, or null for none. */
+export async function importApkg(spaceId: number | null, notify: Notify, reload: () => Promise<void>): Promise<void> {
+  const r = await window.api.importApkg(spaceId)
   if (!r) return
   notify(importSummary(r))
   await reload()

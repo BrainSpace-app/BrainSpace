@@ -167,6 +167,13 @@ function uniqueFolder(name: string, used: Set<string>): string {
 }
 const DECK_SNAPSHOT_COLUMNS = `id, parent_id, name, config, created_at, icon, cover, description, dashboard, uid, origin, base`
 
+/**
+ * Where a deck path's first level is: in that space, in no space (null), or 'any' for a path given without a space.
+ * 'any' finds the deck whichever space it is in, creates a missing one in no space, and fails when more than one
+ * space has a deck of that name.
+ */
+export type SpaceScope = number | null | 'any'
+
 export interface DeckSnapshot {
   id: number
   parent_id: number | null
@@ -328,8 +335,8 @@ export class Store {
           const parts = splitPath(name)
           const leaf = parts.pop()
           if (!leaf) continue
-          const parentId = parts.length ? this.ensurePath(parts, null, Date.now()).deck.id : null
-          const existing = this.findDeck(parentId, leaf)
+          const parentId = parts.length ? this.ensurePath(parts, null, Date.now(), 'any').deck.id : null
+          const existing = this.findDeck(parentId, leaf, 'any')
           if (existing && existing.id !== id) {
             this.db.prepare(`UPDATE cards SET deck_id = ? WHERE deck_id = ?`).run(existing.id, id)
             this.db.prepare(`UPDATE decks SET parent_id = ? WHERE parent_id = ?`).run(existing.id, id)
@@ -559,6 +566,17 @@ export class Store {
         this.db.pragma(`user_version = ${Math.max(version, 15)}`)
       })()
     }
+    // a top-level deck's name is unique in its space, not among all top-level decks
+    const nameIndex = this.db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'decks_name'`).get() as { sql: string } | undefined
+    if (!nameIndex?.sql.includes('space_id')) {
+      this.db.transaction(() => {
+        this.db.exec(`
+          DROP INDEX IF EXISTS decks_name;
+          CREATE UNIQUE INDEX decks_name ON decks (IFNULL(parent_id, 0), IFNULL(space_id, 0), name COLLATE NOCASE);
+        `)
+        this.db.pragma(`user_version = ${Math.max(version, 16)}`)
+      })()
+    }
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */
@@ -577,21 +595,28 @@ export class Store {
     return rows.map((r) => r.id)
   }
 
-  private findDeck(parentId: number | null, name: string): { id: number } | undefined {
-    return this.db
-      .prepare(`SELECT id FROM decks WHERE IFNULL(parent_id, 0) = ? AND name = ?`)
-      .get(parentId ?? 0, name) as { id: number } | undefined
+  /** The deck of that name below `parentId`, or for a top-level deck (null) in `space`. */
+  private findDeck(parentId: number | null, name: string, space: SpaceScope): { id: number } | undefined {
+    if (parentId === null && space !== 'any')
+      return this.db
+        .prepare(`SELECT id FROM decks WHERE parent_id IS NULL AND IFNULL(space_id, 0) = ? AND name = ?`)
+        .get(space ?? 0, name) as { id: number } | undefined
+    const found = this.db
+      .prepare(`SELECT id FROM decks WHERE IFNULL(parent_id, 0) = ? AND name = ? LIMIT 2`)
+      .all(parentId ?? 0, name) as { id: number }[]
+    if (found.length > 1) throw new Error(`More than one space has a deck named "${name}". Say which space you mean.`)
+    return found[0]
   }
 
-  /** Finds or creates each level of `parts` below `parentId`. */
-  private ensurePath(parts: string[], parentId: number | null, now: number): { deck: { id: number }; created: number } {
+  /** Finds or creates each level of `parts` below `parentId`; a top-level deck is looked for, and created, in `space`. */
+  private ensurePath(parts: string[], parentId: number | null, now: number, space: SpaceScope): { deck: { id: number }; created: number } {
     let deck: { id: number } | undefined
     let created = 0
     for (const name of parts) {
       const parent: number | null = deck ? deck.id : parentId
-      deck = this.findDeck(parent, name)
+      deck = this.findDeck(parent, name, space)
       if (!deck) {
-        deck = this.createDeck(name, parent, now)
+        deck = this.createDeck(name, parent, now, space === 'any' ? null : space)
         created++
       }
     }
@@ -636,10 +661,15 @@ export class Store {
     if (!changes) throw new Error('That space does not exist')
   }
 
-  /** Deletes the space; its decks stay, in no space. */
+  /** Deletes the space; its decks stay, in no space. One whose name is taken there gets a number: `Math (2)`. */
   deleteSpace(id: number): void {
     this.db.transaction(() => {
-      this.db.prepare(`UPDATE decks SET space_id = NULL WHERE space_id = ?`).run(id)
+      const decks = this.db.prepare(`SELECT id, name FROM decks WHERE space_id = ? ORDER BY id`).all(id) as { id: number; name: string }[]
+      for (const deck of decks) {
+        let name = deck.name
+        for (let n = 2; this.findDeck(null, name, null); n++) name = `${deck.name} (${n})`
+        this.db.prepare(`UPDATE decks SET space_id = NULL, name = ? WHERE id = ?`).run(name, deck.id)
+      }
       this.db.prepare(`DELETE FROM spaces WHERE id = ?`).run(id)
     })()
   }
@@ -685,6 +715,11 @@ export class Store {
     if (deck.parentId !== null) throw new Error('Only a top-level deck can be put in a space')
     if (spaceId !== null && !this.db.prepare(`SELECT 1 FROM spaces WHERE id = ?`).get(spaceId)) throw new Error('That space does not exist')
     this.db.prepare(`UPDATE decks SET space_id = ? WHERE id = ?`).run(spaceId, deckId)
+  }
+
+  /** The space the deck is in, which is its top-level deck's. */
+  spaceOf(deckId: number): number | null {
+    return this.rootOf(deckId).spaceId
   }
 
   /** The top-level deck the deck is in, or the deck itself. */
@@ -734,34 +769,32 @@ export class Store {
   /** `spaceId` applies to a top-level deck only. */
   createDeck(name: string, parentId: number | null, now: number, spaceId: number | null = null): DeckRow {
     const space = parentId === null ? spaceId : null
+    if (space !== null && !this.db.prepare(`SELECT 1 FROM spaces WHERE id = ?`).get(space)) throw new Error('That space does not exist')
     // the migrations before spaces create decks too, when the column is not there yet
-    const { lastInsertRowid } = this.db
-      .prepare(`INSERT INTO decks (parent_id, name, created_at) VALUES (?, ?, ?)`)
-      .run(parentId, name, now)
+    const { lastInsertRowid } =
+      space === null
+        ? this.db.prepare(`INSERT INTO decks (parent_id, name, created_at) VALUES (?, ?, ?)`).run(parentId, name, now)
+        : this.db.prepare(`INSERT INTO decks (name, created_at, space_id) VALUES (?, ?, ?)`).run(name, now, space)
     const id = Number(lastInsertRowid)
-    if (space !== null) this.setDeckSpace(id, space)
     return { id, name, parentId, spaceId: space, icon: null, cover: null, description: '', dashboard: null }
   }
 
-  /** Finds or creates the deck at an Anki-style path like `Semester 1::Math`. */
-  getOrCreatePath(path: string, now: number): { deck: { id: number }; created: number } {
-    return this.db.transaction(() => this.ensurePath(splitPath(path), null, now))()
+  /** Finds or creates the deck at an Anki-style path like `Semester 1::Math`, whose first level is in `space`. */
+  getOrCreatePath(path: string, now: number, space: SpaceScope): { deck: { id: number }; created: number } {
+    return this.db.transaction(() => this.ensurePath(splitPath(path), null, now, space))()
   }
 
   /**
-   * Creates a deck below `parentId`; a `::` in the name creates the levels in between. A new top-level deck goes in
-   * `spaceId`.
+   * Creates a deck below `parentId`; a `::` in the name creates the levels in between. With no parent, the path
+   * starts at the top of `space`.
    */
-  createPath(path: string, parentId: number | null, now: number, spaceId: number | null = null): DeckRow {
+  createPath(path: string, parentId: number | null, now: number, space: SpaceScope = null): DeckRow {
     return this.db.transaction(() => {
       const parts = splitPath(path)
       const leaf = parts.pop()
       if (!leaf) throw new Error('Name cannot be empty')
-      if (!parts.length) return this.createDeck(leaf, parentId, now, spaceId)
-      const newTop = parentId === null && !this.findDeck(null, parts[0])
-      const parent = this.ensurePath(parts, parentId, now).deck.id
-      if (newTop) this.setDeckSpace(this.rootOf(parent).id, spaceId)
-      return this.createDeck(leaf, parent, now)
+      if (!parts.length) return this.createDeck(leaf, parentId, now, space === 'any' ? null : space)
+      return this.createDeck(leaf, this.ensurePath(parts, parentId, now, space).deck.id, now)
     })()
   }
 
@@ -800,13 +833,12 @@ export class Store {
     const space = spaceId !== null && this.db.prepare(`SELECT 1 FROM spaces WHERE id = ?`).get(spaceId) ? spaceId : null
     const exists = this.db.prepare(`SELECT 1 FROM decks WHERE id = ?`)
     const insert = this.db.prepare(
-      `INSERT INTO decks (${DECK_SNAPSHOT_COLUMNS}) VALUES (${DECK_SNAPSHOT_COLUMNS.split(',').map(() => '?').join(', ')})`
+      `INSERT INTO decks (${DECK_SNAPSHOT_COLUMNS}, space_id) VALUES (${DECK_SNAPSHOT_COLUMNS.split(',').map(() => '?').join(', ')}, ?)`
     )
     this.db.transaction(() => {
       for (const d of decks) {
         const parent = d.parent_id !== null && exists.get(d.parent_id) ? d.parent_id : null
-        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover, d.description ?? '', d.dashboard ?? null, d.uid ?? null, d.origin ?? null, d.base ?? null)
-        if (parent === null) this.db.prepare(`UPDATE decks SET space_id = ? WHERE id = ?`).run(space, d.id)
+        insert.run(d.id, parent, d.name, d.config, d.created_at, d.icon, d.cover, d.description ?? '', d.dashboard ?? null, d.uid ?? null, d.origin ?? null, d.base ?? null, parent === null ? space : null)
       }
       this.restoreCards(cards)
     })()
@@ -997,13 +1029,14 @@ export class Store {
   }
 
   /**
-   * Imports into `deckId`, or into the deck named by each row (an Anki-style path). Exact duplicates
-   * are skipped, except that a duplicate never studied here takes over the row's learning progress.
+   * Imports into `deckId`, or into the deck named by each row (an Anki-style path that starts in `space`). Exact
+   * duplicates are skipped, except that a duplicate never studied here takes over the row's learning progress.
    */
   importCards(
     rows: readonly ImportRow[],
     deckId: number,
-    now: number
+    now: number,
+    space: SpaceScope
   ): { added: number; updated: number; duplicates: number; decksCreated: number } {
     const existing = this.db.prepare(
       `SELECT id, reps, (SELECT COUNT(*) FROM revlog WHERE card_id = cards.id) AS answers
@@ -1017,7 +1050,7 @@ export class Store {
       for (const row of rows) {
         let target = deckId
         if (row.deck) {
-          const { deck, created } = this.getOrCreatePath(row.deck, now)
+          const { deck, created } = this.getOrCreatePath(row.deck, now, space)
           target = deck.id
           decksCreated += created
         }
@@ -1547,18 +1580,19 @@ export class Store {
     return new Map(rows.map((r) => [r.uid!, r]))
   }
 
-  /** Whether a deck of that name is below `parentId` (null: at the top level). */
-  hasDeckNamed(parentId: number | null, name: string): boolean {
-    return this.findDeck(parentId, name) !== undefined
+  /** Whether a deck of that name is below `parentId`, or for the top level (null) in `spaceId`. */
+  hasDeckNamed(parentId: number | null, name: string, spaceId: number | null): boolean {
+    return this.findDeck(parentId, name, spaceId) !== undefined
   }
 
-  insertDeck(row: Omit<DeckSnapshot, 'id'>): number {
+  /** `spaceId` applies to a top-level deck only. */
+  insertDeck(row: Omit<DeckSnapshot, 'id'>, spaceId: number | null): number {
     const { lastInsertRowid } = this.db
       .prepare(
-        `INSERT INTO decks (parent_id, name, config, created_at, icon, cover, description, dashboard, uid, origin, base)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO decks (parent_id, name, config, created_at, icon, cover, description, dashboard, uid, origin, base, space_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(row.parent_id, row.name, row.config, row.created_at, row.icon, row.cover, row.description, row.dashboard, row.uid, row.origin, row.base)
+      .run(row.parent_id, row.name, row.config, row.created_at, row.icon, row.cover, row.description, row.dashboard, row.uid, row.origin, row.base, row.parent_id === null ? spaceId : null)
     return Number(lastInsertRowid)
   }
 

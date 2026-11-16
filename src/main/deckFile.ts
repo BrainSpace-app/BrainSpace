@@ -568,9 +568,9 @@ export interface ImportUndo {
 }
 
 /** A name for a new deck that is free below `parentId`: the name, or `name (2)`, `name (3)`, … */
-function freeName(store: Store, parentId: number | null, name: string): string {
+function freeName(store: Store, parentId: number | null, name: string, spaceId: number | null): string {
   let candidate = name
-  for (let n = 2; store.hasDeckNamed(parentId, candidate); n++) candidate = `${name} (${n})`
+  for (let n = 2; store.hasDeckNamed(parentId, candidate, spaceId); n++) candidate = `${name} (${n})`
   return candidate
 }
 
@@ -662,16 +662,16 @@ export async function applyImport(
       if (matched) {
         deckIds.set(d.uid, matched.row.id)
         if (matched.changedHere || matched.row.origin === hash) continue
-        const name = fields.name === matched.row.name || !store.hasDeckNamed(matched.row.parent_id, fields.name) ? fields.name : matched.row.name
+        const name = fields.name === matched.row.name || !store.hasDeckNamed(matched.row.parent_id, fields.name, store.spaceOf(matched.row.id)) ? fields.name : matched.row.name
         store.updateDeckContent(matched.row.id, { ...fields, name, base: baseOf(name) })
         result.decksUpdated++
         continue
       }
       // a new top deck goes where the user chose; a deck imported before stays where it is
       const parentId = d.parent ? deckIds.get(d.parent) ?? null : choices.parentId ?? null
-      const name = freeName(store, parentId, fields.name)
-      const id = store.insertDeck({ ...fields, name, base: baseOf(name), parent_id: parentId, created_at: now, uid: d.uid })
-      if (parentId === null && choices.spaceId != null) store.setDeckSpace(id, choices.spaceId)
+      const spaceId = choices.spaceId ?? null
+      const name = freeName(store, parentId, fields.name, spaceId)
+      const id = store.insertDeck({ ...fields, name, base: baseOf(name), parent_id: parentId, created_at: now, uid: d.uid }, spaceId)
       deckIds.set(d.uid, id)
       undo.addedDecks.push(id)
       result.decksAdded++

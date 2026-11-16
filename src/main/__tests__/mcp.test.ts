@@ -172,6 +172,28 @@ it('tells assistants how cards can look, and stores images for them', async () =
   await client.close()
 })
 
+it('puts new decks in the space an assistant names, and tells decks of the same path apart by space', async () => {
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  const spanish = service.createSpace('Spanish')
+  const french = service.createSpace('French')
+  const made = (await call(client, 'create_deck', { name: 'Vocabulary', space_id: spanish.id })) as { id: number; space_id: number; space: string }
+  expect(made).toMatchObject({ path: 'Vocabulary', space_id: spanish.id, space: 'Spanish' })
+  await call(client, 'add_cards', { deck: 'Vocabulary::Food', space_id: french.id, cards: [{ front: 'pain', back: 'bread' }] })
+  await call(client, 'add_cards', { deck: 'Mots', space_id: french.id, cards: [{ front: 'chat', back: 'cat' }] })
+  // without a space, a path finds its deck where it is, unless two spaces have it
+  await call(client, 'add_cards', { deck: 'Mots', cards: [{ front: 'chien', back: 'dog' }] })
+  await expect(call(client, 'add_cards', { deck: 'Vocabulary', cards: [{ front: 'q', back: 'a' }] })).rejects.toThrow('More than one space')
+  const decks = (await call(client, 'list_decks')) as { path: string; space_id: number | null; cards: number }[]
+  expect(decks.filter((d) => d.space_id !== null && d.path !== 'Default').map((d) => [d.path, d.space_id, d.cards])).toEqual([
+    ['Mots', french.id, 2],
+    ['Vocabulary', spanish.id, 0],
+    ['Vocabulary', french.id, 1],
+    ['Vocabulary::Food', french.id, 1]
+  ])
+  await client.close()
+})
+
 it('lets an assistant shape decks: structure, description, look, options and moving cards', async () => {
   const { token } = await mcp.configure({ enabled: true, port })
   const client = await connect(token)

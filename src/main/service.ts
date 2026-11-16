@@ -21,7 +21,7 @@ import { addUp, findFolder, isExamDate, isSpaceColor, spaceColor, type SpacePatc
 import { cardsFromRows, normalizeTags, parseCsv, toCsv } from '../shared/csv'
 import type { Rating } from '../shared/scheduler'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
-import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
+import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type SpaceScope, type StoredCard } from './db'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
 import type { MediaStore } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
@@ -162,11 +162,11 @@ export class Service {
   }
 
   /**
-   * Creates a deck, below `parentId` if given, else at the top of `spaceId`. `Semester 1::Math` creates both levels,
+   * Creates a deck, below `parentId` if given, else at the top of `space`. `Semester 1::Math` creates both levels,
    * like in Anki.
    */
-  createDeck(name: string, parentId: number | null = null, spaceId: number | null = null): DeckInfo {
-    const deck = this.guardDuplicate(() => this.store.createPath(cleanName(name), parentId, this.clock(), spaceId))
+  createDeck(name: string, parentId: number | null = null, space: SpaceScope = null): DeckInfo {
+    const deck = this.guardDuplicate(() => this.store.createPath(cleanName(name), parentId, this.clock(), space))
     return this.decks().find((d) => d.id === deck.id)!
   }
 
@@ -186,6 +186,11 @@ export class Service {
         noteCount: folder ? noteCount(folder) : 0
       }
     })
+  }
+
+  /** Each space's name by its id. */
+  spaceNames(): Map<number, string> {
+    return new Map(this.store.listSpaces().map((s) => [s.id, s.name]))
   }
 
   /** A new space, in `collectionId` if given. */
@@ -230,7 +235,7 @@ export class Service {
   }
 
   moveDeckToSpace(deckId: number, spaceId: number | null): void {
-    this.store.setDeckSpace(deckId, spaceId)
+    this.guardDuplicate(() => this.store.setDeckSpace(deckId, spaceId), spaceId === null ? 'A deck with that name is already outside the spaces' : 'That space already has a deck with that name')
     this.clearDeckFolder(deckId)
   }
 
@@ -336,12 +341,11 @@ export class Service {
     })
   }
 
-  private guardDuplicate<T>(fn: () => T): T {
+  private guardDuplicate<T>(fn: () => T, message = 'A deck with that name already exists here'): T {
     try {
       return fn()
     } catch (e) {
-      if (e instanceof Error && 'code' in e && e.code === 'SQLITE_CONSTRAINT_UNIQUE')
-        throw new Error('A deck with that name already exists here', { cause: e })
+      if (e instanceof Error && 'code' in e && e.code === 'SQLITE_CONSTRAINT_UNIQUE') throw new Error(message, { cause: e })
       throw e
     }
   }
@@ -422,13 +426,13 @@ export class Service {
   }
 
   /**
-   * Adds cards to the deck at `deckPath` (e.g. "Semester 1::Math"), creating its levels if needed.
-   * Cards that are there already (same deck, front and back) are skipped.
+   * Adds cards to the deck at `deckPath` (e.g. "Semester 1::Math", starting in `space`), creating its levels if
+   * needed. Cards that are there already (same deck, front and back) are skipped.
    */
-  addCards(deckPath: string, cards: { front: string; back: string; tags?: string }[]): ImportResult {
+  addCards(deckPath: string, cards: { front: string; back: string; tags?: string }[], space: SpaceScope = 'any'): ImportResult {
     if (!deckPath.trim()) throw new Error('Name a deck')
     const rows = cards.map((c) => cleanCard({ deckId: 0, front: c.front, back: c.back, tags: c.tags ?? '' }))
-    return { ...this.store.importCards(rows.map((r) => ({ ...r, deck: deckPath })), 0, this.clock()), skipped: 0 }
+    return { ...this.store.importCards(rows.map((r) => ({ ...r, deck: deckPath })), 0, this.clock(), space), skipped: 0 }
   }
 
   /** A page of the cards of a deck and its subdecks (or of all decks), oldest first, with the total. */
@@ -676,7 +680,8 @@ export class Service {
 
   importText(text: string, deckId: number): ImportResult {
     const { cards, skipped } = cardsFromRows(parseCsv(text))
-    return { ...this.store.importCards(cards, deckId, this.clock()), skipped }
+    // a row's own deck path starts in the space the import was started in
+    return { ...this.store.importCards(cards, deckId, this.clock(), this.store.spaceOf(deckId)), skipped }
   }
 
   /** The deck with its subdecks, or the chosen cards of it, as a deck file (see deckFile.ts). */

@@ -359,6 +359,9 @@ describe('the study assistant', () => {
     expect(prompt).toContain('<note>\nMitochondria make ATP.\n</note>')
     expect(prompt.endsWith('Quiz me')).toBe(true)
     expect(withContext('Quiz me', [note], new Map([[note.id, 'x'.repeat(40_000)]]))).toContain('It was cut short.')
+    expect(withContext('Make cards', [], new Map(), { id: 7, name: 'Biology' })).toBe(
+      '[The learner is working in the space “Biology” (space_id 7). Pass this space_id to create_deck and add_cards, so a new deck is in this space.]\n\nMake cards'
+    )
   })
 
   it('asks before deleting cards: declining keeps them, accepting deletes them with undo', async () => {

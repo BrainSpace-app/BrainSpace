@@ -43,7 +43,7 @@ describe('decks', () => {
   })
 
   it('rejects duplicate names (any case), empty names, and deleting the last deck', () => {
-    expect(() => service.createDeck('default')).toThrow('already exists')
+    expect(() => service.createDeck('default', null, service.spaces()[0].id)).toThrow('already exists')
     expect(() => service.createDeck('   ')).toThrow('empty')
     expect(() => service.deleteDeck(1)).toThrow('last deck')
   })
@@ -363,7 +363,7 @@ describe('cards studied without FSRS', () => {
   const dueInDays = (front: string) => Math.round((service.searchCards(front, null)[0].due - now) / DAY)
 
   it('keeps a long interval taken over from Anki growing, instead of starting over', () => {
-    store.importCards([{ front: 'Katze', back: 'cat', tags: '', deck: 'Tiere', progress: known(200) }], 1, now)
+    store.importCards([{ front: 'Katze', back: 'cat', tags: '', deck: 'Tiere', progress: known(200) }], 1, now, 'any')
     const { id } = service.searchCards('Katze', null)[0]
     service.answer(id, 3)
     expect(dueInDays('Katze')).toBeGreaterThan(200)
@@ -383,7 +383,8 @@ describe('cards studied without FSRS', () => {
         { front: 'Maus', back: 'mouse', tags: '', deck: 'Tiere', progress: known(55) }
       ],
       1,
-      now
+      now,
+      'any'
     )
     for (const front of ['Hund', 'Maus']) service.answer(service.searchCards(front, null)[0].id, 3)
     expect(dueInDays('Maus')).toBeGreaterThan(55)
@@ -587,14 +588,14 @@ describe('import / export', () => {
     }
     const row = { front: 'Katze', back: 'cat', tags: '', deck: 'Tiere' }
     // first imported without progress (as before this version), then again with it
-    expect(store.importCards([row], 1, now)).toMatchObject({ added: 1 })
-    expect(store.importCards([{ ...row, progress }], 1, now)).toMatchObject({ added: 0, updated: 1, duplicates: 0 })
+    expect(store.importCards([row], 1, now, 'any')).toMatchObject({ added: 1 })
+    expect(store.importCards([{ ...row, progress }], 1, now, 'any')).toMatchObject({ added: 0, updated: 1, duplicates: 0 })
     expect(service.searchCards('Katze', null)[0]).toMatchObject({ kind: 'review', reps: 4, due: now + 3 * DAY })
     expect(service.stats(null).history.at(-8)?.count).toBe(1)
     // the imported answer is history, not something to undo
     expect(service.undo()).toBe(false)
     // studied since: a later import does not overwrite it
-    expect(store.importCards([{ ...row, progress }], 1, now)).toMatchObject({ updated: 0, duplicates: 1 })
+    expect(store.importCards([{ ...row, progress }], 1, now, 'any')).toMatchObject({ updated: 0, duplicates: 1 })
   })
 
   it('imports tab-separated text without a header into the chosen deck', () => {
@@ -665,6 +666,7 @@ describe('spaces', () => {
     service.updateSpace(chem.id, { examDate: null })
     expect(service.spaces()[0].examDate).toBeNull()
     expect(() => service.updateSpace(chem.id, { examDate: '12.12.2026' })).toThrow('exam date')
+    expect(() => service.updateSpace(chem.id, { examDate: '2026-02-30' })).toThrow('exam date')
     expect(() => service.updateSpace(chem.id, { color: '#000000' as '#EF7D5F' })).toThrow('color')
     expect(() => service.updateSpace(999, { name: 'Nope' })).toThrow('does not exist')
   })
@@ -693,6 +695,54 @@ describe('spaces', () => {
     expect(service.spaces().map((s) => s.deckIds)).toEqual([[], [bonds.id, 1]])
     service.moveDeckToSpace(bonds.id, null)
     expect(service.spaces()[1].deckIds).toEqual([1])
+  })
+
+  it('lets each space have a top-level deck of the same name, and one outside the spaces', () => {
+    const spanish = service.createSpace('Spanish')
+    const french = service.createSpace('French')
+    const a = service.createDeck('Vocabulary', null, spanish.id)
+    const b = service.createDeck('vocabulary', null, french.id)
+    const loose = service.createDeck('Vocabulary')
+    expect([a.spaceId, b.spaceId, loose.spaceId]).toEqual([spanish.id, french.id, null])
+    expect(() => service.createDeck('VOCABULARY', null, french.id)).toThrow('already exists here')
+    expect(() => service.moveDeckToSpace(a.id, french.id)).toThrow('That space already has a deck with that name')
+    expect(() => service.moveDeckToSpace(a.id, null)).toThrow('already outside the spaces')
+    // undo puts a deleted deck back next to its namesakes
+    service.undoChange(service.deleteDeck(a.id))
+    expect(service.decks().find((d) => d.id === a.id)!.spaceId).toBe(spanish.id)
+    // without its space, the deck keeps its cards under a free name
+    service.deleteSpace(spanish.id)
+    service.deleteSpace(french.id)
+    expect(service.decks().filter((d) => d.spaceId === null).map((d) => d.name).sort()).toEqual(['Vocabulary', 'Vocabulary (2)', 'vocabulary (3)'])
+  })
+
+  it('creates a path in the space it is given, not below another space’s deck of the same name', () => {
+    const a = service.createSpace('A')
+    const b = service.createSpace('B')
+    const math = service.createDeck('Math', null, a.id)
+    const algebra = service.createDeck('Math::Algebra', null, b.id)
+    expect(algebra.spaceId).toBe(b.id)
+    expect(algebra.parentId).not.toBe(math.id)
+    expect(service.decks().filter((d) => d.spaceId === b.id).map((d) => d.path)).toEqual(['Math', 'Math::Algebra'])
+    // an existing level of the same space is used again
+    expect(service.createDeck('Math::Geometry', null, b.id).parentId).toBe(algebra.parentId)
+  })
+
+  it('puts the decks an import or added cards name in the space they start from', () => {
+    const chem = service.createSpace('Chemistry')
+    const bonds = service.createDeck('Bonds', null, chem.id)
+    service.importText('front,back,deck\nNaCl,salt,New::Sub', bonds.id)
+    service.addCards('Made here', [{ front: 'q', back: 'a' }], chem.id)
+    expect(service.decks().filter((d) => d.spaceId === chem.id).map((d) => d.path)).toEqual(['Bonds', 'Made here', 'New', 'New::Sub'])
+    // without a space, a path finds its deck wherever it is, and a new deck is in no space
+    service.addCards('New::Sub', [{ front: 'q2', back: 'a2' }])
+    expect(service.decks().filter((d) => d.path === 'New::Sub')).toMatchObject([{ spaceId: chem.id, total: 2 }])
+    service.addCards('Elsewhere', [{ front: 'q', back: 'a' }])
+    expect(service.decks().find((d) => d.path === 'Elsewhere')!.spaceId).toBeNull()
+    // a name that two spaces have needs the space
+    service.createDeck('Bonds', null, service.createSpace('Physics').id)
+    expect(() => service.addCards('Bonds', [{ front: 'x', back: 'y' }])).toThrow('More than one space')
+    expect(service.addCards('Bonds', [{ front: 'x', back: 'y' }], chem.id)).toMatchObject({ added: 1 })
   })
 
   it('puts a deleted deck back in its space on undo', () => {
@@ -763,7 +813,9 @@ describe('migration', () => {
     raw.exec(`
       PRAGMA foreign_keys = OFF;
       DROP TABLE spaces;
+      DROP INDEX decks_name;
       ALTER TABLE decks DROP COLUMN space_id;
+      CREATE UNIQUE INDEX decks_name ON decks (IFNULL(parent_id, 0), name COLLATE NOCASE);
       INSERT INTO decks (id, parent_id, name, created_at) VALUES (2, NULL, 'spanish', 5), (3, 2, 'Verbs', 6), (4, NULL, 'Law: EU/US', 7);
     `)
     raw.pragma('user_version = 13')
@@ -779,8 +831,10 @@ describe('migration', () => {
     ])
     expect(service.decks().find((d) => d.id === 3)!.spaceId).toBe(service.spaces()[2].id)
     const check = new Database(join(dir, 'test.db'))
-    expect(check.pragma('user_version', { simple: true })).toBe(15)
+    expect(check.pragma('user_version', { simple: true })).toBe(16)
     check.close()
+    // the same top-level name can now be used in another space
+    expect(service.createDeck('Spanish', null, service.spaces()[0].id).spaceId).toBe(service.spaces()[0].id)
 
     // starting again changes nothing
     store.close()

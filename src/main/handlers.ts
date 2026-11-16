@@ -201,7 +201,7 @@ export function createHandlers(
   handle('chat:rename', (id: number, title: string) => chat.renameConversation(id, title))
   handle('chat:delete', (id: number) => chat.deleteConversation(id))
   handle('chat:messages', (id: number, beforeId: number | null) => chat.messages(id, beforeId))
-  handle('chat:send', (id: number, text: string, attachments: ChatAttachment[]) => chat.send(id, text, attachments))
+  handle('chat:send', (id: number, text: string, attachments: ChatAttachment[], spaceId?: number | null) => chat.send(id, text, attachments, spaceId ?? null))
   handle('chat:stop', (id: number) => chat.stop(id))
   handle('chat:decide', (approvalId: string, allow: boolean) => chat.decide(approvalId, allow))
   handle('chat:approvals', (id: number) => chat.approvals(id))
@@ -214,12 +214,12 @@ export function createHandlers(
     return file ? service.importText(readFileSync(file, 'utf8'), deckId) : null
   })
 
-  handle('data:importApkg', async (): Promise<ImportResult | null> => {
+  handle('data:importApkg', async (spaceId?: number | null): Promise<ImportResult | null> => {
     const file = await chooseFile(['apkg'])
     if (!file) return null
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
-      return await importApkgFile(file, store, media, send)
+      return await importApkgFile(file, store, media, spaceId ?? null, send)
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
     }
