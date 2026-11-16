@@ -18,6 +18,7 @@ import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell } from '../
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
+import { duplicatePairs, similarCards } from './similar'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
 import type { MediaStore } from './media'
@@ -70,6 +71,9 @@ export interface CardChange {
   deckId?: number
   variants?: Variant[]
 }
+
+/** A card's tags as a list. */
+const tagList = (tags: string): string[] => tags.split(/\s+/).filter(Boolean)
 
 function cleanCard(input: CardInput): CardInput {
   const front = input.front.trim()
@@ -294,6 +298,71 @@ export class Service {
       () => this.store.transaction(() => ready.forEach((r) => this.store.updateCard(r.id, r.input)))
     )
     return { updated: ready.map((r) => r.id), failed, token }
+  }
+
+  /**
+   * Adds and removes tags on cards, keeping their other tags, as one change `undoChange` takes back. Returns how many
+   * cards changed, and the token (null when none did).
+   */
+  tagCards(ids: number[], add: string[], remove: string[]): { changed: number; token: number | null } {
+    const adding = tagList(normalizeTags(add.join(' ')))
+    const removing = new Set(tagList(normalizeTags(remove.join(' '))).map((t) => t.toLowerCase()))
+    const changes = ids.flatMap((id) => {
+      const card = this.store.getCard(id)
+      if (!card) throw new Error(`There is no card ${id}`)
+      const kept = tagList(card.tags).filter((t) => !removing.has(t.toLowerCase()))
+      const tags = normalizeTags([...kept, ...adding.filter((t) => !kept.some((k) => k.toLowerCase() === t.toLowerCase()))].join(' '))
+      return tags === card.tags ? [] : [{ card, tags }]
+    })
+    if (!changes.length) return { changed: 0, token: null }
+    const token = this.undoable(
+      changes.map((c) => c.card.id),
+      () =>
+        this.store.transaction(() =>
+          changes.forEach(({ card, tags }) => this.store.updateCard(card.id, { deckId: card.deckId, front: card.front, back: card.back, tags }))
+        )
+    )
+    return { changed: changes.length, token }
+  }
+
+  /** A card's answers since it was last reset, oldest first. */
+  cardHistory(id: number): { rating: Rating; at: number }[] {
+    this.getCard(id)
+    return (this.store.reviewHistories(id).get(id) ?? []).map(({ rating, at }) => ({ rating, at }))
+  }
+
+  /** The cards forgotten most often in a deck (with subdecks) or all decks: most lapses first, leeches included. */
+  problemCards(deckId: number | null, limit = 20): CardRecord[] {
+    return this.store
+      .cardsForExport(deckId)
+      .map(record)
+      .filter((c) => c.lapses > 0 || /(^|\s)leech(\s|$)/i.test(c.tags))
+      .sort((a, b) => b.lapses - a.lapses || a.id - b.id)
+      .slice(0, Math.min(Math.max(Math.trunc(limit) || 20, 1), 200))
+  }
+
+  /** The cards most like a card or a text, in a deck (with subdecks) or all decks, by their words. */
+  similarCards(
+    query: { cardId: number } | { text: string },
+    deckId: number | null,
+    limit = 10
+  ): (CardRecord & { similarity: number })[] {
+    const cards = this.store.cardsForExport(deckId)
+    const own = 'cardId' in query ? this.getCard(query.cardId) : null
+    const text = own ? `${own.front} ${own.back}` : (query as { text: string }).text
+    if (!text.trim()) throw new Error('Give a card or a text to compare with')
+    const found = similarCards(cards, text, { limit: Math.min(Math.max(Math.trunc(limit) || 10, 1), 50), exclude: own?.id })
+    const byId = new Map(cards.map((c) => [c.id, c]))
+    return found.map(({ id, similarity }) => ({ ...record(byId.get(id)!), similarity }))
+  }
+
+  /** Pairs of cards in a deck (with subdecks) or all decks that say almost the same, most alike first. */
+  duplicateCards(deckId: number | null, minSimilarity = 0.8, limit = 50): { a: CardRecord; b: CardRecord; similarity: number }[] {
+    const cards = this.store.cardsForExport(deckId)
+    const byId = new Map(cards.map((c) => [c.id, c]))
+    return duplicatePairs(cards, { minSimilarity: Math.min(Math.max(minSimilarity, 0.3), 1), limit: Math.min(Math.max(Math.trunc(limit) || 50, 1), 200) }).map(
+      ({ a, b, similarity }) => ({ a: record(byId.get(a)!), b: record(byId.get(b)!), similarity })
+    )
   }
 
   /** Replaces a card's variants, e.g. after Claude made them for a card just added. */

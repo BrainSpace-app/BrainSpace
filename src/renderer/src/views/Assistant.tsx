@@ -70,6 +70,17 @@ function toolText(tool: ToolInfo): string {
       return `${running ? 'Looking through' : 'Looked through'} ${deck ?? 'your cards'}`
     case 'get_stats':
       return running ? 'Checking your progress' : 'Checked your progress'
+    case 'get_card':
+    case 'card_history':
+      return running ? 'Looking at a card' : 'Looked at a card'
+    case 'similar_cards':
+      return running ? 'Looking for similar cards' : `Found ${n('similar card')}`
+    case 'find_duplicates':
+      return running ? 'Looking for duplicates' : tool.count ? `Found ${plural(tool.count, 'pair')} that say almost the same` : 'Found no duplicates'
+    case 'problem_cards':
+      return running ? 'Looking for the cards you forget' : `Found ${n('card')} you often forget`
+    case 'tag_cards':
+      return running ? 'Changing tags' : `Changed the tags of ${n('card')}`
     case 'study_next':
       return running ? `Picking a card${deck ? ` from ${deck}` : ''}` : `Picked a card${deck ? ` from ${deck}` : ''}`
     case 'add_cards':
@@ -103,7 +114,8 @@ function toolText(tool: ToolInfo): string {
   }
 }
 
-const isRead = (tool: ToolInfo): boolean => ['list_decks', 'get_deck', 'list_cards', 'search_cards', 'get_stats', 'study_next'].includes(tool.name)
+const isRead = (tool: ToolInfo): boolean =>
+  ['list_decks', 'get_deck', 'list_cards', 'search_cards', 'get_card', 'similar_cards', 'find_duplicates', 'problem_cards', 'card_history', 'get_stats', 'study_next'].includes(tool.name)
 
 // Radix Select has no empty value, so "use the default" needs a name of its own.
 const DEFAULT_MODEL = 'default'

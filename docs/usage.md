@@ -98,7 +98,12 @@ address, a file on the Mac or base64, and returns the `<img>` to use. It is off 
 `127.0.0.1` while the app runs, and needs a bearer token; Settings shows the setup for Claude Code, Claude
 Desktop and other clients. Changes made through it show in the window right away, with a note at the bottom that
 says what changed ("Through MCP: Changed 12 cards") and an Undo where it can be undone; a burst of changes makes one
-note. Many cards are changed in one call with `update_cards`. See `src/main/mcp.ts`.
+note. Many cards are changed in one call with `update_cards`, and their tags with `tag_cards`. To improve decks,
+`similar_cards` finds related cards (in other decks too) by their words, `find_duplicates` cards that say almost the
+same, `problem_cards` the ones forgotten most and `card_history` a card's answers; `get_card` reads one card. Results
+come as text and as structured content. For clients that use them, the decks are also resources
+(`brainspace://decks`, `brainspace://deck/{id}` with the cards), and there are prompts to improve a deck, to be
+quizzed on one and to make cards from a text. See `src/main/mcp.ts` and `src/main/similar.ts`.
 
 Card fields use a [Lexical](https://lexical.dev/) rich text editor. Its toolbar groups the formatting in menus:
 paragraph style (text, heading, subheading, quote), bold, italic and underline, more (strikethrough, highlight,

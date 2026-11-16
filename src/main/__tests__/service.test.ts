@@ -1119,6 +1119,35 @@ describe('card types', () => {
     expect(service.updateCards([{ id: a.id, variants: [{ type: 'cloze', text: 'no gap' }] }])).toMatchObject({ updated: [], token: null })
   })
 
+  it('adds and removes tags on many cards, keeping the others, as one undoable change', () => {
+    const a = service.addCard({ deckId: 1, front: 'A', back: 'a', tags: 'bio exam' })
+    const b = service.addCard({ deckId: 1, front: 'B', back: 'b', tags: 'Exam' })
+    const result = service.tagCards([a.id, b.id], ['week1', 'bio'], ['exam'])
+    expect(result.changed).toBe(2)
+    expect(service.getCard(a.id).tags).toBe('bio week1')
+    expect(service.getCard(b.id).tags).toBe('week1 bio')
+    expect(service.tagCards([a.id], ['bio'], [])).toEqual({ changed: 0, token: null })
+    service.undoChange(result.token!)
+    expect(service.getCard(a.id).tags).toBe('bio exam')
+    expect(() => service.tagCards([99999], ['x'], [])).toThrow(/no card/)
+  })
+
+  it('lists the cards forgotten most, and a card\'s answers over time', () => {
+    const easy = service.addCard({ deckId: 1, front: 'Easy', back: 'e', tags: '' })
+    const hard = service.addCard({ deckId: 1, front: 'Hard', back: 'h', tags: '' })
+    service.answer(easy.id, 3)
+    // learned until it is reviewed, then forgotten: a lapse
+    for (let i = 0; i < 4; i++) {
+      service.answer(hard.id, 3)
+      now += 20 * DAY
+    }
+    service.answer(hard.id, 1)
+    expect(service.getCard(hard.id).lapses).toBe(1)
+    expect(service.problemCards(null).map((c) => c.front)).toEqual(['Hard'])
+    expect(service.cardHistory(hard.id).map((a) => a.rating)).toEqual([3, 3, 3, 3, 1])
+    expect(service.cardHistory(easy.id)).toHaveLength(1)
+  })
+
   it('exports card types to CSV only when there are some, and imports them back', () => {
     add('Plain')
     expect(service.exportText(null).text.split('\n')[0]).toBe('front,back,tags,deck')

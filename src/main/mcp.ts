@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
@@ -25,8 +25,13 @@ const PATH = '/mcp'
 export const newToken = (): string => randomBytes(24).toString('base64url')
 
 const description = (name: McpToolName): string => MCP_TOOLS.find((t) => t.name === name)!.description
+/**
+ * A tool's answer: as text for every client, and as structured content for clients that read fields (an object;
+ * a list comes as `{ items }`).
+ */
 const text = (value: unknown) => ({
-  content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
+  content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
+  ...(typeof value === 'object' && value !== null && { structuredContent: (Array.isArray(value) ? { items: value } : value) as Record<string, unknown> })
 })
 
 const deckSummary = (d: DeckInfo) => ({
@@ -106,7 +111,74 @@ export const cardGuide = (service: Service): string =>
 function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void): McpServer {
   const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
   registerTools(server, service, media, changed, { addImage: true })
+  registerResourcesAndPrompts(server, service)
   return server
+}
+
+/**
+ * For clients that attach resources or offer prompts (the study assistant uses the tools only): the decks and a
+ * deck's cards as resources, and prompts for what learners ask most.
+ */
+export function registerResourcesAndPrompts(server: Pick<McpServer, 'registerResource' | 'registerPrompt'>, service: Service): void {
+  const json = (uri: URL, value: unknown) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(value, null, 2) }] })
+  server.registerResource(
+    'decks',
+    'brainspace://decks',
+    { title: 'All decks', description: 'The decks as a tree, with what is due today', mimeType: 'application/json' },
+    (uri) => json(uri, service.decks().map(deckSummary))
+  )
+  server.registerResource(
+    'deck',
+    new ResourceTemplate('brainspace://deck/{id}', {
+      list: () => ({
+        resources: service.decks().map((d) => ({ uri: `brainspace://deck/${d.id}`, name: d.path, mimeType: 'application/json' }))
+      })
+    }),
+    { title: 'A deck with its cards', description: 'A deck and the cards in it and its subdecks (at most 500)', mimeType: 'application/json' },
+    (uri, { id }) => {
+      const deck = service.decks().find((d) => d.id === Number(id))
+      if (!deck) throw new Error(`There is no deck ${String(id)}`)
+      const { cards, total } = service.listCards(deck.id, 0, 500)
+      return json(uri, { deck: deckSummary(deck), total, cards: cards.map(cardSummary) })
+    }
+  )
+
+  const prompt = (text: string) => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text } }] })
+  const deckArg = { deck: z.string().describe('The deck, by its path or id') }
+  server.registerPrompt(
+    'improve_deck',
+    { title: 'Improve a deck', description: 'Find weak, duplicate and unclear cards and improve them, adding fitting card types', argsSchema: deckArg },
+    ({ deck }) =>
+      prompt(`Improve my BrainSpace deck "${deck}". Read it first (list_decks, list_cards). Then:
+- find cards that say the same (find_duplicates) and suggest which to merge or delete;
+- look at the cards I forget most (problem_cards) and make them clearer or split them;
+- add fitting card types where they help, many cards at once with update_cards.
+Tell me what you plan before changing many cards, and afterwards what changed.`)
+  )
+  server.registerPrompt(
+    'quiz_deck',
+    { title: 'Quiz me on a deck', description: 'Ask the due cards one by one, the way the app would, and record the answers', argsSchema: deckArg },
+    ({ deck }) =>
+      prompt(`Quiz me on my BrainSpace deck "${deck}". Take the next card with study_next and ask it the way "shown_as"
+says, one card at a time. Wait for my answer, tell me briefly whether it was right and what was missing, and record
+the rating with answer_card (right → 3, partly → 2, wrong → 1). Go on until I stop or nothing is due.`)
+  )
+  server.registerPrompt(
+    'cards_from_text',
+    {
+      title: 'Make cards from a text',
+      description: 'Turn a text (notes, a script, an article) into flashcards in a deck',
+      argsSchema: { deck: z.string().describe('The deck to add to, by its path; it is created if needed'), text: z.string().describe('The material') }
+    },
+    ({ deck, text }) =>
+      prompt(`Make flashcards for my BrainSpace deck "${deck}" from the text below. Look at similar decks first and keep to
+their style and language. Make focused questions with short answers, give the cards fitting card types, check with
+similar_cards that they are not there already, and add them in one add_cards call.
+
+<text>
+${text}
+</text>`)
+  )
 }
 
 /**
@@ -457,6 +529,94 @@ export function registerTools(
       // the ones that failed, with why: fix only those and send them again
       return text({ updated: result.updated.length, failed: result.failed, undo_token: result.token })
     }
+  )
+
+  server.registerTool(
+    'get_card',
+    { description: description('get_card'), inputSchema: { id: z.number().int() }, annotations: { readOnlyHint: true } },
+    ({ id }) => text(cardSummary(service.getCard(id)))
+  )
+
+  server.registerTool(
+    'similar_cards',
+    {
+      description: description('similar_cards'),
+      inputSchema: {
+        card_id: z.number().int().optional().describe('Compare with this card'),
+        text: z.string().optional().describe('Or compare with this text, e.g. a card you are about to add'),
+        deck_id: deckId.optional().describe('Search in this deck with its subdecks; leave out for all decks'),
+        limit: z.number().int().min(1).max(50).default(10)
+      },
+      annotations: { readOnlyHint: true }
+    },
+    ({ card_id, text: given, deck_id, limit }) => {
+      if (card_id === undefined && !given?.trim()) throw new Error('Give card_id or text')
+      const query = card_id !== undefined ? { cardId: card_id } : { text: given! }
+      return text(service.similarCards(query, deck_id ?? null, limit).map((c) => ({ ...cardSummary(c), similarity: c.similarity })))
+    }
+  )
+
+  server.registerTool(
+    'find_duplicates',
+    {
+      description: description('find_duplicates'),
+      inputSchema: {
+        deck_id: deckId.optional().describe('A deck with its subdecks; leave out for all decks'),
+        min_similarity: z.number().min(0.3).max(1).default(0.8).describe('1 is the same words; 0.8 says almost the same'),
+        limit: z.number().int().min(1).max(200).default(50)
+      },
+      annotations: { readOnlyHint: true }
+    },
+    ({ deck_id, min_similarity, limit }) =>
+      text(
+        service.duplicateCards(deck_id ?? null, min_similarity, limit).map(({ a, b, similarity }) => ({
+          similarity,
+          cards: [cardSummary(a), cardSummary(b)]
+        }))
+      )
+  )
+
+  server.registerTool(
+    'tag_cards',
+    {
+      description: description('tag_cards'),
+      inputSchema: {
+        ids,
+        add: z.array(z.string().min(1)).default([]).describe('Tags to add; a card keeps its others'),
+        remove: z.array(z.string().min(1)).default([]).describe('Tags to remove')
+      }
+    },
+    ({ ids: cardIds, add, remove }) => {
+      if (!add.length && !remove.length) throw new Error('Give tags to add or remove')
+      const result = changing(
+        () => service.tagCards(cardIds, add, remove),
+        (r) => ({
+          summary: `Changed the tags of ${cardWord(r.changed)}`,
+          ...(r.token !== null && { undoToken: r.token })
+        })
+      )
+      return text({ changed: result.changed, undo_token: result.token })
+    }
+  )
+
+  server.registerTool(
+    'problem_cards',
+    {
+      description: description('problem_cards'),
+      inputSchema: { deck_id: deckId.optional().describe('A deck with its subdecks; leave out for all decks'), limit: z.number().int().min(1).max(200).default(20) },
+      annotations: { readOnlyHint: true }
+    },
+    ({ deck_id, limit }) => text(service.problemCards(deck_id ?? null, limit).map(cardSummary))
+  )
+
+  server.registerTool(
+    'card_history',
+    { description: description('card_history'), inputSchema: { id: z.number().int() }, annotations: { readOnlyHint: true } },
+    ({ id }) =>
+      text({
+        card: cardSummary(service.getCard(id)),
+        answers: service.cardHistory(id).map(({ rating, at }) => ({ rating: ['again', 'hard', 'good', 'easy'][rating - 1], at: new Date(at).toISOString() }))
+      })
   )
 
   server.registerTool(

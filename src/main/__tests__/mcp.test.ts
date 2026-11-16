@@ -321,3 +321,42 @@ it('changes many cards in one call, says which failed and why, and tells the win
   expect(service.getCard(sms.id).variants).toEqual([])
   expect(reported.at(-1)).toEqual({ summary: 'Undid an earlier change' })
 })
+
+it('finds similar and duplicate cards, tags many cards, and offers resources and prompts', async () => {
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  await call(client, 'add_cards', {
+    deck: 'Biology',
+    cards: [
+      { front: 'What makes ATP in the cell?', back: 'The mitochondria' },
+      { front: 'What makes ATP in a cell?', back: 'The mitochondria' },
+      { front: 'Which organelle makes ATP?', back: 'Mitochondria' },
+      { front: 'Capital of Italy?', back: 'Rome' }
+    ]
+  })
+  const deck = service.decks().find((d) => d.name === 'Biology')!
+  const similar = (await call(client, 'similar_cards', { text: 'organelle that makes ATP', deck_id: deck.id })) as { front: string; similarity: number }[]
+  expect(similar[0].front).toContain('Which organelle')
+  const pairs = (await call(client, 'find_duplicates', { deck_id: deck.id })) as { cards: { front: string }[] }[]
+  expect(pairs).toHaveLength(1)
+  expect(pairs[0].cards.map((c) => c.front)).toEqual(['What makes ATP in the cell?', 'What makes ATP in a cell?'])
+  const ids = service.searchCards('', deck.id).map((c) => c.id)
+  const card = (await call(client, 'get_card', { id: ids[0] })) as { id: number }
+  expect(card.id).toBe(ids[0])
+
+  // structured results next to the text
+  const tagged = (await client.callTool({ name: 'tag_cards', arguments: { ids, add: ['cells'] } })) as unknown as { structuredContent: { changed: number } }
+  expect(tagged.structuredContent.changed).toBe(4)
+  expect(service.getCard(ids[0]).tags).toBe('cells')
+  expect(reported.at(-1)).toMatchObject({ summary: 'Changed the tags of 4 cards' })
+
+  // resources and prompts
+  const { resources } = await client.listResources()
+  expect(resources.map((r) => r.uri)).toEqual(expect.arrayContaining(['brainspace://decks', `brainspace://deck/${deck.id}`]))
+  const read = await client.readResource({ uri: `brainspace://deck/${deck.id}` })
+  expect(JSON.parse((read.contents[0] as { text: string }).text)).toMatchObject({ total: 4 })
+  const { prompts } = await client.listPrompts()
+  expect(prompts.map((p) => p.name).sort()).toEqual(['cards_from_text', 'improve_deck', 'quiz_deck'])
+  const improve = await client.getPrompt({ name: 'improve_deck', arguments: { deck: 'Biology' } })
+  expect((improve.messages[0].content as { text: string }).text).toContain('find_duplicates')
+})
