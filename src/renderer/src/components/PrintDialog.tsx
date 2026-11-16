@@ -393,9 +393,12 @@ function PrintSheet({
         return (
           <section className="print-topic" key={s.deck.id} style={style}>
             <header className="topic-head">
-              <span className="page-mark" data-page-mark aria-hidden="true">
-                {topicMark(s.deck.id)}
-              </span>
+              {/* only with a table of contents on the cover, which needs the pages */}
+              {sections.length > 1 && (
+                <span className="page-mark" data-page-mark aria-hidden="true">
+                  {topicMark(s.deck.id)}
+                </span>
+              )}
               <span className="topic-emoji">{s.deck.icon ?? ['🌈', '🚀', '🍀', '🎈', '🦄', '🌻'][i % 6]}</span>
               <div>
                 {/* where a deeper subdeck sits below the printed deck */}

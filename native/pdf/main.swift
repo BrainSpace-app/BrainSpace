@@ -153,18 +153,25 @@ final class Printer: NSObject, WKNavigationDelegate {
   }
 
   /**
-   * Finds the page of each mark in the first print, then loads the page again to print it with the numbers: a page
-   * printed a second time in the same view is laid out wrongly.
+   * Finds the page of each mark in the first print, then loads the page again to print it with the numbers and
+   * without the marks: a page printed a second time in the same view is laid out wrongly.
    */
   func findPages(_ marks: [String]) {
-    guard !marks.isEmpty, let document = PDFDocument(url: printed) else { return finish() }
+    // no table of contents: the page has no marks either (PrintDialog.tsx)
+    if marks.isEmpty { return finish() }
     var found: [String: Int] = [:]
-    for mark in marks {
-      if let page = document.findString(mark, withOptions: []).first?.pages.first {
-        found[mark] = document.index(for: page) + 1
+    if let document = PDFDocument(url: printed) {
+      for mark in marks {
+        // a mark near a page's edge can also be drawn on the page before; the heading is on the last one
+        let matches = document.findString(mark, withOptions: []).flatMap { $0.pages }.map { document.index(for: $0) }
+        if let last = matches.max() { found[mark] = last + 1 }
       }
     }
-    if found.isEmpty { return finish() }
+    // the pages found, for tests (src/main/__tests__/pdfHelper.test.ts); the app ignores the output
+    if let json = try? JSONSerialization.data(withJSONObject: found, options: [.sortedKeys]) {
+      FileHandle.standardOutput.write(Data("pages ".utf8) + json + Data("\n".utf8))
+    }
+    // printed again also when none was found: the second print is the one without the marks
     pages = found
     try? FileManager.default.removeItem(at: printed)
     view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())

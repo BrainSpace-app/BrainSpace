@@ -61,8 +61,9 @@
 .cover-topics .count { margin-left: auto; color: var(--soft-ink); font-variant-numeric: tabular-nums; }
 /* the topic's page; its room is kept when empty, so filling it in does not move anything (native/pdf/main.swift) */
 .cover-topics .topic-page { flex-shrink: 0; width: 9mm; text-align: right; color: var(--soft-ink); font-variant-numeric: tabular-nums; font-weight: 500; }
-/* text by which the PDF helper finds a topic's page: printed, but not to be seen, and taking no room */
-.page-mark { position: absolute; left: 0; top: 0; font-size: 2pt; line-height: 1; color: #fff; opacity: 0.02; white-space: nowrap; pointer-events: none; }
+/* text by which the PDF helper finds a topic's page: printed, but not to be seen, and taking no room; in the middle
+   of the heading, away from a page's edge, so it is printed on the heading's page only */
+.page-mark { position: absolute; left: 0; top: 50%; font-size: 2pt; line-height: 1; color: #fff; opacity: 0.02; white-space: nowrap; pointer-events: none; }
 .cover-how {
   margin-top: auto; background: #fff; border-radius: 6mm; padding: 5mm 6mm; max-width: 120mm;
   border: 0.6mm dashed #9b5de5; color: var(--soft-ink);
