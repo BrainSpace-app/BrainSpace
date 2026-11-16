@@ -40,6 +40,8 @@ export function Study({
   /** A card asked as a variant: what checking the answer said; null before checking, or while Claude judges. */
   const [result, setResult] = useState<CheckResult | null>(null)
   const [judging, setJudging] = useState(false)
+  /** Counts the cards shown, so a card asked again right away gets a fresh question. */
+  const [attempt, setAttempt] = useState(0)
   /** Checks the variant's answer, for Enter. */
   const checkRef = useRef<(() => void) | null>(null)
   /** Counts the judgements asked of Claude, so only the latest one is shown. */
@@ -54,6 +56,8 @@ export function Study({
 
   const load = useCallback(async () => {
     setSession(await window.api.study(deckId))
+    // a new attempt, also when the same card comes again the same way: its question starts empty
+    setAttempt((n) => n + 1)
     setRevealed(false)
     setResult(null)
     setJudging(false)
@@ -208,6 +212,9 @@ export function Study({
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      // a button reached with the keyboard (an option, a pair, a step's arrows, a rating) is pressed with Enter or
+      // space as usual; one only clicked keeps the shortcuts, so Enter after picking an option still checks
+      if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) return
       if (e.key === 'Escape') return onDone()
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
@@ -262,7 +269,7 @@ export function Study({
               <>
                 <Suspense fallback={null}>
                   <StudyQuestion
-                    key={`${item.card.id}:${shown.type}:${shown.index}`}
+                    key={`${attempt}:${item.card.id}:${shown.type}:${shown.index}`}
                     shown={shown}
                     front={item.card.front}
                     seed={`${item.card.id}:${item.intervals.join()}`}

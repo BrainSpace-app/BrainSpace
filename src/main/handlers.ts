@@ -203,6 +203,7 @@ export function createHandlers(
 
   // card types (shared/cardTypes.ts), with the learner's own Claude Code
   handle('cards:setVariants', (id: number, variants: Variant[]) => service.setCardVariants(id, variants))
+  handle('cards:addVariants', (id: number, variants: Variant[]) => service.addCardVariants(id, variants))
   /** The learner's card type settings: whether the feature is on, and the Claude model it uses. */
   const cardTypes = () => readCardTypeSettings(service.settings()[CARD_TYPE_SETTING])
   const cardTypesOn = (): void => {

@@ -78,12 +78,6 @@ export function AddCardsDialog({
   const ready = front.trim() !== '' && back.trim() !== ''
 
   const update = (id: number, change: Partial<Added>): void => setAdded((list) => list.map((a) => (a.id === id ? { ...a, ...change } : a)))
-  /** The cards just added as they are now, for AI's answer that arrives later. */
-  const latest = useRef<Added[]>([])
-  useEffect(() => {
-    latest.current = added
-  }, [added])
-
   /**
    * Lets AI make more types for a card just added, and saves them with it. Meanwhile the card can be reviewed and
    * changed: AI's types join what it has by then. Goes on if the dialog closes.
@@ -92,9 +86,9 @@ export function AddCardsDialog({
     window.api
       .suggestVariants(card.front, card.back, typesToGenerate(cardTypes.enabled))
       .then(async (made) => {
-        const all = [...(latest.current.find((a) => a.id === card.id)?.variants ?? card.variants), ...made]
-        await window.api.setCardVariants(card.id, all)
-        update(card.id, { variants: all, made, ai: 'done' })
+        // joined with the types the card has by now, in this dialog or in the card editor
+        const all = await window.api.addCardVariants(card.id, made)
+        update(card.id, all ? { variants: all, made, ai: 'done' } : { ai: 'failed' })
       })
       .catch((e) => {
         update(card.id, { ai: 'failed' })

@@ -255,6 +255,21 @@ export class Service {
     this.store.updateCard(id, { deckId: card.deckId, front: card.front, back: card.back, tags: card.tags, variants: parseVariants(variants) })
   }
 
+  /**
+   * Adds types to the ones the card has now, e.g. AI's that arrive while the card is edited elsewhere: what was
+   * changed or removed meanwhile stays so. Types it has already are not added again. Returns the card's types, or
+   * null when the card is gone.
+   */
+  addCardVariants(id: number, variants: Variant[]): Variant[] | null {
+    const card = this.store.getCard(id)
+    if (!card) return null
+    const has = new Set(card.variants.map((v) => JSON.stringify(v)))
+    const added = parseVariants(variants).filter((v) => !has.has(JSON.stringify(v)))
+    const all = parseVariants([...card.variants, ...added].slice(0, 20))
+    this.store.updateCard(id, { deckId: card.deckId, front: card.front, back: card.back, tags: card.tags, variants: all })
+    return all
+  }
+
   // Deleting, suspending and resetting return a token that `undoChange` takes to put the cards back.
 
   deleteCards(ids: number[]): number {

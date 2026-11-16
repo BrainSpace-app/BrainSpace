@@ -129,6 +129,7 @@ export const api: BrainSpaceApi = {
   chatModels: call('chat:models'),
   chatUndo: call('chat:undo'),
   setCardVariants: call('cards:setVariants'),
+  addCardVariants: call('cards:addVariants'),
   suggestVariants: call('cardTypes:suggest'),
   judgeTypedAnswer: call('cardTypes:judge'),
 

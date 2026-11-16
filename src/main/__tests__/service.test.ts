@@ -1084,6 +1084,18 @@ describe('card types', () => {
     expect(() => service.setCardVariants(card.id, [{ type: 'typed', question: '', answer: '' }])).toThrow(/empty/)
   })
 
+  it("adds AI's types to the ones a card has by then, keeping changes made meanwhile", () => {
+    const card = service.addCard({ deckId: 1, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    // meanwhile, in the card editor: the quiz removed, a cloze added
+    const cloze = { type: 'cloze' as const, text: 'The {{mitochondrion}} makes ATP.' }
+    service.setCardVariants(card.id, [cloze])
+    const typed = { type: 'typed' as const, question: '', answer: 'Mitochondria' }
+    expect(service.addCardVariants(card.id, [typed, cloze])).toEqual([cloze, typed])
+    expect(service.getCard(card.id).variants).toEqual([cloze, typed])
+    service.deleteCards([card.id])
+    expect(service.addCardVariants(card.id, [typed])).toBeNull()
+  })
+
   it('exports card types to CSV only when there are some, and imports them back', () => {
     add('Plain')
     expect(service.exportText(null).text.split('\n')[0]).toBe('front,back,tags,deck')
