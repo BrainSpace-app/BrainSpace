@@ -1,0 +1,226 @@
+/* Card types: Settings › Card types, the variants editor, and the variants while studying (shared/cardTypes.ts) */
+
+/* --- Settings --- */
+.typeChecks { display: flex; flex-wrap: wrap; gap: 0.4rem 1.0667rem; }
+.check { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; }
+.check svg { color: var(--accent); }
+.modelSelect { width: auto; min-width: 14rem; }
+
+/* --- adding cards --- */
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; margin-bottom: 1.0667rem; }
+.segment { display: inline-flex; padding: 0.2rem; gap: 0.2rem; border-radius: 0.7333rem; background: var(--surface-2); }
+.segment button { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3333rem 0.8rem; border: 0; border-radius: 0.5333rem; background: none; color: var(--muted); font-size: 0.88rem; }
+.segment button:hover:not(:disabled) { background: none; color: var(--text); }
+.segment button.segmentOn, .segment button.segmentOn:hover:not(:disabled) { background: var(--surface); color: var(--text); box-shadow: 0 1px 0.2rem #0002; }
+.aiSwitch { padding: 0.3333rem 0.4rem 0.3333rem 0.8rem; border: 1px solid var(--border); border-radius: 99px; font-size: 0.88rem; color: var(--muted); }
+.aiSwitchOn { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft); }
+.section { display: grid; gap: 0.6667rem; }
+.sectionTitle { font-weight: 600; font-size: 0.88rem; }
+.recent { display: grid; gap: 0.4rem; margin-top: 1.0667rem; padding-top: 0.8rem; border-top: 1px solid var(--border); }
+.recentTitle { color: var(--muted); font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.recentRow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.6667rem; min-height: 2.2rem; }
+.recentFront { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
+.recentTypes { display: inline-flex; align-items: center; gap: 0.2667rem; }
+.typeDot { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 0.4667rem; background: var(--accent-soft); color: var(--accent); }
+.working { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent); font-size: 0.85rem; }
+.failed { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.85rem; }
+.reviewButton { padding: 0.2667rem 0.7333rem; font-size: 0.82rem; white-space: nowrap; }
+.reviewCard { display: grid; gap: 0.2667rem; margin-bottom: 1.0667rem; padding: 0.8rem 1rem; border-radius: 0.8rem; background: var(--surface-2); }
+.reviewFront { margin: 0; font-weight: 600; }
+.reviewBack { margin: 0; color: var(--muted); }
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* --- the card editor --- */
+.disclosure {
+  display: flex; align-items: center; gap: 0.4rem; justify-self: start; padding: 0.2667rem 0.4rem 0.2667rem 0.2rem;
+  border: 0; background: none; font-weight: 600; font-size: 0.88rem;
+}
+.disclosure:hover:not(:disabled) { background: none; color: var(--accent); }
+.disclosure svg { transition: transform 0.15s; color: var(--muted); }
+.disclosure .turned { transform: rotate(90deg); }
+.typeIcons { display: inline-flex; gap: 0.2667rem; margin-left: 0.2667rem; color: var(--accent); }
+
+/* --- the variants editor --- */
+.editor { display: grid; gap: 0.6667rem; }
+.empty { margin: 0; color: var(--muted); font-size: 0.88rem; }
+.tiles { display: grid; gap: 0.4rem; }
+.tiles:empty { display: none; }
+.tile {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.6667rem;
+  padding: 0.5333rem 0.5333rem 0.5333rem 0.6667rem; border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface);
+}
+.tileOpenable { position: relative; }
+.tileOpenable:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.tileOpen { position: absolute; inset: 0; z-index: 0; padding: 0; border: 0; border-radius: inherit; background: none; }
+.tileOpen:hover:not(:disabled) { background: none; }
+.tileOpenable > :not(.tileOpen) { position: relative; z-index: 1; pointer-events: none; }
+.tileOpenable > .tileActions { pointer-events: auto; }
+.tileSuggested { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.tileIcon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.6rem; background: var(--accent-soft); color: var(--accent); }
+.tileText { display: grid; min-width: 0; }
+.tileLabel { font-weight: 600; font-size: 0.85rem; }
+.tileLabel em { font-style: normal; font-weight: 500; color: var(--accent); }
+.tileSummary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.85rem; }
+.tileActions { display: flex; align-items: center; gap: 0.2667rem; }
+.tileActions :global(.icon-button) { width: 2rem; height: 2rem; border-color: transparent; background: none; color: var(--muted); }
+.tileActions :global(.icon-button):hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.keep { display: inline-flex; align-items: center; gap: 0.2667rem; padding: 0.2667rem 0.6667rem; font-size: 0.82rem; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.suggestBar { display: flex; align-items: center; gap: 0.5333rem; justify-content: flex-end; font-size: 0.85rem; }
+.suggestBar > span { display: inline-flex; align-items: center; gap: 0.3333rem; margin-right: auto; color: var(--accent); font-weight: 600; }
+.suggestBar button { padding: 0.2667rem 0.7333rem; font-size: 0.82rem; }
+.chip {
+  display: inline-flex; align-items: center; gap: 0.3333rem; padding: 0.2667rem 0.6667rem; border-radius: 99px;
+  font-size: 0.82rem; color: var(--muted); border-style: dashed;
+}
+.chip:hover:not(:disabled) { color: var(--text); border-style: solid; }
+.addRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3333rem; }
+.addLabel { margin-right: 0.2667rem; color: var(--muted); font-size: 0.82rem; font-weight: 600; }
+.aiButton {
+  display: flex; align-items: center; gap: 0.9333rem; width: 100%; padding: 1rem 1.2rem; border-radius: 1rem; text-align: left;
+  color: var(--accent-text); border: 0; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #b86bff));
+  box-shadow: 0 0.4rem 1.2rem color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.aiButton:hover:not(:disabled) { filter: brightness(1.07); background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #b86bff)); }
+.aiButton:disabled { box-shadow: none; }
+.aiIcon { display: grid; place-items: center; flex: none; width: 2.6667rem; height: 2.6667rem; border-radius: 0.8rem; background: #ffffff2e; }
+.aiText { display: grid; gap: 0.1333rem; }
+.aiText b { font-size: 1rem; }
+.aiText span { font-size: 0.82rem; opacity: 0.85; font-weight: 500; }
+.formSuggested { border-style: dashed; }
+.formRemove { margin-right: auto; width: 2.2rem; height: 2.2rem; color: var(--muted); border-color: transparent; background: none; }
+.formActions button { display: inline-flex; align-items: center; gap: 0.3333rem; }
+.variantForm {
+  display: grid; gap: 0.6rem; padding: 0.8rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: 0.9333rem; background: var(--surface); box-shadow: 0 0 0 0.2rem var(--accent-soft);
+}
+.formHead { display: flex; align-items: center; gap: 0.6667rem; }
+.formActions { display: flex; justify-content: flex-end; gap: 0.5333rem; }
+.items { display: grid; gap: 0.4rem; }
+.item { display: flex; align-items: center; gap: 0.4rem; }
+.item input { flex: 1; min-width: 0; }
+.item :global(.icon-button) { width: 2rem; height: 2rem; flex: none; border-color: transparent; background: none; color: var(--muted); }
+.addItem { justify-self: start; display: inline-flex; align-items: center; gap: 0.3333rem; padding: 0.2667rem 0.6667rem; font-size: 0.82rem; color: var(--muted); border-style: dashed; }
+.tick {
+  display: grid; place-items: center; flex: none; width: 1.3333rem; height: 1.3333rem; padding: 0; border-radius: 0.3333rem;
+  border: 0.1333rem solid color-mix(in srgb, var(--muted) 60%, var(--border)); background: none; color: #fff;
+}
+.tick.ticked, .tick.ticked:hover:not(:disabled) { background: var(--good); border-color: var(--good); }
+.item input.rightText { border-color: color-mix(in srgb, var(--good) 55%, var(--border)); }
+.pairArrow { color: var(--muted); }
+.stepNumber { display: grid; place-items: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--surface-2); color: var(--muted); font-size: 0.78rem; font-weight: 600; }
+.fieldHint { color: var(--muted); font-size: 0.82rem; }
+.error { margin: 0; color: var(--again); font-size: 0.88rem; }
+
+/* --- studying --- */
+.study { display: grid; gap: 0.8rem; justify-items: center; text-align: center; }
+.study /* bottom left of the card (or the viewer's preview box), out of the question's way */
+.cornerType { position: absolute; left: 1rem; bottom: 0.8667rem; display: inline-flex; color: var(--muted); opacity: 0.7; }
+.checking { display: inline-flex; align-items: center; gap: 0.5333rem; margin: 0; color: var(--muted); }
+.question { margin: 0; font-size: 1.15rem; font-weight: 600; }
+.options { display: grid; gap: 0.5333rem; width: min(100%, 32rem); }
+.option {
+  padding: 0.7333rem 1rem; border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface); color: var(--text);
+  text-align: left; font: inherit;
+}
+.trueFalse { grid-template-columns: 1fr 1fr; }
+.trueFalse .option { text-align: center; }
+.option.picked { border-color: var(--accent); background: var(--accent-soft); }
+.option:disabled { opacity: 1; }
+.option.right, .pair.right, .steps li.right { border-color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
+.option.wrong, .pair.wrong, .steps li.wrong { border-color: var(--again); background: color-mix(in srgb, var(--again) 12%, transparent); }
+/* matching: two columns facing each other, connected by curved lines drawn behind them */
+.matching {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: clamp(3rem, 12vw, 8rem);
+  width: min(100%, 40rem);
+}
+.column { display: grid; gap: 0.5333rem; align-content: start; }
+.matchItem {
+  position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 0.5333rem;
+  padding: 0.6667rem 0.8rem; border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface); color: var(--text);
+  text-align: left; font: inherit;
+}
+.column:last-child .matchItem { justify-content: flex-start; }
+.matchItem:disabled { opacity: 1; }
+.matchItem.selectedItem { border-color: var(--accent); box-shadow: 0 0 0 0.1333rem var(--accent-soft); }
+.dot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; border: 0.1333rem solid var(--muted); background: var(--surface); }
+.connected .dot, .selectedItem .dot { border-color: var(--accent); background: var(--accent); }
+.matchItem.right { border-color: var(--good); }
+.matchItem.wrong { border-color: var(--again); }
+.lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
+.lineRight { stroke: var(--good); }
+.lineWrong { stroke: var(--again); opacity: 0.8; }
+.lineMissed { stroke: var(--good); stroke-dasharray: 5 6; opacity: 0.85; }
+.solution { grid-column: 2; }
+.solution { color: var(--good); font-size: 0.88rem; font-weight: 600; }
+.cloze { margin: 0; font-size: 1.1rem; line-height: 2.2; }
+.gap { width: 8em; padding: 0.1333rem 0.4rem; text-align: center; font: inherit; }
+.gapAnswer { color: var(--good); font-weight: 600; }
+.gapAnswer s { color: var(--again); font-weight: 400; }
+.steps { display: grid; gap: 0.4rem; width: min(100%, 32rem); margin: 0; padding: 0; list-style: none; text-align: left; }
+.steps li {
+  display: flex; align-items: center; gap: 0.4rem;
+  padding: 0.4rem 0.6667rem; border: 1px solid var(--border); border-radius: 0.6667rem;
+}
+.place { flex: none; width: 1.6rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.steps li > span:nth-child(2) { flex: 1; }
+.option.missed { border-style: dashed; background: none; }
+.typed { width: min(100%, 28rem); padding: 0.6667rem 0.8rem; font: inherit; text-align: center; }
+.expected { margin: 0; }
+
+/* the result of checking, above the card's back */
+.verdictBox > p:first-child { margin: 0 0 0.4rem; font-weight: 600; }
+.verdictBox .right { color: var(--good); }
+.verdictBox .partly { color: var(--hard); }
+.verdictBox .wrong { color: var(--again); }
+.feedback { color: var(--text); font-weight: 400; }
+.nextButton { padding-inline: 1.3333rem; }
+.otherRating { flex-basis: 100%; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.82rem; cursor: pointer; }
+.otherRating:hover { color: var(--text); text-decoration: underline; }
+.suggestedRating { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
+
+/* --- the card list and viewer --- */
+/* the Types column; in a very narrow list it gives way, so front and back keep their room */
+th.colTypes { width: 9.3333rem; }
+.rowIcons { display: inline-flex; align-items: center; gap: 0.2667rem; vertical-align: middle; color: var(--accent); }
+@container (max-width: 36rem) {
+  .colTypes { display: none; }
+}
+.preview { display: grid; gap: 0.8rem; justify-items: center; }
+.previewButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
+.previewButton {
+  display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3333rem 0.8rem; border: 1px solid var(--border); border-radius: 99px;
+  background: var(--surface); color: var(--muted); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+}
+.previewButton:hover { color: var(--accent); border-color: var(--accent); }
+.previewOn, .previewOn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.previewBody { position: relative; display: grid; gap: 0.8rem; justify-items: center; width: 100%; padding: 1.0667rem; border: 1px dashed var(--border); border-radius: var(--radius); }
+/* a card type with its solution, in the card viewer */
+.solved { display: grid; gap: 0.6667rem; justify-items: center; width: min(100%, 32rem); }
+.solutionList { display: grid; gap: 0.3333rem; width: 100%; margin: 0; padding: 0; list-style: none; text-align: left; }
+.solutionList li { display: flex; align-items: center; gap: 0.6667rem; padding: 0.4667rem 0.8rem; border: 1px solid var(--border); border-radius: 0.6667rem; }
+.solutionMark { display: inline-grid; place-items: center; width: 1.2rem; flex-shrink: 0; color: var(--muted); font-size: 0.82rem; font-weight: 650; }
+.solutionRight { color: var(--good); font-weight: 600; }
+.solutionRight .solutionMark { color: var(--good); }
+.solutionList li.solutionRight { border-color: var(--good); }
+.solutionOther { color: var(--muted); }
+.solutionPairs { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.4rem 0.8rem; margin: 0; padding: 0; list-style: none; }
+.solutionPairs li { display: contents; }
+.solutionPairs li > span:first-child { text-align: right; }
+.solutionPairs li > span:last-child { text-align: left; }
+.solutionArrow { color: var(--muted); }
+.clozeSolution { margin: 0; font-size: 1.05rem; line-height: 1.7; }
+.solutionGap { padding: 0.0667rem 0.4rem; border-radius: 0.4rem; background: var(--accent-soft); color: var(--good); font-weight: 600; }
+.previewTabs { display: flex; gap: 0.4rem; justify-content: center; }
+.howReversed { margin: 0; color: var(--muted); font-size: 0.82rem; }
+.withMark { display: flex; align-items: center; gap: 0.6667rem; }
+.tickBox, .radioDot {
+  display: inline-grid; place-items: center; flex-shrink: 0; width: 1.0667rem; height: 1.0667rem;
+  border: 0.1333rem solid var(--border); background: var(--surface); color: var(--accent);
+}
+.tickBox { border-radius: 0.2667rem; }
+.radioDot { border-radius: 50%; }
+.picked .tickBox, .picked .radioDot { border-color: var(--accent); }
+.picked .tickBox { background: var(--accent); color: var(--surface); }
+.dotFill { width: 0.5333rem; height: 0.5333rem; border-radius: 50%; background: var(--accent); }

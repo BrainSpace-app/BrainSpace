@@ -7,15 +7,15 @@ export const MCP_TOOLS = [
   { name: 'delete_deck', description: 'Delete a deck with its subdecks and cards; can be undone with undo_change.' },
   { name: 'list_cards', description: 'All cards of a deck (with subdecks) or of all decks, page by page, with the total.' },
   { name: 'search_cards', description: 'Find cards by text or tag, in one deck (with subdecks) or all.' },
-  { name: 'add_cards', description: 'Add cards to a deck, creating it if needed; duplicates are skipped.' },
+  { name: 'add_cards', description: 'Add cards to a deck, creating it if needed, with variants such as multiple choice or cloze; duplicates are skipped.' },
   { name: 'add_image', description: 'Store an image (from a web address, a file on this Mac, or base64) to show on cards.' },
-  { name: 'update_card', description: "Change a card's front, back, tags or deck." },
+  { name: 'update_card', description: "Change a card's front, back, tags, deck or variants (multiple choice, true/false, matching, cloze, ordering, typed answer)." },
   { name: 'suspend_cards', description: 'Suspend cards, or unsuspend them.' },
   { name: 'move_cards', description: 'Move cards to another deck; can be undone with undo_change.' },
   { name: 'delete_cards', description: 'Delete cards; can be undone with undo_change.' },
   { name: 'undo_change', description: 'Undo deleting a deck or cards, moving or suspending cards, by the token it returned.' },
   { name: 'get_stats', description: 'Card counts, retention, reviews and streaks of a deck or all decks.' },
-  { name: 'study_next', description: 'The next card to study in a deck, with the intervals of the four answers.' },
+  { name: 'study_next', description: 'The next card to study in a deck, how the app shows it (its card type), and the intervals of the four answers.' },
   { name: 'answer_card', description: 'Answer a card while studying: 1 Again, 2 Hard, 3 Good, 4 Easy.' }
 ] as const
 

@@ -27,6 +27,22 @@ keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards,
 CSV/TSV import and export (there is no save dialog in Electrobun: exports ask for a folder, save there under a
 free name and show the file), Anki `.apkg` import (including images, the learning progress and the review history; large packages show a progress bar), and database backup.
 
+Card types (`src/shared/cardTypes.ts`): besides its front and back, a card can have variants: multiple choice,
+true/false, matching, cloze (gaps written `{{answer}}`), ordering, typed answer and reversed (the back is asked, the front is the answer). They are edited in the card
+editor and in Add cards (Advanced), by hand or with "Suggest with AI"; with "Automatically add other card types" switched on in Add
+cards, AI makes them for each card added, to review afterwards if you like. Through MCP, `add_cards` and
+`update_card` take `variants`. The MCP server's instructions and the study assistant explain to the AI why card types
+help, which type suits which knowledge, how to add them through the tools, and whether the learner has them switched
+on. A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
+variants, among the types enabled in Settings › Card types. There the whole feature can be switched off (cards are
+then studied as front and back, and the editors and the PDF quiz hide card types), AI can make card types for every
+card added, and the Claude model it uses can be chosen (with Claude Code's default, typed answers are checked with Haiku, which is quick). BrainSpace checks the answer and suggests a rating, which
+Enter accepts: one button rates the card that way and goes on (the keys 1–4, or "Other rating", pick another). Typed answers that match apart from case, accents or a typo count as right; otherwise Claude judges
+them when "Claude checks typed answers" is on. Deck files carry the card types, CSV exports them as JSON in a
+`types` column (only when there are some), and the Anki import turns cloze notes into cards with a cloze type. The
+PDF study sheet prints question and answer by default; "Quiz to tick" prints cards with other types as tasks to tick,
+match, number or fill in, with the answers below or at the end. The voice dialog mode keeps using front and back.
+
 "Print as PDF…" (in a deck's ⋯ menu, its right-click menu, or File › ⌘P) saves the deck with its subdecks as a
 study sheet: a cover page with the topics, then every card with its answer below it or, to test yourself, the
 answers at the end of each topic. The sheet is the app's own page, saved with its styles; images are scaled down to

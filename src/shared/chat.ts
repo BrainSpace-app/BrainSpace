@@ -106,6 +106,8 @@ export interface ToolInfo {
   undone?: boolean
   /** The cards it touched, for the details. */
   cards?: { front: string; back?: string }[]
+  /** Why it failed, as BrainSpace said, e.g. what is wrong with a card type. */
+  error?: string
 }
 
 export interface ChatMessage {
