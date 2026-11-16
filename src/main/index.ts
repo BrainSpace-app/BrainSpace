@@ -67,8 +67,11 @@ const emit = (name: string, payload?: unknown): void => {
   win?.webview.rpc?.send.event({ name, payload: toWire(payload) })
 }
 
-// tell the window when an AI assistant changed something through MCP, so it reloads
-const mcp = new McpController(service, media, () => emit('data:changed'))
+// tell the window when an AI assistant changed something through MCP, so it reloads and says what changed
+const mcp = new McpController(service, media, (change) => {
+  emit('data:changed')
+  emit('mcp:changed', change)
+})
 const voice = new DialogController(service, media)
 // the study assistant runs the user's own Claude Code through the Agent SDK, loaded when first used
 const chat = new ChatController({

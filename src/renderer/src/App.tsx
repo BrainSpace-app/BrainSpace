@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckFilePreview, DeckInfo, MenuCommand } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
@@ -102,6 +102,37 @@ export function App() {
       off()
     }
   }, [reload])
+
+  // and say what changed, with Undo where it can be undone; a burst of changes makes one note
+  useEffect(() => {
+    let batch: ExternalChange[] = []
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const show = (): void => {
+      const changes = batch
+      batch = []
+      const tokens = changes.flatMap((c) => (c.undoToken === undefined ? [] : [c.undoToken]))
+      const text =
+        changes.length === 1 ? changes[0].summary : `${changes.length} changes, the last: ${changes[changes.length - 1].summary}`
+      // all of them undone, the latest first, when each could be
+      const undo =
+        tokens.length && tokens.length === changes.length
+          ? async () => {
+              for (const token of [...tokens].reverse()) await window.api.undoChange(token)
+              await reload()
+            }
+          : undefined
+      notify(`Through MCP: ${text}`, 'ok', undo)
+    }
+    const off = window.api.onExternalChange((change) => {
+      batch.push(change)
+      clearTimeout(timer)
+      timer = setTimeout(show, 700)
+    })
+    return () => {
+      clearTimeout(timer)
+      off()
+    }
+  }, [notify, reload])
 
   // the open deck was deleted: go back to the overview
   const routeId = 'id' in route ? route.id : null

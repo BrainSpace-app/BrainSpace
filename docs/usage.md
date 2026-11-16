@@ -15,7 +15,9 @@ installs or updates it, has no sign-in of its own and stores no credentials. `AN
 - Claude gets only BrainSpace's tools, from an MCP server inside the app (no port, no token): no shell, files, web,
   plugins or settings, in an empty folder of its own (`assistant/` in the data folder). Reading decks and cards and
   adding cards run right away; editing, moving, pausing or deleting cards or decks, changing deck options and
-  recording study ratings show a preview first and only happen when you accept it.
+  recording study ratings show a preview first and only happen when you accept it. Changes to many cards come as one
+  step (`update_cards`): one preview to accept, one "Updated 82 cards" with the cards to unfold, the ones it could not
+  change listed with why, and one Undo for all of them.
 - Conversations are stored in the database (`chat_conversations`, `chat_messages`); delete one from its ⋯ menu in
   the Assistant.
 
@@ -31,7 +33,7 @@ Card types (`src/shared/cardTypes.ts`): besides its front and back, a card can h
 true/false, matching, cloze (gaps written `{{answer}}`), ordering, typed answer and reversed (the back is asked, the front is the answer). They are edited in the card
 editor and in Add cards (Advanced), by hand or with "Suggest with AI"; with "Automatically add other card types" switched on in Add
 cards, AI makes them for each card added, to review afterwards if you like. Through MCP, `add_cards` and
-`update_card` take `variants`. The MCP server's instructions and the study assistant explain to the AI why card types
+`update_card` and `update_cards` take `variants`. The MCP server's instructions and the study assistant explain to the AI why card types
 help, which type suits which knowledge, how to add them through the tools, and whether the learner has them switched
 on. A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
 variants, among the types enabled in Settings › Card types. There the whole feature can be switched off (cards are
@@ -94,7 +96,9 @@ colors, tables, foldable hints, formulas, code) and can shape whole decks (`crea
 background and study options, `move_cards`) and put images on cards: `add_image` stores a picture from a web
 address, a file on the Mac or base64, and returns the `<img>` to use. It is off until switched on in Settings, listens only on
 `127.0.0.1` while the app runs, and needs a bearer token; Settings shows the setup for Claude Code, Claude
-Desktop and other clients. Changes made through it show in the window right away. See `src/main/mcp.ts`.
+Desktop and other clients. Changes made through it show in the window right away, with a note at the bottom that
+says what changed ("Through MCP: Changed 12 cards") and an Undo where it can be undone; a burst of changes makes one
+note. Many cards are changed in one call with `update_cards`. See `src/main/mcp.ts`.
 
 Card fields use a [Lexical](https://lexical.dev/) rich text editor. Its toolbar groups the formatting in menus:
 paragraph style (text, heading, subheading, quote), bold, italic and underline, more (strikethrough, highlight,

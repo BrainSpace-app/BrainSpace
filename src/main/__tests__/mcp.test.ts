@@ -5,6 +5,7 @@ import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import type { ExternalChange } from '../../shared/api'
 import { MCP_TOOLS } from '../../shared/mcpTools'
 import { Store } from '../db'
 import { MediaStore } from '../media'
@@ -17,6 +18,8 @@ let service: Service
 let mcp: McpController
 let media: MediaStore
 let changes: number
+/** What the window was told changed. */
+let reported: ExternalChange[]
 // a port per test: fetch keeps connections to a port open across tests
 const usedPorts = new Set<number>()
 let port: number
@@ -41,7 +44,11 @@ beforeEach(async () => {
   service = new Service(store)
   changes = 0
   media = new MediaStore(join(dir, 'media'))
-  mcp = new McpController(service, media, () => changes++)
+  reported = []
+  mcp = new McpController(service, media, (change) => {
+    changes++
+    reported.push(change)
+  })
 })
 afterEach(async () => {
   await mcp.stop()
@@ -282,9 +289,35 @@ it('lets an assistant give cards variants, and says how a card is studied', asyn
   expect(instructions).toContain('{"type":"cloze"')
   expect(instructions).toMatch(/No extra cards/)
   expect(instructions).toMatch(/- ordering: a sequence/)
-  expect(instructions).toMatch(/update_card\s+with the full list/)
+  expect(instructions).toMatch(/give each\s+card its full list/)
+  expect(instructions).toMatch(/update_cards, up to 200 in one call/)
   expect(instructions).toMatch(/Card types are on\. Types that come up while studying: multiple choice/)
   service.setSetting('cardTypes', { on: false })
   const later = await connect(token)
   expect(later.getInstructions()).toMatch(/switched card types off/)
+})
+
+it('changes many cards in one call, says which failed and why, and tells the window what changed', async () => {
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  await call(client, 'add_cards', { deck: 'Italian', cards: [{ front: 'SMS', back: 'esse emme esse' }, { front: 'DNA', back: 'di enne a' }] })
+  const cards = (await call(client, 'search_cards', { query: '' , deck_id: service.decks().find((d) => d.name === 'Italian')!.id })) as { id: number; front: string }[]
+  const sms = cards.find((c) => c.front.includes('SMS'))!
+  const dna = cards.find((c) => c.front.includes('DNA'))!
+  reported = []
+  const result = (await call(client, 'update_cards', {
+    cards: [
+      // a step may repeat
+      { id: sms.id, variants: [{ type: 'ordering', prompt: 'Spell SMS', steps: ['esse', 'emme', 'esse'] }] },
+      { id: dna.id, variants: [{ type: 'cloze', text: 'no gap' }] }
+    ]
+  })) as { updated: number; failed: { id: number; error: string }[]; undo_token: number }
+  expect(result.updated).toBe(1)
+  expect(result.failed).toEqual([{ id: dna.id, error: expect.stringMatching(/gap/) as string }])
+  expect(service.getCard(sms.id).variants).toHaveLength(1)
+  expect(reported).toEqual([{ summary: 'Changed 1 card; 1 card not', undoToken: result.undo_token }])
+
+  await call(client, 'undo_change', { token: result.undo_token })
+  expect(service.getCard(sms.id).variants).toEqual([])
+  expect(reported.at(-1)).toEqual({ summary: 'Undid an earlier change' })
 })

@@ -10,6 +10,7 @@ export const MCP_TOOLS = [
   { name: 'add_cards', description: 'Add cards to a deck, creating it if needed, with variants such as multiple choice or cloze; duplicates are skipped.' },
   { name: 'add_image', description: 'Store an image (from a web address, a file on this Mac, or base64) to show on cards.' },
   { name: 'update_card', description: "Change a card's front, back, tags, deck or variants (multiple choice, true/false, matching, cloze, ordering, typed answer)." },
+  { name: 'update_cards', description: 'Change many cards at once (up to 200): each saved if it is fine, the others listed with why; undo with undo_change.' },
   { name: 'suspend_cards', description: 'Suspend cards, or unsuspend them.' },
   { name: 'move_cards', description: 'Move cards to another deck; can be undone with undo_change.' },
   { name: 'delete_cards', description: 'Delete cards; can be undone with undo_change.' },

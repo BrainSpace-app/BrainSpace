@@ -81,8 +81,15 @@ function toolText(tool: ToolInfo): string {
       return running ? 'Updating the deck' : `Updated ${deck ?? 'the deck'}`
     case 'delete_deck':
       return running ? 'Deleting the deck' : `Deleted ${deck ?? 'the deck'}${tool.count ? ` with ${n('card')}` : ''}`
-    case 'update_card':
-      return running ? 'Updating the card' : 'Updated the card'
+    case 'update_card': {
+      // which card, so a row of changes can be followed
+      const front = tool.cards?.[0] ? previewText(tool.cards[0].front) : ''
+      const which = front ? `“${front.length > 40 ? `${front.slice(0, 39)}…` : front}”` : 'the card'
+      return running ? `Updating ${which}` : `Updated ${which}`
+    }
+    case 'update_cards':
+      if (running) return `Updating ${n('card')}${deck ? ` in ${deck}` : ''}`
+      return `Updated ${n('card')}${deck ? ` in ${deck}` : ''}${tool.failures?.length ? ` · ${tool.failures.length} not` : ''}`
     case 'move_cards':
       return running ? 'Moving cards' : `Moved ${n('card')}${deck ? ` to ${deck}` : ''}`
     case 'delete_cards':
@@ -500,6 +507,16 @@ function Message({
         )}
       </ToolHeader>
       {tool.state === 'failed' && tool.error && <p className={styles.toolError}>{tool.error}</p>}
+      {/* cards a batch could not change: shown right away, with why */}
+      {!!tool.failures?.length && (
+        <ul className={styles.toolFailures}>
+          {tool.failures.map((f, i) => (
+            <li key={i}>
+              <span className={styles.cardFront}>{previewText(f.front)}</span>: {f.error}
+            </li>
+          ))}
+        </ul>
+      )}
       {!quiet && tool.cards && (
         <ToolContent>
           <ul className={styles.toolCards}>
@@ -507,6 +524,7 @@ function Message({
               <li key={i}>
                 <span className={styles.cardFront}>{previewText(c.front)}</span>
                 {c.back !== undefined && <span className={styles.cardBack}> — {previewText(c.back)}</span>}
+                {c.detail && <span className={styles.cardBack}> · {c.detail}</span>}
               </li>
             ))}
           </ul>

@@ -1096,6 +1096,29 @@ describe('card types', () => {
     expect(service.addCardVariants(card.id, [typed])).toBeNull()
   })
 
+  it('changes many cards at once: saves the ones that are fine, lists the others, undoes all together', () => {
+    const a = service.addCard({ deckId: 1, front: 'A', back: 'a', tags: '' })
+    const b = service.addCard({ deckId: 1, front: 'B', back: 'b', tags: 'keep' })
+    const cloze = { type: 'cloze' as const, text: 'The {{answer}}.' }
+    const result = service.updateCards([
+      { id: a.id, variants: [cloze] },
+      { id: b.id, back: 'bee' },
+      { id: 99999, front: 'gone' },
+      { id: a.id, front: 'twice' },
+      { id: b.id + 1000, variants: [{ type: 'cloze', text: 'no gap' }] }
+    ])
+    expect(result.updated).toEqual([a.id, b.id])
+    expect(result.failed.map((f) => f.id)).toEqual([99999, a.id, b.id + 1000])
+    expect(result.failed[1].error).toMatch(/twice/)
+    expect(service.getCard(a.id)).toMatchObject({ front: 'A', variants: [cloze] })
+    expect(service.getCard(b.id)).toMatchObject({ back: 'bee', tags: 'keep' })
+    service.undoChange(result.token!)
+    expect(service.getCard(a.id).variants).toEqual([])
+    expect(service.getCard(b.id).back).toBe('b')
+    // a card that does not pass keeps the rest from failing; with none saved there is nothing to undo
+    expect(service.updateCards([{ id: a.id, variants: [{ type: 'cloze', text: 'no gap' }] }])).toMatchObject({ updated: [], token: null })
+  })
+
   it('exports card types to CSV only when there are some, and imports them back', () => {
     add('Plain')
     expect(service.exportText(null).text.split('\n')[0]).toBe('front,back,tags,deck')

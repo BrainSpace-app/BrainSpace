@@ -61,6 +61,16 @@ const cleanName = (name: string): string => {
   return trimmed
 }
 
+/** A change to one card in `updateCards`; what is left out stays. */
+export interface CardChange {
+  id: number
+  front?: string
+  back?: string
+  tags?: string
+  deckId?: number
+  variants?: Variant[]
+}
+
 function cleanCard(input: CardInput): CardInput {
   const front = input.front.trim()
   const back = input.back.trim()
@@ -247,6 +257,43 @@ export class Service {
     // a card moved to a deck that does not exist would drop out of every list
     if (!this.store.deckExists(input.deckId)) throw new Error('That deck does not exist')
     this.store.updateCard(id, cleanCard(input))
+  }
+
+  /**
+   * Changes many cards at once, e.g. an AI assistant adding card types to a deck. Each card is checked on its own:
+   * the ones that are fine are saved, together, as one change that `undoChange` takes back with its token (null when
+   * none was saved); the others are reported with what is wrong. Left-out fields stay as they are.
+   */
+  updateCards(changes: CardChange[]): { updated: number[]; failed: { id: number; error: string }[]; token: number | null } {
+    const ready: { id: number; input: CardInput }[] = []
+    const failed: { id: number; error: string }[] = []
+    const seen = new Set<number>()
+    for (const change of changes) {
+      try {
+        if (seen.has(change.id)) throw new Error('This card is changed twice in the list')
+        seen.add(change.id)
+        const card = this.store.getCard(change.id)
+        if (!card) throw new Error(`There is no card ${change.id}`)
+        const deckId = change.deckId ?? card.deckId
+        if (!this.store.deckExists(deckId)) throw new Error('That deck does not exist')
+        const input = cleanCard({
+          deckId,
+          front: change.front ?? card.front,
+          back: change.back ?? card.back,
+          tags: change.tags ?? card.tags,
+          variants: change.variants
+        })
+        ready.push({ id: change.id, input })
+      } catch (e) {
+        failed.push({ id: change.id, error: e instanceof Error ? e.message : String(e) })
+      }
+    }
+    if (!ready.length) return { updated: [], failed, token: null }
+    const token = this.undoable(
+      ready.map((r) => r.id),
+      () => this.store.transaction(() => ready.forEach((r) => this.store.updateCard(r.id, r.input)))
+    )
+    return { updated: ready.map((r) => r.id), failed, token }
   }
 
   /** Replaces a card's variants, e.g. after Claude made them for a card just added. */

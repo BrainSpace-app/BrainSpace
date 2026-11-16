@@ -421,6 +421,8 @@ export interface BrainSpaceApi {
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
   onDataChanged(handler: () => void): () => void
+  /** An AI assistant changed something through the MCP server (not the study assistant, which shows its own steps). */
+  onExternalChange(handler: (change: ExternalChange) => void): () => void
   /** The progress of `importDeckFile`. Returns the unsubscribe function. */
   onDeckFileProgress(handler: (progress: ImportProgress) => void): () => void
   /** Called when a deck file was opened in Finder; `openDeckFile(true)` takes it. Returns the unsubscribe function. */
@@ -502,4 +504,12 @@ export interface BrainSpaceApi {
   closeWindow(): Promise<void>
   /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */
   onWindowMaximized(handler: (maximized: boolean) => void): () => void
+}
+
+/** A change an AI assistant made through BrainSpace's MCP server, for a note in the window. */
+export interface ExternalChange {
+  /** What changed, e.g. "Changed 12 cards". */
+  summary: string
+  /** Takes it back (`undoChange`), when it can be. */
+  undoToken?: number
 }
