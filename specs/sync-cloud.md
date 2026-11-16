@@ -38,7 +38,7 @@ Database (`src/main/db.ts`):
 Documents (`src/sync/`):
 
 - [ ] One Yjs document per top-level deck holds that deck, its subdecks and their cards: name, parent, description,
-      icon, cover, dashboard, options; front, back, tags, deck. It also lists the images they use (name → SHA-256).
+      icon, cover, dashboard, options; front, back, tags, variants, deck. It also lists the images they use (name → SHA-256).
 - [ ] One `user` document holds the list of deck documents, each card's progress by card uid (state, due, reps, last
       review, suspended, reset marker) and the reviews by uid.
 - [ ] Chat conversations and settings are not synced.
@@ -48,7 +48,9 @@ Merging:
 - [ ] Deck and card fields: the last writer wins per field. Front changed on A and tags changed on B keep both.
 - [ ] Reviews from both devices are all kept. Undoing an answer removes its review on the other device too.
 - [ ] Progress: every device writes its own entry per card with the time; the entry written last is the card's
-      progress, with its `reps`.
+      progress, with its `reps`. The time is that of the change, not of the sync: the app writes changes into the
+      documents every few seconds and when it quits, also while the target cannot be reached, so an answer given
+      offline does not replace a newer one from another device by being synced later.
 - [ ] After applying remote changes the database is valid: two decks with the same name under one parent → the later
       one gets ` (2)`; a cycle in the deck tree → the deck moves to the top level; a card whose deck is gone → the
       document's top deck. These repairs are themselves synced.
@@ -78,6 +80,8 @@ Folder:
       name, then rename), so the cloud client cannot produce conflict copies. Media files are written once.
 - [ ] When a device has many update files for a document it writes a snapshot and removes its own updates the
       snapshot covers.
+- [ ] A device's update files are read in the order of their numbers, without gaps: an update that arrives after a
+      later one (cloud clients deliver in any order) is waited for, not left out; a newer snapshot covers a gap.
 - [ ] Incomplete, empty or unreadable files are skipped and read again later; a target with a newer `compatible`
       than the app knows is refused with a message to update BrainSpace.
 - [ ] The app syncs at start, shortly after local changes, when the folder changes and every few minutes. Errors
