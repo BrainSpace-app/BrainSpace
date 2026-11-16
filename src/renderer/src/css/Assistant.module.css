@@ -89,6 +89,16 @@
   padding-inline: 0.5rem;
 }
 
+/* Linux, while the companion is open: the header is the window's title bar, with the window buttons at its end. It is
+   as high as the top bar, so the window buttons stay put when the companion opens or closes. */
+.titleBar {
+  height: 3.4667rem;
+  -webkit-app-region: drag;
+  padding-right: 0.8rem;
+  & button, & input { -webkit-app-region: no-drag; }
+  & :global(.window-controls) { margin-left: 0.6rem; margin-right: 0; }
+}
+
 .renameForm {
   min-width: 0;
   flex: 1 1 0%;
@@ -112,7 +122,8 @@
   flex: 1 1 0%;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: flex-end;
+  /* in the middle of the panel, not pressed against the composer; "safe" keeps the top reachable when it overflows */
+  justify-content: safe center;
   overflow-y: auto;
   padding-inline: 1rem;
   padding-top: 1.5rem;
@@ -234,7 +245,10 @@
 
 .contextButton {
   justify-self: start;
+  border: 1px dashed var(--border);
+  border-radius: 9999px;
   color: var(--muted);
+  &:hover { border-style: solid; }
 }
 
 .flashcardsButton {

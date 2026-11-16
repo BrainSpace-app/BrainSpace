@@ -159,6 +159,9 @@ export function createHandlers(
   handle('study:undo', () => service.undo())
   handle('stats:get', (deckId: number | null) => service.stats(deckId))
   handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
+  handle('fsrs:fit', () => service.fsrsFit())
+  handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
+  handle('fsrs:resetFit', () => service.resetFsrsFit())
   // without an old OpenAI key of the dialog mode, until it is deleted
   handle('settings:get', () => {
     const settings = service.settings()

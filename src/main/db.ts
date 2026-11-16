@@ -3,7 +3,7 @@ import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
-import { DEFAULT_CONFIG, type DeckConfig, type ScheduledCard } from './study'
+import { DEFAULT_CONFIG, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
 
 interface CardRow {
   id: number
@@ -1095,6 +1095,65 @@ export class Store {
           tagged ? 1 : 0,
           suspended ? 1 : 0
         )
+    })()
+  }
+
+  /**
+   * The answers of each card since it was last reset, oldest first, by card id: of one card, or of every card.
+   */
+  reviewHistories(cardId: number | null = null): Map<number, PastAnswer[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT r.card_id AS cardId, r.rating, r.reviewed_at AS at, json_extract(r.state_before, '$.kind') AS kindBefore
+         FROM revlog r JOIN cards c ON c.id = r.card_id
+         WHERE r.id > c.reset_after_review_id AND r.rating BETWEEN 1 AND 4 AND (? IS NULL OR r.card_id = ?)
+         ORDER BY r.card_id, r.reviewed_at, r.id`
+      )
+      .all(cardId, cardId) as (PastAnswer & { cardId: number })[]
+    const histories = new Map<number, PastAnswer[]>()
+    for (const { cardId: id, ...answer } of rows) {
+      const history = histories.get(id)
+      if (history) history.push(answer)
+      else histories.set(id, [answer])
+    }
+    return histories
+  }
+
+  /** How many answers there are since each card was last reset: at least as many as `reviewHistories` holds. */
+  answerCount(): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM revlog r JOIN cards c ON c.id = r.card_id
+         WHERE r.id > c.reset_after_review_id AND r.rating BETWEEN 1 AND 4`
+      )
+      .get() as { n: number }
+    return row.n
+  }
+
+  /** The deck of every card that was studied, by card id. */
+  studiedCardDecks(): Map<number, number> {
+    const rows = this.db.prepare(`SELECT id, deck_id AS deckId FROM cards WHERE kind != 'new'`).all() as {
+      id: number
+      deckId: number
+    }[]
+    return new Map(rows.map((r) => [r.id, r.deckId]))
+  }
+
+  /** The scheduling state of every card that was studied. */
+  studiedCardStates(): { id: number; deckId: number; state: CardState }[] {
+    const rows = this.db.prepare(`SELECT id, deck_id AS deckId, state FROM cards WHERE kind != 'new'`).all() as {
+      id: number
+      deckId: number
+      state: string
+    }[]
+    return rows.map((r) => ({ ...r, state: JSON.parse(r.state) as CardState }))
+  }
+
+  /** Replaces the scheduling state of cards, without touching when they are due. */
+  setCardStates(cards: readonly { id: number; state: CardState }[]): void {
+    const update = this.db.prepare(`UPDATE cards SET state = ? WHERE id = ?`)
+    this.db.transaction(() => {
+      for (const { id, state } of cards) update.run(JSON.stringify(state), id)
     })()
   }
 
