@@ -1,5 +1,5 @@
 .page { display: flex; flex-direction: column; gap: 1.3333rem; width: 100%; max-width: 78rem; margin: 0 auto; padding: 1.8667rem 1.8667rem 2.6667rem; }
-.head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1.0667rem; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 1.0667rem; }
 .title { margin: 0; font-size: 1.8667rem; font-weight: 700; letter-spacing: -0.02em; }
 .lead { margin: 0.2667rem 0 0; color: var(--muted); font-size: 1rem; }
 .eyebrow { color: var(--muted); font-size: 0.9333rem; font-weight: 600; }

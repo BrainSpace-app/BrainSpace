@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { DeckInfo, SpaceInfo } from '../../../shared/api'
 import { allNotes, parentPath, type NoteEntry, type NoteFile } from '../../../shared/notes'
 import { busiestDeck, daysUntil, dueCount, findFolder, learnedShare, studyMinutes } from '../../../shared/spaces'
+import { SpaceBadge } from '../components/SpaceBadge'
 import { NoteIcon } from '../components/Icons'
 import { Button } from '../components/shadcn/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '../components/shadcn/card'
@@ -63,14 +64,75 @@ export function SpaceOverview({
   return (
     <div className={styles.page}>
       <div className={styles.head}>
+        <SpaceBadge space={space} size="lg" />
         <div>
+          <span className={styles.eyebrow}>Space overview</span>
           <h1 className={styles.title}>{space.name}</h1>
           <p className={styles.lead}>
             {space.examDate !== null && `Exam on ${formatDate(space.examDate)} · `}
-            {plural(space.total, 'card')}, {plural(spaceNotes.length, 'note')}
+            {plural(topics.length, 'deck')} · {plural(space.total, 'card')} · {plural(spaceNotes.length, 'note')}
           </p>
         </div>
       </div>
+
+      <Card aria-label="Decks in this space" className={styles.list}>
+        <CardHeader>
+          <CardTitle>Decks in this space</CardTitle>
+          <CardDescription>Open a deck for its cards, study tools and activity.</CardDescription>
+        </CardHeader>
+        <Separator />
+        {topics.length === 0 && <p className={`${styles.muted} ${styles.listEmpty}`}>No decks yet. Use “+ Add” in the sidebar to make one.</p>}
+        {topics.map((t, i) => {
+          const share = Math.round(learnedShare(t.progress) * 100)
+          const todo = dueCount(t.counts)
+          return (
+            <div key={t.id}>
+              {i > 0 && <Separator />}
+              <div className={styles.topic}>
+                <button className={styles.topicName} onClick={() => onOpenDeck(t.id)}>
+                  <DeckIcon deck={t} className={styles.deckIcon} />
+                  <span>
+                    <span className={styles.name}>{t.name}</span>
+                    <span className={styles.muted}>
+                      {plural(t.total, 'card')} · {t.progress.new} new
+                    </span>
+                  </span>
+                </button>
+                <div className={styles.mastery}>
+                  <Progress value={share} color="var(--good)" aria-label={`${t.name}: ${share}% learned`} />
+                  <span className={styles.percent}>{share}%</span>
+                </div>
+                <span className={todo ? styles.due : styles.done}>{todo ? `${todo} due` : 'Done'}</span>
+                <Button variant="outline" size="lg" disabled={!todo} onClick={() => onStudy(t.id)} aria-label={`Study ${t.name}`}>
+                  Study
+                </Button>
+              </div>
+            </div>
+          )
+        })}
+      </Card>
+
+      <Card aria-label="Recently changed notes" className={styles.list}>
+        <CardHeader>
+          <CardTitle>Recently changed notes</CardTitle>
+        </CardHeader>
+        <Separator />
+        {recent.length === 0 && <p className={`${styles.muted} ${styles.listEmpty}`}>No notes yet.</p>}
+        {recent.map((n, i) => (
+          <div key={n.path}>
+            {i > 0 && <Separator />}
+            <button className={styles.noteRow} onClick={() => onOpenNote(n.path)}>
+              <span className={styles.noteIcon}>
+                <NoteIcon />
+              </span>
+              <span className={styles.name}>{n.name}</span>
+              <span className={styles.muted}>
+                {where(n)} · {timeAgo(n.modified)}
+              </span>
+            </button>
+          </div>
+        ))}
+      </Card>
 
       <div className={styles.cards}>
         <Card className={styles.today} aria-label="Today">
@@ -157,64 +219,7 @@ export function SpaceOverview({
         )}
       </div>
 
-      <Card aria-label="Topics" className={styles.list}>
-        <CardHeader>
-          <CardTitle>Topics</CardTitle>
-          <CardDescription>How well you know each part</CardDescription>
-        </CardHeader>
-        <Separator />
-        {topics.length === 0 && <p className={`${styles.muted} ${styles.listEmpty}`}>No decks yet. Use “+ Add” in the sidebar to make one.</p>}
-        {topics.map((t, i) => {
-          const share = Math.round(learnedShare(t.progress) * 100)
-          const todo = dueCount(t.counts)
-          return (
-            <div key={t.id}>
-              {i > 0 && <Separator />}
-              <div className={styles.topic}>
-                <button className={styles.topicName} onClick={() => onOpenDeck(t.id)}>
-                  <DeckIcon deck={t} className={styles.deckIcon} />
-                  <span>
-                    <span className={styles.name}>{t.name}</span>
-                    <span className={styles.muted}>
-                      {plural(t.total, 'card')} · {t.progress.new} new
-                    </span>
-                  </span>
-                </button>
-                <div className={styles.mastery}>
-                  <Progress value={share} color="var(--good)" aria-label={`${t.name}: ${share}% learned`} />
-                  <span className={styles.percent}>{share}%</span>
-                </div>
-                <span className={todo ? styles.due : styles.done}>{todo ? `${todo} due` : 'Done'}</span>
-                <Button variant="outline" size="lg" onClick={() => onStudy(t.id)} aria-label={`Study ${t.name}`}>
-                  Study
-                </Button>
-              </div>
-            </div>
-          )
-        })}
-      </Card>
 
-      <Card aria-label="Recently changed notes" className={styles.list}>
-        <CardHeader>
-          <CardTitle>Recently changed notes</CardTitle>
-        </CardHeader>
-        <Separator />
-        {recent.length === 0 && <p className={`${styles.muted} ${styles.listEmpty}`}>No notes yet.</p>}
-        {recent.map((n, i) => (
-          <div key={n.path}>
-            {i > 0 && <Separator />}
-            <button className={styles.noteRow} onClick={() => onOpenNote(n.path)}>
-              <span className={styles.noteIcon}>
-                <NoteIcon />
-              </span>
-              <span className={styles.name}>{n.name}</span>
-              <span className={styles.muted}>
-                {where(n)} · {timeAgo(n.modified)}
-              </span>
-            </button>
-          </div>
-        ))}
-      </Card>
 
     </div>
   )
