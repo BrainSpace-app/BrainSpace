@@ -188,6 +188,8 @@ interface ServerSide {
   user: string
   /** The short code of the user's own key. */
   fingerprint: string | null
+  /** What the server can do beyond its API version (SyncServerInfo.features). */
+  features: string[]
 }
 
 /** One of the two places while the app runs. */
@@ -612,7 +614,8 @@ export class SyncController {
       const key = fromBase64(vault)
       const pair = await readKeyPair(serverVault(client), key)
       const codec = new EncryptedCodec(serverKeys(client, target.user), key, pair)
-      live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null }
+      const { features } = await serverInfo(target.url, this.deps.fetch)
+      live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null, features }
       live.transport = new ServerTransport(client, codec)
     } else {
       const files = this.files(target)
@@ -726,7 +729,9 @@ export class SyncController {
     const doc = this.engine.deckDoc(deckId)
     if (!doc) return 'Only top-level decks can be shared; their subdecks are shared with them.'
     await this.open('server')
-    return { side: this.live.server.server!, doc }
+    const side = this.live.server.server!
+    if (!side.features.includes('share')) return 'This sync server cannot share decks yet. Ask whoever runs it to update it.'
+    return { side, doc }
   }
 
   /** Who the deck is shared with, and whether this user can share it. */

@@ -2,9 +2,12 @@ import { EncryptedCodec, fingerprint, wrapForUser, type KeyStore, type VaultStor
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
 
-// BrainSpace's own sync server (server/ in this repository) as a sync target, with fetch only. The server stores
-// what the apps encrypt: it never sees a card, an image or a key in the clear. Its API is described in
-// server/openapi.yaml.
+// BrainSpace's own sync server (github.com/BrainSpace-app/BrainSpace-Server) as a sync target, with fetch only. The
+// server stores what the apps encrypt: it never sees a card, an image or a key in the clear. Its API is described in
+// that repository's openapi.yaml.
+
+/** The server API this app speaks; a server with another one cannot be used. Abilities added later are features. */
+export const SERVER_API = 1
 
 export interface Tokens {
   access: string
@@ -19,6 +22,8 @@ export interface ServerInfo {
   registration: boolean
   /** The names of the OpenID Connect providers users can sign in with. */
   providers: string[]
+  /** What the server can do beyond its API version, e.g. `share`. */
+  features: string[]
 }
 
 /** Thrown when the server no longer accepts this device's sign-in: the user has to sign in again. */
@@ -54,13 +59,16 @@ export async function serverInfo(address: string, request: typeof fetch = fetch)
   } catch (e) {
     throw unreachable(e)
   }
-  const info = response.ok ? ((await response.json().catch(() => null)) as { name?: string; api?: number; auth?: { local?: boolean; registration?: boolean; oidc?: { name: string }[] } } | null) : null
+  type Info = { name?: string; api?: number; features?: unknown; auth?: { local?: boolean; registration?: boolean; oidc?: { name: string }[] } }
+  const info = response.ok ? ((await response.json().catch(() => null)) as Info | null) : null
   if (info?.name !== 'brainspace-sync') throw new Error('There is no BrainSpace sync server at this address.')
-  if ((info.api ?? 0) > 1) throw new Error('This sync server is newer than this BrainSpace. Update BrainSpace to use it.')
-  return { url, local: !!info.auth?.local, registration: !!info.auth?.registration, providers: (info.auth?.oidc ?? []).map((p) => p.name) }
+  if ((info.api ?? 0) > SERVER_API) throw new Error('This sync server is newer than this BrainSpace. Update BrainSpace to use it.')
+  if ((info.api ?? 0) < SERVER_API) throw new Error('This sync server is older than this BrainSpace. Ask whoever runs it to update it.')
+  const features = Array.isArray(info.features) ? info.features.filter((f): f is string => typeof f === 'string') : []
+  return { url, local: !!info.auth?.local, registration: !!info.auth?.registration, providers: (info.auth?.oidc ?? []).map((p) => p.name), features }
 }
 
-// --- signing in (authorization code with PKCE, see server/internal/server/auth.go) ---
+// --- signing in (authorization code with PKCE) ---
 
 const base64url = (data: Uint8Array): string => btoa(String.fromCharCode(...data)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const base64 = (data: Uint8Array): string => btoa(String.fromCharCode(...data))

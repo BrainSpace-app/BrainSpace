@@ -62,7 +62,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
 
   it('signs in, sets the sync password on the first device and asks for it on the next', async () => {
     const a = device('a1', 'eve')
-    expect(await a.sync.serverInfo(server.url)).toEqual({ url: server.url, local: true, registration: false, providers: [] })
+    expect(await a.sync.serverInfo(server.url)).toEqual({ url: server.url, local: true, registration: false, providers: [], features: expect.arrayContaining(['share']) as string[] })
     await expect(a.sync.connect({ target: { kind: 'server', url: server.url, user: 'eve' }, password: 'x' })).rejects.toThrow(/Sign in/)
 
     const found = await a.sync.signIn(server.url, 'browser')

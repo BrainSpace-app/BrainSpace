@@ -81,6 +81,8 @@ export interface SyncServerInfo {
   registration: boolean
   /** The names of the OpenID Connect providers one can sign in with. */
   providers: string[]
+  /** What the server can do beyond the API version, e.g. `share`: functions it lacks are switched off. */
+  features: string[]
 }
 
 export type SyncRole = 'owner' | 'write' | 'read'
