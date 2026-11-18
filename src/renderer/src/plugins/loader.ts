@@ -1,0 +1,230 @@
+import * as React from 'react'
+import * as ReactDOM from 'react-dom'
+import * as ReactDOMClient from 'react-dom/client'
+import * as jsxRuntime from 'react/jsx-runtime'
+import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
+import type { PluginModule, PluginUiApi } from '../../../shared/pluginUi'
+import { errorMessage } from '../util'
+import { refreshPluginInfos } from './info'
+import { registrationsFor, registry } from './registry'
+import { hasReportedFailure } from './report'
+
+export const LOAD_TIMEOUT_MS = 10_000
+
+declare global {
+  interface Window {
+    __brainspaceHost?: { react: typeof React; jsxRuntime: typeof jsxRuntime; reactDom: typeof ReactDOM & typeof ReactDOMClient }
+    BrainSpacePlugin?: unknown
+  }
+}
+
+/** How a plug-in's files get into the page; replaced in tests. */
+export interface LoaderEnv {
+  loadStyles(url: string, pluginId: string): Promise<void>
+  loadScript(url: string, pluginId: string): Promise<void>
+  remove(pluginId: string): void
+}
+
+const withTimeout = <T>(work: Promise<T>, what: string, ms = LOAD_TIMEOUT_MS): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms / 1000} seconds`)), ms)
+    work.then(
+      (value) => (clearTimeout(timer), resolve(value)),
+      (error: unknown) => (clearTimeout(timer), reject(error instanceof Error ? error : new Error(errorMessage(error))))
+    )
+  })
+
+export const domEnv: LoaderEnv = {
+  loadStyles: (url, pluginId) =>
+    withTimeout(
+      new Promise<void>((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        link.dataset.plugin = pluginId
+        link.onload = () => resolve()
+        link.onerror = () => reject(new Error('The plug-in’s styles could not be loaded'))
+        document.head.append(link)
+      }),
+      'Loading the plug-in’s styles'
+    ),
+  loadScript: (url, pluginId) =>
+    withTimeout(
+      new Promise<void>((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.crossOrigin = 'anonymous'
+        script.dataset.plugin = pluginId
+        let thrown: string | null = null
+        // scripts run one at a time, so an error while this one runs is its own
+        const onError = (e: ErrorEvent): void => {
+          thrown = e.message || 'unknown error'
+        }
+        window.addEventListener('error', onError)
+        const done = (error?: Error): void => {
+          window.removeEventListener('error', onError)
+          if (error) reject(error)
+          else resolve()
+        }
+        script.onload = () => done(thrown === null ? undefined : new Error(`The plug-in’s module threw while loading: ${thrown}`))
+        script.onerror = () => done(new Error('The plug-in’s module could not be loaded'))
+        document.head.append(script)
+      }),
+      'Loading the plug-in’s module'
+    ).catch((e) => {
+      document.querySelectorAll(`script[data-plugin="${pluginId}"]`).forEach((el) => el.remove())
+      throw e
+    }),
+  remove: (pluginId) => document.querySelectorAll(`[data-plugin="${pluginId}"]`).forEach((el) => el.remove())
+}
+
+interface Entry {
+  key: string
+  /** The result was told to the main process. */
+  reported: boolean
+  dispose: (() => void)[]
+}
+
+/** Where a file of the plug-in's window module is: `module` is the path the media server serves (or, bare, a file in ui/). */
+export function addressOf(mediaBase: string, pluginId: string, file: string): string {
+  if (/^https?:\/\//.test(file)) return file
+  if (file.startsWith('/')) return mediaBase + file
+  return `${mediaBase}/plugin/${encodeURIComponent(pluginId)}/ui/${file.split('/').map(encodeURIComponent).join('/')}`
+}
+
+const keyOf = (s: PluginUiSource): string => [s.version, s.module, s.styles ?? '', s.extends.join()].join('|')
+
+/** The plug-in's window module as `activate` gets it. */
+function createApi(source: PluginUiSource, entry: Entry): PluginUiApi {
+  const { id } = source
+  const fileBase = async (): Promise<string> => `${await window.api.mediaBase()}/plugin/${encodeURIComponent(id)}`
+  return {
+    id,
+    version: source.version,
+    call: (name, ...args) => window.api.pluginCall(id, name, args) as Promise<never>,
+    on: (event, handler) => {
+      const off = window.api.onPluginMessage((message) => {
+        if (message.id !== id || message.name !== event) return
+        try {
+          handler(message.payload)
+        } catch (e) {
+          console.error(`Plug-in ${id}: handler of “${event}” threw`, e)
+        }
+      })
+      entry.dispose.push(off)
+      return off
+    },
+    app: window.api,
+    settings: {
+      all: () => window.api.pluginSettings(id),
+      set: (key, value) => window.api.pluginSetSetting(id, key, value)
+    },
+    fileUrl: async (name) => `${await fileBase()}/files/${encodeURIComponent(name)}`,
+    uploadUrl: async () => `${await fileBase()}/upload`,
+    register: registrationsFor(id, source.extends)
+  }
+}
+
+/**
+ * Loads the window modules of the plug-ins the main process names, one at a time (a module sets the global
+ * `BrainSpacePlugin`, which is read right after it ran), and unloads those that are gone or changed. Each load ends
+ * with a report to the main process, which turns a plug-in that failed off.
+ */
+export class PluginLoader {
+  private entries = new Map<string, Entry>()
+  private queue: Promise<void> = Promise.resolve()
+  /** Plug-ins whose current "checking" state was already answered with a reload. */
+  private rechecked = new Set<string>()
+
+  constructor(private env: LoaderEnv = domEnv) {}
+
+  /** Makes what is loaded match `sources`; calls queue up and run in order. */
+  sync(sources: readonly PluginUiSource[], infos: readonly PluginInfo[]): Promise<void> {
+    const run = this.queue.then(() => this.apply(sources, infos))
+    this.queue = run.catch(() => {})
+    return run
+  }
+
+  loaded(): string[] {
+    return [...this.entries.keys()]
+  }
+
+  private async apply(sources: readonly PluginUiSource[], infos: readonly PluginInfo[]): Promise<void> {
+    const wanted = new Map(sources.map((s) => [s.id, s]))
+    for (const info of infos) {
+      if (info.status !== 'checking') this.rechecked.delete(info.id)
+    }
+    const checking = new Set(infos.filter((i) => i.status === 'checking').map((i) => i.id))
+    for (const [id, entry] of [...this.entries]) {
+      const source = wanted.get(id)
+      // a plug-in that is checked again reports again; once per check
+      const again = checking.has(id) && !this.rechecked.has(id) && entry.reported
+      if (!source || keyOf(source) !== entry.key || again) this.unload(id)
+    }
+    for (const id of checking) this.rechecked.add(id)
+    for (const source of sources) {
+      if (!this.entries.has(source.id)) await this.load(source)
+    }
+  }
+
+  unload(pluginId: string): void {
+    const entry = this.entries.get(pluginId)
+    for (const dispose of entry?.dispose ?? []) dispose()
+    this.entries.delete(pluginId)
+    registry.removePlugin(pluginId)
+    this.env.remove(pluginId)
+  }
+
+  private async load(source: PluginUiSource): Promise<void> {
+    const { id } = source
+    const entry: Entry = { key: keyOf(source), reported: false, dispose: [] }
+    this.entries.set(id, entry)
+    let failure: string | null = null
+    try {
+      const mediaBase = await window.api.mediaBase()
+      const url = (file: string): string => `${addressOf(mediaBase, id, file)}?v=${encodeURIComponent(source.version)}`
+      if (source.styles) await this.env.loadStyles(url(source.styles), id)
+      window.BrainSpacePlugin = undefined
+      await this.env.loadScript(url(source.module), id)
+      const module = window.BrainSpacePlugin as PluginModule | undefined
+      window.BrainSpacePlugin = undefined
+      if (!module || typeof module.activate !== 'function') throw new Error('The plug-in’s module does not define BrainSpacePlugin.activate')
+      registry.markLoaded(id)
+      await withTimeout(Promise.resolve().then(() => module.activate(createApi(source, entry))), 'activate of the plug-in')
+    } catch (e) {
+      failure = errorMessage(e)
+    }
+    if (failure !== null) {
+      for (const dispose of entry.dispose) dispose()
+      entry.dispose = []
+      registry.removePlugin(id)
+      this.env.remove(id)
+    }
+    // a part that already failed told the main process itself
+    if (failure !== null || !hasReportedFailure(id)) {
+      await window.api.pluginUiReport(id, failure === null, failure).catch((e) => console.error('Reporting the plug-in failed', e))
+    }
+    entry.reported = true
+  }
+}
+
+export const pluginLoader = new PluginLoader()
+
+/** Gives plug-in modules React, then keeps the loaded plug-ins in step with what the main process lists. */
+export function startPluginLoader(loader: PluginLoader = pluginLoader): () => void {
+  window.__brainspaceHost = { react: React, jsxRuntime, reactDom: { ...ReactDOM, ...ReactDOMClient } }
+  let latest = 0
+  let stopped = false
+  const refresh = async (): Promise<void> => {
+    const mine = ++latest
+    const [sources, infos] = await Promise.all([window.api.pluginUiSources(), refreshPluginInfos()])
+    if (mine === latest && !stopped) await loader.sync(sources, infos)
+  }
+  const failed = (e: unknown): void => console.error('Loading the plug-ins failed', e)
+  void refresh().catch(failed)
+  const off = window.api.onPluginsChanged(() => void refresh().catch(failed))
+  return () => {
+    stopped = true
+    off()
+  }
+}

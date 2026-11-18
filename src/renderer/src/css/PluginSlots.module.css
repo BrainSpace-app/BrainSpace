@@ -1,0 +1,9 @@
+.failed {
+  padding: 0.5333rem 0.8rem; border: 1px dashed var(--again); border-radius: 0.5333rem;
+  color: var(--again); font-size: 0.8667rem;
+}
+.nav { display: grid; gap: 1px; }
+.panelToggle { position: relative; }
+.panelToggle[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.panelToggle svg { width: 1.1333rem; height: 1.1333rem; }
+.unavailable { display: grid; justify-items: start; gap: 0.8rem; }
