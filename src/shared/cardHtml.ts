@@ -142,3 +142,14 @@ export const decodeEntities = (s: string): string =>
 export function imageRefs(html: string): string[] {
   return [...html.matchAll(IMG_SRC)].map((m) => decodeEntities(m[2] ?? m[3] ?? m[4]))
 }
+
+export const escapeAttr = (s: string): string =>
+  s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+/** Point image references at new file names. */
+export function renameMediaRefs(html: string, renamed: ReadonlyMap<string, string>): string {
+  return html.replace(IMG_SRC, (match, prefix: string, dq?: string, sq?: string, bare?: string) => {
+    const to = renamed.get(decodeEntities(dq ?? sq ?? bare ?? ''))
+    return to === undefined ? match : `${prefix}"${escapeAttr(to)}"`
+  })
+}

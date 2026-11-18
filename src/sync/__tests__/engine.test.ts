@@ -485,6 +485,24 @@ describe('images', () => {
     await settle(a, b)
     expect(b.media.get('late.png')).toEqual(new Uint8Array([7, 7]))
   })
+  it('keeps two different images of the same name apart', async () => {
+    const [a, b] = await pair()
+    const cell = new Uint8Array([1, 1, 1])
+    const atom = new Uint8Array([2, 2, 2])
+    a.media.set('image.png', cell)
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: '<img src="image.png">', back: 'cell', tags: '' })
+    b.media.set('image.png', atom)
+    const chemistry = b.service.createDeck('Chemistry')
+    b.service.addCard({ deckId: chemistry.id, front: '<img src="image.png">', back: 'atom', tags: '' })
+    for (let round = 0; round < 3; round++) await settle(a, b)
+
+    const shown = (d: Device): Record<string, Uint8Array | undefined> =>
+      Object.fromEntries(
+        d.service.searchCards('', null, 100).filter((c) => c.back === 'cell' || c.back === 'atom').map((c) => [c.back, d.media.get(/src="([^"]+)"/.exec(c.front)![1])])
+      )
+    expect(shown(a)).toEqual({ cell, atom })
+    expect(shown(b)).toEqual({ cell, atom })
+  })
 })
 
 describe('entries from other devices', () => {

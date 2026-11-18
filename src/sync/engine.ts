@@ -1,6 +1,6 @@
 import * as Y from 'yjs'
 import type { Store } from '../main/db'
-import { imageRefs } from '../shared/cardHtml'
+import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
 import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
@@ -25,6 +25,13 @@ import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './trans
 export const USER_DOC = 'user'
 export const deckDocId = (rootUid: string): string => `d-${rootUid}`
 const isDeckDoc = (docId: string): boolean => docId.startsWith('d-')
+
+/** The name an image gets here when another image already has its name, as MediaStore.save names it. */
+export const clashFreeName = (name: string, hash: string): string => {
+  const dot = name.lastIndexOf('.')
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+  return `${stem}-${hash.slice(0, 8)}${ext}`
+}
 
 const LOCAL = 'local'
 const REMOTE = 'remote'
@@ -909,6 +916,24 @@ export class SyncEngine {
     return names
   }
 
+  /** Points the document's cards and deck covers here at the images' new names; the triggers note it as an edit. */
+  private pointAt(loaded: Loaded, renamed: ReadonlyMap<string, string>): void {
+    this.rows.transaction(() => {
+      for (const uid of this.entries(loaded, 'cards').keys()) {
+        const card = this.rows.card(uid)
+        if (!card) continue
+        const front = renameMediaRefs(card.front, renamed)
+        const back = renameMediaRefs(card.back, renamed)
+        if (front !== card.front || back !== card.back) this.rows.updateCard(card.id, { ...card, front, back })
+      }
+      for (const uid of this.entries(loaded, 'decks').keys()) {
+        const deck = this.rows.deck(uid)
+        const cover = deck?.cover && renamed.get(deck.cover)
+        if (deck && cover) this.rows.updateDeck({ ...deck, cover })
+      }
+    })
+  }
+
   /** Notes in each changed document which image (by its content's hash) its names stand for. */
   private async registerMedia(): Promise<void> {
     if (!this.media) return
@@ -928,7 +953,11 @@ export class SyncEngine {
     }
   }
 
-  /** Sends the images the target lacks and fetches the ones missing here; whether any arrived. */
+  /**
+   * Sends the images the target lacks and fetches the ones missing here; whether any arrived. An image whose name
+   * another image has here is kept under a name with its hash, and the document's cards and decks here are pointed
+   * at that name; the change reaches the other devices like an edit.
+   */
   private async transferMedia(transport: SyncTransport): Promise<boolean> {
     if (!this.media) {
       this.mediaWaiting = false
@@ -939,35 +968,46 @@ export class SyncEngine {
     for (const loaded of this.deckDocs()) {
       const known = loaded.doc.getMap<string>('media')
       const send: [string, string][] = []
-      const fetch: [string, string][] = []
+      const fetch: { name: string; as: string; hash: string }[] = []
+      const renamed = new Map<string, string>()
       const referenced = known.size ? this.referenced(loaded) : new Set<string>()
-      known.forEach((hash, name) => {
-        if (!referenced.has(name)) return
-        if (!this.media!.has(name)) fetch.push([name, hash])
-        else if (!this.uploaded.has(`${loaded.id}/${hash}`)) send.push([name, hash])
-      })
-      if (!send.length && !fetch.length) continue
-      const wanted = [...send, ...fetch].map(([, hash]) => hash)
-      const there = await transport.hasMedia(loaded.id, wanted)
-      const has = new Map(wanted.map((hash, i) => [hash, there[i]]))
-      for (const [name, hash] of send) {
-        if (!has.get(hash)) {
-          // another image of that name than the document means: it stays here
-          if ((await this.hash(name)) !== hash) continue
-          await transport.putMedia(loaded.id, hash, this.media.read(name)!)
-          has.set(hash, true)
+      for (const [name, hash] of known.entries()) {
+        if (!referenced.has(name)) continue
+        if (!this.media.has(name)) fetch.push({ name, as: name, hash })
+        else if ((await this.hash(name)) === hash) {
+          if (!this.uploaded.has(`${loaded.id}/${hash}`)) send.push([name, hash])
+        } else {
+          const as = clashFreeName(name, hash)
+          if (this.media.has(as) && (await this.hash(as)) === hash) renamed.set(name, as)
+          else if (!this.media.has(as)) fetch.push({ name, as, hash })
         }
-        this.uploaded.add(`${loaded.id}/${hash}`)
       }
-      for (const [name, hash] of fetch) {
-        const data = has.get(hash) ? await transport.getMedia(loaded.id, hash) : null
-        if (!data || (await sha256(data)) !== hash) {
-          waiting = true
-          continue
+      if (send.length || fetch.length) {
+        const wanted = [...send.map(([, hash]) => hash), ...fetch.map((f) => f.hash)]
+        const there = await transport.hasMedia(loaded.id, wanted)
+        const has = new Map(wanted.map((hash, i) => [hash, there[i]]))
+        for (const [name, hash] of send) {
+          if (!has.get(hash)) {
+            await transport.putMedia(loaded.id, hash, this.media.read(name)!)
+            has.set(hash, true)
+          }
+          this.uploaded.add(`${loaded.id}/${hash}`)
         }
-        this.media.write(name, data)
-        this.hashes.set(name, hash)
-        this.uploaded.add(`${loaded.id}/${hash}`)
+        for (const { name, as, hash } of fetch) {
+          const data = has.get(hash) ? await transport.getMedia(loaded.id, hash) : null
+          if (!data || (await sha256(data)) !== hash) {
+            waiting = true
+            continue
+          }
+          this.media.write(as, data)
+          this.hashes.set(as, hash)
+          this.uploaded.add(`${loaded.id}/${hash}`)
+          if (as !== name) renamed.set(name, as)
+          fetched = true
+        }
+      }
+      if (renamed.size) {
+        this.pointAt(loaded, renamed)
         fetched = true
       }
     }
