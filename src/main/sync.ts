@@ -2,11 +2,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { SYNC_PLACES, syncPlaceOf } from '../shared/sync'
+import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { SyncConnect, SyncConnected, SyncInspect, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncShare, SyncStatus, SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, fingerprint, readKeyPair, recoveryKey, unlockVault } from '../sync/crypto'
-import { SyncEngine } from '../sync/engine'
-import { FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
+import { SyncEngine, type SyncResult } from '../sync/engine'
+import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
 import { account, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, share, startSignIn, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
@@ -64,6 +64,10 @@ interface StoredBefore extends Partial<StoredPlace> {
 
 const base64 = (data: Uint8Array): string => Buffer.from(data).toString('base64')
 const fromBase64 = (value: string): Uint8Array => new Uint8Array(Buffer.from(value, 'base64'))
+
+function checkNewPassword(password: string): void {
+  if (password.length < MIN_SYNC_PASSWORD) throw new Error(`The sync password needs at least ${MIN_SYNC_PASSWORD} characters.`)
+}
 
 const mediaFiles = (media: MediaStore): SyncMedia => ({
   has: (name) => {
@@ -150,7 +154,7 @@ const SIGNED_IN_PAGE = `<!doctype html><meta charset="utf-8"><title>BrainSpace</
 <p>Signed in. You can close this window and go back to BrainSpace.</p>`
 
 export class SyncController {
-  private readonly engine: SyncEngine
+  private engine: SyncEngine
   private readonly clock: () => number
   private config: Stored
   private readonly live: Record<SyncPlace, Live> = { cloud: idle(), server: idle() }
@@ -172,13 +176,30 @@ export class SyncController {
       this.config[syncPlaceOf(before)] = { target: before, vault: stored.vault ?? null, tokens: stored.tokens ?? null, lastSync: stored.lastSync ?? null }
       deps.service.setSetting(SYNC_SETTING, this.config)
     }
-    this.engine = new SyncEngine({ store: deps.store, device: this.config.device, media: mediaFiles(deps.media), layoutImages, clock: this.clock })
+    this.engine = this.makeEngine()
     // and what the database knows about that target: it is the place that is set up
     if (this.engine.targets().includes(LEGACY_SYNC_TARGET)) {
       const set = this.connected()
       if (set.length === 1) this.engine.rename(LEGACY_SYNC_TARGET, set[0])
       else this.engine.drop(LEGACY_SYNC_TARGET)
     }
+  }
+
+  private makeEngine(): SyncEngine {
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, media: mediaFiles(this.deps.media), layoutImages, clock: this.clock })
+  }
+
+  /**
+   * Another installation writes to the cloud target under this device's id, e.g. one made from a copy of this
+   * database: this one takes a new id and sends everything it has again, into its new folder.
+   */
+  private newDevice(): void {
+    this.engine.release()
+    this.config = { ...this.config, device: crypto.randomUUID() }
+    this.deps.service.setSetting(SYNC_SETTING, this.config)
+    this.engine = this.makeEngine()
+    this.engine.drop('cloud')
+    this.close('cloud')
   }
 
   private connected(): SyncPlace[] {
@@ -218,7 +239,8 @@ export class SyncController {
       error: live.error,
       pending: !!target && this.engine.hasWork([this.target(place)]),
       unreadable: live.transport?.problems.length ?? 0,
-      fingerprint: live.server?.fingerprint ?? null
+      fingerprint: live.server?.fingerprint ?? null,
+      skipped: this.engine.skipped()
     }
   }
 
@@ -335,6 +357,7 @@ export class SyncController {
       const store = serverVault(this.client(signedIn.url, signedIn.tokens))
       if (await store.read()) vault = await unlockVault(store, input.password)
       else {
+        checkNewPassword(input.password)
         vault = await createVault(store, input.password, undefined, { keyPair: true })
         recovery = recoveryKey(vault)
       }
@@ -345,11 +368,15 @@ export class SyncController {
       if (target.kind === 'folder') mkdirSync(target.path, { recursive: true })
       const files = this.files(target as Exclude<SyncTarget, { kind: 'server' }>)
       const format = await readFormat(files)
+      const unencrypted = format ? format.encryption === 'none' : !input.password
+      // format.json is not authenticated: a target that says it is not encrypted is used only when the user agreed
+      if (unencrypted && !input.unencrypted) throw new Error('This sync target is not encrypted. Confirm that your data may be synced without encryption.')
       if (format?.encryption === 'aes-256-gcm') {
         if (!input.password) throw new Error('This sync target is encrypted: enter its sync password or recovery key.')
         vault = await unlockVault(files, input.password)
       } else if (!format) {
         if (input.password) {
+          checkNewPassword(input.password)
           vault = await createVault(files, input.password)
           recovery = recoveryKey(vault)
         }
@@ -435,7 +462,7 @@ export class SyncController {
     live.syncing = true
     this.tell()
     try {
-      const result = await this.engine.sync((await this.open(place))!, place)
+      const result = await this.syncOnce(place)
       live.error = null
       live.failures = 0
       live.nextAt = 0
@@ -452,10 +479,20 @@ export class SyncController {
     }
   }
 
+  private async syncOnce(place: SyncPlace): Promise<SyncResult> {
+    try {
+      return await this.engine.sync((await this.open(place))!, place)
+    } catch (e) {
+      if (!(e instanceof DeviceIdTaken)) throw e
+      this.newDevice()
+      return this.engine.sync((await this.open(place))!, place)
+    }
+  }
+
   async changePassword(place: SyncPlace, password: string): Promise<SyncStatus> {
     const stored = this.config[place]
     if (!stored?.vault) throw new Error('This sync target is not encrypted.')
-    if (!password) throw new Error('Enter a password.')
+    checkNewPassword(password)
     if (stored.target.kind === 'server') {
       await this.open(place)
       await changePassword(serverVault(this.live[place].server!.client), fromBase64(stored.vault), password)

@@ -1,4 +1,4 @@
-import type { Files } from './files'
+import { FileExists, type Files } from './files'
 
 // The files of a sync target on a WebDAV server (Nextcloud, ownCloud, a NAS, …), with fetch only, so it also runs
 // where there is no file system.
@@ -26,6 +26,37 @@ export function webdavUrl(value: string): string {
   return url.href.replace(/\/+$/, '')
 }
 
+const ENTITIES: Record<string, string> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }
+
+const decodeXml = (value: string): string =>
+  value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name: string) => {
+    if (name[0] !== '#') return ENTITIES[name] ?? entity
+    return String.fromCodePoint(name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : Number(name.slice(1)))
+  })
+
+/** The decoded path an href of a listing stands for; throws when it is malformed. */
+const hrefPath = (raw: string): string => {
+  const href = decodeXml(raw.trim())
+  return decodeURIComponent(/^https?:/i.test(href) ? new URL(href).pathname : href).replace(/\/+$/, '')
+}
+
+/** Whether a failed request failed because the server's TLS certificate is not trusted. */
+const untrustedCertificate = (error: unknown): boolean => {
+  for (let e = error, depth = 0; e && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    const { code, message } = e as { code?: unknown; message?: unknown }
+    const said = [code, message].filter((part): part is string => typeof part === 'string').join(' ')
+    if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY/i.test(said)) return true
+  }
+  return false
+}
+
+const REFUSED: Record<number, string> = {
+  401: 'The WebDAV server refused the user name or password: one of them is wrong.',
+  403: 'The WebDAV server refused access (forbidden).',
+  423: 'A file on the WebDAV server is locked.',
+  507: 'The WebDAV server has no storage space left, or the account is over its quota.'
+}
+
 const encodePath = (path: string): string => path.split('/').map(encodeURIComponent).join('/')
 
 export function webdavFiles(options: WebdavOptions): Files {
@@ -44,9 +75,13 @@ export function webdavFiles(options: WebdavOptions): Files {
         body: init.body as Uint8Array<ArrayBuffer> | undefined
       })
     } catch (e) {
+      if (untrustedCertificate(e)) {
+        throw new Error("The WebDAV server's certificate is not trusted. Servers with a self-signed certificate cannot be used.", { cause: e })
+      }
       throw new Error(`The WebDAV server cannot be reached: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
     }
-    if (response.status === 401 || response.status === 403) throw new Error('The WebDAV server refused the user name or password.')
+    const refused = REFUSED[response.status]
+    if (refused) throw new Error(refused)
     return response
   }
   const failed = (what: string, response: Response): Error => new Error(`The WebDAV server answered ${response.status} when ${what}.`)
@@ -73,8 +108,13 @@ export function webdavFiles(options: WebdavOptions): Files {
       const self = decodeURIComponent(new URL(dir ? `${base}/${encodePath(dir)}` : base).pathname).replace(/\/+$/, '')
       const names: string[] = []
       for (const match of (await response.text()).matchAll(/<(?:[\w-]+:)?href[^>]*>([^<]+)<\/(?:[\w-]+:)?href>/gi)) {
-        const href = match[1].trim().replace(/&amp;/g, '&')
-        const path = decodeURIComponent(href.startsWith('http') ? new URL(href).pathname : href).replace(/\/+$/, '')
+        let path: string
+        try {
+          path = hrefPath(match[1])
+        } catch {
+          // a name the server escaped wrongly: leave that one out rather than fail the whole sync
+          continue
+        }
         if (path !== self && path.startsWith(`${self}/`)) names.push(path.slice(self.length + 1))
       }
       return names.filter((name) => name && !name.includes('/'))
@@ -85,13 +125,15 @@ export function webdavFiles(options: WebdavOptions): Files {
       if (!response.ok) throw failed('reading a file', response)
       return new Uint8Array(await response.arrayBuffer())
     },
-    async write(path, data) {
-      const put = (): Promise<Response> => call('PUT', path, { body: data, headers: { 'Content-Type': 'application/octet-stream' } })
+    async write(path, data, options = {}) {
+      const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream', ...(options.replace ? {} : { 'If-None-Match': '*' }) }
+      const put = (): Promise<Response> => call('PUT', path, { body: data, headers })
       let response = made.has(path.slice(0, Math.max(path.lastIndexOf('/'), 0))) ? await put() : null
       if (!response || response.status === 404 || response.status === 409) {
         await makeFolder(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
         response = await put()
       }
+      if (response.status === 412 && !options.replace) throw new FileExists(path)
       if (!response.ok) throw failed('writing a file', response)
     },
     async remove(path) {

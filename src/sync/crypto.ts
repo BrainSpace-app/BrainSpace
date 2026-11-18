@@ -109,7 +109,7 @@ const isFiles = (value: Files | VaultStore | KeyStore): value is Files => 'remov
 
 const KEY_FILE = /^([0-9a-f]{16})\.key$/
 
-const fileVault = (files: Files): VaultStore => ({ read: () => files.read('keys.json'), write: (data) => files.write('keys.json', data) })
+const fileVault = (files: Files): VaultStore => ({ read: () => files.read('keys.json'), write: (data) => files.write('keys.json', data, { replace: true }) })
 
 const fileKeys = (files: Files): KeyStore => ({
   list: async (doc) => (await files.list(`docs/${doc}/keys`)).map((name) => KEY_FILE.exec(name)?.[1]).filter((id): id is string => !!id).sort(),

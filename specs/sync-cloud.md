@@ -114,6 +114,9 @@ Encryption:
 - [ ] A wrong password, or a blob that was changed or moved to another document, is rejected with a clear error and
       nothing is applied.
 - [ ] Test: with a password set, no file on the target contains a known card text or image bytes.
+- [ ] Encryption stays the user's choice. Without a password the settings say that the target is not encrypted,
+      and the connect button says "without encryption". The controller refuses a target that is not encrypted
+      unless the user agreed (`format.json` is not authenticated). A new sync password has at least 12 characters.
 - [ ] Only WebCrypto, no new dependency.
 
 WebDAV:
@@ -122,6 +125,19 @@ WebDAV:
       it can run on the mobile app later. It polls for changes.
 - [ ] Tests run against a small WebDAV server started in the test.
 - [ ] Only `https://` URLs are accepted, except for `localhost`.
+
+Robustness (review of #84):
+
+- [ ] Progress and reviews from other devices are checked field by field; what does not fit is left out. A
+      progress time more than five minutes ahead of this device's clock counts as the oldest.
+- [ ] An update that cannot be read is left out at once; an entry the database refuses is tried with the next two
+      syncs, then left out. The settings list both; the rest is synced.
+- [ ] A file is never written twice: folder writes link the temporary file into place, WebDAV writes send
+      `If-None-Match: *`. A device whose write finds its file taken gets a new id and sends everything again.
+- [ ] An incoming image whose name another image has here is kept under `<name>-<hash>`, and the document's cards
+      and covers are pointed at it.
+- [ ] WebDAV: listings decode every XML entity and skip a name that cannot be decoded; 401, 403, 423, 507 and an
+      untrusted certificate each have their own message.
 
 General:
 

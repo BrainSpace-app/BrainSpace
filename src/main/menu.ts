@@ -1,6 +1,6 @@
 import { ApplicationMenu, type ApplicationMenuItemConfig } from 'electrobun/main'
 import type { MenuCommand } from '../shared/api'
-import { roleShortcut, SHORTCUTS, type WindowAction } from '../shared/shortcuts'
+import { MENU_LABELS, roleShortcut, shortcutFor, type WindowAction } from '../shared/shortcuts'
 
 const isMac = process.platform === 'darwin'
 
@@ -11,10 +11,11 @@ const role = (name: string): Item => {
   return accelerator ? { role: name, accelerator } : { role: name }
 }
 
-const item = (label: string, action: MenuCommand | WindowAction): ApplicationMenuItemConfig => ({
-  label,
+// the names and shortcuts are shared with the help's list of shortcuts
+const item = (action: MenuCommand | WindowAction): ApplicationMenuItemConfig => ({
+  label: MENU_LABELS[action],
   action,
-  accelerator: SHORTCUTS[action]
+  accelerator: shortcutFor(action, isMac)
 })
 
 /**
@@ -32,7 +33,7 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
             submenu: [
               role('about'),
               separator,
-              item('Settings…', 'settings'),
+              item('settings'),
               separator,
               role('hide'),
               role('hideOthers'),
@@ -46,22 +47,22 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
     {
       label: 'File',
       submenu: [
-        item('New Cards…', 'addCards'),
-        item('New Deck…', 'newDeck'),
+        item('addCards'),
+        item('newDeck'),
         separator,
-        item('Import Anki Package…', 'importApkg'),
-        item('Import CSV into Current Deck…', 'importCsv'),
-        item('Import Deck File…', 'importDeckFile'),
+        item('importApkg'),
+        item('importCsv'),
+        item('importDeckFile'),
         separator,
-        item('Share Current Deck…', 'shareDeck'),
-        item('Export Current Deck…', 'exportDeckFile'),
-        item('Export Current Deck as CSV…', 'exportDeck'),
-        item('Export All Cards as CSV…', 'exportAll'),
-        item('Back Up Database…', 'backup'),
+        item('shareDeck'),
+        item('exportDeckFile'),
+        item('exportDeck'),
+        item('exportAll'),
+        item('backup'),
         separator,
-        item('Print Current Deck as PDF…', 'print'),
+        item('print'),
         separator,
-        ...(isMac ? [role('close')] : ([item('Settings…', 'settings'), role('quit')] as Item[]))
+        ...(isMac ? [role('close')] : ([item('settings'), role('quit')] as Item[]))
       ]
     },
     {
@@ -81,12 +82,12 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
     {
       label: 'View',
       submenu: [
-        item('Toggle Sidebar', 'toggleSidebar'),
+        item('toggleSidebar'),
         separator,
-        ...(dev ? [item('Reload', 'reload'), item('Developer Tools', 'devTools'), separator] : ([] as Item[])),
-        item('Actual Size', 'resetZoom'),
-        item('Zoom In', 'zoomIn'),
-        item('Zoom Out', 'zoomOut'),
+        ...(dev ? [item('reload'), item('devTools'), separator] : ([] as Item[])),
+        item('resetZoom'),
+        item('zoomIn'),
+        item('zoomOut'),
         separator,
         role('toggleFullScreen')
       ]
@@ -94,19 +95,23 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
     {
       label: 'Go',
       submenu: [
-        item('All Decks', 'allDecks'),
-        item('Back', 'back'),
-        item('Forward', 'forward'),
+        item('allDecks'),
+        item('back'),
+        item('forward'),
         separator,
-        item('Search Decks & Cards', 'search'),
-        item('Study Current Deck', 'study'),
+        item('search'),
+        item('study'),
         // the dialog mode listens with macOS's speech recognition
-        ...(isMac ? [item('Study Current Deck by Voice', 'talk')] : ([] as Item[]))
+        ...(isMac ? [item('talk')] : ([] as Item[]))
       ]
     },
     {
       label: 'Window',
       submenu: [role('minimize'), role('zoom'), separator, role('bringAllToFront')]
+    },
+    {
+      label: 'Help',
+      submenu: [item('help')]
     }
   ]
   ApplicationMenu.setApplicationMenu(menu)

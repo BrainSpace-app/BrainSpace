@@ -17,10 +17,15 @@ export interface SyncInspect {
   encrypted: boolean
 }
 
+/** The fewest characters a new sync password may have: whoever holds the target's files can guess it offline. */
+export const MIN_SYNC_PASSWORD = 12
+
 export interface SyncConnect {
   target: SyncTarget
   /** For an encrypted target its password or recovery key; for a new target the password to encrypt it with, or null for none. */
   password: string | null
+  /** The user agreed to sync without encryption; needed for a target that is not encrypted. */
+  unencrypted?: boolean
 }
 
 /**
@@ -48,6 +53,8 @@ export interface SyncPlaceStatus {
   unreadable: number
   /** On a sync server: the short code of this user's key, which others compare before sharing a deck with them. */
   fingerprint: string | null
+  /** What other devices wrote that could not be used here and was left out, described for the user. */
+  skipped: string[]
 }
 
 export type SyncStatus = Record<SyncPlace, SyncPlaceStatus>

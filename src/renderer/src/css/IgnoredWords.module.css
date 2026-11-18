@@ -1,0 +1,73 @@
+/* The card graph's ignored words (IgnoredWordsDialog). */
+
+.help {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.add {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.add input {
+  flex: 1;
+  min-width: 0;
+}
+
+.search {
+  margin-bottom: 0.5rem;
+}
+
+.list {
+  max-height: 16rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.list:empty {
+  display: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.35rem;
+}
+
+.row + .row {
+  border-top: 1px solid var(--border);
+}
+
+.word {
+  flex: 1;
+  min-width: 0;
+  padding: 0.25rem 0.35rem;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.edit {
+  flex: 1;
+  min-width: 0;
+}
+
+.count {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}

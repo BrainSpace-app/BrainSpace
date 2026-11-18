@@ -1,17 +1,17 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, extname } from 'node:path'
 import { z } from 'zod'
-import type { CardRecord, DeckInfo } from '../shared/api'
+import type { CardRecord, DeckInfo, ExternalChange } from '../shared/api'
 import { MCP_TOOLS, type McpConfig, type McpStatus, type McpToolName } from '../shared/mcpTools'
 import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
-import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, normalizeVariant, readCardTypeSettings, type Variant } from '../shared/cardTypes'
+import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, normalizeVariant, plainText, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -25,8 +25,13 @@ const PATH = '/mcp'
 export const newToken = (): string => randomBytes(24).toString('base64url')
 
 const description = (name: McpToolName): string => MCP_TOOLS.find((t) => t.name === name)!.description
+/**
+ * A tool's answer: as text for every client, and as structured content for clients that read fields (an object;
+ * a list comes as `{ items }`).
+ */
 const text = (value: unknown) => ({
-  content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
+  content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
+  ...(typeof value === 'object' && value !== null && { structuredContent: (Array.isArray(value) ? { items: value } : value) as Record<string, unknown> })
 })
 
 const deckSummary = (d: DeckInfo) => ({
@@ -39,6 +44,21 @@ const deckSummary = (d: DeckInfo) => ({
   due_today: d.counts,
   learned_percent: d.total ? Math.round(((d.progress.young + d.progress.mature) / d.total) * 100) : 0
 })
+
+/** The card id of a batch entry that did not pass, when it has one. */
+const idOf = (raw: unknown): number | null => {
+  const id = raw && typeof raw === 'object' ? (raw as { id?: unknown }).id : undefined
+  return typeof id === 'number' ? id : null
+}
+
+const zodMessage = (error: z.ZodError): string =>
+  error.issues.map((issue) => `${issue.path.length ? `${issue.path.join('.')}: ` : ''}${issue.message}`).join('; ')
+
+/** A card's front as a short line of text, for messages. */
+const shortText = (html: string): string => {
+  const t = plainText(html)
+  return t.length > 40 ? `${t.slice(0, 39)}…` : t
+}
 
 const cardSummary = (c: CardRecord) => ({
   id: c.id,
@@ -83,8 +103,11 @@ ${VARIANT_GUIDE}
 
 Using them through the tools:
 - New cards: give the fitting types right away, in the same add_cards call ("variants" on each card).
-- Existing cards: find them with search_cards or list_cards, which show a card's current "variants"; then update_card
-  with the full list, as it replaces all of them ([] removes them). Keep the types a card has unless they are wrong.
+- Existing cards: find them with search_cards or list_cards, which show a card's current "variants"; then give each
+  card its full list, as it replaces all of them ([] removes them). Keep the types a card has unless they are wrong.
+- More than a few cards: change them with update_cards, up to 200 in one call (the learner approves them together),
+  not with update_card one by one. It saves the cards that are fine and lists the others with what is wrong: fix
+  only those and send them again.
 - When asked to improve a deck, adding fitting types to its cards is one of the most useful things to do.
 - Quizzing: study_next says in "shown_as" how the app would ask the card now; ask it that way, and grade as the app
   would (right → 3 Good, partly → 2 Hard, wrong → 1 Again) when recording a rating with answer_card.`
@@ -94,10 +117,77 @@ export const cardGuide = (service: Service): string =>
   `${CARD_GUIDE}\n\n${cardTypesStatus(readCardTypeSettings(service.settings()[CARD_TYPE_SETTING]))}`
 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
-function buildServer(service: Service, media: MediaStore, changed: () => void): McpServer {
+function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void): McpServer {
   const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
   registerTools(server, service, media, changed, { addImage: true })
+  registerResourcesAndPrompts(server, service)
   return server
+}
+
+/**
+ * For clients that attach resources or offer prompts (the study assistant uses the tools only): the decks and a
+ * deck's cards as resources, and prompts for what learners ask most.
+ */
+export function registerResourcesAndPrompts(server: Pick<McpServer, 'registerResource' | 'registerPrompt'>, service: Service): void {
+  const json = (uri: URL, value: unknown) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(value, null, 2) }] })
+  server.registerResource(
+    'decks',
+    'brainspace://decks',
+    { title: 'All decks', description: 'The decks as a tree, with what is due today', mimeType: 'application/json' },
+    (uri) => json(uri, service.decks().map(deckSummary))
+  )
+  server.registerResource(
+    'deck',
+    new ResourceTemplate('brainspace://deck/{id}', {
+      list: () => ({
+        resources: service.decks().map((d) => ({ uri: `brainspace://deck/${d.id}`, name: d.path, mimeType: 'application/json' }))
+      })
+    }),
+    { title: 'A deck with its cards', description: 'A deck and the cards in it and its subdecks (at most 500)', mimeType: 'application/json' },
+    (uri, { id }) => {
+      const deck = service.decks().find((d) => d.id === Number(id))
+      if (!deck) throw new Error(`There is no deck ${String(id)}`)
+      const { cards, total } = service.listCards(deck.id, 0, 500)
+      return json(uri, { deck: deckSummary(deck), total, cards: cards.map(cardSummary) })
+    }
+  )
+
+  const prompt = (text: string) => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text } }] })
+  const deckArg = { deck: z.string().describe('The deck, by its path or id') }
+  server.registerPrompt(
+    'improve_deck',
+    { title: 'Improve a deck', description: 'Find weak, duplicate and unclear cards and improve them, adding fitting card types', argsSchema: deckArg },
+    ({ deck }) =>
+      prompt(`Improve my BrainSpace deck "${deck}". Read it first (list_decks, list_cards). Then:
+- find cards that say the same (find_duplicates) and suggest which to merge or delete;
+- look at the cards I forget most (problem_cards) and make them clearer or split them;
+- add fitting card types where they help, many cards at once with update_cards.
+Tell me what you plan before changing many cards, and afterwards what changed.`)
+  )
+  server.registerPrompt(
+    'quiz_deck',
+    { title: 'Quiz me on a deck', description: 'Ask the due cards one by one, the way the app would, and record the answers', argsSchema: deckArg },
+    ({ deck }) =>
+      prompt(`Quiz me on my BrainSpace deck "${deck}". Take the next card with study_next and ask it the way "shown_as"
+says, one card at a time. Wait for my answer, tell me briefly whether it was right and what was missing, and record
+the rating with answer_card (right → 3, partly → 2, wrong → 1). Go on until I stop or nothing is due.`)
+  )
+  server.registerPrompt(
+    'cards_from_text',
+    {
+      title: 'Make cards from a text',
+      description: 'Turn a text (notes, a script, an article) into flashcards in a deck',
+      argsSchema: { deck: z.string().describe('The deck to add to, by its path; it is created if needed'), text: z.string().describe('The material') }
+    },
+    ({ deck, text }) =>
+      prompt(`Make flashcards for my BrainSpace deck "${deck}" from the text below. Look at similar decks first and keep to
+their style and language. Make focused questions with short answers, give the cards fitting card types, check with
+similar_cards that they are not there already, and add them in one add_cards call.
+
+<text>
+${text}
+</text>`)
+  )
 }
 
 /**
@@ -108,7 +198,7 @@ export function registerTools(
   server: Pick<McpServer, 'registerTool'>,
   service: Service,
   media: MediaStore,
-  changed: () => void,
+  changed: (change: ExternalChange) => void,
   { addImage }: { addImage: boolean }
 ): void {
   const deckId = z.number().int().describe('A deck id, from list_decks')
@@ -135,12 +225,22 @@ export function registerTools(
   ]))
   const variants = z.array(variant).max(20).describe('Card types: other ways to ask the card while studying; see the card guide')
   const ids = z.array(z.number().int()).min(1).max(1000).describe('Card ids, from search_cards')
-  // each change is shown in the app right away
-  const changing = <T>(fn: () => T): T => {
+  const batchEntry = z.object({
+    id: z.number().int(),
+    front: z.string().min(1).optional(),
+    back: z.string().min(1).optional(),
+    tags: z.string().optional(),
+    deck_id: deckId.optional(),
+    variants: variants.optional().describe("Replaces all of the card's variants; [] removes them; leave out to keep them")
+  })
+  const { $schema: _schema, ...batchEntryShape } = z.toJSONSchema(batchEntry, { io: 'input' })
+  // each change is shown in the app right away, with what it was
+  const changing = <T>(fn: () => T, describe: (result: T) => ExternalChange): T => {
     const result = fn()
-    changed()
+    changed(describe(result))
     return result
   }
+  const cardWord = (n: number): string => `${n} card${n === 1 ? '' : 's'}`
 
   server.registerTool('list_decks', { description: description('list_decks'), annotations: { readOnlyHint: true } }, () =>
     text(service.decks().map(deckSummary))
@@ -194,7 +294,7 @@ export function registerTools(
             if (about !== undefined || icon !== undefined)
               service.setDeckLook(deck.id, { icon: icon ?? null, cover: null, description: about ?? '' })
             return deckById(deck.id)
-          })
+          }, (d) => ({ summary: `Created the deck ${d.path}` }))
         )
       )
   )
@@ -253,7 +353,7 @@ export function registerTools(
             leechAction: options.leech_action ?? o.leechAction
           })
         }
-      })
+      }, () => ({ summary: `Changed the deck ${deck.path}` }))
       return text(deckDetails(deck_id))
     }
   )
@@ -264,7 +364,10 @@ export function registerTools(
     ({ deck_id }) => {
       const deck = service.decks().find((d) => d.id === deck_id)
       if (!deck) throw new Error(`There is no deck ${deck_id}`)
-      const token = changing(() => service.deleteDeck(deck_id))
+      const token = changing(
+        () => service.deleteDeck(deck_id),
+        (undoToken) => ({ summary: `Deleted the deck ${deck.path} with ${cardWord(deck.total)}`, undoToken })
+      )
       return text({ deleted: deck.path, cards: deck.total, undo_token: token })
     }
   )
@@ -322,11 +425,13 @@ export function registerTools(
     },
     ({ deck, cards }) =>
       text(
-        changing(() =>
-          service.addCards(
-            deck,
-            cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back), variants: c.variants as Variant[] | undefined }))
-          )
+        changing(
+          () =>
+            service.addCards(
+              deck,
+              cards.map((c) => ({ ...c, front: toEditorHtml(c.front), back: toEditorHtml(c.back), variants: c.variants as Variant[] | undefined }))
+            ),
+          (r) => ({ summary: `Added ${cardWord(r.added)} to ${deck}` })
         )
       )
   )
@@ -386,23 +491,153 @@ export function registerTools(
     },
     ({ id, front, back, tags, deck_id, variants: given }) => {
       const card = service.getCard(id)
-      changing(() =>
-        service.updateCard(id, {
-          deckId: deck_id ?? card.deckId,
-          front: front === undefined ? card.front : toEditorHtml(front),
-          back: back === undefined ? card.back : toEditorHtml(back),
-          tags: tags ?? card.tags,
-          variants: given as Variant[] | undefined
-        })
+      changing(
+        () =>
+          service.updateCard(id, {
+            deckId: deck_id ?? card.deckId,
+            front: front === undefined ? card.front : toEditorHtml(front),
+            back: back === undefined ? card.back : toEditorHtml(back),
+            tags: tags ?? card.tags,
+            variants: given as Variant[] | undefined
+          }),
+        () => ({ summary: `Changed the card “${shortText(card.front)}” in ${card.deckName}` })
       )
       return text(cardSummary(service.getCard(id)))
     }
   )
 
   server.registerTool(
+    'update_cards',
+    {
+      description: `${description('update_cards')} Each entry changes one card like update_card; fields left out stay.`,
+      // each entry is checked on its own in the handler, so one wrong entry does not refuse the others; the
+      // assistant still sees the entry's fields
+      inputSchema: { cards: z.array(z.unknown().meta(batchEntryShape)).min(1).max(200) }
+    },
+    ({ cards }) => {
+      const checked = cards.map((raw) => ({ raw, entry: batchEntry.safeParse(raw) }))
+      const invalid = checked.flatMap(({ raw, entry }) => (entry.success ? [] : [{ id: idOf(raw), error: zodMessage(entry.error) }]))
+      const valid = checked.flatMap(({ entry }) => (entry.success ? [entry.data] : []))
+      const result = changing(
+        () =>
+          service.updateCards(
+            valid.map((c) => ({
+              id: c.id,
+              front: c.front === undefined ? undefined : toEditorHtml(c.front),
+              back: c.back === undefined ? undefined : toEditorHtml(c.back),
+              tags: c.tags,
+              deckId: c.deck_id,
+              variants: c.variants as Variant[] | undefined
+            }))
+          ),
+        (r) => ({
+          summary: `Changed ${cardWord(r.updated.length)}${r.failed.length + invalid.length ? `; ${cardWord(r.failed.length + invalid.length)} not` : ''}`,
+          ...(r.token !== null && { undoToken: r.token })
+        })
+      )
+      // the ones that failed, with why: fix only those and send them again
+      return text({ updated: result.updated.length, failed: [...invalid, ...result.failed], undo_token: result.token })
+    }
+  )
+
+  server.registerTool(
+    'get_card',
+    { description: description('get_card'), inputSchema: { id: z.number().int() }, annotations: { readOnlyHint: true } },
+    ({ id }) => text(cardSummary(service.getCard(id)))
+  )
+
+  server.registerTool(
+    'similar_cards',
+    {
+      description: description('similar_cards'),
+      inputSchema: {
+        card_id: z.number().int().optional().describe('Compare with this card'),
+        text: z.string().optional().describe('Or compare with this text, e.g. a card you are about to add'),
+        deck_id: deckId.optional().describe('Search in this deck with its subdecks; leave out for all decks'),
+        limit: z.number().int().min(1).max(50).default(10)
+      },
+      annotations: { readOnlyHint: true }
+    },
+    ({ card_id, text: given, deck_id, limit }) => {
+      if (card_id === undefined && !given?.trim()) throw new Error('Give card_id or text')
+      const query = card_id !== undefined ? { cardId: card_id } : { text: given! }
+      return text(service.similarCards(query, deck_id ?? null, limit).map((c) => ({ ...cardSummary(c), similarity: c.similarity })))
+    }
+  )
+
+  server.registerTool(
+    'find_duplicates',
+    {
+      description: description('find_duplicates'),
+      inputSchema: {
+        deck_id: deckId.optional().describe('A deck with its subdecks; leave out for all decks'),
+        min_similarity: z.number().min(0.3).max(1).default(0.8).describe('1 is the same words; 0.8 says almost the same'),
+        limit: z.number().int().min(1).max(200).default(50)
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async ({ deck_id, min_similarity, limit }) =>
+      text(
+        (await service.duplicateCards(deck_id ?? null, min_similarity, limit)).map(({ a, b, similarity }) => ({
+          similarity,
+          cards: [cardSummary(a), cardSummary(b)]
+        }))
+      )
+  )
+
+  server.registerTool(
+    'tag_cards',
+    {
+      description: description('tag_cards'),
+      inputSchema: {
+        ids,
+        add: z.array(z.string().min(1)).default([]).describe('Tags to add; a card keeps its others'),
+        remove: z.array(z.string().min(1)).default([]).describe('Tags to remove')
+      }
+    },
+    ({ ids: cardIds, add, remove }) => {
+      if (!add.length && !remove.length) throw new Error('Give tags to add or remove')
+      const result = changing(
+        () => service.tagCards(cardIds, add, remove),
+        (r) => ({
+          summary: `Changed the tags of ${cardWord(r.changed)}`,
+          ...(r.token !== null && { undoToken: r.token })
+        })
+      )
+      return text({ changed: result.changed, undo_token: result.token })
+    }
+  )
+
+  server.registerTool(
+    'problem_cards',
+    {
+      description: description('problem_cards'),
+      inputSchema: { deck_id: deckId.optional().describe('A deck with its subdecks; leave out for all decks'), limit: z.number().int().min(1).max(200).default(20) },
+      annotations: { readOnlyHint: true }
+    },
+    ({ deck_id, limit }) => text(service.problemCards(deck_id ?? null, limit).map(cardSummary))
+  )
+
+  server.registerTool(
+    'card_history',
+    { description: description('card_history'), inputSchema: { id: z.number().int() }, annotations: { readOnlyHint: true } },
+    ({ id }) =>
+      text({
+        card: cardSummary(service.getCard(id)),
+        answers: service.cardHistory(id).map(({ rating, at }) => ({ rating: ['again', 'hard', 'good', 'easy'][rating - 1], at: new Date(at).toISOString() }))
+      })
+  )
+
+  server.registerTool(
     'suspend_cards',
     { description: description('suspend_cards'), inputSchema: { ids, suspended: z.boolean().default(true) } },
-    ({ ids: cardIds, suspended }) => text({ undo_token: changing(() => service.setSuspended(cardIds, suspended)) })
+    ({ ids: cardIds, suspended }) =>
+      text({
+        undo_token: changing(
+          () => service.setSuspended(cardIds, suspended),
+          (undoToken) => ({ summary: `${suspended ? 'Suspended' : 'Unsuspended'} ${cardWord(cardIds.length)}`, undoToken })
+        )
+      })
   )
 
   server.registerTool(
@@ -410,21 +645,35 @@ export function registerTools(
     { description: description('move_cards'), inputSchema: { ids, deck_id: deckId } },
     ({ ids: cardIds, deck_id }) => {
       const target = deckById(deck_id)
-      return text({ moved: cardIds.length, to: target.path, undo_token: changing(() => service.moveCards(cardIds, deck_id)) })
+      const undoToken = changing(
+        () => service.moveCards(cardIds, deck_id),
+        (token) => ({ summary: `Moved ${cardWord(cardIds.length)} to ${target.path}`, undoToken: token })
+      )
+      return text({ moved: cardIds.length, to: target.path, undo_token: undoToken })
     }
   )
 
   server.registerTool(
     'delete_cards',
     { description: description('delete_cards'), inputSchema: { ids }, annotations: { destructiveHint: true } },
-    ({ ids: cardIds }) => text({ deleted: cardIds.length, undo_token: changing(() => service.deleteCards(cardIds)) })
+    ({ ids: cardIds }) =>
+      text({
+        deleted: cardIds.length,
+        undo_token: changing(
+          () => service.deleteCards(cardIds),
+          (undoToken) => ({ summary: `Deleted ${cardWord(cardIds.length)}`, undoToken })
+        )
+      })
   )
 
   server.registerTool(
     'undo_change',
     { description: description('undo_change'), inputSchema: { token: z.number().int() } },
     ({ token }) => {
-      const { relocated } = changing(() => service.undoChange(token))
+      const { relocated } = changing(
+        () => service.undoChange(token),
+        () => ({ summary: 'Undid an earlier change' })
+      )
       return text(
         relocated
           ? `Undone, except that ${relocated} card${relocated === 1 ? '' : 's'} could not go back to a deck that was deleted meanwhile; they are in a deck that exists.`
@@ -474,7 +723,10 @@ export function registerTools(
       inputSchema: { card_id: z.number().int(), rating: z.number().int().min(1).max(4) }
     },
     ({ card_id, rating }) => {
-      const { leech } = changing(() => service.answer(card_id, rating as Rating))
+      const { leech } = changing(
+        () => service.answer(card_id, rating as Rating),
+        () => ({ summary: `Rated a card ${['Again', 'Hard', 'Good', 'Easy'][rating - 1]}` })
+      )
       return text(leech ? 'Answered. The card is now a leech (forgotten again and again) and was tagged "leech".' : 'Answered.')
     }
   )
@@ -495,7 +747,7 @@ export class McpController {
   constructor(
     private readonly service: Service,
     private readonly media: MediaStore,
-    private readonly onChange: () => void
+    private readonly onChange: (change: ExternalChange) => void
   ) {}
 
   config(): McpConfig {

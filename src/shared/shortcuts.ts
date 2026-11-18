@@ -29,7 +29,57 @@ export const SHORTCUTS: Partial<Record<MenuCommand | WindowAction, string>> = {
   forward: 'CommandOrControl+]',
   search: 'CommandOrControl+K',
   study: 'CommandOrControl+Shift+S',
-  talk: 'CommandOrControl+Shift+D'
+  talk: 'CommandOrControl+Shift+D',
+  help: 'F1'
+}
+
+/** Where the Mac has its own convention: ⌘? opens the help. */
+const MAC_SHORTCUTS: Partial<Record<MenuCommand | WindowAction, string>> = { help: 'CommandOrControl+?' }
+
+/** The shortcut of a menu item on the Mac or elsewhere. */
+export const shortcutFor = (action: MenuCommand | WindowAction, mac: boolean): string | undefined =>
+  (mac && MAC_SHORTCUTS[action]) || SHORTCUTS[action]
+
+/** The menu items' names, in the menu bar and in the help's list of shortcuts. */
+export const MENU_LABELS: Record<MenuCommand | WindowAction, string> = {
+  settings: 'Settings…',
+  addCards: 'New Cards…',
+  newDeck: 'New Deck…',
+  importApkg: 'Import Anki Package…',
+  importCsv: 'Import CSV into Current Deck…',
+  importDeckFile: 'Import Deck File…',
+  shareDeck: 'Share Current Deck…',
+  exportDeckFile: 'Export Current Deck…',
+  exportDeck: 'Export Current Deck as CSV…',
+  exportAll: 'Export All Cards as CSV…',
+  backup: 'Back Up Database…',
+  print: 'Print Current Deck as PDF…',
+  toggleSidebar: 'Toggle Sidebar',
+  reload: 'Reload',
+  devTools: 'Developer Tools',
+  resetZoom: 'Actual Size',
+  zoomIn: 'Zoom In',
+  zoomOut: 'Zoom Out',
+  allDecks: 'All Decks',
+  back: 'Back',
+  forward: 'Forward',
+  search: 'Search Decks & Cards',
+  study: 'Study Current Deck',
+  talk: 'Study Current Deck by Voice',
+  help: 'BrainSpace Help',
+  quit: 'Quit BrainSpace',
+  close: 'Close Window',
+  fullScreen: 'Toggle Full Screen'
+}
+
+/** An accelerator as the system writes it: "⇧⌘N" on the Mac, "Ctrl+Shift+N" elsewhere. */
+export function acceleratorLabel(accelerator: string, mac: boolean): string {
+  const parts = accelerator.split('+')
+  const key = parts.pop()!.toUpperCase()
+  const has = (mod: string): boolean => parts.includes(mod)
+  // the Mac's order is ⌥⇧⌘
+  if (mac) return (has('Option') ? '⌥' : '') + (has('Shift') ? '⇧' : '') + (has('CommandOrControl') ? '⌘' : '') + key
+  return [has('CommandOrControl') && 'Ctrl', has('Shift') && 'Shift', has('Option') && 'Alt', key].filter(Boolean).join('+')
 }
 
 /**

@@ -105,7 +105,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     const both = device('m-both', 'ada')
     const deck = both.service.createDeck('History')
     both.service.addCard({ deckId: deck.id, front: 'made with the folder only', back: 'x', tags: '' })
-    await both.sync.connect({ target: cloud, password: null })
+    await both.sync.connect({ target: cloud, password: null, unencrypted: true })
     // sharing needs the server
     expect(await both.sync.shareInfo(deck.id)).toMatchObject({ available: false, reason: expect.stringMatching(/sync server/) as string })
 
@@ -113,13 +113,13 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     const connected = await both.sync.connect({ target: (await both.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
     expect(connected.status.cloud).toMatchObject({ target: cloud, state: 'idle', error: null })
     expect(connected.status.server).toMatchObject({ target: { kind: 'server', user: 'ada' }, state: 'idle', error: null, pending: false })
-    await expect(both.sync.connect({ target: cloud, password: null })).rejects.toThrow(/already set up/)
+    await expect(both.sync.connect({ target: cloud, password: null, unencrypted: true })).rejects.toThrow(/already set up/)
 
     const onServer = device('m-server', 'ada')
     await onServer.sync.connect({ target: (await onServer.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
     expect(fronts(onServer, 'History')).toEqual(['made with the folder only'])
     const onCloud = device('m-cloud', 'ada')
-    await onCloud.sync.connect({ target: cloud, password: null })
+    await onCloud.sync.connect({ target: cloud, password: null, unencrypted: true })
     expect(fronts(onCloud, 'History')).toEqual(['made with the folder only'])
 
     // what one place brings goes on to the other: folder -> both -> server, and back

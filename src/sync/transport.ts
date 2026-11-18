@@ -11,6 +11,8 @@ export interface Pulled {
    * user left. What is here of it is then the user's own copy.
    */
   gone?: boolean
+  /** Where each update came from, to name one that cannot be used. */
+  sources?: string[]
 }
 
 export interface SyncTransport {

@@ -83,6 +83,8 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token
   - `apkg.ts` - Anki package import (note fields and their images)
   - `stats.ts` - statistics
+  - `cardGraph.ts` - the card graph: similar cards by their words (TF-IDF) or by embeddings, links and topics, no Electrobun dependency; `similarity.ts` compares embeddings, in worker threads for many cards; `leiden.ts` finds its topics and groups; `graphMemory.ts` keeps topic ids and places between openings
+  - `plugins.ts` - plug-ins in `<data dir>/plugins/`, run as processes that speak JSON lines (specs/embedding-plugin.md); `embeddings.ts` caches their embeddings, `graphMethods.ts` offers them to the card graph
 - `src/sync/` - sync across devices, without Electrobun (see [sync-format.md](sync-format.md))
   - `engine.ts` - the Yjs documents next to the database: writes local changes into them and remote changes back
   - `rows.ts` - the engine's SQL; the tables and the triggers that note changes are made in `db.ts` (`migrateSync`)
@@ -96,18 +98,22 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   and panels (`styles.css` imports it). The server is built with a copy of it and of `resources/icon.svg`
   (`server/internal/server/assets/`): run `pnpm server:assets` after changing either, the server's tests fail until
   then. Styles that only the app uses stay in `styles.css`
+- `plugins/embeddings/` - the optional "Meaning" plug-in (Sentence-BERT), not part of the app; see its README
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/shared/rpc.ts`, `wire.ts` - the messages between the main process and the window (bytes as base64)
 - `src/renderer/` - React UI; `bridge.ts` makes `window.api` from the RPC
-  - `views/` - the pages: deck dashboards, Study, Settings
+  - `views/` - the pages: deck dashboards, Study, Settings, Help
+  - `help.ts` - the help: the pages in `docs/help/` (Markdown, bundled into the app), their search, and the list of the menu's shortcuts; `components/HelpLink.tsx` is the "?" that shows a section
   - `components/` - dialogs (add cards, edit card, deck options), the sidebar, dashboard sections, and
     `ui.tsx` with small shared controls (icon button, segmented control, color swatches, name field, dialog buttons)
   - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
-    `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`
+    `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`,
+    `graphLayout.ts` and `edgeBundles.ts` (the card graph's layout in levels and its bundled links)
 - `eslint.config.js` - the linter: typescript-eslint with type information, and the rules of hooks for the UI.
   Its plugins are in the workspace package `tools/eslint/` with their own TypeScript 6: typescript-eslint needs
   TypeScript's JavaScript API, which TypeScript 7 (the project's `tsc`) no longer has
 - `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, native helpers, Info.plist and the About window's `resources/Credits.html`), and the packages, start check and binary check (see Packages and CI)
 - `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode, `icon-256.png` for Windows (its .ico takes at most 256 px)
+- `docs/help/` - the in-app help, one Markdown page per topic. Keys are written `[[⇧⌘N]]` and shown in the form of each system, links to other pages `[text](help:studying#deck-options)`, screenshots `![Alt text](screenshots/home.webp)` from `docs/help/screenshots/`, each also as `<name>.dark.webp` for the dark theme (only those are bundled); `<!-- menu-shortcuts -->` becomes the table of the menu's shortcuts
 - `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 

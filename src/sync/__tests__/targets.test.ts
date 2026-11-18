@@ -1,17 +1,23 @@
 import { createServer, type Server } from 'node:http'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import * as fs from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { changePassword, createVault, EncryptedCodec, parseRecoveryKey, recoveryKey, unlockVault } from '../crypto'
 import { SyncEngine } from '../engine'
-import { FileTransport, plainCodec, readFormat, writeFormat, type Codec, type Files } from '../files'
+import { DeviceIdTaken, FileExists, FileTransport, plainCodec, readFormat, writeFormat, type Codec, type Files } from '../files'
 import { folderFiles } from '../folder'
 import type { SyncMedia } from '../transport'
 import { webdavFiles, webdavUrl } from '../webdav'
+
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>()
+  return { ...actual, link: vi.fn(actual.link) }
+})
 
 // few rounds: the tests derive many keys
 const ITERATIONS = 1000
@@ -189,8 +195,68 @@ describe('a folder', () => {
     const files = folderFiles(join(dir, 'cloud'))
     await files.write('format.json', new TextEncoder().encode(JSON.stringify({ format: 'brainspace-sync', version: 9, compatible: 9, encryption: 'none' })))
     await expect(readFormat(files)).rejects.toThrow(/newer BrainSpace/)
-    await files.write('format.json', new TextEncoder().encode('{"something":"else"}'))
+    await files.write('format.json', new TextEncoder().encode('{"something":"else"}'), { replace: true })
     await expect(readFormat(files)).rejects.toThrow(/not a BrainSpace sync folder/)
+  })
+})
+
+describe('a file written once', () => {
+  it('is not replaced in a folder', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    await files.write('docs/d/a/000000000001.yupd', new Uint8Array([1]))
+    await expect(files.write('docs/d/a/000000000001.yupd', new Uint8Array([2]))).rejects.toThrow(FileExists)
+    expect(await files.read('docs/d/a/000000000001.yupd')).toEqual(new Uint8Array([1]))
+    await files.write('docs/d/a/000000000001.yupd', new Uint8Array([3]), { replace: true })
+    expect(await files.read('docs/d/a/000000000001.yupd')).toEqual(new Uint8Array([3]))
+    expect(readdirSync(join(root, 'docs/d/a'))).toEqual(['000000000001.yupd'])
+  })
+
+  it('is not replaced in a folder without hard links', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    const unsupported = Object.assign(new Error('not supported'), { code: 'ENOTSUP' })
+    vi.mocked(fs.link).mockRejectedValueOnce(unsupported).mockRejectedValueOnce(unsupported)
+    await files.write('media/x', new Uint8Array([1]))
+    await expect(files.write('media/x', new Uint8Array([2]))).rejects.toThrow(FileExists)
+    expect(await files.read('media/x')).toEqual(new Uint8Array([1]))
+    expect(readdirSync(join(root, 'media'))).toEqual(['x'])
+    expect(vi.mocked(fs.link)).toHaveBeenCalled()
+  })
+
+  it('removes temporary files a crash left behind, and lists none', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    mkdirSync(join(root, 'docs/d/a'), { recursive: true })
+    writeFileSync(join(root, 'docs/d/a/.tmp-old'), 'half')
+    writeFileSync(join(root, 'docs/d/a/.tmp-new'), 'being written')
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000)
+    utimesSync(join(root, 'docs/d/a/.tmp-old'), twoHoursAgo, twoHoursAgo)
+    expect(await files.list('docs/d/a')).toEqual([])
+    await files.write('docs/d/a/000000000001.yupd', new Uint8Array([1]))
+    expect(readdirSync(join(root, 'docs/d/a')).sort()).toEqual(['.tmp-new', '000000000001.yupd'])
+    expect(await files.list('docs/d/a')).toEqual(['000000000001.yupd'])
+  })
+
+  it('tells when another installation pushes under the same device id', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    const first = new FileTransport(files, 'a', plainCodec)
+    const copy = new FileTransport(files, 'a', plainCodec)
+    await copy.push('d-1', new Uint8Array([9]))
+    await first.push('d-1', new Uint8Array([1]))
+    const twin = new FileTransport(files, 'a', plainCodec)
+    await twin.push('d-1', new Uint8Array([2]))
+    await expect(first.push('d-1', new Uint8Array([3]))).rejects.toThrow(DeviceIdTaken)
+    await expect(copy.push('d-1', new Uint8Array([4]))).rejects.toThrow("Another installation writes to the sync target with this device's id.")
+  })
+
+  it('accepts an image that is there already', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    const image = new Uint8Array([1, 2, 3])
+    const hash = Buffer.from(await crypto.subtle.digest('SHA-256', image)).toString('hex')
+    await new FileTransport(files, 'a', plainCodec).putMedia('d-1', hash, image)
+    await new FileTransport(files, 'b', plainCodec).putMedia('d-1', hash, image)
+    expect(await new FileTransport(files, 'c', plainCodec).getMedia('d-1', hash)).toEqual(image)
   })
 })
 
@@ -315,6 +381,7 @@ function webdavServer(user: string, password: string): Promise<{ server: Server;
       }
       if (req.method === 'PUT') {
         if (!folders.has(parent)) return answer(409)
+        if (req.headers['if-none-match'] === '*' && files.has(path)) return answer(412)
         files.set(path, Buffer.concat(chunks))
         return answer(201)
       }
@@ -360,6 +427,59 @@ describe('WebDAV', () => {
     const dav = await webdavServer('ada', 'right')
     closers.push(() => dav.server.close())
     await expect(webdavFiles({ url: dav.url, user: 'ada', password: 'wrong' }).list('')).rejects.toThrow(/refused the user name or password/)
+  })
+
+  it('writes a file only once', async () => {
+    const dav = await webdavServer('ada', 'pw')
+    closers.push(() => dav.server.close())
+    dav.folders.add('/dav')
+    const files = webdavFiles({ url: dav.url, user: 'ada', password: 'pw' })
+    await files.write('docs/d/a/000000000001.yupd', new Uint8Array([1]))
+    await expect(files.write('docs/d/a/000000000001.yupd', new Uint8Array([2]))).rejects.toThrow(FileExists)
+    expect(dav.files.get('/dav/Brain Space/docs/d/a/000000000001.yupd')).toEqual(Buffer.from([1]))
+    await writeFormat(files, 'none')
+    await writeFormat(files, 'none')
+  })
+
+  it('sends If-None-Match unless the file may be replaced', async () => {
+    const puts: (string | null)[] = []
+    const fetch = ((_url: string, init: RequestInit) => {
+      if (init.method !== 'PUT') return Promise.resolve(new Response(null, { status: 201 }))
+      const condition = new Headers(init.headers).get('If-None-Match')
+      puts.push(condition)
+      return Promise.resolve(new Response(null, { status: condition === '*' ? 412 : 201 }))
+    }) as typeof globalThis.fetch
+    const files = webdavFiles({ url: 'https://cloud.example.org/dav', user: 'ada', password: 'pw', fetch })
+    await files.write('format.json', new Uint8Array([1]), { replace: true })
+    await expect(files.write('format.json', new Uint8Array([1]))).rejects.toMatchObject({ name: 'FileExists', path: 'format.json' })
+    expect(puts).toEqual([null, '*'])
+  })
+
+  it('reads a listing with escaped names, and skips a name it cannot read', async () => {
+    const hrefs = ['/dav/x/', '/dav/x/bad%ZZ', '/dav/x/a&#38;b', '/dav/x/c&amp;d', '/dav/x/e&#x26;f', '/dav/x/&lt;g&gt;&quot;&apos;', 'https://cloud.example.org/dav/x/%C3%BCber', '/dav/x/sub/']
+    const body = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">${hrefs.map((h) => `<D:response><D:href>${h}</D:href></D:response>`).join('')}</D:multistatus>`
+    const fetch = (() => Promise.resolve(new Response(body, { status: 207 }))) as unknown as typeof globalThis.fetch
+    const files = webdavFiles({ url: 'https://cloud.example.org/dav/x', user: 'ada', password: 'pw', fetch })
+    expect(await files.list('')).toEqual(['a&b', 'c&d', 'e&f', `<g>"'`, 'über', 'sub'])
+  })
+
+  it('names what the server answered', async () => {
+    const answering = (status: number): Files =>
+      webdavFiles({ url: 'https://cloud.example.org/dav', user: 'ada', password: 'pw', fetch: (() => Promise.resolve(new Response(null, { status }))) as unknown as typeof fetch })
+    await expect(answering(401).list('')).rejects.toThrow(/refused the user name or password/)
+    await expect(answering(403).list('')).rejects.toThrow('The WebDAV server refused access (forbidden).')
+    await expect(answering(423).remove('x')).rejects.toThrow(/locked/)
+    await expect(answering(507).write('x', new Uint8Array([1]))).rejects.toThrow(/storage space|quota/)
+  })
+
+  it('says when the server certificate is not trusted', async () => {
+    const failing = (error: Error): Files =>
+      webdavFiles({ url: 'https://cloud.example.org/dav', user: 'ada', password: 'pw', fetch: (() => Promise.reject(error)) as unknown as typeof fetch })
+    const selfSigned = Object.assign(new Error('fetch failed'), { cause: Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }) })
+    await expect(failing(selfSigned).list('')).rejects.toThrow(/certificate is not trusted.*self-signed/)
+    const unverified = Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' })
+    await expect(failing(unverified).read('x')).rejects.toThrow(/certificate is not trusted/)
+    await expect(failing(new Error('getaddrinfo ENOTFOUND cloud.example.org')).list('')).rejects.toThrow(/cannot be reached: getaddrinfo ENOTFOUND/)
   })
 
   it('accepts https addresses only, except on this computer', () => {

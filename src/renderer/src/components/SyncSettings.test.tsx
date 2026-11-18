@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
 import { SyncSettings } from './SyncSettings'
 
-const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null }
+const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [] }
 const OFF: SyncStatus = { cloud: NONE, server: NONE }
 const SERVER = { kind: 'server' as const, url: 'https://sync.example.org', user: 'ada' }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
@@ -60,17 +60,23 @@ describe('the Sync settings', () => {
     await click('Choose folder…')
     expect(host.textContent).toContain('/cloud/BrainSpace')
     expect(host.textContent).toContain('Nothing is here yet')
-    expect(button('Start syncing').disabled).toBe(false)
+    expect(host.textContent).toContain('stored on the sync target unencrypted')
+    expect(button('Start syncing without encryption').disabled).toBe(false)
 
     act(() => host.querySelector<HTMLButtonElement>('button[role="switch"]')!.click())
+    expect(host.textContent).not.toContain('stored on the sync target unencrypted')
     expect(button('Start syncing').disabled).toBe(true)
-    await type('Choose a sync password', 'secret')
+    await type('Choose a sync password', 'too short')
+    await type('Repeat it', 'too short')
+    expect(host.textContent).toContain('At least 12 characters')
+    expect(button('Start syncing').disabled).toBe(true)
+    await type('Choose a sync password', 'correct horse battery')
     await type('Repeat it', 'other')
     expect(host.textContent).toContain('The two passwords differ')
-    await type('Repeat it', 'secret')
+    await type('Repeat it', 'correct horse battery')
     await click('Start syncing')
 
-    expect(api.syncConnect).toHaveBeenCalledWith({ target: FOLDER, password: 'secret' })
+    expect(api.syncConnect).toHaveBeenCalledWith({ target: FOLDER, password: 'correct horse battery' })
     expect(host.textContent).toContain('AAAA-BBBB')
     expect(host.textContent).toContain('Encrypted with your sync password')
     await click('I have saved it')
@@ -98,10 +104,10 @@ describe('the Sync settings', () => {
     // a server is always encrypted: no switch, and no start without a password
     expect(host.querySelector('button[role="switch"]')).toBeNull()
     expect(button('Start syncing').disabled).toBe(true)
-    await type('Choose a sync password', 'secret')
-    await type('Repeat it', 'secret')
+    await type('Choose a sync password', 'correct horse battery')
+    await type('Repeat it', 'correct horse battery')
     await click('Start syncing')
-    expect(api.syncConnect).toHaveBeenLastCalledWith({ target: SERVER, password: 'secret' })
+    expect(api.syncConnect).toHaveBeenLastCalledWith({ target: SERVER, password: 'correct horse battery' })
     expect(host.textContent).toContain('CCCC-DDDD')
     expect(host.textContent).toContain('1A2B-3C4D-5E6F-7A8B')
     expect(host.textContent).toContain('https://sync.example.org (ada)')
@@ -145,5 +151,15 @@ describe('the Sync settings', () => {
     await type('Sync password or recovery key', 'pw')
     await click('Connect and merge')
     expect(api.syncConnect).toHaveBeenLastCalledWith({ target: FOLDER, password: 'pw' })
+  })
+
+  it('says that a target without a password is not encrypted, and connects to it only when asked to', async () => {
+    api.syncChooseFolder.mockResolvedValueOnce({ target: FOLDER, exists: true, encrypted: false })
+    await click('Choose folder…')
+    expect(host.textContent).toContain('it is not encrypted')
+    expect(host.textContent).toContain('stored on the sync target unencrypted')
+    expect(button('Connect and merge')).toBeUndefined()
+    await click('Connect without encryption')
+    expect(api.syncConnect).toHaveBeenLastCalledWith({ target: FOLDER, password: null, unencrypted: true })
   })
 })

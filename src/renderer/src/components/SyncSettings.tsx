@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { SyncInspect, SyncPlace, SyncPlaceStatus, SyncServerInfo, SyncStatus } from '../../../shared/sync'
+import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncPlace, type SyncPlaceStatus, type SyncServerInfo, type SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -13,6 +13,10 @@ import { SettingRow } from './ui'
 
 type Kind = 'folder' | 'webdav'
 
+const UNENCRYPTED =
+  'Without a sync password your cards, images and learning progress are stored on the sync target unencrypted: anyone who can open the folder or the server, the cloud provider included, can read and change them.'
+const PASSWORD_HINT = `At least ${MIN_SYNC_PASSWORD} characters. A few unrelated words are easy to remember and hard to guess.`
+
 const time = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 /** What the status row says, and its color. */
@@ -21,6 +25,11 @@ function summary(status: SyncPlaceStatus): { text: string; look: string } {
   if (status.state === 'error') return { text: 'Not synced', look: styles.failed }
   if (!status.lastSync) return { text: 'Not synced yet', look: '' }
   return { text: status.pending ? `Changes waiting · last sync ${time(status.lastSync)}` : `Up to date · last sync ${time(status.lastSync)}`, look: styles.ok }
+}
+
+function connectLabel(exists: boolean, plain: boolean): string {
+  if (exists) return plain ? 'Connect without encryption' : 'Connect and merge'
+  return plain ? 'Start syncing without encryption' : 'Start syncing'
 }
 
 /**
@@ -133,6 +142,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         )}
         <SettingRow label="Encryption">
           <span>{status.encrypted ? 'Encrypted with your sync password' : 'Not encrypted'}</span>
+          {!status.encrypted && <span className="muted small">Anyone who can open the folder or server can read and change your cards.</span>}
           {status.encrypted && !changing && (
             <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
               Change password
@@ -146,7 +156,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             <Button
               variant="outline"
               size="sm"
-              disabled={busy || !password || password !== repeat}
+              disabled={busy || password.length < MIN_SYNC_PASSWORD || password !== repeat}
               onClick={() =>
                 work(async () => {
                   setStatus(await window.api.syncChangePassword(place, password))
@@ -168,6 +178,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             >
               Cancel
             </Button>
+            <span className="muted small">{PASSWORD_HINT}</span>
           </SettingRow>
         )}
         <SettingRow label="Status">
@@ -186,6 +197,19 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             {status.unreadable} {status.unreadable === 1 ? 'file' : 'files'} on the sync target could not be read yet. This is usual
             while the folder is still being synced; they are tried again.
           </p>
+        )}
+        {status.skipped.length > 0 && (
+          <details className={`muted small ${styles.note}`}>
+            <summary>
+              {status.skipped.length} {status.skipped.length === 1 ? 'entry' : 'entries'} from your other devices could not be used
+              here and {status.skipped.length === 1 ? 'was' : 'were'} left out. The rest is synced.
+            </summary>
+            <ul className={`selectable ${styles.skipped}`}>
+              {status.skipped.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </details>
         )}
         <div className={styles.actions}>
           {leaving ? (
@@ -227,7 +251,9 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
   // a new target with a password to choose: a server is always encrypted, a folder or WebDAV when wanted
   const creating = !!found && !found.exists && (encrypt || found.target.kind === 'server')
   const mismatch = creating && password !== repeat
+  const tooShort = creating && password.length < MIN_SYNC_PASSWORD
   const needsPassword = found?.encrypted || creating
+  const plain = !!found && !needsPassword
   const signIn = (how: 'window' | 'browser'): void => {
     setSigningIn(true)
     work(async () => {
@@ -394,7 +420,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
               : found.exists
               ? found.encrypted
                 ? 'There is encrypted BrainSpace data here. Enter its sync password or recovery key to join; it is merged with what is on this device.'
-                : 'There is BrainSpace data here. It is merged with what is on this device; a copy of your database is kept first.'
+                : 'There is BrainSpace data here, and it is not encrypted. It is merged with what is on this device; a copy of your database is kept first.'
               : 'Nothing is here yet: this device starts the sync. Then connect your other devices to the same place.'}
           </p>
           {!found.exists && found.target.kind !== 'server' && (
@@ -416,8 +442,10 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                 onChange={(e) => setPassword(e.target.value)}
               />
               {creating && <Input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
+              {creating && <span className="muted small">{PASSWORD_HINT}</span>}
             </SettingRow>
           )}
+          {plain && <p className={`small ${styles.warning}`}>{UNENCRYPTED}</p>}
           {creating && (
             <p className={`muted small ${styles.note}`}>
               You need this password on each device. If you lose it and the recovery key shown next, the data on the sync target
@@ -426,11 +454,11 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           )}
           <div className={styles.actions}>
             <Button
-              disabled={busy || (needsPassword && !password) || mismatch}
+              disabled={busy || (needsPassword && !password) || mismatch || tooShort}
               onClick={() =>
                 work(async () => {
                   const target = found.target.kind === 'webdav' ? { ...found.target, password: webdav.password } : found.target
-                  const connected = await window.api.syncConnect({ target, password: needsPassword ? password : null })
+                  const connected = await window.api.syncConnect(needsPassword ? { target, password } : { target, password: null, unencrypted: true })
                   setStatus(connected.status)
                   setRecoveryKey(connected.recoveryKey)
                   reset()
@@ -438,7 +466,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
               }
             >
               {busy && <Spinner />}
-              {busy ? 'Connecting…' : found.exists ? 'Connect and merge' : 'Start syncing'}
+              {busy ? 'Connecting…' : connectLabel(found.exists, plain)}
             </Button>
             {mismatch && <span className="muted small">The two passwords differ.</span>}
           </div>

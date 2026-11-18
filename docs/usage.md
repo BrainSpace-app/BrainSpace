@@ -15,7 +15,9 @@ installs or updates it, has no sign-in of its own and stores no credentials. `AN
 - Claude gets only BrainSpace's tools, from an MCP server inside the app (no port, no token): no shell, files, web,
   plugins or settings, in an empty folder of its own (`assistant/` in the data folder). Reading decks and cards and
   adding cards run right away; editing, moving, pausing or deleting cards or decks, changing deck options and
-  recording study ratings show a preview first and only happen when you accept it.
+  recording study ratings show a preview first and only happen when you accept it. Changes to many cards come as one
+  step (`update_cards`): one preview to accept, one "Updated 82 cards" with the cards to unfold, the ones it could not
+  change listed with why, and one Undo for all of them.
 - Conversations are stored in the database (`chat_conversations`, `chat_messages`); delete one from its ⋯ menu in
   the Assistant.
 
@@ -31,7 +33,7 @@ Card types (`src/shared/cardTypes.ts`): besides its front and back, a card can h
 true/false, matching, cloze (gaps written `{{answer}}`), ordering, typed answer and reversed (the back is asked, the front is the answer). They are edited in the card
 editor and in Add cards (Advanced), by hand or with "Suggest with AI"; with "Automatically add other card types" switched on in Add
 cards, AI makes them for each card added, to review afterwards if you like. Through MCP, `add_cards` and
-`update_card` take `variants`. The MCP server's instructions and the study assistant explain to the AI why card types
+`update_card` and `update_cards` take `variants`. The MCP server's instructions and the study assistant explain to the AI why card types
 help, which type suits which knowledge, how to add them through the tools, and whether the learner has them switched
 on. A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
 variants, among the types enabled in Settings › Card types. There the whole feature can be switched off (cards are
@@ -94,7 +96,14 @@ colors, tables, foldable hints, formulas, code) and can shape whole decks (`crea
 background and study options, `move_cards`) and put images on cards: `add_image` stores a picture from a web
 address, a file on the Mac or base64, and returns the `<img>` to use. It is off until switched on in Settings, listens only on
 `127.0.0.1` while the app runs, and needs a bearer token; Settings shows the setup for Claude Code, Claude
-Desktop and other clients. Changes made through it show in the window right away. See `src/main/mcp.ts`.
+Desktop and other clients. Changes made through it show in the window right away, with a note at the bottom that
+says what changed ("Through MCP: Changed 12 cards") and an Undo where it can be undone; a burst of changes makes one
+note. Many cards are changed in one call with `update_cards`, and their tags with `tag_cards`. To improve decks,
+`similar_cards` finds related cards (in other decks too) by their words, `find_duplicates` cards that say almost the
+same, `problem_cards` the ones forgotten most and `card_history` a card's answers; `get_card` reads one card. Results
+come as text and as structured content. For clients that use them, the decks are also resources
+(`brainspace://decks`, `brainspace://deck/{id}` with the cards), and there are prompts to improve a deck, to be
+quizzed on one and to make cards from a text. See `src/main/mcp.ts` and `src/main/similar.ts`.
 
 Card fields use a [Lexical](https://lexical.dev/) rich text editor. Its toolbar groups the formatting in menus:
 paragraph style (text, heading, subheading, quote), bold, italic and underline, more (strikethrough, highlight,
@@ -165,12 +174,18 @@ data folder. A new installation's empty Default deck makes way for the one that 
 When two devices changed things while apart:
 
 - Changes to different fields of a card or deck are both kept; of two changes to the same field, one wins.
-- Reviews from both devices are kept. A card's schedule is the one written last.
+- Reviews from both devices are kept. A card's schedule is the one written last; it is not worked out again from
+  the reviews of both devices, so when both studied the same card while apart, the schedule follows only the later
+  answers. A schedule written by a device whose clock is more than five minutes ahead counts as the oldest.
 - A deleted card or deck stays deleted. Cards added to a deck that another device deleted meanwhile are kept in
   another deck.
 - Two decks with the same name in the same place: the newer one gets a number, e.g. `Biology (2)`.
-- Two different images with the same file name on two devices are not told apart: the cards of both show the one
-  that was synced first. Rename one of them before adding it if this matters.
+- Two different images with the same file name (pasted images are often all `image.png`): the one that arrives is
+  kept under its name with part of its content hash added, e.g. `image-1a2b3c4d.png`, and its cards are pointed at
+  that name. Only when two devices add different images with one name to the same top-level deck before either has
+  synced do the cards of both show one of them.
+- Something another device wrote that cannot be used here (an entry of a newer or faulty BrainSpace, a damaged
+  file) is left out after a few tries, and Settings › Sync lists it; the rest is synced.
 
 **Encryption.** When starting a sync you can set a sync password. Then everything on the target is encrypted on your
 device (AES-256-GCM) before it is written: whoever can see the folder or the server sees neither card texts, deck
@@ -178,7 +193,21 @@ names nor images, only how many files there are, how big they are and when they 
 password once. When the password is set, BrainSpace shows a recovery key once: keep it somewhere safe. With the
 password and the recovery key both lost, the data on the target cannot be read by anyone; your devices keep their
 data, and you can disconnect and start a new sync in an empty folder. Changing the password (Settings › Sync)
-keeps the recovery key and the other devices working. Without a sync password the target is not encrypted.
+keeps the recovery key and the other devices working. A sync password needs at least 12 characters: whoever holds
+the target's files (the cloud provider, too) can try passwords on their own computers, as fast as they can.
+
+Encryption is your choice. **Without a sync password the target is not encrypted:** whoever can open the folder or
+the server, the cloud provider included, can read the cards and change or add some. Settings › Sync says so before
+the sync starts, and joining a target that is not encrypted needs a click on "Connect without encryption". A target
+cannot be encrypted later; disconnect and start a new, encrypted sync in an empty folder instead.
+
+Encryption keeps the content secret and unchanged, but not complete: whoever can change the files can hide the
+newest ones or put back older ones, and the devices do not notice. They then lack the changes in those files until
+the files are back.
+
+A copy of the database that keeps syncing (Migration Assistant, a copied virtual machine) uses the same device id as
+the original at first. When one of them finds a file in its device folder that it did not write, it takes a new id
+and sends everything again.
 
 **Sharing decks with people.** With a sync server, choose Share on a top-level deck (the button on its
 page, its context menu in the sidebar, or File › Share Current Deck…), enter the other person's user name on the

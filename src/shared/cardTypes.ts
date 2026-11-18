@@ -269,7 +269,8 @@ export function parseVariant(value: unknown): Variant {
     }
     case 'ordering': {
       const steps = list(v.steps, 'Ordering steps', 3, (s, i) => str(s, `Step ${i + 1}`))
-      if (new Set(steps).size !== steps.length) throw new Error('Ordering steps must differ')
+      // a step can come again ("esse, emme, esse" spells SMS), but not all of them be the same
+      if (new Set(steps).size < 2) throw new Error('Ordering needs at least two different steps')
       return { type: 'ordering', prompt: str(v.prompt, 'The ordering task', true), steps }
     }
     case 'typed':
@@ -514,8 +515,8 @@ export function checkAnswer(variant: Variant, given: GivenAnswer): Verdict | nul
     }
     case 'ordering': {
       if (given.type !== 'ordering') break
-      // steps in the right place, so one step moved costs little
-      return share(given.order.filter((step, place) => step === place).length, variant.steps.length)
+      // steps in the right place, so one step moved costs little; equal steps can take each other's place
+      return share(given.order.filter((step, place) => variant.steps[step] === variant.steps[place]).length, variant.steps.length)
     }
     case 'typed':
       if (given.type !== 'typed') break
@@ -631,7 +632,8 @@ export const VARIANT_FORMATS = `Card types are given as "variants" (a list); the
 - {"type":"trueFalse","statement":"…","correct":false}
 - {"type":"matching","prompt":"…","pairs":[{"left":"term","right":"definition"}]}: 2–12 pairs.
 - {"type":"cloze","text":"The {{mitochondrion}} makes {{ATP}}."}: each gap in {{ }}.
-- {"type":"ordering","prompt":"…","steps":["first","second","third"]}: 3–12 steps, in the right order (shuffled when studied).
+- {"type":"ordering","prompt":"…","steps":["first","second","third"]}: 3–12 steps, in the right order (shuffled when studied);
+  a step may come more than once, e.g. spelling "SMS" as ["esse","emme","esse"].
 - {"type":"typed","question":"…","answer":"…"}: an empty question asks the card's front.
 - {"type":"reversed"}: no fields; the card's back is asked and its front is the answer. At most one per card.`
 

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
+import * as Y from 'yjs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Store } from '../../main/db'
 import { readDeckFile, writeDeckFile } from '../../main/deckFile'
@@ -483,6 +484,102 @@ describe('images', () => {
     a.service.updateCard(cardId(a, '<img src="late.png">'), { deckId: deckId(a, 'Biology'), front: '<img src="late.png">', back: 'y', tags: '' })
     await settle(a, b)
     expect(b.media.get('late.png')).toEqual(new Uint8Array([7, 7]))
+  })
+  it('keeps two different images of the same name apart', async () => {
+    const [a, b] = await pair()
+    const cell = new Uint8Array([1, 1, 1])
+    const atom = new Uint8Array([2, 2, 2])
+    a.media.set('image.png', cell)
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: '<img src="image.png">', back: 'cell', tags: '' })
+    b.media.set('image.png', atom)
+    const chemistry = b.service.createDeck('Chemistry')
+    b.service.addCard({ deckId: chemistry.id, front: '<img src="image.png">', back: 'atom', tags: '' })
+    for (let round = 0; round < 3; round++) await settle(a, b)
+
+    const shown = (d: Device): Record<string, Uint8Array | undefined> =>
+      Object.fromEntries(
+        d.service.searchCards('', null, 100).filter((c) => c.back === 'cell' || c.back === 'atom').map((c) => [c.back, d.media.get(/src="([^"]+)"/.exec(c.front)![1])])
+      )
+    expect(shown(a)).toEqual({ cell, atom })
+    expect(shown(b)).toEqual({ cell, atom })
+  })
+})
+
+describe('entries from other devices', () => {
+  const uidOf = (d: Device, front: string): string =>
+    (d.store.connection().prepare('SELECT uid FROM cards WHERE front = ?').get(front) as { uid: string }).uid
+
+  /** Writes into the target's user document as a device `x` that does not follow the format. */
+  const inject = (fill: (doc: Y.Doc) => void): void => {
+    const doc = new Y.Doc()
+    fill(doc)
+    void target.push('user', Y.encodeStateAsUpdate(doc))
+  }
+
+  it('skips progress and reviews whose fields have other types, and keeps syncing', async () => {
+    const [a, b] = await pair()
+    const uid = uidOf(a, 'DNA')
+    inject((doc) => {
+      doc.getMap('progress').set(`${uid}/x`, { state: '{"kind":"review"}', due: 'soon', reps: {}, lastReview: null, suspended: false, resetAfter: null, at: now + MIN })
+      doc.getMap('reviews').set('bad-review', { c: uid, r: 9, t: 'yesterday', b: '{}', a: '{}', d: 0 })
+    })
+    await b.sync()
+    expect(cards(b)[0]).toMatchObject({ kind: 'new', reps: 0 })
+    expect(reviews(b)).toBe(0)
+
+    now += MIN
+    a.service.answer(cardId(a, 'DNA'), 3)
+    await settle(a, b)
+    expect(cards(b)[0]).toMatchObject({ kind: 'learning', reps: 1 })
+    expect(reviews(b)).toBe(1)
+  })
+
+  it('does not let progress from a clock far ahead beat later answers', async () => {
+    const [a, b] = await pair()
+    const uid = uidOf(a, 'DNA')
+    const future = { state: JSON.stringify({ kind: 'new', position: 99 }), due: now, reps: 0, lastReview: null, suspended: true, resetAfter: null, at: now + 365 * 24 * 60 * MIN }
+    inject((doc) => doc.getMap('progress').set(`${uid}/x`, future))
+    await settle(a, b)
+
+    now += 60 * MIN
+    a.service.answer(cardId(a, 'DNA'), 4)
+    await settle(a, b)
+    now += 24 * 60 * MIN
+    await settle(a, b)
+    expect(cards(b)[0]).toMatchObject({ kind: 'review', reps: 1 })
+    expect(b.service.getCard(cardId(b, 'DNA')).suspended).toBe(false)
+  })
+})
+
+describe('what cannot be used', () => {
+  it('sets aside an update that cannot be read and keeps syncing', async () => {
+    const [a, b] = await pair()
+    await target.push('user', new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01]))
+    await expect(b.sync()).resolves.toBeDefined()
+    expect(b.engine.skipped()).toHaveLength(1)
+
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
+    await settle(a, b)
+    expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA'])
+  })
+
+  it('tries a card that cannot be written again, then sets it aside, and the others arrive', async () => {
+    const [a, b] = await pair()
+    b.store.connection().exec(`CREATE TRIGGER refuse BEFORE INSERT ON cards WHEN NEW.front = 'boom' BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'boom', back: 'x', tags: '' })
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
+    await a.sync()
+    await b.sync()
+    expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA'])
+    expect(b.engine.skipped()).toEqual([])
+    await b.sync()
+    await b.sync()
+    expect(b.engine.skipped()).toEqual([expect.stringContaining('refused')])
+
+    b.store.connection().exec(`DROP TRIGGER refuse`)
+    a.service.updateCard(cardId(a, 'boom'), { deckId: deckId(a, 'Biology'), front: 'boom', back: 'changed', tags: '' })
+    await settle(a, b)
+    expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA', 'boom'])
   })
 })
 
