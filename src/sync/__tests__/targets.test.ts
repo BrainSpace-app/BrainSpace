@@ -463,6 +463,25 @@ describe('WebDAV', () => {
     expect(await files.list('')).toEqual(['a&b', 'c&d', 'e&f', `<g>"'`, 'über', 'sub'])
   })
 
+  it('names what the server answered', async () => {
+    const answering = (status: number): Files =>
+      webdavFiles({ url: 'https://cloud.example.org/dav', user: 'ada', password: 'pw', fetch: (() => Promise.resolve(new Response(null, { status }))) as unknown as typeof fetch })
+    await expect(answering(401).list('')).rejects.toThrow(/refused the user name or password/)
+    await expect(answering(403).list('')).rejects.toThrow('The WebDAV server refused access (forbidden).')
+    await expect(answering(423).remove('x')).rejects.toThrow(/locked/)
+    await expect(answering(507).write('x', new Uint8Array([1]))).rejects.toThrow(/storage space|quota/)
+  })
+
+  it('says when the server certificate is not trusted', async () => {
+    const failing = (error: Error): Files =>
+      webdavFiles({ url: 'https://cloud.example.org/dav', user: 'ada', password: 'pw', fetch: (() => Promise.reject(error)) as unknown as typeof fetch })
+    const selfSigned = Object.assign(new Error('fetch failed'), { cause: Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }) })
+    await expect(failing(selfSigned).list('')).rejects.toThrow(/certificate is not trusted.*self-signed/)
+    const unverified = Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' })
+    await expect(failing(unverified).read('x')).rejects.toThrow(/certificate is not trusted/)
+    await expect(failing(new Error('getaddrinfo ENOTFOUND cloud.example.org')).list('')).rejects.toThrow(/cannot be reached: getaddrinfo ENOTFOUND/)
+  })
+
   it('accepts https addresses only, except on this computer', () => {
     expect(webdavUrl(' https://cloud.example.org/dav/BrainSpace/ ')).toBe('https://cloud.example.org/dav/BrainSpace')
     expect(webdavUrl('http://localhost:8080/dav')).toBe('http://localhost:8080/dav')

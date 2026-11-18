@@ -40,6 +40,23 @@ const hrefPath = (raw: string): string => {
   return decodeURIComponent(/^https?:/i.test(href) ? new URL(href).pathname : href).replace(/\/+$/, '')
 }
 
+/** Whether a failed request failed because the server's TLS certificate is not trusted. */
+const untrustedCertificate = (error: unknown): boolean => {
+  for (let e = error, depth = 0; e && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    const { code, message } = e as { code?: unknown; message?: unknown }
+    const said = [code, message].filter((part): part is string => typeof part === 'string').join(' ')
+    if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY/i.test(said)) return true
+  }
+  return false
+}
+
+const REFUSED: Record<number, string> = {
+  401: 'The WebDAV server refused the user name or password: one of them is wrong.',
+  403: 'The WebDAV server refused access (forbidden).',
+  423: 'A file on the WebDAV server is locked.',
+  507: 'The WebDAV server has no storage space left, or the account is over its quota.'
+}
+
 const encodePath = (path: string): string => path.split('/').map(encodeURIComponent).join('/')
 
 export function webdavFiles(options: WebdavOptions): Files {
@@ -58,9 +75,13 @@ export function webdavFiles(options: WebdavOptions): Files {
         body: init.body as Uint8Array<ArrayBuffer> | undefined
       })
     } catch (e) {
+      if (untrustedCertificate(e)) {
+        throw new Error("The WebDAV server's certificate is not trusted. Servers with a self-signed certificate cannot be used.", { cause: e })
+      }
       throw new Error(`The WebDAV server cannot be reached: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
     }
-    if (response.status === 401 || response.status === 403) throw new Error('The WebDAV server refused the user name or password.')
+    const refused = REFUSED[response.status]
+    if (refused) throw new Error(refused)
     return response
   }
   const failed = (what: string, response: Response): Error => new Error(`The WebDAV server answered ${response.status} when ${what}.`)
