@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { WORDS_METHOD, type CardGraphResult, type CardRecord, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
+import { BrainLoader } from '../components/BrainLoader'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
 import { FitIcon, ZoomInIcon, ZoomOutIcon } from '../components/Icons'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
@@ -22,6 +23,9 @@ import type { Notify } from '../util'
 /** How long the canvas takes to fade out before another view shows, in milliseconds (the same as in the styles). */
 const FADE_MS = 120
 
+
+/** How far making the graph is, from 0 to 1; undefined while that is not known. */
+const progressShare = (progress: GraphProgress | null): number | undefined => (progress?.total ? progress.done / progress.total : undefined)
 
 const megabytes = (bytes: number): string => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${Math.round(bytes / 1e6)} MB`)
 
@@ -99,7 +103,13 @@ export function CardGraph({
   // counts the times the user asked to lay the topics out anew, in each view
   const [rearranged, setRearranged] = useState<Record<string, number>>({})
 
-  if (!graph) return <div className={styles.empty}>{progressText(progress)}</div>
+  if (!graph) {
+    return (
+      <div className={`${styles.empty} ${styles.palette}`}>
+        <BrainLoader text={progressText(progress)} share={progressShare(progress)} />
+      </div>
+    )
+  }
   if (graph.nodes.length === 0) return <div className={styles.empty}>No cards yet</div>
 
   const study = (id: number): void => {
@@ -117,7 +127,7 @@ export function CardGraph({
   const working = progress !== null || (graph.method !== method && !graph.notice)
 
   return (
-    <div className={styles.root}>
+    <div className={`${styles.root} ${styles.palette}`}>
       <GraphCanvas
         deckId={deckId}
         graph={graph}
@@ -131,7 +141,11 @@ export function CardGraph({
         onOpenCard={study}
         onColors={(color) => setColorOf(() => color)}
       />
-      {working && <div className={styles.working}>{progressText(progress)}</div>}
+      {working && (
+        <div className={styles.working}>
+          <BrainLoader small text={progressText(progress)} share={progressShare(progress)} />
+        </div>
+      )}
       {asking && (
         <Modal
           title={`Download ${asking.label}?`}
@@ -440,7 +454,11 @@ function GraphCanvas({
       <div className={styles.status}>
         {graph.nodes.length} cards · {graph.edges.length} links
       </div>
-      {laying && <div className={styles.working}>Laying out topics…</div>}
+      {laying && (
+        <div className={styles.working}>
+          <BrainLoader small text="Laying out topics…" />
+        </div>
+      )}
       <div ref={tipRef} className={styles.tooltip} hidden />
     </div>
   )

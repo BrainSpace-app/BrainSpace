@@ -1,0 +1,99 @@
+/* The brain that draws itself while the card graph is made. Its colors are the brain view's (css/CardGraph.module.css). */
+
+.loader {
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* beside a line of text, e.g. while a graph already shown is made anew */
+.small {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.brain {
+  width: 9rem;
+  height: auto;
+  overflow: visible;
+}
+
+.small .brain {
+  width: 1.7rem;
+}
+
+.tissue {
+  fill: var(--brain-tissue, #f1e8e3);
+}
+
+/* the part of the work that is done: the brain filled from the front */
+.done {
+  fill: color-mix(in srgb, var(--brain-impulse, #ff7a1a) 38%, var(--brain-tissue, #f1e8e3));
+}
+
+/* the outline is drawn, and then taken away from where it started; `pathLength` makes its length 1 */
+.outline {
+  fill: none;
+  stroke: var(--brain-outline, #40363f);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 2.6s ease-in-out infinite;
+}
+
+.small .outline {
+  stroke-width: 4;
+}
+
+@keyframes draw {
+  0% {
+    stroke-dashoffset: 1;
+  }
+
+  45%,
+  60% {
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    stroke-dashoffset: -1;
+  }
+}
+
+/* impulses, one after the other */
+.spark {
+  fill: var(--brain-impulse, #ff7a1a);
+  opacity: 0.12;
+  animation: spark 1.6s ease-in-out infinite;
+}
+
+.small .spark {
+  display: none;
+}
+
+@keyframes spark {
+  0%,
+  100% {
+    opacity: 0.12;
+  }
+
+  30% {
+    opacity: 1;
+  }
+}
+
+/* without motion (styles.css stops all animations then): the whole outline, as it is */
+@media (prefers-reduced-motion: reduce) {
+  .outline {
+    stroke-dashoffset: 0;
+  }
+
+  .spark {
+    opacity: 0.5;
+  }
+}

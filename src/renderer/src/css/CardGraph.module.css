@@ -7,7 +7,10 @@
   height: 100%;
   min-height: 0;
   color: var(--text);
+}
 
+/* The brain's colors, for the page and for the brain shown while the graph is made. */
+.palette {
   /* The brain view's colors (graph/brainScene.ts reads them): the tissue, the grooves between lobes, the outline,
      the links as "r g b", the cards like no other, the impulses, the hues of the five regions front to back, and how
      strong the lobes and the cards are colored. */
@@ -31,7 +34,7 @@
 
 /* dark: by the system unless the app is set to light, or set in the app (as in styles.css) */
 @media (prefers-color-scheme: dark) {
-  :global(:root:not([data-theme='light'])) .root {
+  :global(:root:not([data-theme='light'])) .palette {
     --brain-tissue: #2b2631;
     --brain-groove: #17141b;
     --brain-outline: #cfc6d6;
@@ -46,7 +49,7 @@
   }
 }
 
-:global(:root[data-theme='dark']) .root {
+:global(:root[data-theme='dark']) .palette {
   --brain-tissue: #2b2631;
   --brain-groove: #17141b;
   --brain-outline: #cfc6d6;
