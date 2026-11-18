@@ -9,10 +9,10 @@
   "scripts": {
     "dev": "electrobun prepare && node native/build.mjs && node scripts/dev.mjs",
     "native": "node native/build.mjs",
-    "build": "electrobun prepare && vite build && electrobun build",
+    "build": "electrobun prepare && vite build && node scripts/build.mjs",
     "typecheck": "electrobun prepare && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
-    "dist": "electrobun prepare && vite build && electrobun build --env=stable",
+    "dist": "electrobun prepare && vite build && node scripts/build.mjs --env=stable",
     "dist:packages": "node scripts/package.mjs",
     "smoke": "node scripts/smoke.mjs",
     "check:binaries": "node scripts/check-binaries.mjs",

@@ -23,7 +23,7 @@ Data: `pnpm dev` keeps the database and images in `data/` (not in Git), the pack
 
 ## Packages and CI
 
-`pnpm dist` builds with Electrobun for the system and architecture it runs on. `pnpm dist:packages` then makes
+`pnpm dist` builds with Electrobun for the system and architecture it runs on. Both builds run Electrobun through `scripts/build.mjs`, which leaves out the plists actool prints for the macOS icon and hdiutil's deprecation warning. `pnpm dist:packages` then makes
 the release packages in `dist/release/`:
 
 | System  | Packages |
