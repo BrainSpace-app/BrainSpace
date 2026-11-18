@@ -1,9 +1,10 @@
+import { argon2id } from 'hash-wasm'
 import type { BlobKind, Codec, Files } from './files'
 
 // End-to-end encryption of a sync target, with the runtime's WebCrypto only.
 //
 // - The vault key (random, 256 bit) belongs to the target. keys.json holds it wrapped with a key derived from the
-//   sync password; the recovery key is the vault key itself, written as text.
+//   sync password with Argon2id, which whoever holds the files can only guess at the cost of memory as well as time; the recovery key is the vault key itself, written as text.
 // - Each document has its own key (random), stored next to it wrapped with the vault key. Every blob names the key
 //   it was encrypted with, so a document can get a new key later, and a document can be shared by wrapping its key
 //   for someone else without giving away the vault key.
@@ -16,7 +17,16 @@ const MAGIC = text.encode('BSE1')
 const KEY_MAGIC = text.encode('BSK1')
 const KEY_ID_BYTES = 8
 const NONCE_BYTES = 12
-const PBKDF2_ITERATIONS = 600_000
+
+/** What deriving the key from a password costs, per guess too: 64 MiB of memory, three passes. */
+export interface Argon2Cost {
+  /** KiB */
+  memory: number
+  iterations: number
+  parallelism: number
+}
+
+export const ARGON2_COST: Argon2Cost = { memory: 64 * 1024, iterations: 3, parallelism: 1 }
 
 type Bytes = Uint8Array<ArrayBuffer>
 
@@ -54,9 +64,11 @@ async function decrypt(key: CryptoKey, nonce: Uint8Array, data: Uint8Array, aad:
 
 // --- the vault key ---
 
+type Kdf = { name: 'Argon2id'; salt: string } & Argon2Cost
+
 interface KeysFile {
   version: 1
-  kdf: { name: 'PBKDF2'; hash: 'SHA-256'; iterations: number; salt: string }
+  kdf: Kdf
   /** The vault key, encrypted with the key derived from the password. */
   vault: { nonce: string; data: string }
   /** A fixed text encrypted with the vault key, to tell a right recovery key from a wrong one. */
@@ -67,18 +79,20 @@ const VAULT_AAD = text.encode('brainspace-vault')
 const CHECK_AAD = text.encode('brainspace-vault-check')
 const CHECK_TEXT = text.encode('brainspace')
 
-async function passwordKey(password: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
-  const material = await crypto.subtle.importKey('raw', text.encode(password.normalize('NFKC')), 'PBKDF2', false, ['deriveKey'])
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: own(salt), iterations }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+async function passwordKey(password: string, kdf: Kdf): Promise<CryptoKey> {
+  const secret = text.encode(password.normalize('NFKC'))
+  const salt = fromBase64(kdf.salt)
+  const raw = await argon2id({ password: secret, salt, memorySize: kdf.memory, iterations: kdf.iterations, parallelism: kdf.parallelism, hashLength: 32, outputType: 'binary' })
+  return aesKey(raw)
 }
 
-async function wrapVault(vault: Uint8Array, password: string, iterations: number): Promise<KeysFile> {
-  const salt = random(16)
-  const wrapped = await encrypt(await passwordKey(password, salt, iterations), vault, VAULT_AAD)
+async function wrapVault(vault: Uint8Array, password: string, cost: Argon2Cost): Promise<KeysFile> {
+  const kdf: Kdf = { name: 'Argon2id', ...cost, salt: base64(random(16)) }
+  const wrapped = await encrypt(await passwordKey(password, kdf), vault, VAULT_AAD)
   const check = await encrypt(await aesKey(vault), CHECK_TEXT, CHECK_AAD)
   return {
     version: 1,
-    kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations, salt: base64(salt) },
+    kdf,
     vault: { nonce: base64(wrapped.nonce), data: base64(wrapped.data) },
     check: { nonce: base64(check.nonce), data: base64(check.data) }
   }
@@ -88,7 +102,7 @@ async function readKeys(files: Files): Promise<KeysFile> {
   const data = await files.read('keys.json')
   if (!data) throw new Error('The sync target is encrypted, but its keys.json is missing. It may not have arrived here yet.')
   const keys = JSON.parse(new TextDecoder().decode(data)) as KeysFile
-  if (keys.version !== 1 || keys.kdf?.name !== 'PBKDF2') throw new Error('This sync target was encrypted by a newer BrainSpace. Update BrainSpace to use it.')
+  if (keys.version !== 1 || keys.kdf?.name !== 'Argon2id') throw new Error('This sync target was encrypted by a newer BrainSpace. Update BrainSpace to use it.')
   return keys
 }
 
@@ -111,16 +125,16 @@ export function parseRecoveryKey(value: string): Uint8Array | null {
 }
 
 /** Sets up encryption on a new target; returns its vault key. */
-export async function createVault(files: Files, password: string, iterations = PBKDF2_ITERATIONS): Promise<Uint8Array> {
+export async function createVault(files: Files, password: string, cost = ARGON2_COST): Promise<Uint8Array> {
   const vault = random(32)
-  await files.write('keys.json', text.encode(JSON.stringify(await wrapVault(vault, password, iterations), null, 2)))
+  await files.write('keys.json', text.encode(JSON.stringify(await wrapVault(vault, password, cost), null, 2)))
   return vault
 }
 
 /** The vault key of an encrypted target, from the sync password or the recovery key. */
 export async function unlockVault(files: Files, secret: string): Promise<Uint8Array> {
   const keys = await readKeys(files)
-  const byPassword = await decrypt(await passwordKey(secret, fromBase64(keys.kdf.salt), keys.kdf.iterations), fromBase64(keys.vault.nonce), fromBase64(keys.vault.data), VAULT_AAD)
+  const byPassword = await decrypt(await passwordKey(secret, keys.kdf), fromBase64(keys.vault.nonce), fromBase64(keys.vault.data), VAULT_AAD)
   if (byPassword) return byPassword
   const recovered = parseRecoveryKey(secret)
   if (recovered && (await decrypt(await aesKey(recovered), fromBase64(keys.check.nonce), fromBase64(keys.check.data), CHECK_AAD))) return recovered
@@ -128,8 +142,8 @@ export async function unlockVault(files: Files, secret: string): Promise<Uint8Ar
 }
 
 /** Sets another password; the vault key, and with it the recovery key and what the other devices hold, stays. */
-export async function changePassword(files: Files, vault: Uint8Array, password: string, iterations = PBKDF2_ITERATIONS): Promise<void> {
-  await files.write('keys.json', text.encode(JSON.stringify(await wrapVault(vault, password, iterations), null, 2)), { replace: true })
+export async function changePassword(files: Files, vault: Uint8Array, password: string, cost = ARGON2_COST): Promise<void> {
+  await files.write('keys.json', text.encode(JSON.stringify(await wrapVault(vault, password, cost), null, 2)), { replace: true })
 }
 
 // --- blobs ---
