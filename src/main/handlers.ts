@@ -26,6 +26,7 @@ import { CARD_TYPE_SETTING, JUDGEMENT_SCHEMA, JUDGE_MODEL, SUGGESTION_SCHEMA, VA
 import type { Service } from './service'
 import type { SyncConnect, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
+import { checkForUpdateIfOn } from './updateCheck'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
@@ -136,6 +137,11 @@ export function createHandlers(
   handle('app:openExternal', (url: string) => {
     if (!/^(https?:|mailto:)/i.test(url)) throw new Error('Only web and mail links can be opened')
     Utils.openExternal(url)
+  })
+
+  handle('app:checkForUpdate', async () => {
+    const current = await appVersion()
+    return current ? checkForUpdateIfOn(current, service) : null
   })
 
   handle('decks:list', () => service.decks())
