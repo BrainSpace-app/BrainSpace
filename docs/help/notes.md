@@ -3,6 +3,8 @@
 Notes are for what you write while you learn: lecture notes, summaries, open questions. They sit next to your
 decks in the sidebar, and you can turn them into cards with the study assistant.
 
+![A note open next to the sidebar: its title, a heading, a numbered list with bold words, a link to another note, and at the bottom the notes that link to it under Linked from.](screenshots/notes.webp)
+
 ## Where notes are kept
 
 Each note is a Markdown file (`.md`) in a folder on your computer, and its subfolders are the folders in the

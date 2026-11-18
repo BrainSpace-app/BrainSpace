@@ -45,12 +45,16 @@ small icon at the bottom left of the card shows the type.
 3. Click **Rate … · Next** or press [[↵]]. **Other rating** shows all four buttons, and [[1]] to [[4]] still
    work.
 
+![A multiple-choice card after checking: the two right options are ticked and shown in green, a line says Right, the back of the card follows, and the button Rate Good · Next is at the bottom.](screenshots/card-types.webp)
+
 **Typed answers** that match apart from case, accents or a typo count as right. Otherwise AI judges what you
 meant, when **AI checks typed answers** is on, and explains briefly. A spinner shows while it checks.
 
 In a card's view (click a card in the list), its types appear as buttons. Each shows that type with its
 solution, and **Try it** lets you answer it. The card list shows a card's types as icons in the **Types**
 column.
+
+![A card's view with the buttons True or false, Matching, Cloze, Ordering and Typed answer below its back. Matching is chosen and shows its pairs and the button Try it.](screenshots/card-types-view.webp)
 
 ## Settings for card types
 

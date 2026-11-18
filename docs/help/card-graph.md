@@ -11,6 +11,8 @@ also in a deck's ⋯ menu.
 
 ## Reading the map
 
+![The card graph of all decks: colored topics made of dots for cards, lines between alike cards, the topic names on the map, and at the right the options and the list of topics with their number of cards.](screenshots/card-graph.webp)
+
 - **Zooming:** zoom out to see the groups, and in to see their topics, then the cards. Drag to move around.
 - **Topics:** each topic has a color and is named by the words its cards share. The list on the right shows all
   topics with their number of cards; click one to highlight it on the map.
