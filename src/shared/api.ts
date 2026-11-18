@@ -384,6 +384,8 @@ export interface BrainSpaceApi {
   copyText(text: string): Promise<void>
   /** Opens a web or mail link in the system's browser or mail app. */
   openExternal(url: string): Promise<void>
+  /** Compares the app's version with the latest release's; null when up to date, when the update can wait, or when the check could not be made. */
+  checkForUpdate(): Promise<UpdateInfo | null>
   decks(): Promise<DeckInfo[]>
   /** The ids of the decks studied last, newest first. */
   recentDecks(): Promise<number[]>
@@ -610,6 +612,14 @@ export interface BrainSpaceApi {
   closeWindow(): Promise<void>
   /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */
   onWindowMaximized(handler: (maximized: boolean) => void): () => void
+}
+
+/** A newer release the user should not skip: one with breaking changes or a security fix. */
+export interface UpdateInfo {
+  version: string
+  /** The release's page, where the packages are. */
+  url: string
+  security: boolean
 }
 
 /** A change an AI assistant made through BrainSpace's MCP server, for a note in the window. */
