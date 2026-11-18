@@ -1188,6 +1188,23 @@ export class Store {
     })()
   }
 
+  /** Moves a card's due date, and the one its latest answer recorded, e.g. when a plug-in adjusts the outcome. */
+  adjustDue(cardId: number, due: number): void {
+    this.db.transaction(() => {
+      this.db.prepare(`UPDATE cards SET due = ? WHERE id = ?`).run(due, cardId)
+      this.db
+        .prepare(`UPDATE revlog SET due = ? WHERE id = (SELECT MAX(id) FROM revlog WHERE card_id = ? AND imported = 0)`)
+        .run(due, cardId)
+    })()
+  }
+
+  /** SQLite's own check of the database file: "ok", or what is wrong. */
+  integrity(): string {
+    const result = this.db.pragma('integrity_check', { simple: true })
+    const broken = this.db.pragma('foreign_key_check') as unknown[]
+    return result === 'ok' && broken.length === 0 ? 'ok' : `${String(result)}${broken.length ? `; ${broken.length} broken references` : ''}`
+  }
+
   /** Revert the most recent answer. Returns the card it belonged to, or null if there is none. */
   undoLast(): { cardId: number; deckId: number } | null {
     return this.db.transaction(() => {

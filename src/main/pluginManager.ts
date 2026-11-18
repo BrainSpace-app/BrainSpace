@@ -1,0 +1,786 @@
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { join, posix } from 'node:path'
+import {
+  PLUGIN_EVENTS,
+  type CheckStep,
+  type ExtensionPoint,
+  type InstallResult,
+  type PluginCheck,
+  type PluginInfo,
+  type PluginManifest,
+  type PluginNotice,
+  type PluginStatus,
+  type PluginUiSource
+} from '../shared/plugins'
+import type { Hooks } from './hooks'
+import { runPluginChecks, type CheckOptions } from './pluginChecks'
+import { ProcessHooks, type HookTarget, type HookTimeouts } from './pluginHooks'
+import { hostHandler, type McpEndpoint } from './pluginHostApi'
+import { readManifest, stageArchive, stageFolder, type StagedPlugin } from './pluginInstall'
+import { PluginSettings, PluginStateFile } from './pluginStore'
+import type { PluginTool, PluginTools } from './pluginTools'
+import { PluginProcess, type InstalledPlugin } from './plugins'
+import { safeMediaName } from './media'
+import type { Handlers } from './serviceHandlers'
+
+// The plug-ins of the app: finds the installed ones, checks each one every time it loads (pluginChecks.ts), runs the ones
+// that pass, and turns off the ones that fail, telling the user which and why. It is also the app's `Hooks`
+// (hooks.ts) over all running plug-ins; the core calls it and works the same when a plug-in is slow or broken. No
+// Electrobun import.
+
+export type Emit = (name: string, payload?: unknown) => void
+
+export interface PluginTiming {
+  checks: Pick<CheckOptions, 'processMs' | 'coreMs' | 'hookMs'>
+  hooks: Partial<HookTimeouts>
+  /** How long the window may take to confirm that it loaded a plug-in, once it asked for them. */
+  windowMs: number
+  /** How long a request of the window to a plug-in may go without an answer. */
+  requestMs: number
+}
+
+export interface PluginManagerOptions {
+  pluginsDir: string
+  /** The app's data folder: plugins.json is in it, the plug-ins' own data in plugin-data/. */
+  dataDir: string
+  mediaDir: string
+  /** The app's handlers, which the plug-ins' scripts may call (see pluginHostApi.ts). */
+  handlers: () => Handlers
+  emit: Emit
+  /** The internal MCP server, started when a plug-in asks for it. */
+  mcpEndpoint: () => Promise<McpEndpoint | null> | McpEndpoint | null
+  /** The program that runs the plug-ins' scripts; the app's own runtime when left out. */
+  runtime?: string
+  timing?: Partial<PluginTiming>
+}
+
+const DEFAULT_TIMING: PluginTiming = { checks: {}, hooks: {}, windowMs: 20_000, requestMs: 120_000 }
+const STRIKES_TO_TURN_OFF = 5
+const RUNTIME_ERRORS_KEPT = 20
+const UPLOAD_MS = 600_000
+
+interface Entry {
+  id: string
+  dir: string
+  plugin: InstalledPlugin | null
+  /** Why the plug-in could not be read at all. */
+  problem: string | null
+  process: PluginProcess | null
+  /** On and passed the script checks: its hooks, window module and routes work. */
+  live: boolean
+  checking: boolean
+  awaitingWindow: boolean
+  activatedAt: number
+  windowTimer: ReturnType<typeof setTimeout> | null
+  strikes: number
+  runtimeErrors: string[]
+  check: PluginCheck | null
+  /** What the plug-in's files looked like when they were read, to notice that they changed. */
+  signature: string
+  /** A different signature seen once: it must hold still for a poll before the plug-in is reloaded. */
+  seen: string | null
+}
+
+const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+function pause(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+/** Moves a folder; on Windows a program that has just ended may hold it for a moment. */
+function moveDir(from: string, to: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return renameSync(from, to)
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (code === 'EXDEV') {
+        cpSync(from, to, { recursive: true })
+        rmSync(from, { recursive: true, force: true })
+        return
+      }
+      if (attempt >= 5 || (code !== 'EBUSY' && code !== 'EPERM' && code !== 'ENOTEMPTY')) throw e
+      pause(100)
+    }
+  }
+}
+
+/** The size and time of change of the files a plug-in is made of, as one text; 'gone' when its folder is. */
+function signatureOf(dir: string, manifest: PluginManifest | undefined): string {
+  if (!existsSync(dir)) return 'gone'
+  const files = ['plugin.json', manifest?.main, manifest?.ui, manifest?.styles].filter((f): f is string => !!f)
+  return files
+    .map((file) => {
+      try {
+        const { mtimeMs, size } = statSync(join(dir, file))
+        return `${file}:${size}:${Math.round(mtimeMs)}`
+      } catch {
+        return `${file}:missing`
+      }
+    })
+    .join('|')
+}
+
+const revisionOf = (signature: string): string => createHash('sha1').update(signature).digest('hex').slice(0, 8)
+
+const urlPath = (file: string): string => file.split('/').map(encodeURIComponent).join('/')
+
+export class PluginManager implements Hooks {
+  private readonly entries = new Map<string, Entry>()
+  private readonly state: PluginStateFile
+  private readonly settings: PluginSettings
+  private readonly noticeList = new Map<string, PluginNotice>()
+  private readonly hooks: ProcessHooks
+  private readonly timing: PluginTiming
+  private readonly stagingDir: string
+  private readonly backupDir: string
+  private queue: Promise<unknown> = Promise.resolve()
+  /** The window has asked for the plug-ins' modules: it is there to confirm that it loaded them. */
+  private windowSeen = false
+  private scanned = false
+  private watcher: ReturnType<typeof setInterval> | null = null
+  /** Work in the queue: the folders are in motion while it runs, so they are not looked at. */
+  private busy = 0
+  private readonly arriving = new Map<string, string>()
+
+  constructor(private readonly o: PluginManagerOptions) {
+    this.state = new PluginStateFile(join(o.dataDir, 'plugins.json'))
+    this.settings = new PluginSettings(join(o.dataDir, 'plugin-data'))
+    this.stagingDir = join(o.dataDir, 'plugin-staging')
+    this.backupDir = join(o.dataDir, 'plugin-backup')
+    const timing = o.timing ?? {}
+    this.timing = { ...DEFAULT_TIMING, ...timing, checks: { ...timing.checks }, hooks: { ...timing.hooks } }
+    this.hooks = new ProcessHooks(() => this.targets(), {
+      strict: false,
+      timeouts: this.timing.hooks,
+      observer: {
+        failed: (target, message) => this.strike(this.entries.get(target.id), message),
+        worked: (target) => this.relieve(this.entries.get(target.id))
+      }
+    })
+  }
+
+  // --- what the window asks ---
+
+  list(): PluginInfo[] {
+    return [...this.entries.values()].map((e) => this.info(e)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  }
+
+  notices(): PluginNotice[] {
+    return [...this.noticeList.values()]
+  }
+
+  dismissNotice(id: string): void {
+    if (this.noticeList.delete(id)) this.changed()
+  }
+
+  /** The modules the window loads: of the plug-ins that are on and passed the script checks. */
+  uiSources(): PluginUiSource[] {
+    this.windowSeen = true
+    for (const entry of this.entries.values()) if (entry.awaitingWindow && !entry.windowTimer) this.armWindowTimer(entry)
+    const sources: PluginUiSource[] = []
+    for (const entry of this.entries.values()) {
+      const manifest = entry.plugin?.manifest
+      if (!entry.live || !manifest?.ui) continue
+      const address = (file: string): string => `/plugin/${manifest.id}/ui/${urlPath(file)}?v=${encodeURIComponent(manifest.version)}-${revisionOf(entry.signature)}`
+      sources.push({ id: manifest.id, version: manifest.version, module: address(manifest.ui), styles: manifest.styles ? address(manifest.styles) : null, extends: manifest.extends })
+    }
+    return sources
+  }
+
+  /** What the window says about loading a plug-in's module; a failure turns the plug-in off. */
+  reportUi(id: string, ok: boolean, error: string | null): void {
+    const entry = this.entries.get(id)
+    if (!entry?.live) return
+    this.clearWindowTimer(entry)
+    const wasAwaiting = entry.awaitingWindow
+    entry.awaitingWindow = false
+    const step: CheckStep = { name: 'window', ok, ms: Date.now() - entry.activatedAt, ...(ok ? {} : { error: `The window could not load it: ${error || 'it threw an error'}` }) }
+    const steps = [...(entry.check?.steps ?? []).filter((s) => s.name !== 'window'), step]
+    if (!ok) return this.turnOff(entry, { at: Date.now(), ok: false, steps, error: step.error })
+    entry.check = { at: Date.now(), ok: true, steps }
+    this.state.set(id, { check: entry.check })
+    if (wasAwaiting) this.state.doneLoading(id)
+    this.changed()
+  }
+
+  /** The visible settings of a plug-in (never those whose name starts with "_"). */
+  pluginSettings(id: string): Record<string, unknown> {
+    this.installed(id)
+    return this.settings.visible(id)
+  }
+
+  setPluginSetting(id: string, key: string, value: unknown): void {
+    this.installed(id)
+    this.settings.set(id, key, value)
+  }
+
+  /** A request of a plug-in's window module to its script. */
+  async call(id: string, name: string, args: unknown[] = []): Promise<unknown> {
+    const entry = this.running(id)
+    if (!entry.process) throw new Error(`${entry.plugin!.manifest.name} has no script to ask`)
+    return entry.process.call(name, args, { timeoutMs: this.timing.requestMs })
+  }
+
+  /** A file the window sends to the plug-in's script, which stores it in the plug-in's folder of files. */
+  async upload(id: string, body: Uint8Array): Promise<unknown> {
+    const entry = this.running(id)
+    if (!entry.process) throw new Error(`${entry.plugin!.manifest.name} has no script to take the file`)
+    return entry.process.call('upload', [Buffer.from(body).toString('base64')], { timeoutMs: UPLOAD_MS })
+  }
+
+  async removeUpload(id: string, name: string): Promise<void> {
+    const entry = this.running(id)
+    if (!entry.process) throw new Error(`${entry.plugin!.manifest.name} has no script`)
+    await entry.process.call('removeUpload', [name], { timeoutMs: this.timing.requestMs })
+  }
+
+  /** Where a file of the plug-in's window module is, when the manifest names it and the plug-in is on. */
+  uiFile(id: string, file: string): string | null {
+    const entry = this.entries.get(id)
+    const manifest = entry?.plugin?.manifest
+    if (!entry?.live || !manifest) return null
+    const wanted = posix.normalize(file.replace(/\\/g, '/'))
+    const declared = [manifest.ui, manifest.styles].filter((f): f is string => !!f).find((f) => posix.normalize(f.replace(/\\/g, '/')) === wanted)
+    return declared ? join(entry.dir, declared) : null
+  }
+
+  /** A file the plug-in stored in its folder of files. */
+  dataFile(id: string, name: string): string | null {
+    if (!this.entries.get(id)?.plugin) return null
+    const clean = safeMediaName(name)
+    return clean ? join(this.settings.dir(id), 'files', clean) : null
+  }
+
+  // --- what the core and the other parts ask ---
+
+  /** The plug-in is on and passed the checks of its script. */
+  isUsable(id: string): boolean {
+    return this.entries.get(id)?.live === true
+  }
+
+  /** The tools plug-ins add to the MCP servers. */
+  readonly tools: PluginTools = {
+    list: (): PluginTool[] =>
+      [...this.entries.values()].flatMap((e) =>
+        e.live && e.process && e.plugin ? e.plugin.manifest.mcpTools.map((tool) => ({ pluginId: e.id, pluginName: e.plugin!.manifest.name, tool })) : []
+      ),
+    call: (id, tool, args) => this.callPlugin(id, 'mcp.tool', tool, args)
+  }
+
+  hookPluginsFor(point: ExtensionPoint): PluginManifest[] {
+    return this.targets()
+      .filter((t) => t.manifest.extends.includes(point))
+      .map((t) => t.manifest)
+  }
+
+  notify(point: ExtensionPoint, payload: unknown): Promise<void> {
+    return this.hooks.notify(point, payload)
+  }
+
+  filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null): Promise<T> {
+    return this.hooks.filter(point, value, accept)
+  }
+
+  provide(point: ExtensionPoint, ...args: unknown[]): Promise<unknown> {
+    return this.hooks.provide(point, ...args)
+  }
+
+  has(point: ExtensionPoint): boolean {
+    return this.hooks.has(point)
+  }
+
+  ids(point: ExtensionPoint): string[] {
+    return this.hooks.ids(point)
+  }
+
+  callPlugin(id: string, point: ExtensionPoint, ...args: unknown[]): Promise<unknown> {
+    return this.hooks.callPlugin(id, point, ...args)
+  }
+
+  // --- life ---
+
+  /** Finds the plug-ins and checks the ones that are on, one after the other. Never throws and is not waited for. */
+  async start(): Promise<void> {
+    try {
+      this.scan()
+      this.turnOffInterrupted()
+      for (const entry of [...this.entries.values()]) {
+        if (!entry.plugin || !this.isOn(entry.id)) continue
+        await this.exclusive(() => this.load(entry))
+      }
+    } catch (e) {
+      console.error('Loading the plug-ins failed', e)
+    }
+  }
+
+  /** Stops every plug-in; the window had no time to confirm those still loading, which is no crash. */
+  stop(): void {
+    this.unwatch()
+    for (const entry of this.entries.values()) {
+      this.clearWindowTimer(entry)
+      entry.process?.stop()
+      this.state.doneLoading(entry.id)
+    }
+  }
+
+  setEnabled(id: string, on: boolean): Promise<void> {
+    return this.exclusive(async () => {
+      const entry = this.installed(id)
+      if (!on) {
+        this.deactivate(entry)
+        this.state.set(id, { enabled: false })
+        this.state.doneLoading(id)
+        return this.changed()
+      }
+      this.dismissNotice(id)
+      const fresh = this.adopt(id, entry.dir)
+      this.state.set(id, { enabled: true })
+      await this.load(fresh)
+    })
+  }
+
+  /**
+   * Reads a plug-in's files again, stops what runs of it and starts it anew after the checks, so that a changed plug-in
+   * takes effect without uninstalling it. A plug-in that is off stays off: the result tells whether it can be turned on.
+   */
+  reload(id: string): Promise<void> {
+    return this.exclusive(async () => {
+      const entry = this.installed(id)
+      const fresh = this.adopt(id, entry.dir)
+      if (this.isOn(id)) return void (await this.load(fresh))
+      if (!fresh.plugin) return this.changed()
+      const check = await this.verify(fresh)
+      fresh.check = check
+      this.state.set(id, { check })
+      this.state.doneLoading(id)
+      this.changed()
+    })
+  }
+
+  /** Looks for changes in the plug-ins' folders every `ms`; a plug-in whose files changed is reloaded. */
+  watch(ms = 1500): void {
+    this.unwatch()
+    this.watcher = setInterval(() => void this.pollChanges(), ms)
+    this.watcher.unref?.()
+  }
+
+  private unwatch(): void {
+    if (this.watcher) clearInterval(this.watcher)
+    this.watcher = null
+  }
+
+  /**
+   * One look at the plug-ins' folders: a plug-in whose files differ from what was read is reloaded, one whose folder is
+   * gone is dropped, and a new folder with a plugin.json is taken in. A change must hold still for two looks, so that
+   * a build that is still writing its files is not loaded half done. Never throws.
+   */
+  async pollChanges(): Promise<void> {
+    if (!this.scanned || this.busy > 0) return
+    try {
+      for (const entry of [...this.entries.values()]) {
+        if (entry.checking) continue
+        const now = signatureOf(entry.dir, entry.plugin?.manifest)
+        if (now === entry.signature) {
+          entry.seen = null
+          continue
+        }
+        if (entry.seen !== now) {
+          entry.seen = now
+          continue
+        }
+        entry.seen = null
+        if (now === 'gone') await this.exclusive(() => this.drop(entry.id))
+        else await this.reload(entry.id)
+      }
+      await this.takeInNewFolders()
+    } catch (e) {
+      console.error('Looking for changed plug-ins failed', e)
+    }
+  }
+
+  /** A plug-in whose folder was removed by hand. */
+  private drop(id: string): void {
+    const entry = this.entries.get(id)
+    if (!entry) return
+    this.deactivate(entry)
+    this.entries.delete(id)
+    this.state.forget(id)
+    this.noticeList.delete(id)
+    this.changed()
+  }
+
+  private async takeInNewFolders(): Promise<void> {
+    if (!existsSync(this.o.pluginsDir)) return
+    for (const folder of readdirSync(this.o.pluginsDir, { withFileTypes: true })) {
+      const id = folder.name
+      if (!folder.isDirectory() || id.startsWith('.') || this.entries.has(id)) continue
+      const dir = join(this.o.pluginsDir, id)
+      const signature = signatureOf(dir, undefined)
+      if (signature.endsWith('missing')) continue
+      if (this.arriving.get(id) !== signature) {
+        this.arriving.set(id, signature)
+        continue
+      }
+      this.arriving.delete(id)
+      await this.exclusive(async () => {
+        const entry = this.adopt(id, dir)
+        if (entry.problem) {
+          entry.check = this.problemCheck(entry)
+          this.addNotice(entry.id, entry.id, entry.problem)
+          return this.changed()
+        }
+        await this.load(entry)
+      })
+    }
+  }
+
+  uninstall(id: string, removeData: boolean): Promise<void> {
+    return this.exclusive(() => {
+      const entry = this.installed(id)
+      this.deactivate(entry)
+      this.entries.delete(id)
+      this.state.forget(id)
+      this.noticeList.delete(id)
+      rmSync(entry.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+      if (removeData) rmSync(this.settings.dir(id), { recursive: true, force: true })
+      this.changed()
+    })
+  }
+
+  /** Installs or updates from a .bsplugin file, a folder (a path) or the bytes of an archive. Never throws. */
+  install(source: string | Uint8Array): Promise<InstallResult> {
+    return this.exclusive(async () => {
+      try {
+        return await this.installNow(source)
+      } catch (e) {
+        return this.refused(reason(e))
+      }
+    })
+  }
+
+  // --- checking and turning off ---
+
+  private async load(entry: Entry): Promise<boolean> {
+    const check = await this.verify(entry)
+    if (!check.ok) {
+      this.turnOff(entry, check)
+      return false
+    }
+    this.activate(entry, check)
+    return true
+  }
+
+  private async verify(entry: Entry): Promise<PluginCheck> {
+    const plugin = entry.plugin
+    if (!plugin) return this.problemCheck(entry)
+    this.deactivate(entry)
+    entry.checking = true
+    entry.strikes = 0
+    this.state.markLoading(entry.id)
+    this.changed()
+    let check: PluginCheck
+    try {
+      check = await runPluginChecks(plugin, { runtime: this.o.runtime, ...this.timing.checks })
+    } catch (e) {
+      check = { at: Date.now(), ok: false, steps: [{ name: 'core', ok: false, error: `The check itself failed: ${reason(e)}`, ms: 0 }], error: `The check itself failed: ${reason(e)}` }
+    }
+    entry.checking = false
+    return check
+  }
+
+  private activate(entry: Entry, check: PluginCheck): void {
+    const manifest = entry.plugin!.manifest
+    entry.check = check
+    entry.live = true
+    entry.activatedAt = Date.now()
+    this.state.set(entry.id, { enabled: true, check })
+    if (manifest.main && !manifest.methods.length) {
+      entry.process = this.spawn(entry.plugin!)
+      if (manifest.keepAlive) entry.process.ensureStarted()
+    }
+    if (manifest.ui) {
+      entry.awaitingWindow = true
+      if (this.windowSeen) this.armWindowTimer(entry)
+    } else {
+      this.state.doneLoading(entry.id)
+    }
+    this.changed()
+  }
+
+  private spawn(plugin: InstalledPlugin): PluginProcess {
+    const { id, keepAlive } = plugin.manifest
+    const entry = this.entries.get(id)!
+    const host = hostHandler(id, {
+      handlers: this.o.handlers,
+      settings: this.settings,
+      mediaDir: this.o.mediaDir,
+      mcp: this.o.mcpEndpoint,
+      changed: () => this.o.emit('data:changed')
+    })
+    return new PluginProcess(plugin, {
+      runtime: this.o.runtime,
+      timeoutMs: this.timing.requestMs,
+      ...(keepAlive ? { idleMs: 0 } : {}),
+      env: { BRAINSPACE_PLUGIN_ID: id, BRAINSPACE_PLUGIN_DATA: this.settings.dir(id), BRAINSPACE_MEDIA_DIR: this.o.mediaDir },
+      onHost: host,
+      onEvent: (name, payload) => this.o.emit(PLUGIN_EVENTS.message, { id, name, payload }),
+      onEnded: (message) => this.strike(entry, message)
+    })
+  }
+
+  /** Stops what runs of a plug-in and takes it out of the app's hooks; the user's switch is not touched. */
+  private deactivate(entry: Entry): void {
+    this.clearWindowTimer(entry)
+    entry.process?.stop()
+    entry.process = null
+    entry.live = false
+    entry.awaitingWindow = false
+  }
+
+  private turnOff(entry: Entry, check: PluginCheck, announce = true): void {
+    this.deactivate(entry)
+    entry.checking = false
+    entry.check = check
+    this.state.set(entry.id, { enabled: false, check })
+    this.state.doneLoading(entry.id)
+    if (announce) this.addNotice(entry.id, entry.plugin?.manifest.name ?? entry.id, check.error ?? 'It failed its checks')
+    this.changed()
+  }
+
+  private strike(entry: Entry | undefined, message: string): void {
+    if (!entry?.live) return
+    entry.runtimeErrors = [...entry.runtimeErrors, message].slice(-RUNTIME_ERRORS_KEPT)
+    entry.strikes++
+    if (entry.strikes >= STRIKES_TO_TURN_OFF) {
+      const error = `It was turned off after causing problems again and again. The last one: ${message}`
+      return this.turnOff(entry, { at: Date.now(), ok: false, steps: entry.check?.steps ?? [], error })
+    }
+    this.changed()
+  }
+
+  private relieve(entry: Entry | undefined): void {
+    if (entry && entry.strikes > 0) entry.strikes--
+  }
+
+  private armWindowTimer(entry: Entry): void {
+    this.clearWindowTimer(entry)
+    entry.windowTimer = setTimeout(() => this.reportUi(entry.id, false, 'the window did not confirm that it loaded the plug-in'), this.timing.windowMs)
+    entry.windowTimer.unref?.()
+  }
+
+  private clearWindowTimer(entry: Entry): void {
+    if (entry.windowTimer) clearTimeout(entry.windowTimer)
+    entry.windowTimer = null
+  }
+
+  // --- finding ---
+
+  private newEntry(id: string, dir: string): Entry {
+    return { id, dir, plugin: null, problem: null, process: null, live: false, checking: false, awaitingWindow: false, activatedAt: 0, windowTimer: null, strikes: 0, runtimeErrors: [], check: this.state.get(id)?.check ?? null, signature: 'gone', seen: null }
+  }
+
+  /** (Re)reads a plug-in's folder into an entry, replacing the one there. */
+  private adopt(id: string, dir: string): Entry {
+    const old = this.entries.get(id)
+    if (old) this.deactivate(old)
+    const entry = this.newEntry(id, dir)
+    if (old) {
+      entry.runtimeErrors = old.runtimeErrors
+      entry.check = old.check
+    }
+    try {
+      const manifest = readManifest(dir)
+      if (manifest.id !== id) throw new Error(`The folder is named ${id}, but the plug-in’s id is ${manifest.id}`)
+      entry.plugin = { manifest, dir }
+    } catch (e) {
+      entry.problem = reason(e)
+    }
+    entry.signature = signatureOf(dir, entry.plugin?.manifest)
+    this.entries.set(id, entry)
+    return entry
+  }
+
+  private scan(): void {
+    if (this.scanned) return
+    this.scanned = true
+    if (!existsSync(this.o.pluginsDir)) return
+    for (const folder of readdirSync(this.o.pluginsDir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (!folder.isDirectory() || folder.name.startsWith('.')) continue
+      const entry = this.adopt(folder.name, join(this.o.pluginsDir, folder.name))
+      if (entry.problem) {
+        entry.check = this.problemCheck(entry)
+        this.addNotice(entry.id, entry.id, entry.problem)
+      }
+    }
+  }
+
+  private turnOffInterrupted(): void {
+    for (const id of this.state.interrupted) {
+      const entry = this.entries.get(id)
+      if (!entry) {
+        this.state.doneLoading(id)
+        continue
+      }
+      this.turnOff(entry, { at: Date.now(), ok: false, steps: entry.check?.steps ?? [], error: 'The app crashed while this plug-in was loading' })
+    }
+  }
+
+  private problemCheck(entry: Entry): PluginCheck {
+    const error = entry.problem ?? 'The plug-in cannot be read'
+    return { at: Date.now(), ok: false, steps: [{ name: 'manifest', ok: false, error, ms: 0 }], error }
+  }
+
+  private isOn(id: string): boolean {
+    return this.state.get(id)?.enabled ?? true
+  }
+
+  private installed(id: string): Entry {
+    const entry = this.entries.get(id)
+    if (!entry) throw new Error(`The plug-in ${id} is not installed`)
+    return entry
+  }
+
+  private running(id: string): Entry {
+    const entry = this.installed(id)
+    if (!entry.live || !entry.plugin) {
+      const name = entry.plugin?.manifest.name ?? id
+      throw new Error(this.isOn(id) && !entry.check?.ok ? `${name} is still being checked` : `${name} is turned off`)
+    }
+    return entry
+  }
+
+  private targets(): HookTarget[] {
+    const targets: HookTarget[] = []
+    for (const entry of this.entries.values()) {
+      const process = entry.process
+      if (!entry.live || !process || !entry.plugin) continue
+      const { manifest } = entry.plugin
+      targets.push({ id: manifest.id, name: manifest.name, manifest, call: (point, args, timeoutMs) => process.call(point, args, { timeoutMs }) })
+    }
+    return targets
+  }
+
+  // --- installing ---
+
+  private refused(error: string): InstallResult {
+    return { id: '', name: '', version: '', updated: false, previousVersion: null, ok: false, error }
+  }
+
+  private stage(source: string | Uint8Array): StagedPlugin {
+    if (typeof source !== 'string') return stageArchive(source, this.stagingDir)
+    return statSync(source).isDirectory() ? stageFolder(source, this.stagingDir) : stageArchive(readFileSync(source), this.stagingDir)
+  }
+
+  private async installNow(source: string | Uint8Array): Promise<InstallResult> {
+    let staged: StagedPlugin
+    try {
+      staged = this.stage(source)
+    } catch (e) {
+      return this.refused(reason(e))
+    }
+    const { manifest } = staged
+    const id = manifest.id
+    const target = join(this.o.pluginsDir, id)
+    const result = (ok: boolean, previous: string | null, error?: string): InstallResult => ({
+      id,
+      name: manifest.name,
+      version: manifest.version,
+      updated: previous !== null,
+      previousVersion: previous,
+      ok,
+      ...(error ? { error } : {})
+    })
+
+    const before = this.entries.get(id)
+    const previousVersion = before?.plugin?.manifest.version ?? (existsSync(target) ? '' : null)
+    const previousState = this.state.get(id) ? { ...this.state.get(id)! } : null
+    let backup: string | null = null
+    try {
+      mkdirSync(this.o.pluginsDir, { recursive: true })
+      if (before) this.deactivate(before)
+      if (existsSync(target)) {
+        backup = join(this.backupDir, `${id}-${Date.now()}`)
+        mkdirSync(this.backupDir, { recursive: true })
+        moveDir(target, backup)
+      }
+      moveDir(staged.dir, target)
+    } catch (e) {
+      rmSync(staged.dir, { recursive: true, force: true })
+      if (backup && !existsSync(target)) moveDir(backup, target)
+      if (before) this.adopt(id, target)
+      return result(false, previousVersion, `The plug-in could not be put in place: ${reason(e)}`)
+    }
+
+    const entry = this.adopt(id, target)
+    entry.runtimeErrors = []
+    this.state.set(id, { enabled: true, check: null })
+    const check = await this.verify(entry)
+    if (check.ok) {
+      this.dismissNotice(id)
+      this.activate(entry, check)
+      if (backup) rmSync(backup, { recursive: true, force: true })
+      return result(true, previousVersion)
+    }
+    if (!backup) {
+      this.turnOff(entry, check)
+      return result(false, previousVersion, check.error)
+    }
+
+    const error = check.error ?? 'It failed its checks'
+    rmSync(target, { recursive: true, force: true })
+    moveDir(backup, target)
+    if (previousState) this.state.set(id, previousState)
+    else this.state.forget(id)
+    const restored = this.adopt(id, target)
+    if (previousState?.enabled !== false) await this.load(restored)
+    const oldVersion = previousVersion ? ` Version ${previousVersion} is still installed.` : ''
+    this.addNotice(id, manifest.name, `The update to ${manifest.version} failed its checks and was not installed.${oldVersion} ${error}`)
+    this.changed()
+    return result(false, previousVersion, error)
+  }
+
+  // --- telling ---
+
+  private addNotice(id: string, name: string, why: string): void {
+    const notice: PluginNotice = { id, name, reason: why, at: Date.now() }
+    this.noticeList.set(id, notice)
+    this.o.emit(PLUGIN_EVENTS.notice, notice)
+  }
+
+  private changed(): void {
+    this.o.emit(PLUGIN_EVENTS.changed)
+  }
+
+  private info(entry: Entry): PluginInfo {
+    const m = entry.plugin?.manifest
+    const enabled = this.isOn(entry.id) && !entry.problem
+    const status: PluginStatus = entry.checking || entry.awaitingWindow ? 'checking' : entry.live ? 'ok' : !enabled ? (entry.check && !entry.check.ok ? 'failed' : 'disabled') : 'checking'
+    return {
+      id: entry.id,
+      name: m?.name ?? entry.id,
+      version: m?.version ?? '',
+      author: m?.author ?? '',
+      description: m?.description ?? entry.problem ?? '',
+      extends: m?.extends ?? [],
+      permissions: m?.permissions ?? [],
+      enabled,
+      status,
+      check: entry.check,
+      runtimeErrors: entry.runtimeErrors,
+      mcpTools: m?.mcpTools.map((t) => t.name) ?? [],
+      importFormats: m?.importFormats ?? [],
+      exportFormats: m?.exportFormats ?? [],
+      hasUi: !!m?.ui,
+      hasBackend: !!m?.main
+    }
+  }
+
+  private exclusive<T>(work: () => T | Promise<T>): Promise<T> {
+    this.busy++
+    const run = this.queue.then(work, work)
+    this.queue = run.catch(() => {})
+    return run.finally(() => this.busy--)
+  }
+}

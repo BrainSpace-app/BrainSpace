@@ -1,0 +1,9 @@
+{
+  "id": "slow-when-live",
+  "name": "Slow when live",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": [
+    "study.beforeAnswer"
+  ]
+}
