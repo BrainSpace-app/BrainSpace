@@ -79,16 +79,24 @@ auth:
         client_id: brainspace
         client_secret_env: OIDC_COMPANY_SECRET   # set it in .env
         scopes: [openid, email, profile]
-        create_users: true                        # false: only people who have an account here already
+        create_users: true                        # default false: only people who have an account here already
+        allowed_domains: [example.org]            # optional: only verified addresses in these domains
+        required_claim: { name: groups, value: brainspace }   # optional: only with this claim value
 ```
 
 - `auth.local.enabled: false` removes the password form; `auth.oidc.enabled: false` removes all providers. At least
   one way must be enabled, or the server does not start.
 - Each provider gets a button on the sign-in page. At the provider, register a confidential client with the redirect
   address `<PUBLIC_URL>/oidc/<id>/callback`.
-- The first sign-in through a provider creates an account named after the provider's `preferred_username` (or the
-  email's first part); a taken name gets a number. An account is tied to the provider's issuer and subject, never to
-  an email address.
+- `create_users: true` lets anyone who can sign in at the provider get an account here. For a public provider
+  (Google, GitHub, …) add `allowed_domains` (the address the provider has verified must be in one of them) and/or
+  `required_claim` (the identity token must have the claim with the value, or a list holding it, like a group). Both
+  apply to every sign-in through the provider, not just the first; someone who fails them sees a page that they may
+  not use the server.
+- With `create_users: true`, the first sign-in through a provider creates an account named after the provider's
+  `preferred_username` (or the email's first part); a taken name gets a number. It keeps the email address only when
+  the provider says it is verified and no other account has it. An account is tied to the provider's issuer and
+  subject, never to an email address.
 
 ### Mail: confirming addresses and forgotten passwords
 
