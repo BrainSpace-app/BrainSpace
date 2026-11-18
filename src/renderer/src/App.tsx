@@ -357,6 +357,7 @@ export function App() {
       <CardGraph
         key={route.id ?? 'all'}
         deckId={route.id}
+        decks={decks}
         onEditCard={setEditingCard}
         onAnswered={() => void reload()}
         notify={notify}

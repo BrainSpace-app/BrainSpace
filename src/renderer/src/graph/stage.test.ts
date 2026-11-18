@@ -23,6 +23,7 @@ const scene = (overlay?: Scene['overlay']): Scene =>
     hit: () => null,
     describe: () => '',
     target: () => null,
+    topicColor: () => '',
     ...(overlay ? { overlay } : {})
   })
 

@@ -141,8 +141,10 @@ Open it from "Card graph" in the sidebar (all decks) or with the Graph button on
 by their words, or by meaning with the optional Meaning plug-in ("Compare by").
 
 - Two views, switched at the top left of the graph. **Brain**: the graph as one brain. A group of topics is a lobe, a
-  topic a fold of its lobe, a card a neuron, and cards like no other card are the cerebellum. **Map**: topics as discs,
-  groups as areas around them.
+  topic a fold of its lobe, a card a neuron, and cards like no other card are the cerebellum. Each deck's brain has
+  its own colors and furrows: its lobes in hues around the deck's color, which comes from the deck's icon (or its
+  parent deck's). A deck with subdecks, and all decks, color each lobe by the subdeck most of its cards are in.
+  **Map**: topics as discs, groups as areas around them.
 - Zoom with the wheel, a pinch, the buttons at the top left, or `+` and `-`; `0` shows all; drag or use the arrows to
   pan. Zooming in goes from groups to topics to cards. Clicking a group or topic zooms to it, as does clicking a topic
   in the list.

@@ -7,7 +7,7 @@ import { meets } from './mapScene'
 import { inside, powerCell } from './powerCells'
 import { impulsesAt } from './pulses'
 import { foliaField, relief, waveField, WINDING_REACH, windingBorders, windingCell, type Wave } from './sulci'
-import type { Camera, DrawContext, Grab, GraphView, Hit, OverlayContext, Recent, Scene, SceneEvent, SceneOptions, Strengths, Target, Theme } from './scene'
+import type { Camera, DeckLook, DrawContext, Grab, GraphView, Hit, OverlayContext, Recent, Scene, SceneEvent, SceneOptions, Strengths, Target, Theme } from './scene'
 
 // The card graph as one brain: each group of topics is a lobe, opening into its topics (folds) and those into their cards (neurons).
 // Laid out by brainLayout.ts; the colors are the --brain-* variables in styles.css, for light and dark.
@@ -150,16 +150,42 @@ function paletteOf(theme: Theme): Palette {
   return palette
 }
 const DEFAULT_HUES = [212, 172, 40, 345, 130]
+// a deck's brain: its hue turned this far in each region, so that neighbouring regions differ
+const REGION_TURNS = [-50, -12, 25, -30, 55]
+// lobes of several subdecks: as far, so that each subdeck's lobes keep near its hue
+const SUBDECK_TURNS = 0.35
 
 export interface LobeColor {
   region: number
+  /** its deck's hue turned for its region, in degrees; null: the region's own hue */
+  hue: number | null
   /** a turn of the hue in degrees and a step of the lightness in percent, to set it off from its neighbours */
   turn: number
   step: number
 }
 
-/** A lobe takes the color of its nearest region; a brain of few lobes gives each a region of its own, so that they differ clearly. */
-export function lobeColors(layout: BrainLayout): LobeColor[] {
+/** Each lobe's deck: the one right under the shown deck that holds most of its cards. */
+function lobeDecks(layout: BrainLayout, look: DeckLook, cards: CardGraph['nodes']): number[] {
+  const deckOf = new Map(cards.map((card) => [card.id, look.under(card.deckId)]))
+  return layout.lobes.map((lobe) => {
+    const counts = new Map<number, number>()
+    for (const key of lobe.topics) {
+      for (const card of layout.discs.get(key)!.cards) {
+        const deck = deckOf.get(card)
+        if (deck !== undefined) counts.set(deck, (counts.get(deck) ?? 0) + 1)
+      }
+    }
+    const [most] = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    return most?.[0] ?? look.shown ?? 0
+  })
+}
+
+/**
+ * A lobe takes the color of its nearest region; a brain of few lobes gives each a region of its own, so that they differ
+ * clearly. With a look, the colors are its deck's hue turned for the region: one deck's brain in hues around its own,
+ * or the lobes of several subdecks each near its subdeck's.
+ */
+export function lobeColors(layout: BrainLayout, look?: DeckLook, cards: CardGraph['nodes'] = []): LobeColor[] {
   const place = (lobe: Lobe): Point => ({ x: lobe.x / layout.scale, y: lobe.y / layout.scale })
   const region = new Array<number>(layout.lobes.length).fill(-1)
   if (layout.lobes.length <= REGIONS.length) {
@@ -182,10 +208,13 @@ export function lobeColors(layout: BrainLayout): LobeColor[] {
       region[i] = best
     })
   }
+  const decks = look && lobeDecks(layout, look, cards)
+  const turns = decks && new Set(decks).size > 1 ? SUBDECK_TURNS : 1
   return layout.lobes.map((lobe, i) => {
     // by its first topic, whose id stays the same between openings
     const h = mix(lobe.topics[0] + 17)
-    return { region: region[i], turn: ((h % 5) - 2) * 4, step: (((h >>> 8) % 4) - 1.5) * 3.2 }
+    const hue = look && decks ? look.hue(decks[i]) + turns * REGION_TURNS[region[i]] : null
+    return { region: region[i], hue, turn: ((h % 5) - 2) * 4, step: (((h >>> 8) % 4) - 1.5) * 3.2 }
   })
 }
 
@@ -221,8 +250,9 @@ const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) *
 export function brainTopicColor(layout: BrainLayout, colors: readonly LobeColor[], topic: number | null): string {
   const lobe = topic === null ? undefined : layout.lobeOf.get(topic)
   if (lobe === undefined) return 'var(--brain-loose-neuron)'
-  const { region, turn } = colors[lobe]
-  return `hsl(calc(var(--brain-hue-${region + 1}, ${DEFAULT_HUES[region]}) + ${turn}) var(--brain-neuron-s, 62%) var(--brain-neuron-l, 42%))`
+  const { region, hue, turn } = colors[lobe]
+  const turned = hue === null ? `calc(var(--brain-hue-${region + 1}, ${DEFAULT_HUES[region]}) + ${turn})` : `${Math.round((((hue + turn) % 360) + 360) % 360)}`
+  return `hsl(${turned} var(--brain-neuron-s, 62%) var(--brain-neuron-l, 42%))`
 }
 
 export function brainScene(layout: BrainLayout, graph: CardGraph, options: SceneOptions = { bundled: () => true, strengths: () => null }): Scene {
@@ -232,7 +262,8 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   const topicsById = new Map(graph.topics.map((t) => [t.id, t]))
   const groupsById = new Map(graph.groups.map((g) => [g.id, g]))
   // anew after a lobe was moved by hand: it takes the color of where it lies
-  let colors = lobeColors(layout)
+  const colorsNow = (): LobeColor[] => lobeColors(layout, options.look, graph.nodes)
+  let colors = colorsNow()
   const bySize = [...discs].sort((a, b) => b.cards.length - a.cards.length || a.key - b.key)
   const groupsBySize = [...layout.groups.values()].sort((a, b) => (groupsById.get(b.id)?.size ?? 0) - (groupsById.get(a.id)?.size ?? 0) || a.id - b.id)
   const strongest = [...layout.pairs].sort((p, q) => q.edges.length - p.edges.length || p.a - q.a || p.b - q.b)
@@ -271,6 +302,8 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   let partPaths: Record<string, Path2D> | null = null
   // in world units
   const gyrus = GYRUS * layout.scale
+  // each deck's brain is furrowed in its own pattern
+  const seed = (options.look?.shown ?? 0) + 1
   const wave: Wave = { length: 2 * gyrus, amplitude: WINDING * gyrus }
   const windingReach = WINDING_REACH * wave.amplitude
   const cached = <K>(kept: Map<K, Path2D>, key: K, make: () => Path2D): Path2D => {
@@ -315,7 +348,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     // a wave's zero lines lie about half a wave apart: a wave is about two gyri long, in the picture's pixels
     const period = ((part === 'cerebrum' ? FURROWS.period : FOLIA.period) * gyrus * columns) / (box.right - box.left)
     // the cerebellum's in bows around where it meets the stem: its upper front
-    const field = part === 'cerebrum' ? waveField(columns, rows, period, 24, 1) : foliaField(columns, rows, period, { x: 0.1 * columns, y: 0 }, 2)
+    const field = part === 'cerebrum' ? waveField(columns, rows, period, 24, seed) : foliaField(columns, rows, period, { x: 0.1 * columns, y: 0 }, seed + 1)
     const lit = relief(field, columns, rows, period, FURROWS.width)
     const canvas = document.createElement('canvas')
     canvas.width = columns
@@ -470,19 +503,13 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     const level = (d: Disc): number => (d.group === null ? 1 : groupOpen.get(d.group)!)
     const focusLobe = focus === null ? undefined : layout.lobeOf.get(focus)
     const focusGroup = focus === null ? null : (layout.discs.get(focus)?.group ?? null)
-    const lobeColor = (i: number): string => {
-      const { region, turn, step } = colors[i]
-      return hsl(palette.hues[region] + turn, palette.lobe.s, palette.lobe.l + step)
-    }
+    const hueOf = ({ region, hue, turn }: LobeColor): number => (hue ?? palette.hues[region]) + turn
+    const lobeColor = (i: number): string => hsl(hueOf(colors[i]), palette.lobe.s, palette.lobe.l + colors[i].step)
     const foldColor = (key: number): string => {
-      const { region, turn, step } = colors[layout.lobeOf.get(key)!]
-      return hsl(palette.hues[region] + turn, palette.lobe.s + 4, palette.lobe.l + step + foldStep(key))
+      const color = colors[layout.lobeOf.get(key)!]
+      return hsl(hueOf(color), palette.lobe.s + 4, palette.lobe.l + color.step + foldStep(key))
     }
-    const neuronColor = (key: number): string => {
-      if (key === LOOSE) return palette.looseNeuron
-      const { region, turn } = colors[layout.lobeOf.get(key)!]
-      return hsl(palette.hues[region] + turn, palette.neuron.s, palette.neuron.l)
-    }
+    const neuronColor = (key: number): string => (key === LOOSE ? palette.looseNeuron : hsl(hueOf(colors[layout.lobeOf.get(key)!]), palette.neuron.s, palette.neuron.l))
     context.lineJoin = 'round'
     context.lineCap = 'round'
     const fibres: { route: Route; strength: number }[] = []
@@ -954,7 +981,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       drop() {
         if (disc && lobe.topics.length > 1) settleTopic(layout, key!)
         if (whole) settleLobe(layout, index)
-        colors = lobeColors(layout)
+        colors = colorsNow()
         reshaped()
       }
     }
@@ -993,7 +1020,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     return disc ? { x: disc.x, y: disc.y, r: disc.r, most: Math.max(2, 45 / disc.r) } : null
   }
 
-  return { bounds, draw, hit, describe, target, overlay, on, grab }
+  return { bounds, draw, hit, describe, target, overlay, on, grab, topicColor: (topic) => brainTopicColor(layout, colors, topic) }
 }
 
 export const brainView: GraphView<BrainLayout> = {
@@ -1004,6 +1031,5 @@ export const brainView: GraphView<BrainLayout> = {
   strengths: true,
   layout: brainSteps,
   positions: brainPositions,
-  scene: brainScene,
-  topicColor: (layout, topic) => brainTopicColor(layout, lobeColors(layout), topic)
+  scene: brainScene
 }

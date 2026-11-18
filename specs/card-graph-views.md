@@ -17,6 +17,10 @@ computer busy.
       bows; the furrows give way to the lobes' and folds' winding borders as one zooms in.
 - [ ] Lobes are colored by where they lie, in five regions; light and dark themes have their own colors. The list
       of topics shows the colors of the view in front.
+- [ ] Each deck's brain can be told from another's: its five regions in hues around the deck's own, which comes from
+      the deck's icon, else its nearest parent deck's icon, else is spread among its sibling decks; and its own
+      pattern of furrows. A deck with subdecks, and all decks, color each lobe near the hue of the subdeck (the
+      top-level deck) that holds most of its cards.
 - [ ] The same graph gives the same brain; from remembered places the topics stay where they were, and new ones
       find room. Rearrange lays out the view in front anew.
 - [ ] Zooming a graph too large to draw each frame shows the drawn picture scaled and draws it anew when the zooming
@@ -62,7 +66,9 @@ computer busy.
   meet; over the cerebrum, the zero lines of a sum of waves running every way, lit from the upper left as a relief,
   are made into a picture once and drawn scaled, about 0.1 s for all decks' cards. Their spacing follows the brain,
   not the number of topics.
-- The brain's colors are the `--brain-*` custom properties in `styles.css`, for light and dark.
+- The brain's colors are the `--brain-*` custom properties in `styles.css`, for light and dark; with a deck, the hues
+  come from `graph/deckLook.ts` and only saturation and lightness from there. An icon's hue is read by drawing the
+  emoji on a small canvas: the circular mean of its pixels' hues, weighted by chroma, unless it is all but grey.
 - `src/main/strength.ts`: a card's strength from its memory state and the time since its last answer, with its
   deck's FSRS parameters; `cards:strengths` gives them by card id, apart from the graph, and `cards:recent` when
   each card answered in the last three days was last answered.

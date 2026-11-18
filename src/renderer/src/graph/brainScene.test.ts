@@ -2,17 +2,21 @@ import { describe, expect, it } from 'vitest'
 import type { CardGraph } from '../../../shared/api'
 import { LOOSE } from '../graphLayout'
 import { brainLayout } from './brainLayout'
-import { brainScene, brainTopicColor, brainView, lobeColors } from './brainScene'
+import { brainScene, brainTopicColor, lobeColors } from './brainScene'
+import type { DeckLook } from './scene'
 
-/** `groups` groups of three linked topics of five linked cards each, plus `single` topics in no group and two loose cards. */
-function graph(groups: number, single = 1): CardGraph {
+/**
+ * `groups` groups of three linked topics of five linked cards each, plus `single` topics in no group and two loose cards;
+ * a topic's cards are in deck `deckOf(topic)`.
+ */
+function graph(groups: number, single = 1, deckOf: (topic: number) => number = () => 1): CardGraph {
   const nodes: CardGraph['nodes'] = []
   const edges: CardGraph['edges'] = []
   const topics: CardGraph['topics'] = []
   const count = groups * 3 + single
   for (let topic = 0; topic < count; topic++) {
     for (let i = 0; i < 5; i++) {
-      nodes.push({ id: topic * 100 + i + 1, deckId: 1, label: `card ${topic}/${i}`, topic })
+      nodes.push({ id: topic * 100 + i + 1, deckId: deckOf(topic), label: `card ${topic}/${i}`, topic })
       if (i > 0) edges.push({ source: topic * 100 + i, target: topic * 100 + i + 1, similarity: 0.6 })
     }
     const group = topic < groups * 3 ? Math.floor(topic / 3) : null
@@ -106,12 +110,34 @@ describe('lobeColors', () => {
   })
 
   it('gives a topic the color of its lobe, and the loose cards their own', () => {
-    const layout = brainLayout(graph(3))
+    const g3 = graph(3)
+    const layout = brainLayout(g3)
     const colors = lobeColors(layout)
     expect(brainTopicColor(layout, colors, 0)).toBe(brainTopicColor(layout, colors, 1))
     expect(brainTopicColor(layout, colors, 0)).not.toBe(brainTopicColor(layout, colors, 3))
     expect(brainTopicColor(layout, colors, 0)).toMatch(/^hsl\(calc\(var\(--brain-hue-\d, \d+\) \+ -?\d+\) /)
     expect(brainTopicColor(layout, colors, null)).toContain('--brain-loose-neuron')
-    expect(brainView.topicColor(layout, 0)).toBe(brainTopicColor(layout, colors, 0))
+    expect(brainScene(layout, g3).topicColor(0)).toBe(brainTopicColor(layout, colors, 0))
+  })
+
+  // decks 1 and 2 under deck 10, with hues 100 and 200
+  const look = (shown: number | null): DeckLook => ({ shown, hue: (deck) => (deck === 2 ? 200 : 100), under: (deck) => (shown === null ? 10 : deck) })
+  const turn = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180)
+
+  it('colors one deck\'s brain in hues around its own, a region apart from the next', () => {
+    const layout = brainLayout(graph(3))
+    const colors = lobeColors(layout, look(1), graph(3).nodes)
+    for (const color of colors) expect(turn(color.hue!, 100)).toBeLessThanOrEqual(55)
+    expect(new Set(colors.map((c) => Math.round(c.hue!))).size).toBe(4)
+    expect(brainTopicColor(layout, colors, 0)).toMatch(/^hsl\(\d+ var\(--brain-neuron-s/)
+  })
+
+  it('colors the lobes of several subdecks each near the hue of the subdeck holding most of its cards', () => {
+    const twoDecks = graph(4, 0, (topic) => (topic < 6 ? 1 : 2))
+    const layout = brainLayout(twoDecks)
+    const colors = lobeColors(layout, look(10), twoDecks.nodes)
+    layout.lobes.forEach((lobe, i) => expect(turn(colors[i].hue!, lobe.topics[0] < 6 ? 100 : 200)).toBeLessThanOrEqual(20))
+    // all decks: both under deck 10, one deck again
+    expect(lobeColors(layout, look(null), twoDecks.nodes).every((c) => turn(c.hue!, 100) <= 55)).toBe(true)
   })
 })

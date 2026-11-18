@@ -361,7 +361,8 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     hit,
     describe,
     target,
-    grab
+    grab,
+    topicColor: (topic) => topicColor(topic)
   }
 }
 
@@ -373,6 +374,5 @@ export const mapView: GraphView<GraphLayout> = {
   strengths: false,
   layout: layoutSteps,
   positions: discPositions,
-  scene: mapScene,
-  topicColor: (_layout, topic) => topicColor(topic)
+  scene: mapScene
 }

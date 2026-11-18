@@ -88,6 +88,8 @@ export interface Scene {
   describe(hit: Hit): string
   /** Where clicking it glides to; null for what is opened instead (a card). */
   target(hit: Hit): Target | null
+  /** A CSS color, for the list of topics beside the graph; null: the cards in no topic. */
+  topicColor(topic: number | null): string
 }
 
 /** By card id: 0 to 1, null for a card not studied yet (main/strength.ts). */
@@ -96,12 +98,23 @@ export type Strengths = ReadonlyMap<number, number | null>
 /** When each card answered in the last few days was last answered, in milliseconds since 1970, by card id. */
 export type Recent = ReadonlyMap<number, number>
 
+/** The deck a graph shows, and its decks' colors (deckLook.ts). */
+export interface DeckLook {
+  /** null: all decks */
+  shown: number | null
+  /** A deck's hue, in degrees. */
+  hue(deck: number): number
+  /** The deck right under the shown one (a top-level deck for all decks) that a deck lies in; the shown deck itself for it. */
+  under(deck: number): number
+}
+
 export interface SceneOptions {
   /** Whether links between two topics are drawn together as strands: the user's choice, read at each draw. */
   bundled: () => boolean
   /** null while they are not to be shown; read at each draw. */
   strengths: () => Strengths | null
   recent?: () => Recent | null
+  look?: DeckLook
 }
 
 export interface GraphView<L = unknown> {
@@ -118,6 +131,4 @@ export interface GraphView<L = unknown> {
   layout(graph: CardGraph, remembered: GraphPositions, variant: number): Generator<void, L>
   positions(layout: L): GraphPositions
   scene(layout: L, graph: CardGraphResult, options: SceneOptions): Scene
-  /** A CSS color, for the list of topics beside the graph; null: the cards in no topic. */
-  topicColor(layout: L, topic: number | null): string
 }

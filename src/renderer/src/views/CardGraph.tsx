@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ScanIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
-import { WORDS_METHOD, type CardGraphResult, type CardRecord, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
+import { WORDS_METHOD, type CardGraphResult, type CardRecord, type DeckInfo, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
 import { BrainLoader } from '../components/BrainLoader'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
 import { Modal } from '../components/Modal'
 import { DialogButtons, IconButton, Segmented } from '../components/ui'
 import styles from '../css/CardGraph.module.css'
+import { deckLook } from '../graph/deckLook'
 import { topicColor } from '../graph/mapScene'
 import { GRAPH_VIEWS, readView, viewOf } from '../graph/registry'
-import type { GraphView, Recent, Strengths } from '../graph/scene'
+import type { DeckLook, GraphView, Recent, Scene, Strengths } from '../graph/scene'
 import { createStage, ZOOM_STEP, type Stage } from '../graph/stage'
 import { useLoad } from '../hooks'
 import { readWords } from '../ignoredWords'
@@ -36,11 +37,13 @@ function progressText(progress: GraphProgress | null): string {
 
 export function CardGraph({
   deckId,
+  decks,
   onEditCard,
   onAnswered,
   notify
 }: {
   deckId: number | null
+  decks: DeckInfo[]
   onEditCard: (card: CardRecord) => void
   /** After a card was answered in practice mode. */
   onAnswered: () => void
@@ -95,6 +98,10 @@ export function CardGraph({
   const recentById = useLoad(() => window.api.recentAnswers(deckId), [deckId, answers], notify)
   const recent = useMemo(() => (recentById ? new Map(Object.entries(recentById).map(([id, at]) => [Number(id), at])) : null), [recentById])
   const [rearranged, setRearranged] = useState<Record<string, number>>({})
+  // anew only when an icon or the decks' tree changes, not with each count after an answer
+  const lookKey = decks.map((d) => `${d.id}:${d.parentId ?? ''}:${d.icon ?? ''}`).join('\n')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const look = useMemo(() => deckLook(decks, deckId), [lookKey, deckId])
 
   if (!graph) {
     return (
@@ -132,6 +139,7 @@ export function CardGraph({
         strengths={glow && view.strengths ? strengths : null}
         recent={glow && view.strengths ? recent : null}
         variant={rearranged[view.id] ?? 0}
+        look={look}
         onOpenCard={study}
         onColors={(color) => setColorOf(() => color)}
       />
@@ -294,6 +302,7 @@ function GraphCanvas({
   strengths,
   recent,
   variant,
+  look,
   onOpenCard,
   onColors
 }: {
@@ -308,6 +317,7 @@ function GraphCanvas({
   recent: Recent | null
   /** Changes when the user asks to lay this view out anew. */
   variant: number
+  look: DeckLook
   onOpenCard: (id: number) => void
   onColors: (color: (topic: number) => string) => void
 }) {
@@ -323,7 +333,7 @@ function GraphCanvas({
   const layouts = useRef(new WeakMap<CardGraphResult, Map<string, { variant: number; layout: unknown }>>())
   const lastVariant = useRef<Record<string, number>>({})
   const shownView = useRef<string | null>(null)
-  const shown = useRef<{ view: GraphView; layout: unknown; graph: CardGraphResult; deckId: number | null } | null>(null)
+  const shown = useRef<{ view: GraphView; layout: unknown; graph: CardGraphResult; deckId: number | null; scene: Scene } | null>(null)
   // while a large graph is being laid out
   const [laying, setLaying] = useState(false)
   const [fading, setFading] = useState(false)
@@ -345,7 +355,7 @@ function GraphCanvas({
         if (!now) return
         window.api.saveGraphPositions(now.deckId, now.graph.method, now.view.id, now.view.positions(now.layout)).catch((e: unknown) => console.error('Card graph:', e))
         // a lobe put elsewhere may have another color
-        colors.current((topic) => now.view.topicColor(now.layout, topic))
+        colors.current((topic) => now.scene.topicColor(topic))
       }
     })
     stage.current = made
@@ -383,9 +393,10 @@ function GraphCanvas({
     const reveal = (layout: unknown): void => {
       const show = (): void => {
         shownView.current = view.id
-        shown.current = { view, layout, graph, deckId }
-        stage.current?.show(view.scene(layout, graph, { bundled: () => bundledRef.current, strengths: () => strengthsRef.current, recent: () => recentRef.current }))
-        colors.current((topic) => view.topicColor(layout, topic))
+        const scene = view.scene(layout, graph, { bundled: () => bundledRef.current, strengths: () => strengthsRef.current, recent: () => recentRef.current, look })
+        shown.current = { view, layout, graph, deckId, scene }
+        stage.current?.show(scene)
+        colors.current((topic) => scene.topicColor(topic))
         setFading(false)
       }
       if (switching) timer = window.setTimeout(show, Math.max(0, FADE_MS - (performance.now() - began)))
@@ -429,7 +440,7 @@ function GraphCanvas({
       cancelAnimationFrame(frame)
       clearTimeout(timer)
     }
-  }, [graph, view, variant, deckId])
+  }, [graph, view, variant, deckId, look])
 
   return (
     <div className={styles.canvasArea}>
