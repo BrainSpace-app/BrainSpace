@@ -100,3 +100,13 @@ tccutil reset SpeechRecognition com.brainspace.speech
   [The app does not start](help:troubleshooting#the-app-does-not-start).
 - **Still stuck?** Start the AppImage from a terminal to see its error messages. Or use the `.deb` package
   instead, which installs everything it needs.
+
+## A notice says that BrainSpace has an update
+
+Once a day at most, BrainSpace asks GitHub for the latest release. It tells you when the release has breaking changes
+(a new major version, before 1.0 a new minor version) or fixes a security problem. Smaller updates stay quiet. Click
+View release to open the page with the downloads. Not now hides the notice for that release; the notice about a
+security fix comes back after three days.
+
+To stop the check, switch off Settings › Updates › Check for updates. Nothing from your decks or cards is sent either
+way.

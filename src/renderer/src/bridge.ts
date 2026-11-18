@@ -51,6 +51,7 @@ export const api: BrainSpaceApi = {
   mediaBase: call('app:mediaBase'),
   copyText: call('app:copyText'),
   openExternal: call('app:openExternal'),
+  checkForUpdate: call('app:checkForUpdate'),
 
   decks: call('decks:list'),
   recentDecks: call('decks:recent'),
