@@ -49,6 +49,8 @@ Newer patch and minor versions are left alone. Prereleases are not looked at, an
 The check runs at most once a day: the answer and its ETag are kept in the `updateCheckCache` setting, and after a day the
 request carries `If-None-Match`, so that an unchanged release is a 304, which does not count against GitHub's limit of 60
 requests an hour per address. Settings › Updates › Check for updates (`checkForUpdates`, on by default) switches it off.
+"Not now" hides the notice for that release; a notice about a security fix comes back three days later
+(`src/shared/updateNotice.ts`).
 
 The .deb's version is the SemVer version in Debian's order (`scripts/lib/debian.mjs`): `0.1.0-beta.1` becomes
 `0.1.0~beta.1`, which apt treats as older than `0.1.0`. Only versions that keep their SemVer order in dpkg are
