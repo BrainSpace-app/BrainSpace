@@ -1,6 +1,6 @@
 import type { Point } from '../edgeBundles'
 import { cameraOn, fitCamera, layerFor, layerPlace, seenBox, tweenCamera, worldAt, zoomAt } from './camera'
-import type { Camera, Hit, Scene, Size, Target, Theme } from './scene'
+import type { Camera, Grab, Hit, Scene, Size, Target, Theme } from './scene'
 
 // The card graph's stage: the canvas, the camera (pan, zoom, gliding) and the pointer, for whichever scene is shown.
 // A scene only draws itself and says what lies under a point (scene.ts).
@@ -43,6 +43,9 @@ const OVERLAY_MS = 2
 const MOTION_MS = 33
 const MOTION_MS_BEHIND = 66
 
+/** Holding the pointer still on a topic for this long, in milliseconds, picks it up to move it; a drag before that pans. */
+const HOLD_MS = 280
+
 /** A step of zooming by key or button, and of panning by key (pixels). */
 export const ZOOM_STEP = 1.4
 const PAN_STEP = 60
@@ -57,6 +60,8 @@ export interface StageHost {
   tip: HTMLElement
   /** A canvas over the scene's, for what moves (see the top of this file); without one nothing moves. */
   overlay?: HTMLCanvasElement
+  /** A topic or a group was moved by hand and put down. */
+  onMoved?(): void
 }
 
 export interface Stage {
@@ -166,7 +171,7 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       camera,
       theme: themeNow(),
       focus: focused,
-      hover: drag ? null : hovered,
+      hover: drag && !grabbed ? null : hovered,
       now,
       impulses: mayMove() ? (document.hasFocus() ? impulses : impulses >> 1) : 0,
       dirty: (left, top, right, bottom) => dirty.push(Math.floor(left), Math.floor(top), Math.ceil(right), Math.ceil(bottom))
@@ -363,6 +368,32 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   }
 
   let drag: { x: number; y: number; moved: boolean } | null = null
+  // what was picked up to be moved by hand: by holding the pointer still on it, or at once with alt held
+  let grabbed: Grab | null = null
+  let holding = 0
+  /** Picks up what lies at a point of the canvas, if the scene lets it be moved. */
+  function pickUp(at: Point): void {
+    holding = 0
+    if (!drag || drag.moved || !scene?.grab) return
+    const found = under(at)
+    grabbed = found && scene.grab(found, worldAt(camera, size, at.x, at.y))
+    if (!grabbed) return
+    fitting = false
+    host.tip.hidden = true
+    hovered = found
+    canvas.style.cursor = 'grabbing'
+    wake()
+  }
+  /** Puts down what was picked up. */
+  function putDown(): void {
+    if (!grabbed) return
+    grabbed.drop()
+    grabbed = null
+    canvas.style.cursor = ''
+    redraw()
+    wake()
+    host.onMoved?.()
+  }
   const onDown = (e: PointerEvent): void => {
     cancelAnimationFrame(animation)
     measure()
@@ -370,14 +401,25 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     canvas.setPointerCapture(e.pointerId)
     // for the keys (WebKit does not focus a canvas on a click)
     canvas.focus({ preventScroll: true })
+    const at = pointOf(e)
+    clearTimeout(holding)
+    if (e.altKey) pickUp(at)
+    else holding = window.setTimeout(() => pickUp(at), HOLD_MS)
   }
   const onMove = (e: PointerEvent): void => {
+    if (grabbed) {
+      const at = pointOf(e)
+      grabbed.move(worldAt(camera, size, at.x, at.y))
+      redraw()
+      return
+    }
     if (drag) {
       const dx = e.clientX - drag.x
       const dy = e.clientY - drag.y
       if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 2) {
         drag.moved = true
         fitting = false
+        clearTimeout(holding)
         tip(null, null)
       }
       if (!drag.moved) return
@@ -391,8 +433,15 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     if (!looking) looking = requestAnimationFrame(look)
   }
   const onUp = (e: PointerEvent): void => {
-    const clicked = drag && !drag.moved
+    clearTimeout(holding)
+    const clicked = drag && !drag.moved && !grabbed
     drag = null
+    if (grabbed) {
+      putDown()
+      // what is under the pointer now
+      pointer = pointOf(e)
+      if (!looking) looking = requestAnimationFrame(look)
+    }
     if (!clicked || !scene) return
     const found = under(pointOf(e))
     if (found) {
@@ -406,7 +455,9 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     }
   }
   const onCancel = (): void => {
+    clearTimeout(holding)
     drag = null
+    putDown()
   }
   const onEnter = (): void => measure()
   const onLeave = (): void => {
@@ -487,6 +538,8 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   return {
     show(next) {
       cancelAnimationFrame(animation)
+      clearTimeout(holding)
+      grabbed = null
       scene = next
       fitting = true
       tip(null, null)
@@ -514,6 +567,7 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       cancelAnimationFrame(looking)
       cancelAnimationFrame(ticking)
       clearTimeout(settle)
+      clearTimeout(holding)
       // the drawn scene's memory at once, not at the next garbage collection
       layer.width = layer.height = 0
       observer.disconnect()

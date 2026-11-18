@@ -1,12 +1,12 @@
 import type { CardGraph, CardGraphEdge } from '../../../shared/api'
 import { BUNDLE_STRENGTH, bundledPath, linkMiddles, strandWidth, type Point } from '../edgeBundles'
 import { CARD_RADIUS, groupOpenness, layoutCards, LOOSE, mix, openness, type Box, type Disc, type Pair } from '../graphLayout'
-import { brainPositions, brainSteps, type BrainLayout, type Lobe } from './brainLayout'
+import { brainPositions, brainSteps, moveLobe, moveTopic, settleLobe, settleTopic, type BrainLayout, type Lobe } from './brainLayout'
 import { BRAIN_PARTS, boxOf, contains } from './brainOutline'
 import { meets } from './mapScene'
 import { inset, inside } from './powerCells'
 import { impulsesAt } from './pulses'
-import type { Camera, DrawContext, GraphView, Hit, OverlayContext, Scene, SceneEvent, SceneOptions, Strengths, Target, Theme } from './scene'
+import type { Camera, DrawContext, Grab, GraphView, Hit, OverlayContext, Scene, SceneEvent, SceneOptions, Strengths, Target, Theme } from './scene'
 
 // The brain: the card graph as one brain, in the same levels as the map. Far out, each group of topics is a lobe
 // with its name; a lobe opens into its topics, the folds, as it grows on screen, and a fold into its cards, the
@@ -242,7 +242,8 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   const cardsById = new Map(graph.nodes.map((n) => [n.id, n]))
   const topicsById = new Map(graph.topics.map((t) => [t.id, t]))
   const groupsById = new Map(graph.groups.map((g) => [g.id, g]))
-  const colors = lobeColors(layout)
+  // anew after a lobe was moved by hand: it takes the color of where it lies
+  let colors = lobeColors(layout)
   // larger topics are named first
   const bySize = [...discs].sort((a, b) => b.cards.length - a.cards.length || a.key - b.key)
   const groupsBySize = [...layout.groups.values()].sort((a, b) => (groupsById.get(b.id)?.size ?? 0) - (groupsById.get(a.id)?.size ?? 0) || a.id - b.id)
@@ -269,7 +270,9 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   }
 
   // the boxes of the lobes' and topics' cells, to skip what is out of view and to find what lies at a point
-  const lobeBoxes = layout.lobes.map((lobe) => (lobe.cell.length ? boxOf(lobe.cell) : { left: 0, right: 0, top: 0, bottom: 0 }))
+  const boxesNow = (): Box[] => layout.lobes.map((lobe) => (lobe.cell.length ? boxOf(lobe.cell) : { left: 0, right: 0, top: 0, bottom: 0 }))
+  // anew after lobes or topics were moved by hand, like the paths below
+  let lobeBoxes = boxesNow()
   const partBoxes = Object.fromEntries(BRAIN_PARTS.map((part) => [part, boxOf(layout.parts[part])])) as Record<(typeof BRAIN_PARTS)[number], Box>
   const bounds: Box = {
     left: Math.min(...BRAIN_PARTS.map((p) => partBoxes[p].left)),
@@ -792,6 +795,48 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     return moving || bursts.length > 0 || ripples.length > 0
   }
 
+  /** After lobes or topics were moved by hand: their cells have other shapes. */
+  const reshaped = (): void => {
+    lobeBoxes = boxesNow()
+    lobePaths.clear()
+    foldPaths.clear()
+  }
+
+  /**
+   * Picks up a lobe (a closed one, or a topic that is its own lobe) to move it within the cerebrum, or a topic of an
+   * open lobe (also by one of its cards) to move it within its lobe; pulled out of its lobe, a topic takes the whole
+   * lobe along. The cards like no other stay in the cerebellum.
+   */
+  function grab(under: Hit, at: Point): Grab | null {
+    const key = under.kind === 'card' ? layout.keyOf.get(under.id) : under.kind === 'topic' ? under.key : undefined
+    const index = under.kind === 'group' ? lobeOfGroup.get(under.id) : key === undefined ? undefined : layout.lobeOf.get(key)
+    if (index === undefined) return null
+    const lobe = layout.lobes[index]
+    const disc = key === undefined ? undefined : layout.discs.get(key)
+    let whole = !disc || lobe.topics.length === 1
+    const held = whole ? lobe : disc!
+    // where what is held lies from the pointer
+    let [x, y] = [held.x - at.x, held.y - at.y]
+    return {
+      move(to) {
+        if (!whole && Math.hypot(to.x + x - lobe.x, to.y + y - lobe.y) > lobe.r) {
+          // out of its lobe: from here on the lobe follows
+          whole = true
+          ;[x, y] = [lobe.x - to.x, lobe.y - to.y]
+        }
+        if (whole) moveLobe(layout, index, { x: to.x + x, y: to.y + y })
+        else moveTopic(layout, key!, { x: to.x + x, y: to.y + y })
+        reshaped()
+      },
+      drop() {
+        if (disc && lobe.topics.length > 1) settleTopic(layout, key!)
+        if (whole) settleLobe(layout, index)
+        colors = lobeColors(layout)
+        reshaped()
+      }
+    }
+  }
+
   /** A click ripples; choosing a topic sends an impulse to each topic it is linked to, the strongest links first. */
   function on(event: SceneEvent): void {
     if (event.type === 'click') {
@@ -826,7 +871,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     return disc ? { x: disc.x, y: disc.y, r: disc.r, most: Math.max(2, 45 / disc.r) } : null
   }
 
-  return { bounds, draw, hit, describe, target, overlay, on }
+  return { bounds, draw, hit, describe, target, overlay, on, grab }
 }
 
 /** The brain as a view of the card graph. */

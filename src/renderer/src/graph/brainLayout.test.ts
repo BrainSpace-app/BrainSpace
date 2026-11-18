@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CardGraph } from '../../../shared/api'
 import { LOOSE, topicRadius } from '../graphLayout'
-import { brainLayout, brainPositions, type BrainLayout } from './brainLayout'
+import { brainLayout, brainPositions, moveLobe, moveTopic, settleLobe, settleTopic, type BrainLayout } from './brainLayout'
 import { contains, polygonArea } from './brainOutline'
 import { inside } from './powerCells'
 
@@ -182,5 +182,63 @@ describe('brainLayout', () => {
     const large = brainLayout(graph(1200, sizes, 5, 400, 3))
     expect(large.discs.size).toBe(1201)
     check(large, 3)
+  })
+})
+
+describe('moving by hand', () => {
+  it('moves a lobe with its topics, keeps it in the cerebrum, and lets the others make room', () => {
+    const layout = brainLayout(graph(40, sizes, 4, 12))
+    const [lobe, other] = [layout.lobes[0], layout.lobes[5]]
+    const before = lobe.topics.map((key) => ({ x: layout.discs.get(key)!.x - lobe.x, y: layout.discs.get(key)!.y - lobe.y }))
+    // onto another lobe (as far as it stays inside the brain there)
+    moveLobe(layout, 0, { x: other.x, y: other.y })
+    expect(Math.hypot(lobe.x - other.x, lobe.y - other.y)).toBeLessThan(lobe.r)
+    lobe.topics.forEach((key, i) => {
+      expect(layout.discs.get(key)!.x - lobe.x).toBeCloseTo(before[i].x)
+      expect(layout.discs.get(key)!.y - lobe.y).toBeCloseTo(before[i].y)
+    })
+    const put = { x: lobe.x, y: lobe.y }
+    settleLobe(layout, 0)
+    // it stays where it was put; the other one made room
+    expect(lobe.x).toBeCloseTo(put.x)
+    expect(lobe.y).toBeCloseTo(put.y)
+    expect(Math.hypot(lobe.x - other.x, lobe.y - other.y)).toBeGreaterThan(lobe.r + other.r - 1.5)
+    check(layout, 2)
+
+    // far outside the brain: it stays inside
+    moveLobe(layout, 0, { x: -5000, y: -5000 })
+    settleLobe(layout, 0)
+    check(layout, 2)
+  })
+
+  it('moves a topic within its lobe, and lets the lobe\'s other topics make room', () => {
+    const layout = brainLayout(graph(40, sizes, 4, 12))
+    const lobe = layout.lobes[2]
+    const [key, onto] = [lobe.topics[0], lobe.topics[1]]
+    const places = new Map([...layout.discs.values()].map((d) => [d.key, { x: d.x, y: d.y }]))
+    moveTopic(layout, key, layout.discs.get(onto)!)
+    settleTopic(layout, key)
+    check(layout, 2)
+    // only its own lobe's topics moved
+    for (const disc of layout.discs.values()) {
+      if (!lobe.topics.includes(disc.key)) expect(disc).toMatchObject(places.get(disc.key)!)
+    }
+    // far away: it stays in its lobe
+    moveTopic(layout, key, { x: lobe.x + 10_000, y: lobe.y })
+    settleTopic(layout, key)
+    const disc = layout.discs.get(key)!
+    expect(Math.hypot(disc.x - lobe.x, disc.y - lobe.y) + disc.r).toBeLessThanOrEqual(lobe.r)
+    check(layout, 2)
+  })
+
+  it('remembers the places it was moved to', () => {
+    const g = graph(40, sizes, 4, 12)
+    const layout = brainLayout(g)
+    moveLobe(layout, 0, { x: layout.lobes[7].x, y: layout.lobes[7].y })
+    settleLobe(layout, 0)
+    const moved = brainPositions(layout)
+    const again = brainPositions(brainLayout(g, moved))
+    // in outline units: the brain is about 100 wide
+    for (const key of Object.keys(moved)) expect(Math.hypot(again[key][0] - moved[key][0], again[key][1] - moved[key][1]), `topic ${key}`).toBeLessThan(4)
   })
 })

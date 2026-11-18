@@ -237,25 +237,64 @@ export function prepare(graph: CardGraph): Prepared {
   return { keyOf, members, inner, pairs, nodes, degree }
 }
 
+/** Where the strand between two discs and their single links can be drawn: around both, and their groups' middles. */
+function pairBox(da: Disc, db: Disc, groupMiddles: ReadonlyMap<number, Point>): Box {
+  const points = [da, db, ...[da.group, db.group].flatMap((g) => (g === null ? [] : [groupMiddles.get(g)!]))]
+  const pad = Math.max(da.r, db.r)
+  return {
+    left: Math.min(...points.map((p) => p.x)) - pad,
+    top: Math.min(...points.map((p) => p.y)) - pad,
+    right: Math.max(...points.map((p) => p.x)) + pad,
+    bottom: Math.max(...points.map((p) => p.y)) + pad
+  }
+}
+
+/**
+ * Brings up to date what follows from the discs' places, after some were moved by hand: the groups' middles and
+ * areas, and the strands' boxes. In place: what holds on to the layout's parts keeps them.
+ */
+export function replaced(layout: GraphLayout): void {
+  const middles = centres([...layout.discs.values()], (d) => d.group)
+  for (const [group, middle] of middles) layout.groupMiddles.set(group, middle)
+  for (const area of layout.groups.values()) {
+    const middle = middles.get(area.id)
+    if (middle) Object.assign(area, middle)
+    area.r = 0
+  }
+  for (const disc of layout.discs.values()) {
+    const area = disc.group === null ? undefined : layout.groups.get(disc.group)
+    if (area) area.r = Math.max(area.r, Math.hypot(disc.x - area.x, disc.y - area.y) + disc.r)
+  }
+  for (const pair of layout.pairs) pair.box = pairBox(layout.discs.get(pair.a)!, layout.discs.get(pair.b)!, layout.groupMiddles)
+}
+
+/**
+ * After discs were put somewhere by hand: the discs they overlap now make room, each staying near where it was, while
+ * the moved ones stay where they were put.
+ */
+export function makeRoom(layout: GraphLayout, moved: readonly number[]): void {
+  const put = new Set(moved)
+  const discs = [...layout.discs.values()]
+  const nodes: TopicNode[] = discs.map((d) => ({ key: d.key, r: d.r, group: d.group, x: d.x, y: d.y, ...(put.has(d.key) ? { fx: d.x, fy: d.y } : {}) }))
+  const home = new Map(nodes.map((n) => [n.key, [n.x!, n.y!] as const]))
+  const simulation = forceSimulation(nodes)
+    .stop()
+    .alpha(0.3)
+    .force('collide', forceCollide<TopicNode>((n) => n.r + 4).iterations(2))
+    .force('x', forceX<TopicNode>((n) => home.get(n.key)![0]).strength(0.3))
+    .force('y', forceY<TopicNode>((n) => home.get(n.key)![1]).strength(0.3))
+  for (let i = 0; i < 40; i++) simulation.tick()
+  nodes.forEach((n, i) => {
+    discs[i].x = n.x!
+    discs[i].y = n.y!
+  })
+  replaced(layout)
+}
+
 /** The layout of discs that have their places: the strands between them, and the groups of topics as areas. */
 export function finish({ keyOf, inner, pairs: topicPairs }: Prepared, discs: Map<number, Disc>): GraphLayout {
   const groupMiddles = centres([...discs.values()], (d) => d.group)
-  const pairs = topicPairs.map(({ a, b, edges }): Pair => {
-    const [da, db] = [discs.get(a)!, discs.get(b)!]
-    const points = [da, db, ...[da.group, db.group].flatMap((g) => (g === null ? [] : [groupMiddles.get(g)!]))]
-    const pad = Math.max(da.r, db.r)
-    return {
-      a,
-      b,
-      edges,
-      box: {
-        left: Math.min(...points.map((p) => p.x)) - pad,
-        top: Math.min(...points.map((p) => p.y)) - pad,
-        right: Math.max(...points.map((p) => p.x)) + pad,
-        bottom: Math.max(...points.map((p) => p.y)) + pad
-      }
-    }
-  })
+  const pairs = topicPairs.map(({ a, b, edges }): Pair => ({ a, b, edges, box: pairBox(discs.get(a)!, discs.get(b)!, groupMiddles) }))
   const groups = new Map<number, Area>()
   for (const disc of discs.values()) {
     if (disc.group === null) continue

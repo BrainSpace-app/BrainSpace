@@ -1,7 +1,7 @@
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationLinkDatum, type SimulationNodeDatum } from 'd3-force'
 import type { CardGraph, GraphPositions } from '../../../shared/api'
 import type { Point } from '../edgeBundles'
-import { finish, LOOSE, mix, prepare, sunflower, topicRadius, type Disc, type GraphLayout } from '../graphLayout'
+import { finish, LOOSE, mix, prepare, replaced, sunflower, topicRadius, type Disc, type GraphLayout } from '../graphLayout'
 import { BACK_UNDERSIDE, boxOf, brainField, brainPolygon, CEREBELLUM_ANCHOR, contains, polygonArea, type BrainPart } from './brainOutline'
 import { powerCell } from './powerCells'
 
@@ -392,29 +392,166 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
   if (loose) discs.set(LOOSE, { key: LOOSE, ...inCerebellum(cerebellumField.pole), r: looseRadius, cards: loose, group: null })
 
   // 7. the cerebrum divided among the lobes, and each lobe among its topics
-  const box = boxOf(parts.cerebrum)
+  const lobes: Lobe[] = units.map((unit) => ({ group: unit.group, topics: unit.members.map((m) => m.key), x: unit.x, y: unit.y, r: unit.r, cell: [] }))
+  const lobeOf = new Map(lobes.flatMap((lobe, i) => lobe.topics.map((key) => [key, i] as const)))
+  const layout: BrainLayout = { ...finish(prepared, discs), scale, parts, lobes, lobeOf, cells: new Map() }
+  for (let from = 0; from < lobes.length; from += 32) {
+    divide(layout, (i) => i >= from && i < from + 32)
+    yield
+  }
+  return layout
+}
+
+/** A box around the cerebrum with room to spare: what the lobes' cells are cut from. */
+function wholeOf(layout: BrainLayout): Point[] {
+  const box = boxOf(layout.parts.cerebrum)
   const room = 0.1 * Math.max(box.right - box.left, box.bottom - box.top) + 1
-  const whole = [
+  return [
     { x: box.left - room, y: box.top - room },
     { x: box.right + room, y: box.top - room },
     { x: box.right + room, y: box.bottom + room },
     { x: box.left - room, y: box.bottom + room }
   ]
-  const lobes: Lobe[] = []
-  const lobeOf = new Map<number, number>()
-  const cells = new Map<number, Point[]>()
-  for (let i = 0; i < units.length; i++) {
-    const unit = units[i]
-    const cell = powerCell(i, units, whole)
-    lobes.push({ group: unit.group, topics: unit.members.map((m) => m.key), x: unit.x, y: unit.y, r: unit.r, cell })
-    const sites = unit.members.map((m) => ({ x: unit.x + m.x, y: unit.y + m.y, r: m.r }))
-    unit.members.forEach((m, j) => {
-      lobeOf.set(m.key, i)
-      cells.set(m.key, sites.length === 1 ? cell : powerCell(j, sites, cell))
-    })
-    if (i % 32 === 31) yield
+}
+
+/** Divides a lobe's cell among its topics. */
+function fold(layout: BrainLayout, index: number): void {
+  const lobe = layout.lobes[index]
+  const sites = lobe.topics.map((key) => layout.discs.get(key)!)
+  lobe.topics.forEach((key, j) => layout.cells.set(key, sites.length === 1 ? lobe.cell : powerCell(j, sites, lobe.cell)))
+}
+
+/** Divides the cerebrum among the lobes, and each lobe among its topics, anew: all lobes, or only `which`. */
+function divide(layout: BrainLayout, which: (lobe: number) => boolean = () => true): void {
+  const whole = wholeOf(layout)
+  layout.lobes.forEach((lobe, i) => {
+    if (!which(i)) return
+    lobe.cell = powerCell(i, layout.lobes, whole)
+    fold(layout, i)
+  })
+}
+
+/** Lobes within this many of a moved lobe's radii (and of the mean lobe's) get new cells while it is moved; all once it is put down. */
+const NEAR = 5
+
+/**
+ * Moves a lobe by hand: its middle to a place, kept inside the cerebrum, its topics with it. The cells of the lobes
+ * around it follow at once (`settleLobe` then makes all anew).
+ */
+export function moveLobe(layout: BrainLayout, index: number, to: Point): void {
+  const lobe = layout.lobes[index]
+  const field = brainField('cerebrum')
+  const from = { x: lobe.x, y: lobe.y }
+  let { x, y } = to
+  // pushed inward while it reaches over the edge
+  for (let i = 0; i < 12; i++) {
+    const over = lobe.r - field.at(x / layout.scale, y / layout.scale) * layout.scale
+    if (over <= 0.25) break
+    const inward = field.gradient(x / layout.scale, y / layout.scale)
+    x += inward.x * over
+    y += inward.y * over
   }
-  return { ...finish(prepared, discs), scale, parts, lobes, lobeOf, cells }
+  for (const key of lobe.topics) {
+    const disc = layout.discs.get(key)!
+    disc.x += x - lobe.x
+    disc.y += y - lobe.y
+  }
+  lobe.x = x
+  lobe.y = y
+  const mean = layout.lobes.reduce((sum, l) => sum + l.r, 0) / layout.lobes.length
+  const reach = NEAR * (lobe.r + mean)
+  divide(layout, (i) => {
+    const other = layout.lobes[i]
+    return i === index || Math.hypot(other.x - x, other.y - y) < reach + other.r || Math.hypot(other.x - from.x, other.y - from.y) < reach + other.r
+  })
+  replaced(layout)
+}
+
+/** After a lobe was moved by hand: the lobes it overlaps now make room, each staying near where it was, and inside. */
+export function settleLobe(layout: BrainLayout, index: number): void {
+  const field = brainField('cerebrum')
+  const { scale, lobes } = layout
+  type Node = SimulationNodeDatum & { i: number; r: number; x: number; y: number }
+  const nodes: Node[] = lobes.map((lobe, i) => ({ i, r: lobe.r, x: lobe.x, y: lobe.y, ...(i === index ? { fx: lobe.x, fy: lobe.y } : {}) }))
+  const simulation = forceSimulation(nodes)
+    .stop()
+    .alpha(0.5)
+    .alphaDecay(0)
+    .force('collide', forceCollide<Node>((n) => n.r + 0.5).iterations(3))
+    .force('contain', () => {
+      for (const node of nodes) {
+        if (node.i === index) continue
+        const over = node.r - field.at(node.x / scale, node.y / scale) * scale
+        if (over <= 0) continue
+        const inward = field.gradient(node.x / scale, node.y / scale)
+        node.vx! += inward.x * over
+        node.vy! += inward.y * over
+      }
+    })
+    .force('x', forceX<Node>((n) => lobes[n.i].x).strength(0.05))
+    .force('y', forceY<Node>((n) => lobes[n.i].y).strength(0.05))
+  for (let i = 0; i < 50; i++) simulation.tick()
+  nodes.forEach((node, i) => {
+    const lobe = lobes[i]
+    for (const key of lobe.topics) {
+      const disc = layout.discs.get(key)!
+      disc.x += node.x - lobe.x
+      disc.y += node.y - lobe.y
+    }
+    lobe.x = node.x
+    lobe.y = node.y
+  })
+  divide(layout)
+  replaced(layout)
+}
+
+/** Moves a topic by hand within its lobe: to a place, kept inside the lobe's circle. Its lobe's folds follow at once. */
+export function moveTopic(layout: BrainLayout, key: number, to: Point): void {
+  const index = layout.lobeOf.get(key)
+  const disc = layout.discs.get(key)
+  if (index === undefined || !disc) return
+  const lobe = layout.lobes[index]
+  let [x, y] = [to.x - lobe.x, to.y - lobe.y]
+  const most = Math.max(0, lobe.r - GAP - disc.r)
+  const far = Math.hypot(x, y)
+  if (far > most) [x, y] = [(x * most) / far, (y * most) / far]
+  disc.x = lobe.x + x
+  disc.y = lobe.y + y
+  fold(layout, index)
+  replaced(layout)
+}
+
+/** After a topic was moved by hand: its lobe's other topics make room, each staying near where it was, and in the lobe. */
+export function settleTopic(layout: BrainLayout, key: number): void {
+  const index = layout.lobeOf.get(key)
+  if (index === undefined) return
+  const lobe = layout.lobes[index]
+  const discs = lobe.topics.map((topic) => layout.discs.get(topic)!)
+  type Node = SimulationNodeDatum & { i: number; r: number; x: number; y: number }
+  const nodes: Node[] = discs.map((disc, i) => ({ i, r: disc.r, x: disc.x, y: disc.y, ...(disc.key === key ? { fx: disc.x, fy: disc.y } : {}) }))
+  const simulation = forceSimulation(nodes)
+    .stop()
+    .alpha(0.5)
+    .alphaDecay(0)
+    .force('collide', forceCollide<Node>((n) => n.r + PAD / 2).iterations(3))
+    .force('within', () => {
+      for (const node of nodes) {
+        const far = Math.hypot(node.x - lobe.x, node.y - lobe.y)
+        const over = far + node.r - (lobe.r - GAP)
+        if (over <= 0 || far < 1e-6 || discs[node.i].key === key) continue
+        node.vx! -= ((node.x - lobe.x) / far) * over
+        node.vy! -= ((node.y - lobe.y) / far) * over
+      }
+    })
+    .force('x', forceX<Node>((n) => discs[n.i].x).strength(0.05))
+    .force('y', forceY<Node>((n) => discs[n.i].y).strength(0.05))
+  for (let i = 0; i < 50; i++) simulation.tick()
+  nodes.forEach((node, i) => {
+    discs[i].x = node.x
+    discs[i].y = node.y
+  })
+  fold(layout, index)
+  replaced(layout)
 }
 
 /** Where the topics lie now, to remember for the next time: in the outline's units, so a brain that grew keeps its arrangement. */

@@ -310,6 +310,8 @@ function GraphCanvas({
   // the variant each view was last laid out with: a new one means the user asked to lay it out anew
   const lastVariant = useRef<Record<string, number>>({})
   const shownView = useRef<string | null>(null)
+  // what is shown now, to remember its places when the user moves a topic by hand
+  const shown = useRef<{ view: GraphView; layout: unknown; graph: CardGraphResult; deckId: number | null } | null>(null)
   // while a large graph is being laid out
   const [laying, setLaying] = useState(false)
   // while the view before fades out
@@ -324,7 +326,18 @@ function GraphCanvas({
 
   // the stage lives as long as the canvas; the effects below show it the graph
   useEffect(() => {
-    const made = createStage(canvasRef.current!, { onOpenCard: (id) => openCard.current(id), tip: tipRef.current!, overlay: overlayRef.current! })
+    const made = createStage(canvasRef.current!, {
+      onOpenCard: (id) => openCard.current(id),
+      tip: tipRef.current!,
+      overlay: overlayRef.current!,
+      onMoved: () => {
+        const now = shown.current
+        if (!now) return
+        window.api.saveGraphPositions(now.deckId, now.graph.method, now.view.id, now.view.positions(now.layout)).catch((e: unknown) => console.error('Card graph:', e))
+        // a lobe put elsewhere may have another color
+        colors.current((topic) => now.view.topicColor(now.layout, topic))
+      }
+    })
     stage.current = made
     return () => {
       made.destroy()
@@ -359,6 +372,7 @@ function GraphCanvas({
     const reveal = (layout: unknown): void => {
       const show = (): void => {
         shownView.current = view.id
+        shown.current = { view, layout, graph, deckId }
         stage.current?.show(view.scene(layout, graph, { bundled: () => bundledRef.current, strengths: () => strengthsRef.current }))
         colors.current((topic) => view.topicColor(layout, topic))
         setFading(false)

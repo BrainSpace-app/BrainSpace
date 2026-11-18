@@ -75,6 +75,14 @@ export interface OverlayContext {
   dirty: (left: number, top: number, right: number, bottom: number) => void
 }
 
+/** A part of the scene picked up to be moved by hand. */
+export interface Grab {
+  /** Moves it so that the point it was picked up at lies at this point of the world. */
+  move: (to: Point) => void
+  /** Puts it down: what it overlaps now makes room. */
+  drop: () => void
+}
+
 /** What happened on the stage that a scene may answer with motion. */
 export type SceneEvent = { type: 'click'; hit: Hit; now: number } | { type: 'focus'; topic: number | null; now: number }
 
@@ -89,6 +97,8 @@ export interface Scene {
   overlay?(o: OverlayContext): boolean
   /** A card or topic was clicked, or a topic chosen. */
   on?(event: SceneEvent): void
+  /** Picks up what lies at a point of the world, to move it by hand; null for what cannot be moved. */
+  grab?(hit: Hit, at: Point): Grab | null
   /** What lies at a point of the world, for a view at this zoom whose shorter side is `viewSize` pixels. */
   hit(world: Point, camera: Camera, viewSize: number): Hit | null
   /** The tooltip for what lies under the pointer. */

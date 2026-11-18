@@ -7,14 +7,16 @@ import {
   layoutCards,
   layoutSteps,
   LOOSE,
+  makeRoom,
   openness,
+  replaced,
   type Area,
   type Box,
   type Disc,
   type GraphLayout,
   type Pair
 } from '../graphLayout'
-import type { Camera, DrawContext, GraphView, Hit, Scene, SceneOptions, Target } from './scene'
+import type { Camera, DrawContext, Grab, GraphView, Hit, Scene, SceneOptions, Target } from './scene'
 
 // The map: similar cards close together and linked, colored by topic, in levels. Zoomed out, each topic is a disc and
 // the links between two topics one strand; a disc opens into its cards as it grows on screen (graphLayout.ts).
@@ -99,14 +101,17 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
   // the names' widths, by font and text: measuring is slow
   const widths = new Map<string, number>()
 
-  const bounds: Box = discs.length
-    ? {
-        left: Math.min(...discs.map((d) => d.x - d.r)),
-        right: Math.max(...discs.map((d) => d.x + d.r)),
-        top: Math.min(...discs.map((d) => d.y - d.r)),
-        bottom: Math.max(...discs.map((d) => d.y + d.r))
-      }
-    : { left: -1, right: 1, top: -1, bottom: 1 }
+  const boundsNow = (): Box =>
+    discs.length
+      ? {
+          left: Math.min(...discs.map((d) => d.x - d.r)),
+          right: Math.max(...discs.map((d) => d.x + d.r)),
+          top: Math.min(...discs.map((d) => d.y - d.r)),
+          bottom: Math.max(...discs.map((d) => d.y + d.r))
+        }
+      : { left: -1, right: 1, top: -1, bottom: 1 }
+  // anew after discs were moved by hand
+  let bounds = boundsNow()
 
   const middlesOf = (a: Disc, b: Disc): Point[] =>
     linkMiddles(
@@ -354,7 +359,40 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     return disc ? { x: disc.x, y: disc.y, r: disc.r, most: Math.max(2, 45 / disc.r) } : null
   }
 
-  return { bounds, draw, hit, describe, target }
+  /** Picks up a topic's disc (also by one of its cards), or all discs of a closed group, to move them. */
+  function grab(under: Hit, at: Point): Grab | null {
+    const keys = under.kind === 'group' ? (layout.groups.get(under.id)?.topics ?? []) : [under.kind === 'card' ? layout.keyOf.get(under.id)! : under.key]
+    const held = keys.flatMap((key) => {
+      const disc = layout.discs.get(key)
+      return disc ? [{ disc, x: disc.x - at.x, y: disc.y - at.y }] : []
+    })
+    if (!held.length) return null
+    return {
+      move(to) {
+        for (const { disc, x, y } of held) {
+          disc.x = to.x + x
+          disc.y = to.y + y
+        }
+        replaced(layout)
+        bounds = boundsNow()
+      },
+      drop() {
+        makeRoom(layout, keys)
+        bounds = boundsNow()
+      }
+    }
+  }
+
+  return {
+    get bounds() {
+      return bounds
+    },
+    draw,
+    hit,
+    describe,
+    target,
+    grab
+  }
 }
 
 /** The map as a view of the card graph. */
