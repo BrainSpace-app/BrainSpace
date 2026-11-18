@@ -194,6 +194,31 @@ describe('sync in the app', () => {
     expect(keychain.values.size).toBe(1)
   })
 
+  it('takes over settings from when there was one target only, with the key in the keychain', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    await a.sync.stop()
+    const { device: id, cloud } = a.service.settings()[SYNC_SETTING] as { device: string; cloud: { vault: string; lastSync: number } }
+    const keychain = new MemorySecrets()
+    await keychain.set(`${id}/cloud`, JSON.stringify({ vault: cloud.vault, password: null, tokens: null }))
+    a.service.setSetting(SYNC_SETTING, { device: id, target: folder(), vault: null, lastSync: cloud.lastSync, encrypted: true, keychain: true })
+
+    const again = device('a', keychain)
+    again.service.addCard({ deckId: 1, front: 'after the update', back: 'x', tags: '' })
+    expect((await again.sync.now()).cloud).toMatchObject({ encrypted: true, error: null, secretsInDatabase: false })
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: 'correct horse battery' })
+    expect(fronts(b)).toEqual(['after the update', 'secret'])
+
+    // without the key the encrypted target is not opened as if it were not encrypted
+    const lost = new MemorySecrets()
+    again.service.setSetting(SYNC_SETTING, { device: id, target: folder(), vault: null, lastSync: cloud.lastSync, encrypted: true, keychain: true })
+    await again.sync.stop()
+    const without = device('a', lost)
+    expect((await without.sync.now()).cloud.error).toMatch(/missing from the system's keychain/)
+  })
+
   it('keeps the data when disconnected, and merges without duplicates when connected again', async () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'one', back: 'x', tags: '' })

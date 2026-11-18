@@ -226,7 +226,7 @@ export class SyncController {
     // settings from when there was one target only
     const before = stored?.target
     if (before) {
-      this.config[syncPlaceOf(before)] = { target: before, vault: stored.vault ?? null, tokens: stored.tokens ?? null, lastSync: stored.lastSync ?? null }
+      this.config[syncPlaceOf(before)] = { target: before, vault: stored.vault ?? null, tokens: stored.tokens ?? null, lastSync: stored.lastSync ?? null, encrypted: stored.encrypted }
     }
     this.keychain = stored?.keychain === true && !!deps.secrets
     this.secretsLoaded = this.keychain ? this.loadSecrets() : Promise.resolve()
