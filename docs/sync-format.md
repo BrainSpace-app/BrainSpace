@@ -80,8 +80,8 @@ file is recognised. Images are stored as they are, under the SHA-256 of their co
 ## Encrypted blobs
 
 - **Vault key**: 32 random bytes per target. `keys.json` holds it encrypted with AES-256-GCM (additional data
-  `brainspace-vault`) under a key derived from the sync password (NFKC) with PBKDF2-SHA-256; salt and iterations are
-  in the file. `check` is the text `brainspace` encrypted with the vault key, to verify a recovery key. The recovery
+  `brainspace-vault`) under a key derived from the sync password (NFKC) with Argon2id (32 bytes; by default 64 MiB,
+  3 passes, 1 lane); the salt and the costs are in the file. `check` is the text `brainspace` encrypted with the vault key, to verify a recovery key. The recovery
   key is the vault key in Crockford base32, in groups of four.
 - **Document keys**: 32 random bytes, id 8 random bytes (hex). `docs/<doc>/keys/<id>.key` is `BSK1`, a 12-byte
   nonce, and the key encrypted with the vault key (additional data `key|<doc>|<id>`). Writers use the document's
@@ -107,7 +107,7 @@ Not protected:
 ```json
 {
   "version": 1,
-  "kdf": { "name": "PBKDF2", "hash": "SHA-256", "iterations": 600000, "salt": "<base64>" },
+  "kdf": { "name": "Argon2id", "memory": 65536, "iterations": 3, "parallelism": 1, "salt": "<base64>" },
   "vault": { "nonce": "<base64>", "data": "<base64>" },
   "check": { "nonce": "<base64>", "data": "<base64>" }
 }

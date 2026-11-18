@@ -106,7 +106,7 @@ Encryption:
 
 - [ ] Optional when setting up a folder or WebDAV target: a sync password. Then every update, snapshot and image
       on the target is encrypted with AES-256-GCM, and image names on the target do not reveal their content hash.
-- [ ] Keys: a random vault key per target, wrapped with a key derived from the password (PBKDF2-SHA-256, parameters
+- [ ] Keys: a random vault key per target, wrapped with a key derived from the password (Argon2id, memory-hard, parameters
       stored in `keys.json`); a random key per document, wrapped with the vault key. Blobs carry the id of the
       document key they use, so a document's key can change later.
 - [ ] Setting it up shows a recovery key once. A second device joins with the password or the recovery key.
@@ -116,8 +116,8 @@ Encryption:
 - [ ] Test: with a password set, no file on the target contains a known card text or image bytes.
 - [ ] Encryption stays the user's choice. Without a password the settings say that the target is not encrypted,
       and the connect button says "without encryption". The controller refuses a target that is not encrypted
-      unless the user agreed (`format.json` is not authenticated). A new sync password has at least 12 characters.
-- [ ] Only WebCrypto, no new dependency.
+      unless the user agreed (`format.json` is not authenticated). A new sync password has at least 10 characters.
+- [ ] WebCrypto, and `hash-wasm` (MIT) for Argon2id, which WebCrypto does not have.
 
 WebDAV:
 

@@ -73,7 +73,7 @@ Review of #96 (app):
 - [ ] A key's short code has 128 bits. Sharing sends the code the user compared; a device remembers each key it
       shared with, warns when the server gives another one, and does not wrap a new document key for a changed one.
       The key agreement binds both public keys (BSK3).
-- [ ] A new sync password has at least 12 characters, with a hint; changing it says that the data's key stays.
+- [ ] A new sync password has at least 10 characters, with a hint and "Suggest one"; changing it says that the data's key stays.
 - [ ] Signing in uses the browser by default, the app's window is the second way.
 - [ ] Decks other users share are not written to an unencrypted folder or WebDAV target.
 

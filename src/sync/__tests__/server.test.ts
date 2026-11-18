@@ -10,7 +10,7 @@ import { account, lookUp, members, ServerClient, serverInfo, serverKeys, ServerT
 import type { SyncMedia } from '../transport'
 import { available, fillInSignIn, startTestServer, type TestServer } from './serverHarness'
 
-const ITERATIONS = 1000
+const COST = { memory: 64, iterations: 1, parallelism: 1 }
 const REDIRECT = 'http://127.0.0.1:1/callback'
 
 let server: TestServer
@@ -48,7 +48,7 @@ async function device(id: string, user: string, password = `password of ${user}`
   const engine = new SyncEngine({ store, device: id, clock: () => now, media })
   const client = new ServerClient({ url, tokens: await signIn(user, password), onTokens: () => {} })
   const vaultStore = serverVault(client)
-  const vault = (await vaultStore.read()) ? await unlockVault(vaultStore, secret) : await createVault(vaultStore, secret, ITERATIONS, { keyPair: true })
+  const vault = (await vaultStore.read()) ? await unlockVault(vaultStore, secret) : await createVault(vaultStore, secret, COST, { keyPair: true })
   const codec = new EncryptedCodec(serverKeys(client, user), vault, await readKeyPair(vaultStore, vault))
   const transport = new ServerTransport(client, codec)
   return { user, service, engine, media: images, client, codec, transport, sync: async () => (await engine.sync(transport)).changed }

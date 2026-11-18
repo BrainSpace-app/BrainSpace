@@ -195,8 +195,11 @@ password and the recovery key both lost, the data on the target cannot be read b
 data, and you can disconnect and start a new sync in an empty folder. Changing the password (Settings › Sync)
 keeps the recovery key and the other devices working: the data stays encrypted with the same key, which the new
 password now opens. Someone who learned the old password and kept a copy of the keys file can therefore still read
-it; against that, disconnect and start a new sync in an empty folder (or with a new account on a server). A sync password needs at least 12 characters: whoever holds
-the target's files (the cloud provider, too) can try passwords on their own computers, as fast as they can.
+it; against that, disconnect and start a new sync in an empty folder (or with a new account on a server). A sync
+password needs at least 10 characters. Whoever holds the target's files (the cloud provider, too) can try passwords
+on their own computers; BrainSpace derives the key with Argon2id, which makes each try cost memory as well as time,
+but a short or common password can still be found. "Suggest one" fills in a passphrase of random words; you can
+also choose one you remember more easily.
 
 Encryption is your choice. **Without a sync password the target is not encrypted:** whoever can open the folder or
 the server, the cloud provider included, can read the cards and change or add some. Settings › Sync says so before

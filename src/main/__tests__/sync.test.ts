@@ -122,7 +122,7 @@ describe('sync in the app', () => {
   it('syncs without encryption only when the user agreed, and asks for a long enough password', async () => {
     const a = device('a')
     await expect(a.sync.connect({ target: folder(), password: null })).rejects.toThrow(/not encrypted/)
-    await expect(a.sync.connect({ target: folder(), password: 'short' })).rejects.toThrow(/at least 12 characters/)
+    await expect(a.sync.connect({ target: folder(), password: 'short' })).rejects.toThrow(/at least 10 characters/)
     expect(a.sync.status().cloud.target).toBeNull()
     await a.sync.connect({ target: folder(), password: null, unencrypted: true })
 

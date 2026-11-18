@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { suggestPassphrase } from '../../../shared/passphrase'
 import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncPlace, type SyncPlaceStatus, type SyncServerInfo, type SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
@@ -75,6 +76,8 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
   const [encrypt, setEncrypt] = useState(false)
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
+  /** A password BrainSpace suggested, shown in clear so it can be noted. */
+  const [suggested, setSuggested] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
   const [changing, setChanging] = useState(false)
@@ -91,8 +94,35 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
     setFound(null)
     setPassword('')
     setRepeat('')
+    setSuggested(null)
     setEncrypt(false)
   }
+
+  const choose = (value: string): void => {
+    setPassword(value)
+    setSuggested(null)
+  }
+
+  const suggest = (): void => {
+    const passphrase = suggestPassphrase()
+    setPassword(passphrase)
+    setRepeat(passphrase)
+    setSuggested(passphrase)
+  }
+
+  const suggestion = (
+    <>
+      <Button variant="outline" size="sm" onClick={suggest}>
+        Suggest one
+      </Button>
+      {suggested && (
+        <span className="small">
+          Suggested: <code className={`selectable ${styles.path}`}>{suggested}</code> Note it down or keep it in a password manager:
+          your other devices need it. You can also type one of your own.
+        </span>
+      )}
+    </>
+  )
 
   const recovery = recoveryKey && (
     <Alert className={styles.recovery}>
@@ -151,7 +181,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         </SettingRow>
         {changing && (
           <SettingRow label="New password">
-            <Input className={styles.input} type="password" value={password} placeholder="New sync password" onChange={(e) => setPassword(e.target.value)} />
+            <Input className={styles.input} type="password" value={password} placeholder="New sync password" onChange={(e) => choose(e.target.value)} />
             <Input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />
             <Button
               variant="outline"
@@ -178,6 +208,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             >
               Cancel
             </Button>
+            {suggestion}
             <span className="muted small">
               {PASSWORD_HINT} The data stays encrypted with the same key: the recovery key and your other devices keep working,
               and someone who already got that key with the old password can still read it. If that is the worry, disconnect and
@@ -443,9 +474,10 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                 type="password"
                 value={password}
                 placeholder={creating ? 'Choose a sync password' : 'Sync password or recovery key'}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => choose(e.target.value)}
               />
               {creating && <Input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
+              {creating && suggestion}
               {creating && <span className="muted small">{PASSWORD_HINT}</span>}
             </SettingRow>
           )}

@@ -20,7 +20,7 @@ vi.mock('node:fs/promises', async (original) => {
 })
 
 // few rounds: the tests derive many keys
-const ITERATIONS = 1000
+const COST = { memory: 64, iterations: 1, parallelism: 1 }
 
 let dir: string
 let now: number
@@ -265,7 +265,7 @@ describe('encryption', () => {
     const root = join(dir, 'cloud')
     const files = folderFiles(root)
     await writeFormat(files, 'aes-256-gcm')
-    const vault = await createVault(files, 'correct horse', ITERATIONS)
+    const vault = await createVault(files, 'correct horse', COST)
     const a = device('a', files, new EncryptedCodec(files, vault))
     const image = new TextEncoder().encode('PRETEND-THIS-IS-A-PNG-WITH-A-SECRET')
     a.media.set('secret.png', image)
@@ -295,7 +295,7 @@ describe('encryption', () => {
 
   it('opens with the password or the recovery key, and with nothing else', async () => {
     const files = folderFiles(join(dir, 'cloud'))
-    const vault = await createVault(files, 'correct horse', ITERATIONS)
+    const vault = await createVault(files, 'correct horse', COST)
     expect(await unlockVault(files, 'correct horse')).toEqual(vault)
     const recovery = recoveryKey(vault)
     expect(recovery).toMatch(/^([0-9A-Z]{4}-){12}[0-9A-Z]{4}$/)
@@ -308,12 +308,12 @@ describe('encryption', () => {
   it('keeps the other devices working when the password changes', async () => {
     const files = folderFiles(join(dir, 'cloud'))
     await writeFormat(files, 'aes-256-gcm')
-    const vault = await createVault(files, 'old', ITERATIONS)
+    const vault = await createVault(files, 'old', COST)
     const a = device('a', files, new EncryptedCodec(files, vault))
     const b = device('b', files, new EncryptedCodec(files, await unlockVault(files, 'old')))
     a.service.addCard({ deckId: 1, front: 'before', back: 'x', tags: '' })
     await a.sync()
-    await changePassword(files, vault, 'new', ITERATIONS)
+    await changePassword(files, vault, 'new', COST)
     a.service.addCard({ deckId: 1, front: 'after', back: 'x', tags: '' })
     await a.sync()
     await b.sync()
@@ -325,7 +325,7 @@ describe('encryption', () => {
 
   it('rejects a changed blob, a blob moved to another document, and another target\'s key', async () => {
     const files = folderFiles(join(dir, 'cloud'))
-    const codec = new EncryptedCodec(files, await createVault(files, 'pw', ITERATIONS))
+    const codec = new EncryptedCodec(files, await createVault(files, 'pw', COST))
     const data = new TextEncoder().encode('an update')
     const blob = await codec.seal('d-one', 'update', data)
     expect(await codec.open('d-one', 'update', blob)).toEqual(data)
@@ -343,7 +343,7 @@ describe('encryption', () => {
   it('applies nothing of an update that was tampered with', async () => {
     const root = join(dir, 'cloud')
     const files = folderFiles(root)
-    const vault = await createVault(files, 'pw', ITERATIONS)
+    const vault = await createVault(files, 'pw', COST)
     const a = device('a', files, new EncryptedCodec(files, vault))
     const b = device('b', files, new EncryptedCodec(files, vault))
     a.service.addCard({ deckId: 1, front: 'q', back: 'a', tags: '' })
@@ -406,7 +406,7 @@ describe('WebDAV', () => {
     dav.folders.add('/dav')
     const files = (): Files => webdavFiles({ url: dav.url, user: 'ada', password: 'pass word' })
     await writeFormat(files(), 'aes-256-gcm')
-    const vault = await createVault(files(), 'pw', ITERATIONS)
+    const vault = await createVault(files(), 'pw', COST)
     const a = device('a', files(), new EncryptedCodec(files(), vault))
     const b = device('b', files(), new EncryptedCodec(files(), await unlockVault(files(), 'pw')))
     a.media.set('pic.png', new Uint8Array([4, 5, 6]))
