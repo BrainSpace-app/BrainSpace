@@ -41,6 +41,11 @@ PATH; `pnpm dist:packages --no-appimage` skips it). The Linux packages use the s
 Electrobun's own Linux installer (`*-Setup.tar.gz`) and the update files are not released: the app has no
 `release.baseUrl`, so it does not update itself.
 
+At startup the app compares its version with the tag of the latest GitHub release (`src/main/updateCheck.ts`, rules in
+`src/shared/version.ts`) and shows a notice when it is a major version behind (before 1.0: a newer minor version), or when
+the release's notes mention a security fix (the word "security" or a CVE number). Newer patch and minor versions
+are left alone. Prereleases are not looked at, and without network or a readable release nothing is shown.
+
 The .deb's version is the SemVer version in Debian's order (`scripts/lib/debian.mjs`): `0.1.0-beta.1` becomes
 `0.1.0~beta.1`, which apt treats as older than `0.1.0`. Only versions that keep their SemVer order in dpkg are
 accepted: `x.y.z`, or `x.y.z-<prerelease>` with dot-separated numbers (no leading zeros) and the words `alpha`, `beta`

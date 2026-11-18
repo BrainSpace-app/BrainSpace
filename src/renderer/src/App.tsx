@@ -19,6 +19,7 @@ import { AssistantIcon, HomeIcon, GearIcon, MicIcon, NoteIcon, StudyIcon } from 
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
+import { UpdateNotice } from './components/UpdateNotice'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
 import { CardGraph } from './views/CardGraph'
@@ -452,6 +453,7 @@ export function App() {
                 )
               }
             />
+            <UpdateNotice />
             <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
           </div>
 
