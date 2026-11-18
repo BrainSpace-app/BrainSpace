@@ -102,13 +102,16 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `transport.ts` - what a sync target must do; `files.ts` - a target made of files; `folder.ts`, `webdav.ts` - where
     the files are; `server.ts` - BrainSpace's sync server as a target, and sharing; `crypto.ts` - end-to-end
     encryption with WebCrypto
-- `server/` - the sync server (Go): `internal/config`, `internal/store` (SQLite and Postgres), `internal/server`
-  (sign-in, API), `cmd/brainspace-sync`; see [self-hosting.md](self-hosting.md). `go test ./...` in `server/`; with
-  Go installed, `pnpm test` also runs the app against the real server (`src/sync/__tests__/server.test.ts`)
+- `server-version.json` - the version of the sync server ([BrainSpace-Server](https://github.com/BrainSpace-app/BrainSpace-Server), its own repository) the app
+  is tested against. `pnpm test` runs the app against the real server when `BRAINSPACE_SYNC_SERVER` names its binary,
+  or `BRAINSPACE_SERVER_SRC` a checkout of that repository and Go is installed (`src/sync/__tests__/serverHarness.ts`).
+  The app speaks the server's API version `SERVER_API` (`src/sync/server.ts`) and uses an optional ability only when
+  the server lists it in `features`; a change that needs the server goes to its repository first, then this file
+  gets its version
 - `src/renderer/src/theme.css` - the look the app shares with the sync server's sign-in pages: colors, type, controls
-  and panels (`styles.css` imports it). The server is built with a copy of it and of `resources/icon.svg`
-  (`server/internal/server/assets/`): run `pnpm server:assets` after changing either, the server's tests fail until
-  then. Styles that only the app uses stay in `styles.css`
+  and panels (`styles.css` imports it). The server is built with copies of it and of `resources/icon.svg`; after
+  changing either, update them there (`scripts/update-assets.sh` in the server's repository). Styles that only the
+  app uses stay in `styles.css`
 - `plugins/embeddings/` - the optional "Meaning" plug-in (Sentence-BERT), not part of the app; see its README
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/shared/rpc.ts`, `wire.ts` - the messages between the main process and the window (bytes as base64)

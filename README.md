@@ -16,7 +16,7 @@ once there are enough of them (it can be switched off in Settings).
 - Voice quizzes on macOS using OpenAI (API key configured in Settings)
 - An optional MCP server for external AI assistants, enabled in Settings
 - Optional sync across devices through a cloud folder (iCloud Drive, Dropbox, …), WebDAV or a
-  [sync server you run yourself](docs/self-hosting.md), end-to-end encrypted with a sync password
+  [sync server you run yourself](https://github.com/BrainSpace-app/BrainSpace-Server/blob/main/docs/self-hosting.md), end-to-end encrypted with a sync password
   ([how it works](docs/usage.md#sync-across-devices))
 - Share decks with other people on a sync server; everyone keeps their own progress
 

@@ -4,11 +4,11 @@ import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// The real sync server (server/ in this repository) for tests. They need its binary: BRAINSPACE_SYNC_SERVER names
-// one (as the server's CI job does), else it is built when Go is installed on a developer's computer, else the
-// tests are skipped. In CI they only run where the binary is given, not on every system the app is built on.
+// The real sync server (github.com/BrainSpace-app/BrainSpace-Server, the version in server-version.json) for tests.
+// They need its binary: BRAINSPACE_SYNC_SERVER names one (as the CI job does), else it is built with Go from a
+// checkout of the server's repository that BRAINSPACE_SERVER_SRC names, else the tests are skipped.
 
-const root = join(import.meta.dirname, '../../..')
+const source = process.env.BRAINSPACE_SERVER_SRC
 const go = [process.env.GO, 'go', join(homedir(), 'sdk/go/bin/go')].find((candidate) => {
   if (!candidate || process.env.CI) return false
   try {
@@ -21,7 +21,7 @@ const go = [process.env.GO, 'go', join(homedir(), 'sdk/go/bin/go')].find((candid
 const given = process.env.BRAINSPACE_SYNC_SERVER
 
 /** Whether the tests can run here. */
-export const available = !!(given && existsSync(given)) || !!go
+export const available = !!(given && existsSync(given)) || !!(go && source && existsSync(source))
 
 const freePort = (): Promise<number> =>
   new Promise((resolve) => {
@@ -43,7 +43,7 @@ export interface TestServer {
 export async function startTestServer(users: string[]): Promise<TestServer> {
   const work = mkdtempSync(join(tmpdir(), 'brainspace-server-'))
   const binary = given && existsSync(given) ? given : join(work, 'brainspace-sync')
-  if (binary !== given) execFileSync(go!, ['build', '-o', binary, './cmd/brainspace-sync'], { cwd: join(root, 'server'), stdio: 'inherit' })
+  if (binary !== given) execFileSync(go!, ['build', '-o', binary, './cmd/brainspace-sync'], { cwd: source, stdio: 'inherit' })
   const url = `http://127.0.0.1:${await freePort()}`
   const env = { ...process.env, DATA_DIR: join(work, 'data'), PUBLIC_URL: url, PORT: new URL(url).port, CONFIG_FILE: '', RATE_LIMIT: '0' }
   for (const user of users) execFileSync(binary, ['user', 'add', user], { env: { ...env, PASSWORD: `password of ${user}` } })

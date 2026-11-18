@@ -184,67 +184,38 @@ jobs:
           # counts against the account's storage; the release job has copied a tag's packages by then
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 3 || 1 }}
 
-  # the sync server (server/, Go): its own tests on SQLite and Postgres, the licenses of what it is built from, its
-  # Docker image, and the app's tests against the real server
+  # the app against the real sync server, in the version server-version.json names (its own repository, where its
+  # tests, licenses and Docker image are checked)
   server:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     name: sync server
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: brainspace
-          POSTGRES_USER: brainspace
-          POSTGRES_PASSWORD: brainspace
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U brainspace" --health-interval 5s --health-timeout 5s --health-retries 10
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
+      - name: Server version
+        id: server
+        run: |
+          echo "repository=$(jq -r .repository server-version.json)" >> "$GITHUB_OUTPUT"
+          echo "ref=$(jq -r .ref server-version.json)" >> "$GITHUB_OUTPUT"
+
+      # the server's repository is private for now: SERVER_REPO_TOKEN may read it
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ steps.server.outputs.repository }}
+          ref: ${{ steps.server.outputs.ref }}
+          token: ${{ secrets.SERVER_REPO_TOKEN || github.token }}
+          path: sync-server
+          persist-credentials: false
+
       - uses: actions/setup-go@v6
         with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-
-      - name: Format, vet and test
-        working-directory: server
-        env:
-          TEST_DATABASE_URL: postgres://brainspace:brainspace@localhost:5432/brainspace?sslmode=disable
-        run: |
-          unformatted=$(gofmt -l .)
-          [ -z "$unformatted" ] || { echo "::error::gofmt: $unformatted"; exit 1; }
-          go vet ./...
-          # one package at a time: the Postgres tests share one database
-          go test -p 1 ./...
-
-      # a dependency under a license outside this list fails the job (the Dockerfile checks the same)
-      - name: Licenses
-        working-directory: server
-        run: |
-          go install github.com/google/go-licenses/v2@v2.0.1
-          go-licenses check ./... --ignore github.com/BrainSpace-app/BrainSpace/server \
-            --allowed_licenses=MIT,BSD-2-Clause,BSD-3-Clause,ISC,Apache-2.0,MPL-2.0
-
-      - name: Docker image
-        run: docker build -t brainspace-sync server
-
-      # the image starts with the built-in database and answers
-      - name: Start check
-        run: |
-          docker run -d --name sync -p 8080:8080 -e PUBLIC_URL=http://localhost:8080 brainspace-sync
-          for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/v1/info && break; sleep 1; done
-          curl -fsS http://localhost:8080/api/v1/info | grep -q brainspace-sync
-          docker exec -e PASSWORD=a-long-password sync brainspace-sync user add ada
-          docker rm -f sync
+          go-version-file: sync-server/go.mod
+          cache-dependency-path: sync-server/go.sum
 
       - uses: pnpm/action-setup@v6
 
@@ -258,7 +229,7 @@ jobs:
 
       - name: The app against the server
         run: |
-          (cd server && go build -o "$RUNNER_TEMP/brainspace-sync" ./cmd/brainspace-sync)
+          (cd sync-server && go build -o "$RUNNER_TEMP/brainspace-sync" ./cmd/brainspace-sync)
           BRAINSPACE_SYNC_SERVER="$RUNNER_TEMP/brainspace-sync" pnpm vitest run src/sync/__tests__/server.test.ts src/main/__tests__/syncServer.test.ts
 
   check:

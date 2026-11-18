@@ -3,6 +3,11 @@
 Issue: https://github.com/BrainSpace-app/BrainSpace/issues/6 (this pull request closes it). It builds on the sync
 through a folder or WebDAV (`specs/sync-cloud.md`) and adds a third target with the same engine.
 
+The server was built in `server/` and then moved, with its history, to its own repository
+(https://github.com/BrainSpace-app/BrainSpace-Server), where its own criteria below are checked. This repository keeps
+the app's side and tests it against the server version in `server-version.json`. The app speaks the server's API
+version and switches off what the server does not list in `features` (`/api/v1/info`).
+
 ## Goal
 
 A small server that anyone can run with one Docker Compose command lets BrainSpace apps sync without a cloud folder

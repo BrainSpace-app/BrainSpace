@@ -1,6 +1,6 @@
 /* The look BrainSpace shares with the sign-in pages of its sync server: colors (light and dark), type, form
-   controls and panels. The server serves this file as it is (server/internal/server/assets/theme.css is a copy:
-   run `pnpm server:assets` after a change here, the server's tests fail until then). Only what a plain page
+   controls and panels. The server serves a copy of this file (BrainSpace-Server, internal/server/assets/: update it
+   with scripts/update-assets.sh there after a change here). Only what a plain page
    can use belongs here; everything about the app's own layout stays in styles.css. */
 :root {
   color-scheme: light dark;

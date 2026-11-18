@@ -115,7 +115,7 @@ Not protected:
 
 ## On a BrainSpace sync server
 
-A sync server ([self-hosting.md](self-hosting.md), API in `server/openapi.yaml`) holds the same documents with the
+A sync server ([BrainSpace-Server](https://github.com/BrainSpace-app/BrainSpace-Server), API in its `openapi.yaml`) holds the same documents with the
 same encrypted blobs, always encrypted. What differs from a folder:
 
 - Updates are kept per document in the order they arrive, each with a number; a device remembers the last number it

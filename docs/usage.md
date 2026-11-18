@@ -151,7 +151,7 @@ WebDAV server) and a **BrainSpace sync server** ("Sync server"). Use either, or 
 - **A WebDAV server** (Nextcloud, ownCloud, many NAS): enter the folder's address (`https://…`), your user name and
   a password; use an app password if the server offers them. The server is asked every 5 minutes, and half a minute
   after a change here.
-- **A BrainSpace sync server** that you or someone you know runs ([how to run one](self-hosting.md)): enter its
+- **A BrainSpace sync server** that you or someone you know runs ([how to run one](https://github.com/BrainSpace-app/BrainSpace-Server/blob/main/docs/self-hosting.md)): enter its
   address and sign in on the server's page, which opens in your browser (where your password manager and passkeys
   work), with your email address and password or through a provider the server offers. Where the server allows it,
   you can create an account or have a link to set a new password sent to you on that page. "or in a window of

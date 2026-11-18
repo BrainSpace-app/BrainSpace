@@ -16,7 +16,6 @@
     "dist:packages": "node scripts/package.mjs",
     "smoke": "node scripts/smoke.mjs",
     "check:binaries": "node scripts/check-binaries.mjs",
-    "server:assets": "node scripts/server-assets.mjs",
     "lint": "electrobun prepare && eslint ."
   },
   "dependencies": {
