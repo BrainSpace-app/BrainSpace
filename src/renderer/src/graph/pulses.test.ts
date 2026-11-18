@@ -23,7 +23,6 @@ describe('impulsesAt', () => {
 
   it('is the same for the same time, and moves an impulse along its route as time passes', () => {
     expect(impulsesAt(5000, 12, 30)).toEqual(impulsesAt(5000, 12, 30))
-    // a slot at the start of its travel, and a little later
     const start = Array.from({ length: 4000 }, (_, ms) => ms).find((ms) => impulsesAt(ms, 1, 30).length === 1 && impulsesAt(ms - 1, 1, 30).length === 0)!
     const [early, late] = [impulsesAt(start + 100, 1, 30)[0], impulsesAt(start + 700, 1, 30)[0]]
     expect(late.route).toBe(early.route)

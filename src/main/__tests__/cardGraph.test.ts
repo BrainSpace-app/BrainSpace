@@ -258,7 +258,6 @@ describe('groups of many topics', () => {
     const lobes = new Set(graph.topics.map((t) => (t.group === null ? `topic ${t.id}` : `group ${t.group}`)))
     expect(lobes.size).toBeLessThanOrEqual(Math.round(1.5 * Math.sqrt(clusters)))
     expect(graph.groups.length).toBeGreaterThanOrEqual(4)
-    // a topic's cards all lie in one cluster, and a group's topics in one family
     const familyOf = (topic: number): number => family(Math.floor(cards.findIndex((c) => graph.nodes.find((n) => n.id === c.id)!.topic === topic) / 6))
     for (const g of graph.groups) expect(new Set(graph.topics.filter((t) => t.group === g.id).map((t) => familyOf(t.id))).size).toBe(1)
   })

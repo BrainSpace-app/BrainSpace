@@ -175,7 +175,7 @@ export interface GraphRequest {
 /** Topic id → the place of its disc in the card graph's layout. */
 export type GraphPositions = Record<string, [number, number]>
 
-/** The places in each view of the card graph, by the view's id (renderer/src/graph/registry.ts): each lays out its own. */
+/** by view id (renderer/src/graph/registry.ts) */
 export type GraphPlaces = Record<string, GraphPositions>
 
 /** A way to compare cards: by words (built in), or a plug-in's, e.g. by meaning with Sentence-BERT. */
@@ -451,15 +451,9 @@ export interface BrainSpaceApi {
   getCard(id: number): Promise<CardRecord>
   /** When the card would be due next for each answer (Again, Hard, Good, Easy), e.g. "10m" or "4d". */
   cardIntervals(id: number): Promise<[string, string, string, string]>
-  /**
-   * How well each card of the deck (with its subdecks), or of all decks, is remembered now, by card id: the
-   * probability from 0 to 1 that it would be recalled, null for a card not studied yet.
-   */
+  /** By card id: the probability of recalling it now, null for a card not studied yet. */
   cardStrengths(deckId: number | null): Promise<Record<number, number | null>>
-  /**
-   * When each card of the deck (with its subdecks), or of all decks, that was answered in the last three days was last
-   * answered, in milliseconds since 1970, by card id.
-   */
+  /** By card id: when each card answered in the last three days was last answered. */
   recentAnswers(deckId: number | null): Promise<Record<number, number>>
 
   /** Whether FSRS is fitted to the user's answers, and how the last fit went. */

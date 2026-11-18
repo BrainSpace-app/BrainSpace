@@ -62,7 +62,6 @@ const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
 const UNDO_LIMIT = 50
-/** The card graph shows the cards answered in this many days as learned recently. */
 const RECENT_DAYS = 3
 const DAY = 86_400_000
 
@@ -751,11 +750,6 @@ export class Service {
     if (memory) this.store.setGraphMemory(key, { ...memory, positions: { ...memory.positions, [view]: positions } })
   }
 
-  /**
-   * How well each card of the deck (with its subdecks), or of all decks, is remembered now, by card id: the
-   * probability of recalling it (strength.ts), null for a card not studied yet. For the card graph, where cards glow
-   * by it.
-   */
   cardStrengths(deckId: number | null): Record<number, number | null> {
     const now = this.clock()
     // each deck's own FSRS parameters
@@ -773,10 +767,6 @@ export class Service {
     )
   }
 
-  /**
-   * When each card of the deck (with its subdecks), or of all decks, that was answered in the last `RECENT_DAYS` days
-   * was last answered (milliseconds since 1970), by card id. For the card graph, where recently learned cards sparkle.
-   */
   recentAnswers(deckId: number | null): Record<number, number> {
     const since = this.clock() - RECENT_DAYS * DAY
     return Object.fromEntries(

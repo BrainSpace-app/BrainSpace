@@ -11,20 +11,17 @@ export interface GraphMemory {
   topics: Record<string, number>
   /** the id for the next new topic: ids are not used twice, so a new topic does not take a gone one's color */
   next: number
-  /** view id → topic id → its place, as the window last laid it out in that view */
+  /** view id → topic id → place */
   positions: GraphPlaces
 }
 
-/** The view whose places an earlier version stored, before each view had its own. */
+/** Places stored before each view had its own are this view's. */
 const FIRST_VIEW = 'map'
 
-/** A view's id: letters only, as it is a key of what is stored. */
+/** letters only: it is a key of what is stored */
 export const isViewId = (view: unknown): view is string => typeof view === 'string' && /^[a-z][a-zA-Z]*$/.test(view)
 
-/**
- * What was stored, as it is used now: an earlier version stored one view's places (topic id → place), which are the
- * map's. Null for what is not a memory at all.
- */
+/** An earlier version stored one view's places only (topic id → place). */
 export function readMemory(stored: unknown): GraphMemory | null {
   if (typeof stored !== 'object' || stored === null) return null
   const { topics, next, positions } = stored as Partial<GraphMemory>

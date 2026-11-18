@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ScanIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
 import { WORDS_METHOD, type CardGraphResult, type CardRecord, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
 import { BrainLoader } from '../components/BrainLoader'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
-import { FitIcon, ZoomInIcon, ZoomOutIcon } from '../components/Icons'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
 import { Modal } from '../components/Modal'
 import { DialogButtons, IconButton, Segmented } from '../components/ui'
@@ -16,15 +16,11 @@ import { readWords } from '../ignoredWords'
 import { useSetting } from '../settings'
 import type { Notify } from '../util'
 
-// The card graph's page: the graph on a canvas, in the view the user chose (graph/registry.ts has the views,
-// graph/stage.ts shows the chosen one's scene), and beside it how the cards are compared and the list of topics.
-// Clicking a topic zooms to it, clicking a card practises it and the rest of its topic.
 
-/** How long the canvas takes to fade out before another view shows, in milliseconds (the same as in the styles). */
+/** ms, as the fade in CardGraph.module.css */
 const FADE_MS = 120
 
 
-/** How far making the graph is, from 0 to 1; undefined while that is not known. */
 const progressShare = (progress: GraphProgress | null): number | undefined => (progress?.total ? progress.done / progress.total : undefined)
 
 const megabytes = (bytes: number): string => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${Math.round(bytes / 1e6)} MB`)
@@ -76,7 +72,6 @@ export function CardGraph({
   // a method that downloads its model first, until the user agreed
   const [asking, setAsking] = useState<GraphMethod | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
-  // the topics' colors in the list: as in the view shown
   const [colorOf, setColorOf] = useState<(topic: number) => string>(() => topicColor)
   useEffect(() => window.api.onGraphProgress(setProgress), [])
   useEffect(() => setProgress(null), [graph])
@@ -89,26 +84,21 @@ export function CardGraph({
   const [mode, setMode] = useState<StudyMode>('explore')
   // links between topics drawn together into strands (kept across openings)
   const [bundled, setBundled] = useSetting('graphBundled', (stored) => stored !== false)
-  // how the graph is shown (kept across openings)
   const [viewId, setViewId] = useSetting('graphView', readView)
   const view = viewOf(viewId)
-  // whether the view may move by itself (kept across openings)
   const [motion, setMotion] = useSetting('graphMotion', (stored) => stored !== false)
-  // whether the cards are drawn by how well they are remembered, in a view that can (kept across openings)
   const [glow, setGlow] = useSetting('graphGlow', (stored) => stored !== false)
-  // counts the answers given from here: each changes how well a card is remembered
+  // strengths and recent answers are loaded again after each answer given here
   const [answers, setAnswers] = useState(0)
   const strengthsById = useLoad(() => window.api.cardStrengths(deckId), [deckId, answers], notify)
   const strengths = useMemo(() => (strengthsById ? new Map(Object.entries(strengthsById).map(([id, strength]) => [Number(id), strength])) : null), [strengthsById])
-  // the cards answered in the last days, which sparkle: also those answered from here
   const recentById = useLoad(() => window.api.recentAnswers(deckId), [deckId, answers], notify)
   const recent = useMemo(() => (recentById ? new Map(Object.entries(recentById).map(([id, at]) => [Number(id), at])) : null), [recentById])
-  // counts the times the user asked to lay the topics out anew, in each view
   const [rearranged, setRearranged] = useState<Record<string, number>>({})
 
   if (!graph) {
     return (
-      <div className={`${styles.empty} ${styles.palette}`}>
+      <div className={styles.empty}>
         <BrainLoader text={progressText(progress)} share={progressShare(progress)} />
       </div>
     )
@@ -130,7 +120,7 @@ export function CardGraph({
   const working = progress !== null || (graph.method !== method && !graph.notice)
 
   return (
-    <div className={`${styles.root} ${styles.palette}`}>
+    <div className={styles.root}>
       <GraphCanvas
         deckId={deckId}
         graph={graph}
@@ -313,36 +303,29 @@ function GraphCanvas({
   onView: (id: string) => void
   selected: number | null
   bundled: boolean
-  /** Whether the view may move by itself. */
   motion: boolean
-  /** How well each card is remembered, when the view is to show it. */
   strengths: Strengths | null
-  /** The cards answered recently, when the view is to show them. */
   recent: Recent | null
-  /** Changes when the user asks to lay the topics out anew in this view, instead of from where they were. */
+  /** Changes when the user asks to lay this view out anew. */
   variant: number
   onOpenCard: (id: number) => void
-  /** Called with the topics' colors in the view shown, for the list beside it. */
   onColors: (color: (topic: number) => string) => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
-  // names what the pointer is over: the stage fills and moves it, without rendering this component
+  // the stage fills and moves the tooltip itself, without rendering this component
   const tipRef = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
   const bundledRef = useRef(bundled)
   const strengthsRef = useRef(strengths)
   const recentRef = useRef(recent)
-  // each graph's finished layouts by view, so that switching back to a view shows it at once
+  // so that switching back to a view shows it at once
   const layouts = useRef(new WeakMap<CardGraphResult, Map<string, { variant: number; layout: unknown }>>())
-  // the variant each view was last laid out with: a new one means the user asked to lay it out anew
   const lastVariant = useRef<Record<string, number>>({})
   const shownView = useRef<string | null>(null)
-  // what is shown now, to remember its places when the user moves a topic by hand
   const shown = useRef<{ view: GraphView; layout: unknown; graph: CardGraphResult; deckId: number | null } | null>(null)
   // while a large graph is being laid out
   const [laying, setLaying] = useState(false)
-  // while the view before fades out
   const [fading, setFading] = useState(false)
   // the latest callback, so that a new one does not lay the graph out again
   const openCard = useRef(onOpenCard)
@@ -352,7 +335,6 @@ function GraphCanvas({
     colors.current = onColors
   })
 
-  // the stage lives as long as the canvas; the effects below show it the graph
   useEffect(() => {
     const made = createStage(canvasRef.current!, {
       onOpenCard: (id) => openCard.current(id),
@@ -406,7 +388,6 @@ function GraphCanvas({
         colors.current((topic) => view.topicColor(layout, topic))
         setFading(false)
       }
-      // another view: once the one before has faded out
       if (switching) timer = window.setTimeout(show, Math.max(0, FADE_MS - (performance.now() - began)))
       else show()
     }
@@ -415,11 +396,10 @@ function GraphCanvas({
       reveal(known.layout)
       return () => clearTimeout(timer)
     }
-    // from where the topics lay last time in this view, unless the user asked to lay them out anew
     const fresh = variant !== (lastVariant.current[view.id] ?? 0)
     lastVariant.current[view.id] = variant
     const start = fresh ? {} : (graph.positions[view.id] ?? {})
-    // a large graph is laid out a few milliseconds per frame, so the window stays responsive meanwhile
+    // a few milliseconds per frame, so that the window stays responsive
     const steps = view.layout(graph, start, fresh ? variant : 0)
     const work = (): void => {
       const until = performance.now() + 12
@@ -429,7 +409,6 @@ function GraphCanvas({
           setLaying(false)
           const ofGraph = layouts.current.get(graph) ?? new Map<string, { variant: number; layout: unknown }>()
           layouts.current.set(graph, ofGraph.set(view.id, { variant, layout: step.value }))
-          // remembered for the next time, when the topics moved
           const positions = view.positions(step.value)
           if (JSON.stringify(positions) !== JSON.stringify(start)) {
             window.api.saveGraphPositions(deckId, graph.method, view.id, positions).catch((e: unknown) => console.error('Card graph:', e))
@@ -461,9 +440,9 @@ function GraphCanvas({
           <Segmented small label="View" value={view.id} options={GRAPH_VIEWS.map((v): [string, string] => [v.id, v.label])} onChange={onView} />
         )}
         <div className={styles.tools}>
-          <IconButton className={styles.tool} icon={<ZoomOutIcon />} title="Zoom out (−)" onClick={() => stage.current?.zoomBy(1 / ZOOM_STEP)} />
-          <IconButton className={styles.tool} icon={<ZoomInIcon />} title="Zoom in (+)" onClick={() => stage.current?.zoomBy(ZOOM_STEP)} />
-          <IconButton className={styles.tool} icon={<FitIcon />} title="Show all (0)" onClick={() => stage.current?.fit()} />
+          <IconButton className={styles.tool} icon={<ZoomOutIcon size={16} />} title="Zoom out (−)" onClick={() => stage.current?.zoomBy(1 / ZOOM_STEP)} />
+          <IconButton className={styles.tool} icon={<ZoomInIcon size={16} />} title="Zoom in (+)" onClick={() => stage.current?.zoomBy(ZOOM_STEP)} />
+          <IconButton className={styles.tool} icon={<ScanIcon size={16} />} title="Show all (0)" onClick={() => stage.current?.fit()} />
         </div>
       </div>
       <div className={styles.status}>

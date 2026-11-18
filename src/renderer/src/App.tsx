@@ -15,7 +15,8 @@ import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './comp
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
-import { AssistantIcon, GearIcon, GraphIcon, HomeIcon, MicIcon, NoteIcon, StudyIcon } from './components/Icons'
+import { NetworkIcon } from 'lucide-react'
+import { AssistantIcon, HomeIcon, GearIcon, MicIcon, NoteIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
@@ -323,7 +324,7 @@ export function App() {
     )
     if (route.page === 'study') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
     if (route.page === 'talk') crumbs.push({ label: 'Dialog', icon: <MicIcon /> })
-    if (route.page === 'graph') crumbs.push({ label: 'Card graph', icon: <GraphIcon /> })
+    if (route.page === 'graph') crumbs.push({ label: 'Card graph', icon: <NetworkIcon size={18} strokeWidth={1.8} /> })
   }
 
   let content: ReactNode
@@ -410,7 +411,6 @@ export function App() {
       <div className="shell">
         <Sidebar
           decks={decks}
-          // the graph of all decks has its own row
           activeId={'id' in route && !(route.page === 'graph' && route.id === null) ? route.id : undefined}
           onOpen={open}
           onOpenCard={setEditingCard}

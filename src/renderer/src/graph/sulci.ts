@@ -1,42 +1,33 @@
 import type { Point } from '../edgeBundles'
 import { mix } from '../graphLayout'
 
-// The brain's furrows, as on a walnut: the borders between its cells as winding lines, the same from both sides, and
-// a relief of winding ridges over the whole cerebrum (and of fine folds over the cerebellum), which the brain view
-// (brainScene.ts) makes into a picture once. Pure, so that it is tested in Node.
+// The brain's furrows: winding cell borders and a relief of ridges, which brainScene.ts makes into a picture once.
+// Pure, so that it is tested in Node.
 
-/** How a border winds: about this far between two bends, and this far aside at most, in world units. */
+/** In world units. */
 export interface Wave {
   length: number
   amplitude: number
 }
 
-/** How many points a winding border gets per bend: enough to look smooth when drawn with straight pieces. */
 const STEPS_PER_BEND = 6
 /** A border winds at most this far aside, as a share of its length: short ones stay nearly straight. */
 const MOST_ASIDE = 0.18
-/**
- * How far a winding border reaches past its straight side at most, as a share of its wave's amplitude: a border winds
- * up to 1.2 times that far aside, and its second winding adds a quarter.
- */
+/** As a share of the amplitude: a border winds up to 1.2 times that far aside, and its second winding adds a quarter. */
 export const WINDING_REACH = 1.2 * 1.25
 
-/** A number from 0 to 1 that is the same for the same point, to the thousandth of a unit. */
+/** From 0 to 1, the same for the same ends to the thousandth of a unit. */
 const seedOf = (p: Point, q: Point): number => {
   const h = mix(Math.round(p.x * 1000) ^ mix(Math.round(p.y * 1000) ^ mix(Math.round(q.x * 1000) ^ mix(Math.round(q.y * 1000)))))
   return h / 0x1_0000_0000
 }
 
-/** Whether `p` comes before `q`: a border is always worked out from the same end, whichever cell asks. */
+/** A border is always worked out from the same end, whichever cell asks, so that both cells get the same line. */
 const before = (p: Point, q: Point): boolean => {
   const [px, qx] = [Math.round(p.x * 1000), Math.round(q.x * 1000)]
   return px < qx || (px === qx && Math.round(p.y * 1000) <= Math.round(q.y * 1000))
 }
 
-/**
- * The winding border from `p` to `q`, with both ends, as points: the same line (in the other order) for the border
- * from `q` to `p`, so that two cells meet without a gap.
- */
 export function windingEdge(p: Point, q: Point, wave: Wave): Point[] {
   if (!before(p, q)) return windingEdge(q, p, wave).reverse()
   const [dx, dy] = [q.x - p.x, q.y - p.y]
@@ -51,7 +42,6 @@ export function windingEdge(p: Point, q: Point, wave: Wave): Point[] {
   const points: Point[] = []
   for (let i = 0; i <= steps; i++) {
     const t = i / steps
-    // a regular winding, and a second one that makes it uneven
     const off = aside * (Math.sin(Math.PI * bends * t) + 0.25 * Math.sin(Math.PI * (bends + 1) * t))
     points.push({ x: p.x + dx * t + nx * off, y: p.y + dy * t + ny * off })
   }
@@ -60,7 +50,6 @@ export function windingEdge(p: Point, q: Point, wave: Wave): Point[] {
   return points
 }
 
-/** A convex cell with winding borders, as a polygon. */
 export function windingCell(cell: readonly Point[], wave: Wave): Point[] {
   const points: Point[] = []
   for (let i = 0; i < cell.length; i++) {
@@ -70,7 +59,6 @@ export function windingCell(cell: readonly Point[], wave: Wave): Point[] {
   return points
 }
 
-/** The borders of several cells, each once, as winding lines: what is drawn as the grooves between them. */
 export function windingBorders(cells: readonly (readonly Point[])[], wave: Wave): Point[][] {
   const seen = new Set<string>()
   const borders: Point[][] = []
@@ -87,11 +75,7 @@ export function windingBorders(cells: readonly (readonly Point[])[], wave: Wave)
   return borders
 }
 
-/**
- * A field of waves on a grid of `columns` × `rows` cells, each wave `period` cells long and running its own way: its
- * zero lines wind like the furrows of a brain, about half a period apart. Normalized so that it mostly lies between -2
- * and 2; the same for the same seed.
- */
+/** Waves `period` grid cells long, each running its own way, so that the zero lines wind like furrows; mostly between -2 and 2. */
 export function waveField(columns: number, rows: number, period: number, waves = 24, seed = 1): Float32Array {
   const field = new Float32Array(columns * rows)
   const k = (2 * Math.PI) / period
@@ -117,7 +101,6 @@ export function waveField(columns: number, rows: number, period: number, waves =
   return field
 }
 
-/** How dark a furrow is where the field has this value: darkest on its zero lines, with a soft shoulder. */
 export function furrowShade(value: number, width: number): number {
   const v = Math.abs(value)
   const core = Math.max(0, 1 - v / width)
@@ -125,10 +108,7 @@ export function furrowShade(value: number, width: number): number {
   return Math.min(1, 0.75 * core * core + 0.25 * shoulder * shoulder)
 }
 
-/**
- * The field as a relief lit from the upper left: each gyrus a rounded ridge between two zero lines, flat on top. For
- * each cell from -1 (in shadow, or deep in a furrow) to 1 (lit), 0 where it faces up. `period` as for `waveField`.
- */
+/** Lit from the upper left: -1 in shadow or deep in a furrow, 0 where it faces up, 1 lit. */
 export function relief(field: Float32Array, columns: number, rows: number, period: number, furrow: number): Float32Array {
   const height = new Float32Array(field.length)
   // rounded ridges, flat on top
@@ -142,7 +122,6 @@ export function relief(field: Float32Array, columns: number, rows: number, perio
     const down = row < rows - 1 ? columns : 0
     for (let column = 0; column < columns; column++) {
       const i = row * columns + column
-      // the slope, by the neighbours on either side
       const dx = (height[column < columns - 1 ? i + 1 : i] - height[column > 0 ? i - 1 : i]) * steep
       const dy = (height[i + down] - height[i + up]) * steep
       const lit = (-dx * lx - dy * ly + lz) / Math.sqrt(dx * dx + dy * dy + 1) - lz
@@ -153,10 +132,7 @@ export function relief(field: Float32Array, columns: number, rows: number, perio
   return out
 }
 
-/**
- * The cerebellum's fine folds: waves in rings around `middle` (in grid cells), `period` cells apart, wavering a little,
- * so that their zero lines run in bows side by side. As `waveField`.
- */
+/** The cerebellum's fine folds: wavering rings around `middle`, `period` apart, both in grid cells. */
 export function foliaField(columns: number, rows: number, period: number, middle: Point, seed = 1): Float32Array {
   const waver = waveField(columns, rows, 3 * period, 8, seed)
   const field = new Float32Array(columns * rows)

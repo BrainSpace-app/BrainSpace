@@ -51,7 +51,6 @@ describe('brainScene', () => {
     expect(scene.hit(disc, far, 600)).toEqual({ kind: 'group', id: 0 })
     // the group open, the topic not yet
     expect(scene.hit(disc, { x: 0, y: 0, k: 1 }, 200)).toEqual({ kind: 'topic', key: 0 })
-    // points all over the disc
     const found = Array.from({ length: 400 }, (_, i) => i).flatMap((i) => {
       const at = { x: disc.x - disc.r + (2 * disc.r * (i % 20)) / 19, y: disc.y - disc.r + (2 * disc.r * Math.floor(i / 20)) / 19 }
       if (Math.hypot(at.x - disc.x, at.y - disc.y) > disc.r - 1) return []
@@ -103,7 +102,6 @@ describe('lobeColors', () => {
     expect(new Set(colors.map((c) => c.region)).size).toBeGreaterThanOrEqual(4)
     const byX = layout.lobes.map((lobe, i) => ({ x: lobe.x, region: colors[i].region })).sort((a, b) => a.x - b.x)
     expect(byX[0].region).not.toBe(byX[byX.length - 1].region)
-    // the same again for the same layout
     expect(lobeColors(layout)).toEqual(colors)
   })
 

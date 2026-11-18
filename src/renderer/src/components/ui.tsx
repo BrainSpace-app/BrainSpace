@@ -53,9 +53,8 @@ export function Segmented<T extends string>({
   value: T
   options: [T, string][]
   onChange: (value: T) => void
-  /** For a toolbar: less room around the options. */
   small?: boolean
-  /** What is chosen here, for screen readers, when no text beside it says so. */
+  /** for screen readers, when no text beside it names the choice */
   label?: string
 }) {
   return (

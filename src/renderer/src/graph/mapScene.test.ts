@@ -45,12 +45,10 @@ describe('mapScene', () => {
   })
 
   it('finds the group far out, the topic nearer, and a card once the topic is open', () => {
-    // far out a disc is found some pixels around it too
     expect(scene.hit({ x: disc.x + disc.r + 5, y: disc.y }, far, 600)).toEqual({ kind: 'topic', key: 0 })
     expect(scene.hit(disc, near, 600)).toEqual({ kind: 'topic', key: 0 })
-    // beside the disc, in the room around its group's discs, while the group is small in the view
+    // a large view keeps the group small in it, so the room beside the disc is the group's
     expect(scene.hit({ x: disc.x + disc.r + 5, y: disc.y }, near, 20_000)).toEqual({ kind: 'group', id: 7 })
-    // open: only its cards are found, and the room around it is no longer the group
     const cards = new Set(disc.cards)
     const found = Array.from({ length: 400 }, (_, i) => i).flatMap((i) => {
       const under = scene.hit({ x: disc.x - disc.r + (2 * disc.r * (i % 20)) / 19, y: disc.y - disc.r + (2 * disc.r * Math.floor(i / 20)) / 19 }, close, 600)

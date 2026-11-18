@@ -25,7 +25,6 @@ describe('the brain\'s outline', () => {
         expect(p.y).toBeGreaterThanOrEqual(0)
         expect(p.y).toBeLessThanOrEqual(88)
       }
-      // no two sides that are not neighbours cross
       const crosses = (a: number, b: number): boolean => {
         const [p, q, r, s] = [polygon[a], polygon[(a + 1) % polygon.length], polygon[b], polygon[(b + 1) % polygon.length]]
         const side = (u: typeof p, v: typeof p, w: typeof p): number => Math.sign((v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x))
@@ -53,7 +52,7 @@ describe('distanceField', () => {
     expect(field.at(5, 20)).toBeCloseTo(5, 0)
     expect(field.at(20, 38)).toBeCloseTo(2, 0)
     expect(field.at(-4, 20)).toBeCloseTo(-4, 0)
-    // far outside, beyond the grid: still further out the further away
+    // beyond the grid
     expect(field.at(-100, 20)).toBeLessThan(field.at(-50, 20))
     expect(field.at(-50, 20)).toBeLessThan(-40)
   })

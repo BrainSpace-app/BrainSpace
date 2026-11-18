@@ -5,11 +5,7 @@ import { brainLayout, brainPositions, moveLobe, moveTopic, settleLobe, settleTop
 import { contains, polygonArea } from './brainOutline'
 import { inside } from './powerCells'
 
-/**
- * A graph of `topics` topics with `size(topic)` cards each, every card linked to the next in its topic; `groupSize`
- * topics in a row form a group (0: no groups) and are linked to each other; every `bridge`th group is linked to the
- * next; plus loose cards.
- */
+/** `groupSize` topics in a row form a group (0: no groups) and are linked; every `bridge`th group is linked to the next. */
 function graph(topics: number, size: (topic: number) => number, groupSize = 0, loose = 0, bridge = 2): CardGraph {
   const nodes: CardGraph['nodes'] = []
   const edges: CardGraph['edges'] = []
@@ -23,7 +19,6 @@ function graph(topics: number, size: (topic: number) => number, groupSize = 0, l
   const groupOf = (t: number): number | null => (groupSize && Math.floor(t / groupSize) * groupSize + groupSize <= topics ? Math.floor(t / groupSize) : null)
   for (let t = 0; t + 1 < topics; t++) {
     const [a, b] = [groupOf(t), groupOf(t + 1)]
-    // within a group, and from the last topic of some groups to the next group
     if (a !== null && (a === b || (b !== null && a % bridge === 0))) edges.push({ source: card(t, 0), target: card(t + 1, 0), similarity: 0.3 })
   }
   for (let i = 0; i < loose; i++) nodes.push({ id: 9_000_000 + i, deckId: 1, label: 'alone', topic: null })
@@ -36,11 +31,9 @@ function graph(topics: number, size: (topic: number) => number, groupSize = 0, l
   }
 }
 
-/** What must hold for every brain: the discs in the cerebrum and apart, each in its cell, the lobes' cells apart. */
 function check(layout: BrainLayout, tolerance = 1.5): void {
   const discs = [...layout.discs.values()].filter((d) => d.key !== LOOSE)
   for (const disc of discs) {
-    // on the disc's edge
     for (let k = 0; k < 8; k++) {
       const angle = (k / 8) * 2 * Math.PI
       const [x, y] = [disc.x + (disc.r - tolerance) * Math.cos(angle), disc.y + (disc.r - tolerance) * Math.sin(angle)]
@@ -83,7 +76,6 @@ describe('brainLayout', () => {
 
   it('divides the whole cerebrum among the lobes, and each lobe among its topics', () => {
     const box = { left: Math.min(...layout.parts.cerebrum.map((p) => p.x)), right: Math.max(...layout.parts.cerebrum.map((p) => p.x)), top: Math.min(...layout.parts.cerebrum.map((p) => p.y)), bottom: Math.max(...layout.parts.cerebrum.map((p) => p.y)) }
-    // points all over the cerebrum: each in one lobe's cell, and there in one topic's
     let inCerebrum = 0
     for (let i = 0; i < 40; i++) {
       for (let j = 0; j < 40; j++) {
@@ -151,7 +143,6 @@ describe('brainLayout', () => {
     const single = brainLayout(graph(1, () => 5))
     check(single)
     expect(single.lobes).toHaveLength(1)
-    // the one lobe is the whole cerebrum
     expect(single.parts.cerebrum.every((p) => inside(single.lobes[0].cell, p.x, p.y))).toBe(true)
 
     const ungrouped = brainLayout(graph(9, sizes))
@@ -199,13 +190,11 @@ describe('moving by hand', () => {
     })
     const put = { x: lobe.x, y: lobe.y }
     settleLobe(layout, 0)
-    // it stays where it was put; the other one made room
     expect(lobe.x).toBeCloseTo(put.x)
     expect(lobe.y).toBeCloseTo(put.y)
     expect(Math.hypot(lobe.x - other.x, lobe.y - other.y)).toBeGreaterThan(lobe.r + other.r - 1.5)
     check(layout, 2)
 
-    // far outside the brain: it stays inside
     moveLobe(layout, 0, { x: -5000, y: -5000 })
     settleLobe(layout, 0)
     check(layout, 2)
@@ -219,11 +208,9 @@ describe('moving by hand', () => {
     moveTopic(layout, key, layout.discs.get(onto)!)
     settleTopic(layout, key)
     check(layout, 2)
-    // only its own lobe's topics moved
     for (const disc of layout.discs.values()) {
       if (!lobe.topics.includes(disc.key)) expect(disc).toMatchObject(places.get(disc.key)!)
     }
-    // far away: it stays in its lobe
     moveTopic(layout, key, { x: lobe.x + 10_000, y: lobe.y })
     settleTopic(layout, key)
     const disc = layout.discs.get(key)!

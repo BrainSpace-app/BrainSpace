@@ -39,7 +39,6 @@ describe('worldAt and screenAt', () => {
 describe('zoomAt', () => {
   it('keeps the world point under the pointer where it is', () => {
     const camera = { x: 40, y: 10, k: 1 }
-    // the pointer, from the view's middle and from its top left
     const at = { x: 120, y: -80 }
     const before = worldAt(camera, view, at.x + view.width / 2, at.y + view.height / 2)
     const zoomed = zoomAt(camera, at, 2.5)
@@ -134,7 +133,6 @@ describe('layerPlace', () => {
     const now = zoomAt(drawn, { x: 100, y: 60 }, 2.4)
     const place = layerPlace(drawn, now, view, layer)
     expect(place.scale).toBeCloseTo(1.6)
-    // a world point, where it was drawn in the layer, and where that lands in the view
     const world = { x: 37, y: -11 }
     const inLayer = screenAt(drawn, layer, world)
     const shown = screenAt(now, view, world)

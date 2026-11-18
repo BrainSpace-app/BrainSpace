@@ -57,7 +57,7 @@ computer busy.
   meet; over the cerebrum, the zero lines of a sum of waves running every way, lit from the upper left as a relief,
   are made into a picture once and drawn scaled, about 0.1 s for all decks' cards. Their spacing follows the brain,
   not the number of topics.
-- The brain's colors are custom properties in `css/CardGraph.module.css`.
+- The brain's colors are the `--brain-*` custom properties in `styles.css`, for light and dark.
 - `src/main/strength.ts`: a card's strength from its memory state and the time since its last answer, with its
   deck's FSRS parameters; `cards:strengths` gives them by card id, apart from the graph, and `cards:recent` when
   each card answered in the last three days was last answered.

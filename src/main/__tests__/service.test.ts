@@ -1092,10 +1092,8 @@ describe('card graph', () => {
     const again = service.rememberGraph(null, { ...made, topics: made.topics.map((t) => ({ ...t, id: t.id + 7 })), nodes: made.nodes.map((n) => ({ ...n, topic: n.topic === null ? null : n.topic + 7 })) })
     expect(again.nodes.find((n) => n.id === b.id)!.topic).toBe(topic)
     expect(again.positions).toEqual({ map: { [topic]: [12, 34] } })
-    // each view's places apart: another view's leave the first one's as they are
     service.saveGraphPositions(null, 'tfidf', 'brain', { [topic]: [0.25, 0.5] })
     expect(service.rememberGraph(null, made).positions).toEqual({ map: { [topic]: [12, 34] }, brain: { [topic]: [0.25, 0.5] } })
-    // what is no view's name is not stored
     service.saveGraphPositions(null, 'tfidf', '__proto__', { [topic]: [1, 1] })
     service.saveGraphPositions(null, 'tfidf', 'a b', { [topic]: [1, 1] })
     expect(Object.keys(service.rememberGraph(null, made).positions)).toEqual(['map', 'brain'])
@@ -1135,19 +1133,17 @@ describe('card graph', () => {
     const known = add('known', 'card', deck.id)
     const other = add('elsewhere', 'card')
     expect(service.cardStrengths(deck.id)).toEqual({ [fresh.id]: null, [known.id]: null })
-    // answered Easy: in review at once
+    // Easy: in review at once
     service.answer(known.id, 4)
     const after = service.cardStrengths(deck.id)
     expect(after[fresh.id]).toBeNull()
     expect(after[known.id]).toBe(1)
-    // forgotten more and more as time passes
     now += 30 * DAY
     const later = service.cardStrengths(deck.id)[known.id]!
     expect(later).toBeLessThan(1)
     expect(later).toBeGreaterThan(0)
     now += 300 * DAY
     expect(service.cardStrengths(deck.id)[known.id]!).toBeLessThan(later)
-    // all decks
     expect(Object.keys(service.cardStrengths(null)).map(Number).sort((a, b) => a - b)).toEqual([fresh.id, known.id, other.id].sort((a, b) => a - b))
   })
 
@@ -1162,7 +1158,6 @@ describe('card graph', () => {
     service.answer(late.id, 3)
     expect(service.recentAnswers(deck.id)).toEqual({ [early.id]: first, [late.id]: now })
     expect(Object.keys(service.recentAnswers(null)).map(Number)).toContain(elsewhere.id)
-    // after three days, no longer
     now += 1.5 * DAY
     expect(service.recentAnswers(deck.id)).toEqual({ [late.id]: now - 1.5 * DAY })
     expect(service.recentAnswers(deck.id)[untouched.id]).toBeUndefined()

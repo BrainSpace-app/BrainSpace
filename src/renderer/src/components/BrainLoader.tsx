@@ -2,7 +2,7 @@ import { useId } from 'react'
 import styles from '../css/BrainLoader.module.css'
 import { BRAIN_PARTS, BRAIN_PATHS, BRAIN_VIEW_BOX } from '../graph/brainOutline'
 
-/** Where impulses light up in the brain, in the outline's units, in the order they do. */
+/** In the outline's units, in the order they light up. */
 const SPARKS: readonly [number, number][] = [
   [24, 30],
   [44, 18],
@@ -12,10 +12,7 @@ const SPARKS: readonly [number, number][] = [
   [34, 42]
 ]
 
-/**
- * A brain that draws itself, shown while the card graph is made, with what is being done. When it is known how far
- * the work is (`share`, 0 to 1), the brain fills up that far from the front. `small`: beside the text, in a line.
- */
+/** `share` (0 to 1), when known, fills the brain that far from the front; `small` fits it beside a line of text. */
 export function BrainLoader({ text, share, small }: { text: string; share?: number; small?: boolean }) {
   const clip = useId()
   const done = share === undefined ? 0 : Math.min(1, Math.max(0, share))

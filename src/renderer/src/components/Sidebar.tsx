@@ -5,8 +5,8 @@ import { displayPath, hasChildren, subtreeIds, totals } from '../decks'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
-import { CircleHelpIcon } from 'lucide-react'
-import { ChevronIcon, GearIcon, GraphIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
+import { CircleHelpIcon, NetworkIcon } from 'lucide-react'
+import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { NotesTree } from './NotesTree'
 import { useContextMenu } from './RowMenu'
@@ -53,9 +53,7 @@ export function Sidebar({
   activeId: number | null | undefined
   onOpen: (id: number | null) => void
   onOpenCard: (card: CardRecord) => void
-  /** Opens the card graph of all decks. */
   onGraph: () => void
-  /** Whether that graph is shown. */
   graphOpen: boolean
   onSettings: () => void
   onHelp: () => void
@@ -312,7 +310,7 @@ export function Sidebar({
           </button>
           <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
             <span className="tree-icon">
-              <GraphIcon />
+              <NetworkIcon size={16} />
             </span>
             <span className="tree-name">Card graph</span>
           </button>

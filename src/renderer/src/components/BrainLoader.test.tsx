@@ -27,7 +27,7 @@ describe('BrainLoader', () => {
     const status = host.querySelector('[role="status"]')!
     expect(status.textContent).toBe('Comparing cards…')
     expect(host.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true')
-    // each part as tissue and as outline; nothing filled while it is not known how far the work is
+    // tissue and outline per part, no fill without a share
     expect(host.querySelectorAll('path')).toHaveLength(2 * BRAIN_PARTS.length)
     expect(host.querySelector('g')).toBeNull()
   })

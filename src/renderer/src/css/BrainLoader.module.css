@@ -1,5 +1,3 @@
-/* The brain that draws itself while the card graph is made. Its colors are the brain view's (css/CardGraph.module.css). */
-
 .loader {
   display: grid;
   justify-items: center;
@@ -8,7 +6,6 @@
   font-size: 0.9rem;
 }
 
-/* beside a line of text, e.g. while a graph already shown is made anew */
 .small {
   display: inline-flex;
   align-items: center;
@@ -26,18 +23,17 @@
 }
 
 .tissue {
-  fill: var(--brain-tissue, #f1e8e3);
+  fill: var(--brain-tissue);
 }
 
-/* the part of the work that is done: the brain filled from the front */
 .done {
-  fill: color-mix(in srgb, var(--brain-impulse, #ff7a1a) 38%, var(--brain-tissue, #f1e8e3));
+  fill: color-mix(in srgb, var(--brain-impulse) 38%, var(--brain-tissue));
 }
 
-/* the outline is drawn, and then taken away from where it started; `pathLength` makes its length 1 */
+/* `pathLength` makes the outline's length 1 */
 .outline {
   fill: none;
-  stroke: var(--brain-outline, #40363f);
+  stroke: var(--brain-outline);
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -65,9 +61,8 @@
   }
 }
 
-/* impulses, one after the other */
 .spark {
-  fill: var(--brain-impulse, #ff7a1a);
+  fill: var(--brain-impulse);
   opacity: 0.12;
   animation: spark 1.6s ease-in-out infinite;
 }
@@ -87,7 +82,7 @@
   }
 }
 
-/* without motion (styles.css stops all animations then): the whole outline, as it is */
+/* styles.css stops all animations then: show the whole outline */
 @media (prefers-reduced-motion: reduce) {
   .outline {
     stroke-dashoffset: 0;

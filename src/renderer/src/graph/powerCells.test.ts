@@ -4,7 +4,6 @@ import { centroid, clip, inset, inside, powerCell, powerCells, type Site } from 
 
 const box = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]
 
-/** A number generator that gives the same numbers each time. */
 function random(seed: number): () => number {
   let s = seed
   return () => {
@@ -13,7 +12,7 @@ function random(seed: number): () => number {
   }
 }
 
-/** Discs at random places in the box that do not overlap. */
+/** At random places in the box, not overlapping. */
 function discs(count: number, seed: number): Site[] {
   const next = random(seed)
   const sites: Site[] = []
@@ -54,7 +53,6 @@ describe('powerCell', () => {
       const cells = powerCells(sites, box)
       expect(cells.reduce((sum, cell) => sum + polygonArea(cell), 0)).toBeCloseTo(10_000, 3)
       sites.forEach((site, i) => {
-        // points on the disc's edge
         for (let k = 0; k < 12; k++) {
           const angle = (k / 12) * 2 * Math.PI
           expect(inside(cells[i], site.x + site.r * 0.999 * Math.cos(angle), site.y + site.r * 0.999 * Math.sin(angle))).toBe(true)
@@ -87,7 +85,6 @@ describe('inset', () => {
     expect(polygonArea(smaller)).toBeCloseTo(6400)
     expect(centroid(smaller).x).toBeCloseTo(50)
     expect(inset(box, 60)).toEqual([])
-    // whichever way round the polygon runs
     expect(polygonArea(inset([...box].reverse(), 10))).toBeCloseTo(6400)
   })
 })

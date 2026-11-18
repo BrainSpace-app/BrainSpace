@@ -20,7 +20,6 @@ describe('windingEdge', () => {
       expect(most).toBeGreaterThan(0.2)
       expect(most).toBeLessThanOrEqual(WINDING_REACH * wave.amplitude)
     }
-    // a short border stays nearly straight
     const short = windingEdge({ x: 0, y: 0 }, { x: 1, y: 0 }, wave)
     expect(Math.max(...short.map((p) => Math.abs(p.y)))).toBeLessThan(0.25)
   })
@@ -32,7 +31,6 @@ describe('windingBorders', () => {
     const b = [{ x: 10, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 10, y: 10 }]
     const borders = windingBorders([a, b], wave)
     expect(borders).toHaveLength(7)
-    // the shared border lies in both cells' outlines, so that they meet without a gap
     const shared = windingEdge({ x: 10, y: 0 }, { x: 10, y: 10 }, wave)
     const [left, right] = [windingCell(a, wave), windingCell(b, wave)]
     for (const p of shared.slice(1, -1)) {

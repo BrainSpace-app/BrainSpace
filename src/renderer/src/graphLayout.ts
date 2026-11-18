@@ -177,30 +177,24 @@ const TICKS = 120
 export type TopicNode = SimulationNodeDatum & { key: number; r: number; group: number | null }
 type TopicLink = SimulationLinkDatum<TopicNode> & { count: number }
 
-/** The links between two topics (a < b). */
+/** a < b */
 export interface TopicPair {
   a: number
   b: number
   edges: CardGraphEdge[]
 }
 
-/** A graph as the layouts need it: by topic. */
 export interface Prepared {
-  /** each card's topic key */
   keyOf: Map<number, number>
-  /** each topic's cards, in id order (also the cards without a topic, under `LOOSE`) */
+  /** the cards without a topic are under `LOOSE` */
   members: Map<number, number[]>
-  /** the links within each topic */
   inner: Map<number, CardGraphEdge[]>
-  /** the links between two topics, in the order of their keys */
   pairs: TopicPair[]
-  /** the topics as nodes to lay out, in the order of their keys, each as large as its disc */
   nodes: TopicNode[]
-  /** how many other topics each topic has links to (none: not in here) */
+  /** a topic without links to others is missing */
   degree: Map<number, number>
 }
 
-/** Sorts a graph's cards and links by topic: the first step of every layout. */
 export function prepare(graph: CardGraph): Prepared {
   const keyOf = new Map(graph.nodes.map((n) => [n.id, topicKey(n.topic)]))
   const members = new Map<number, number[]>()
@@ -237,7 +231,7 @@ export function prepare(graph: CardGraph): Prepared {
   return { keyOf, members, inner, pairs, nodes, degree }
 }
 
-/** Where the strand between two discs and their single links can be drawn: around both, and their groups' middles. */
+/** Strands bow through the groups' middles, so their box includes those. */
 function pairBox(da: Disc, db: Disc, groupMiddles: ReadonlyMap<number, Point>): Box {
   const points = [da, db, ...[da.group, db.group].flatMap((g) => (g === null ? [] : [groupMiddles.get(g)!]))]
   const pad = Math.max(da.r, db.r)
@@ -249,10 +243,7 @@ function pairBox(da: Disc, db: Disc, groupMiddles: ReadonlyMap<number, Point>): 
   }
 }
 
-/**
- * Brings up to date what follows from the discs' places, after some were moved by hand: the groups' middles and
- * areas, and the strands' boxes. In place: what holds on to the layout's parts keeps them.
- */
+/** In place, as scenes hold on to the layout's parts. */
 export function replaced(layout: GraphLayout): void {
   const middles = centres([...layout.discs.values()], (d) => d.group)
   for (const [group, middle] of middles) layout.groupMiddles.set(group, middle)
@@ -268,10 +259,6 @@ export function replaced(layout: GraphLayout): void {
   for (const pair of layout.pairs) pair.box = pairBox(layout.discs.get(pair.a)!, layout.discs.get(pair.b)!, layout.groupMiddles)
 }
 
-/**
- * After discs were put somewhere by hand: the discs they overlap now make room, each staying near where it was, while
- * the moved ones stay where they were put.
- */
 export function makeRoom(layout: GraphLayout, moved: readonly number[]): void {
   const put = new Set(moved)
   const discs = [...layout.discs.values()]

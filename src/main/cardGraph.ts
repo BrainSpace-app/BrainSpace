@@ -56,9 +56,8 @@ export const topicResolution = (size: unknown): number =>
   typeof size === 'string' && Object.hasOwn(TOPIC_RESOLUTION, size) ? TOPIC_RESOLUTION[size as TopicSize] : TOPIC_RESOLUTION.medium
 
 /**
- * The groups of topics are found at this share of the topics' resolution at most: coarser, so several topics make
- * one. Coarser still where that leaves more than about `GROUPS_PER_ROOT` × √(topics) groups and lone topics, down to
- * `COARSEST_GROUPS`: a few large groups read better than many of two or three topics.
+ * Coarser still where this leaves more than about `GROUPS_PER_ROOT` × √(topics) groups and lone topics: a few large
+ * groups read better than many of two or three topics.
  */
 const GROUP_RESOLUTION = 0.25
 const GROUPS_PER_ROOT = 1.5
@@ -376,12 +375,7 @@ function classWords(
   }
 }
 
-/**
- * Each community of cards' group: Leiden over the links between the communities, at `GROUP_RESOLUTION` of the topics'
- * resolution, or, where that leaves more groups than wanted, at about the finest resolution down to `COARSEST_GROUPS`
- * that does not (found by halving the way). Only communities of two cards or more are topics, and only they are
- * counted; a group of one topic is that topic alone, and topics without links to others stay alone at any resolution.
- */
+/** Topics without links to others stay alone at any resolution, so they count against the groups wanted. */
 function findGroups(members: ReadonlyMap<number, readonly number[]>, links: [number, number, number][], sizes: Float64Array, resolution: number): Int32Array {
   const topics = [...members.entries()].filter(([, m]) => m.length >= 2).map(([c]) => c)
   const wanted = Math.max(1, Math.round(GROUPS_PER_ROOT * Math.sqrt(topics.length)))
@@ -391,7 +385,7 @@ function findGroups(members: ReadonlyMap<number, readonly number[]>, links: [num
   }
   const finest = at(GROUP_RESOLUTION)
   if (finest.count <= wanted) return finest.groupOf
-  // halving the way on a log scale: coarser while there are too many
+  // bisection on a log scale
   let [fine, coarse] = [Math.log(GROUP_RESOLUTION), Math.log(COARSEST_GROUPS)]
   let best = at(COARSEST_GROUPS)
   for (let step = 0; step < 7; step++) {
