@@ -24,7 +24,7 @@ import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairsAsync, similarCards } from './similar'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
-import { keepTopicIds, memoryKey } from './graphMemory'
+import { isViewId, keepTopicIds, memoryKey } from './graphMemory'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
 import type { MediaStore } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
@@ -727,7 +727,7 @@ export class Service {
 
   /**
    * The graph as the window shows it: its topics keep the ids (and so the colors) they had the last time this graph
-   * (deck and method) was shown, with where their discs lay then.
+   * (deck and method) was shown, with where they lay then in each view.
    */
   rememberGraph(deckId: number | null, graph: CardGraph & { method: string; notice: string | null }): CardGraphResult {
     const key = memoryKey(deckId, graph.method)
@@ -738,11 +738,12 @@ export class Service {
     return { ...kept.graph, positions: kept.memory.positions }
   }
 
-  /** Remembers where the window laid out the topics' discs, for the next time this graph is shown. */
-  saveGraphPositions(deckId: number | null, method: string, positions: GraphPositions): void {
+  /** Remembers where the window laid out the topics in one of its views, for the next time this graph is shown in it. */
+  saveGraphPositions(deckId: number | null, method: string, view: string, positions: GraphPositions): void {
+    if (!isViewId(view)) return
     const key = memoryKey(deckId, method)
     const memory = this.store.graphMemory(key)
-    if (memory) this.store.setGraphMemory(key, { ...memory, positions })
+    if (memory) this.store.setGraphMemory(key, { ...memory, positions: { ...memory.positions, [view]: positions } })
   }
 
   /** The ids of all cards, e.g. to forget the embeddings of cards that are gone. */

@@ -3,7 +3,7 @@ import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
 import type { Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
-import type { GraphMemory } from './graphMemory'
+import { readMemory, type GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
 import { DEFAULT_CONFIG, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
 
@@ -1309,7 +1309,8 @@ export class Store {
 
   graphMemory(key: string): GraphMemory | null {
     const row = this.db.prepare(`SELECT data FROM graph_memory WHERE key = ?`).get(key) as { data: string } | undefined
-    return row ? (JSON.parse(row.data) as GraphMemory) : null
+    // as it is used now, also when an earlier version stored it
+    return row ? readMemory(JSON.parse(row.data)) : null
   }
 
   /** Forgets what the card graph remembers of decks that are gone (keys start with the deck id, or "all"). */

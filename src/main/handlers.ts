@@ -179,8 +179,8 @@ export function createHandlers(
       .then((graph) => service.rememberGraph(deckId, graph))
   )
   handle('cards:graphMethods', () => graphMethods.list())
-  handle('cards:graphPositions', (deckId: number | null, method: string, positions: GraphPositions) =>
-    service.saveGraphPositions(deckId, method, positions)
+  handle('cards:graphPositions', (deckId: number | null, method: string, view: string, positions: GraphPositions) =>
+    service.saveGraphPositions(deckId, method, view, positions)
   )
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))

@@ -158,8 +158,8 @@ export interface CardGraphResult extends CardGraph {
   method: string
   /** Set when the chosen method failed and the graph fell back to words (TF-IDF). */
   notice: string | null
-  /** Where the window last laid out the topics' discs, by topic id: it starts from there (empty the first time). */
-  positions: GraphPositions
+  /** Where the window last laid out the topics, in each of its views: it starts from there (empty the first time). */
+  positions: GraphPlaces
 }
 
 /** How large the card graph's topics are: how finely it splits the cards. */
@@ -174,6 +174,9 @@ export interface GraphRequest {
 
 /** Topic id → the place of its disc in the card graph's layout. */
 export type GraphPositions = Record<string, [number, number]>
+
+/** The places in each view of the card graph, by the view's id (renderer/src/graph/registry.ts): each lays out its own. */
+export type GraphPlaces = Record<string, GraphPositions>
 
 /** A way to compare cards: by words (built in), or a plug-in's, e.g. by meaning with Sentence-BERT. */
 /** The card graph's built-in method, comparing cards by their words (src/main/graphMethods.ts). */
@@ -440,8 +443,8 @@ export interface BrainSpaceApi {
    * window asks about before; `onGraphProgress` tells how far it is.
    */
   cardGraph(deckId: number | null, method?: string, request?: GraphRequest): Promise<CardGraphResult>
-  /** Remembers where the topics' discs lie, for the next time this graph (deck and method) is shown. */
-  saveGraphPositions(deckId: number | null, method: string, positions: GraphPositions): Promise<void>
+  /** Remembers where the topics lie in a view, for the next time this graph (deck and method) is shown in it. */
+  saveGraphPositions(deckId: number | null, method: string, view: string, positions: GraphPositions): Promise<void>
   /** The ways to compare cards: words, and those of installed plug-ins. */
   cardGraphMethods(): Promise<GraphMethod[]>
   /** One card, e.g. to edit it from the card graph. */

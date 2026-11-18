@@ -281,7 +281,7 @@ function GraphCanvas({
     // from where the discs lay last time, unless the user asked to lay them out anew
     const fresh = rearranged !== laidOutFresh.current
     laidOutFresh.current = rearranged
-    const start = fresh ? {} : graph.positions
+    const start = fresh ? {} : (graph.positions.map ?? {})
     // a large graph is laid out a few milliseconds per frame, so the window stays responsive meanwhile
     const steps = layoutSteps(graph, start, fresh ? rearranged : 0)
     let frame = 0
@@ -295,7 +295,7 @@ function GraphCanvas({
           // remembered for the next time, when the discs moved
           const positions = discPositions(step.value)
           if (JSON.stringify(positions) !== JSON.stringify(start)) {
-            window.api.saveGraphPositions(deckId, graph.method, positions).catch((e: unknown) => console.error('Card graph:', e))
+            window.api.saveGraphPositions(deckId, graph.method, 'map', positions).catch((e: unknown) => console.error('Card graph:', e))
           }
           stop = show(step.value)
           return
