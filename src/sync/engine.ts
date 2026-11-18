@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import type { Store } from '../main/db'
 import { imageRefs } from '../shared/cardHtml'
+import { parseCardState } from '../shared/scheduler'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
 import { sha256, type SyncMedia, type SyncTransport } from './transport'
 
@@ -29,6 +30,8 @@ const LOCAL = 'local'
 const REMOTE = 'remote'
 /** A document's log is folded into its state when it has this many entries. */
 const LOG_LIMIT = 200
+/** How far ahead of this device's clock another device's progress time may be. */
+const MAX_AHEAD_MS = 5 * 60_000
 
 type Entry = Y.Map<unknown>
 type Fields = Record<string, string | number | null>
@@ -128,13 +131,66 @@ const reviewRow = (uid: string, v: Review): ReviewRow => ({
   state_before: v.b,
   state_after: v.a,
   due: v.d,
-  prev_due: v.pd ?? null,
-  prev_last_review: v.pl ?? null,
-  taken_ms: v.ms ?? 0,
-  imported: v.im ?? 0,
-  leech_tagged: v.lt ?? 0,
-  leech_suspended: v.ls ?? 0
+  prev_due: v.pd,
+  prev_last_review: v.pl,
+  taken_ms: v.ms,
+  imported: v.im,
+  leech_tagged: v.lt,
+  leech_suspended: v.ls
 })
+
+const isObjectJson = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+  } catch {
+    return false
+  }
+}
+
+/** A review from another device, or null when it is not one. */
+function readReview(value: unknown): Review | null {
+  if (typeof value !== 'object' || value === null) return null
+  const v = value as Record<string, unknown>
+  if (typeof v.c !== 'string' || ![1, 2, 3, 4].includes(v.r as number) || !isObjectJson(v.b) || !isObjectJson(v.a)) return null
+  if (!isFiniteNumber(v.t) || !isFiniteNumber(v.d)) return null
+  return {
+    c: v.c,
+    r: v.r as number,
+    t: v.t,
+    b: v.b,
+    a: v.a,
+    d: v.d,
+    pd: numOrNull(v.pd),
+    pl: numOrNull(v.pl),
+    ms: num(v.ms, 0),
+    im: flag(v.im),
+    lt: flag(v.lt),
+    ls: flag(v.ls)
+  }
+}
+
+/**
+ * A progress entry from another device, or null when it is not one. A time after `latest` counts as the oldest: a
+ * cap would let a far-future entry beat every later answer again as the clock moves on.
+ */
+function readProgress(value: unknown, latest: number): Progress | null {
+  if (typeof value !== 'object' || value === null) return null
+  const v = value as Record<string, unknown>
+  if (typeof v.state !== 'string' || !parseCardState(v.state) || !isFiniteNumber(v.due) || !isFiniteNumber(v.reps)) return null
+  if (typeof v.suspended !== 'boolean' || (v.lastReview !== null && !isFiniteNumber(v.lastReview))) return null
+  if (v.resetAfter !== null && typeof v.resetAfter !== 'string') return null
+  return {
+    state: v.state,
+    due: v.due,
+    reps: v.reps,
+    lastReview: v.lastReview,
+    suspended: v.suspended,
+    resetAfter: v.resetAfter,
+    at: isFiniteNumber(v.at) && v.at <= latest ? v.at : 0
+  }
+}
 
 const progressOf = (card: CardRow): Omit<Progress, 'at'> => ({
   state: card.state,
@@ -150,7 +206,10 @@ const sameProgress = (a: Omit<Progress, 'at'>, b: Omit<Progress, 'at'>): boolean
 
 const str = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : fallback)
 const strOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null)
-const num = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const num = (value: unknown, fallback: number): number => (isFiniteNumber(value) ? value : fallback)
+const numOrNull = (value: unknown): number | null => (isFiniteNumber(value) ? value : null)
+const flag = (value: unknown): number => (value === 1 ? 1 : 0)
 
 /** The decks as a tree, to find the top-level deck (and with it the document) of each. */
 class Tree {
@@ -328,12 +387,15 @@ export class SyncEngine {
     open(0)
   }
 
-  /** The card's progress entries by card, newest first. */
+  /** The card's progress entries by card, newest first; entries that are not progress are left out. */
   private progressIndex(): Map<string, { key: string; value: Progress }[]> {
     const index = new Map<string, { key: string; value: Progress }[]>()
-    this.user.getMap('progress').forEach((value, key) => {
+    const latest = this.clock() + MAX_AHEAD_MS
+    this.user.getMap('progress').forEach((raw, key) => {
+      const value = readProgress(raw, latest)
+      if (!value) return
       const card = key.slice(0, key.lastIndexOf('/'))
-      index.set(card, [...(index.get(card) ?? []), { key, value: value as Progress }])
+      index.set(card, [...(index.get(card) ?? []), { key, value }])
     })
     for (const list of index.values()) list.sort((a, b) => b.value.at - a.value.at || (a.key < b.key ? 1 : -1))
     return index
@@ -644,21 +706,22 @@ export class SyncEngine {
     }
 
     // reviews and progress, also those that waited for a card that only arrived now
-    const reviews = this.user.getMap<Review>('reviews')
+    const reviews = this.user.getMap<unknown>('reviews')
     if (inserted.size) {
       reviews.forEach((value, uid) => {
-        if (inserted.has(value.c)) changed.reviews.add(uid)
+        if (inserted.has(readReview(value)?.c ?? '')) changed.reviews.add(uid)
       })
       for (const uid of inserted) changed.progress.add(uid)
     }
     for (const uid of changed.reviews) {
-      const value = reviews.get(uid)
+      const raw = reviews.get(uid)
       const local = this.rows.review(uid)
-      if (!value) {
+      if (raw === undefined) {
         if (local) this.rows.deleteReview(uid)
         continue
       }
-      if (local) continue
+      const value = readReview(raw)
+      if (local || !value) continue
       const card = this.rows.card(value.c)
       if (card) this.rows.insertReview(card.id, reviewRow(uid, value))
     }

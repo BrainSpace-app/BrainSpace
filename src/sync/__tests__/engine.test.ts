@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
+import * as Y from 'yjs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Store } from '../../main/db'
 import { readDeckFile, writeDeckFile } from '../../main/deckFile'
@@ -483,5 +484,51 @@ describe('images', () => {
     a.service.updateCard(cardId(a, '<img src="late.png">'), { deckId: deckId(a, 'Biology'), front: '<img src="late.png">', back: 'y', tags: '' })
     await settle(a, b)
     expect(b.media.get('late.png')).toEqual(new Uint8Array([7, 7]))
+  })
+})
+
+describe('entries from other devices', () => {
+  const uidOf = (d: Device, front: string): string =>
+    (d.store.connection().prepare('SELECT uid FROM cards WHERE front = ?').get(front) as { uid: string }).uid
+
+  /** Writes into the target's user document as a device `x` that does not follow the format. */
+  const inject = (fill: (doc: Y.Doc) => void): void => {
+    const doc = new Y.Doc()
+    fill(doc)
+    void target.push('user', Y.encodeStateAsUpdate(doc))
+  }
+
+  it('skips progress and reviews whose fields have other types, and keeps syncing', async () => {
+    const [a, b] = await pair()
+    const uid = uidOf(a, 'DNA')
+    inject((doc) => {
+      doc.getMap('progress').set(`${uid}/x`, { state: '{"kind":"review"}', due: 'soon', reps: {}, lastReview: null, suspended: false, resetAfter: null, at: now + MIN })
+      doc.getMap('reviews').set('bad-review', { c: uid, r: 9, t: 'yesterday', b: '{}', a: '{}', d: 0 })
+    })
+    await b.sync()
+    expect(cards(b)[0]).toMatchObject({ kind: 'new', reps: 0 })
+    expect(reviews(b)).toBe(0)
+
+    now += MIN
+    a.service.answer(cardId(a, 'DNA'), 3)
+    await settle(a, b)
+    expect(cards(b)[0]).toMatchObject({ kind: 'learning', reps: 1 })
+    expect(reviews(b)).toBe(1)
+  })
+
+  it('does not let progress from a clock far ahead beat later answers', async () => {
+    const [a, b] = await pair()
+    const uid = uidOf(a, 'DNA')
+    const future = { state: JSON.stringify({ kind: 'new', position: 99 }), due: now, reps: 0, lastReview: null, suspended: true, resetAfter: null, at: now + 365 * 24 * 60 * MIN }
+    inject((doc) => doc.getMap('progress').set(`${uid}/x`, future))
+    await settle(a, b)
+
+    now += 60 * MIN
+    a.service.answer(cardId(a, 'DNA'), 4)
+    await settle(a, b)
+    now += 24 * 60 * MIN
+    await settle(a, b)
+    expect(cards(b)[0]).toMatchObject({ kind: 'review', reps: 1 })
+    expect(b.service.getCard(cardId(b, 'DNA')).suspended).toBe(false)
   })
 })
