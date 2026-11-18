@@ -26,12 +26,14 @@ What is taken over:
   its interval and ease, and whether it is suspended.
 - **Your review history**, so the statistics and the activity heatmap include your Anki reviews.
 - Cards that sat in a filtered deck in Anki go back to their original deck.
+- **Cloze notes** become cards with a cloze [card type](help:card-types). The front shows the text with its gaps
+  as […] (or Anki's hint), and the back shows the whole text with the answers in bold. While studying, you can
+  also be asked to fill in the gaps.
 
 What is not taken over:
 
 - **Card templates and styling.** BrainSpace does not run Anki's templates or their CSS. You see the plain
   fields instead.
-- **Cloze deletions** are not turned into gaps. The cloze markup stays in the text as it is.
 - **Only one card per note.** If a note made several cards in Anki (for example a reversed card), only the
   first one is imported.
 - **Sound and video.** Only images are copied.

@@ -34,9 +34,9 @@ your own data folder is the cause. Do not delete it: make a copy first (see
 ## A card looks wrong
 
 - **Cards from Anki:** BrainSpace does not use Anki's card templates or their styling. You see the note's
-  fields: the first one on the front, all others on the back. Cloze deletions are not turned into gaps, and
-  sound tags are left as text, because only images are imported. Notes that made several cards in Anki (for
-  example a reversed card) come in as one card. See [Anki packages](help:data#anki-packages).
+  fields: the first one on the front, all others on the back. Sound tags are left as text, because only images
+  are imported. Cloze notes are the exception: they become cards with a cloze card type. Notes that made several
+  cards in Anki (for example a reversed card) come in as one card. See [Anki packages](help:data#anki-packages).
 - **Strange formatting:** open the card, edit it, and use **HTML** in the field's toolbar to see and fix the
   field's HTML directly. See [HTML view](help:editor#html-view).
 - **A formula shows as plain text:** formulas need Anki's delimiters, `\( … \)` for inline formulas and
