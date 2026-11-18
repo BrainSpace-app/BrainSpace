@@ -5,7 +5,8 @@ import { brainPositions, brainSteps, type BrainLayout, type Lobe } from './brain
 import { BRAIN_PARTS, boxOf, contains } from './brainOutline'
 import { meets } from './mapScene'
 import { inset, inside } from './powerCells'
-import type { Camera, DrawContext, GraphView, Hit, Scene, Target, Theme } from './scene'
+import { impulsesAt } from './pulses'
+import type { Camera, DrawContext, GraphView, Hit, OverlayContext, Scene, SceneEvent, Target, Theme } from './scene'
 
 // The brain: the card graph as one brain, in the same levels as the map. Far out, each group of topics is a lobe
 // with its name; a lobe opens into its topics, the folds, as it grows on screen, and a fold into its cards, the
@@ -38,6 +39,36 @@ const FIBRE_WIDTH = 5
 const BOW = 0.14
 /** The largest lobes are named however small they are on screen, this many: something to find one's way by. */
 const ALWAYS_NAMED = 8
+
+/** How many of an open topic's links impulses may travel along, and of all open topics in view together. */
+const SYNAPSES = 12
+const SYNAPSES_IN_VIEW = 60
+/** An impulse's glow, in screen pixels across; and how far behind it its two fainter followers come, as a share of the way. */
+const GLOW = 16
+const TAIL = 0.035
+/** Choosing a topic sends an impulse to each topic it is linked to, at most this many, each this long on its way (ms). */
+const BURSTS = 14
+const BURST_MS = 750
+const BURST_GAP_MS = 35
+/** A click's ripple: how long it spreads, in milliseconds, and how far, in screen pixels. */
+const RIPPLE_MS = 520
+const RIPPLE = 30
+
+/** A way an impulse travels: a bowed line from `a` past `c` to `b`, in world units. */
+interface Route {
+  a: Point
+  c: Point
+  b: Point
+}
+const along = ({ a, c, b }: Route, t: number): Point => ({
+  x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
+  y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y
+})
+/** The bowed line from one middle to another, as the fibres are drawn. */
+const bowed = (a: Point, b: Point, turn: boolean): Route => {
+  const aside = turn ? BOW : -BOW
+  return { a, c: { x: (a.x + b.x) / 2 - (b.y - a.y) * aside, y: (a.y + b.y) / 2 + (b.x - a.x) * aside }, b }
+}
 /** The outline's width, in screen pixels. */
 const OUTLINE = 2.5
 
@@ -63,6 +94,8 @@ interface Palette {
   /** the cards like no other, and their part of the brain */
   loose: string
   looseNeuron: string
+  /** what travels along the links, and lights what the pointer is over */
+  impulse: string
   /** the regions' hues, in degrees */
   hues: number[]
   lobe: { s: number; l: number }
@@ -85,6 +118,7 @@ function paletteOf(theme: Theme): Palette {
       fibre: value('--brain-fibre', '40 36 52'),
       loose: value('--brain-loose', '#d8d2d0'),
       looseNeuron: value('--brain-loose-neuron', '#8d8590'),
+      impulse: value('--brain-impulse', '#ff8a1f'),
       hues: DEFAULT_HUES.map((hue, i) => number(`--brain-hue-${i + 1}`, hue)),
       lobe: { s: number('--brain-lobe-s', 58), l: number('--brain-lobe-l', 76) },
       neuron: { s: number('--brain-neuron-s', 62), l: number('--brain-neuron-l', 42) }
@@ -266,6 +300,39 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
   }
   const widths = new Map<string, number>()
 
+  // what moves: the fibres in view that impulses travel along (strongest first, as last drawn), the impulses sent
+  // from a chosen topic, and the ripples of clicks
+  let routes: Route[] = []
+  let bursts: { route: Route; start: number }[] = []
+  let ripples: { hit: Hit; start: number }[] = []
+  const neighbours = new Map<number, { other: number; count: number }[]>()
+  for (const pair of layout.pairs) {
+    for (const [from, to] of [[pair.a, pair.b], [pair.b, pair.a]]) {
+      const list = neighbours.get(from) ?? []
+      list.push({ other: to, count: pair.edges.length })
+      neighbours.set(from, list)
+    }
+  }
+  const lobeOfGroup = new Map(layout.lobes.flatMap((lobe, i) => (lobe.group === null ? [] : [[lobe.group, i] as const])))
+  let glow: { color: string; image: HTMLCanvasElement } | null = null
+  /** The impulse's glow in this color: a small picture, drawn once. */
+  const glowOf = (color: string): HTMLCanvasElement => {
+    if (glow?.color !== color) {
+      const image = document.createElement('canvas')
+      image.width = image.height = 2 * GLOW
+      const context = image.getContext('2d')!
+      const gradient = context.createRadialGradient(GLOW, GLOW, 0, GLOW, GLOW, GLOW)
+      gradient.addColorStop(0, '#fff')
+      gradient.addColorStop(0.22, color)
+      gradient.addColorStop(1, 'transparent')
+      context.fillStyle = gradient
+      context.globalAlpha = 0.95
+      context.fillRect(0, 0, 2 * GLOW, 2 * GLOW)
+      glow = { color, image }
+    }
+    return glow.image
+  }
+
   const middlesOf = (a: Disc, b: Disc): Point[] =>
     linkMiddles(
       [
@@ -305,6 +372,9 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
     }
     context.lineJoin = 'round'
     context.lineCap = 'round'
+    // the ways for impulses, noted while drawing: the fibres, then some links within open topics
+    const fibres: { route: Route; strength: number }[] = []
+    const synapses: Route[] = []
 
     // behind the cerebrum: the stem, and the cerebellum, which holds the cards like no other
     for (const part of ['stem', 'cerebellum'] as const) {
@@ -413,6 +483,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
       context.beginPath()
       bow(a, b, (a.id + b.id) % 2 === 0)
       context.stroke()
+      if (!dim) fibres.push({ route: bowed(a, b, (a.id + b.id) % 2 === 0), strength: pair.links * closed })
     }
 
     // between topics: one fibre while both are closed, the single links once one of them opens
@@ -434,6 +505,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
         context.beginPath()
         bow(a, b, (a.key + b.key) % 2 === 0)
         context.stroke()
+        if (!dim) fibres.push({ route: bowed(a, b, (a.key + b.key) % 2 === 0), strength: pair.edges.length * shownHere * (1 - opened) })
       }
       if (opened > 0 && fade > 0 && links < LINKS) {
         context.lineWidth = 1 / k
@@ -468,6 +540,13 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
           for (const e of part) path(cardPoint(e.source, o), cardPoint(e.target, o), [disc], BUNDLE_STRENGTH.within)
           context.stroke()
         })
+        // its strongest links, for impulses from card to card: bent toward the topic's middle, as drawn
+        if (o >= 1 && !dim && synapses.length < SYNAPSES_IN_VIEW) {
+          for (const e of [...inner].sort((p, q) => q.similarity - p.similarity || p.source - q.source || p.target - q.target).slice(0, SYNAPSES)) {
+            const [from, to] = [cardPoint(e.source, o), cardPoint(e.target, o)]
+            synapses.push({ a: from, c: lerp(lerp(from, to, 0.5), disc, BUNDLE_STRENGTH.within), b: to })
+          }
+        }
       }
       context.globalAlpha = (dim ? 0.25 : 1) * o
       context.fillStyle = neuronColor(disc.key)
@@ -481,6 +560,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
       context.globalAlpha = 1
     }
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
+    routes = [...fibres.sort((p, q) => q.strength - p.strength).map((f) => f.route), ...synapses]
 
     // The names, in screen pixels: of closed lobes over their middles, then of topics, over a closed one, above an
     // open one. Larger ones come first, and a name that would overlap one already drawn is left out.
@@ -559,6 +639,118 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
     return null
   }
 
+  /** What lies over the brain: the light on what the pointer is over, and the impulses on their ways. */
+  function overlay({ ctx: context, size, camera, theme, hover, now, impulses, dirty }: OverlayContext): boolean {
+    const k = camera.k
+    const palette = paletteOf(theme)
+    const screen = (p: Point): Point => ({ x: p.x * k + size.width / 2 + camera.x, y: p.y * k + size.height / 2 + camera.y })
+    const mark = (box: Box, room: number): void => {
+      const [from, to] = [screen({ x: box.left, y: box.top }), screen({ x: box.right, y: box.bottom })]
+      dirty(Math.max(0, from.x - room), Math.max(0, from.y - room), Math.min(size.width, to.x + room), Math.min(size.height, to.y + room))
+    }
+
+    // lit: the lobe, the fold or the card under the pointer
+    if (hover) {
+      const lobe = hover.kind === 'group' ? lobeOfGroup.get(hover.id) : hover.kind === 'topic' && hover.key !== LOOSE ? layout.lobeOf.get(hover.key) : undefined
+      context.save()
+      context.translate(size.width / 2 + camera.x, size.height / 2 + camera.y)
+      context.scale(k, k)
+      context.lineJoin = 'round'
+      if (hover.kind === 'card') {
+        const disc = layout.discs.get(layout.keyOf.get(hover.id)!)!
+        const at = cardPoint(hover.id, openness(disc.r, k))
+        context.strokeStyle = palette.impulse
+        context.lineWidth = 2 / k
+        context.beginPath()
+        context.arc(at.x, at.y, CARD_RADIUS + 2.5 / k, 0, 2 * Math.PI)
+        context.stroke()
+        mark({ left: at.x - CARD_RADIUS, right: at.x + CARD_RADIUS, top: at.y - CARD_RADIUS, bottom: at.y + CARD_RADIUS }, 8)
+      } else if (hover.kind === 'topic' && hover.key === LOOSE) {
+        partPaths ??= Object.fromEntries(BRAIN_PARTS.map((part) => [part, polygonPath(layout.parts[part])]))
+        context.fillStyle = 'rgb(255 255 255 / 0.22)'
+        context.fill(partPaths.cerebellum)
+        mark(partBoxes.cerebellum, 4)
+      } else if (lobe !== undefined) {
+        partPaths ??= Object.fromEntries(BRAIN_PARTS.map((part) => [part, polygonPath(layout.parts[part])]))
+        // a topic of an open lobe: its fold; else the whole lobe
+        const fold = hover.kind === 'topic' && layout.lobes[lobe].topics.length > 1
+        const path = fold ? foldPath(hover.key) : lobePath(lobe)
+        context.clip(partPaths.cerebrum)
+        context.fillStyle = 'rgb(255 255 255 / 0.24)'
+        context.fill(path)
+        context.strokeStyle = palette.impulse
+        context.lineWidth = 2 / k
+        context.stroke(path)
+        const cell = fold ? layout.cells.get(hover.key) : layout.lobes[lobe].cell
+        if (cell?.length) {
+          const [box, brain] = [boxOf(cell), partBoxes.cerebrum]
+          mark({ left: Math.max(box.left, brain.left), right: Math.min(box.right, brain.right), top: Math.max(box.top, brain.top), bottom: Math.min(box.bottom, brain.bottom) }, 4)
+        }
+      }
+      context.restore()
+    }
+    if (impulses <= 0) {
+      // nothing is to move by itself
+      bursts = []
+      ripples = []
+      return false
+    }
+
+    const image = glowOf(palette.impulse)
+    /** An impulse at a share `t` of a route, with its two followers; `strength`: how clearly it shows. */
+    const spot = (route: Route, t: number, strength: number): void => {
+      for (let follower = 0; follower < 3; follower++) {
+        const s = t - follower * TAIL
+        if (s < 0) break
+        const at = screen(along(route, s))
+        if (at.x < -GLOW || at.y < -GLOW || at.x > size.width + GLOW || at.y > size.height + GLOW) continue
+        const wide = GLOW * (1 - 0.25 * follower)
+        // fading in and out at the ends
+        context.globalAlpha = strength * Math.sin(Math.PI * Math.min(1, Math.max(0, s))) ** 0.6 * (1 - 0.35 * follower)
+        context.drawImage(image, at.x - wide / 2, at.y - wide / 2, wide, wide)
+        dirty(at.x - wide / 2, at.y - wide / 2, at.x + wide / 2, at.y + wide / 2)
+      }
+    }
+    let moving = false
+    if (routes.length) {
+      for (const impulse of impulsesAt(now, impulses, routes.length)) spot(routes[impulse.route], impulse.slot % 2 ? impulse.t : 1 - impulse.t, 0.9)
+      moving = true
+    }
+    bursts = bursts.filter((burst) => now < burst.start + BURST_MS)
+    for (const burst of bursts) if (now >= burst.start) spot(burst.route, (now - burst.start) / BURST_MS, 1)
+    ripples = ripples.filter((ripple) => now < ripple.start + RIPPLE_MS)
+    for (const ripple of ripples) {
+      const place = ripple.hit.kind === 'card' ? cardPoint(ripple.hit.id, openness(layout.discs.get(layout.keyOf.get(ripple.hit.id)!)!.r, k)) : target(ripple.hit)
+      if (!place) continue
+      const at = screen(place)
+      const t = (now - ripple.start) / RIPPLE_MS
+      const reach = 5 + RIPPLE * (1 - (1 - t) ** 2)
+      context.globalAlpha = 1 - t
+      context.strokeStyle = palette.impulse
+      context.lineWidth = 2
+      context.beginPath()
+      context.arc(at.x, at.y, reach, 0, 2 * Math.PI)
+      context.stroke()
+      dirty(at.x - reach - 2, at.y - reach - 2, at.x + reach + 2, at.y + reach + 2)
+    }
+    context.globalAlpha = 1
+    return moving || bursts.length > 0 || ripples.length > 0
+  }
+
+  /** A click ripples; choosing a topic sends an impulse to each topic it is linked to, the strongest links first. */
+  function on(event: SceneEvent): void {
+    if (event.type === 'click') {
+      ripples.push({ hit: event.hit, start: event.now })
+      return
+    }
+    const from = event.topic === null ? undefined : layout.discs.get(event.topic)
+    if (!from) return
+    bursts = [...(neighbours.get(from.key) ?? [])]
+      .sort((p, q) => q.count - p.count || p.other - q.other)
+      .slice(0, BURSTS)
+      .map(({ other }, i) => ({ route: bowed(from, layout.discs.get(other)!, (from.key + other) % 2 === 0), start: event.now + i * BURST_GAP_MS }))
+  }
+
   function describe(under: Hit): string {
     if (under.kind === 'card') return cardsById.get(under.id)?.label || 'Card'
     if (under.kind === 'group') {
@@ -579,7 +771,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
     return disc ? { x: disc.x, y: disc.y, r: disc.r, most: Math.max(2, 45 / disc.r) } : null
   }
 
-  return { bounds, draw, hit, describe, target }
+  return { bounds, draw, hit, describe, target, overlay, on }
 }
 
 /** The brain as a view of the card graph. */
@@ -587,6 +779,7 @@ export const brainView: GraphView<BrainLayout> = {
   id: 'brain',
   label: 'Brain',
   bundling: false,
+  motion: true,
   layout: brainSteps,
   positions: brainPositions,
   scene: brainScene,

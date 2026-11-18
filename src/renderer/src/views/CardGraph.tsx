@@ -88,6 +88,8 @@ export function CardGraph({
   // how the graph is shown (kept across openings)
   const [viewId, setViewId] = useSetting('graphView', readView)
   const view = viewOf(viewId)
+  // whether the view may move by itself (kept across openings)
+  const [motion, setMotion] = useSetting('graphMotion', (stored) => stored !== false)
   // counts the times the user asked to lay the topics out anew, in each view
   const [rearranged, setRearranged] = useState<Record<string, number>>({})
 
@@ -117,6 +119,7 @@ export function CardGraph({
         onView={setViewId}
         selected={selected}
         bundled={bundled}
+        motion={motion}
         variant={rearranged[view.id] ?? 0}
         onOpenCard={study}
         onColors={(color) => setColorOf(() => color)}
@@ -190,6 +193,12 @@ export function CardGraph({
             Bundle links
           </label>
         )}
+        {view.motion && (
+          <label className={styles.bundle} title="Impulses travel along the links while the page is open. Without it the graph only moves when you move it.">
+            <input type="checkbox" checked={motion} onChange={(e) => setMotion(e.target.checked)} />
+            Animate
+          </label>
+        )}
         <button
           className={styles.panelButton}
           onClick={() => setEditingWords(true)}
@@ -228,6 +237,7 @@ function GraphCanvas({
   onView,
   selected,
   bundled,
+  motion,
   variant,
   onOpenCard,
   onColors
@@ -238,6 +248,8 @@ function GraphCanvas({
   onView: (id: string) => void
   selected: number | null
   bundled: boolean
+  /** Whether the view may move by itself. */
+  motion: boolean
   /** Changes when the user asks to lay the topics out anew in this view, instead of from where they were. */
   variant: number
   onOpenCard: (id: number) => void
@@ -245,6 +257,7 @@ function GraphCanvas({
   onColors: (color: (topic: number) => string) => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const overlayRef = useRef<HTMLCanvasElement>(null)
   // names what the pointer is over: the stage fills and moves it, without rendering this component
   const tipRef = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
@@ -268,7 +281,7 @@ function GraphCanvas({
 
   // the stage lives as long as the canvas; the effects below show it the graph
   useEffect(() => {
-    const made = createStage(canvasRef.current!, { onOpenCard: (id) => openCard.current(id), tip: tipRef.current! })
+    const made = createStage(canvasRef.current!, { onOpenCard: (id) => openCard.current(id), tip: tipRef.current!, overlay: overlayRef.current! })
     stage.current = made
     return () => {
       made.destroy()
@@ -280,6 +293,10 @@ function GraphCanvas({
     bundledRef.current = bundled
     stage.current?.invalidate()
   }, [bundled])
+
+  useEffect(() => {
+    stage.current?.setMotion(motion)
+  }, [motion])
 
   useEffect(() => {
     stage.current?.focus(selected)
@@ -347,6 +364,7 @@ function GraphCanvas({
   return (
     <div className={styles.canvasArea}>
       <canvas ref={canvasRef} className={`${styles.canvas} ${fading ? styles.canvasFading : ''}`} tabIndex={0} aria-label="Card graph" />
+      <canvas ref={overlayRef} className={`${styles.overlay} ${fading ? styles.canvasFading : ''}`} aria-hidden="true" />
       <div className={styles.toolbar}>
         {GRAPH_VIEWS.length > 1 && (
           <Segmented small label="View" value={view.id} options={GRAPH_VIEWS.map((v): [string, string] => [v.id, v.label])} onChange={onView} />

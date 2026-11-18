@@ -58,10 +58,37 @@ export interface DrawContext {
   focus: number | null
 }
 
+/** What a scene draws its moving parts into: a canvas over the scene, of the view's size, in CSS pixels. */
+export interface OverlayContext {
+  ctx: CanvasRenderingContext2D
+  size: Size
+  camera: Camera
+  theme: Theme
+  focus: number | null
+  /** what the pointer is over */
+  hover: Hit | null
+  /** the time, in milliseconds */
+  now: number
+  /** How many impulses may travel at once; 0 when nothing is to move by itself (the user's choice, or the system's). */
+  impulses: number
+  /** Tells that a box of the view was drawn in: only those are cleared before the next drawing. */
+  dirty: (left: number, top: number, right: number, bottom: number) => void
+}
+
+/** What happened on the stage that a scene may answer with motion. */
+export type SceneEvent = { type: 'click'; hit: Hit; now: number } | { type: 'focus'; topic: number | null; now: number }
+
 export interface Scene {
   /** all of it, in world units: what fitting the view shows */
   readonly bounds: Box
   draw(d: DrawContext): void
+  /**
+   * Draws what lies over the scene: what the pointer is over, and what moves. Called when the camera or the pointer
+   * moved, and some 30 times a second while it returns true: that something is moving by itself.
+   */
+  overlay?(o: OverlayContext): boolean
+  /** A card or topic was clicked, or a topic chosen. */
+  on?(event: SceneEvent): void
   /** What lies at a point of the world, for a view at this zoom whose shorter side is `viewSize` pixels. */
   hit(world: Point, camera: Camera, viewSize: number): Hit | null
   /** The tooltip for what lies under the pointer. */
@@ -82,6 +109,8 @@ export interface GraphView<L = unknown> {
   label: string
   /** Whether the user's choice to bundle links applies to it. */
   bundling: boolean
+  /** Whether it moves by itself, which the user can turn off. */
+  motion: boolean
   /** Lays the graph out, from where its topics lay last time; it yields now and then, so the window stays responsive. */
   layout(graph: CardGraph, remembered: GraphPositions, variant: number): Generator<void, L>
   /** Where the topics lie now, to remember for the next time. */

@@ -9,6 +9,11 @@ import type { Camera, Hit, Scene, Size, Target, Theme } from './scene'
 // on a layer a margin larger than the view, at most once a frame, and panning only moves that layer until it leaves
 // the margin. Zooming draws a small scene anew each frame; a large one is shown scaled meanwhile, and drawn anew
 // now and then and once the zooming stops. Nothing runs while nothing changes.
+//
+// What moves by itself (the brain's impulses) is drawn on a second canvas over the scene, at one pixel per CSS
+// pixel, and only where something is: a frame of it costs a few small drawings, not a repaint of the scene. It runs
+// 30 times a second at most, half as often and with half the impulses while the window is not in front, and not at
+// all while the window is hidden, with the system's "reduce motion", or when the user turned it off.
 
 /** The layer's memory at most, in pixels (four bytes each): on Linux less, where WebKitGTK often draws without a GPU. */
 const MAX_LAYER_PIXELS = 16e6
@@ -28,6 +33,16 @@ const GLIDE_MS = 400
 const FIT_MS = 300
 const ZOOM_MS = 150
 
+/** The impulses that may travel at once: fewer on Linux, and fewer still when drawing them proves slow. */
+const IMPULSES = 24
+const IMPULSES_LINUX = 8
+const IMPULSES_LEAST = 4
+/** Drawing the overlay may take this long, in milliseconds, before the impulses are halved. */
+const OVERLAY_MS = 2
+/** The overlay is drawn this many milliseconds apart at least: in front, and behind another window. */
+const MOTION_MS = 33
+const MOTION_MS_BEHIND = 66
+
 /** A step of zooming by key or button, and of panning by key (pixels). */
 export const ZOOM_STEP = 1.4
 const PAN_STEP = 60
@@ -40,6 +55,8 @@ export interface StageHost {
   onOpenCard(id: number): void
   /** The element that names what the pointer is over: the stage fills, moves and hides it. */
   tip: HTMLElement
+  /** A canvas over the scene's, for what moves (see the top of this file); without one nothing moves. */
+  overlay?: HTMLCanvasElement
 }
 
 export interface Stage {
@@ -53,6 +70,8 @@ export interface Stage {
   fit(): void
   /** Zooms in (above 1) or out by this factor, around the view's middle. */
   zoomBy(factor: number): void
+  /** Whether the scene may move by itself: the user's choice. */
+  setMotion(on: boolean): void
   destroy(): void
 }
 
@@ -61,7 +80,9 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   // the scene is drawn here, a margin larger than the view all round; the view shows a part of it (see `frame`)
   const layer = document.createElement('canvas')
   const context = layer.getContext('2d')!
-  const maxPixels = document.documentElement.dataset.linux === undefined ? MAX_LAYER_PIXELS : MAX_LAYER_PIXELS_LINUX
+  const linux = document.documentElement.dataset.linux !== undefined
+  const maxPixels = linux ? MAX_LAYER_PIXELS_LINUX : MAX_LAYER_PIXELS
+  const overlayContext = host.overlay?.getContext('2d') ?? null
   let scene: Scene | null = null
   // the view: pan and zoom, in CSS pixels; it fits the scene until the user pans or zooms
   let camera: Camera = { x: 0, y: 0, k: 1 }
@@ -113,6 +134,63 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   let probe: number | null = null
   let askedAt = 0
   let settle = 0
+
+  // --- the overlay: what the pointer is over, and what moves ---
+
+  let motion = true
+  let impulses = linux ? IMPULSES_LINUX : IMPULSES
+  let hovered: Hit | null = null
+  /** The boxes drawn in last time, four numbers each: left, top, right, bottom. */
+  const dirty: number[] = []
+  let overlayAt = 0
+  let overlayMs = 0
+  /** Whether the scene said that something is moving. */
+  let moving = false
+  let ticking = 0
+  const mayMove = (): boolean => motion && !reduceMotion.matches
+
+  function drawOverlay(now: number): void {
+    overlayAt = now
+    if (!overlayContext || !host.overlay) return
+    // clear where something was drawn; all of it when that is much
+    if (dirty.length > 4 * 48) overlayContext.clearRect(0, 0, host.overlay.width, host.overlay.height)
+    else for (let i = 0; i < dirty.length; i += 4) overlayContext.clearRect(dirty[i] - 2, dirty[i + 1] - 2, dirty[i + 2] - dirty[i] + 4, dirty[i + 3] - dirty[i + 1] + 4)
+    dirty.length = 0
+    moving = false
+    if (!scene?.overlay || !size.width || !size.height) return
+    const started = performance.now()
+    overlayContext.save()
+    moving = scene.overlay({
+      ctx: overlayContext,
+      size,
+      camera,
+      theme: themeNow(),
+      focus: focused,
+      hover: drag ? null : hovered,
+      now,
+      impulses: mayMove() ? (document.hasFocus() ? impulses : impulses >> 1) : 0,
+      dirty: (left, top, right, bottom) => dirty.push(Math.floor(left), Math.floor(top), Math.ceil(right), Math.ceil(bottom))
+    })
+    overlayContext.restore()
+    // too slow here: fewer impulses from now on
+    const took = performance.now() - started
+    overlayMs = overlayMs ? 0.8 * overlayMs + 0.2 * took : took
+    if (overlayMs > OVERLAY_MS && impulses > IMPULSES_LEAST) {
+      impulses = Math.max(IMPULSES_LEAST, impulses >> 1)
+      overlayMs = 0
+    }
+  }
+  function tick(now: number): void {
+    ticking = 0
+    if (document.hidden || !scene?.overlay) return
+    if (now - overlayAt >= (document.hasFocus() ? MOTION_MS : MOTION_MS_BEHIND) - 3) drawOverlay(now)
+    if (moving && mayMove()) ticking = requestAnimationFrame(tick)
+  }
+  /** Draws the overlay soon: the pointer is over something else, or something may start to move. */
+  function wake(): void {
+    overlayAt = 0
+    if (!ticking && !document.hidden) ticking = requestAnimationFrame(tick)
+  }
 
   /** Shows the view at the next frame (moving or scaling the drawn scene where that will do). */
   function render(): void {
@@ -189,6 +267,11 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
         drawn!.size.height * place!.scale * screenRatio
       )
     }
+    // what lies over the scene moves with it, in the same frame
+    if (scene.overlay) {
+      drawOverlay(now)
+      if (moving && mayMove() && !ticking) ticking = requestAnimationFrame(tick)
+    }
   }
 
   /** Moves the camera to another over `ms` milliseconds; `then` runs once it is there. */
@@ -239,6 +322,11 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     screenRatio = devicePixelRatio
     canvas.width = Math.round(size.width * screenRatio)
     canvas.height = Math.round(size.height * screenRatio)
+    if (host.overlay) {
+      host.overlay.width = Math.round(size.width)
+      host.overlay.height = Math.round(size.height)
+      dirty.length = 0
+    }
     redraw()
   }
   // another screen, or the page zoomed: other pixels per CSS pixel, which no resize tells
@@ -258,6 +346,9 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   let pointer: Point | null = null
   let looking = 0
   function tip(found: Hit | null, at: Point | null): void {
+    const same = found === hovered || (found !== null && hovered !== null && JSON.stringify(found) === JSON.stringify(hovered))
+    hovered = found
+    if (!same) wake()
     canvas.style.cursor = found ? 'pointer' : ''
     host.tip.hidden = !found || !at
     if (!found || !at || !scene) return
@@ -304,6 +395,10 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     drag = null
     if (!clicked || !scene) return
     const found = under(pointOf(e))
+    if (found) {
+      scene.on?.({ type: 'click', hit: found, now: performance.now() })
+      wake()
+    }
     if (found?.kind === 'card') host.onOpenCard(found.id)
     else if (found) {
       const target = scene.target(found)
@@ -359,11 +454,16 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     theme = null
     redraw()
   }
+  // back in view, in front again, or motion allowed again: what moves starts again
+  const onSeen = (): void => wake()
   // the theme is set on the page's root (appearance.ts), or follows the system
   const themeWatch = new MutationObserver(onTheme)
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-tinted', 'data-custom-accent', 'style'] })
   const scheme = window.matchMedia('(prefers-color-scheme: dark)')
   scheme.addEventListener('change', onTheme)
+  document.addEventListener('visibilitychange', onSeen)
+  window.addEventListener('focus', onSeen)
+  reduceMotion.addEventListener('change', onSeen)
 
   const listeners: [string, EventListener, AddEventListenerOptions?][] = [
     ['pointerdown', onDown as EventListener],
@@ -391,26 +491,37 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       fitting = true
       tip(null, null)
       redraw()
+      wake()
     },
     focus(topic) {
       focused = topic
       const target = topic === null ? null : scene?.target({ kind: 'topic', key: topic })
       if (target) glide(target)
+      scene?.on?.({ type: 'focus', topic, now: performance.now() })
       redraw()
+      wake()
     },
     invalidate: redraw,
     fit,
     zoomBy,
+    setMotion(on) {
+      motion = on
+      wake()
+    },
     destroy() {
       cancelAnimationFrame(animation)
       cancelAnimationFrame(scheduled)
       cancelAnimationFrame(looking)
+      cancelAnimationFrame(ticking)
       clearTimeout(settle)
       // the drawn scene's memory at once, not at the next garbage collection
       layer.width = layer.height = 0
       observer.disconnect()
       themeWatch.disconnect()
       scheme.removeEventListener('change', onTheme)
+      document.removeEventListener('visibilitychange', onSeen)
+      window.removeEventListener('focus', onSeen)
+      reduceMotion.removeEventListener('change', onSeen)
       ratioQuery?.removeEventListener('change', onRatio)
       for (const [type, listener] of listeners) canvas.removeEventListener(type, listener)
       scene = null
