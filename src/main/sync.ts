@@ -222,8 +222,8 @@ export class SyncController {
       this.keychainFailed = true
       this.keychain = false
       this.writeSettings()
-      this.keychainWrites = this.keychainWrites.then(() => this.sealLocally()).catch(() => {})
       this.tell()
+      return this.sealLocally().catch(() => {})
     })
   }
 
