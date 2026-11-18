@@ -1,0 +1,33 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatControls.composed {
+.switch {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  width: 2.4rem;
+  height: 1.3333rem;
+  padding: 0.1333rem;
+  border: 0;
+  border-radius: 66.6rem;
+  background: color-mix(in srgb, var(--muted) 45%, var(--border));
+  cursor: pointer;
+  transition: background 0.15s;
+  &[data-state=checked] { background: var(--accent); }
+  &:focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
+  &:disabled { cursor: not-allowed; opacity: 0.5; }
+}
+
+.switchThumb {
+  display: block;
+  width: 1.0667rem;
+  height: 1.0667rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 0.1333rem color-mix(in srgb, var(--text) 25%, transparent);
+  pointer-events: none;
+  transition: transform 0.15s;
+  &[data-state=checked] { transform: translateX(1.0667rem); }
+}
+}

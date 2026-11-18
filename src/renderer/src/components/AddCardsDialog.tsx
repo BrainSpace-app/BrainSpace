@@ -15,6 +15,8 @@ import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
 import { Modal } from './Modal'
 import { TagInput } from './TagInput'
+import { Label } from './shadcn/label'
+import { Switch } from './shadcn/switch'
 
 // loaded when first shown: adding plain cards needs none of it
 const VariantsEditor = lazy(() => import('./VariantsEditor').then((m) => ({ default: m.VariantsEditor })))
@@ -161,12 +163,11 @@ export function AddCardsDialog({
           </button>
         </div>
         {cardTypes.on && !isMobile && (
-          <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with your Claude Code subscription">
+          <Label className={`${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with your Claude Code subscription">
             <SparklesIcon size={15} />
             Automatically add other card types
-            <input type="checkbox" checked={ai} onChange={(e) => changeCardTypes({ autoAi: e.target.checked })} />
-            <span className="switch-track" />
-          </label>
+            <Switch checked={ai} onCheckedChange={(autoAi) => changeCardTypes({ autoAi })} />
+          </Label>
         )}
       </div>
 

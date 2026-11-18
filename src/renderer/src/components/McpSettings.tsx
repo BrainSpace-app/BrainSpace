@@ -4,6 +4,8 @@ import { useRun } from '../hooks'
 import type { Notify } from '../util'
 import { Segmented, SettingRow } from './ui'
 import { HelpLink } from './HelpLink'
+import { Label } from './shadcn/label'
+import { Switch } from './shadcn/switch'
 
 type Client = 'claude-code' | 'claude-desktop' | 'other'
 
@@ -69,15 +71,10 @@ export function McpSettings({ notify }: { notify: Notify }) {
       </p>
 
       <SettingRow label="Server">
-        <label className="switch">
-          <input
-            type="checkbox"
-            checked={status.enabled}
-            onChange={(e) => void run(async () => update(await window.api.mcpConfigure({ enabled: e.target.checked })))}
-          />
-          <span className="switch-track" />
+        <Label>
+          <Switch checked={status.enabled} onCheckedChange={(enabled) => void run(async () => update(await window.api.mcpConfigure({ enabled })))} />
           {status.enabled ? 'On' : 'Off'}
-        </label>
+        </Label>
         <span className={`mcp-state ${state}`}>
           {status.error ?? (status.running ? 'Running' : 'Not running')}
         </span>

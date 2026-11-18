@@ -835,14 +835,6 @@ table.cards thead th { position: sticky; top: 0; z-index: 1; }
 .mcp-tools ul { list-style: none; margin: 0.6667rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
 .mcp-tools li { display: grid; grid-template-columns: 8.6667rem 1fr; gap: 0.6667rem; font-size: 0.85rem; }
 .mcp-tools code { font: 0.8rem ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent); }
-/* an on/off switch drawn over a checkbox */
-.switch { display: inline-flex; align-items: center; gap: 0.5333rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
-.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.switch-track { width: 2.4rem; height: 1.3333rem; border-radius: 66.6rem; background: color-mix(in srgb, var(--muted) 45%, var(--border)); position: relative; transition: background 0.15s; }
-.switch-track::after { content: ''; position: absolute; top: 0.1333rem; left: 0.1333rem; width: 1.0667rem; height: 1.0667rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 0.1333rem #0004; transition: transform 0.15s; }
-.switch input:checked + .switch-track { background: var(--accent); }
-.switch input:checked + .switch-track::after { transform: translateX(1.0667rem); }
-.switch input:focus-visible + .switch-track { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 
 /* row numbers in the card list */
 table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4rem; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.8rem; }

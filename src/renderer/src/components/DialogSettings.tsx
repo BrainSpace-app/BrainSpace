@@ -15,6 +15,8 @@ import type { Notify } from '../util'
 import { Segmented, SettingRow } from './ui'
 import '../dialog.css'
 import { HelpLink } from './HelpLink'
+import { Label } from './shadcn/label'
+import { Switch } from './shadcn/switch'
 
 const OTHER = '__other'
 
@@ -140,11 +142,10 @@ export function DialogSettings({ notify }: { notify: Notify }) {
         )}
       </SettingRow>
       <SettingRow label="Card images">
-        <label className="switch">
-          <input type="checkbox" checked={status.sendImages} onChange={(e) => change({ sendImages: e.target.checked })} />
-          <span className="switch-track" />
+        <Label>
+          <Switch checked={status.sendImages} onCheckedChange={(sendImages) => change({ sendImages })} />
           {status.sendImages ? 'Sent to OpenAI' : 'Not sent'}
-        </label>
+        </Label>
       </SettingRow>
       <p className="muted small">
         {status.sendImages

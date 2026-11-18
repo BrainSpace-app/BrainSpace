@@ -4,6 +4,8 @@ import { useRun } from '../hooks'
 import type { Notify } from '../util'
 import { HelpLink } from './HelpLink'
 import { SettingRow } from './ui'
+import { Label } from './shadcn/label'
+import { Switch } from './shadcn/switch'
 
 /** What the last fit did, in one line. */
 function describe({ enabled, last }: FsrsFitStatus): string {
@@ -37,15 +39,10 @@ export function SchedulerSettings({ notify }: { notify: Notify }) {
         average learner. A deck with its own FSRS parameters keeps them.
       </p>
       <SettingRow label="Fit to my answers">
-        <label className="switch">
-          <input
-            type="checkbox"
-            checked={status.enabled}
-            onChange={(e) => void run(async () => setStatus(await window.api.setFsrsFitEnabled(e.target.checked)))}
-          />
-          <span className="switch-track" />
+        <Label>
+          <Switch checked={status.enabled} onCheckedChange={(enabled) => void run(async () => setStatus(await window.api.setFsrsFitEnabled(enabled)))} />
           {status.enabled ? 'On' : 'Off'}
-        </label>
+        </Label>
         {status.enabled && status.last && (
           <button
             onClick={() =>
