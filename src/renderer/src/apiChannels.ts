@@ -15,6 +15,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     mediaBase: call('app:mediaBase'),
     copyText: call('app:copyText'),
     openExternal: call('app:openExternal'),
+    checkForUpdate: call('app:checkForUpdate'),
 
     decks: call('decks:list'),
     recentDecks: call('decks:recent'),

@@ -24,6 +24,7 @@ import type { ChatController } from './chat'
 import { CARD_TYPE_SETTING, JUDGEMENT_SCHEMA, JUDGE_MODEL, SUGGESTION_SCHEMA, VARIANT_TYPES, readCardTypeSettings, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type VariantType } from '../shared/cardTypes'
 import type { Service } from './service'
 import { serviceHandlers, type Handlers } from './serviceHandlers'
+import { checkForUpdateIfOn } from './updateCheck'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
@@ -135,6 +136,10 @@ export function createHandlers(
     Utils.openExternal(url)
   })
 
+  handle('app:checkForUpdate', async () => {
+    const current = await appVersion()
+    return current ? checkForUpdateIfOn(current, service) : null
+  })
 
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
