@@ -110,11 +110,32 @@ describe('sync in the app', () => {
     await c.sync.connect({ target: folder(), password: recoveryKey })
     expect(fronts(c)).toEqual(['secret'])
 
-    await a.sync.changePassword('new one')
+    await a.sync.changePassword('new one, much longer')
     const d = device('d')
     await expect(d.sync.connect({ target: folder(), password: 'correct horse' })).rejects.toThrow(/Wrong sync password/)
-    await d.sync.connect({ target: folder(), password: 'new one' })
+    await d.sync.connect({ target: folder(), password: 'new one, much longer' })
     expect(fronts(d)).toEqual(['secret'])
+  })
+
+  it('takes a new device id when a copy of its database syncs under the same one', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'before', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: null })
+    await a.store.backup(join(dir, 'b.db'))
+    const b = device('b')
+    b.sync.start()
+    const id = (d: Device): string => (d.service.settings()[SYNC_SETTING] as { device: string }).device
+    expect(id(b)).toBe(id(a))
+
+    // b writes the next number of the shared folder while a still knows the folder as it was
+    b.service.addCard({ deckId: 1, front: 'from b', back: 'x', tags: '' })
+    expect((await b.sync.now()).error).toBeNull()
+    a.service.addCard({ deckId: 1, front: 'from a', back: 'x', tags: '' })
+    expect((await a.sync.now()).error).toBeNull()
+    await b.sync.now()
+    expect(id(a)).not.toBe(id(b))
+    expect(fronts(a)).toEqual(['before', 'from a', 'from b'])
+    expect(fronts(b)).toEqual(['before', 'from a', 'from b'])
   })
 
   it('keeps the data when disconnected, and merges without duplicates when connected again', async () => {
@@ -170,7 +191,7 @@ describe('sync in the app', () => {
   it('keeps a copy of the database before the first sync, and no secrets in copies', async () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'mine', back: 'x', tags: '' })
-    await a.sync.connect({ target: folder(), password: 'pw' })
+    await a.sync.connect({ target: folder(), password: 'a long sync password' })
     expect(a.service.settings()[SYNC_SETTING]).toMatchObject({ target: folder() })
 
     const [copy] = readdirSync(join(dir, 'a-backups'))

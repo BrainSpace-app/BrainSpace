@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path'
 import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, recoveryKey, unlockVault } from '../sync/crypto'
-import { SyncEngine } from '../sync/engine'
-import { FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
+import { SyncEngine, type SyncResult } from '../sync/engine'
+import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
@@ -86,7 +86,7 @@ export interface SyncDeps {
 }
 
 export class SyncController {
-  private readonly engine: SyncEngine
+  private engine: SyncEngine
   private readonly clock: () => number
   private config: Stored
   private transport: FileTransport | null = null
@@ -106,7 +106,23 @@ export class SyncController {
     this.clock = deps.clock ?? Date.now
     const stored = deps.service.settings()[SYNC_SETTING] as Partial<Stored> | undefined
     this.config = { device: stored?.device ?? crypto.randomUUID(), target: stored?.target ?? null, vault: stored?.vault ?? null, lastSync: stored?.lastSync ?? null }
-    this.engine = new SyncEngine({ store: deps.store, device: this.config.device, media: mediaFiles(deps.media), layoutImages, clock: this.clock })
+    this.engine = this.makeEngine()
+  }
+
+  private makeEngine(): SyncEngine {
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, media: mediaFiles(this.deps.media), layoutImages, clock: this.clock })
+  }
+
+  /**
+   * Another installation syncs under this device's id, e.g. one made from a copy of this database: this one takes a
+   * new id and sends everything it has again, into its new folder.
+   */
+  private newDevice(): void {
+    this.engine.release()
+    this.save({ device: crypto.randomUUID() })
+    this.engine = this.makeEngine()
+    this.engine.retarget()
+    this.open()
   }
 
   private save(change: Partial<Stored>): void {
@@ -223,7 +239,7 @@ export class SyncController {
     this.syncing = true
     this.tell()
     try {
-      const result = await this.engine.sync(this.transport)
+      const result = await this.syncOnce()
       this.error = null
       this.failures = 0
       this.nextAt = 0
@@ -236,6 +252,16 @@ export class SyncController {
       this.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** this.failures++)
     } finally {
       this.syncing = false
+    }
+  }
+
+  private async syncOnce(): Promise<SyncResult> {
+    try {
+      return await this.engine.sync(this.transport!)
+    } catch (e) {
+      if (!(e instanceof DeviceIdTaken)) throw e
+      this.newDevice()
+      return this.engine.sync(this.transport!)
     }
   }
 
