@@ -56,8 +56,9 @@ interface StoredPlace {
   /** On a sync server: the documents other users shared with this one; they are kept out of unencrypted cloud storage. */
   othersDocs?: string[]
   /**
-   * Without a keychain: the target's keys.json as it was, and the WebDAV password or the server's sign-in sealed with
-   * the vault key, so that the sync password opens them after a start. Nothing in it can be read without it.
+   * Without a keychain: the target's keys.json as it was, and on a sync server the sign-in sealed with the vault key,
+   * so that the sync password opens them after a start. Nothing in it can be read without it. A WebDAV password is not
+   * kept at all then.
    */
   local?: { keys: string; secrets: string } | null
 }
@@ -314,8 +315,8 @@ export class SyncController {
   }
 
   /**
-   * Keeps what the sync password opens after a start: the target's keys.json (read again when `fresh`), and the WebDAV
-   * password or the server's sign-in sealed with the vault key.
+   * Keeps what the sync password opens after a start: the target's keys.json (read again when `fresh`), and the
+   * server's sign-in sealed with the vault key.
    */
   private async sealLocally(fresh = false): Promise<void> {
     for (const place of SYNC_PLACES) {
@@ -324,8 +325,7 @@ export class SyncController {
       const { target, tokens } = stored
       const keys = !fresh && stored.local ? stored.local.keys : await this.readKeysFile(target, tokens)
       if (!keys) continue
-      const { password } = secretsOf(stored)
-      const secrets = await sealWithVault(fromBase64(stored.vault), JSON.stringify({ password, tokens: this.config[place]?.tokens ?? tokens }))
+      const secrets = await sealWithVault(fromBase64(stored.vault), JSON.stringify({ tokens: this.config[place]?.tokens ?? tokens }))
       const now = this.config[place]
       if (now) this.config = { ...this.config, [place]: { ...now, local: { keys, secrets } } }
     }
@@ -346,7 +346,7 @@ export class SyncController {
     const stored = this.config[place]
     if (!stored) return null
     const syncPassword = !!stored.encrypted && !stored.vault
-    const webdavPassword = stored.target.kind === 'webdav' && !stored.target.password && !(syncPassword && stored.local)
+    const webdavPassword = stored.target.kind === 'webdav' && !stored.target.password
     return syncPassword || webdavPassword ? { syncPassword, webdavPassword } : null
   }
 
@@ -364,8 +364,7 @@ export class SyncController {
       const key = await unlockVault(where, input.password)
       vault = base64(key)
       const opened = stored.local && (await openWithVault(key, stored.local.secrets))
-      const kept = opened ? (JSON.parse(opened) as { password: string | null; tokens: Tokens | null }) : null
-      if (target.kind === 'webdav' && !target.password && kept?.password) target = { ...target, password: kept.password }
+      const kept = opened ? (JSON.parse(opened) as { tokens: Tokens | null }) : null
       tokens ??= kept?.tokens ?? null
     }
     if (target.kind === 'webdav' && !target.password) throw new Error('Enter the WebDAV password.')

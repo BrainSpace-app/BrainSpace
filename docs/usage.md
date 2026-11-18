@@ -243,8 +243,8 @@ sync server and a WebDAV password are kept in the system's keychain (the Keychai
 Windows, the Secret Service of GNOME or KDE on Linux), so a copy of the database file does not open them; the sync
 password itself is not stored. BrainSpace keeps them nowhere else: on a device without a keychain (Linux without GNOME
 Keyring or KWallet, for example) Settings › Sync asks for the sync password (or the recovery key) after each start
-before syncing goes on. It then also opens the sign-in on the server and the WebDAV password, which are kept
-encrypted with the sync's key. Only a WebDAV target that is not encrypted asks for the WebDAV password itself. The
-sync's state is stored in the database. Both are left out of database backups, so a restored backup sets sync up anew.
+before syncing goes on. It then also opens the sign-in on the server, which is kept encrypted with the sync's key. A
+WebDAV password is not kept at all then: it is asked for after each start as well. The sync's state is stored in the
+database. Both are left out of database backups, so a restored backup sets sync up anew.
 
 The files on the target are described in [sync-format.md](sync-format.md).

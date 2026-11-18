@@ -242,6 +242,19 @@ describe('sync in the app', () => {
     expect((await without.sync.now()).cloud.locked).toEqual({ syncPassword: true, webdavPassword: false })
   })
 
+  it('keeps no WebDAV password without a keychain, not even with a sync password', () => {
+    const a = device('a')
+    const webdav = { kind: 'webdav' as const, url: 'https://cloud.example.org/dav', user: 'ada', password: 'webdav secret' }
+    a.service.setSetting(SYNC_SETTING, { device: 'd1', cloud: { target: webdav, vault: null, tokens: null, lastSync: null }, server: null })
+    const again = device('a')
+    return again.sync.stop().then(() => {
+      expect(JSON.stringify(again.service.settings()[SYNC_SETTING])).not.toContain('webdav secret')
+      expect(device('a').sync.status().cloud).toMatchObject({ locked: { syncPassword: false, webdavPassword: true }, asksAfterStart: true })
+      again.service.setSetting(SYNC_SETTING, { device: 'd1', cloud: { target: { ...webdav, password: '' }, vault: null, tokens: null, encrypted: true, lastSync: null, local: { keys: '{}', secrets: '' } }, server: null })
+      expect(device('a').sync.status().cloud).toMatchObject({ locked: { syncPassword: true, webdavPassword: true } })
+    })
+  })
+
   it('keeps the data when disconnected, and merges without duplicates when connected again', async () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'one', back: 'x', tags: '' })
