@@ -597,9 +597,12 @@ export class Service {
     return buildCardGraph(this.store.cardsForExport(deckId), options)
   }
 
-  /** The same, compared by these embeddings (from a plug-in); it pauses now and then, as it can take seconds. */
-  embeddedCardGraph(deckId: number | null, embeddings: Embeddings, options: Partial<GraphOptions> = {}, signal?: AbortSignal): Promise<CardGraph> {
-    return buildCardGraphAsync(this.store.cardsForExport(deckId), options, embeddings, undefined, true, signal)
+  /**
+   * The graph of these cards, by their words or by embeddings from a plug-in. It pauses now and then, so the main
+   * process keeps answering the window while thousands of cards are compared.
+   */
+  buildGraph(cards: readonly GraphCard[], options: Partial<GraphOptions> = {}, embeddings?: Embeddings, signal?: AbortSignal): Promise<CardGraph> {
+    return buildCardGraphAsync(cards, options, embeddings, undefined, true, signal)
   }
 
   /**

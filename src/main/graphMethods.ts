@@ -16,8 +16,7 @@ const WORDS_METHOD: GraphMethod = { id: WORDS, label: 'Words (TF-IDF)', ready: t
 /** Where the graph's cards come from and how it is built: the service. */
 export interface GraphSource {
   graphCards(deckId: number | null): GraphCard[]
-  cardGraph(deckId: number | null, options?: Partial<GraphOptions>): CardGraph
-  embeddedCardGraph(deckId: number | null, embeddings: Embeddings, options?: Partial<GraphOptions>, signal?: AbortSignal): Promise<CardGraph>
+  buildGraph(cards: readonly GraphCard[], options?: Partial<GraphOptions>, embeddings?: Embeddings, signal?: AbortSignal): Promise<CardGraph>
   /** All cards' ids, to forget the embeddings of cards that are gone. */
   allCardIds(): number[]
 }
@@ -74,15 +73,25 @@ export class GraphMethods {
     this.running?.abort()
     const run = new AbortController()
     this.running = run
-    try {
-      if (method === WORDS) return { ...source.cardGraph(deckId, options), method: WORDS, notice: null }
+    // loaded once: the cards embedded are the cards compared, also when they change meanwhile
+    const cards = source.graphCards(deckId)
+    const byWords = async (notice: string | null): Promise<MadeGraph> => {
       try {
-        const embeddings = await this.embeddings(source.graphCards(deckId), method, onProgress, run.signal)
-        return { ...(await source.embeddedCardGraph(deckId, embeddings, options, run.signal)), method, notice: null }
+        return { ...(await source.buildGraph(cards, options, undefined, run.signal)), method: WORDS, notice }
+      } catch (e) {
+        if (run.signal.aborted) throw new GraphReplaced()
+        throw e
+      }
+    }
+    try {
+      if (method === WORDS) return await byWords(null)
+      try {
+        const embeddings = await this.embeddings(cards, method, onProgress, run.signal)
+        return { ...(await source.buildGraph(cards, options, embeddings, run.signal)), method, notice: null }
       } catch (e) {
         if (run.signal.aborted) throw new GraphReplaced()
         const reason = e instanceof Error ? e.message : String(e)
-        return { ...source.cardGraph(deckId, options), method: WORDS, notice: `Compared by words instead: ${reason}` }
+        return await byWords(`Compared by words instead: ${reason}`)
       }
     } finally {
       if (this.running === run) this.running = null
