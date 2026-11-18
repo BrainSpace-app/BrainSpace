@@ -2,14 +2,28 @@ import { App } from '@capacitor/app'
 import type { BrainSpaceApi } from '../shared/api'
 import { buildApi, type Call, type On } from '../renderer/src/apiChannels'
 import { unavailable, workerCall } from './dispatch'
-import { mediaBase, saveImage } from './media'
+import { fileChannels } from './files'
+import { listMedia, mediaBase, readMedia, saveImage, writeMedia } from './media'
 
 // `window.api` in the mobile app, in place of the desktop's bridge.ts (vite.mobile.config.ts swaps them). Decks,
-// cards, studying and settings go to the database worker (worker.ts); images and links are handled here, as only
-// the window can use Capacitor's plugins. What needs the desktop (the study assistant, voice quizzes, MCP, files,
-// PDFs) is not available.
+// cards, studying and settings go to the database worker (worker.ts); images, links, picking and sharing files are
+// handled here, as only the window can use Capacitor's plugins. What needs the desktop (the study assistant, voice
+// quizzes, MCP, CSV files, PDFs) is not available.
+
+/** Handlers of events, by name. */
+const listeners = new Map<string, Set<(payload: unknown) => void>>()
+const emit = (name: string, payload: unknown): void => {
+  for (const handler of listeners.get(name) ?? []) handler(payload)
+}
+
+const toWorker = workerCall(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), {
+  // the worker reads and writes the media folder through the window (fileHandlers.ts)
+  host: { 'media:list': listMedia, 'media:read': readMedia, 'media:write': writeMedia },
+  onEvent: emit
+})
 
 const local: Record<string, (...args: never[]) => unknown> = {
+  ...fileChannels(toWorker),
   'app:mediaBase': mediaBase,
   'app:copyText': (text: string) => navigator.clipboard.writeText(text),
   // Capacitor opens web links in the system browser
@@ -27,8 +41,6 @@ const local: Record<string, (...args: never[]) => unknown> = {
   'window:action': () => {}
 }
 
-const toWorker = workerCall(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }))
-
 export const call: Call =
   (channel) =>
   async (...args) => {
@@ -37,8 +49,6 @@ export const call: Call =
     return (await (handler ? handler(...args) : toWorker(channel, args))) as never
   }
 
-/** Handlers of events, by name. */
-const listeners = new Map<string, Set<(payload: unknown) => void>>()
 const on: On =
   <T>(name: string) =>
   (handler: (payload: T) => void) => {
@@ -50,8 +60,6 @@ const on: On =
   }
 
 // Android's back button and gesture go to the window (App.tsx), which closes what is open or goes back
-void App.addListener('backButton', () => {
-  for (const handler of listeners.get('app:back') ?? []) handler(undefined)
-})
+void App.addListener('backButton', () => emit('app:back', undefined))
 
 export const api: BrainSpaceApi = buildApi(call, on)

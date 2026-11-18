@@ -173,7 +173,7 @@ export function Dashboard({
           ['New subdeck', openSubdeckForm],
           ['Icon & background…', () => setDialog('look')],
           ['Options…', () => setDialog('options')],
-          // files, PDFs: not in the mobile app
+          // CSV files, the card graph and PDFs: not in the mobile app
           ...(isMobile
             ? []
             : [
@@ -187,11 +187,11 @@ export function Dashboard({
         ]
       : [
           ['New deck', openSubdeckForm],
+          ['Import deck file…', onImportDeckFile],
+          ['Import Anki package…', () => run(() => importApkg(notify, reload))],
           ...(isMobile
             ? []
             : [
-                ['Import deck file…', onImportDeckFile],
-                ['Import Anki package…', () => run(() => importApkg(notify, reload))],
                 ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))],
                 ['Card graph', () => onGraph(null)]
               ])
@@ -434,7 +434,7 @@ export function Dashboard({
                 <NetworkIcon size={15} /> Graph
               </button>
             )}
-            {deck && !isMobile && (
+            {deck && (
               <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
                 <ShareIcon /> Share
               </button>

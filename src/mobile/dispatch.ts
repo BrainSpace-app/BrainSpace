@@ -11,6 +11,13 @@ export interface WorkerRequest {
 
 export type WorkerResponse = { id: number; ok: true; value: unknown } | { id: number; ok: false; error: string }
 
+/** What the worker sends besides answers: events for the window's listeners, and requests for what only the window
+ * can do (Capacitor's plugins, e.g. the media folder), which the window answers with a `HostResponse`. */
+export type WorkerEvent = { event: string; payload: unknown }
+export type HostRequest = { host: WorkerRequest }
+export type HostResponse = { hostResponse: WorkerResponse }
+export type FromWorker = WorkerResponse | WorkerEvent | HostRequest
+
 /** Runs the handler for the request; an unknown channel or a thrown error becomes an error response. */
 export async function dispatch(handlers: Handlers, { id, channel, args }: WorkerRequest): Promise<WorkerResponse> {
   const handler = handlers[channel] as ((...a: unknown[]) => unknown) | undefined
@@ -24,25 +31,64 @@ export async function dispatch(handlers: Handlers, { id, channel, args }: Worker
 
 /** Channels that need the desktop app, by prefix or name. */
 const DESKTOP_ONLY = ['chat:', 'dialog:', 'mcp:', 'data:', 'media:convertHeic', 'notes:', 'cardTypes:', 'cards:graph', 'cards:graphMethods']
+/** Deck files and Anki packages, which the mobile app has too. */
+const MOBILE_DATA = ['data:deckFileInfo', 'data:exportDeckFile', 'data:openDeckFile', 'data:importDeckFile', 'data:importApkg']
 
-export const unavailable = (channel: string): boolean => DESKTOP_ONLY.some((p) => channel === p || (p.endsWith(':') && channel.startsWith(p)))
+export const unavailable = (channel: string): boolean =>
+  !MOBILE_DATA.includes(channel) && DESKTOP_ONLY.some((p) => channel === p || (p.endsWith(':') && channel.startsWith(p)))
 
-/** Sends requests to a worker and matches its answers to them. */
-export function workerCall(worker: Pick<Worker, 'postMessage' | 'addEventListener'>): (channel: string, args: unknown[]) => Promise<unknown> {
+/** Requests by id, waiting for their answers. */
+function requests(send: (request: WorkerRequest) => void) {
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
   let lastId = 0
-  worker.addEventListener('message', (e: MessageEvent<WorkerResponse>) => {
-    const response = e.data
-    const request = pending.get(response.id)
-    if (!request) return
-    pending.delete(response.id)
-    if (response.ok) request.resolve(response.value)
-    else request.reject(new Error(response.error))
-  })
-  return (channel, args) =>
-    new Promise((resolve, reject) => {
-      const id = ++lastId
-      pending.set(id, { resolve, reject })
-      worker.postMessage({ id, channel, args } satisfies WorkerRequest)
-    })
+  return {
+    call: (channel: string, args: unknown[]): Promise<unknown> =>
+      new Promise((resolve, reject) => {
+        const id = ++lastId
+        pending.set(id, { resolve, reject })
+        send({ id, channel, args })
+      }),
+    answer: (response: WorkerResponse): void => {
+      const request = pending.get(response.id)
+      if (!request) return
+      pending.delete(response.id)
+      if (response.ok) request.resolve(response.value)
+      else request.reject(new Error(response.error))
+    }
+  }
 }
+
+/**
+ * Sends requests to a worker and matches its answers to them; passes its events to `onEvent` and answers its
+ * requests with `host`.
+ */
+export function workerCall(
+  worker: Pick<Worker, 'postMessage' | 'addEventListener'>,
+  { host = {}, onEvent = () => {} }: { host?: Handlers; onEvent?: (name: string, payload: unknown) => void } = {}
+): (channel: string, args: unknown[]) => Promise<unknown> {
+  const { call, answer } = requests((request) => worker.postMessage(request))
+  worker.addEventListener('message', (e: MessageEvent<FromWorker>) => {
+    const message = e.data
+    if ('event' in message) onEvent(message.event, message.payload)
+    else if ('host' in message) void dispatch(host, message.host).then((hostResponse) => worker.postMessage({ hostResponse } satisfies HostResponse))
+    else answer(message)
+  })
+  return call
+}
+
+/** The worker's side: events and requests to the window (see `workerCall`); `receive` takes the window's answers. */
+export function windowHost(post: (message: WorkerEvent | HostRequest) => void) {
+  const { call, answer } = requests((request) => post({ host: request }))
+  return {
+    call,
+    emit: (event: string, payload: unknown): void => post({ event, payload }),
+    /** Whether the message was an answer to a request of the worker's. */
+    receive: (message: unknown): boolean => {
+      if (!message || typeof message !== 'object' || !('hostResponse' in message)) return false
+      answer((message as HostResponse).hostResponse)
+      return true
+    }
+  }
+}
+
+export type WindowHost = ReturnType<typeof windowHost>

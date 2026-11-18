@@ -8,6 +8,7 @@ import { SchedulerSettings } from '../components/SchedulerSettings'
 import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
 import { backup, exportCsv, importApkg } from '../data'
 import { useRun } from '../hooks'
+import styles from '../css/Settings.module.css'
 import type { Notify } from '../util'
 import { isMac, isMobile } from '../platform'
 
@@ -25,7 +26,9 @@ export function Settings({
   reload: () => Promise<void>
   notify: Notify
 }) {
+  // from the first progress on, not while the file is being chosen
   const [importing, setImporting] = useState(false)
+  useEffect(() => window.api.onImportProgress((p) => setImporting(p.phase !== 'done')), [])
 
   const run = useRun(notify)
 
@@ -129,36 +132,43 @@ export function Settings({
       {/* notes live in a folder on the computer */}
       {!isMobile && <NotesSettings notify={notify} />}
 
-      {!isMobile && (
       <section className="panel">
         <h2>Your data</h2>
-        <p className="muted">
-          Everything is stored in one local file. A deck file (.bsdeck) holds a deck with its subdecks, cards, images
-          and options: to share a deck, use Share deck in its ⋯ menu. Import also accepts CSV, TSV and Anki text exports
-          (columns: front, back, tags, deck). Subdecks are written as in Anki: Parent::Child. To import into a specific
-          deck, use Import CSV in that deck's ⋯ menu.
-        </p>
-        <div className="row-actions left">
+        {isMobile ? (
+          <p className="muted">
+            Everything is stored on this device. A deck file (.bsdeck) holds a deck with its subdecks, cards, images and
+            options: to share a deck, use Share on its page.
+          </p>
+        ) : (
+          <p className="muted">
+            Everything is stored in one local file. A deck file (.bsdeck) holds a deck with its subdecks, cards, images
+            and options: to share a deck, use Share deck in its ⋯ menu. Import also accepts CSV, TSV and Anki text exports
+            (columns: front, back, tags, deck). Subdecks are written as in Anki: Parent::Child. To import into a specific
+            deck, use Import CSV in that deck's ⋯ menu.
+          </p>
+        )}
+        <div className={`row-actions left ${styles.dataActions}`}>
           <button onClick={onImportDeckFile}>Import deck file (.bsdeck)</button>
           <button
             disabled={importing}
-            onClick={() => {
-              setImporting(true)
-              void run(() => importApkg(notify, reload)).finally(() => setImporting(false))
-            }}
+            onClick={() => void run(() => importApkg(notify, reload))}
           >
             {importing ? 'Importing…' : 'Import Anki package (.apkg)'}
           </button>
-          <button onClick={() => run(() => exportCsv(null, notify))}>Export all cards (CSV)</button>
-          <button onClick={() => run(() => backup(notify))}>Back up database</button>
+          {/* CSV files and backups need the desktop's file dialogs */}
+          {!isMobile && (
+            <>
+              <button onClick={() => run(() => exportCsv(null, notify))}>Export all cards (CSV)</button>
+              <button onClick={() => run(() => backup(notify))}>Back up database</button>
+            </>
+          )}
         </div>
         <p className="muted small">
           The Anki import keeps note fields, images and the deck hierarchy, and turns cloze notes into cards with a cloze
-          type; templates are not imported. CSV export contains the cards and their card types; a database backup also
-          keeps scheduling and review history.
+          type; templates are not imported.
+          {!isMobile && ' CSV export contains the cards and their card types; a database backup also keeps scheduling and review history.'}
         </p>
       </section>
-      )}
     </div>
   )
 }
