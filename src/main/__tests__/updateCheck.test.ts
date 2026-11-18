@@ -1,7 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { checkForUpdate } from '../updateCheck'
 
 const URL = 'https://github.com/BrainSpace-app/BrainSpace/releases/tag/v1.0.0'
@@ -39,32 +36,3 @@ it('says nothing without a release, offline or with an odd answer', async () => 
   expect(await checkForUpdate('0.1.0', answering(release('v9.0.0', '', 'https://example.com/')))).toBeNull()
   expect(await checkForUpdate('0.1.0', asFetch(() => Promise.reject(new Error('offline'))))).toBeNull()
 })
-
-it('reads the release from a file, to try the notice', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'brainspace-update-'))
-  try {
-    const file = join(dir, 'release.json')
-    writeFileSync(file, JSON.stringify(release('v2.0.0')))
-    expect(await checkForUpdate('1.0.0', asFetch(() => Promise.reject(new Error('no network'))), file)).toEqual({
-      version: '2.0.0',
-      url: URL,
-      security: false
-    })
-    expect(await checkForUpdate('1.0.0', fetch, join(dir, 'missing.json'))).toBeNull()
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-it('looks for a relative file in the project folder, as the app does not run there', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'brainspace-update-'))
-  try {
-    writeFileSync(join(dir, 'release.json'), JSON.stringify(release('v2.0.0')))
-    vi.stubEnv('BRAINSPACE_PROJECT_DIR', dir)
-    expect(await checkForUpdate('1.0.0', fetch, 'release.json')).toMatchObject({ version: '2.0.0' })
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-afterEach(() => vi.unstubAllEnvs())
