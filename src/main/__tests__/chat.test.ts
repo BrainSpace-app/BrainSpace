@@ -456,6 +456,51 @@ describe('the study assistant', () => {
     expect(() => chat.undo(row.id, id)).toThrow('no longer')
   })
 
+  it('changes many cards with one approval and one step, listing the cards it could not change', async () => {
+    const deckId = service.createDeck('Italian', null).id
+    const sms = service.addCard({ deckId, front: 'SMS', back: 'esse emme esse', tags: '' })
+    const dna = service.addCard({ deckId, front: 'DNA', back: 'di enne a', tags: '' })
+    const input = {
+      cards: [
+        { id: sms.id, variants: [{ type: 'ordering', prompt: 'Spell SMS', steps: ['esse', 'emme', 'esse'] }] },
+        { id: dna.id, variants: [{ type: 'cloze', text: 'no gap' }] }
+      ]
+    }
+    script = async (_prompt, q) => {
+      q.init('s')
+      q.toolUse('t1', 'update_cards', input)
+      const decision = await q.ask('update_cards', input, 't1')
+      if ((decision as { behavior: string }).behavior === 'allow') {
+        const { text } = await q.callTool('update_cards', input)
+        q.toolResult('t1', text)
+      }
+      q.result('s')
+    }
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Add card types to the Italian deck')
+    await until(() => events.some((e) => e.type === 'approval'))
+    const preview = (events.find((e) => e.type === 'approval') as { preview: ChangePreview }).preview
+    expect(preview).toMatchObject({ title: 'Change 2 cards?', deck: 'Italian', confirmLabel: 'Save 2 cards' })
+    expect(preview.details).toContain('Card types for 2 cards: Ordering 1, Cloze 1')
+    chat.decide(preview.id, true)
+    await until(turnEnded(id))
+
+    const row = all(chat, id).filter((m) => m.role === 'tool').at(-1)!
+    expect(row.tool).toMatchObject({
+      name: 'update_cards',
+      state: 'done',
+      deck: 'Italian',
+      count: 1,
+      cards: [{ id: sms.id, front: 'SMS', detail: 'Ordering' }],
+      failures: [{ front: 'DNA', error: expect.stringMatching(/gap/) as string }]
+    })
+    expect(service.getCard(sms.id).variants).toHaveLength(1)
+    // one Undo takes the whole batch back
+    chat.undo(row.id, id)
+    expect(service.getCard(sms.id).variants).toEqual([])
+  })
+
   it('stops a turn: pending approvals are declined and late events are dropped', async () => {
     const card = service.addCard({ deckId: service.createDeck('Math', null).id, front: '2+2', back: '4', tags: '' })
     let release: () => void = () => {}

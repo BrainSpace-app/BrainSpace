@@ -5,6 +5,7 @@ import { isMobile } from '../platform'
 import { useSetting } from '../settings'
 import styles from '../css/CardTypes.module.css'
 import { SettingRow } from './ui'
+import { HelpLink } from './HelpLink'
 import { CardTypeIcon } from './CardTypeIcon'
 
 /** The learner's card types settings, shared by Settings, the card editor and studying. */
@@ -27,7 +28,9 @@ export function CardTypeSettings() {
 
   return (
     <section className="panel settings">
-      <h2>Card types</h2>
+      <h2>
+        Card types <HelpLink to="card-types#settings-for-card-types" label="About card types" />
+      </h2>
       <SettingRow label="Card types">
         <label className="switch">
           <input type="checkbox" checked={settings.on} onChange={(e) => change({ on: e.target.checked })} />

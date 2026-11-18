@@ -5,6 +5,7 @@ import { displayPath, hasChildren, subtreeIds, totals } from '../decks'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
+import { CircleHelpIcon } from 'lucide-react'
 import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { NotesTree } from './NotesTree'
@@ -28,6 +29,7 @@ export function Sidebar({
   onOpen,
   onOpenCard,
   onSettings,
+  onHelp,
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
@@ -37,6 +39,7 @@ export function Sidebar({
   onOpenNote,
   onNoteMoved,
   settingsOpen,
+  helpOpen,
   reload,
   notify,
   resizer,
@@ -49,6 +52,7 @@ export function Sidebar({
   onOpen: (id: number | null) => void
   onOpenCard: (card: CardRecord) => void
   onSettings: () => void
+  onHelp: () => void
   /** Asks to delete a deck, with its subdecks and cards. */
   onDeleteDeck: (deck: DeckInfo) => void
   /** Asks to make all cards of a deck new again. */
@@ -64,6 +68,7 @@ export function Sidebar({
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
   settingsOpen: boolean
+  helpOpen: boolean
   reload: () => Promise<void>
   notify: Notify
   /** The handle on the sidebar's edge to change its width. */
@@ -419,6 +424,12 @@ export function Sidebar({
             <GearIcon />
           </span>
           <span className="tree-name">Settings</span>
+        </button>
+        <button className={`tree-row ${helpOpen ? 'active' : ''}`} onClick={onHelp}>
+          <span className="tree-icon">
+            <CircleHelpIcon size={16} />
+          </span>
+          <span className="tree-name">Help</span>
         </button>
       </div>
     </aside>

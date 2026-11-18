@@ -104,8 +104,10 @@ export interface ToolInfo {
   undoToken?: number
   /** The learner took it back with Undo. */
   undone?: boolean
-  /** The cards it touched, for the details. */
-  cards?: { front: string; back?: string }[]
+  /** The cards it touched, for the details; `detail` says what changed, e.g. the card types it got. */
+  cards?: { id?: number; front: string; back?: string; detail?: string }[]
+  /** For update_cards: the cards that could not be changed, with why. */
+  failures?: { front: string; error: string }[]
   /** Why it failed, as BrainSpace said, e.g. what is wrong with a card type. */
   error?: string
 }

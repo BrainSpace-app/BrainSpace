@@ -22,6 +22,7 @@ import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
+import { NetworkIcon } from 'lucide-react'
 import { AssistantIcon, EditIcon, ImportIcon, MicIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon, IconButton } from '../components/ui'
@@ -31,6 +32,7 @@ import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
 import { isMac, isMobile } from '../platform'
+import { HelpLink } from '../components/HelpLink'
 
 /** The page for one deck, or for all decks when `deckId` is null. */
 export function Dashboard({
@@ -41,6 +43,7 @@ export function Dashboard({
   onOpen,
   onStudy,
   onTalk,
+  onGraph,
   onAdd,
   onDeleteDeck,
   onForgetDeck,
@@ -61,6 +64,8 @@ export function Dashboard({
   onStudy: (id: number) => void
   /** Studies the deck by voice, in the dialog mode. */
   onTalk: (id: number) => void
+  /** Opens the card graph of a deck, or of all decks. */
+  onGraph: (id: number | null) => void
   onAdd: (deckId: number | null) => void
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
@@ -174,6 +179,7 @@ export function Dashboard({
             : [
                 ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
                 ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
+                ['Card graph', () => onGraph(deck.id)],
                 ['Print as PDF…', () => onPrintDeck(deck)]
               ]),
           ['Forget & relearn…', () => onForgetDeck(deck)],
@@ -186,7 +192,8 @@ export function Dashboard({
             : [
                 ['Import deck file…', onImportDeckFile],
                 ['Import Anki package…', () => run(() => importApkg(notify, reload))],
-                ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))]
+                ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))],
+                ['Card graph', () => onGraph(null)]
               ])
         ]) as MenuItem[]),
   ]
@@ -421,6 +428,12 @@ export function Dashboard({
                 <AssistantIcon /> Ask AI
               </button>
             )}
+            {/* the card graph compares cards in the main process's workers and plug-ins */}
+            {total > 1 && !isMobile && (
+              <button className="with-icon" onClick={() => onGraph(deck?.id ?? null)} title="See which cards are alike, grouped into topics">
+                <NetworkIcon size={15} /> Graph
+              </button>
+            )}
             {deck && !isMobile && (
               <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
                 <ShareIcon /> Share
@@ -439,6 +452,7 @@ export function Dashboard({
                 {' '}
                 · drag blocks by their bar, set their width{deck ? ' · this deck gets its own layout' : ''}
               </span>
+              <HelpLink to="decks#edit-mode" label="About the edit mode" />
             </span>
             <span className="spacer" />
             <button className="with-icon" onClick={() => addNew('text')}>

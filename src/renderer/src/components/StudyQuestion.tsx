@@ -356,11 +356,12 @@ function Ordering({ shown, seed, checked, onCheck, checkRef }: Props<'ordering'>
       <p className={styles.question}>{shown.prompt || 'Put the steps in order'}</p>
       <ol className={styles.steps}>
         {order.map((step, place) => (
-          <li key={step} className={checked ? (step === place ? styles.right : styles.wrong) : ''}>
+          <li key={step} className={checked ? (shown.steps[step] === shown.steps[place] ? styles.right : styles.wrong) : ''}>
             <span className={styles.place}>{place + 1}.</span>
             <span>{shown.steps[step]}</span>
             {checked ? (
-              step !== place && <span className={styles.solution}>should be {step + 1}.</span>
+              // equal steps are right in each other's place
+              shown.steps[step] !== shown.steps[place] && <span className={styles.solution}>should be {step + 1}.</span>
             ) : (
               <span className="row-actions">
                 <button type="button" className="icon-button" title="Move up" disabled={place === 0} onClick={() => move(place, -1)}>

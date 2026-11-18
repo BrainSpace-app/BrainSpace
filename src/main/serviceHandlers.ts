@@ -1,4 +1,4 @@
-import type { CardInput, DeckLook, DeckOptions } from '../shared/api'
+import type { CardInput, DeckLook, DeckOptions, GraphPositions } from '../shared/api'
 import type { Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import type { Service } from './service'
@@ -38,6 +38,11 @@ export function serviceHandlers(service: Service, privateSettings: readonly stri
   handle('decks:forget', (deckId: number) => service.forgetDeck(deckId))
   handle('undo:change', (token: number) => service.undoChange(token))
   handle('cards:print', (deckId: number) => service.printCards(deckId))
+  handle('cards:get', (id: number) => service.getCard(id))
+  handle('cards:intervals', (id: number) => service.cardIntervals(id))
+  handle('cards:graphPositions', (deckId: number | null, method: string, positions: GraphPositions) =>
+    service.saveGraphPositions(deckId, method, positions)
+  )
   handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
 
   handle('study:session', (deckId: number) => service.study(deckId))

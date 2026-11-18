@@ -1,4 +1,4 @@
-import type { BrainSpaceApi, ImportProgress, MenuCommand } from '../../shared/api'
+import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand } from '../../shared/api'
 import type { ListenEvent } from '../../shared/dialog'
 import type { ChatEvent } from '../../shared/chat'
 
@@ -45,6 +45,11 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     undo: call('study:undo'),
     stats: call('stats:get'),
     heatmap: call('stats:heatmap'),
+    cardGraph: call('cards:graph'),
+    cardGraphMethods: call('cards:graphMethods'),
+    saveGraphPositions: call('cards:graphPositions'),
+    getCard: call('cards:get'),
+    cardIntervals: call('cards:intervals'),
     settings: call('settings:get'),
     setSetting: call('settings:set'),
 
@@ -97,6 +102,8 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     onDeckFileOpened: on<void>('deckFile:opened'),
     onDeckFileProgress: on<ImportProgress>('deckFile:progress'),
     onImportProgress: on<ImportProgress>('import:progress'),
+    onExternalChange: on<ExternalChange>('mcp:changed'),
+    onGraphProgress: on<GraphProgress>('graph:progress'),
 
     ownTitleBar: call('window:ownTitleBar'),
     minimizeWindow: call('window:minimize'),

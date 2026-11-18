@@ -54,6 +54,7 @@ import { $createMathNode, $isMathNode, MathNode, OPEN_MATH_COMMAND, registerMath
 import { canCrop, CropDialog, type PendingImage } from './CropDialog'
 import { MathDialog } from './MathDialog'
 import { CodeDialog } from './CodeDialog'
+import { HelpLink } from './HelpLink'
 import { $createCodeNode, $isCodeNode, CodeNode, OPEN_CODE_COMMAND } from '../editor/CodeNode'
 import { normalizeCode } from '../code'
 import { imagesOf, readImage } from '../images'
@@ -829,6 +830,7 @@ export function FieldInput({
             <>
               <div className="editor-toolbar">
                 <span className="muted small tool-note">HTML of the field. The editor shows what its toolbar can make.</span>
+                <HelpLink to="editor#html-view" label="About the HTML view" />
                 <span className="spacer" />
                 <button type="button" onClick={() => setSource(false)}>
                   Editor

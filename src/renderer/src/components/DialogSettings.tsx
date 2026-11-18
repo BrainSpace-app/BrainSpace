@@ -14,6 +14,7 @@ import { loadVoices, speak } from '../speech'
 import type { Notify } from '../util'
 import { Segmented, SettingRow } from './ui'
 import '../dialog.css'
+import { HelpLink } from './HelpLink'
 
 const OTHER = '__other'
 
@@ -53,7 +54,9 @@ export function DialogSettings({ notify }: { notify: Notify }) {
 
   return (
     <section className="panel settings">
-      <h2>Dialog mode</h2>
+      <h2>
+        Dialog mode <HelpLink to="ai#dialog-mode" label="About the dialog mode" />
+      </h2>
       <p className="muted small mcp-intro">
         Study by talking: BrainSpace reads each card aloud as a question, listens to your answer with macOS speech
         recognition, and an OpenAI model checks it and tells you what was missing. Start it with “Talk” on a deck. The

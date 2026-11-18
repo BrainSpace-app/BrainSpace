@@ -1,0 +1,14 @@
+{
+  "id": "embeddings",
+  "name": "Meaning",
+  "version": "0.2.0",
+  "main": "main.mjs",
+  "methods": [
+    {
+      "id": "sbert",
+      "label": "Meaning (Sentence-BERT)",
+      "input": "text",
+      "download": 118308126
+    }
+  ]
+}
