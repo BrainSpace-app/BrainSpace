@@ -364,5 +364,6 @@ export const mapView: GraphView<GraphLayout> = {
   bundling: true,
   layout: layoutSteps,
   positions: discPositions,
-  scene: mapScene
+  scene: mapScene,
+  topicColor: (_layout, topic) => topicColor(topic)
 }

@@ -38,6 +38,8 @@ export interface Theme {
   /** behind the names: the page's background */
   halo: string
   font: string
+  /** A custom property of the page's style (e.g. `--brain-tissue`), empty when it is not set. */
+  value(name: string): string
 }
 
 /** What a scene draws into: a canvas of `size` (CSS pixels) around the view, already cleared. */
@@ -85,4 +87,6 @@ export interface GraphView<L = unknown> {
   /** Where the topics lie now, to remember for the next time. */
   positions(layout: L): GraphPositions
   scene(layout: L, graph: CardGraphResult, options: SceneOptions): Scene
+  /** A topic's color in this view, as a CSS color, for the list of topics beside the graph (null: the cards in no topic). */
+  topicColor(layout: L, topic: number | null): string
 }

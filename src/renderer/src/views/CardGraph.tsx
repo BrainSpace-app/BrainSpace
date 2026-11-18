@@ -72,6 +72,8 @@ export function CardGraph({
   // a method that downloads its model first, until the user agreed
   const [asking, setAsking] = useState<GraphMethod | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
+  // the topics' colors in the list: as in the view shown
+  const [colorOf, setColorOf] = useState<(topic: number) => string>(() => topicColor)
   useEffect(() => window.api.onGraphProgress(setProgress), [])
   useEffect(() => setProgress(null), [graph])
   useEffect(() => {
@@ -117,6 +119,7 @@ export function CardGraph({
         bundled={bundled}
         variant={rearranged[view.id] ?? 0}
         onOpenCard={study}
+        onColors={(color) => setColorOf(() => color)}
       />
       {working && <div className={styles.working}>{progressText(progress)}</div>}
       {asking && (
@@ -208,7 +211,7 @@ export function CardGraph({
             className={`${styles.topic} ${selected === t.id ? styles.topicActive : ''}`}
             onClick={() => setSelected(selected === t.id ? null : t.id)}
           >
-            <span className={styles.swatch} style={{ background: topicColor(t.id) }} />
+            <span className={styles.swatch} style={{ background: colorOf(t.id) }} />
             <span className={styles.topicWords}>{t.words.join(', ')}</span>
             <span className={styles.topicCount}>{t.size}</span>
           </button>
@@ -226,7 +229,8 @@ function GraphCanvas({
   selected,
   bundled,
   variant,
-  onOpenCard
+  onOpenCard,
+  onColors
 }: {
   deckId: number | null
   graph: CardGraphResult
@@ -237,6 +241,8 @@ function GraphCanvas({
   /** Changes when the user asks to lay the topics out anew in this view, instead of from where they were. */
   variant: number
   onOpenCard: (id: number) => void
+  /** Called with the topics' colors in the view shown, for the list beside it. */
+  onColors: (color: (topic: number) => string) => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // names what the pointer is over: the stage fills and moves it, without rendering this component
@@ -254,8 +260,10 @@ function GraphCanvas({
   const [fading, setFading] = useState(false)
   // the latest callback, so that a new one does not lay the graph out again
   const openCard = useRef(onOpenCard)
+  const colors = useRef(onColors)
   useEffect(() => {
     openCard.current = onOpenCard
+    colors.current = onColors
   })
 
   // the stage lives as long as the canvas; the effects below show it the graph
@@ -287,6 +295,7 @@ function GraphCanvas({
       const show = (): void => {
         shownView.current = view.id
         stage.current?.show(view.scene(layout, graph, { bundled: () => bundledRef.current }))
+        colors.current((topic) => view.topicColor(layout, topic))
         setFading(false)
       }
       // another view: once the one before has faded out

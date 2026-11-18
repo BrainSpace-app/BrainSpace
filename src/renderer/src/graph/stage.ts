@@ -80,10 +80,19 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   const themeNow = (): Theme => {
     if (!theme) {
       const style = getComputedStyle(canvas)
+      const values = new Map<string, string>()
       theme = {
         text: style.color,
         font: style.fontFamily,
-        halo: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || 'white'
+        halo: style.getPropertyValue('--bg').trim() || 'white',
+        value(name) {
+          let value = values.get(name)
+          if (value === undefined) {
+            value = style.getPropertyValue(name).trim()
+            values.set(name, value)
+          }
+          return value
+        }
       }
     }
     return theme

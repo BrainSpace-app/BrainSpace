@@ -1,0 +1,594 @@
+import type { CardGraph, CardGraphEdge } from '../../../shared/api'
+import { BUNDLE_STRENGTH, bundledPath, linkMiddles, strandWidth, type Point } from '../edgeBundles'
+import { CARD_RADIUS, groupOpenness, layoutCards, LOOSE, mix, openness, type Box, type Disc, type Pair } from '../graphLayout'
+import { brainPositions, brainSteps, type BrainLayout, type Lobe } from './brainLayout'
+import { BRAIN_PARTS, boxOf, contains } from './brainOutline'
+import { meets } from './mapScene'
+import { inset, inside } from './powerCells'
+import type { Camera, DrawContext, GraphView, Hit, Scene, Target, Theme } from './scene'
+
+// The brain: the card graph as one brain, in the same levels as the map. Far out, each group of topics is a lobe
+// with its name; a lobe opens into its topics, the folds, as it grows on screen, and a fold into its cards, the
+// neurons, with their links. Lobes are colored by where they lie, like the regions of a brain. Laid out by
+// brainLayout.ts; the colors come from the page's style (css/CardGraph.module.css), for light and dark.
+
+/** Topics with fewer cards get no name in the graph (they are still in the list). */
+const MIN_NAMED_TOPIC = 3
+/** How many strands between lobes and between topics are drawn at most: the ones in view with the most links. */
+const STRANDS = 70
+/** A lobe is named once it is this large on screen (its radius in pixels), a topic likewise: the name should fit in it. */
+const NAMED_LOBE = 26
+const NAMED_FOLD = 15
+/** How many single links are drawn at most. */
+const LINKS = 4000
+/** Links are drawn in this many strengths, each as one path. */
+const STRENGTHS = 4
+/**
+ * Half the width of the groove between two lobes, and between two topics of a lobe: in world units, and for a small
+ * brain (which is shown larger) at most this share of the outline's unit.
+ */
+const LOBE_GROOVE = { most: 1.3, share: 0.4 }
+const FOLD_GROOVE = { most: 0.55, share: 0.18 }
+/** How much of each side of a cell its rounded corners take, and how much at most, in world units (lobes, folds). */
+const ROUNDING = 0.32
+const LOBE_CORNER = 9
+const FOLD_CORNER = 5
+/** A fibre between two lobes or topics is at most this wide, in screen pixels, and bows this far aside, as a share of its length. */
+const FIBRE_WIDTH = 5
+const BOW = 0.14
+/** The largest lobes are named however small they are on screen, this many: something to find one's way by. */
+const ALWAYS_NAMED = 8
+/** The outline's width, in screen pixels. */
+const OUTLINE = 2.5
+
+/**
+ * The regions of the cerebrum that give the lobes their colors, by their middles in outline units, front to back:
+ * frontal, top, parietal, occipital, temporal. A lobe takes the color of the region it lies in.
+ */
+const REGIONS: readonly Point[] = [
+  { x: 19, y: 32 },
+  { x: 43, y: 17 },
+  { x: 69, y: 21 },
+  { x: 87, y: 39 },
+  { x: 47, y: 53 }
+]
+
+/** The brain's colors, from the page's style. */
+interface Palette {
+  tissue: string
+  groove: string
+  outline: string
+  /** the links' color as "r g b", to draw with any alpha */
+  fibre: string
+  /** the cards like no other, and their part of the brain */
+  loose: string
+  looseNeuron: string
+  /** the regions' hues, in degrees */
+  hues: number[]
+  lobe: { s: number; l: number }
+  neuron: { s: number; l: number }
+}
+
+const palettes = new WeakMap<Theme, Palette>()
+function paletteOf(theme: Theme): Palette {
+  let palette = palettes.get(theme)
+  if (!palette) {
+    const value = (name: string, fallback: string): string => theme.value(name) || fallback
+    const number = (name: string, fallback: number): number => {
+      const read = parseFloat(value(name, ''))
+      return Number.isFinite(read) ? read : fallback
+    }
+    palette = {
+      tissue: value('--brain-tissue', '#efe6e1'),
+      groove: value('--brain-groove', '#c9b9b3'),
+      outline: value('--brain-outline', '#3d3540'),
+      fibre: value('--brain-fibre', '40 36 52'),
+      loose: value('--brain-loose', '#d8d2d0'),
+      looseNeuron: value('--brain-loose-neuron', '#8d8590'),
+      hues: DEFAULT_HUES.map((hue, i) => number(`--brain-hue-${i + 1}`, hue)),
+      lobe: { s: number('--brain-lobe-s', 58), l: number('--brain-lobe-l', 76) },
+      neuron: { s: number('--brain-neuron-s', 62), l: number('--brain-neuron-l', 42) }
+    }
+    palettes.set(theme, palette)
+  }
+  return palette
+}
+const DEFAULT_HUES = [212, 172, 40, 345, 130]
+
+/** The region each lobe is colored by, and its own shade of it. */
+export interface LobeColor {
+  region: number
+  /** a turn of the hue, in degrees, and a step of the lightness, in percent, that set it off from its neighbours */
+  turn: number
+  step: number
+}
+
+/**
+ * Each lobe's color: by the region it lies in, the nearest one. A brain of few lobes gives each a region of its own
+ * (the nearest pairs first), so that they differ clearly.
+ */
+export function lobeColors(layout: BrainLayout): LobeColor[] {
+  const place = (lobe: Lobe): Point => ({ x: lobe.x / layout.scale, y: lobe.y / layout.scale })
+  const region = new Array<number>(layout.lobes.length).fill(-1)
+  if (layout.lobes.length <= REGIONS.length) {
+    const pairs = layout.lobes
+      .flatMap((lobe, i) => REGIONS.map((r, j) => ({ i, j, d: Math.hypot(place(lobe).x - r.x, place(lobe).y - r.y) })))
+      .sort((a, b) => a.d - b.d || a.i - b.i || a.j - b.j)
+    const taken = new Set<number>()
+    for (const { i, j } of pairs) {
+      if (region[i] >= 0 || taken.has(j)) continue
+      region[i] = j
+      taken.add(j)
+    }
+  } else {
+    layout.lobes.forEach((lobe, i) => {
+      const at = place(lobe)
+      let best = 0
+      REGIONS.forEach((r, j) => {
+        if (Math.hypot(at.x - r.x, at.y - r.y) < Math.hypot(at.x - REGIONS[best].x, at.y - REGIONS[best].y)) best = j
+      })
+      region[i] = best
+    })
+  }
+  return layout.lobes.map((lobe, i) => {
+    // by its first topic, whose id stays the same between openings
+    const h = mix(lobe.topics[0] + 17)
+    return { region: region[i], turn: ((h % 5) - 2) * 4, step: (((h >>> 8) % 4) - 1.5) * 3.2 }
+  })
+}
+
+/** A topic's own step of lightness within its lobe. */
+const foldStep = (topic: number): number => ((mix(topic + 101) % 3) - 1) * 2.6
+
+const hsl = (h: number, s: number, l: number): string => `hsl(${((h % 360) + 360) % 360} ${Math.min(100, Math.max(0, s))}% ${Math.min(100, Math.max(0, l))}%)`
+
+/** A convex polygon with rounded corners, as a path: each corner cut `ROUNDING` of its sides deep, `most` at most. */
+function roundedPath(polygon: readonly Point[], most: number): Path2D {
+  const path = new Path2D()
+  const n = polygon.length
+  /** The point on the way from a corner to the next, where the rounding starts. */
+  const toward = (at: Point, other: Point): Point => {
+    const side = Math.hypot(other.x - at.x, other.y - at.y)
+    const t = side > 0 ? Math.min(ROUNDING, most / side) : 0
+    return { x: at.x + (other.x - at.x) * t, y: at.y + (other.y - at.y) * t }
+  }
+  for (let i = 0; i < n; i++) {
+    const [before, at, after] = [polygon[(i + n - 1) % n], polygon[i], polygon[(i + 1) % n]]
+    const from = toward(at, before)
+    const to = toward(at, after)
+    if (i === 0) path.moveTo(from.x, from.y)
+    else path.lineTo(from.x, from.y)
+    path.quadraticCurveTo(at.x, at.y, to.x, to.y)
+  }
+  path.closePath()
+  return path
+}
+
+/** A polygon of any shape, as a path. */
+function polygonPath(polygon: readonly Point[]): Path2D {
+  const path = new Path2D()
+  polygon.forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)))
+  path.closePath()
+  return path
+}
+
+/** The links by strength: weakest first. */
+function byStrength(edges: readonly CardGraphEdge[]): CardGraphEdge[][] {
+  const parts: CardGraphEdge[][] = Array.from({ length: STRENGTHS }, () => [])
+  for (const e of edges) parts[Math.min(STRENGTHS - 1, Math.max(0, Math.floor(e.similarity * STRENGTHS)))].push(e)
+  return parts
+}
+const strengthOf = (part: number): number => (part + 0.5) / STRENGTHS
+
+const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+
+/** A topic's color in the brain, strong enough for a dot: as a CSS color that follows the page's theme. */
+export function brainTopicColor(layout: BrainLayout, colors: readonly LobeColor[], topic: number | null): string {
+  const lobe = topic === null ? undefined : layout.lobeOf.get(topic)
+  if (lobe === undefined) return 'var(--brain-loose-neuron, #8d8590)'
+  const { region, turn } = colors[lobe]
+  return `hsl(calc(var(--brain-hue-${region + 1}, ${DEFAULT_HUES[region]}) + ${turn}) var(--brain-neuron-s, 62%) var(--brain-neuron-l, 42%))`
+}
+
+/** The brain of a laid-out graph. */
+export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
+  const discs = [...layout.discs.values()]
+  const looseDisc = layout.discs.get(LOOSE) ?? null
+  const cardsById = new Map(graph.nodes.map((n) => [n.id, n]))
+  const topicsById = new Map(graph.topics.map((t) => [t.id, t]))
+  const groupsById = new Map(graph.groups.map((g) => [g.id, g]))
+  const colors = lobeColors(layout)
+  // larger topics are named first
+  const bySize = [...discs].sort((a, b) => b.cards.length - a.cards.length || a.key - b.key)
+  const groupsBySize = [...layout.groups.values()].sort((a, b) => (groupsById.get(b.id)?.size ?? 0) - (groupsById.get(a.id)?.size ?? 0) || a.id - b.id)
+  const strongest = [...layout.pairs].sort((p, q) => q.edges.length - p.edges.length || p.a - q.a || p.b - q.b)
+  const topicName = (key: number): string => (key === LOOSE ? 'no similar cards' : (topicsById.get(key)?.words.slice(0, 2).join(' · ') ?? ''))
+  const groupName = (id: number): string => groupsById.get(id)?.words.slice(0, 2).join(' · ') ?? ''
+
+  // where each disc's cards lie in it: laid out the first time the disc opens
+  const offsets = new Map<number, Map<number, Point>>()
+  const cardOffsets = (disc: Disc): Map<number, Point> => {
+    let m = offsets.get(disc.key)
+    if (!m) {
+      m = layoutCards(disc, layout.inner.get(disc.key) ?? [])
+      offsets.set(disc.key, m)
+    }
+    return m
+  }
+  /** A card's place: in its disc's middle while the disc is closed, moving out to its own as the disc opens. */
+  const cardPoint = (id: number, open: number): Point => {
+    const disc = layout.discs.get(layout.keyOf.get(id)!)!
+    if (open <= 0) return disc
+    const offset = cardOffsets(disc).get(id)!
+    return lerp(disc, { x: disc.x + offset.x, y: disc.y + offset.y }, open)
+  }
+
+  // the boxes of the lobes' and topics' cells, to skip what is out of view and to find what lies at a point
+  const lobeBoxes = layout.lobes.map((lobe) => (lobe.cell.length ? boxOf(lobe.cell) : { left: 0, right: 0, top: 0, bottom: 0 }))
+  const partBoxes = Object.fromEntries(BRAIN_PARTS.map((part) => [part, boxOf(layout.parts[part])])) as Record<(typeof BRAIN_PARTS)[number], Box>
+  const bounds: Box = {
+    left: Math.min(...BRAIN_PARTS.map((p) => partBoxes[p].left)),
+    right: Math.max(...BRAIN_PARTS.map((p) => partBoxes[p].right)),
+    top: Math.min(...BRAIN_PARTS.map((p) => partBoxes[p].top)),
+    bottom: Math.max(...BRAIN_PARTS.map((p) => partBoxes[p].bottom))
+  }
+
+  // the paths, made when first drawn (and not at all in the tests, where there is no canvas)
+  const groove = (width: { most: number; share: number }): number => Math.min(width.most, width.share * layout.scale)
+  let partPaths: Record<string, Path2D> | null = null
+  const lobePaths = new Map<number, Path2D>()
+  const foldPaths = new Map<number, Path2D>()
+  const lobePath = (i: number): Path2D => {
+    let path = lobePaths.get(i)
+    if (!path) {
+      path = roundedPath(inset(layout.lobes[i].cell, groove(LOBE_GROOVE)), LOBE_CORNER)
+      lobePaths.set(i, path)
+    }
+    return path
+  }
+  const foldPath = (key: number): Path2D => {
+    let path = foldPaths.get(key)
+    if (!path) {
+      path = roundedPath(inset(layout.cells.get(key) ?? [], groove(FOLD_GROOVE)), FOLD_CORNER)
+      foldPaths.set(key, path)
+    }
+    return path
+  }
+  const pairLinks = new Map<Pair, CardGraphEdge[][]>()
+  const innerLinks = new Map<number, CardGraphEdge[][]>()
+  const linksOf = <K>(kept: Map<K, CardGraphEdge[][]>, key: K, edges: readonly CardGraphEdge[]): CardGraphEdge[][] => {
+    let parts = kept.get(key)
+    if (!parts) {
+      parts = byStrength(edges)
+      kept.set(key, parts)
+    }
+    return parts
+  }
+  const widths = new Map<string, number>()
+
+  const middlesOf = (a: Disc, b: Disc): Point[] =>
+    linkMiddles(
+      [
+        { topic: a.key, group: a.group },
+        { topic: b.key, group: b.group }
+      ],
+      (key) => layout.discs.get(key),
+      (group) => layout.groupMiddles.get(group)
+    )
+
+  function draw({ ctx: context, size, camera, seen, viewSize, ratio, theme, focus }: DrawContext): void {
+    const { width, height } = size
+    const k = camera.k
+    const palette = paletteOf(theme)
+    partPaths ??= Object.fromEntries(BRAIN_PARTS.map((part) => [part, polygonPath(layout.parts[part])]))
+    context.translate(width / 2 + camera.x, height / 2 + camera.y)
+    context.scale(k, k)
+    const inView = (d: Disc): boolean => meets(seen, { left: d.x - d.r, right: d.x + d.r, top: d.y - d.r, bottom: d.y + d.r })
+    const open = new Map(discs.map((d) => [d.key, openness(d.r, k)]))
+    const groupOpen = new Map([...layout.groups.values()].map((g) => [g.id, groupOpenness(g.r, k, viewSize, graph.topics.length)]))
+    /** How far a disc's group is open: 1 for a topic in no group. */
+    const level = (d: Disc): number => (d.group === null ? 1 : groupOpen.get(d.group)!)
+    const focusLobe = focus === null ? undefined : layout.lobeOf.get(focus)
+    const focusGroup = focus === null ? null : (layout.discs.get(focus)?.group ?? null)
+    const lobeColor = (i: number): string => {
+      const { region, turn, step } = colors[i]
+      return hsl(palette.hues[region] + turn, palette.lobe.s, palette.lobe.l + step)
+    }
+    const foldColor = (key: number): string => {
+      const { region, turn, step } = colors[layout.lobeOf.get(key)!]
+      return hsl(palette.hues[region] + turn, palette.lobe.s + 4, palette.lobe.l + step + foldStep(key))
+    }
+    const neuronColor = (key: number): string => {
+      if (key === LOOSE) return palette.looseNeuron
+      const { region, turn } = colors[layout.lobeOf.get(key)!]
+      return hsl(palette.hues[region] + turn, palette.neuron.s, palette.neuron.l)
+    }
+    context.lineJoin = 'round'
+    context.lineCap = 'round'
+
+    // behind the cerebrum: the stem, and the cerebellum, which holds the cards like no other
+    for (const part of ['stem', 'cerebellum'] as const) {
+      if (!meets(seen, partBoxes[part])) continue
+      context.globalAlpha = focus === null || (part === 'cerebellum' && focus === LOOSE) ? 1 : 0.5
+      context.fillStyle = part === 'cerebellum' && looseDisc ? palette.loose : palette.tissue
+      context.fill(partPaths[part])
+      context.globalAlpha = 1
+      if (part === 'cerebellum') {
+        // its folds: fine bows across it
+        const box = partBoxes.cerebellum
+        const [wide, high] = [box.right - box.left, box.bottom - box.top]
+        context.save()
+        context.clip(partPaths.cerebellum)
+        context.strokeStyle = palette.groove
+        context.lineWidth = Math.max(1 / k, 0.012 * wide)
+        context.beginPath()
+        for (let i = 1; i <= 5; i++) {
+          const y = box.top + (i / 6) * high
+          context.moveTo(box.left, y - 0.1 * high)
+          context.quadraticCurveTo(box.left + 0.5 * wide, y + 0.16 * high, box.right, y - 0.1 * high)
+        }
+        context.stroke()
+        context.restore()
+      }
+      context.strokeStyle = palette.outline
+      context.lineWidth = OUTLINE / k
+      context.stroke(partPaths[part])
+    }
+
+    // the cerebrum: the grooves' color under everything, the lobes over it, and the folds of the open ones
+    if (meets(seen, partBoxes.cerebrum)) {
+      context.save()
+      context.clip(partPaths.cerebrum)
+      context.fillStyle = layout.lobes.length ? palette.groove : palette.tissue
+      context.fill(partPaths.cerebrum)
+      layout.lobes.forEach((lobe, i) => {
+        if (!lobe.cell.length || !meets(seen, lobeBoxes[i])) return
+        const dim = focusLobe !== undefined && focusLobe !== i
+        const o = lobe.group === null ? 0 : groupOpen.get(lobe.group)!
+        const shown = dim ? 0.35 : 1
+        // a topic that is its own lobe is drawn as the lobe
+        const own = lobe.topics.length === 1 ? open.get(lobe.topics[0])! : 0
+        context.globalAlpha = 1
+        context.fillStyle = palette.tissue
+        context.fill(lobePath(i))
+        context.globalAlpha = shown * (1 - 0.5 * own)
+        context.fillStyle = lobe.topics.length === 1 ? foldColor(lobe.topics[0]) : lobeColor(i)
+        context.fill(lobePath(i))
+        if (o <= 0 || lobe.topics.length === 1) return
+        // open: darker between its folds, which end at the lobe's own edge (their cells reach into its groove)
+        context.globalAlpha = 0.55 * o
+        context.fillStyle = palette.groove
+        context.fill(lobePath(i))
+        context.save()
+        context.clip(lobePath(i))
+        for (const key of lobe.topics) {
+          const fold = foldPath(key)
+          const chosen = focus === null || key === focus
+          context.globalAlpha = o
+          context.fillStyle = palette.tissue
+          context.fill(fold)
+          // paler under its cards once it is open
+          context.globalAlpha = o * (chosen ? 1 : 0.35) * (1 - 0.5 * open.get(key)!)
+          context.fillStyle = foldColor(key)
+          context.fill(fold)
+        }
+        context.restore()
+      })
+      context.restore()
+      context.globalAlpha = 1
+      context.strokeStyle = palette.outline
+      context.lineWidth = OUTLINE / k
+      context.stroke(partPaths.cerebrum)
+    }
+
+    /** The links' paths: through their topics' and groups' middles. */
+    const path = (from: Point, to: Point, middles: Point[], strength: number): void => {
+      context.moveTo(from.x, from.y)
+      if (!middles.length) context.lineTo(to.x, to.y)
+      else for (const { control, to: end } of bundledPath(from, to, middles, strength)) context.quadraticCurveTo(control.x, control.y, end.x, end.y)
+    }
+    const fibre = (alpha: number): string => `rgb(${palette.fibre} / ${Math.min(1, Math.max(0, alpha)).toFixed(3)})`
+    /** A fibre from one middle to another: in a slight bow, to the same side each time. */
+    const bow = (a: Point, b: Point, turn: boolean): void => {
+      const aside = turn ? BOW : -BOW
+      context.moveTo(a.x, a.y)
+      context.quadraticCurveTo((a.x + b.x) / 2 - (b.y - a.y) * aside, (a.y + b.y) / 2 + (b.x - a.x) * aside, b.x, b.y)
+    }
+    const fibreWidth = (count: number): number => Math.min(FIBRE_WIDTH, strandWidth(count)) / k
+
+    // between lobes, while they are closed: one fibre each, in a slight bow, the strongest in view
+    let strands = 0
+    for (const pair of layout.groupPairs) {
+      const [a, b] = [layout.groups.get(pair.a)!, layout.groups.get(pair.b)!]
+      const closed = 1 - Math.min(groupOpen.get(a.id)!, groupOpen.get(b.id)!)
+      if (closed <= 0) continue
+      if (!meets(seen, { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) })) continue
+      const chosen = focusGroup !== null && (a.id === focusGroup || b.id === focusGroup)
+      const fade = chosen ? 1 : Math.min(1, Math.max(0, (STRANDS - strands) / (0.3 * STRANDS)))
+      if (!chosen) strands++
+      if (fade <= 0) continue
+      const dim = focusGroup !== null && !chosen
+      context.strokeStyle = fibre(closed * fade * (dim ? 0.04 : 0.1 + 0.22 * Math.min(1, pair.links / 10)))
+      context.lineWidth = fibreWidth(pair.links)
+      context.beginPath()
+      bow(a, b, (a.id + b.id) % 2 === 0)
+      context.stroke()
+    }
+
+    // between topics: one fibre while both are closed, the single links once one of them opens
+    let links = 0
+    strands = 0
+    for (const pair of strongest) {
+      if (!meets(seen, pair.box)) continue
+      const [a, b] = [layout.discs.get(pair.a)!, layout.discs.get(pair.b)!]
+      const shownHere = a.group !== null && a.group === b.group ? level(a) : Math.min(level(a), level(b))
+      if (shownHere <= 0) continue
+      const opened = inView(a) && inView(b) ? Math.min(open.get(a.key)!, open.get(b.key)!) : 0
+      const dim = focus !== null && a.key !== focus && b.key !== focus
+      const chosen = focus !== null && (a.key === focus || b.key === focus)
+      const fade = chosen ? 1 : Math.min(1, Math.max(0, (STRANDS - strands) / (0.3 * STRANDS)))
+      if (opened < 1 && !chosen) strands++
+      if (opened < 1 && fade > 0) {
+        context.strokeStyle = fibre(shownHere * fade * (dim ? 0.04 : 0.1 + 0.22 * Math.min(1, pair.edges.length / 5)) * (1 - opened))
+        context.lineWidth = fibreWidth(pair.edges.length)
+        context.beginPath()
+        bow(a, b, (a.key + b.key) % 2 === 0)
+        context.stroke()
+      }
+      if (opened > 0 && fade > 0 && links < LINKS) {
+        context.lineWidth = 1 / k
+        links += pair.edges.length
+        linksOf(pairLinks, pair, pair.edges).forEach((part, strength) => {
+          if (!part.length) return
+          context.strokeStyle = fibre((dim ? 0.05 : 0.12 + 0.35 * strengthOf(strength)) * opened * fade)
+          context.beginPath()
+          for (const e of part) {
+            const [ds, dt] = layout.keyOf.get(e.source) === a.key ? [a, b] : [b, a]
+            path(cardPoint(e.source, open.get(ds.key)!), cardPoint(e.target, open.get(dt.key)!), middlesOf(ds, dt), BUNDLE_STRENGTH.between)
+          }
+          context.stroke()
+        })
+      }
+    }
+
+    // within an open topic: its links, and its cards as neurons
+    for (const disc of discs) {
+      if (!inView(disc)) continue
+      const o = open.get(disc.key)!
+      if (o <= 0) continue
+      const dim = focus !== null && disc.key !== focus
+      const inner = layout.inner.get(disc.key) ?? []
+      if (inner.length && links < LINKS) {
+        context.lineWidth = 1 / k
+        links += inner.length
+        linksOf(innerLinks, disc.key, inner).forEach((part, strength) => {
+          if (!part.length) return
+          context.strokeStyle = fibre((dim ? 0.05 : 0.16 + 0.42 * strengthOf(strength)) * o)
+          context.beginPath()
+          for (const e of part) path(cardPoint(e.source, o), cardPoint(e.target, o), [disc], BUNDLE_STRENGTH.within)
+          context.stroke()
+        })
+      }
+      context.globalAlpha = (dim ? 0.25 : 1) * o
+      context.fillStyle = neuronColor(disc.key)
+      context.beginPath()
+      for (const id of disc.cards) {
+        const p = cardPoint(id, o)
+        context.moveTo(p.x + CARD_RADIUS, p.y)
+        context.arc(p.x, p.y, CARD_RADIUS, 0, 2 * Math.PI)
+      }
+      context.fill()
+      context.globalAlpha = 1
+    }
+    context.setTransform(ratio, 0, 0, ratio, 0, 0)
+
+    // The names, in screen pixels: of closed lobes over their middles, then of topics, over a closed one, above an
+    // open one. Larger ones come first, and a name that would overlap one already drawn is left out.
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.lineWidth = 3
+    const placed: Box[] = []
+    const name = (text: string, x: number, y: number, alpha: number): void => {
+      if (alpha <= 0.05 || !text) return
+      const key = `${context.font}\n${text}`
+      let wide = widths.get(key)
+      if (wide === undefined) {
+        wide = context.measureText(text).width
+        widths.set(key, wide)
+      }
+      const half = wide / 2 + 4
+      const box = { left: x - half, top: y - 10, right: x + half, bottom: y + 10 }
+      if (box.right < 0 || box.left > width || box.bottom < 0 || box.top > height) return
+      if (placed.some((p) => meets(box, p))) return
+      placed.push(box)
+      context.globalAlpha = alpha
+      context.strokeStyle = theme.halo
+      context.strokeText(text, x, y)
+      context.fillStyle = theme.text
+      context.fillText(text, x, y)
+    }
+    const screen = (p: Point): Point => ({ x: p.x * k + width / 2 + camera.x, y: p.y * k + height / 2 + camera.y })
+    context.font = `700 14px ${theme.font}`
+    groupsBySize.forEach((area, rank) => {
+      if (rank >= ALWAYS_NAMED && area.r * k < NAMED_LOBE && area.id !== focusGroup) return
+      const at = screen(area)
+      name(groupName(area.id), at.x, at.y, (1 - groupOpen.get(area.id)!) * (focusGroup === null || focusGroup === area.id ? 1 : 0.4))
+    })
+    context.font = `600 12px ${theme.font}`
+    const order = focus === null ? bySize : [...bySize.filter((d) => d.key === focus), ...bySize.filter((d) => d.key !== focus)]
+    for (const disc of order) {
+      if ((disc.cards.length < MIN_NAMED_TOPIC || disc.r * k < NAMED_FOLD) && disc.key !== focus) continue
+      const o = open.get(disc.key)!
+      const at = screen({ x: disc.x, y: disc.y - disc.r * o })
+      const inGroup = disc.group === null || disc.key === focus ? 1 : groupOpen.get(disc.group)!
+      name(topicName(disc.key), at.x, at.y - 10 * o, inGroup * (focus === null || disc.key === focus ? 1 : 0.35))
+    }
+    context.globalAlpha = 1
+  }
+
+  /** The nearest card of an open disc to a point, if one is near. */
+  function cardAt(disc: Disc, x: number, y: number, camera: Camera): Hit | null {
+    const o = openness(disc.r, camera.k)
+    if (o < 0.5) return null
+    let best: { card: number; distance: number } | null = null
+    for (const id of disc.cards) {
+      const p = cardPoint(id, o)
+      const distance = Math.hypot(p.x - x, p.y - y)
+      if (distance <= CARD_RADIUS + 3 / camera.k && (!best || distance < best.distance)) best = { card: id, distance }
+    }
+    return best && { kind: 'card', id: best.card }
+  }
+
+  /** What is at a point of the world: a card of an open topic, a topic, or a closed lobe. */
+  function hit({ x, y }: Point, camera: Camera, viewSize: number): Hit | null {
+    if (contains(layout.parts.cerebrum, x, y)) {
+      const i = layout.lobes.findIndex((lobe, index) => {
+        const box = lobeBoxes[index]
+        return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && inside(lobe.cell, x, y)
+      })
+      if (i < 0) return null
+      const lobe = layout.lobes[i]
+      if (lobe.group !== null && groupOpenness(layout.groups.get(lobe.group)?.r ?? 0, camera.k, viewSize, graph.topics.length) < 0.5) {
+        return { kind: 'group', id: lobe.group }
+      }
+      const key = lobe.topics.find((topic) => inside(layout.cells.get(topic) ?? [], x, y))
+      if (key === undefined) return null
+      return cardAt(layout.discs.get(key)!, x, y, camera) ?? { kind: 'topic', key }
+    }
+    if (looseDisc && contains(layout.parts.cerebellum, x, y)) return cardAt(looseDisc, x, y, camera) ?? { kind: 'topic', key: LOOSE }
+    return null
+  }
+
+  function describe(under: Hit): string {
+    if (under.kind === 'card') return cardsById.get(under.id)?.label || 'Card'
+    if (under.kind === 'group') {
+      const group = groupsById.get(under.id)
+      return `${group?.words.join(', ') ?? ''} · ${layout.groups.get(under.id)?.topics.length ?? 0} topics · ${group?.size ?? 0} cards`
+    }
+    const words = under.key === LOOSE ? 'Cards like no other card' : (topicsById.get(under.key)?.words.join(', ') ?? '')
+    return `${words} · ${layout.discs.get(under.key)?.cards.length ?? 0} cards`
+  }
+
+  function target(under: Hit): Target | null {
+    if (under.kind === 'card') return null
+    if (under.kind === 'group') {
+      const area = layout.groups.get(under.id)
+      return area ? { x: area.x, y: area.y, r: area.r, most: 4 } : null
+    }
+    const disc = layout.discs.get(under.key)
+    return disc ? { x: disc.x, y: disc.y, r: disc.r, most: Math.max(2, 45 / disc.r) } : null
+  }
+
+  return { bounds, draw, hit, describe, target }
+}
+
+/** The brain as a view of the card graph. */
+export const brainView: GraphView<BrainLayout> = {
+  id: 'brain',
+  label: 'Brain',
+  bundling: false,
+  layout: brainSteps,
+  positions: brainPositions,
+  scene: brainScene,
+  topicColor: (layout, topic) => brainTopicColor(layout, lobeColors(layout), topic)
+}
