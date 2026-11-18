@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { checkForUpdate } from '../updateCheck'
 
 const URL = 'https://github.com/BrainSpace-app/BrainSpace/releases/tag/v1.0.0'
@@ -55,3 +55,16 @@ it('reads the release from a file, to try the notice', async () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('looks for a relative file in the project folder, as the app does not run there', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-update-'))
+  try {
+    writeFileSync(join(dir, 'release.json'), JSON.stringify(release('v2.0.0')))
+    vi.stubEnv('BRAINSPACE_PROJECT_DIR', dir)
+    expect(await checkForUpdate('1.0.0', fetch, 'release.json')).toMatchObject({ version: '2.0.0' })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+afterEach(() => vi.unstubAllEnvs())

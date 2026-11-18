@@ -1,12 +1,16 @@
 import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import type { UpdateInfo } from '../shared/api'
 import { mentionsSecurityFix, updateLevel } from '../shared/version'
 
 const LATEST_RELEASE = 'https://api.github.com/repos/BrainSpace-app/BrainSpace/releases/latest'
 
-/** The release JSON from GitHub's API, or from the web address or file BRAINSPACE_UPDATE_URL names (to try the notice). */
+/**
+ * The release JSON from GitHub's API, or from the web address or file BRAINSPACE_UPDATE_URL names (to try the notice).
+ * The app does not run in the project's folder, so a relative file is looked for in BRAINSPACE_PROJECT_DIR (`pnpm dev`).
+ */
 async function readRelease(source: string, fetchJson: typeof fetch): Promise<unknown> {
-  if (!/^https?:/i.test(source)) return JSON.parse(await readFile(source, 'utf8'))
+  if (!/^https?:/i.test(source)) return JSON.parse(await readFile(resolve(process.env.BRAINSPACE_PROJECT_DIR ?? '', source), 'utf8'))
   const response = await fetchJson(source, {
     headers: { Accept: 'application/vnd.github+json' },
     signal: AbortSignal.timeout(10_000)
