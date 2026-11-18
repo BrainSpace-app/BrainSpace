@@ -94,7 +94,7 @@ describe('help pages', () => {
 
 describe('the help in the repository', () => {
   it('has every page', () => {
-    expect(TOPICS.map((t) => t.id)).toEqual(['getting-started', 'studying', 'decks', 'editor', 'shortcuts', 'data', 'ai', 'troubleshooting'])
+    expect(TOPICS.map((t) => t.id)).toEqual(['getting-started', 'studying', 'decks', 'editor', 'card-types', 'notes', 'card-graph', 'shortcuts', 'data', 'ai', 'troubleshooting'])
   })
 
   it('has the sections the app links to', () => {

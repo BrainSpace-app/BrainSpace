@@ -65,6 +65,12 @@ So when you answer a learning card and it comes back in another step, the Learni
 same. That is expected. It only drops when a card graduates, or when its next step is more than 20
 minutes away.
 
+## Card types
+
+A card can also be asked as multiple choice, true or false, matching, cloze, ordering, typed answer or
+reversed. Then you answer, BrainSpace checks the answer and suggests a rating. See
+[Card types](help:card-types).
+
 ## Answer buttons
 
 There are four buttons. What they do depends on whether a card is still being learned or is already a
@@ -158,8 +164,6 @@ remembering it drops to your **desired retention**.
 - Lower means fewer reviews, but you forget more.
 - 90% is a good choice for most people. Going above 95% costs a lot of extra reviews.
 
-BrainSpace uses FSRS's standard settings. It does not yet tune them to your own review history.
-
 ### SM-2 (classic)
 
 SM-2 is the older algorithm that Anki used for many years. Each card has an "ease". Every interval is
@@ -175,6 +179,14 @@ after 4 days. Desired retention does not apply to SM-2.
 
 You can switch at any time. Your cards and their history stay; from the next answer on, the card is
 scheduled with the algorithm you chose.
+
+## Fitting FSRS to your answers
+
+By default, FSRS uses parameters fitted to many learners. With **Settings › Scheduling › Fit to my answers**
+switched on, BrainSpace learns from your own answers how fast you forget, once you have given a few hundred of
+them, and refits now and then. If the default parameters predict your answers as well, it keeps them. Below the
+switch you see when it last fitted and to how many answers. **Reset** goes back to the default parameters until
+the next fit. A deck with its own FSRS parameters keeps them.
 
 ## Suspend, leeches, forget and undo
 

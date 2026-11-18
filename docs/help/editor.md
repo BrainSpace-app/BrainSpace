@@ -13,6 +13,9 @@ Inside a field, Enter starts a new paragraph. [[⌘Z]] undoes your last change i
 
 ![A card being edited: the front and the back, each with its toolbar, the back with a formula, a list and a word in red, and below them the card's tags and deck.](screenshots/editor.webp)
 
+Below the fields, a card can also get [card types](help:card-types): other ways to ask it while studying, such
+as multiple choice or a cloze.
+
 ## Text and paragraph styles
 
 The first button in the toolbar sets the style of the paragraph the cursor is in:

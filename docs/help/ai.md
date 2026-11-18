@@ -61,9 +61,16 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 | `delete_deck` | Deletes a deck with its subdecks and cards. Can be undone. |
 | `list_cards` | Lists all cards of a deck (with subdecks) or of all decks, page by page. |
 | `search_cards` | Finds cards by text or tag. |
-| `add_cards` | Adds cards to a deck, and creates the deck if needed. Duplicates are skipped. |
+| `add_cards` | Adds cards to a deck, with their [card types](help:card-types), and creates the deck if needed. Duplicates are skipped. |
 | `add_image` | Stores an image from a web address, a file on this computer, or base64, to show on cards. |
-| `update_card` | Changes a card's front, back, tags or deck. |
+| `get_card` | Shows one card. |
+| `update_card` | Changes a card's front, back, tags, deck or card types. |
+| `update_cards` | Changes up to 200 cards in one call. Saves the ones that are fine, lists the others with why. Can be undone. |
+| `tag_cards` | Adds or removes tags on many cards, keeping their other tags. Can be undone. |
+| `similar_cards` | Finds the cards most like a card or a text, also in other decks. |
+| `find_duplicates` | Finds cards that say almost the same. |
+| `problem_cards` | Lists the cards you forget most often. |
+| `card_history` | Shows a card's answers over time. |
 | `suspend_cards` | Suspends cards, or unsuspends them. |
 | `move_cards` | Moves cards to another deck. Can be undone. |
 | `delete_cards` | Deletes cards. Can be undone. |
@@ -76,7 +83,8 @@ When an assistant connects, BrainSpace tells it how cards can be designed: headi
 tables, foldable hints, formulas and code. Cards written by an assistant may only use the formatting the card
 editor knows. Anything else is removed.
 
-Changes made by an assistant show up in the BrainSpace window right away.
+Changes made by an assistant show up in the BrainSpace window right away, with a note at the bottom that says
+what changed and an **Undo** where it can be undone.
 
 ### Turning it on
 
