@@ -39,6 +39,17 @@ describe('help pages', () => {
     expect(searchHelp('  ', topics)).toEqual([])
   })
 
+  it('cuts a snippet at whole words', () => {
+    const long = parseTopic('t', `# T\n\n## Long\n\n${'Anki packages show the plain fields instead of the templates. '.repeat(3)}Cloze deletions become gaps. ${'More words follow here after the hit. '.repeat(6)}`)
+    const { snippet } = searchHelp('cloze', [long])[0]
+    expect(snippet.startsWith('…')).toBe(true)
+    expect(snippet.endsWith('…')).toBe(true)
+    // whole words only: the text around the dots is cut at spaces
+    const words = new Set(long.markdown.split(/\s+/))
+    expect(snippet.slice(1, -1).trim().split(' ').every((w) => words.has(w))).toBe(true)
+    expect(snippet).toContain('Cloze deletions become gaps.')
+  })
+
   it('shows keys in the form of the system', () => {
     expect(renderHelp('Press [[⇧⌘S]].', true)).toContain('<kbd>⇧⌘S</kbd>')
     expect(renderHelp('Press [[⇧⌘S]].', false)).toContain('<kbd>Ctrl+Shift+S</kbd>')

@@ -165,6 +165,15 @@ const plain = (markdown: string): string =>
     .replace(/\s+/g, ' ')
     .trim()
 
+/** About 160 characters of `text` around `at`, cut at whole words. */
+function snippetAround(text: string, at: number): string {
+  let start = Math.max(0, at - 40)
+  if (start > 0) start = text.indexOf(' ', start) + 1 || start
+  let end = Math.min(text.length, start + 160)
+  if (end < text.length) end = text.lastIndexOf(' ', end) > start ? text.lastIndexOf(' ', end) : end
+  return (start > 0 ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '')
+}
+
 /** The sections that contain all words of the query, the ones with the words in their title first. */
 export function searchHelp(query: string, topics: HelpTopic[] = TOPICS): HelpHit[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -179,8 +188,7 @@ export function searchHelp(query: string, topics: HelpTopic[] = TOPICS): HelpHit
       if (!words.every((w) => haystack.includes(w))) continue
       const inTitle = words.filter((w) => `${topic.title} ${title}`.toLowerCase().includes(w)).length
       const found = words.map((w) => text.toLowerCase().indexOf(w)).filter((i) => i >= 0)
-      const start = Math.max(0, (found.length ? Math.min(...found) : 0) - 40)
-      const snippet = (start > 0 ? '…' : '') + text.slice(start, start + 160) + (start + 160 < text.length ? '…' : '')
+      const snippet = snippetAround(text, found.length ? Math.min(...found) : 0)
       hits.push({ topic, section, title: section ? title : topic.title, snippet, score: inTitle })
     }
   }
