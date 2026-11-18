@@ -89,8 +89,11 @@
   pointer-events: none;
 }
 
+/* what the pointer is over; the stage moves it by its transform */
 .tooltip {
   position: absolute;
+  top: 0;
+  left: 0;
   max-width: 20rem;
   padding: 0.35rem 0.55rem;
   border: 1px solid var(--border);

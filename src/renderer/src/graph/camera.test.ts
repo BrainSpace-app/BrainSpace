@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitCamera, glideCamera, glideZoom, MAX_ZOOM, MIN_ZOOM, screenAt, seenBox, worldAt, zoomAt } from './camera'
+import { cameraOn, fitCamera, glideCamera, glideZoom, layerFor, layerPlace, MAX_ZOOM, MIN_ZOOM, screenAt, seenBox, tweenCamera, worldAt, zoomAt } from './camera'
 
 const view = { width: 800, height: 600 }
 
@@ -80,5 +80,70 @@ describe('glideCamera', () => {
   it('moves steadily closer', () => {
     const zooms = [0, 0.25, 0.5, 0.75, 1].map((t) => glideCamera(from, target, view, t).k)
     expect([...zooms].sort((a, b) => a - b)).toEqual(zooms)
+  })
+})
+
+describe('tweenCamera', () => {
+  it('goes from one camera to the other', () => {
+    const from = { x: 100, y: 50, k: 0.5 }
+    const to = cameraOn({ x: -40, y: 90, r: 30, most: 3 }, view)
+    for (const [t, want] of [[0, from], [1, to]] as const) {
+      const at = tweenCamera(from, to, t)
+      expect(at.x).toBeCloseTo(want.x)
+      expect(at.y).toBeCloseTo(want.y)
+      expect(at.k).toBeCloseTo(want.k)
+    }
+  })
+})
+
+describe('layerFor', () => {
+  it('takes the full margin at the screen\'s resolution while that fits', () => {
+    expect(layerFor(view, 2, 16e6)).toEqual({ margin: 0.2, ratio: 2 })
+  })
+
+  it('takes the smaller margin, then fewer pixels, for a large window', () => {
+    const large = { width: 2560, height: 1440 }
+    // at the full margin 2560 × 1440 × 1.96 × 4 is 28.9 million pixels, at the smaller one 21.2 million
+    expect(layerFor(large, 2, 22e6)).toEqual({ margin: 0.1, ratio: 2 })
+    const capped = layerFor(large, 2, 16e6)
+    expect(capped.margin).toBe(0.1)
+    expect(capped.ratio).toBeLessThan(2)
+    expect(large.width * large.height * 1.2 ** 2 * capped.ratio ** 2).toBeCloseTo(16e6, -2)
+  })
+})
+
+describe('layerPlace', () => {
+  const layer = { width: 800 * 1.4, height: 600 * 1.4 }
+  const drawn = { x: 10, y: -20, k: 1.5 }
+
+  it('puts the layer a margin beyond the view while the camera is as drawn', () => {
+    const place = layerPlace(drawn, drawn, view, layer)
+    expect(place.x).toBeCloseTo(-160)
+    expect(place.y).toBeCloseTo(-120)
+    expect(place.scale).toBe(1)
+    expect(place.covers).toBe(true)
+  })
+
+  it('moves with the pan, and covers the view until the pan leaves the margin', () => {
+    expect(layerPlace(drawn, { ...drawn, x: drawn.x + 150 }, view, layer)).toMatchObject({ x: -10, covers: true })
+    expect(layerPlace(drawn, { ...drawn, x: drawn.x + 170 }, view, layer).covers).toBe(false)
+    expect(layerPlace(drawn, { ...drawn, y: drawn.y - 130 }, view, layer).covers).toBe(false)
+  })
+
+  it('keeps each world point where the camera now shows it when zoomed', () => {
+    const now = zoomAt(drawn, { x: 100, y: 60 }, 2.4)
+    const place = layerPlace(drawn, now, view, layer)
+    expect(place.scale).toBeCloseTo(1.6)
+    // a world point, where it was drawn in the layer, and where that lands in the view
+    const world = { x: 37, y: -11 }
+    const inLayer = screenAt(drawn, layer, world)
+    const shown = screenAt(now, view, world)
+    expect(place.x + inLayer.x * place.scale).toBeCloseTo(shown.x)
+    expect(place.y + inLayer.y * place.scale).toBeCloseTo(shown.y)
+    expect(place.covers).toBe(true)
+  })
+
+  it('no longer covers the view when zoomed out beyond the margin', () => {
+    expect(layerPlace(drawn, zoomAt(drawn, { x: 0, y: 0 }, 0.9), view, layer).covers).toBe(false)
   })
 })

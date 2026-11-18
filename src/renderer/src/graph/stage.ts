@@ -1,15 +1,27 @@
 import type { Point } from '../edgeBundles'
-import { cameraOn, fitCamera, seenBox, tweenCamera, worldAt, zoomAt } from './camera'
-import type { Camera, Scene, Size, Target, Theme } from './scene'
+import { cameraOn, fitCamera, layerFor, layerPlace, seenBox, tweenCamera, worldAt, zoomAt } from './camera'
+import type { Camera, Hit, Scene, Size, Target, Theme } from './scene'
 
 // The card graph's stage: the canvas, the camera (pan, zoom, gliding) and the pointer, for whichever scene is shown.
 // A scene only draws itself and says what lies under a point (scene.ts).
+//
+// Drawing thousands of shapes on every move of the pointer made panning lag (in WebKit most). So the scene is drawn
+// on a layer a margin larger than the view, at most once a frame, and panning only moves that layer until it leaves
+// the margin. Zooming draws a small scene anew each frame; a large one is shown scaled meanwhile, and drawn anew
+// now and then and once the zooming stops. Nothing runs while nothing changes.
 
-/**
- * The scene is drawn this share of the view larger on each side, so that panning only moves it (see `frame`). Its
- * memory grows with the square: at 0.2, about twice the view's (some 47 MB for a large window on a Retina screen).
- */
-const LAYER_MARGIN = 0.2
+/** The layer's memory at most, in pixels (four bytes each): on Linux less, where WebKitGTK often draws without a GPU. */
+const MAX_LAYER_PIXELS = 16e6
+const MAX_LAYER_PIXELS_LINUX = 8e6
+
+/** A scene drawn within this many milliseconds is drawn anew on every frame of a zoom. */
+const CHEAP_MS = 8
+/** A scene that takes longer is drawn anew this often at most while zooming, and four times its own time apart. */
+const REFRESH_MS = 150
+/** ... and this long after the zooming stopped. */
+const SETTLE_MS = 120
+/** ... and at once when it is shown this much smaller or larger than drawn. */
+const MOST_SCALED = 2
 
 /** How long gliding to a topic or group takes, in milliseconds; to all of the scene; one step of zooming. */
 const GLIDE_MS = 400
@@ -20,11 +32,14 @@ const ZOOM_MS = 150
 export const ZOOM_STEP = 1.4
 const PAN_STEP = 60
 
+/** Safari's and WKWebView's event for pinching on a trackpad. */
+type GestureEvent = MouseEvent & { scale: number }
+
 export interface StageHost {
   /** A card was clicked. */
   onOpenCard(id: number): void
-  /** What the pointer is over, at this place in the canvas (CSS pixels); null for nothing. */
-  onTip(tip: { text: string; x: number; y: number } | null): void
+  /** The element that names what the pointer is over: the stage fills, moves and hides it. */
+  tip: HTMLElement
 }
 
 export interface Stage {
@@ -46,43 +61,83 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   // the scene is drawn here, a margin larger than the view all round; the view shows a part of it (see `frame`)
   const layer = document.createElement('canvas')
   const context = layer.getContext('2d')!
+  const maxPixels = document.documentElement.dataset.linux === undefined ? MAX_LAYER_PIXELS : MAX_LAYER_PIXELS_LINUX
   let scene: Scene | null = null
   // the view: pan and zoom, in CSS pixels; it fits the scene until the user pans or zooms
   let camera: Camera = { x: 0, y: 0, k: 1 }
   let fitting = true
   let focused: number | null = null
+  // the canvas' size and place in the window, in CSS pixels, and its pixels per CSS pixel: as last measured
   let size: Size = { width: 0, height: 0 }
+  let origin: Point = { x: 0, y: 0 }
+  let screenRatio = 1
   let animation = 0
   // with the system's "reduce motion", the camera jumps instead of gliding
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
-  const theme = (): Theme => {
-    const style = getComputedStyle(canvas)
-    return {
-      text: style.color,
-      font: style.fontFamily,
-      halo: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || 'white'
+  // the page's colors and font, read when first drawn and again when the theme changes
+  let theme: Theme | null = null
+  const themeNow = (): Theme => {
+    if (!theme) {
+      const style = getComputedStyle(canvas)
+      theme = {
+        text: style.color,
+        font: style.fontFamily,
+        halo: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || 'white'
+      }
     }
+    return theme
   }
 
-  // Drawing thousands of shapes on every move of the pointer made panning lag (in WebKit most). So the scene is
-  // drawn at most once a frame, and panning only moves what was drawn, until it leaves the margin; zooming, a
-  // chosen topic and the like draw it anew.
   let scheduled = 0
-  /** The camera the scene was drawn for (null: to be drawn anew). */
-  let drawn: Camera | null = null
+  /** What the layer shows: the camera and the size (CSS pixels) it was drawn for, at how many pixels per CSS pixel. */
+  let drawn: { camera: Camera; size: Size; ratio: number } | null = null
+  /** Set when the scene is to be drawn anew whatever the camera. */
+  let stale = true
+  /** How long drawing the scene takes, in milliseconds, smoothed. */
+  let drawMs = 0
+  let drawnAt = 0
+  /**
+   * The last drawing's own time, until the frame after it: WebKit draws in another process, so a drawing's cost can
+   * show only in how late the next frame comes after it was asked for (`askedAt`).
+   */
+  let probe: number | null = null
+  let askedAt = 0
+  let settle = 0
 
-  /** Shows the view at the next frame (moving the drawn scene if only panned). */
+  /** Shows the view at the next frame (moving or scaling the drawn scene where that will do). */
   function render(): void {
-    if (!scheduled) scheduled = requestAnimationFrame(frame)
+    if (scheduled) return
+    askedAt = performance.now()
+    scheduled = requestAnimationFrame(frame)
   }
-  /** Draws the scene anew at the next frame: something other than the pan changed. */
+  /** Draws the scene anew at the next frame: something other than the camera changed. */
   function redraw(): void {
-    drawn = null
+    stale = true
     render()
   }
 
-  function frame(): void {
+  function drawLayer(now: number): void {
+    const { width, height } = size
+    const { margin, ratio } = layerFor(size, screenRatio, maxPixels)
+    const around: Size = { width: width + 2 * Math.round(width * margin), height: height + 2 * Math.round(height * margin) }
+    if (layer.width !== Math.round(around.width * ratio) || layer.height !== Math.round(around.height * ratio)) {
+      layer.width = Math.round(around.width * ratio)
+      layer.height = Math.round(around.height * ratio)
+    }
+    context.save()
+    context.setTransform(ratio, 0, 0, ratio, 0, 0)
+    context.clearRect(0, 0, around.width, around.height)
+    scene!.draw({ ctx: context, size: around, camera, seen: seenBox(camera, around), viewSize: Math.min(width, height), ratio, theme: themeNow(), focus: focused })
+    context.restore()
+    drawn = { camera: { ...camera }, size: around, ratio }
+    stale = false
+    drawnAt = now
+    probe = performance.now() - now
+    clearTimeout(settle)
+  }
+
+  function frame(now: number): void {
     scheduled = 0
     const { width, height } = size
     screenContext.setTransform(1, 0, 0, 1, 0, 0)
@@ -90,27 +145,41 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       screenContext.clearRect(0, 0, canvas.width, canvas.height)
       return
     }
+    if (probe !== null) {
+      // how long the last drawing took: its own time, or how late this frame comes (a frame is 17 ms at most)
+      const took = Math.max(probe, now - askedAt - 17)
+      drawMs = drawMs ? 0.6 * drawMs + 0.4 * took : took
+      probe = null
+    }
     if (fitting) camera = fitCamera(scene.bounds, size)
-    const ratio = devicePixelRatio
-    const marginX = Math.round(width * LAYER_MARGIN)
-    const marginY = Math.round(height * LAYER_MARGIN)
-    if (!drawn || drawn.k !== camera.k || Math.abs(camera.x - drawn.x) > marginX || Math.abs(camera.y - drawn.y) > marginY) {
-      const around: Size = { width: width + 2 * marginX, height: height + 2 * marginY }
-      if (layer.width !== Math.round(around.width * ratio) || layer.height !== Math.round(around.height * ratio)) {
-        layer.width = Math.round(around.width * ratio)
-        layer.height = Math.round(around.height * ratio)
+    let place = drawn && !stale ? layerPlace(drawn.camera, camera, size, drawn.size) : null
+    let anew = !place || !place.covers
+    if (place && !anew && place.scale !== 1) {
+      // zoomed since it was drawn
+      if (drawMs <= CHEAP_MS || place.scale > MOST_SCALED || place.scale < 1 / MOST_SCALED || now - drawnAt >= Math.max(REFRESH_MS, 4 * drawMs)) anew = true
+      else {
+        clearTimeout(settle)
+        settle = window.setTimeout(redraw, SETTLE_MS)
       }
-      context.save()
-      context.setTransform(ratio, 0, 0, ratio, 0, 0)
-      context.clearRect(0, 0, around.width, around.height)
-      scene.draw({ ctx: context, size: around, camera, seen: seenBox(camera, around), viewSize: Math.min(width, height), ratio, theme: theme(), focus: focused })
-      context.restore()
-      drawn = { ...camera }
+    }
+    if (anew) {
+      drawLayer(now)
+      place = layerPlace(drawn!.camera, camera, size, drawn!.size)
     }
     screenContext.clearRect(0, 0, canvas.width, canvas.height)
-    const sx = Math.round((marginX - (camera.x - drawn.x)) * ratio)
-    const sy = Math.round((marginY - (camera.y - drawn.y)) * ratio)
-    screenContext.drawImage(layer, sx, sy, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height)
+    if (place!.scale === 1 && drawn!.ratio === screenRatio) {
+      // pixel for pixel
+      screenContext.drawImage(layer, Math.round(place!.x * screenRatio), Math.round(place!.y * screenRatio))
+    } else {
+      screenContext.imageSmoothingQuality = 'low'
+      screenContext.drawImage(
+        layer,
+        place!.x * screenRatio,
+        place!.y * screenRatio,
+        drawn!.size.width * place!.scale * screenRatio,
+        drawn!.size.height * place!.scale * screenRatio
+      )
+    }
   }
 
   /** Moves the camera to another over `ms` milliseconds; `then` runs once it is there. */
@@ -143,24 +212,60 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
 
   const zoomBy = (factor: number): void => tween(zoomAt(camera, { x: 0, y: 0 }, camera.k * factor), ZOOM_MS)
 
+  /** Zooms to `k` so that a point of the canvas (CSS pixels) stays where it is. */
+  function zoomTo(at: Point, k: number): void {
+    cancelAnimationFrame(animation)
+    fitting = false
+    camera = zoomAt(camera, { x: at.x - size.width / 2, y: at.y - size.height / 2 }, k)
+    render()
+  }
+
+  const measure = (): void => {
+    const rect = canvas.getBoundingClientRect()
+    size = { width: rect.width, height: rect.height }
+    origin = { x: rect.left, y: rect.top }
+  }
   const resize = (): void => {
-    const { width, height } = canvas.getBoundingClientRect()
-    size = { width, height }
-    canvas.width = Math.round(width * devicePixelRatio)
-    canvas.height = Math.round(height * devicePixelRatio)
+    measure()
+    screenRatio = devicePixelRatio
+    canvas.width = Math.round(size.width * screenRatio)
+    canvas.height = Math.round(size.height * screenRatio)
     redraw()
+  }
+  // another screen, or the page zoomed: other pixels per CSS pixel, which no resize tells
+  let ratioQuery: MediaQueryList | null = null
+  const onRatio = (): void => {
+    ratioQuery?.removeEventListener('change', onRatio)
+    ratioQuery = window.matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
+    ratioQuery.addEventListener('change', onRatio)
+    if (devicePixelRatio !== screenRatio) resize()
   }
 
   /** Where the pointer is in the canvas, in CSS pixels. */
-  const pointOf = (e: MouseEvent): Point => {
-    const rect = canvas.getBoundingClientRect()
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top }
+  const pointOf = (e: MouseEvent): Point => ({ x: e.clientX - origin.x, y: e.clientY - origin.y })
+  const under = (at: Point): Hit | null => (scene ? scene.hit(worldAt(camera, size, at.x, at.y), camera, Math.min(size.width, size.height)) : null)
+
+  // what the pointer is over is looked up once a frame, however often the pointer moves, and not while dragging
+  let pointer: Point | null = null
+  let looking = 0
+  function tip(found: Hit | null, at: Point | null): void {
+    canvas.style.cursor = found ? 'pointer' : ''
+    host.tip.hidden = !found || !at
+    if (!found || !at || !scene) return
+    const text = scene.describe(found)
+    if (host.tip.textContent !== text) host.tip.textContent = text
+    host.tip.style.transform = `translate(${Math.round(at.x + 12)}px, ${Math.round(at.y + 12)}px)`
   }
-  const under = (at: Point): ReturnType<Scene['hit']> => (scene ? scene.hit(worldAt(camera, size, at.x, at.y), camera, Math.min(size.width, size.height)) : null)
+  function look(): void {
+    looking = 0
+    if (!pointer || drag) return
+    tip(under(pointer), pointer)
+  }
 
   let drag: { x: number; y: number; moved: boolean } | null = null
   const onDown = (e: PointerEvent): void => {
     cancelAnimationFrame(animation)
+    measure()
     drag = { x: e.clientX, y: e.clientY, moved: false }
     canvas.setPointerCapture(e.pointerId)
     // for the keys (WebKit does not focus a canvas on a click)
@@ -170,42 +275,62 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     if (drag) {
       const dx = e.clientX - drag.x
       const dy = e.clientY - drag.y
-      if (Math.abs(dx) + Math.abs(dy) > 2) {
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 2) {
         drag.moved = true
         fitting = false
+        tip(null, null)
       }
+      if (!drag.moved) return
       camera = { ...camera, x: camera.x + dx, y: camera.y + dy }
       drag.x = e.clientX
       drag.y = e.clientY
       render()
+      return
     }
-    const at = pointOf(e)
-    const found = under(at)
-    host.onTip(found && scene ? { text: scene.describe(found), ...at } : null)
+    pointer = pointOf(e)
+    if (!looking) looking = requestAnimationFrame(look)
   }
   const onUp = (e: PointerEvent): void => {
-    if (drag && !drag.moved && scene) {
-      const found = under(pointOf(e))
-      if (found?.kind === 'card') host.onOpenCard(found.id)
-      else if (found) {
-        const target = scene.target(found)
-        if (target) glide(target)
-      }
+    const clicked = drag && !drag.moved
+    drag = null
+    if (!clicked || !scene) return
+    const found = under(pointOf(e))
+    if (found?.kind === 'card') host.onOpenCard(found.id)
+    else if (found) {
+      const target = scene.target(found)
+      if (target) glide(target)
     }
+  }
+  const onCancel = (): void => {
     drag = null
   }
+  const onEnter = (): void => measure()
+  const onLeave = (): void => {
+    pointer = null
+    tip(null, null)
+  }
+  // The wheel zooms around the pointer; pinching on a trackpad too, which Chromium tells as the wheel with ctrl held
+  // (in finer steps) and WebKit as gestures of its own. Each is marked as handled, whatever a handler before did.
   const onWheel = (e: WheelEvent): void => {
     e.preventDefault()
-    cancelAnimationFrame(animation)
-    const at = pointOf(e)
-    fitting = false
-    // zoom around the pointer
-    camera = zoomAt(camera, { x: at.x - size.width / 2, y: at.y - size.height / 2 }, camera.k * Math.exp(-e.deltaY * 0.002))
-    render()
+    zoomTo(pointOf(e), camera.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)))
   }
-  const onLeave = (): void => host.onTip(null)
-  // + and - zoom, 0 shows all, the arrows pan. Each handled key is marked as handled here, whatever a handler before
-  // this one did to it (the page's own, wheelScroll.ts on Linux).
+  let pinch: { k: number; at: Point } | null = null
+  const onGestureStart = (e: Event): void => {
+    e.preventDefault()
+    measure()
+    const at = pointOf(e as GestureEvent)
+    pinch = { k: camera.k, at: Number.isFinite(at.x) && Number.isFinite(at.y) ? at : { x: size.width / 2, y: size.height / 2 } }
+  }
+  const onGestureChange = (e: Event): void => {
+    e.preventDefault()
+    if (pinch) zoomTo(pinch.at, pinch.k * (e as GestureEvent).scale)
+  }
+  const onGestureEnd = (e: Event): void => {
+    e.preventDefault()
+    pinch = null
+  }
+  // + and - zoom, 0 shows all, the arrows pan
   const onKey = (e: KeyboardEvent): void => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const pan: Record<string, [number, number]> = { ArrowLeft: [PAN_STEP, 0], ArrowRight: [-PAN_STEP, 0], ArrowUp: [0, PAN_STEP], ArrowDown: [0, -PAN_STEP] }
@@ -221,22 +346,41 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     e.preventDefault()
   }
 
-  canvas.addEventListener('pointerdown', onDown)
-  canvas.addEventListener('pointermove', onMove)
-  canvas.addEventListener('pointerup', onUp)
-  canvas.addEventListener('pointerleave', onLeave)
-  canvas.addEventListener('wheel', onWheel, { passive: false })
-  canvas.addEventListener('keydown', onKey)
+  const onTheme = (): void => {
+    theme = null
+    redraw()
+  }
+  // the theme is set on the page's root (appearance.ts), or follows the system
+  const themeWatch = new MutationObserver(onTheme)
+  themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-tinted', 'data-custom-accent', 'style'] })
+  const scheme = window.matchMedia('(prefers-color-scheme: dark)')
+  scheme.addEventListener('change', onTheme)
+
+  const listeners: [string, EventListener, AddEventListenerOptions?][] = [
+    ['pointerdown', onDown as EventListener],
+    ['pointermove', onMove as EventListener],
+    ['pointerup', onUp as EventListener],
+    ['pointercancel', onCancel],
+    ['pointerenter', onEnter],
+    ['pointerleave', onLeave],
+    ['wheel', onWheel as EventListener, { passive: false }],
+    ['gesturestart', onGestureStart],
+    ['gesturechange', onGestureChange],
+    ['gestureend', onGestureEnd],
+    ['keydown', onKey as EventListener]
+  ]
+  for (const [type, listener, options] of listeners) canvas.addEventListener(type, listener, options)
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
   resize()
+  onRatio()
 
   return {
     show(next) {
       cancelAnimationFrame(animation)
       scene = next
       fitting = true
-      host.onTip(null)
+      tip(null, null)
       redraw()
     },
     focus(topic) {
@@ -251,15 +395,15 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     destroy() {
       cancelAnimationFrame(animation)
       cancelAnimationFrame(scheduled)
+      cancelAnimationFrame(looking)
+      clearTimeout(settle)
       // the drawn scene's memory at once, not at the next garbage collection
       layer.width = layer.height = 0
       observer.disconnect()
-      canvas.removeEventListener('pointerdown', onDown)
-      canvas.removeEventListener('pointermove', onMove)
-      canvas.removeEventListener('pointerup', onUp)
-      canvas.removeEventListener('pointerleave', onLeave)
-      canvas.removeEventListener('wheel', onWheel)
-      canvas.removeEventListener('keydown', onKey)
+      themeWatch.disconnect()
+      scheme.removeEventListener('change', onTheme)
+      ratioQuery?.removeEventListener('change', onRatio)
+      for (const [type, listener] of listeners) canvas.removeEventListener(type, listener)
       scene = null
     }
   }

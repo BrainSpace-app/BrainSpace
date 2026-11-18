@@ -239,6 +239,8 @@ function GraphCanvas({
   onOpenCard: (id: number) => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  // names what the pointer is over: the stage fills and moves it, without rendering this component
+  const tipRef = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
   const bundledRef = useRef(bundled)
   // each graph's finished layouts by view, so that switching back to a view shows it at once
@@ -246,7 +248,6 @@ function GraphCanvas({
   // the variant each view was last laid out with: a new one means the user asked to lay it out anew
   const lastVariant = useRef<Record<string, number>>({})
   const shownView = useRef<string | null>(null)
-  const [hover, setHover] = useState<{ text: string; x: number; y: number } | null>(null)
   // while a large graph is being laid out
   const [laying, setLaying] = useState(false)
   // while the view before fades out
@@ -259,7 +260,7 @@ function GraphCanvas({
 
   // the stage lives as long as the canvas; the effects below show it the graph
   useEffect(() => {
-    const made = createStage(canvasRef.current!, { onOpenCard: (id) => openCard.current(id), onTip: setHover })
+    const made = createStage(canvasRef.current!, { onOpenCard: (id) => openCard.current(id), tip: tipRef.current! })
     stage.current = made
     return () => {
       made.destroy()
@@ -351,11 +352,7 @@ function GraphCanvas({
         {graph.nodes.length} cards · {graph.edges.length} links
       </div>
       {laying && <div className={styles.working}>Laying out topics…</div>}
-      {hover && (
-        <div className={styles.tooltip} style={{ left: hover.x + 12, top: hover.y + 12 }}>
-          {hover.text}
-        </div>
-      )}
+      <div ref={tipRef} className={styles.tooltip} hidden />
     </div>
   )
 }

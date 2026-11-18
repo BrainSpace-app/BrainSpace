@@ -66,3 +66,29 @@ export function tweenCamera(from: Camera, to: Camera, t: number): Camera {
 
 /** The camera a share `t` of the way from `from` to showing `target`. */
 export const glideCamera = (from: Camera, target: Target, view: Size, t: number): Camera => tweenCamera(from, cameraOn(target, view), t)
+
+/** The share of the view the scene's layer reaches beyond it on each side, at best and when memory is short. */
+const LAYER_MARGINS = [0.2, 0.1]
+
+/**
+ * How the layer the scene is drawn on is sized: a margin larger than the view all round (so that panning only moves
+ * it), at the screen's pixels per CSS pixel (`ratio`), as far as it stays within `maxPixels`: its memory grows with
+ * the square of the window, four bytes a pixel. A layer too large first gets the smaller margin, then fewer pixels.
+ */
+export function layerFor(view: Size, ratio: number, maxPixels: number): { margin: number; ratio: number } {
+  const pixels = (margin: number, r: number): number => view.width * view.height * (1 + 2 * margin) ** 2 * r * r
+  for (const margin of LAYER_MARGINS) if (pixels(margin, ratio) <= maxPixels) return { margin, ratio }
+  const margin = LAYER_MARGINS[LAYER_MARGINS.length - 1]
+  return { margin, ratio: Math.sqrt(maxPixels / pixels(margin, 1)) }
+}
+
+/**
+ * Where a layer drawn for the camera `drawn` goes in the view for the camera now: its top left corner (CSS pixels),
+ * how much larger it is shown (the zoom since), and whether it still covers the view. `layer`: its size as drawn.
+ */
+export function layerPlace(drawn: Camera, now: Camera, view: Size, layer: Size): { x: number; y: number; scale: number; covers: boolean } {
+  const scale = now.k / drawn.k
+  const x = (-layer.width / 2 - drawn.x) * scale + view.width / 2 + now.x
+  const y = (-layer.height / 2 - drawn.y) * scale + view.height / 2 + now.y
+  return { x, y, scale, covers: x <= 0 && y <= 0 && x + layer.width * scale >= view.width && y + layer.height * scale >= view.height }
+}
