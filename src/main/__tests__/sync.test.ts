@@ -237,6 +237,11 @@ describe('sync in the app', () => {
     expect(JSON.stringify(again.service.settings()[SYNC_SETTING])).not.toContain('webdav secret')
     const later = device('a')
     expect(later.sync.status()).toMatchObject({ locked: { syncPassword: false, webdavPassword: true }, asksAfterStart: true })
+
+    // with a sync password as well, both are asked for: the WebDAV password is not kept, not even encrypted
+    later.service.setSetting(SYNC_SETTING, { device: 'd1', target: { ...webdav, password: '' }, vault: null, encrypted: true, lastSync: null, local: { keys: '{}' } })
+    const encrypted = device('a')
+    expect(encrypted.sync.status()).toMatchObject({ locked: { syncPassword: true, webdavPassword: true }, asksAfterStart: true })
   })
 
   it('keeps the data when disconnected, and merges without duplicates when connected again', async () => {
