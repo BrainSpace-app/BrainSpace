@@ -6,7 +6,7 @@ import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
 import { CircleHelpIcon } from 'lucide-react'
-import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
+import { ChevronIcon, GearIcon, GraphIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { NotesTree } from './NotesTree'
 import { useContextMenu } from './RowMenu'
@@ -28,6 +28,8 @@ export function Sidebar({
   activeId,
   onOpen,
   onOpenCard,
+  onGraph,
+  graphOpen,
   onSettings,
   onHelp,
   onDeleteDeck,
@@ -51,6 +53,10 @@ export function Sidebar({
   activeId: number | null | undefined
   onOpen: (id: number | null) => void
   onOpenCard: (card: CardRecord) => void
+  /** Opens the card graph of all decks. */
+  onGraph: () => void
+  /** Whether that graph is shown. */
+  graphOpen: boolean
   onSettings: () => void
   onHelp: () => void
   /** Asks to delete a deck, with its subdecks and cards. */
@@ -303,6 +309,12 @@ export function Sidebar({
             </span>
             <span className="tree-name">All decks</span>
             <QueueCounts counts={all.counts} />
+          </button>
+          <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
+            <span className="tree-icon">
+              <GraphIcon />
+            </span>
+            <span className="tree-name">Card graph</span>
           </button>
 
           <div className="tree-label">
