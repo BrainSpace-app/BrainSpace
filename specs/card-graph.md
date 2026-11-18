@@ -36,5 +36,5 @@ features such as tags and study schedules by topic.
 ## Out of scope
 
 - Creating tags or schedules from topics.
-- The final design of the page.
+- The page's design, its views and the brain: specs/card-graph-views.md.
 - Storing the graph: it is computed when the page opens (only topic ids and places are remembered).

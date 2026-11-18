@@ -1,0 +1,62 @@
+# Card graph: views, and the graph as a brain
+
+## Goal
+
+The card graph gets its design: a playful view that shows the graph as one brain, a switch between it and the map
+of discs (with room for more views), and handling that stays smooth with all decks' cards without keeping the
+computer busy.
+
+## Acceptance criteria
+
+- [ ] A switch over the graph changes between the views, Brain first, then Map; the choice is kept. Each view keeps
+      its own layout and remembered places (rows stored before are the map's).
+- [ ] The brain: a side view with cerebrum, cerebellum and stem. A group of topics is a lobe, a topic a fold of its
+      lobe, a card a neuron; the cards like no other are the cerebellum. Lobes open into folds and folds into neurons
+      as they grow on screen, as in the map. The lobes fill the cerebrum, every topic's cards lie in its own cell,
+      and a lobe is one piece.
+- [ ] Lobes are colored by where they lie, in five regions; light and dark themes have their own colors. The list
+      of topics shows the colors of the view in front.
+- [ ] The same graph gives the same brain; from remembered places the topics stay where they were, and new ones
+      find room. Rearrange lays out the view in front anew.
+- [ ] Zooming a graph too large to draw each frame shows the drawn picture scaled and draws it anew when the zooming
+      stops. The picture's memory stays below a cap. Nothing runs while nothing changes and nothing moves.
+- [ ] Zoom by wheel, pinch, the toolbar's buttons and `+` `-`; `0` and a button show all; the arrows pan.
+- [ ] In the brain, impulses travel along the strongest links in view; what the pointer is over lights up; a click
+      ripples; choosing a topic sends impulses to the topics it is linked to. At most 30 times a second and 24
+      impulses, half of both behind another window, none while the window is hidden, with "reduce motion", or with
+      "Animate" off.
+- [ ] "Glow by memory": a card is drawn by the probability of recalling it now (FSRS), a card not studied as a ring,
+      and folds and lobes by their cards' average. It follows answers given from the graph.
+- [ ] Holding the pointer on a topic, or alt-dragging it, moves it: a disc or a closed group in the map; a lobe, or
+      a topic within its lobe, in the brain. What it is put onto makes room, and the place is remembered.
+- [ ] While the graph is made or laid out, a brain draws itself, filled as far as the work is done when that is known.
+- [ ] The graph opens from a "Card graph" row in the sidebar (all decks) and a "Graph" button on each dashboard.
+
+## Implementation notes
+
+- `src/renderer/src/graph/`: `stage.ts` owns the canvas, the camera and the pointer for whichever scene it shows;
+  a view (`scene.ts`) lays the graph out and gives a scene that draws itself and says what lies at a point.
+  `registry.ts` lists the views: a new one is a file with a `GraphView` and an entry there. `camera.ts`,
+  `powerCells.ts`, `brainOutline.ts`, `brainLayout.ts` and `pulses.ts` are pure and tested in Node.
+- Brain layout: each lobe's topics among themselves, then the lobes as circles inside the cerebrum's outline (a
+  distance field keeps them in), which is scaled to what they need; then a power diagram divides the cerebrum
+  among the lobes and each lobe among its topics, so a disc always lies in its cell. `graphLayout.ts` shares
+  `prepare` and `finish` with it, and `layoutCards`, `openness` and `groupOpenness` are used as they are.
+- Canvas 2D only, no new dependency: the window is the system's webview, on Linux often without a GPU. No
+  `shadowBlur`, filters or gradients made per frame. What moves is drawn on a second canvas at one pixel per CSS
+  pixel, only where something is.
+- The brain's colors are custom properties in `css/CardGraph.module.css`.
+- `src/main/strength.ts`: a card's strength from its memory state and the time since its last answer, with its
+  deck's FSRS parameters; `cards:strengths` gives them by card id, apart from the graph.
+- Measured on 7,258 cards (742 topics in 255 groups, by words): the brain's layout 0.6 s (the map's 0.4 s), and
+  0.04 s for a deck of 1,000 cards; drawing the map's picture takes about half as long as before (3 to 6 ms of
+  script).
+
+## Out of scope
+
+- How topics and groups are found (specs/card-graph.md).
+- Moving single cards by hand.
+- Still open from the notes of the first version: more views, e.g. the topic names on a circle with the links
+  across its inside (a chord diagram); keeping the finished graph per deck and method, so that it opens at once;
+  marking near-duplicate cards (similarity above about 0.95) and offering to merge them; showing in Settings how
+  much space the embeddings and plug-ins take, with a way to free it.

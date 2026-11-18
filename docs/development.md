@@ -93,7 +93,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token
   - `apkg.ts` - Anki package import (note fields and their images)
   - `stats.ts` - statistics
-  - `cardGraph.ts` - the card graph: similar cards by their words (TF-IDF) or by embeddings, links and topics, no Electrobun dependency; `similarity.ts` compares embeddings, in worker threads for many cards; `leiden.ts` finds its topics and groups; `graphMemory.ts` keeps topic ids and places between openings
+  - `cardGraph.ts` - the card graph: similar cards by their words (TF-IDF) or by embeddings, links and topics, no Electrobun dependency; `similarity.ts` compares embeddings, in worker threads for many cards; `leiden.ts` finds its topics and groups; `graphMemory.ts` keeps topic ids and each view's places between openings; `strength.ts` tells how well a card is remembered now, for the brain view
   - `plugins.ts` - plug-ins in `<data dir>/plugins/`, run as processes that speak JSON lines (specs/embedding-plugin.md); `embeddings.ts` caches their embeddings, `graphMethods.ts` offers them to the card graph
 - `plugins/embeddings/` - the optional "Meaning" plug-in (Sentence-BERT), not part of the app; see its README
 - `src/shared/csv.ts` - CSV/TSV import and export
@@ -106,6 +106,9 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
     `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`,
     `graphLayout.ts` and `edgeBundles.ts` (the card graph's layout in levels and its bundled links)
+  - `graph/` - the card graph's views (specs/card-graph-views.md): `stage.ts` owns the canvas, camera and pointer
+    for the scene shown; `scene.ts` says what a view is, `registry.ts` lists them; `mapScene.ts` draws the map;
+    `brainOutline.ts`, `brainLayout.ts`, `powerCells.ts`, `brainScene.ts` and `pulses.ts` make the brain view
 - `eslint.config.js` - the linter: typescript-eslint with type information, and the rules of hooks for the UI.
   Its plugins are in the workspace package `tools/eslint/` with their own TypeScript 6: typescript-eslint needs
   TypeScript's JavaScript API, which TypeScript 7 (the project's `tsc`) no longer has
