@@ -562,3 +562,4 @@
   .thinking { color: var(--muted); background: none; }
 }
 }
+.toolFailures { margin: 0; padding: 0 0.8rem 0.6667rem 3.6rem; color: var(--again); font-size: 0.85rem; display: grid; gap: 0.2rem; }

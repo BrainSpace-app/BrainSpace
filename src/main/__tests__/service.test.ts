@@ -1166,6 +1166,58 @@ describe('card types', () => {
     expect(service.addCardVariants(card.id, [typed])).toBeNull()
   })
 
+  it('changes many cards at once: saves the ones that are fine, lists the others, undoes all together', () => {
+    const a = service.addCard({ deckId: 1, front: 'A', back: 'a', tags: '' })
+    const b = service.addCard({ deckId: 1, front: 'B', back: 'b', tags: 'keep' })
+    const cloze = { type: 'cloze' as const, text: 'The {{answer}}.' }
+    const result = service.updateCards([
+      { id: a.id, variants: [cloze] },
+      { id: b.id, back: 'bee' },
+      { id: 99999, front: 'gone' },
+      { id: a.id, front: 'twice' },
+      { id: b.id + 1000, variants: [{ type: 'cloze', text: 'no gap' }] }
+    ])
+    expect(result.updated).toEqual([a.id, b.id])
+    expect(result.failed.map((f) => f.id)).toEqual([99999, a.id, b.id + 1000])
+    expect(result.failed[1].error).toMatch(/twice/)
+    expect(service.getCard(a.id)).toMatchObject({ front: 'A', variants: [cloze] })
+    expect(service.getCard(b.id)).toMatchObject({ back: 'bee', tags: 'keep' })
+    service.undoChange(result.token!)
+    expect(service.getCard(a.id).variants).toEqual([])
+    expect(service.getCard(b.id).back).toBe('b')
+    // a card that does not pass keeps the rest from failing; with none saved there is nothing to undo
+    expect(service.updateCards([{ id: a.id, variants: [{ type: 'cloze', text: 'no gap' }] }])).toMatchObject({ updated: [], token: null })
+  })
+
+  it('adds and removes tags on many cards, keeping the others, as one undoable change', () => {
+    const a = service.addCard({ deckId: 1, front: 'A', back: 'a', tags: 'bio exam' })
+    const b = service.addCard({ deckId: 1, front: 'B', back: 'b', tags: 'Exam' })
+    const result = service.tagCards([a.id, b.id], ['week1', 'bio'], ['exam'])
+    expect(result.changed).toBe(2)
+    expect(service.getCard(a.id).tags).toBe('bio week1')
+    expect(service.getCard(b.id).tags).toBe('week1 bio')
+    expect(service.tagCards([a.id], ['bio'], [])).toEqual({ changed: 0, token: null })
+    service.undoChange(result.token!)
+    expect(service.getCard(a.id).tags).toBe('bio exam')
+    expect(() => service.tagCards([99999], ['x'], [])).toThrow(/no card/)
+  })
+
+  it('lists the cards forgotten most, and a card\'s answers over time', () => {
+    const easy = service.addCard({ deckId: 1, front: 'Easy', back: 'e', tags: '' })
+    const hard = service.addCard({ deckId: 1, front: 'Hard', back: 'h', tags: '' })
+    service.answer(easy.id, 3)
+    // learned until it is reviewed, then forgotten: a lapse
+    for (let i = 0; i < 4; i++) {
+      service.answer(hard.id, 3)
+      now += 20 * DAY
+    }
+    service.answer(hard.id, 1)
+    expect(service.getCard(hard.id).lapses).toBe(1)
+    expect(service.problemCards(null).map((c) => c.front)).toEqual(['Hard'])
+    expect(service.cardHistory(hard.id).map((a) => a.rating)).toEqual([3, 3, 3, 3, 1])
+    expect(service.cardHistory(easy.id)).toHaveLength(1)
+  })
+
   it('exports card types to CSV only when there are some, and imports them back', () => {
     add('Plain')
     expect(service.exportText(null).text.split('\n')[0]).toBe('front,back,tags,deck')
