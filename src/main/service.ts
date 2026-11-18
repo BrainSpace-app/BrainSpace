@@ -20,11 +20,13 @@ import type {
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell } from '../shared/csv'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
+import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairsAsync, similarCards } from './similar'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
 import { isViewId, keepTopicIds, memoryKey } from './graphMemory'
+import { cardStrength } from './strength'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
 import type { MediaStore } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
@@ -744,6 +746,28 @@ export class Service {
     const key = memoryKey(deckId, method)
     const memory = this.store.graphMemory(key)
     if (memory) this.store.setGraphMemory(key, { ...memory, positions: { ...memory.positions, [view]: positions } })
+  }
+
+  /**
+   * How well each card of the deck (with its subdecks), or of all decks, is remembered now, by card id: the
+   * probability of recalling it (strength.ts), null for a card not studied yet. For the card graph, where cards glow
+   * by it.
+   */
+  cardStrengths(deckId: number | null): Record<number, number | null> {
+    const now = this.clock()
+    // each deck's own FSRS parameters
+    const models = new Map<number, FSRS>()
+    const modelOf = (deck: number): FSRS => {
+      let model = models.get(deck)
+      if (!model) {
+        model = new FSRS(this.store.deckConfig(deck).fsrsParams)
+        models.set(deck, model)
+      }
+      return model
+    }
+    return Object.fromEntries(
+      this.store.cardsForExport(deckId).map((card) => [card.id, cardStrength(card.state, card.lastReview, now, modelOf(card.deckId))])
+    )
   }
 
   /** The ids of all cards, e.g. to forget the embeddings of cards that are gone. */

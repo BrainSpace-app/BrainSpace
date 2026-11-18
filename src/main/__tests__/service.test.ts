@@ -1129,6 +1129,28 @@ describe('card graph', () => {
     expect(store.graphMemory('all:tfidf')).not.toBeNull()
   })
 
+  it('tells how well each card of a deck is remembered now', () => {
+    const deck = service.createDeck('Remembered')
+    const fresh = add('new', 'card', deck.id)
+    const known = add('known', 'card', deck.id)
+    const other = add('elsewhere', 'card')
+    expect(service.cardStrengths(deck.id)).toEqual({ [fresh.id]: null, [known.id]: null })
+    // answered Easy: in review at once
+    service.answer(known.id, 4)
+    const after = service.cardStrengths(deck.id)
+    expect(after[fresh.id]).toBeNull()
+    expect(after[known.id]).toBe(1)
+    // forgotten more and more as time passes
+    now += 30 * DAY
+    const later = service.cardStrengths(deck.id)[known.id]!
+    expect(later).toBeLessThan(1)
+    expect(later).toBeGreaterThan(0)
+    now += 300 * DAY
+    expect(service.cardStrengths(deck.id)[known.id]!).toBeLessThan(later)
+    // all decks
+    expect(Object.keys(service.cardStrengths(null)).map(Number).sort((a, b) => a - b)).toEqual([fresh.id, known.id, other.id].sort((a, b) => a - b))
+  })
+
   it('shows a card\'s intervals as studying it would, also when it is not due', () => {
     const deck = service.createDeck('Steps')
     service.setDeckOptions(deck.id, { ...service.getDeckOptions(deck.id), learnSteps: [60, 120] })

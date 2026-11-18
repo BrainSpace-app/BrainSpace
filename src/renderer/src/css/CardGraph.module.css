@@ -297,3 +297,40 @@
   font-size: 0.8rem;
   color: var(--muted);
 }
+
+/* what the cards' looks mean while they glow by memory */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: -0.25rem 0 0.5rem 1.5rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.legendDot {
+  box-sizing: border-box;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: hsl(var(--brain-hue-1) var(--brain-neuron-s) var(--brain-neuron-l));
+}
+
+.legendStrong {
+  box-shadow: 0 0 0 0.2rem hsl(var(--brain-hue-1) var(--brain-neuron-s) var(--brain-neuron-l) / 0.2);
+}
+
+.legendFading {
+  opacity: 0.4;
+}
+
+.legendNew {
+  border: 1px solid hsl(var(--brain-hue-1) var(--brain-neuron-s) var(--brain-neuron-l));
+  background: none;
+}

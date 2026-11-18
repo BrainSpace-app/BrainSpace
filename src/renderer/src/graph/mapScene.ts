@@ -363,6 +363,7 @@ export const mapView: GraphView<GraphLayout> = {
   label: 'Map',
   bundling: true,
   motion: false,
+  strengths: false,
   layout: layoutSteps,
   positions: discPositions,
   scene: mapScene,

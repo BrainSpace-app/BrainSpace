@@ -29,7 +29,7 @@ function graph(): CardGraph {
 describe('mapScene', () => {
   const g = graph()
   const layout = layoutGraph(g)
-  const scene = mapScene(layout, g, { bundled: () => true })
+  const scene = mapScene(layout, g, { bundled: () => true, strengths: () => null })
   const disc = layout.discs.get(0)!
   const far = { x: 0, y: 0, k: 0.05 }
   const near = { x: 0, y: 0, k: 1 }

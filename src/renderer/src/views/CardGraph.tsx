@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { WORDS_METHOD, type CardGraphResult, type CardRecord, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
 import { FitIcon, ZoomInIcon, ZoomOutIcon } from '../components/Icons'
@@ -8,7 +8,7 @@ import { DialogButtons, IconButton, Segmented } from '../components/ui'
 import styles from '../css/CardGraph.module.css'
 import { topicColor } from '../graph/mapScene'
 import { GRAPH_VIEWS, readView, viewOf } from '../graph/registry'
-import type { GraphView } from '../graph/scene'
+import type { GraphView, Strengths } from '../graph/scene'
 import { createStage, ZOOM_STEP, type Stage } from '../graph/stage'
 import { useLoad } from '../hooks'
 import { readWords } from '../ignoredWords'
@@ -90,6 +90,12 @@ export function CardGraph({
   const view = viewOf(viewId)
   // whether the view may move by itself (kept across openings)
   const [motion, setMotion] = useSetting('graphMotion', (stored) => stored !== false)
+  // whether the cards are drawn by how well they are remembered, in a view that can (kept across openings)
+  const [glow, setGlow] = useSetting('graphGlow', (stored) => stored !== false)
+  // counts the answers given from here: each changes how well a card is remembered
+  const [answers, setAnswers] = useState(0)
+  const strengthsById = useLoad(() => window.api.cardStrengths(deckId), [deckId, answers], notify)
+  const strengths = useMemo(() => (strengthsById ? new Map(Object.entries(strengthsById).map(([id, strength]) => [Number(id), strength])) : null), [strengthsById])
   // counts the times the user asked to lay the topics out anew, in each view
   const [rearranged, setRearranged] = useState<Record<string, number>>({})
 
@@ -120,6 +126,7 @@ export function CardGraph({
         selected={selected}
         bundled={bundled}
         motion={motion}
+        strengths={glow && view.strengths ? strengths : null}
         variant={rearranged[view.id] ?? 0}
         onOpenCard={study}
         onColors={(color) => setColorOf(() => color)}
@@ -157,7 +164,17 @@ export function CardGraph({
         />
       )}
       {studying && (
-        <CardStudy ids={studying} mode={mode} onEdit={onEditCard} onAnswered={onAnswered} onClose={() => setStudying(null)} notify={notify} />
+        <CardStudy
+          ids={studying}
+          mode={mode}
+          onEdit={onEditCard}
+          onAnswered={() => {
+            setAnswers((count) => count + 1)
+            onAnswered()
+          }}
+          onClose={() => setStudying(null)}
+          notify={notify}
+        />
       )}
       <aside className={styles.topics}>
         {methods && methods.length > 1 && (
@@ -199,6 +216,28 @@ export function CardGraph({
             Animate
           </label>
         )}
+        {view.strengths && (
+          <label className={styles.bundle} title="Cards, topics and lobes are colored by how well you remember their cards now: the probability of recalling each, from your answers.">
+            <input type="checkbox" checked={glow} onChange={(e) => setGlow(e.target.checked)} />
+            Glow by memory
+          </label>
+        )}
+        {view.strengths && glow && (
+          <div className={styles.legend}>
+            <span className={styles.legendItem}>
+              <span className={`${styles.legendDot} ${styles.legendStrong}`} />
+              remembered
+            </span>
+            <span className={styles.legendItem}>
+              <span className={`${styles.legendDot} ${styles.legendFading}`} />
+              fading
+            </span>
+            <span className={styles.legendItem}>
+              <span className={`${styles.legendDot} ${styles.legendNew}`} />
+              new
+            </span>
+          </div>
+        )}
         <button
           className={styles.panelButton}
           onClick={() => setEditingWords(true)}
@@ -238,6 +277,7 @@ function GraphCanvas({
   selected,
   bundled,
   motion,
+  strengths,
   variant,
   onOpenCard,
   onColors
@@ -250,6 +290,8 @@ function GraphCanvas({
   bundled: boolean
   /** Whether the view may move by itself. */
   motion: boolean
+  /** How well each card is remembered, when the view is to show it. */
+  strengths: Strengths | null
   /** Changes when the user asks to lay the topics out anew in this view, instead of from where they were. */
   variant: number
   onOpenCard: (id: number) => void
@@ -262,6 +304,7 @@ function GraphCanvas({
   const tipRef = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
   const bundledRef = useRef(bundled)
+  const strengthsRef = useRef(strengths)
   // each graph's finished layouts by view, so that switching back to a view shows it at once
   const layouts = useRef(new WeakMap<CardGraphResult, Map<string, { variant: number; layout: unknown }>>())
   // the variant each view was last laid out with: a new one means the user asked to lay it out anew
@@ -299,6 +342,11 @@ function GraphCanvas({
   }, [motion])
 
   useEffect(() => {
+    strengthsRef.current = strengths
+    stage.current?.invalidate()
+  }, [strengths])
+
+  useEffect(() => {
     stage.current?.focus(selected)
   }, [selected])
 
@@ -311,7 +359,7 @@ function GraphCanvas({
     const reveal = (layout: unknown): void => {
       const show = (): void => {
         shownView.current = view.id
-        stage.current?.show(view.scene(layout, graph, { bundled: () => bundledRef.current }))
+        stage.current?.show(view.scene(layout, graph, { bundled: () => bundledRef.current, strengths: () => strengthsRef.current }))
         colors.current((topic) => view.topicColor(layout, topic))
         setFading(false)
       }

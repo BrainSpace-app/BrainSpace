@@ -97,9 +97,14 @@ export interface Scene {
   target(hit: Hit): Target | null
 }
 
+/** How well each card is remembered now, by card id: 0 to 1, null for a card not studied yet (main/strength.ts). */
+export type Strengths = ReadonlyMap<number, number | null>
+
 export interface SceneOptions {
   /** Whether links between two topics are drawn together as strands (the user's choice, read at each draw). */
   bundled: () => boolean
+  /** The cards' strengths, for a view that shows them; null while they are not to be shown (read at each draw). */
+  strengths: () => Strengths | null
 }
 
 /** A way to show the card graph. */
@@ -111,6 +116,8 @@ export interface GraphView<L = unknown> {
   bundling: boolean
   /** Whether it moves by itself, which the user can turn off. */
   motion: boolean
+  /** Whether it shows how well the cards are remembered, which the user can turn off. */
+  strengths: boolean
   /** Lays the graph out, from where its topics lay last time; it yields now and then, so the window stays responsive. */
   layout(graph: CardGraph, remembered: GraphPositions, variant: number): Generator<void, L>
   /** Where the topics lie now, to remember for the next time. */

@@ -6,7 +6,7 @@ import { BRAIN_PARTS, boxOf, contains } from './brainOutline'
 import { meets } from './mapScene'
 import { inset, inside } from './powerCells'
 import { impulsesAt } from './pulses'
-import type { Camera, DrawContext, GraphView, Hit, OverlayContext, Scene, SceneEvent, Target, Theme } from './scene'
+import type { Camera, DrawContext, GraphView, Hit, OverlayContext, Scene, SceneEvent, SceneOptions, Strengths, Target, Theme } from './scene'
 
 // The brain: the card graph as one brain, in the same levels as the map. Far out, each group of topics is a lobe
 // with its name; a lobe opens into its topics, the folds, as it grows on screen, and a fold into its cards, the
@@ -53,6 +53,17 @@ const BURST_GAP_MS = 35
 /** A click's ripple: how long it spreads, in milliseconds, and how far, in screen pixels. */
 const RIPPLE_MS = 520
 const RIPPLE = 30
+
+/**
+ * With the cards' strengths shown, a card is drawn by how well it is remembered: in one of these steps, the last one
+ * with a glow around it; a card not studied yet as a ring. A fold and a lobe are as strongly colored as their cards
+ * are remembered on average (a card not studied counts as forgotten), but never fainter than `FAINTEST`.
+ */
+const STRENGTH_STEPS = [0.6, 0.8, 0.9]
+const STEP_ALPHA = [0.34, 0.56, 0.8, 1]
+const FAINTEST = 0.38
+const HALO = 1.9
+const stepOf = (strength: number): number => STRENGTH_STEPS.filter((from) => strength >= from).length
 
 /** A way an impulse travels: a bowed line from `a` past `c` to `b`, in world units. */
 interface Route {
@@ -225,7 +236,7 @@ export function brainTopicColor(layout: BrainLayout, colors: readonly LobeColor[
 }
 
 /** The brain of a laid-out graph. */
-export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
+export function brainScene(layout: BrainLayout, graph: CardGraph, options: SceneOptions = { bundled: () => true, strengths: () => null }): Scene {
   const discs = [...layout.discs.values()]
   const looseDisc = layout.discs.get(LOOSE) ?? null
   const cardsById = new Map(graph.nodes.map((n) => [n.id, n]))
@@ -300,6 +311,25 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
   }
   const widths = new Map<string, number>()
 
+  // how well each topic's and each lobe's cards are remembered on average, for the strengths last drawn
+  let remembered: { of: Strengths; topic: Map<number, number>; lobe: number[] } | null = null
+  const rememberedBy = (strengths: Strengths): NonNullable<typeof remembered> => {
+    if (remembered?.of !== strengths) {
+      const sums = layout.lobes.map(() => ({ sum: 0, cards: 0 }))
+      const topic = new Map<number, number>()
+      for (const disc of discs) {
+        const sum = disc.cards.reduce((total, id) => total + (strengths.get(id) ?? 0), 0)
+        topic.set(disc.key, disc.cards.length ? sum / disc.cards.length : 0)
+        const lobe = layout.lobeOf.get(disc.key)
+        if (lobe === undefined) continue
+        sums[lobe].sum += sum
+        sums[lobe].cards += disc.cards.length
+      }
+      remembered = { of: strengths, topic, lobe: sums.map((s) => (s.cards ? s.sum / s.cards : 0)) }
+    }
+    return remembered
+  }
+
   // what moves: the fibres in view that impulses travel along (strongest first, as last drawn), the impulses sent
   // from a chosen topic, and the ripples of clicks
   let routes: Route[] = []
@@ -347,6 +377,10 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
     const { width, height } = size
     const k = camera.k
     const palette = paletteOf(theme)
+    const strengths = options.strengths()
+    const known = strengths && rememberedBy(strengths)
+    /** How strongly a lobe or a topic is colored: fully, or by how well its cards are remembered. */
+    const lit = (share: number | undefined): number => (known ? FAINTEST + (1 - FAINTEST) * (share ?? 0) : 1)
     partPaths ??= Object.fromEntries(BRAIN_PARTS.map((part) => [part, polygonPath(layout.parts[part])]))
     context.translate(width / 2 + camera.x, height / 2 + camera.y)
     context.scale(k, k)
@@ -421,7 +455,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
         context.globalAlpha = 1
         context.fillStyle = palette.tissue
         context.fill(lobePath(i))
-        context.globalAlpha = shown * (1 - 0.5 * own)
+        context.globalAlpha = shown * (1 - 0.5 * own) * lit(known?.lobe[i])
         context.fillStyle = lobe.topics.length === 1 ? foldColor(lobe.topics[0]) : lobeColor(i)
         context.fill(lobePath(i))
         if (o <= 0 || lobe.topics.length === 1) return
@@ -438,7 +472,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
           context.fillStyle = palette.tissue
           context.fill(fold)
           // paler under its cards once it is open
-          context.globalAlpha = o * (chosen ? 1 : 0.35) * (1 - 0.5 * open.get(key)!)
+          context.globalAlpha = o * (chosen ? 1 : 0.35) * (1 - 0.5 * open.get(key)!) * lit(known?.topic.get(key))
           context.fillStyle = foldColor(key)
           context.fill(fold)
         }
@@ -548,15 +582,36 @@ export function brainScene(layout: BrainLayout, graph: CardGraph): Scene {
           }
         }
       }
-      context.globalAlpha = (dim ? 0.25 : 1) * o
-      context.fillStyle = neuronColor(disc.key)
-      context.beginPath()
-      for (const id of disc.cards) {
-        const p = cardPoint(id, o)
-        context.moveTo(p.x + CARD_RADIUS, p.y)
-        context.arc(p.x, p.y, CARD_RADIUS, 0, 2 * Math.PI)
+      const shown = (dim ? 0.25 : 1) * o
+      context.fillStyle = context.strokeStyle = neuronColor(disc.key)
+      /** Draws these cards as dots of a radius, all in one path. */
+      const dots = (cards: readonly number[], radius: number, alpha: number, ring = false): void => {
+        if (!cards.length) return
+        context.globalAlpha = alpha
+        context.beginPath()
+        for (const id of cards) {
+          const p = cardPoint(id, o)
+          context.moveTo(p.x + radius, p.y)
+          context.arc(p.x, p.y, radius, 0, 2 * Math.PI)
+        }
+        if (ring) context.stroke()
+        else context.fill()
       }
-      context.fill()
+      if (!strengths) dots(disc.cards, CARD_RADIUS, shown)
+      else {
+        // by how well each is remembered: fainter the less, the best with a glow, and a ring for one not studied
+        const steps: number[][] = STEP_ALPHA.map(() => [])
+        const fresh: number[] = []
+        for (const id of disc.cards) {
+          const strength = strengths.get(id)
+          if (strength == null) fresh.push(id)
+          else steps[stepOf(strength)].push(id)
+        }
+        context.lineWidth = 0.9
+        dots(fresh, CARD_RADIUS - 0.45, shown * 0.75, true)
+        dots(steps[steps.length - 1], CARD_RADIUS * HALO, shown * 0.2)
+        steps.forEach((cards, step) => dots(cards, CARD_RADIUS, shown * STEP_ALPHA[step]))
+      }
       context.globalAlpha = 1
     }
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
@@ -780,6 +835,7 @@ export const brainView: GraphView<BrainLayout> = {
   label: 'Brain',
   bundling: false,
   motion: true,
+  strengths: true,
   layout: brainSteps,
   positions: brainPositions,
   scene: brainScene,

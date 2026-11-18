@@ -90,6 +90,7 @@ export const api: BrainSpaceApi = {
   saveGraphPositions: call('cards:graphPositions'),
   getCard: call('cards:get'),
   cardIntervals: call('cards:intervals'),
+  cardStrengths: call('cards:strengths'),
   settings: call('settings:get'),
   setSetting: call('settings:set'),
 

@@ -451,6 +451,11 @@ export interface BrainSpaceApi {
   getCard(id: number): Promise<CardRecord>
   /** When the card would be due next for each answer (Again, Hard, Good, Easy), e.g. "10m" or "4d". */
   cardIntervals(id: number): Promise<[string, string, string, string]>
+  /**
+   * How well each card of the deck (with its subdecks), or of all decks, is remembered now, by card id: the
+   * probability from 0 to 1 that it would be recalled, null for a card not studied yet.
+   */
+  cardStrengths(deckId: number | null): Promise<Record<number, number | null>>
 
   /** Whether FSRS is fitted to the user's answers, and how the last fit went. */
   fsrsFit(): Promise<FsrsFitStatus>
