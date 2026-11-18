@@ -455,6 +455,14 @@ describe('WebDAV', () => {
     expect(puts).toEqual([null, '*'])
   })
 
+  it('reads a listing with escaped names, and skips a name it cannot read', async () => {
+    const hrefs = ['/dav/x/', '/dav/x/bad%ZZ', '/dav/x/a&#38;b', '/dav/x/c&amp;d', '/dav/x/e&#x26;f', '/dav/x/&lt;g&gt;&quot;&apos;', 'https://cloud.example.org/dav/x/%C3%BCber', '/dav/x/sub/']
+    const body = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">${hrefs.map((h) => `<D:response><D:href>${h}</D:href></D:response>`).join('')}</D:multistatus>`
+    const fetch = (() => Promise.resolve(new Response(body, { status: 207 }))) as unknown as typeof globalThis.fetch
+    const files = webdavFiles({ url: 'https://cloud.example.org/dav/x', user: 'ada', password: 'pw', fetch })
+    expect(await files.list('')).toEqual(['a&b', 'c&d', 'e&f', `<g>"'`, 'über', 'sub'])
+  })
+
   it('accepts https addresses only, except on this computer', () => {
     expect(webdavUrl(' https://cloud.example.org/dav/BrainSpace/ ')).toBe('https://cloud.example.org/dav/BrainSpace')
     expect(webdavUrl('http://localhost:8080/dav')).toBe('http://localhost:8080/dav')

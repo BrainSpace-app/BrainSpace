@@ -26,6 +26,20 @@ export function webdavUrl(value: string): string {
   return url.href.replace(/\/+$/, '')
 }
 
+const ENTITIES: Record<string, string> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }
+
+const decodeXml = (value: string): string =>
+  value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name: string) => {
+    if (name[0] !== '#') return ENTITIES[name] ?? entity
+    return String.fromCodePoint(name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : Number(name.slice(1)))
+  })
+
+/** The decoded path an href of a listing stands for; throws when it is malformed. */
+const hrefPath = (raw: string): string => {
+  const href = decodeXml(raw.trim())
+  return decodeURIComponent(/^https?:/i.test(href) ? new URL(href).pathname : href).replace(/\/+$/, '')
+}
+
 const encodePath = (path: string): string => path.split('/').map(encodeURIComponent).join('/')
 
 export function webdavFiles(options: WebdavOptions): Files {
@@ -73,8 +87,13 @@ export function webdavFiles(options: WebdavOptions): Files {
       const self = decodeURIComponent(new URL(dir ? `${base}/${encodePath(dir)}` : base).pathname).replace(/\/+$/, '')
       const names: string[] = []
       for (const match of (await response.text()).matchAll(/<(?:[\w-]+:)?href[^>]*>([^<]+)<\/(?:[\w-]+:)?href>/gi)) {
-        const href = match[1].trim().replace(/&amp;/g, '&')
-        const path = decodeURIComponent(href.startsWith('http') ? new URL(href).pathname : href).replace(/\/+$/, '')
+        let path: string
+        try {
+          path = hrefPath(match[1])
+        } catch {
+          // a name the server escaped wrongly: leave that one out rather than fail the whole sync
+          continue
+        }
         if (path !== self && path.startsWith(`${self}/`)) names.push(path.slice(self.length + 1))
       }
       return names.filter((name) => name && !name.includes('/'))
