@@ -87,7 +87,7 @@ auth:
 - `auth.local.enabled: false` removes the password form; `auth.oidc.enabled: false` removes all providers. At least
   one way must be enabled, or the server does not start.
 - Each provider gets a button on the sign-in page. At the provider, register a confidential client with the redirect
-  address `<PUBLIC_URL>/oidc/<id>/callback`.
+  address `<PUBLIC_URL>/oidc/<id>/callback`. The server signs in there with PKCE (S256) as well as the secret.
 - `create_users: true` lets anyone who can sign in at the provider get an account here. For a public provider
   (Google, GitHub, …) add `allowed_domains` (the address the provider has verified must be in one of them) and/or
   `required_claim` (the identity token must have the claim with the value, or a list holding it, like a group). Both

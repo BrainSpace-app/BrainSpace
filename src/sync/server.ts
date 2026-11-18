@@ -76,11 +76,14 @@ export interface SignIn {
   finish(code: string): Promise<Tokens>
 }
 
+/** The client id the server knows BrainSpace apps by. */
+const CLIENT_ID = 'brainspace'
+
 export async function startSignIn(url: string, redirectUri: string, request: typeof fetch = fetch): Promise<SignIn> {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const state = base64url(crypto.getRandomValues(new Uint8Array(16)))
   const challenge = base64url(fromHex(await sha256(new TextEncoder().encode(verifier))))
-  const query = new URLSearchParams({ response_type: 'code', client_id: 'brainspace', redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: 'S256' })
+  const query = new URLSearchParams({ response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: 'S256' })
   return {
     page: `${url}/authorize?${query.toString()}`,
     state,
@@ -91,7 +94,7 @@ export async function startSignIn(url: string, redirectUri: string, request: typ
 async function tokenRequest(url: string, form: Record<string, string>, request: typeof fetch): Promise<Tokens> {
   let response: Response
   try {
-    response = await request(`${url}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() })
+    response = await request(`${url}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: CLIENT_ID, ...form }).toString() })
   } catch (e) {
     throw unreachable(e)
   }
