@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MIN_SYNC_PASSWORD, type SyncConnect, type SyncConnected, type SyncInspect, type SyncStatus, type SyncTarget } from '../shared/sync'
-import { changePassword, createVault, EncryptedCodec, recoveryKey, unlockVault } from '../sync/crypto'
+import { changePassword, createVault, EncryptedCodec, openWithVault, recoveryKey, sealWithVault, unlockVault } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
@@ -40,8 +40,13 @@ interface Stored {
   lastSync: number | null
   /** Whether the target is encrypted, kept also when the vault key is in the keychain. */
   encrypted?: boolean
-  /** Whether the secrets are in the system's keychain rather than in the settings. */
+  /** Whether the secrets are in the system's keychain. */
   keychain?: boolean
+  /**
+   * Without a keychain: the target's keys.json as it was, and the WebDAV password sealed with the vault key, so that
+   * the sync password opens both after a start. Nothing in it can be read without the sync password.
+   */
+  local?: { keys: string; secrets: string } | null
 }
 
 /** What must not be readable from a copy of the database; in the keychain as JSON. */
@@ -69,6 +74,15 @@ const withSecrets = (config: Stored, secrets: Partial<Secrets>): Stored => ({
 })
 
 const base64 = (data: Uint8Array): string => Buffer.from(data).toString('base64')
+const fromBase64 = (value: string): Uint8Array => new Uint8Array(Buffer.from(value, 'base64'))
+
+/** A target's keys.json kept on this device, to open the vault key without reaching the target. */
+const keysOnly = (keys: string): Files => ({
+  list: () => Promise.resolve([]),
+  read: (path) => Promise.resolve(path === 'keys.json' ? new TextEncoder().encode(keys) : null),
+  write: () => Promise.reject(new Error('read only')),
+  remove: () => Promise.resolve()
+})
 
 function checkNewPassword(password: string): void {
   if (password.length < MIN_SYNC_PASSWORD) throw new Error(`The sync password needs at least ${MIN_SYNC_PASSWORD} characters.`)
@@ -187,25 +201,41 @@ export class SyncController {
   // --- the secrets ---
 
   /**
-   * Stores the configuration. With a keychain the secrets go there and the settings keep the rest, so a copy of the
-   * database file opens nothing; without one, or when it fails, they stay in the settings (the status says so).
+   * Stores the configuration without its secrets, so a copy of the database file opens nothing. They go to the
+   * keychain; without one, only what the sync password opens is kept (`local`), and the sync is unlocked after a start.
    */
   private persist(): void {
-    this.deps.service.setSetting(SYNC_SETTING, { ...(this.keychain ? withoutSecrets(this.config) : this.config), keychain: this.keychain })
+    this.writeSettings()
     if (this.keychain) this.queueKeychain(() => this.writeSecrets())
-    else if (this.deps.secrets && !this.keychainFailed && hasSecrets(this.config)) this.queueKeychain(() => this.moveToKeychain())
+    else if (!hasSecrets(this.config)) return
+    else if (this.deps.secrets && !this.keychainFailed) this.queueKeychain(() => this.moveToKeychain())
+    else this.queueKeychain(() => this.sealLocally())
+  }
+
+  private writeSettings(): void {
+    this.deps.service.setSetting(SYNC_SETTING, { ...withoutSecrets(this.config), keychain: this.keychain })
   }
 
   private queueKeychain(write: () => Promise<void>): void {
     this.keychainWrites = this.keychainWrites.then(write).catch(() => {
-      // the keychain cannot be used here (e.g. Linux without a Secret Service): the settings keep the secrets
+      // the keychain cannot be used here (e.g. Linux without a Secret Service): the sync is unlocked after each start
       this.keychainFailed = true
-      if (this.keychain) {
-        this.keychain = false
-        this.persist()
-      }
+      this.keychain = false
+      this.writeSettings()
+      this.keychainWrites = this.keychainWrites.then(() => this.sealLocally()).catch(() => {})
       this.tell()
     })
+  }
+
+  /** Keeps what the sync password opens after a start: keys.json, and the WebDAV password sealed with the vault key. */
+  private async sealLocally(): Promise<void> {
+    const { target, vault } = this.config
+    if (!target || !vault) return
+    const keys = await this.files(target).read('keys.json')
+    if (!keys) return
+    const secrets = await sealWithVault(fromBase64(vault), JSON.stringify({ password: secretsOf(this.config).password }))
+    this.config = { ...this.config, local: { keys: new TextDecoder().decode(keys), secrets } }
+    this.writeSettings()
   }
 
   /** The name of the secrets in the keychain; a sync server's are next to it under `<device>/server`. */
@@ -250,8 +280,42 @@ export class SyncController {
       pending: !!target && this.engine.hasWork(),
       unreadable: this.transport?.problems.length ?? 0,
       skipped: this.engine.skipped(),
-      secretsInDatabase: hasSecrets(this.config) && !this.keychain && (this.keychainFailed || !this.deps.secrets)
+      locked: this.locked(),
+      asksAfterStart: !!target && (this.config.encrypted || target.kind === 'webdav') && !this.keychain && (this.keychainFailed || !this.deps.secrets)
     }
+  }
+
+  /** What has to be entered before the target can be used: the secrets were not kept, as there is no keychain. */
+  private locked(): SyncStatus['locked'] {
+    const { target } = this.config
+    if (!target) return null
+    const syncPassword = !!this.config.encrypted && !this.config.vault
+    const webdavPassword = target.kind === 'webdav' && !target.password && !(syncPassword && this.config.local)
+    return syncPassword || webdavPassword ? { syncPassword, webdavPassword } : null
+  }
+
+  /** Opens the sync after a start on a device without a keychain, with the sync password (or recovery key) and the WebDAV password where needed. */
+  async unlock(input: { password: string | null; webdavPassword: string | null }): Promise<SyncStatus> {
+    await this.secretsLoaded
+    const { local, encrypted } = this.config
+    let target = this.config.target
+    if (!target) throw new Error('Sync is not set up.')
+    if (target.kind === 'webdav' && input.webdavPassword) target = { ...target, password: input.webdavPassword }
+    let vault = this.config.vault
+    if (encrypted && !vault) {
+      if (!input.password) throw new Error('Enter the sync password or the recovery key.')
+      const key = await unlockVault(local ? keysOnly(local.keys) : this.files(target), input.password)
+      vault = base64(key)
+      const opened = local && (await openWithVault(key, local.secrets))
+      const kept = opened ? (JSON.parse(opened) as { password: string | null }).password : null
+      if (target.kind === 'webdav' && !target.password && kept) target = { ...target, password: kept }
+    }
+    if (target.kind === 'webdav' && !target.password) throw new Error('Enter the WebDAV password.')
+    const config = { ...this.config, target, vault }
+    this.config = config
+    this.error = null
+    this.persist()
+    return this.now()
   }
 
   private tell(): SyncStatus {
@@ -310,7 +374,7 @@ export class SyncController {
       scrubBackup(copy)
     }
     if (this.engine.started()) this.engine.retarget()
-    this.save({ target, vault: vault ? base64(vault) : null, encrypted: !!vault, lastSync: null })
+    this.save({ target, vault: vault ? base64(vault) : null, encrypted: !!vault, lastSync: null, local: null })
     this.open()
     await this.now()
     return { status: this.status(), recoveryKey: recovery }
@@ -321,10 +385,7 @@ export class SyncController {
     this.close()
     const { target, vault } = this.config
     if (!target) return
-    if (this.config.encrypted && !vault) {
-      this.error = "The sync's keys are missing from the system's keychain. Disconnect and connect again."
-      return
-    }
+    if (this.locked()) return
     const files = this.files(target)
     this.transport = new FileTransport(files, this.config.device, vault ? new EncryptedCodec(files, new Uint8Array(Buffer.from(vault, 'base64'))) : plainCodec)
     this.unwatch = this.transport.watch(() => {
@@ -388,6 +449,7 @@ export class SyncController {
     if (!target || !vault) throw new Error('This sync target is not encrypted.')
     checkNewPassword(password)
     await changePassword(this.files(target), new Uint8Array(Buffer.from(vault, 'base64')), password)
+    if (!this.keychain) await this.sealLocally()
     return this.status()
   }
 
@@ -399,7 +461,7 @@ export class SyncController {
     this.engine.forget()
     this.error = null
     this.failures = 0
-    this.save({ target: null, vault: null, encrypted: false, lastSync: null })
+    this.save({ target: null, vault: null, encrypted: false, lastSync: null, local: null })
     return this.tell()
   }
 

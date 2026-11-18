@@ -113,6 +113,7 @@ export const api: BrainSpaceApi = {
   syncConnect: call('sync:connect'),
   syncNow: call('sync:now'),
   syncChangePassword: call('sync:changePassword'),
+  syncUnlock: call('sync:unlock'),
   syncDisconnect: call('sync:disconnect'),
   onSyncStatus: on('sync:status'),
   dialogStatus: call('dialog:status'),

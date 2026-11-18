@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncStatus } from '../../../shared/sync'
 import { SyncSettings } from './SyncSettings'
 
-const OFF: SyncStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, skipped: [], secretsInDatabase: false }
+const OFF: SyncStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, skipped: [], locked: null, asksAfterStart: false }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
 
 let root: Root
@@ -91,6 +91,24 @@ describe('the Sync settings', () => {
     await click('Disconnect')
     expect(api.syncDisconnect).toHaveBeenCalled()
     expect(host.textContent).toContain('Keeps your decks')
+  })
+
+  it('asks for the sync password after a start on a device without a keychain', async () => {
+    act(() => root.unmount())
+    const locked = { ...OFF, target: FOLDER, encrypted: true, state: 'idle' as const, lastSync: 1, asksAfterStart: true }
+    api.syncStatus.mockResolvedValue({ ...locked, locked: { syncPassword: true, webdavPassword: false } })
+    api.syncUnlock = vi.fn(() => Promise.resolve({ ...locked, locked: null }))
+    root = createRoot(host)
+    act(() => root.render(<SyncSettings notify={() => {}} />))
+    await flush()
+    expect(host.textContent).toContain('BrainSpace keeps no passwords on this device')
+    expect(host.querySelector('input[placeholder="WebDAV password"]')).toBeNull()
+    expect(button('Unlock').disabled).toBe(true)
+    await type('Sync password or recovery key', 'correct horse battery')
+    await click('Unlock')
+    expect(api.syncUnlock).toHaveBeenCalledWith({ password: 'correct horse battery', webdavPassword: null })
+    expect(host.textContent).not.toContain('BrainSpace keeps no passwords on this device')
+    expect(host.textContent).toContain('after each start it asks for the sync password')
   })
 
   it('asks for the password of an encrypted target and sends none for a plain new one', async () => {

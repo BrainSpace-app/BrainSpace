@@ -198,8 +198,10 @@ and sends everything again.
 Disconnect stops syncing on this device; its data and the files on the target stay. The sync password itself is not
 stored. The key it opens and a WebDAV password are kept in the system's keychain (the Keychain on macOS, the
 Credential Manager on Windows, the Secret Service of GNOME or KWallet on Linux), so a copy of the database file does
-not open them. Where there is no keychain, they are kept in the database on this device instead, and Settings › Sync
-warns about it. The sync's state is stored in the database. Both are left out of database backups, so a restored
+not open them. BrainSpace keeps them nowhere else: on a device without a keychain (Linux without GNOME Keyring or
+KWallet, for example) Settings › Sync asks for the sync password (or the recovery key) after each start before syncing
+goes on; it then also opens the WebDAV password, which is kept encrypted with the sync's key. Only a WebDAV target that
+is not encrypted asks for the WebDAV password itself. The sync's state is stored in the database. Both are left out of database backups, so a restored
 backup sets sync up anew.
 
 The files on the target are described in [sync-format.md](sync-format.md).

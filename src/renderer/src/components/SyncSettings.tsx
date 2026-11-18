@@ -14,12 +14,6 @@ const PASSWORD_HINT = `At least ${MIN_SYNC_PASSWORD} characters. A few unrelated
 
 const time = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-/** What of the place's secrets is kept on this device, for the warning when there is no keychain. */
-function storedSecrets(status: SyncStatus): string {
-  const what = [status.encrypted && 'the key that opens your synced data', status.target?.kind === 'webdav' && 'the WebDAV password'].filter(Boolean)
-  return `${what.join(' and ')} ${what.length > 1 ? 'are' : 'is'}`
-}
-
 /** What the status row says, and its color. */
 function summary(status: SyncStatus): { text: string; look: string } {
   if (status.state === 'syncing') return { text: 'Syncing…', look: styles.busy }
@@ -47,6 +41,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
   const [busy, setBusy] = useState(false)
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
   const [changing, setChanging] = useState(false)
+  const [webdavAgain, setWebdavAgain] = useState('')
   const [leaving, setLeaving] = useState(false)
   const run = useRun(notify)
 
@@ -129,6 +124,38 @@ export function SyncSettings({ notify }: { notify: Notify }) {
       <section className="panel settings">
         <h2>Sync</h2>
         {recovery}
+        {status.locked && (
+          <div className={styles.locked}>
+            <p className="small">
+              BrainSpace keeps no passwords on this device, as it has no keychain to use. Enter{' '}
+              {[status.locked.syncPassword && 'the sync password (or the recovery key)', status.locked.webdavPassword && 'the WebDAV password']
+                .filter(Boolean)
+                .join(' and ')}{' '}
+              to sync again.
+            </p>
+            <div className={styles.actions}>
+              {status.locked.syncPassword && (
+                <input className={styles.input} type="password" value={password} placeholder="Sync password or recovery key" onChange={(e) => setPassword(e.target.value)} />
+              )}
+              {status.locked.webdavPassword && (
+                <input className={styles.input} type="password" value={webdavAgain} placeholder="WebDAV password" onChange={(e) => setWebdavAgain(e.target.value)} />
+              )}
+              <button
+                className="primary"
+                disabled={busy || (status.locked.syncPassword && !password) || (status.locked.webdavPassword && !webdavAgain)}
+                onClick={() =>
+                  work(async () => {
+                    setStatus(await window.api.syncUnlock({ password: password || null, webdavPassword: webdavAgain || null }))
+                    setPassword('')
+                    setWebdavAgain('')
+                  })
+                }
+              >
+                Unlock
+              </button>
+            </div>
+          </div>
+        )}
         <SettingRow label={status.target.kind === 'folder' ? 'Folder' : 'WebDAV'}>
           <code className={`selectable ${styles.path}`}>
             {status.target.kind === 'folder' ? status.target.path : `${status.target.url} (${status.target.user})`}
@@ -187,11 +214,11 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             while the folder is still being synced; they are tried again.
           </p>
         )}
-        {status.secretsInDatabase && (
-          <p className={`small ${styles.warning}`}>
-            This device has no keychain that BrainSpace can use, so {storedSecrets(status)} stored in BrainSpace&apos;s database on
-            this device. Anyone with a copy of that file, for example from a backup of your computer, can use them. On Linux, install and
-            unlock a keychain such as GNOME Keyring or KWallet; BrainSpace moves them there at its next start.
+        {status.asksAfterStart && !status.locked && (
+          <p className={`muted small ${styles.note}`}>
+            This device has no keychain that BrainSpace can use, and BrainSpace keeps passwords and keys nowhere else: after each start
+            it asks for {status.encrypted ? 'the sync password' : 'the WebDAV password'} again. On Linux, a keychain such as GNOME
+            Keyring or KWallet keeps it for you.
           </p>
         )}
         {status.skipped.length > 0 && (

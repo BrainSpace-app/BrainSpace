@@ -225,6 +225,7 @@ export function createHandlers(
   handle('sync:connect', (input: SyncConnect) => sync.connect(input))
   handle('sync:now', () => sync.now())
   handle('sync:changePassword', (password: string) => sync.changePassword(password))
+  handle('sync:unlock', (input: { password: string | null; webdavPassword: string | null }) => sync.unlock(input))
   handle('sync:disconnect', () => sync.disconnect())
 
   handle('chat:claudeStatus', () => chat.claudeStatus())

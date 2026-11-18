@@ -141,6 +141,21 @@ export async function unlockVault(files: Files, secret: string): Promise<Uint8Ar
   throw new Error('Wrong sync password or recovery key.')
 }
 
+const LOCAL_AAD = text.encode('brainspace-local-secrets')
+
+/** Encrypts something of this device's with the vault key, so that only the sync password opens it again. */
+export async function sealWithVault(vault: Uint8Array, value: string): Promise<string> {
+  const sealed = await encrypt(await aesKey(vault), text.encode(value), LOCAL_AAD)
+  return base64(concat(sealed.nonce, sealed.data))
+}
+
+/** What `sealWithVault` sealed, or null when it was sealed with another vault key or changed. */
+export async function openWithVault(vault: Uint8Array, sealed: string): Promise<string | null> {
+  const bytes = fromBase64(sealed)
+  const data = await decrypt(await aesKey(vault), bytes.subarray(0, NONCE_BYTES), bytes.subarray(NONCE_BYTES), LOCAL_AAD)
+  return data && new TextDecoder().decode(data)
+}
+
 /** Sets another password; the vault key, and with it the recovery key and what the other devices hold, stays. */
 export async function changePassword(files: Files, vault: Uint8Array, password: string, cost = ARGON2_COST): Promise<void> {
   await files.write('keys.json', text.encode(JSON.stringify(await wrapVault(vault, password, cost), null, 2)), { replace: true })

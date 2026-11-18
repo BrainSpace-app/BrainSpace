@@ -160,7 +160,7 @@ describe('sync in the app', () => {
     await a.sync.stop()
     expect(a.service.settings()[SYNC_SETTING]).toMatchObject({ keychain: true, vault: null, encrypted: true })
     expect([...keychain.values.values()].join()).toContain('"vault":"')
-    expect(a.sync.status().secretsInDatabase).toBe(false)
+    expect(a.sync.status().asksAfterStart).toBe(false)
 
     const again = device('a', keychain)
     again.sync.start()
@@ -172,26 +172,48 @@ describe('sync in the app', () => {
     expect(fronts(b)).toEqual(['after the restart', 'secret'])
   })
 
-  it('moves secrets into the keychain when one appears, and keeps them in the database with a warning when it fails', async () => {
+  it('keeps no secret in the database without a keychain, and asks for the sync password after a start', async () => {
+    const broken: SecretStore = { get: () => Promise.reject(new Error('no keychain')), set: () => Promise.reject(new Error('no keychain')), delete: () => Promise.resolve() }
+    for (const secrets of [undefined, broken]) {
+      rmSync(cloud, { recursive: true, force: true })
+      mkdirSync(cloud)
+      const name = secrets ? 'broken' : 'none'
+      const a = device(name, secrets)
+      a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
+      const { recoveryKey } = await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+      await a.sync.stop()
+      const stored = JSON.stringify(a.service.settings()[SYNC_SETTING])
+      expect(stored).toContain('"vault":null')
+      expect(stored).toContain('"local":{"keys"')
+      expect(a.sync.status()).toMatchObject({ asksAfterStart: true, locked: null })
+
+      const again = device(name, secrets)
+      again.sync.start()
+      expect((await again.sync.now()).locked).toEqual({ syncPassword: true, webdavPassword: false })
+      again.service.addCard({ deckId: 1, front: 'after the start', back: 'x', tags: '' })
+      await expect(again.sync.unlock({ password: 'wrong password', webdavPassword: null })).rejects.toThrow(/Wrong sync password/)
+      expect(await again.sync.unlock({ password: recoveryKey!, webdavPassword: null })).toMatchObject({ locked: null, error: null })
+      expect(JSON.stringify(again.service.settings()[SYNC_SETTING])).toContain('"vault":null')
+      const b = device(`${name}-b`)
+      await b.sync.connect({ target: folder(), password: 'correct horse battery' })
+      expect(fronts(b)).toEqual(['after the start', 'secret'])
+    }
+  })
+
+  it('moves secrets that older settings hold into a keychain that appears', async () => {
     const a = device('a')
     await a.sync.connect({ target: folder(), password: 'correct horse battery' })
     await a.sync.stop()
-    expect((a.service.settings()[SYNC_SETTING] as { vault: string | null }).vault).toBeTruthy()
-    expect(a.sync.status().secretsInDatabase).toBe(true)
-
-    const broken: SecretStore = { get: () => Promise.reject(new Error('no keychain')), set: () => Promise.reject(new Error('no keychain')), delete: () => Promise.resolve() }
-    const withoutKeychain = device('a', broken)
-    withoutKeychain.sync.start()
-    expect((await withoutKeychain.sync.now()).error).toBeNull()
-    await withoutKeychain.sync.stop()
-    expect(withoutKeychain.service.settings()[SYNC_SETTING]).toMatchObject({ keychain: false, vault: expect.any(String) as string })
-    expect(withoutKeychain.sync.status().secretsInDatabase).toBe(true)
+    const { device: id } = a.service.settings()[SYNC_SETTING] as { device: string }
+    const vault = (a.sync as unknown as { config: { vault: string } }).config.vault
+    a.service.setSetting(SYNC_SETTING, { device: id, target: folder(), vault, lastSync: 1 })
 
     const keychain = new MemorySecrets()
     const withKeychain = device('a', keychain)
     await withKeychain.sync.stop()
-    expect(withKeychain.service.settings()[SYNC_SETTING]).toMatchObject({ keychain: true, vault: null })
-    expect(withKeychain.sync.status().secretsInDatabase).toBe(false)
+    expect(withKeychain.service.settings()[SYNC_SETTING]).toMatchObject({ keychain: true, vault: null, encrypted: true })
+    expect(keychain.values.get(`${id}/cloud`)).toContain(vault)
+    expect(withKeychain.sync.status()).toMatchObject({ asksAfterStart: false, locked: null })
   })
 
   it('takes a WebDAV password out of the settings into the keychain', () => {
@@ -204,6 +226,17 @@ describe('sync in the app', () => {
       expect(JSON.stringify(again.service.settings()[SYNC_SETTING])).not.toContain('webdav secret')
       expect(keychain.values.get('d1/cloud')).toContain('webdav secret')
     })
+  })
+
+  it('asks for the WebDAV password after a start when there is no keychain and no sync password', async () => {
+    const a = device('a')
+    const webdav = { kind: 'webdav' as const, url: 'https://cloud.example.org/dav', user: 'ada', password: 'webdav secret' }
+    a.service.setSetting(SYNC_SETTING, { device: 'd1', target: webdav, vault: null, lastSync: null })
+    const again = device('a')
+    await again.sync.stop()
+    expect(JSON.stringify(again.service.settings()[SYNC_SETTING])).not.toContain('webdav secret')
+    const later = device('a')
+    expect(later.sync.status()).toMatchObject({ locked: { syncPassword: false, webdavPassword: true }, asksAfterStart: true })
   })
 
   it('keeps the data when disconnected, and merges without duplicates when connected again', async () => {
