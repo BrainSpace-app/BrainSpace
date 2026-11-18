@@ -152,10 +152,10 @@ WebDAV server) and a **BrainSpace sync server** ("Sync server"). Use either, or 
   a password; use an app password if the server offers them. The server is asked every 5 minutes, and half a minute
   after a change here.
 - **A BrainSpace sync server** that you or someone you know runs ([how to run one](self-hosting.md)): enter its
-  address and sign in on the server's page, which opens in a window of the app, with your email address and
-  password or through a provider the server offers. Where the server allows it, you can create an account or have
-  a link to set a new password sent to you on that page. "Sign in with the browser" does the same in your browser, for providers that
-  do not allow signing in inside an app, and for password managers. Then choose a sync password (on the first
+  address and sign in on the server's page, which opens in your browser (where your password manager and passkeys
+  work), with your email address and password or through a provider the server offers. Where the server allows it,
+  you can create an account or have a link to set a new password sent to you on that page. "or in a window of
+  BrainSpace" shows the same page in a window of the app instead. Then choose a sync password (on the first
   device) or enter it (on the others). Changes arrive within seconds. A server always encrypts, and it is the only
   target through which decks can be shared with other people (see below).
 

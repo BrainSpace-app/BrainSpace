@@ -348,11 +348,11 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                 </>
               ) : (
                 <>
-                  <Button variant="outline" size="sm" disabled={busy} onClick={() => signIn('window')}>
+                  <Button size="sm" disabled={busy} onClick={() => signIn('browser')}>
                     Sign in…
                   </Button>
-                  <Button variant="outline" size="sm" disabled={busy} onClick={() => signIn('browser')} title="For providers that do not allow signing in inside an app, and for password managers">
-                    Sign in with the browser
+                  <Button variant="link" size="sm" disabled={busy} onClick={() => signIn('window')} title="If the browser cannot reach this computer's address, e.g. in a locked-down browser">
+                    or in a window of BrainSpace
                   </Button>
                   <span className="muted small">
                     {[

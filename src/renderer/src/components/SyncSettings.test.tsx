@@ -98,7 +98,7 @@ describe('the Sync settings', () => {
     await click('Check')
     expect(host.textContent).toContain('with your email and password, through Company')
     await click('Sign in…')
-    expect(api.syncSignIn).toHaveBeenCalledWith('sync.example.org', 'window')
+    expect(api.syncSignIn).toHaveBeenCalledWith('sync.example.org', 'browser')
     expect(host.textContent).toContain('ada')
     expect(host.textContent).toContain('It is not the password of your account')
     // a server is always encrypted: no switch, and no start without a password
