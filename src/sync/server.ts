@@ -312,8 +312,9 @@ export class ServerTransport implements SyncTransport {
     this.roles.set(doc, this.roles.get(doc) ?? 'owner')
   }
 
+  /** Only the owner replaces a document's updates: the server refuses a snapshot from anyone else. */
   wantsSnapshot(doc: string): boolean {
-    return this.canWrite(doc) && (this.read.get(doc)?.count ?? 0) >= SNAPSHOT_AFTER
+    return this.roles.get(doc) === 'owner' && (this.read.get(doc)?.count ?? 0) >= SNAPSHOT_AFTER
   }
 
   /** `state` holds everything read from the server so far: it replaces those updates. */
