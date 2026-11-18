@@ -519,7 +519,8 @@ export interface BrainSpaceApi {
   syncShareInfo(deckId: number): Promise<SyncShare>
   /** Finds another user of the server and the short code of their key. */
   syncSharePerson(name: string): Promise<SyncPerson>
-  syncShare(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>): Promise<SyncShare>
+  /** `confirmed` is the code of the key the user was shown (SyncPerson.fingerprint). */
+  syncShare(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string): Promise<SyncShare>
   /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
   syncUnshare(deckId: number, name: string): Promise<SyncShare>
   /** Called when the sync's status changes. Returns the unsubscribe function. */

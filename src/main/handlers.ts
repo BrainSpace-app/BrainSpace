@@ -231,7 +231,7 @@ export function createHandlers(
   handle('sync:stopSignIn', () => sync.stopSignIn())
   handle('sync:shareInfo', (deckId: number) => sync.shareInfo(deckId))
   handle('sync:sharePerson', (name: string) => sync.sharePerson(name))
-  handle('sync:share', (deckId: number, name: string, role: Exclude<SyncRole, 'owner'>) => sync.share(deckId, name, role))
+  handle('sync:share', (deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string) => sync.share(deckId, name, role, confirmed))
   handle('sync:unshare', (deckId: number, name: string) => sync.unshare(deckId, name))
 
   handle('chat:claudeStatus', () => chat.claudeStatus())

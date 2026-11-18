@@ -159,7 +159,7 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await bob.sync()
     expect(names(bob)).not.toContain('Shared biology')
     await expect(share(ada.client, ada.codec, doc, 'nobody', 'read')).rejects.toThrow(/no user "nobody"/)
-    expect((await lookUp(ada.client, 'bob')).fingerprint).toMatch(/^([0-9A-F]{4}-){3}[0-9A-F]{4}$/)
+    expect((await lookUp(ada.client, 'bob')).fingerprint).toMatch(/^([0-9A-F]{4}-){7}[0-9A-F]{4}$/)
 
     // read only: bob gets the deck and its image, with his own progress; what he changes stays with him
     await share(ada.client, ada.codec, doc, 'bob', 'read')

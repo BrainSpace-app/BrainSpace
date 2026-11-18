@@ -179,7 +179,7 @@ export async function readKeyPair(where: Files | VaultStore, vault: Uint8Array):
 
 /** A short code of a public key, to compare with its owner by another way than the server. */
 export async function fingerprint(publicKey: string): Promise<string> {
-  return (await sha256(fromBase64(publicKey))).slice(0, 16).toUpperCase().match(/.{4}/g)!.join('-')
+  return (await sha256(fromBase64(publicKey))).slice(0, 32).toUpperCase().match(/.{4}/g)!.join('-')
 }
 
 /** Sets up encryption on a new target; returns its vault key. With `keyPair` the user gets a key pair too (servers). */
@@ -215,17 +215,21 @@ interface DocKey {
   mac: CryptoKey
 }
 
-const SHARED_MAGIC = text.encode('BSK2')
+const SHARED_MAGIC = text.encode('BSK3')
 const POINT_BYTES = 65
 const keyAad = (doc: string, id: string): Uint8Array => text.encode(`key|${doc}|${id}`)
 const startsWith = (data: Uint8Array, magic: Uint8Array): boolean => data.length > magic.length && magic.every((b, i) => data[i] === b)
 
-/** The key two parties agree on from one's private and the other's public key, bound to the document key it wraps. */
-async function agreed(privateKey: CryptoKey, publicKey: Uint8Array, doc: string, id: string): Promise<CryptoKey> {
+/**
+ * The key two parties agree on from one's private and the other's public key, bound to the document key it wraps
+ * and, as in HPKE, to both public keys: the one made for this wrapping and the recipient's.
+ */
+async function agreed(privateKey: CryptoKey, publicKey: Uint8Array, doc: string, id: string, keys: { once: Uint8Array; recipient: Uint8Array }): Promise<CryptoKey> {
   const theirs = await crypto.subtle.importKey('raw', own(publicKey), ECDH, false, [])
   const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: theirs }, privateKey, 256)
   const material = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey'])
-  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: own(keyAad(doc, id)) }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  const info = concat(keyAad(doc, id), keys.once, keys.recipient)
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: own(info) }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
 
 /**
@@ -234,8 +238,10 @@ async function agreed(privateKey: CryptoKey, publicKey: Uint8Array, doc: string,
  */
 export async function wrapForUser(publicKey: string, doc: string, id: string, raw: Uint8Array): Promise<Uint8Array> {
   const once = await crypto.subtle.generateKey(ECDH, true, ['deriveBits'])
-  const sealed = await encrypt(await agreed(once.privateKey, fromBase64(publicKey), doc, id), raw, keyAad(doc, id))
-  return concat(SHARED_MAGIC, new Uint8Array(await crypto.subtle.exportKey('raw', once.publicKey)), sealed.nonce, sealed.data)
+  const point = new Uint8Array(await crypto.subtle.exportKey('raw', once.publicKey))
+  const recipient = fromBase64(publicKey)
+  const sealed = await encrypt(await agreed(once.privateKey, recipient, doc, id, { once: point, recipient }), raw, keyAad(doc, id))
+  return concat(SHARED_MAGIC, point, sealed.nonce, sealed.data)
 }
 
 /** Encrypts what goes to the target and decrypts what comes from it. */
@@ -267,7 +273,8 @@ export class EncryptedCodec implements Codec {
       const point = blob.subarray(SHARED_MAGIC.length, SHARED_MAGIC.length + POINT_BYTES)
       const rest = blob.subarray(SHARED_MAGIC.length + POINT_BYTES)
       try {
-        return await decrypt(await agreed(this.keyPair.privateKey, point, doc, id), rest.subarray(0, NONCE_BYTES), rest.subarray(NONCE_BYTES), keyAad(doc, id))
+        const key = await agreed(this.keyPair.privateKey, point, doc, id, { once: point, recipient: fromBase64(this.keyPair.publicKey) })
+        return await decrypt(key, rest.subarray(0, NONCE_BYTES), rest.subarray(NONCE_BYTES), keyAad(doc, id))
       } catch {
         return null
       }

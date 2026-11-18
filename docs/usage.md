@@ -217,6 +217,9 @@ use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they im
 
 - Before you share, the dialog shows a short code of the other person's key. The same code is in their Settings ›
   Sync ("Your key"). Compare the two, by phone or in person, to be sure the server gave you the right person's key.
+  BrainSpace remembers the key and warns when the server gives another one for that person later.
+- "Can read" is enforced by the server: someone who can read the deck holds its keys too, so a server you do not
+  trust could let their changes through.
 - The server only passes on what your device encrypted for the other person; it cannot read the deck.
 - "Can edit" means everything: adding, changing, deleting cards and subdecks, for everyone. Changes made to a deck
   that is shared for reading stay on that device (and are sent should the owner allow editing later).

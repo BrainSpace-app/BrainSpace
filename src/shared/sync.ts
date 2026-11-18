@@ -94,4 +94,6 @@ export interface SyncPerson {
   name: string
   /** A short code of their key: comparing it with them (by phone, in person) shows that the server names the right key. */
   fingerprint: string
+  /** The code of the key this device knew for them before, when the server now gives another one. */
+  previous: string | null
 }

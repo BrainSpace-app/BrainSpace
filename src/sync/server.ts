@@ -389,9 +389,13 @@ export async function lookUp(client: ServerClient, name: string): Promise<{ name
   return { ...user, fingerprint: await fingerprint(user.publicKey) }
 }
 
+/** Checks a public key the server gave for a user before anything is encrypted for it; throws when it is not trusted. */
+export type KeyCheck = (name: string, publicKey: string) => Promise<void>
+
 /** Shares a document: the user becomes a member and gets the document's keys, wrapped for their public key. */
-export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write'): Promise<void> {
+export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write', check?: KeyCheck): Promise<void> {
   const user = await lookUp(client, name)
+  await check?.(user.name, user.publicKey)
   const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: base64(await wrapForUser(user.publicKey, doc, id, raw)) })))
   const response = await client.call('PUT', `/docs/${doc}/members/${encodeURIComponent(user.name)}`, { body: JSON.stringify({ role, keys }), headers: { 'Content-Type': 'application/json' } })
   if (response.status === 409) throw new Error(`${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
@@ -402,14 +406,16 @@ export async function share(client: ServerClient, codec: EncryptedCodec, doc: st
  * Ends sharing with a user. They keep what they have fetched; so that they cannot read what comes after, the
  * document gets a new key, which the remaining members receive.
  */
-export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string): Promise<void> {
+export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string, check?: KeyCheck): Promise<void> {
   const response = await client.call('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`)
   if (!response.ok && response.status !== 404) throw await problem(response)
   const key = await codec.newKey(doc)
   const copies: Record<string, string> = { [me]: base64(key.wrapped) }
   for (const member of await members(client, doc)) {
     if (member.name === me) continue
-    copies[member.name] = base64(await wrapForUser((await lookUp(client, member.name)).publicKey, doc, key.id, key.raw))
+    const { publicKey } = await lookUp(client, member.name)
+    await check?.(member.name, publicKey)
+    copies[member.name] = base64(await wrapForUser(publicKey, doc, key.id, key.raw))
   }
   await client.json('PUT', `/docs/${doc}/keys/${key.id}`, copies)
   codec.forget(doc)

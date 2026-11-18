@@ -5,6 +5,7 @@ import styles from '../css/ShareDialog.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
 import { Modal } from './Modal'
+import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
 import { Spinner } from './shadcn/spinner'
@@ -131,6 +132,15 @@ export function ShareDialog({
                   <p>
                     <b>{person.name}</b> · key <span className={`selectable ${styles.code}`}>{person.fingerprint}</span>
                   </p>
+                  {person.previous && (
+                    <Alert variant="destructive">
+                      <AlertDescription>
+                        This is not the key this device knew for {person.name} ({person.previous}). It changes when they set up sync
+                        anew, but a server that cannot be trusted could also have swapped it. Share only after comparing the code
+                        with {person.name}.
+                      </AlertDescription>
+                    </Alert>
+                  )}
                   <p className="muted small">
                     To be sure the deck goes to the right person, compare this code with the one {person.name} sees for you
                     (Settings › Sync on their device shows theirs). A server that cannot be trusted could put another key here.
@@ -140,7 +150,7 @@ export function ShareDialog({
                       disabled={busy}
                       onClick={() =>
                         work(async () => {
-                          setInfo(await window.api.syncShare(deck.id, person.name, role))
+                          setInfo(await window.api.syncShare(deck.id, person.name, role, person.fingerprint))
                           notify(`Shared with ${person.name}`)
                           setPerson(null)
                           setName('')

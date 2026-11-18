@@ -138,7 +138,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     // a deck shared through the server, by a device that also syncs with the folder
     const bob = device('m-bob', 'bob')
     await bob.sync.connect({ target: (await bob.sync.signIn(server.url, 'browser')).target, password: "bob's sync password" })
-    expect((await both.sync.share(deck.id, 'bob', 'write')).members).toEqual([{ name: 'ada', role: 'owner' }, { name: 'bob', role: 'write' }])
+    expect((await both.sync.share(deck.id, 'bob', 'write', (await both.sync.sharePerson('bob')).fingerprint)).members).toEqual([{ name: 'ada', role: 'owner' }, { name: 'bob', role: 'write' }])
     await bob.sync.now()
     bob.service.addCard({ deckId: bob.service.decks().find((d) => d.path === 'History')!.id, front: 'from bob', back: 'x', tags: '' })
     await bob.sync.now()
@@ -173,9 +173,11 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     // an account that never connected an app has no key yet: that is said, with what to do
     await expect(ada.sync.sharePerson('zoe')).rejects.toThrow(/zoe has an account but has not set up sync yet/)
     await expect(ada.sync.sharePerson('Ada')).rejects.toThrow(/That is you/)
-    expect(await ada.sync.sharePerson(' Bob ')).toEqual({ name: 'bob', fingerprint: expect.stringMatching(/^([0-9A-F]{4}-){3}[0-9A-F]{4}$/) as string })
+    const bobs = await ada.sync.sharePerson(' Bob ')
+    expect(bobs).toEqual({ name: 'bob', fingerprint: expect.stringMatching(/^([0-9A-F]{4}-){7}[0-9A-F]{4}$/) as string, previous: null })
+    await expect(ada.sync.share(deck.id, 'bob', 'write', '0000-0000-0000-0000-0000-0000-0000-0000')).rejects.toThrow(/another key for bob than the one shown/)
 
-    const shared = await ada.sync.share(deck.id, 'bob', 'write')
+    const shared = await ada.sync.share(deck.id, 'bob', 'write', bobs.fingerprint)
     expect(shared.members).toEqual([{ name: 'ada', role: 'owner' }, { name: 'bob', role: 'write' }])
     await bob.sync.now()
     expect(names(bob)).toEqual(expect.arrayContaining(['Chemistry', 'Chemistry::Acids']))
@@ -197,12 +199,22 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
 
     // a deck bob leaves by himself
     const second = ada.service.createDeck('Physics')
-    await ada.sync.share(second.id, 'bob', 'read')
+    await ada.sync.share(second.id, 'bob', 'read', bobs.fingerprint)
     await bob.sync.now()
     const physics = bob.service.decks().find((d) => d.path === 'Physics')!
     expect(await bob.sync.unshare(physics.id, 'bob')).toMatchObject({ available: false, role: null })
     expect((await ada.sync.shareInfo(second.id)).members).toEqual([{ name: 'ada', role: 'owner' }])
     expect(names(bob)).toContain('Physics')
+
+    // the server hands out another key for bob than the one ada shared with: it is shown, and not used
+    const settings = ada.service.settings()[SYNC_SETTING] as { server: { pins: Record<string, string> } }
+    await ada.sync.stop()
+    ada.service.setSetting(SYNC_SETTING, { ...settings, server: { ...settings.server, pins: { bob: 'BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } } })
+    const later = device('s-ada', 'ada')
+    expect((await later.sync.sharePerson('bob')).previous).toMatch(/^([0-9A-F]{4}-){7}[0-9A-F]{4}$/)
+    // sharing after comparing the code trusts the key again
+    await later.sync.share(later.service.createDeck('Biology').id, 'bob', 'read', bobs.fingerprint)
+    expect((await later.sync.sharePerson('bob')).previous).toBeNull()
 
     // without a server there is nothing to share through
     const local = device('local', 'ada')

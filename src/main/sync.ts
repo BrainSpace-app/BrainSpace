@@ -51,6 +51,8 @@ interface StoredPlace {
   lastSync: number | null
   /** Whether the target is encrypted, kept also when the vault key is in the keychain. */
   encrypted?: boolean
+  /** On a sync server: the public keys of the users this device shared with, by name, to notice when one changes. */
+  pins?: Record<string, string>
 }
 
 interface Stored {
@@ -653,16 +655,36 @@ export class SyncController {
     const side = this.live.server.server
     if (!side) throw new Error(NO_SERVER)
     if (name.trim().toLowerCase() === side.user) throw new Error('That is you.')
-    const { name: found, fingerprint } = await lookUp(side.client, name)
-    return { name: found, fingerprint }
+    const person = await lookUp(side.client, name)
+    const pinned = this.config.server?.pins?.[person.name]
+    return { name: person.name, fingerprint: person.fingerprint, previous: pinned && pinned !== person.publicKey ? await fingerprint(pinned) : null }
   }
 
-  async share(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>): Promise<SyncShare> {
+  private pin(name: string, publicKey: string): void {
+    const pins = this.config.server?.pins ?? {}
+    if (pins[name] !== publicKey) this.save('server', { pins: { ...pins, [name]: publicKey } })
+  }
+
+  /** A key that differs from the one this device knew is refused: the server may have swapped it. */
+  private readonly samePin = (name: string, publicKey: string): Promise<void> => {
+    const pinned = this.config.server?.pins?.[name]
+    if (pinned && pinned !== publicKey) {
+      return Promise.reject(new Error(`The sync server now gives another key for ${name} than when you shared with them. Share with them again after comparing the code with them.`))
+    }
+    if (!pinned) this.pin(name, publicKey)
+    return Promise.resolve()
+  }
+
+  /** Shares a deck with the user whose key has the code `confirmed`, the one the user was shown and compared. */
+  async share(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string): Promise<SyncShare> {
     const found = await this.sharing(deckId)
     if (typeof found === 'string') throw new Error(found)
     // what is here goes to the server first, so the other user gets all of it
     await this.now(['server'])
-    await share(found.side.client, found.side.codec, found.doc, name, role)
+    await share(found.side.client, found.side.codec, found.doc, name, role, async (user, publicKey) => {
+      if ((await fingerprint(publicKey)) !== confirmed) throw new Error(`The sync server gave another key for ${user} than the one shown. Look them up again.`)
+      this.pin(user, publicKey)
+    })
     return this.shareInfo(deckId)
   }
 
@@ -676,7 +698,7 @@ export class SyncController {
       await this.now(['server'])
       return { available: false, reason: 'You left this deck. What you have of it stays on this device as your own copy.', me: side.user, role: null, members: [] }
     }
-    await unshare(side.client, side.codec, side.user, doc, name)
+    await unshare(side.client, side.codec, side.user, doc, name, this.samePin)
     // everything again under the new key, in place of what the removed user could read
     await this.now(['server'])
     const state = this.engine.state(doc)
