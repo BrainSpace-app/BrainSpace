@@ -10,7 +10,7 @@ import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
 import { dialogFileTypes } from './fileDialog'
-import { TOPIC_RESOLUTION } from './cardGraph'
+import { topicResolution } from './cardGraph'
 import { WORDS, type GraphMethods } from './graphMethods'
 import { heicToJpeg } from './heic'
 import type { MediaStore } from './media'
@@ -167,7 +167,7 @@ export function createHandlers(
   handle('cards:graph', (deckId: number | null, method: string = WORDS, request: GraphRequest = {}) =>
     graphMethods
       .graph(service, deckId, method, (progress) => emit('graph:progress', progress), {
-        resolution: TOPIC_RESOLUTION[request.topicSize ?? 'medium'] ?? TOPIC_RESOLUTION.medium,
+        resolution: topicResolution(request.topicSize),
         ignoredWords: Array.isArray(request.ignoredWords) ? request.ignoredWords.filter((w) => typeof w === 'string') : []
       })
       .then((graph) => service.rememberGraph(deckId, graph))

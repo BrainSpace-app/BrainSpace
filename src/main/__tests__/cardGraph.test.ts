@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildCardGraph, buildCardGraphAsync, fieldText, stem, words, type GraphCard } from '../cardGraph'
+import { TOPIC_RESOLUTION, buildCardGraph, buildCardGraphAsync, fieldText, stem, topicResolution, words, type GraphCard } from '../cardGraph'
 
 let nextId = 1
 const card = (front: string, back: string, tags = '', deckId = 1): GraphCard => ({ id: nextId++, deckId, front, back, tags })
@@ -322,5 +322,13 @@ describe('buildCardGraphAsync', () => {
     let pauses = 0
     await buildCardGraphAsync(cards, {}, undefined, () => Promise.resolve(void pauses++))
     expect(pauses).toBe(0)
+  })
+})
+
+describe('topicResolution', () => {
+  it('takes the three topic sizes, and medium for anything else', () => {
+    expect(topicResolution('small')).toBe(TOPIC_RESOLUTION.small)
+    expect(topicResolution('large')).toBe(TOPIC_RESOLUTION.large)
+    for (const other of ['constructor', 'toString', undefined, 3]) expect(topicResolution(other)).toBe(TOPIC_RESOLUTION.medium)
   })
 })

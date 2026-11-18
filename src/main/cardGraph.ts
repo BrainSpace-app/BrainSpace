@@ -51,6 +51,10 @@ export const GRAPH_DEFAULTS: GraphOptions = {
 /** The resolutions for the topic sizes the window offers (topics of about 20, 13 and 8 cards, half of them smaller). */
 export const TOPIC_RESOLUTION: Record<TopicSize, number> = { large: 0.008, medium: 0.02, small: 0.05 }
 
+/** The resolution for a topic size the window sent; anything else (also "constructor") is medium. */
+export const topicResolution = (size: unknown): number =>
+  typeof size === 'string' && Object.hasOwn(TOPIC_RESOLUTION, size) ? TOPIC_RESOLUTION[size as TopicSize] : TOPIC_RESOLUTION.medium
+
 /** The groups of topics are found at this share of the topics' resolution: coarser, so several topics make one. */
 const GROUP_RESOLUTION = 0.25
 
