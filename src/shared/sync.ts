@@ -55,8 +55,13 @@ export interface SyncPlaceStatus {
   fingerprint: string | null
   /** What other devices wrote that could not be used here and was left out, described for the user. */
   skipped: string[]
-  /** The place's keys are in the database on this device, as there is no keychain to use: a copy of the file opens them. */
-  secretsInDatabase: boolean
+  /**
+   * What has to be entered after a start before syncing goes on, on a device without a keychain: BrainSpace does not
+   * keep passwords, keys or sign-ins anywhere else. Null when nothing is missing.
+   */
+  locked: { syncPassword: boolean; webdavPassword: boolean } | null
+  /** There is no keychain to use, so the place is unlocked after each start. */
+  asksAfterStart: boolean
 }
 
 export type SyncStatus = Record<SyncPlace, SyncPlaceStatus>

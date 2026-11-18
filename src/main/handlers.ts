@@ -225,6 +225,7 @@ export function createHandlers(
   handle('sync:connect', (input: SyncConnect) => sync.connect(input))
   handle('sync:now', () => sync.now())
   handle('sync:changePassword', (place: SyncPlace, password: string) => sync.changePassword(place, password))
+  handle('sync:unlock', (place: SyncPlace, input: { password: string | null; webdavPassword: string | null }) => sync.unlock(place, input))
   handle('sync:disconnect', (place: SyncPlace) => sync.disconnect(place))
   handle('sync:serverInfo', (address: string) => sync.serverInfo(address))
   handle('sync:signIn', (address: string, how: 'window' | 'browser') => sync.signIn(address, how))

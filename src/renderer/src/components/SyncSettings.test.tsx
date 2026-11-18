@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
 import { SyncSettings } from './SyncSettings'
 
-const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], secretsInDatabase: false }
+const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false }
 const OFF: SyncStatus = { cloud: NONE, server: NONE }
 const SERVER = { kind: 'server' as const, url: 'https://sync.example.org', user: 'ada' }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
@@ -95,13 +95,22 @@ describe('the Sync settings', () => {
     expect(host.textContent).toContain('Keeps your decks')
   })
 
-  it('warns when the keys are kept in the database for want of a keychain', async () => {
+  it('asks for the sync password after a start on a device without a keychain', async () => {
     act(() => root.unmount())
-    api.syncStatus.mockResolvedValue({ ...OFF, cloud: { ...NONE, target: FOLDER, encrypted: true, state: 'idle', lastSync: 1, secretsInDatabase: true } })
+    const place = { ...NONE, target: FOLDER, encrypted: true, state: 'idle' as const, lastSync: 1, asksAfterStart: true }
+    api.syncStatus.mockResolvedValue({ ...OFF, cloud: { ...place, locked: { syncPassword: true, webdavPassword: false } } })
+    api.syncUnlock = vi.fn(() => Promise.resolve({ ...OFF, cloud: { ...place, locked: null } }))
     root = createRoot(host)
     act(() => root.render(<SyncSettings notify={() => {}} />))
     await flush()
-    expect(host.textContent).toContain('This device has no keychain that BrainSpace can use')
+    expect(host.textContent).toContain('BrainSpace keeps no passwords on this device')
+    expect(host.querySelector('input[placeholder="WebDAV password"]')).toBeNull()
+    expect(button('Unlock').disabled).toBe(true)
+    await type('Sync password or recovery key', 'correct horse battery')
+    await click('Unlock')
+    expect(api.syncUnlock).toHaveBeenCalledWith('cloud', { password: 'correct horse battery', webdavPassword: null })
+    expect(host.textContent).not.toContain('BrainSpace keeps no passwords on this device')
+    expect(host.textContent).toContain('after each start it asks for the sync password')
   })
 
   it('signs in to a BrainSpace server and sets the sync password there', async () => {

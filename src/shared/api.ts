@@ -504,6 +504,8 @@ export interface BrainSpaceApi {
   syncNow(): Promise<SyncStatus>
   /** Sets another sync password on an encrypted target; the recovery key and the other devices keep working. */
   syncChangePassword(place: SyncPlace, password: string): Promise<SyncStatus>
+  /** After a start on a device without a keychain: the sync password (or recovery key), and the WebDAV password where it is asked for. */
+  syncUnlock(place: SyncPlace, input: { password: string | null; webdavPassword: string | null }): Promise<SyncStatus>
   /** Ends sync on this device; the data here and on the target stays. */
   syncDisconnect(place: SyncPlace): Promise<SyncStatus>
   /** Asks a BrainSpace sync server what it is and how one signs in. */

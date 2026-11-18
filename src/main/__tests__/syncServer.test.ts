@@ -72,8 +72,10 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     const connected = await a.sync.connect({ target: found.target, password: 'the sync password' })
     expect(connected.recoveryKey).toMatch(/^([0-9A-Z]{4}-){12}[0-9A-Z]{4}$/)
     expect(connected.status.server).toMatchObject({ target: { kind: 'server', url: server.url, user: 'eve' }, encrypted: true, state: 'idle', error: null, pending: false })
-    // the tokens stay in the main process
-    expect(JSON.stringify(connected.status)).not.toContain((a.service.settings()[SYNC_SETTING] as { server: { tokens: { refresh: string } } }).server.tokens.refresh)
+    // the tokens stay in the main process, and out of the database
+    const { refresh } = (a.sync as unknown as { config: { server: { tokens: { refresh: string } } } }).config.server.tokens
+    expect(JSON.stringify(connected.status)).not.toContain(refresh)
+    expect(JSON.stringify(a.service.settings()[SYNC_SETTING])).not.toContain(refresh)
 
     const b = device('a2', 'eve')
     const again = await b.sync.signIn(server.url, 'browser')
@@ -94,7 +96,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     expect(fronts(c)).toEqual(['from the first device'])
 
     // disconnecting signs the device out: its tokens no longer work
-    const { tokens } = (a.service.settings()[SYNC_SETTING] as { server: { tokens: { access: string } } }).server
+    const { tokens } = (a.sync as unknown as { config: { server: { tokens: { access: string } } } }).config.server
     expect((await a.sync.disconnect('server')).server).toMatchObject({ target: null, state: 'off' })
     expect((await fetch(`${server.url}/api/v1/me`, { headers: { Authorization: `Bearer ${tokens.access}` } })).status).toBe(401)
     expect(fronts(a)).toEqual(['from the first device'])
@@ -224,6 +226,9 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await ada.sync.stop()
     ada.service.setSetting(SYNC_SETTING, { ...settings, server: { ...settings.server, pins: { bob: 'BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } } })
     const later = device('s-ada', 'ada')
+    // without a keychain the sync password opens the sign-in again, without signing in anew
+    expect(later.sync.status().server.locked).toEqual({ syncPassword: true, webdavPassword: false })
+    expect((await later.sync.unlock('server', { password: 'the sync password', webdavPassword: null })).server).toMatchObject({ locked: null, error: null })
     expect((await later.sync.sharePerson('bob')).previous).toMatch(/^([0-9A-F]{4}-){7}[0-9A-F]{4}$/)
     // sharing after comparing the code trusts the key again
     await later.sync.share(later.service.createDeck('Biology').id, 'bob', 'read', bobs.fingerprint)
