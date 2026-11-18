@@ -1,7 +1,8 @@
-// Speaking, in one of three ways (see VoiceEngine): OpenAI's text to speech, played here; the macOS system voice
-// (Siri's, if chosen), through `say` in the main process; or the voices apps may use directly (speechSynthesis).
+import type { DialogClient } from './client'
+import type { DialogConfig } from './types'
 
-import type { DialogConfig } from '../../shared/dialog'
+// Speaking, in one of three ways (see VoiceEngine): OpenAI's text to speech, played here; the macOS system voice
+// (Siri's, if chosen), through `say` in the plug-in's script; or the voices apps may use directly (speechSynthesis).
 
 let voices: SpeechSynthesisVoice[] = []
 
@@ -55,15 +56,20 @@ let playing: { audio: HTMLAudioElement; done: () => void } | null = null
 /** Counts calls, so a stop also drops speech that is still being fetched. */
 let generation = 0
 
+const mp3Blob = (base64: string): Blob => {
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+  return new Blob([bytes], { type: 'audio/mpeg' })
+}
+
 /** Says `text`; resolves when it has been said or `stopSpeaking` interrupted it. */
-export async function speak(text: string, language: string, config: DialogConfig): Promise<void> {
-  stopSpeaking()
+export async function speak(client: DialogClient, text: string, language: string, config: DialogConfig): Promise<void> {
+  stopSpeaking(client)
   const mine = ++generation
-  if (config.engine === 'system') return window.api.dialogSay(text, config.rate)
+  if (config.engine === 'system') return client.say(text, config.rate)
   if (config.engine === 'openai') {
-    const mp3 = await window.api.dialogVoice(text)
+    const mp3 = await client.voice(text)
     if (mine !== generation) return
-    const url = URL.createObjectURL(new Blob([mp3 as BlobPart], { type: 'audio/mpeg' }))
+    const url = URL.createObjectURL(mp3Blob(mp3))
     const audio = new Audio(url)
     audio.playbackRate = config.rate
     await new Promise<void>((resolve) => {
@@ -97,12 +103,12 @@ function speakWithBrowser(text: string, language: string, voice: string | null, 
   })
 }
 
-export function stopSpeaking(): void {
+export function stopSpeaking(client: DialogClient): void {
   generation++
   speechSynthesis.cancel()
   if (playing) {
     playing.audio.pause()
     playing.done()
   }
-  void window.api.dialogStopSaying()
+  client.stopSaying().catch(() => {})
 }

@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Counts, StudyItem } from '../../../shared/api'
-import { DIALOG_LANGUAGES, imagesIn, type DialogExchange, type DialogGrade, type DialogLanguage, type DialogQuestion, type DialogStatus } from '../../../shared/dialog'
-import type { Rating } from '../../../shared/scheduler'
-import { CardContent } from '../components/CardContent'
-import { CountChips } from '../components/CountChips'
-import { loadVoices, localeOf, speak, stopSpeaking } from '../speech'
-import { errorMessage, type Notify } from '../util'
-import '../dialog.css'
+import type { Counts, StudyItem } from '../../../src/shared/api'
+import { imageRefs } from '../../../src/shared/cardHtml'
+import type { Rating } from '../../../src/shared/scheduler'
+import type { PageProps, PluginUiApi } from '../../../src/shared/pluginUi'
+import { CardContent } from '@/components/CardContent'
+import { Button } from '@/components/shadcn/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/shadcn/select'
+import { errorMessage } from '@/util'
+import { dialogClient } from './client'
+import styles from './dialog.module.css'
+import { loadVoices, localeOf, speak, stopSpeaking } from './speech'
+import { DIALOG_LANGUAGES, type DialogExchange, type DialogGrade, type DialogLanguage, type DialogQuestion, type DialogStatus } from './types'
 
-// The dialog mode: the app reads each due card aloud as a question (worded by an OpenAI model), listens to the
-// answer with macOS speech recognition, grades it, says what was right or missing, and schedules the card with
-// that grade. The grade can be changed with the buttons until the next card starts.
+// The dialog mode: reads each due card aloud as a question (worded by an OpenAI model), listens to the answer with
+// macOS speech recognition, grades it, says what was right or missing, and schedules the card with that grade. The
+// grade can be changed with the buttons until the next card starts.
 
 /** "selfgrade": the answer is an image the model does not see, so the student grades it. */
 type Phase = 'starting' | 'thinking' | 'speaking' | 'listening' | 'grading' | 'feedback' | 'selfgrade' | 'paused' | 'done' | 'error'
@@ -43,7 +47,7 @@ const PHASE_LABEL: Record<Phase, string> = {
 }
 
 /** Spoken commands instead of an answer. */
-function commandOf(answer: string): 'repeat' | 'stop' | null {
+export function commandOf(answer: string): 'repeat' | 'stop' | null {
   const a = answer.trim().toLowerCase().replace(/[.!?,]/g, '')
   if (/^(wiederholen|wiederhole|nochmal|noch mal|noch einmal|bitte wiederholen|repeat|repeat that|say that again|again please)$/.test(a)) return 'repeat'
   if (/^(stopp|stop|beenden|ende|aufhören|end|quit)$/.test(a)) return 'stop'
@@ -51,7 +55,7 @@ function commandOf(answer: string): 'repeat' | 'stop' | null {
 }
 
 /** A spoken grade, when grading oneself. */
-function ratingOf(said: string): Rating | null {
+export function ratingOf(said: string): Rating | null {
   const a = said.trim().toLowerCase()
   if (/\b(nochmal|noch mal|again|falsch|wrong|nicht gewusst|keine ahnung)\b/.test(a)) return 1
   if (/\b(schwer|hard|teilweise|halb|partly)\b/.test(a)) return 2
@@ -74,22 +78,12 @@ const ALL_DONE: Record<string, string> = {
   en: "That's everything for today. Well done!"
 }
 
-export function Dialog({
-  deckId,
-  deckName,
-  onDone,
-  onSettings,
-  onChanged,
-  notify
-}: {
-  deckId: number
-  deckName: string
-  onDone: () => void
-  onSettings: () => void
-  /** Called after a card was answered, so deck counts can be refreshed. */
-  onChanged: () => void
-  notify: Notify
-}) {
+const DEFAULT_LANGUAGE = 'default'
+
+export function DialogPage({ api, host, params }: PageProps & { api: PluginUiApi }) {
+  const deckId = Number(params.deckId)
+  const deckName = host.decks.find((d) => d.id === deckId)?.name ?? ''
+  const client = useRef(dialogClient(api)).current
   const [status, setStatus] = useState<DialogStatus | null>(null)
   const [phase, setPhase] = useState<Phase>('starting')
   const [error, setError] = useState('')
@@ -121,13 +115,9 @@ export function Dialog({
   const history = useRef<DialogExchange[]>([])
   const log = useRef<HTMLDivElement>(null)
 
-  const say = (who: Turn['who'], text: string, r?: Rating): void =>
-    setTurns((t) => [...t, { id: nextTurn.current++, who, text, rating: r }])
+  const say = (who: Turn['who'], text: string, r?: Rating): void => setTurns((t) => [...t, { id: nextTurn.current++, who, text, rating: r }])
 
-  const talk = (text: string): Promise<void> => {
-    const s = statusRef.current!
-    return speak(text, language.current, s)
-  }
+  const talk = (text: string): Promise<void> => speak(client, text, language.current, statusRef.current!)
 
   /** Asks the card until it has an answer; null when the run was stopped. */
   async function askCard(token: number, card: StudyItem, q: DialogQuestion): Promise<Rating | null> {
@@ -140,13 +130,13 @@ export function Dialog({
       setPhase('listening')
       setHeard('')
       override.current = null
-      let answer = await window.api.dialogListen(localeOf(q.language))
+      let answer = await client.listen(localeOf(q.language))
       setHeard('')
       if (!alive()) return null
       if (override.current !== null) answer = override.current
       const command = override.current === null ? commandOf(answer) : null
       if (command === 'stop') {
-        onDone()
+        host.closePage()
         return null
       }
       if (command === 'repeat') continue
@@ -156,9 +146,9 @@ export function Dialog({
         continue
       }
       say('you', answer.trim() || '…')
-      const hasImages = imagesIn(card.card.front + card.card.back).length > 0
+      const hasImages = imageRefs(card.card.front + card.card.back).length > 0
       // the answer is (partly) an image the model is not shown: the student grades it
-      if (imagesIn(card.card.back).length > 0 && !statusRef.current!.sendImages) {
+      if (imageRefs(card.card.back).length > 0 && !statusRef.current!.sendImages) {
         setShowCard(true)
         const r = await gradeYourself(token, q.language)
         if (r === null) return null
@@ -167,7 +157,7 @@ export function Dialog({
         return r
       }
       setPhase('grading')
-      const g = await window.api.dialogGrade(card.card.id, q.question, answer)
+      const g = await client.grade(card.card.id, q.question, answer)
       if (!alive()) return null
       setGrade(g)
       setChosen(g.rating)
@@ -198,7 +188,7 @@ export function Dialog({
     await talk(SELF_GRADE[lang] ?? SELF_GRADE.en)
     for (let tries = 0; alive() && !picked.current; tries++) {
       // after two tries without a grade it was heard, only the buttons are left
-      const said = tries < 2 ? await window.api.dialogListen(localeOf(lang)) : await new Promise<string>((r) => (skipPause.current = () => r('')))
+      const said = tries < 2 ? await client.listen(localeOf(lang)) : await new Promise<string>((r) => (skipPause.current = () => r('')))
       if (!alive()) return null
       if (picked.current) break
       const r = ratingOf(said)
@@ -215,7 +205,7 @@ export function Dialog({
     const alive = (): boolean => run.current === token
     try {
       for (;;) {
-        const session = await window.api.study(deckId)
+        const session = await api.app.study(deckId)
         if (!alive()) return
         setCounts(session.counts)
         if (!session.item) {
@@ -233,7 +223,7 @@ export function Dialog({
         setPhase('thinking')
         let q = questions.current.get(card.card.id)
         if (!q) {
-          q = await window.api.dialogQuestion(card.card.id, deckId, history.current.slice(-6))
+          q = await client.question(card.card.id, deckId, history.current.slice(-6))
           questions.current.set(card.card.id, q)
           if (!alive()) return
           say('tutor', q.question)
@@ -241,10 +231,10 @@ export function Dialog({
         language.current = q.language
         const r = await askCard(token, card, q)
         if (r === null || !alive()) return
-        const { leech } = await window.api.answer(card.card.id, r, Date.now() - shownAt)
-        if (leech) notify('Leech: this card keeps being forgotten, so it got the tag “leech”.')
+        const { leech } = await api.app.answer(card.card.id, r, Date.now() - shownAt)
+        if (leech) host.notify('Leech: this card keeps being forgotten, so it got the tag “leech”.')
         questions.current.delete(card.card.id)
-        onChanged()
+        void host.reload()
       }
     } catch (e) {
       if (!alive()) return
@@ -260,21 +250,21 @@ export function Dialog({
 
   const halt = (): void => {
     run.current++
-    stopSpeaking()
-    void window.api.dialogStopListening()
+    stopSpeaking(client)
+    client.stopListening().catch(() => {})
   }
 
   useEffect(() => {
     let live = true
     void (async () => {
-      const [s, own] = await Promise.all([window.api.dialogStatus(), window.api.dialogDeckLanguage(deckId), loadVoices()])
+      const [s, own] = await Promise.all([client.status(), client.deckLanguage(deckId), loadVoices()])
       if (!live) return
       setDeckLanguage(own)
       statusRef.current = s
       setStatus(s)
       if (s.hasKey && s.speechAvailable) start()
-    })().catch((e) => notify(errorMessage(e), 'error'))
-    const off = window.api.onDialogListening((e) => {
+    })().catch((e) => host.notify(errorMessage(e), 'error'))
+    const off = client.onListening((e) => {
       if (e.type === 'partial') setHeard(e.text)
     })
     return () => {
@@ -282,6 +272,8 @@ export function Dialog({
       off()
       halt()
     }
+    // a new run starts only for another deck
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deckId])
 
   useEffect(() => {
@@ -291,11 +283,11 @@ export function Dialog({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.target as HTMLElement).tagName === 'INPUT') return
-      if (e.key === 'Escape') onDone()
+      if (e.key === 'Escape') host.closePage()
       else if ((phase === 'feedback' || phase === 'selfgrade') && ['1', '2', '3', '4'].includes(e.key)) choose(Number(e.key) as Rating)
       else if (e.key === ' ' && phase === 'listening') {
         e.preventDefault()
-        void window.api.dialogStopListening()
+        client.stopListening().catch(() => {})
       }
     }
     window.addEventListener('keydown', onKey)
@@ -307,14 +299,28 @@ export function Dialog({
     rating.current = r
     setChosen(r)
     picked.current = true
-    stopSpeaking()
+    stopSpeaking(client)
     skipPause.current()
-    if (phase === 'selfgrade') void window.api.dialogStopListening()
+    if (phase === 'selfgrade') client.stopListening().catch(() => {})
   }
 
   const answerWith = (text: string): void => {
     override.current = text
-    void window.api.dialogStopListening()
+    client.stopListening().catch(() => {})
+  }
+
+  const changeLanguage = (value: string): void => {
+    const next = value === DEFAULT_LANGUAGE ? null : (value as DialogLanguage)
+    setDeckLanguage(next)
+    void (async () => {
+      await client.setDeckLanguage(deckId, next)
+      // ask the current card again, in the new language
+      questions.current.clear()
+      if (phase !== 'done') {
+        halt()
+        start()
+      }
+    })()
   }
 
   if (!status) return <div className="page" />
@@ -326,22 +332,19 @@ export function Dialog({
           <h2>Dialog mode needs a little setup</h2>
           {!status.hasKey && (
             <p className="muted">
-              The questions are worded and your answers checked by an OpenAI model. Add your own API key in Settings ›
-              Dialog mode.
+              The questions are worded and your answers checked by an OpenAI model. Add your own API key in Settings › Dialog mode.
             </p>
           )}
           {!status.speechAvailable && (
             <p className="muted">
-              Speech recognition uses macOS's own. Its helper is built with the Xcode command line tools (pnpm native).
+              Speech recognition uses macOS’s own. Its helper is built with the plug-in on a Mac with the Xcode command line tools (pnpm plugins:build).
             </p>
           )}
           <div className="row-actions">
-            <button onClick={onDone}>Back to deck</button>
-            {!status.hasKey && (
-              <button className="primary" onClick={onSettings}>
-                Open Settings
-              </button>
-            )}
+            <Button variant="outline" onClick={() => host.closePage()}>
+              Back to deck
+            </Button>
+            {!status.hasKey && <Button onClick={() => host.openSettings()}>Open Settings</Button>}
           </div>
         </div>
       </div>
@@ -349,95 +352,90 @@ export function Dialog({
   }
 
   const busy = phase !== 'paused' && phase !== 'done' && phase !== 'error'
+  const defaultLabel = DIALOG_LANGUAGES.find(([l]) => l === status.language)?.[1]
   return (
-    <div className="page study dialog-mode">
+    <div className={`page study ${styles.mode}`}>
       <header className="study-header">
         <div>
           <h1>{deckName}</h1>
-          {counts && <CountChips counts={counts} active={item?.queue} />}
+          {counts && (
+            <div className="counts">
+              {([['new', 'New'], ['learning', 'Learning'], ['review', 'Due']] as const).map(([key, label]) => (
+                <div key={key} className={`count ${key} ${item?.queue === key ? 'active' : ''}`}>
+                  <b>{counts[key]}</b>
+                  <span>{label}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
         <div className="row-actions">
-          <select
-            className="dialog-language"
-            title="The language this deck is asked in (its subdecks too)"
-            value={deckLanguage ?? ''}
-            onChange={(e) => {
-              const next = (e.target.value || null) as DialogLanguage | null
-              setDeckLanguage(next)
-              void (async () => {
-                await window.api.dialogSetDeckLanguage(deckId, next)
-                // ask the current card again, in the new language
-                questions.current.clear()
-                if (phase !== 'done') {
-                  halt()
-                  start()
-                }
-              })()
-            }}
-          >
-            <option value="">Language: default ({DIALOG_LANGUAGES.find(([l]) => l === status.language)?.[1]})</option>
-            {DIALOG_LANGUAGES.map(([l, label]) => (
-              <option key={l} value={l}>
-                {label}
-              </option>
-            ))}
-          </select>
+          <Select value={deckLanguage ?? DEFAULT_LANGUAGE} onValueChange={changeLanguage}>
+            <SelectTrigger className={styles.language} title="The language this deck is asked in (its subdecks too)">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={DEFAULT_LANGUAGE}>Language: default ({defaultLabel})</SelectItem>
+              {DIALOG_LANGUAGES.map(([l, label]) => (
+                <SelectItem key={l} value={l}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {busy ? (
-            <button
+            <Button
+              variant="outline"
               onClick={() => {
                 halt()
                 setPhase('paused')
               }}
             >
               Pause
-            </button>
+            </Button>
           ) : (
-            phase === 'paused' && (
-              <button className="primary" onClick={start}>
-                Continue
-              </button>
-            )
+            phase === 'paused' && <Button onClick={start}>Continue</Button>
           )}
-          <button onClick={onDone} title="Stop and go back to the deck (Esc)">
+          <Button variant="outline" onClick={() => host.closePage()} title="Stop and go back to the deck (Esc)">
             End
-          </button>
+          </Button>
         </div>
       </header>
 
-      <div className={`dialog-stage ${phase}`}>
-        <div className="orb" aria-hidden="true">
+      <div className={`${styles.stage} ${styles[phase]}`}>
+        <div className={styles.orb} aria-hidden="true">
           <span />
           <span />
           <span />
         </div>
-        <p className="dialog-phase">{PHASE_LABEL[phase]}</p>
+        <p className={styles.phase}>{PHASE_LABEL[phase]}</p>
         {phase === 'error' && (
           <>
-            <p className="dialog-error">{error}</p>
-            <button className="primary" onClick={start}>
-              Try again
-            </button>
+            <p className={styles.errorText}>{error}</p>
+            <Button onClick={start}>Try again</Button>
           </>
         )}
       </div>
 
-      <div className="dialog-log" ref={log}>
-        {turns.length === 0 && <p className="muted dialog-hint">Say “repeat” to hear a question again, or “stop” to end.</p>}
+      <div className={styles.log} ref={log}>
+        {turns.length === 0 && <p className={`muted ${styles.hint}`}>Say “repeat” to hear a question again, or “stop” to end.</p>}
         {turns.map((t) => (
-          <div key={t.id} className={`bubble ${t.who}`}>
-            {t.rating && <span className={`grade r${t.rating}`}>{RATINGS[t.rating - 1].label}</span>}
+          <div key={t.id} className={`${styles.bubble} ${styles[t.who]}`}>
+            {t.rating && <span className={`${styles.grade} ${styles[`r${t.rating}`]}`}>{RATINGS[t.rating - 1].label}</span>}
             {t.text}
           </div>
         ))}
-        {phase === 'listening' && <div className="bubble you live">{heard || '…'}</div>}
+        {phase === 'listening' && <div className={`${styles.bubble} ${styles.you} ${styles.live}`}>{heard || '…'}</div>}
       </div>
 
       {phase === 'listening' && (
-        <div className="dialog-controls">
-          <button className="primary" onClick={() => void window.api.dialogStopListening()} title="Space">
+        <div className={styles.controls}>
+          <Button onClick={() => void client.stopListening()} title="Space">
             Done answering
-          </button>
-          <button onClick={() => answerWith("I don't know")}>I don't know</button>
+          </Button>
+          <Button variant="outline" onClick={() => answerWith("I don't know")}>
+            I don't know
+          </Button>
           <input
             value={typed}
             placeholder="…or type your answer and press Enter"
@@ -452,8 +450,8 @@ export function Dialog({
         </div>
       )}
 
-      {item && imagesIn(item.card.front).length > 0 && ['thinking', 'speaking', 'listening'].includes(phase) && (
-        <div className="flashcard small">
+      {item && imageRefs(item.card.front).length > 0 && ['thinking', 'speaking', 'listening'].includes(phase) && (
+        <div className={`flashcard ${styles.card}`}>
           <CardContent content={item.card.front} side="front" />
         </div>
       )}
@@ -462,18 +460,18 @@ export function Dialog({
         <>
           <div className="answer-buttons">
             {RATINGS.map(({ rating: r, label }) => (
-              <button key={r} className={`answer r${r} ${chosen === r ? 'chosen' : ''}`} onClick={() => choose(r)}>
+              <button key={r} className={`answer r${r} ${chosen === r ? styles.chosen : ''}`} onClick={() => choose(r)}>
                 <small>{item.intervals[r - 1]}</small>
                 <span>{label}</span>
                 <kbd>{r}</kbd>
               </button>
             ))}
           </div>
-          <button className="link-button" onClick={() => setShowCard(!showCard)}>
+          <Button variant="link" className={styles.center} onClick={() => setShowCard(!showCard)}>
             {showCard ? 'Hide the card' : 'Show the card'}
-          </button>
+          </Button>
           {showCard && (
-            <div className="flashcard small">
+            <div className={`flashcard ${styles.card}`}>
               <CardContent content={item.card.front} side="front" />
               <hr />
               <CardContent content={item.card.back} side="back" />
@@ -483,10 +481,8 @@ export function Dialog({
       )}
 
       {phase === 'done' && (
-        <div className="row-actions center">
-          <button className="primary" onClick={onDone}>
-            Back to deck
-          </button>
+        <div className={`row-actions ${styles.center}`}>
+          <Button onClick={() => host.closePage()}>Back to deck</Button>
         </div>
       )}
     </div>

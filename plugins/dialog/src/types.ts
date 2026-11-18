@@ -1,8 +1,3 @@
-import { imageRefs } from './cardHtml'
-
-/** The dialog mode: the app asks each card aloud, listens to the answer and grades it with an OpenAI model. */
-
-/** Offered in Settings; any other model id can be entered there too. */
 export const DIALOG_MODELS: [id: string, label: string][] = [
   ['gpt-5.4-nano', 'gpt-5.4-nano · fastest, cheapest'],
   ['gpt-5.4-mini', 'gpt-5.4-mini · better grading'],
@@ -35,7 +30,12 @@ export const DIALOG_LANGUAGES: [DialogLanguage, string][] = [
 
 /** The English name, to tell the model. */
 export const LANGUAGE_NAMES: Record<string, string> = {
-  de: 'German', en: 'English', fr: 'French', es: 'Spanish', it: 'Italian', nl: 'Dutch'
+  de: 'German',
+  en: 'English',
+  fr: 'French',
+  es: 'Spanish',
+  it: 'Italian',
+  nl: 'Dutch'
 }
 
 /**
@@ -80,15 +80,22 @@ export interface DialogConfig {
   sendImages: boolean
 }
 
-/** The image files in a card field, however their src is written. */
-export const imagesIn = imageRefs
+export const DEFAULT_DIALOG: DialogConfig = {
+  model: 'gpt-5.4-nano',
+  engine: 'openai',
+  openaiVoice: 'coral',
+  language: 'auto',
+  voice: null,
+  rate: 1,
+  sendImages: false
+}
 
-/** What the UI sees: never the key itself. */
+/** What the window sees: never the key itself. */
 export interface DialogStatus extends DialogConfig {
   hasKey: boolean
   /** The key's last four characters, to recognize it. */
   keyEnd: string | null
-  /** Whether macOS speech recognition is available (the helper was built). */
+  /** Whether macOS speech recognition is available (the helper was built and this is a Mac). */
   speechAvailable: boolean
 }
 
@@ -106,5 +113,5 @@ export interface DialogGrade {
   feedback: string
 }
 
-/** Sent while listening. */
+/** Sent while listening, as the plug-in's `listening` event. */
 export type ListenEvent = { type: 'ready' } | { type: 'partial'; text: string }
