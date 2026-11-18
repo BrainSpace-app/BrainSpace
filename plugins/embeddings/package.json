@@ -1,0 +1,11 @@
+{
+  "name": "@brainspace/plugin-embeddings",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BrainSpace plug-in: compares cards by meaning with a Sentence-BERT model (see specs/embedding-plugin.md)",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "dependencies": {
+    "@huggingface/transformers": "3.7.5"
+  }
+}

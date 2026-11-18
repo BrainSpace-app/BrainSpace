@@ -107,6 +107,95 @@ export interface CardRecord extends CardView {
   lapses: number
 }
 
+/** A card in the card graph. */
+export interface CardGraphNode {
+  id: number
+  deckId: number
+  /** The start of the card's front as plain text. */
+  label: string
+  /** The topic's id, or null for a card that is like no other. */
+  topic: number | null
+}
+
+/** Two similar cards (by card id), with their similarity from 0 to 1. */
+export interface CardGraphEdge {
+  source: number
+  target: number
+  similarity: number
+}
+
+/** A group of similar cards, named by the words that set it apart from the other topics. */
+export interface CardGraphTopic {
+  /** The same as the last time the graph was shown, for a topic of mostly the same cards (main/graphMemory.ts). */
+  id: number
+  words: string[]
+  size: number
+  /** The group of topics it belongs to, or null when it is in none with other topics. */
+  group: number | null
+}
+
+/** Topics linked to each other a lot, the level above them: named like a topic, apart from the other groups. */
+export interface CardGraphGroup {
+  /** The same as the last time the graph was shown, as far as its topics are (main/graphMemory.ts). */
+  id: number
+  words: string[]
+  /** Its cards. */
+  size: number
+  /** Its topics, at least two. */
+  topics: number
+}
+
+/** Which cards are alike, and the topics and groups of topics they form. */
+export interface CardGraph {
+  nodes: CardGraphNode[]
+  edges: CardGraphEdge[]
+  topics: CardGraphTopic[]
+  groups: CardGraphGroup[]
+}
+
+/** The card graph as the window gets it: with the method that made it, and why it is not the one asked for. */
+export interface CardGraphResult extends CardGraph {
+  method: string
+  /** Set when the chosen method failed and the graph fell back to words (TF-IDF). */
+  notice: string | null
+  /** Where the window last laid out the topics' discs, by topic id: it starts from there (empty the first time). */
+  positions: GraphPositions
+}
+
+/** How large the card graph's topics are: how finely it splits the cards. */
+export type TopicSize = 'large' | 'medium' | 'small'
+
+/** What the window asks of the card graph besides the deck and method. */
+export interface GraphRequest {
+  topicSize?: TopicSize
+  /** Words to leave out, e.g. course names (the user's list): not in names, nor in comparing by words. */
+  ignoredWords?: string[]
+}
+
+/** Topic id → the place of its disc in the card graph's layout. */
+export type GraphPositions = Record<string, [number, number]>
+
+/** A way to compare cards: by words (built in), or a plug-in's, e.g. by meaning with Sentence-BERT. */
+/** The card graph's built-in method, comparing cards by their words (src/main/graphMethods.ts). */
+export const WORDS_METHOD = 'tfidf'
+
+export interface GraphMethod {
+  /** "tfidf", or "<plug-in id>/<method id>". */
+  id: string
+  label: string
+  /** Whether using it downloads nothing first. */
+  ready: boolean
+  /** What getting it ready downloads, in bytes. */
+  download: number
+}
+
+/** Sent while the card graph is made with a plug-in: first getting its model, then embedding the cards. */
+export interface GraphProgress {
+  phase: 'model' | 'cards'
+  done: number
+  total: number
+}
+
 export interface CardInput {
   deckId: number
   front: string
@@ -342,6 +431,20 @@ export interface BrainSpaceApi {
   stats(deckId: number | null): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */
   heatmap(deckId: number | null): Promise<Heatmap>
+  /**
+   * Which cards of the deck (with subdecks) or of all decks are alike, and the topics they form, compared with a
+   * method from `cardGraphMethods` (words by default). A plug-in method may download its model first, which the
+   * window asks about before; `onGraphProgress` tells how far it is.
+   */
+  cardGraph(deckId: number | null, method?: string, request?: GraphRequest): Promise<CardGraphResult>
+  /** Remembers where the topics' discs lie, for the next time this graph (deck and method) is shown. */
+  saveGraphPositions(deckId: number | null, method: string, positions: GraphPositions): Promise<void>
+  /** The ways to compare cards: words, and those of installed plug-ins. */
+  cardGraphMethods(): Promise<GraphMethod[]>
+  /** One card, e.g. to edit it from the card graph. */
+  getCard(id: number): Promise<CardRecord>
+  /** When the card would be due next for each answer (Again, Hard, Good, Easy), e.g. "10m" or "4d". */
+  cardIntervals(id: number): Promise<[string, string, string, string]>
 
   /** Whether FSRS is fitted to the user's answers, and how the last fit went. */
   fsrsFit(): Promise<FsrsFitStatus>
@@ -490,6 +593,8 @@ export interface BrainSpaceApi {
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void
+  /** Subscribe to progress of `cardGraph` with a plug-in method. Returns the unsubscribe function. */
+  onGraphProgress(handler: (progress: GraphProgress) => void): () => void
 
   // the buttons of the app's own title bar (Linux, see shared/windowChrome.ts)
   /** Whether the top bar is the window's title bar, with buttons to minimize, maximize and close. */
