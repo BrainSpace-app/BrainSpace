@@ -80,6 +80,11 @@ const secretsOf = (place: StoredPlace): PlaceSecrets => ({
   password: place.target.kind === 'webdav' ? place.target.password : null
 })
 
+const hasSecrets = (place: StoredPlace): boolean => {
+  const { vault, tokens, password } = secretsOf(place)
+  return !!vault || !!tokens || !!password
+}
+
 const withoutSecrets = (place: StoredPlace): StoredPlace => ({
   ...place,
   vault: null,
@@ -281,9 +286,11 @@ export class SyncController {
     this.keychainWrites = this.keychainWrites.then(write).catch(() => {
       // the keychain cannot be used here (e.g. Linux without a Secret Service): the settings keep the secrets
       this.keychainFailed = true
-      if (!this.keychain) return
-      this.keychain = false
-      this.persist()
+      if (this.keychain) {
+        this.keychain = false
+        this.persist()
+      }
+      this.tell()
     })
   }
 
@@ -347,7 +354,8 @@ export class SyncController {
       pending: !!target && this.engine.hasWork([this.target(place)]),
       unreadable: live.transport?.problems.length ?? 0,
       fingerprint: live.server?.fingerprint ?? null,
-      skipped: this.engine.skipped()
+      skipped: this.engine.skipped(),
+      secretsInDatabase: !!stored && hasSecrets(stored) && !this.keychain && (this.keychainFailed || !this.deps.secrets)
     }
   }
 

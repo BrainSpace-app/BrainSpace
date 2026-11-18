@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
 import { SyncSettings } from './SyncSettings'
 
-const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [] }
+const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], secretsInDatabase: false }
 const OFF: SyncStatus = { cloud: NONE, server: NONE }
 const SERVER = { kind: 'server' as const, url: 'https://sync.example.org', user: 'ada' }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
@@ -93,6 +93,15 @@ describe('the Sync settings', () => {
     await click('Disconnect')
     expect(api.syncDisconnect).toHaveBeenCalledWith('cloud')
     expect(host.textContent).toContain('Keeps your decks')
+  })
+
+  it('warns when the keys are kept in the database for want of a keychain', async () => {
+    act(() => root.unmount())
+    api.syncStatus.mockResolvedValue({ ...OFF, cloud: { ...NONE, target: FOLDER, encrypted: true, state: 'idle', lastSync: 1, secretsInDatabase: true } })
+    root = createRoot(host)
+    act(() => root.render(<SyncSettings notify={() => {}} />))
+    await flush()
+    expect(host.textContent).toContain('This device has no keychain that BrainSpace can use')
   })
 
   it('signs in to a BrainSpace server and sets the sync password there', async () => {

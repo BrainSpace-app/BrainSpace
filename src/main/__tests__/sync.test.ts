@@ -177,16 +177,19 @@ describe('sync in the app', () => {
     await a.sync.connect({ target: folder(), password: 'correct horse battery' })
     await a.sync.stop()
     expect((a.service.settings()[SYNC_SETTING] as { cloud: { vault: string | null } }).cloud.vault).toBeTruthy()
+    expect(a.sync.status().cloud.secretsInDatabase).toBe(true)
 
     const broken: SecretStore = { get: () => Promise.reject(new Error('no keychain')), set: () => Promise.reject(new Error('no keychain')), delete: () => Promise.resolve() }
     const withoutKeychain = device('a', broken)
     expect((await withoutKeychain.sync.now()).cloud.error).toBeNull()
     await withoutKeychain.sync.stop()
+    expect(withoutKeychain.sync.status().cloud.secretsInDatabase).toBe(true)
     expect(withoutKeychain.service.settings()[SYNC_SETTING]).toMatchObject({ keychain: false, cloud: { vault: expect.any(String) as string } })
 
     const keychain = new MemorySecrets()
     const withKeychain = device('a', keychain)
     await withKeychain.sync.stop()
+    expect(withKeychain.sync.status().cloud.secretsInDatabase).toBe(false)
     expect(withKeychain.service.settings()[SYNC_SETTING]).toMatchObject({ keychain: true, cloud: { vault: null } })
     expect(keychain.values.size).toBe(1)
   })

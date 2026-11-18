@@ -233,6 +233,14 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             while the folder is still being synced; they are tried again.
           </p>
         )}
+        {status.secretsInDatabase && (
+          <p className={`small ${styles.warning}`}>
+            This device has no keychain that BrainSpace can use, so the keys that open your synced data
+            {place === 'server' ? ' and your sign-in' : ''} are stored in BrainSpace's database on this device. Anyone with a copy of
+            that file, for example from a backup of your computer, can open them. On Linux, install and unlock a keychain such as
+            GNOME Keyring or KWallet; BrainSpace moves the keys there at its next start.
+          </p>
+        )}
         {status.skipped.length > 0 && (
           <details className={`muted small ${styles.note}`}>
             <summary>

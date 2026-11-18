@@ -55,6 +55,8 @@ export interface SyncPlaceStatus {
   fingerprint: string | null
   /** What other devices wrote that could not be used here and was left out, described for the user. */
   skipped: string[]
+  /** The place's keys are in the database on this device, as there is no keychain to use: a copy of the file opens them. */
+  secretsInDatabase: boolean
 }
 
 export type SyncStatus = Record<SyncPlace, SyncPlaceStatus>
