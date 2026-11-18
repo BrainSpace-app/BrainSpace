@@ -1,7 +1,7 @@
 # Notes
 
 Notes are for what you write while you learn: lecture notes, summaries, open questions. They sit next to your
-decks in the sidebar, and you can turn them into cards with the study assistant.
+decks in the sidebar.
 
 ![A note open next to the sidebar: its title, a heading, a numbered list with bold words, a link to another note, and at the bottom the notes that link to it under Linked from.](screenshots/notes.webp)
 
@@ -33,5 +33,3 @@ Write `[[Note name]]` to link to another note, `[[Note name#Heading]]` to link t
 - **Search:** the search at the top of the sidebar finds notes as well as decks and cards.
 - **Dashboard:** All decks can show a **Notes** block with your notes. See
   [Decks and dashboards](help:decks).
-- **Study assistant:** attach a note to a message with [[@]] or the **@** button, for example to ask for
-  flashcards from it. See [Working with AI](help:ai).

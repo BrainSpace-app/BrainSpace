@@ -9,29 +9,32 @@ once there are enough of them (it can be switched off in Settings).
 - Nested decks, daily study limits, keyboard shortcuts, tags, search and statistics
 - Customizable deck dashboards and a rich text editor with formulas, code, tables and images
 - Card types: a card can also be studied as multiple choice, true/false, matching, cloze, ordering, typed answer or reversed (back to front),
-  written by hand or suggested by Claude, with typed answers optionally checked by Claude
+  written by hand or suggested by an AI plug-in, with typed answers optionally checked by it
 - Share decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)); on macOS they open with a double-click
 - Anki `.apkg` and CSV/TSV import, export, database backup and PDF study sheets
-- A study assistant that explains topics, quizzes you and creates flashcards using your Claude subscription
-- Voice quizzes on macOS using OpenAI (API key configured in Settings)
+- Plug-ins that extend almost every part of the app, installed, updated, switched off and removed in the plug-in manager;
+  each one is checked every time it loads, so a faulty plug-in is turned off and never stops the app or its core features
+- Plug-ins that ship in this repository (not part of the app): voice quizzes on macOS using OpenAI (`plugins/dialog`)
 - An optional MCP server for external AI assistants, enabled in Settings
 
 Not yet supported: filtered decks, preview mode and the load balancer.
 
-## Study assistant
+## Plug-ins
 
-Install [Claude Code](https://code.claude.com/docs/en/setup) and run `claude` once to sign in with your
-subscription. BrainSpace finds it on `PATH`; you can also choose its path in Settings › Study assistant.
-BrainSpace does not install Claude Code, handle its sign-in or store its credentials. It removes API keys
-and provider overrides from the child environment to keep the session on your subscription.
+Plug-ins are installed from the plug-in manager (sidebar › Plug-ins) from a `.bsplugin` file or a folder. They run
+apart from the app: a plug-in's script is its own process, and its window part is checked and isolated, so a
+plug-in that crashes, hangs or breaks studying, cards, the deck list, import/export or the database is turned off
+with a note saying which one and why. See [docs/help/plugins.md](docs/help/plugins.md) for using them and
+[specs/plugins.md](specs/plugins.md) and [docs/development.md](docs/development.md) for writing them.
 
-Open the assistant from the top right or use Ask AI on a deck or card. Attach decks and cards with `@`,
-or images and PDFs with the + button. Messages, attachments and any cards Claude reads are sent to
-Anthropic; your subscription's usage limits apply. Claude can read your material and add cards directly;
-changes to existing material and recorded study ratings require your approval. It has no shell or web access.
-Conversations and attachments are saved locally; delete them from the conversation's ⋯ menu.
+```sh
+pnpm plugins:build   # build/plugins/<id>.bsplugin for each plug-in in plugins/
+```
 
-See the [usage guide](docs/usage.md) for attachment limits, editing, studying, voice mode and MCP setup.
+- **Dialog mode** (`plugins/dialog`): studies by voice with an OpenAI model and macOS speech recognition.
+- **Meaning** (`plugins/embeddings`): compares cards by meaning in the card graph.
+
+See the [usage guide](docs/usage.md) and each plug-in's README.
 
 ## Development
 
