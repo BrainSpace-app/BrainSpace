@@ -4,6 +4,7 @@ import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
 import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
 import type { Rating } from './scheduler'
+import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
 
 export type { Heatmap, Stats }
@@ -93,6 +94,8 @@ export interface CardView {
 }
 
 export interface CardRecord extends CardView {
+  /** Other ways to ask the card while studying (shared/cardTypes.ts). */
+  variants: Variant[]
   deckId: number
   deckName: string
   tags: string
@@ -195,6 +198,8 @@ export interface CardInput {
   front: string
   back: string
   tags: string
+  /** Checked when saved. Left out when updating: the card keeps its variants. */
+  variants?: Variant[]
 }
 
 export interface StudyItem {
@@ -203,6 +208,8 @@ export interface StudyItem {
   intervals: [string, string, string, string]
   /** Which of the three counts the card is from. */
   queue: keyof Counts
+  /** How the card is shown this time: chosen at random among the basic card and its enabled variants. */
+  presentation: Presentation
 }
 
 /** How FSRS is fitted to the user's answers, for Settings. */
@@ -571,6 +578,14 @@ export interface BrainSpaceApi {
   chatModels(): Promise<ChatModel[]>
   /** Takes back what a tool row of the conversation changed. */
   chatUndo(messageId: number, conversationId: number): Promise<ChatMessage>
+  /** Replaces a card's variants (shared/cardTypes.ts), leaving the rest of the card as it is. */
+  setCardVariants(id: number, variants: Variant[]): Promise<void>
+  /** Adds types to the ones the card has now; its types afterwards, or null when the card is gone. */
+  addCardVariants(id: number, variants: Variant[]): Promise<Variant[] | null>
+  /** Claude's suggested variants for a card's front and back, of these types (shared/cardTypes.ts). */
+  suggestVariants(front: string, back: string, types: VariantType[]): Promise<Variant[]>
+  /** Claude's judgement of a typed answer that is not an exact match. */
+  judgeTypedAnswer(question: string, expected: string, given: string): Promise<TypedJudgement>
   onChatEvent(handler: (event: ChatEvent) => void): () => void
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */

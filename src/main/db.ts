@@ -1,6 +1,7 @@
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
+import type { Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import type { GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
@@ -17,6 +18,8 @@ interface CardRow {
   due: number
   reps: number
   last_review: number | null
+  /** JSON array of the card's variants (shared/cardTypes.ts), or null. */
+  variants: string | null
   deck_name?: string
 }
 
@@ -48,6 +51,8 @@ export interface StoredCard extends ScheduledCard {
   tags: string
   suspended: boolean
   due: number
+  /** Other ways to ask the card (shared/cardTypes.ts). */
+  variants: Variant[]
 }
 
 /** A card in a study queue: only what choosing it needs. */
@@ -109,6 +114,21 @@ export interface CardFields {
   front: string
   back: string
   tags: string
+  /** Checked by the service. Left out: a new card has none, an updated card keeps its own. */
+  variants?: Variant[]
+}
+
+/** Stored as JSON, or NULL for none. */
+const variantsColumn = (variants: Variant[] | undefined): string | null => (variants?.length ? JSON.stringify(variants) : null)
+
+function readVariants(json: string | null): Variant[] {
+  if (!json) return []
+  try {
+    const parsed = JSON.parse(json) as unknown
+    return Array.isArray(parsed) ? (parsed as Variant[]) : []
+  } catch {
+    return []
+  }
 }
 
 const toCard = (row: CardRow): StoredCard => ({
@@ -122,7 +142,8 @@ const toCard = (row: CardRow): StoredCard => ({
   state: JSON.parse(row.state) as CardState,
   due: row.due,
   reps: row.reps,
-  lastReview: row.last_review
+  lastReview: row.last_review,
+  variants: readVariants(row.variants)
 })
 
 export const lapsesOf = (card: StoredCard): number => reviewStateOf(card.state)?.lapses ?? 0
@@ -164,7 +185,7 @@ export interface DeckSnapshot {
 
 /** Every stored column of a card (`kind` is computed from `state`). */
 const LEGACY_CARD_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
-const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, uid, origin`
+const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, uid, origin, variants`
 
 export interface CardsSnapshot {
   cards: CardSnapshot[]
@@ -188,6 +209,7 @@ export interface CardSnapshot {
   /** See `DeckSnapshot`. */
   uid: string | null
   origin: string | null
+  variants: string | null
 }
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 
@@ -494,6 +516,8 @@ export class Store {
         this.db.pragma(`user_version = ${Math.max(version, 13)}`)
       })()
     }
+    // card types (shared/cardTypes.ts): the card's variants as JSON. Checked by column, as above.
+    if (missing('cards', 'variants')) this.db.exec(`ALTER TABLE cards ADD COLUMN variants TEXT;`)
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */
@@ -663,9 +687,9 @@ export class Store {
     const state: CardState = { kind: 'new', position: n }
     const { lastInsertRowid } = this.db
       .prepare(
-        `INSERT INTO cards (deck_id, front, back, tags, state, due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO cards (deck_id, front, back, tags, state, due, created_at, variants) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(fields.deckId, fields.front, fields.back, fields.tags, JSON.stringify(state), now, now)
+      .run(fields.deckId, fields.front, fields.back, fields.tags, JSON.stringify(state), now, now, variantsColumn(fields.variants))
     return this.getCard(Number(lastInsertRowid))!
   }
 
@@ -678,6 +702,7 @@ export class Store {
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, id)
+    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
   }
 
   /**
@@ -843,7 +868,7 @@ export class Store {
           } else duplicates++
           continue
         }
-        const card = this.addCard({ deckId: target, front: row.front, back: row.back, tags: row.tags }, now)
+        const card = this.addCard({ deckId: target, front: row.front, back: row.back, tags: row.tags, variants: row.variants }, now)
         if (row.progress) this.applyProgress(card.id, row.progress)
         added++
       }
@@ -1133,9 +1158,12 @@ export class Store {
     return row.n
   }
 
-  /** The deck of every card that was studied, by card id. */
+  /**
+   * The deck of every card that was answered, by card id: also of a card that is new again but keeps its answers, e.g.
+   * one imported from Anki with its review history after it was reset there.
+   */
   studiedCardDecks(): Map<number, number> {
-    const rows = this.db.prepare(`SELECT id, deck_id AS deckId FROM cards WHERE kind != 'new'`).all() as {
+    const rows = this.db.prepare(`SELECT id, deck_id AS deckId FROM cards WHERE id IN (SELECT card_id FROM revlog)`).all() as {
       id: number
       deckId: number
     }[]
@@ -1421,6 +1449,7 @@ export class Store {
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, origin = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, origin, id)
+    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
   }
 
   setCardOrigin(id: number, origin: string): void {

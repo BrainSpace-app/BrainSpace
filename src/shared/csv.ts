@@ -1,3 +1,4 @@
+import { parseVariants, type Variant } from './cardTypes'
 import type { CardKind } from './api'
 import type { CardState, Rating } from './scheduler'
 /** Minimal CSV/TSV reader and writer for card import and export. */
@@ -74,6 +75,8 @@ export interface ImportRow {
   deck: string | null
   /** Learning progress from an Anki package; without it the card is new. */
   progress?: ImportedProgress
+  /** Other ways to ask the card (shared/cardTypes.ts): from the MCP server, or a CSV file's `types` column. */
+  variants?: Variant[]
 }
 
 /** A card's schedule and answers, as taken over from Anki. */
@@ -96,6 +99,18 @@ export interface ImportedReview {
   due: number
 }
 
+/** A card's variants for a CSV cell: JSON, or empty for none. */
+export const variantsCell = (variants: readonly Variant[]): string => (variants.length ? JSON.stringify(variants) : '')
+
+function readVariantsCell(cell: string): Variant[] {
+  if (!cell.trim()) return []
+  try {
+    return parseVariants(JSON.parse(cell))
+  } catch {
+    return []
+  }
+}
+
 /** Tags are stored space-separated, like Anki. */
 export function normalizeTags(tags: string): string {
   return [...new Set(tags.split(/[\s,;]+/).filter(Boolean))].join(' ')
@@ -103,8 +118,9 @@ export function normalizeTags(tags: string): string {
 
 /**
  * Turn parsed rows into cards. With a header row containing `front` and `back`
- * (plus optional `tags`, `deck`) columns are matched by name; otherwise they are
- * positional: front, back, tags, deck.
+ * (plus optional `tags`, `deck`, `types`) columns are matched by name; otherwise they are
+ * positional: front, back, tags, deck. `types` holds a card's variants as JSON (see `variantsCell`); types that
+ * cannot be read are left out, and the card is imported without them.
  */
 export function cardsFromRows(rows: string[][]): { cards: ImportRow[]; skipped: number } {
   if (rows.length === 0) return { cards: [], skipped: 0 }
@@ -115,9 +131,10 @@ export function cardsFromRows(rows: string[][]): { cards: ImportRow[]; skipped: 
         front: header.indexOf('front'),
         back: header.indexOf('back'),
         tags: header.indexOf('tags'),
-        deck: header.indexOf('deck')
+        deck: header.indexOf('deck'),
+        types: header.indexOf('types')
       }
-    : { front: 0, back: 1, tags: 2, deck: 3 }
+    : { front: 0, back: 1, tags: 2, deck: 3, types: -1 }
   const body = hasHeader ? rows.slice(1) : rows
 
   const cards: ImportRow[] = []
@@ -130,11 +147,13 @@ export function cardsFromRows(rows: string[][]): { cards: ImportRow[]; skipped: 
       continue
     }
     const deck = col.deck >= 0 ? (row[col.deck] ?? '').trim() : ''
+    const variants = col.types >= 0 ? readVariantsCell(row[col.types] ?? '') : []
     cards.push({
       front,
       back,
       tags: normalizeTags(col.tags >= 0 ? (row[col.tags] ?? '') : ''),
-      deck: deck || null
+      deck: deck || null,
+      ...(variants.length && { variants })
     })
   }
   return { cards, skipped }
