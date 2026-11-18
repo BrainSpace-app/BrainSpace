@@ -5,6 +5,7 @@ import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DialogSettings } from '../components/DialogSettings'
 import { McpSettings } from '../components/McpSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
+import { UpdateSettings } from '../components/UpdateSettings'
 import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
 import { backup, exportCsv, importApkg } from '../data'
 import { useRun } from '../hooks'
@@ -126,6 +127,8 @@ export function Settings({
       <McpSettings notify={notify} />
 
       <NotesSettings notify={notify} />
+
+      <UpdateSettings />
 
       <section className="panel">
         <h2>Your data</h2>
