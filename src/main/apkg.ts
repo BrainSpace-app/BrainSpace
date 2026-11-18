@@ -16,6 +16,29 @@ export interface MediaFile {
 
 const MAX_MEDIA_FILE = 64 * 1024 * 1024
 
+/** Anki's collection, a SQLite database, opened from its bytes; `close` frees what opening it took. */
+export type OpenCollection = (bytes: Uint8Array) => { db: SqliteDatabase; close: () => void }
+
+/** On the desktop: from a temporary file, as bun:sqlite and better-sqlite3 open files. */
+const openFromTempFile: OpenCollection = (bytes) => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-apkg-'))
+  try {
+    const path = join(dir, 'collection.db')
+    writeFileSync(path, bytes)
+    const db = openDatabase(path, { readonly: true, fileMustExist: true })
+    return {
+      db,
+      close: () => {
+        db.close()
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true })
+    throw e
+  }
+}
+
 const isZstd = (b: Uint8Array): boolean => b[0] === 0x28 && b[1] === 0xb5 && b[2] === 0x2f && b[3] === 0xfd
 
 /** File names of `MediaEntries` (Anki's protobuf media list), in the order of the numbered zip entries. */
@@ -72,8 +95,8 @@ function mediaEntries(raw: Uint8Array | undefined): Map<string, string> {
 }
 
 /** Import text fields as cards with their learning progress and the images they show; Anki templates are not executed. */
-export function readApkg(data: Uint8Array): { rows: ImportRow[]; skipped: number; media: MediaFile[] } {
-  const { rows, skipped, media } = readCollection(data)
+export function readApkg(data: Uint8Array, open: OpenCollection = openFromTempFile): { rows: ImportRow[]; skipped: number; media: MediaFile[] } {
+  const { rows, skipped, media } = readCollection(data, open)
   return { rows, skipped, media: readMediaFiles(data, media) }
 }
 
@@ -81,7 +104,7 @@ export function readApkg(data: Uint8Array): { rows: ImportRow[]; skipped: number
  * The notes of a package as rows, and the images they show: zip entry -> file name.
  * The images themselves are read with `readMediaFiles`, which can be done in batches.
  */
-export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: number; media: Map<string, string> } {
+export function readCollection(data: Uint8Array, open: OpenCollection = openFromTempFile): { rows: ImportRow[]; skipped: number; media: Map<string, string> } {
   const entries = unzipSync(data, { filter: (entry) => {
     if (entry.name === 'media') return true
     if (!['collection.anki2', 'collection.anki21', 'collection.anki21b'].includes(entry.name)) return false
@@ -93,12 +116,8 @@ export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: 
     : entries['collection.anki21'] ?? entries['collection.anki2']
   if (!bytes) throw new Error('This package does not contain an Anki collection.')
   if (bytes.length > 256 * 1024 * 1024) throw new Error('Anki collection is too large.')
-  const dir = mkdtempSync(join(tmpdir(), 'brainspace-apkg-'))
-  let db: SqliteDatabase | undefined
+  const { db, close } = open(bytes)
   try {
-    const path = join(dir, 'collection.db')
-    writeFileSync(path, bytes)
-    db = openDatabase(path, { readonly: true, fileMustExist: true })
     const modern = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='decks'").get()
     const decks: Record<string, { name: string }> = modern
       ? Object.fromEntries((db.prepare('SELECT id, name FROM decks').all() as { id: number; name: string }[]).map(d => [String(d.id), { name: d.name.replaceAll('\x1f', '::') }]))
@@ -140,8 +159,7 @@ export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: 
     }
     return { rows, skipped, media: wantedMedia(entries.media, rows) }
   } finally {
-    db?.close()
-    rmSync(dir, { recursive: true, force: true })
+    close()
   }
 }
 

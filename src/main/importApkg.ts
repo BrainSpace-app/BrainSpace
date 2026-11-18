@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs'
 import type { ImportProgress, ImportResult } from '../shared/api'
-import { readCollection, readMediaFiles } from './apkg'
+import { readCollection, readMediaFiles, type OpenCollection } from './apkg'
 import type { Store } from './db'
-import { renameMediaRefs, type MediaStore } from './media'
+import { renameMediaRefs, type MediaFiles } from './media'
 
 const IMAGE_BATCH = 100
 const CARD_BATCH = 500
@@ -17,15 +16,19 @@ const pause = (): Promise<void> => new Promise((resolve) => setImmediate(resolve
  * importing it again skips the cards that are already there.
  */
 export async function importApkgFile(
-  file: string,
+  data: Uint8Array,
   store: Store,
-  media: MediaStore,
-  onProgress: (progress: ImportProgress) => void
+  media: MediaFiles,
+  onProgress: (progress: ImportProgress) => void,
+  { open, afterImages }: {
+    open?: OpenCollection
+    /** Called after each batch of images, e.g. to write the ones `media` keeps in memory (src/mobile). */
+    afterImages?: () => Promise<void>
+  } = {}
 ): Promise<ImportResult> {
   onProgress({ phase: 'reading', done: 0, total: 1 })
   await pause()
-  const data = readFileSync(file)
-  const { rows, skipped, media: wanted } = readCollection(data)
+  const { rows, skipped, media: wanted } = readCollection(data, open)
   onProgress({ phase: 'reading', done: 1, total: 1 })
   await pause()
 
@@ -37,6 +40,7 @@ export async function importApkgFile(
       const stored = media.save(image.name, image.data)
       if (stored !== image.name) renamed.set(image.name, stored)
     }
+    await afterImages?.()
     onProgress({ phase: 'images', done: Math.min(i + IMAGE_BATCH, entries.length), total: entries.length })
     await pause()
   }

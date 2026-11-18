@@ -6,7 +6,7 @@ import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphRequest, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
 import type { Store } from './db'
-import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
+import { deckFilePreview, EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
 import { dialogFileTypes } from './fileDialog'
 import { topicResolution } from './cardGraph'
@@ -208,7 +208,7 @@ export function createHandlers(
     if (!file) return null
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
-      return await importApkgFile(file, store, media, send)
+      return await importApkgFile(readFileSync(file), store, media, send)
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
     }
@@ -261,25 +261,8 @@ export function createHandlers(
     const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION])
     if (!path) return null
     const { file, skipped } = readDeckFile(readFileSync(path))
-    const top = file.decks[0]
-    const cover = top.cover ? file.images.get(top.cover) : undefined
     opened = { token: ++lastToken, file }
-    const m = file.manifest
-    return {
-      token: opened.token,
-      fileName: basename(path),
-      name: m.name,
-      icon: m.icon,
-      description: m.description,
-      author: m.author,
-      exportedAt: m.exportedAt,
-      decks: file.decks.length,
-      cards: file.cards.length,
-      progress: m.progress,
-      cover: cover && top.cover ? { name: top.cover, data: cover } : null,
-      skipped,
-      plan: planImport(store, media, file)
-    }
+    return deckFilePreview(opened.token, basename(path), file, skipped, planImport(store, media, file))
   })
 
   handle('data:importDeckFile', async (token: number, choices: DeckFileChoices): Promise<DeckFileResult> => {

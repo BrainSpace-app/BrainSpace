@@ -26,7 +26,7 @@ import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckR
 import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
 import { keepTopicIds, memoryKey } from './graphMemory'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
-import type { MediaStore } from './media'
+import type { MediaFiles } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
 import {
   DEFAULT_CONFIG,
@@ -774,13 +774,13 @@ export class Service {
   }
 
   /** The deck with its subdecks, or the chosen cards of it, as a deck file (see deckFile.ts). */
-  packDeck(media: MediaStore, deckId: number, options: DeckFileOptions, app: string): DeckFile {
+  packDeck(media: MediaFiles, deckId: number, options: DeckFileOptions, app: string): DeckFile {
     return packDeck(this.store, media, deckId, options, app, this.clock())
   }
 
   /** Imports a deck file; the result's token takes the whole import back with `undoChange`. */
   async importDeckFile(
-    media: MediaStore,
+    media: MediaFiles,
     file: DeckFile,
     choices: DeckFileChoices,
     onProgress?: (progress: ImportProgress) => void
