@@ -4,8 +4,9 @@ import { CARD_RADIUS, groupOpenness, layoutCards, LOOSE, mix, openness, type Box
 import { brainPositions, brainSteps, moveLobe, moveTopic, settleLobe, settleTopic, type BrainLayout, type Lobe } from './brainLayout'
 import { BRAIN_PARTS, boxOf, contains } from './brainOutline'
 import { meets } from './mapScene'
-import { inset, inside } from './powerCells'
+import { inside, powerCell } from './powerCells'
 import { impulsesAt } from './pulses'
+import { foliaField, relief, waveField, WINDING_REACH, windingBorders, windingCell, type Wave } from './sulci'
 import type { Camera, DrawContext, Grab, GraphView, Hit, OverlayContext, Scene, SceneEvent, SceneOptions, Strengths, Target, Theme } from './scene'
 
 // The brain: the card graph as one brain, in the same levels as the map. Far out, each group of topics is a lobe
@@ -16,7 +17,7 @@ import type { Camera, DrawContext, Grab, GraphView, Hit, OverlayContext, Scene, 
 /** Topics with fewer cards get no name in the graph (they are still in the list). */
 const MIN_NAMED_TOPIC = 3
 /** How many strands between lobes and between topics are drawn at most: the ones in view with the most links. */
-const STRANDS = 70
+const STRANDS = 30
 /** A lobe is named once it is this large on screen (its radius in pixels), a topic likewise: the name should fit in it. */
 const NAMED_LOBE = 26
 const NAMED_FOLD = 15
@@ -30,10 +31,27 @@ const STRENGTHS = 4
  */
 const LOBE_GROOVE = { most: 1.3, share: 0.4 }
 const FOLD_GROOVE = { most: 0.55, share: 0.18 }
-/** How much of each side of a cell its rounded corners take, and how much at most, in world units (lobes, folds). */
-const ROUNDING = 0.32
-const LOBE_CORNER = 9
-const FOLD_CORNER = 5
+/** The grooves are at least this wide on screen, in pixels: between lobes, and between folds. */
+const LOBE_LINE = 1.6
+const FOLD_LINE = 1.1
+/** A groove's soft shoulder: this much wider than the groove, and this strong. */
+const SHOULDER = { width: 2.6, alpha: 0.2 }
+/**
+ * How far apart the brain's furrows are, in outline units (the brain is about 100 wide), however many topics it has:
+ * the borders between cells wind in bends this long, and the furrows over the cerebrum lie about this far apart.
+ */
+const GYRUS = 5.5
+/** How far aside a border winds, as a share of `GYRUS`. */
+const WINDING = 0.3
+/**
+ * The furrows over the cerebrum: a picture made once, this many pixels across, of grooves this wide (in the wave
+ * field's units); shown fully while a gyrus is up to `shown` pixels on screen, and gone at `gone`.
+ */
+const FURROWS = { columns: 1100, period: 2.2, width: 0.18, shadow: 0.5, light: 0.45, shown: 40, gone: 95 }
+/** The cerebellum's fine folds: a picture this many pixels across, of waves this long (as a share of a gyrus). */
+const FOLIA = { columns: 420, period: 0.65 }
+/** How dark a groove's middle is: the furrows' shade, this strong. */
+const DEEP = 0.22
 /** A fibre between two lobes or topics is at most this wide, in screen pixels, and bows this far aside, as a share of its length. */
 const FIBRE_WIDTH = 5
 const BOW = 0.14
@@ -81,7 +99,7 @@ const bowed = (a: Point, b: Point, turn: boolean): Route => {
   return { a, c: { x: (a.x + b.x) / 2 - (b.y - a.y) * aside, y: (a.y + b.y) / 2 + (b.x - a.x) * aside }, b }
 }
 /** The outline's width, in screen pixels. */
-const OUTLINE = 2.5
+const OUTLINE = 1.5
 
 /**
  * The regions of the cerebrum that give the lobes their colors, by their middles in outline units, front to back:
@@ -107,6 +125,9 @@ interface Palette {
   looseNeuron: string
   /** what travels along the links, and lights what the pointer is over */
   impulse: string
+  /** the furrows' shade, and the light on the ridges between them, as "r g b" */
+  sulcus: string
+  ridge: string
   /** the regions' hues, in degrees */
   hues: number[]
   lobe: { s: number; l: number }
@@ -130,6 +151,8 @@ function paletteOf(theme: Theme): Palette {
       loose: value('--brain-loose', '#d8d2d0'),
       looseNeuron: value('--brain-loose-neuron', '#8d8590'),
       impulse: value('--brain-impulse', '#ff8a1f'),
+      sulcus: value('--brain-sulcus', '70 52 78'),
+      ridge: value('--brain-ridge', '255 255 255'),
       hues: DEFAULT_HUES.map((hue, i) => number(`--brain-hue-${i + 1}`, hue)),
       lobe: { s: number('--brain-lobe-s', 58), l: number('--brain-lobe-l', 76) },
       neuron: { s: number('--brain-neuron-s', 62), l: number('--brain-neuron-l', 42) }
@@ -187,25 +210,13 @@ const foldStep = (topic: number): number => ((mix(topic + 101) % 3) - 1) * 2.6
 
 const hsl = (h: number, s: number, l: number): string => `hsl(${((h % 360) + 360) % 360} ${Math.min(100, Math.max(0, s))}% ${Math.min(100, Math.max(0, l))}%)`
 
-/** A convex polygon with rounded corners, as a path: each corner cut `ROUNDING` of its sides deep, `most` at most. */
-function roundedPath(polygon: readonly Point[], most: number): Path2D {
+/** Winding lines as one path: closed for a cell, open for grooves. */
+function linePath(lines: readonly (readonly Point[])[], close: boolean): Path2D {
   const path = new Path2D()
-  const n = polygon.length
-  /** The point on the way from a corner to the next, where the rounding starts. */
-  const toward = (at: Point, other: Point): Point => {
-    const side = Math.hypot(other.x - at.x, other.y - at.y)
-    const t = side > 0 ? Math.min(ROUNDING, most / side) : 0
-    return { x: at.x + (other.x - at.x) * t, y: at.y + (other.y - at.y) * t }
+  for (const line of lines) {
+    line.forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)))
+    if (close) path.closePath()
   }
-  for (let i = 0; i < n; i++) {
-    const [before, at, after] = [polygon[(i + n - 1) % n], polygon[i], polygon[(i + 1) % n]]
-    const from = toward(at, before)
-    const to = toward(at, after)
-    if (i === 0) path.moveTo(from.x, from.y)
-    else path.lineTo(from.x, from.y)
-    path.quadraticCurveTo(at.x, at.y, to.x, to.y)
-  }
-  path.closePath()
   return path
 }
 
@@ -284,24 +295,83 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   // the paths, made when first drawn (and not at all in the tests, where there is no canvas)
   const groove = (width: { most: number; share: number }): number => Math.min(width.most, width.share * layout.scale)
   let partPaths: Record<string, Path2D> | null = null
+  // how the borders wind, in world units, and how far past its cell's straight sides a winding border may reach
+  const gyrus = GYRUS * layout.scale
+  const wave: Wave = { length: 2 * gyrus, amplitude: WINDING * gyrus }
+  const windingReach = WINDING_REACH * wave.amplitude
+  const cached = <K>(kept: Map<K, Path2D>, key: K, make: () => Path2D): Path2D => {
+    let path = kept.get(key)
+    if (!path) {
+      path = make()
+      kept.set(key, path)
+    }
+    return path
+  }
   const lobePaths = new Map<number, Path2D>()
   const foldPaths = new Map<number, Path2D>()
-  const lobePath = (i: number): Path2D => {
-    let path = lobePaths.get(i)
-    if (!path) {
-      path = roundedPath(inset(layout.lobes[i].cell, groove(LOBE_GROOVE)), LOBE_CORNER)
-      lobePaths.set(i, path)
+  const groovePaths = new Map<string, Path2D>()
+  const lobePath = (i: number): Path2D => cached(lobePaths, i, () => linePath([windingCell(layout.lobes[i].cell, wave)], true))
+  /**
+   * A lobe's cell divided among its topics for drawing: cut from the cell grown past its winding border, so that the
+   * folds fill it to that border (they are drawn within it).
+   */
+  const foldCellsMade = new Map<number, Map<number, Point[]>>()
+  const foldCells = (i: number): Map<number, Point[]> => {
+    let cells = foldCellsMade.get(i)
+    if (!cells) {
+      const lobe = layout.lobes[i]
+      const sites = lobe.topics.map((key) => layout.discs.get(key)!)
+      // each side moves out at least this far, as each lies at least the lobe's radius from its middle
+      const grow = 1 + (2 * wave.amplitude + 2 * groove(LOBE_GROOVE)) / Math.max(lobe.r, 1e-6)
+      const grown = lobe.cell.map((p) => ({ x: lobe.x + (p.x - lobe.x) * grow, y: lobe.y + (p.y - lobe.y) * grow }))
+      cells = new Map(lobe.topics.map((key, j) => [key, sites.length === 1 ? lobe.cell : powerCell(j, sites, grown)]))
+      foldCellsMade.set(i, cells)
     }
-    return path
+    return cells
   }
-  const foldPath = (key: number): Path2D => {
-    let path = foldPaths.get(key)
-    if (!path) {
-      path = roundedPath(inset(layout.cells.get(key) ?? [], groove(FOLD_GROOVE)), FOLD_CORNER)
-      foldPaths.set(key, path)
+  const foldPath = (key: number): Path2D =>
+    cached(foldPaths, key, () => linePath([windingCell(foldCells(layout.lobeOf.get(key)!).get(key) ?? [], wave)], true))
+  /** The grooves between all lobes, and between the topics of a lobe. */
+  const lobeGrooves = (): Path2D =>
+    cached(groovePaths, 'lobes', () => linePath(windingBorders(layout.lobes.map((l) => l.cell).filter((c) => c.length), wave), false))
+  const foldGrooves = (i: number): Path2D => cached(groovePaths, `folds ${i}`, () => linePath(windingBorders([...foldCells(i).values()], wave), false))
+  /**
+   * The furrows' picture over a part of the brain, for a palette (made anew when the theme changes): winding all ways
+   * over the cerebrum, side by side across the cerebellum.
+   */
+  const furrowImages = new Map<'cerebrum' | 'cerebellum', { palette: Palette; canvas: HTMLCanvasElement }>()
+  const furrowPicture = (palette: Palette, part: 'cerebrum' | 'cerebellum'): HTMLCanvasElement => {
+    const made = furrowImages.get(part)
+    if (made?.palette === palette) return made.canvas
+    const box = partBoxes[part]
+    const columns = part === 'cerebrum' ? FURROWS.columns : FOLIA.columns
+    const rows = Math.max(1, Math.round((columns * (box.bottom - box.top)) / (box.right - box.left)))
+    // a wave's zero lines lie about half a wave apart: a wave is about two gyri long, in the picture's pixels
+    const period = ((part === 'cerebrum' ? FURROWS.period : FOLIA.period) * gyrus * columns) / (box.right - box.left)
+    // the cerebellum's in bows around where it meets the stem: its upper front
+    const field = part === 'cerebrum' ? waveField(columns, rows, period, 24, 1) : foliaField(columns, rows, period, { x: 0.1 * columns, y: 0 }, 2)
+    const lit = relief(field, columns, rows, period, FURROWS.width)
+    const canvas = document.createElement('canvas')
+    canvas.width = columns
+    canvas.height = rows
+    const picture = canvas.getContext('2d')!
+    const image = picture.createImageData(columns, rows)
+    const [dark, light] = [palette.sulcus, palette.ridge].map((rgb) => rgb.split(' ').map(Number))
+    const data = image.data
+    for (let i = 0; i < lit.length; i++) {
+      const v = lit[i]
+      const color = v < 0 ? dark : light
+      data[4 * i] = color[0]
+      data[4 * i + 1] = color[1]
+      data[4 * i + 2] = color[2]
+      data[4 * i + 3] = 255 * (v < 0 ? -v * FURROWS.shadow : v * FURROWS.light)
     }
-    return path
+    picture.putImageData(image, 0, 0)
+    furrowImages.set(part, { palette, canvas })
+    return canvas
   }
+  /** How strongly the furrows show: fully while a gyrus is small on screen, not at all once it is large. */
+  const furrowedAt = (k: number): number => Math.min(1, Math.max(0, (FURROWS.gone - gyrus * k) / (FURROWS.gone - FURROWS.shown)))
   const pairLinks = new Map<Pair, CardGraphEdge[][]>()
   const innerLinks = new Map<number, CardGraphEdge[][]>()
   const linksOf = <K>(kept: Map<K, CardGraphEdge[][]>, key: K, edges: readonly CardGraphEdge[]): CardGraphEdge[][] => {
@@ -421,20 +491,13 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       context.fill(partPaths[part])
       context.globalAlpha = 1
       if (part === 'cerebellum') {
-        // its folds: fine bows across it
+        // its fine folds, in bows
         const box = partBoxes.cerebellum
-        const [wide, high] = [box.right - box.left, box.bottom - box.top]
         context.save()
         context.clip(partPaths.cerebellum)
-        context.strokeStyle = palette.groove
-        context.lineWidth = Math.max(1 / k, 0.012 * wide)
-        context.beginPath()
-        for (let i = 1; i <= 5; i++) {
-          const y = box.top + (i / 6) * high
-          context.moveTo(box.left, y - 0.1 * high)
-          context.quadraticCurveTo(box.left + 0.5 * wide, y + 0.16 * high, box.right, y - 0.1 * high)
-        }
-        context.stroke()
+        context.globalAlpha = 0.25 + 0.75 * furrowedAt(k)
+        context.drawImage(furrowPicture(palette, 'cerebellum'), box.left, box.top, box.right - box.left, box.bottom - box.top)
+        context.globalAlpha = 1
         context.restore()
       }
       context.strokeStyle = palette.outline
@@ -448,6 +511,24 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       context.clip(partPaths.cerebrum)
       context.fillStyle = layout.lobes.length ? palette.groove : palette.tissue
       context.fill(partPaths.cerebrum)
+      const lobeLine = Math.max(2 * groove(LOBE_GROOVE), LOBE_LINE / k)
+      const foldLine = Math.max(2 * groove(FOLD_GROOVE), FOLD_LINE / k)
+      /** Draws grooves: a soft shoulder, then the groove. */
+      const furrows = (path: Path2D, width: number, alpha: number): void => {
+        if (alpha <= 0.01) return
+        context.strokeStyle = palette.groove
+        context.globalAlpha = SHOULDER.alpha * alpha
+        context.lineWidth = SHOULDER.width * width
+        context.stroke(path)
+        context.globalAlpha = alpha
+        context.lineWidth = width
+        context.stroke(path)
+        // deeper in the middle
+        context.strokeStyle = `rgb(${palette.sulcus} / ${(DEEP * alpha).toFixed(3)})`
+        context.globalAlpha = 1
+        context.lineWidth = 0.45 * width
+        context.stroke(path)
+      }
       layout.lobes.forEach((lobe, i) => {
         if (!lobe.cell.length || !meets(seen, lobeBoxes[i])) return
         const dim = focusLobe !== undefined && focusLobe !== i
@@ -462,10 +543,6 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
         context.fillStyle = lobe.topics.length === 1 ? foldColor(lobe.topics[0]) : lobeColor(i)
         context.fill(lobePath(i))
         if (o <= 0 || lobe.topics.length === 1) return
-        // open: darker between its folds, which end at the lobe's own edge (their cells reach into its groove)
-        context.globalAlpha = 0.55 * o
-        context.fillStyle = palette.groove
-        context.fill(lobePath(i))
         context.save()
         context.clip(lobePath(i))
         for (const key of lobe.topics) {
@@ -479,8 +556,20 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
           context.fillStyle = foldColor(key)
           context.fill(fold)
         }
+        // the grooves between its folds
+        furrows(foldGrooves(i), foldLine, o)
         context.restore()
       })
+      // the furrows all over, while the brain is small enough on screen for them
+      const furrowed = furrowedAt(k)
+      if (furrowed > 0) {
+        const box = partBoxes.cerebrum
+        context.globalAlpha = furrowed
+        context.drawImage(furrowPicture(palette, 'cerebrum'), box.left, box.top, box.right - box.left, box.bottom - box.top)
+      }
+      context.globalAlpha = 1
+      // the lobes' borders come forward as the furrows go
+      furrows(lobeGrooves(), lobeLine, 1 - 0.75 * furrowed)
       context.restore()
       context.globalAlpha = 1
       context.strokeStyle = palette.outline
@@ -734,6 +823,8 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
         const fold = hover.kind === 'topic' && layout.lobes[lobe].topics.length > 1
         const path = fold ? foldPath(hover.key) : lobePath(lobe)
         context.clip(partPaths.cerebrum)
+        // a fold's shape reaches past its lobe's border
+        if (fold) context.clip(lobePath(lobe))
         context.fillStyle = 'rgb(255 255 255 / 0.24)'
         context.fill(path)
         context.strokeStyle = palette.impulse
@@ -742,7 +833,8 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
         const cell = fold ? layout.cells.get(hover.key) : layout.lobes[lobe].cell
         if (cell?.length) {
           const [box, brain] = [boxOf(cell), partBoxes.cerebrum]
-          mark({ left: Math.max(box.left, brain.left), right: Math.min(box.right, brain.right), top: Math.max(box.top, brain.top), bottom: Math.min(box.bottom, brain.bottom) }, 4)
+          // its winding border reaches a little past the cell
+          mark({ left: Math.max(box.left, brain.left), right: Math.min(box.right, brain.right), top: Math.max(box.top, brain.top), bottom: Math.min(box.bottom, brain.bottom) }, 4 + windingReach * k)
         }
       }
       context.restore()
@@ -800,6 +892,8 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     lobeBoxes = boxesNow()
     lobePaths.clear()
     foldPaths.clear()
+    groovePaths.clear()
+    foldCellsMade.clear()
   }
 
   /**

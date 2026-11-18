@@ -108,7 +108,8 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
     `graphLayout.ts` and `edgeBundles.ts` (the card graph's layout in levels and its bundled links)
   - `graph/` - the card graph's views (specs/card-graph-views.md): `stage.ts` owns the canvas, camera and pointer
     for the scene shown; `scene.ts` says what a view is, `registry.ts` lists them; `mapScene.ts` draws the map;
-    `brainOutline.ts`, `brainLayout.ts`, `powerCells.ts`, `brainScene.ts` and `pulses.ts` make the brain view
+    `brainOutline.ts`, `brainLayout.ts`, `powerCells.ts`, `sulci.ts` (its furrows), `brainScene.ts` and `pulses.ts`
+    make the brain view
 - `eslint.config.js` - the linter: typescript-eslint with type information, and the rules of hooks for the UI.
   Its plugins are in the workspace package `tools/eslint/` with their own TypeScript 6: typescript-eslint needs
   TypeScript's JavaScript API, which TypeScript 7 (the project's `tsc`) no longer has

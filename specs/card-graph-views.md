@@ -13,7 +13,8 @@ computer busy.
 - [ ] The brain: a side view with cerebrum, cerebellum and stem. A group of topics is a lobe, a topic a fold of its
       lobe, a card a neuron; the cards like no other are the cerebellum. Lobes open into folds and folds into neurons
       as they grow on screen, as in the map. The lobes fill the cerebrum, every topic's cards lie in its own cell,
-      and a lobe is one piece.
+      and a lobe is one piece. Far out, the cerebrum is furrowed all over like a walnut and the cerebellum in fine
+      bows; the furrows give way to the lobes' and folds' winding borders as one zooms in.
 - [ ] Lobes are colored by where they lie, in five regions; light and dark themes have their own colors. The list
       of topics shows the colors of the view in front.
 - [ ] The same graph gives the same brain; from remembered places the topics stay where they were, and new ones
@@ -49,6 +50,10 @@ computer busy.
 - Canvas 2D only, no new dependency: the window is the system's webview, on Linux often without a GPU. No
   `shadowBlur`, filters or gradients made per frame. What moves is drawn on a second canvas at one pixel per CSS
   pixel, only where something is.
+- The furrows (`sulci.ts`): the borders between cells wind, worked out from the same end for both cells so that they
+  meet; over the cerebrum, the zero lines of a sum of waves running every way, lit from the upper left as a relief,
+  are made into a picture once and drawn scaled, about 0.1 s for all decks' cards. Their spacing follows the brain,
+  not the number of topics.
 - The brain's colors are custom properties in `css/CardGraph.module.css`.
 - `src/main/strength.ts`: a card's strength from its memory state and the time since its last answer, with its
   deck's FSRS parameters; `cards:strengths` gives them by card id, apart from the graph.
