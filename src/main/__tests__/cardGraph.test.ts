@@ -190,6 +190,11 @@ describe('buildCardGraph with embeddings', () => {
   it('gives the same graph for the same cards and embeddings in any order', () => {
     expect(buildCardGraph([...cards].reverse(), {}, embeddings)).toEqual(graph)
   })
+
+  it('skips an embedding of another length than most, also on the first card', () => {
+    const odd = new Map(embeddings).set(cards[0].id, Float32Array.of(1, 0, 0))
+    expect(buildCardGraph(cards, {}, odd).edges.map((e) => [e.source, e.target])).toEqual([[cards[2].id, cards[3].id]])
+  })
 })
 
 describe('topics and groups of topics', () => {

@@ -260,9 +260,17 @@ function similarPairs(vecs: readonly Vector[], vocabularySize: number, o: GraphO
   return pairs
 }
 
-/** The cards' embeddings in one flat array, a row per card that has one (of the most common length's first). */
+function mostCommonLength(vecs: readonly (Float32Array | undefined)[]): number {
+  const counts = new Map<number, number>()
+  for (const v of vecs) if (v) counts.set(v.length, (counts.get(v.length) ?? 0) + 1)
+  let best = 0
+  for (const [length, n] of counts) if (n > (counts.get(best) ?? 0)) best = length
+  return best
+}
+
+/** The cards' embeddings in one flat array, a row per card that has one of the most common length. */
 function embeddingRows(vecs: readonly (Float32Array | undefined)[]): { positions: number[]; flat: Float32Array; dims: number } {
-  const dims = vecs.find((v) => v)?.length ?? 0
+  const dims = mostCommonLength(vecs)
   const positions = vecs.flatMap((v, doc) => (v && v.length === dims ? [doc] : []))
   const flat = new Float32Array(positions.length * dims)
   positions.forEach((doc, i) => flat.set(vecs[doc]!, i * dims))
