@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareVersions, mentionsSecurityFix, parseVersion, updateLevel } from './version'
+import { compareVersions, declaresSecurityFix, parseVersion, updateLevel } from './version'
 
 describe('parseVersion', () => {
   it('reads release tags with and without the v', () => {
@@ -57,10 +57,17 @@ describe('updateLevel', () => {
   })
 })
 
-describe('mentionsSecurityFix', () => {
-  it('finds the word and CVE numbers in release notes', () => {
-    expect(mentionsSecurityFix('* fix(security): escape deck names (#101)')).toBe(true)
-    expect(mentionsSecurityFix('Fixes CVE-2026-1234')).toBe(true)
-    expect(mentionsSecurityFix('* feat(cards): study as cloze (#83)')).toBe(false)
+describe('declaresSecurityFix', () => {
+  it('finds the marker on a line of its own', () => {
+    expect(declaresSecurityFix('Security: yes')).toBe(true)
+    expect(declaresSecurityFix('## Notes\n\n- security: Yes\n* feat(cards): study as cloze (#83)')).toBe(true)
+  })
+
+  it('ignores the word anywhere else, as release notes are made from PR titles', () => {
+    expect(declaresSecurityFix('* docs: update the security policy (#101)')).toBe(false)
+    expect(declaresSecurityFix('* fix(security): escape deck names (#102)')).toBe(false)
+    expect(declaresSecurityFix('Fixes CVE-2026-1234')).toBe(false)
+    expect(declaresSecurityFix('Security: no')).toBe(false)
+    expect(declaresSecurityFix('Not Security: yes, really')).toBe(false)
   })
 })

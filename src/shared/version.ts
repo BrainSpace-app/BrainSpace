@@ -39,5 +39,5 @@ export function updateLevel(current: string, latest: string, securityFix = false
   return breaking ? 'major' : 'minor'
 }
 
-/** Whether a release's notes tell of a security fix. */
-export const mentionsSecurityFix = (notes: string): boolean => /\bsecurity\b|\bCVE-\d{4}-\d+\b/i.test(notes)
+/** Whether a release's notes carry the marker `Security: yes` on a line of its own, which the maintainers write on purpose. */
+export const declaresSecurityFix = (notes: string): boolean => /^[ \t>*+-]*security:[ \t]*yes[ \t]*$/im.test(notes)

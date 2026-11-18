@@ -14,12 +14,13 @@ it('reports a newer major version', async () => {
   expect(await checkForUpdate('0.1.0', answering(release('v1.0.0')))).toEqual({ version: '1.0.0', url: URL, security: false })
 })
 
-it('lets a newer patch version pass', async () => {
+it('lets a newer patch version pass, also when its notes only use the word security', async () => {
   expect(await checkForUpdate('1.0.0', answering(release('v1.0.3')))).toBeNull()
+  expect(await checkForUpdate('1.0.0', answering(release('v1.0.3', '* docs: update the security policy')))).toBeNull()
 })
 
-it('reports a newer patch version that fixes a security problem', async () => {
-  expect(await checkForUpdate('1.0.0', answering(release('v1.0.1', '* fix(security): escape names')))).toEqual({
+it('reports a newer patch version that declares a security fix', async () => {
+  expect(await checkForUpdate('1.0.0', answering(release('v1.0.1', 'Security: yes')))).toEqual({
     version: '1.0.1',
     url: URL,
     security: true

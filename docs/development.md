@@ -43,8 +43,9 @@ Electrobun's own Linux installer (`*-Setup.tar.gz`) and the update files are not
 
 At startup the app compares its version with the tag of the latest GitHub release (`src/main/updateCheck.ts`, rules in
 `src/shared/version.ts`) and shows a notice when it is a major version behind (before 1.0: a newer minor version), or when
-the release's notes mention a security fix (the word "security" or a CVE number). Newer patch and minor versions
-are left alone. Prereleases are not looked at, and without network or a readable release nothing is shown.
+the release's notes carry the line `Security: yes`, which the maintainers add by hand when they publish a release that
+fixes a security problem (the notes are made from PR titles, so the word alone would raise the notice for everyone).
+Newer patch and minor versions are left alone. Prereleases are not looked at, and without network or a readable release nothing is shown.
 
 The .deb's version is the SemVer version in Debian's order (`scripts/lib/debian.mjs`): `0.1.0-beta.1` becomes
 `0.1.0~beta.1`, which apt treats as older than `0.1.0`. Only versions that keep their SemVer order in dpkg are
