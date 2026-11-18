@@ -491,6 +491,9 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       cancelAnimationFrame(animation)
       clearTimeout(holding)
       grabbed = null
+      // a scene without an overlay (the map) would leave the impulses of the one before standing
+      if (overlayContext && host.overlay) overlayContext.clearRect(0, 0, host.overlay.width, host.overlay.height)
+      dirty.length = 0
       scene = next
       fitting = true
       tip(null, null)
