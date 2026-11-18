@@ -5,7 +5,8 @@ import { displayPath, hasChildren, subtreeIds, totals } from '../decks'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
-import { ChevronIcon, GearIcon, HelpIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
+import { CircleHelpIcon } from 'lucide-react'
+import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { NotesTree } from './NotesTree'
 import { useContextMenu } from './RowMenu'
@@ -418,7 +419,7 @@ export function Sidebar({
         </button>
         <button className={`tree-row ${helpOpen ? 'active' : ''}`} onClick={onHelp}>
           <span className="tree-icon">
-            <HelpIcon />
+            <CircleHelpIcon size={16} />
           </span>
           <span className="tree-name">Help</span>
         </button>
