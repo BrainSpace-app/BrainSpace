@@ -576,9 +576,9 @@ export function registerTools(
       },
       annotations: { readOnlyHint: true }
     },
-    ({ deck_id, min_similarity, limit }) =>
+    async ({ deck_id, min_similarity, limit }) =>
       text(
-        service.duplicateCards(deck_id ?? null, min_similarity, limit).map(({ a, b, similarity }) => ({
+        (await service.duplicateCards(deck_id ?? null, min_similarity, limit)).map(({ a, b, similarity }) => ({
           similarity,
           cards: [cardSummary(a), cardSummary(b)]
         }))

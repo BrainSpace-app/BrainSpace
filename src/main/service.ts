@@ -21,7 +21,7 @@ import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell } from '../
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
-import { duplicatePairs, similarCards } from './similar'
+import { duplicatePairsAsync, similarCards } from './similar'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
 import { keepTopicIds, memoryKey } from './graphMemory'
@@ -362,10 +362,14 @@ export class Service {
   }
 
   /** Pairs of cards in a deck (with subdecks) or all decks that say almost the same, most alike first. */
-  duplicateCards(deckId: number | null, minSimilarity = 0.8, limit = 50): { a: CardRecord; b: CardRecord; similarity: number }[] {
+  async duplicateCards(deckId: number | null, minSimilarity = 0.8, limit = 50): Promise<{ a: CardRecord; b: CardRecord; similarity: number }[]> {
     const cards = this.store.cardsForExport(deckId)
     const byId = new Map(cards.map((c) => [c.id, c]))
-    return duplicatePairs(cards, { minSimilarity: Math.min(Math.max(minSimilarity, 0.3), 1), limit: Math.min(Math.max(Math.trunc(limit) || 50, 1), 200) }).map(
+    const pairs = await duplicatePairsAsync(cards, {
+      minSimilarity: Math.min(Math.max(minSimilarity, 0.3), 1),
+      limit: Math.min(Math.max(Math.trunc(limit) || 50, 1), 200)
+    })
+    return pairs.map(
       ({ a, b, similarity }) => ({ a: record(byId.get(a)!), b: record(byId.get(b)!), similarity })
     )
   }
