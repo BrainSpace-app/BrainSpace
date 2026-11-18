@@ -36,6 +36,8 @@ export class GraphReplaced extends Error {
 
 export class GraphMethods {
   private processes = new Map<string, PluginProcess>()
+  /** Whether a plug-in method's model is there, by process and method: asking starts the plug-in, which is slow. */
+  private readiness = new Map<string, boolean>()
   /** The request being worked on: a newer one stops it (the window shows one graph at a time). */
   private running: AbortController | null = null
 
@@ -47,21 +49,22 @@ export class GraphMethods {
 
   /** Words, and the methods of the plug-ins installed now (looked up each time, so a new plug-in shows at once). */
   async list(): Promise<GraphMethod[]> {
-    const methods = [WORDS_METHOD]
-    for (const plugin of findPlugins(this.pluginsDir).plugins) {
-      for (const m of plugin.manifest.methods) {
+    const offered = findPlugins(this.pluginsDir).plugins.flatMap((plugin) => plugin.manifest.methods.map((m) => ({ plugin, m })))
+    const methods = await Promise.all(
+      offered.map(async ({ plugin, m }) => ({
+        id: `${plugin.manifest.id}/${m.id}`,
+        label: m.label,
         // a plug-in that cannot say whether it is ready is offered anyway: using it shows what is wrong
-        const ready = await this.process(plugin).ready(m.id).catch(() => false)
-        methods.push({ id: `${plugin.manifest.id}/${m.id}`, label: m.label, ready, download: m.download })
-      }
-    }
-    return methods
+        ready: await this.isReady(plugin, m.id).catch(() => false),
+        download: m.download
+      }))
+    )
+    return [WORDS_METHOD, ...methods]
   }
 
   /**
    * The graph with this method; with words when it is words, or when the plug-in method fails. A newer request stops
-   * this one (between batches of cards, or its comparing threads), which then rejects with `GraphReplaced`. Afterwards,
-   * the embeddings of cards that are gone and of plug-ins no longer installed are forgotten.
+   * this one (between batches of cards, or its comparing threads), which then rejects with `GraphReplaced`.
    */
   async graph(
     source: GraphSource,
@@ -95,12 +98,16 @@ export class GraphMethods {
       }
     } finally {
       if (this.running === run) this.running = null
-      this.prune(source)
+      // a graph by words uses no embeddings: forgetting old ones (a scan of all cards) waits for one that does
+      if (method !== WORDS) this.prune(source)
     }
   }
 
-  /** Forgets embeddings no graph can use any more: of cards that are gone, of methods no installed plug-in has. */
-  private prune(source: GraphSource): void {
+  /**
+   * Forgets embeddings no graph can use any more: of cards that are gone, of methods no installed plug-in has. Runs
+   * when the app starts and after each graph by a plug-in.
+   */
+  prune(source: GraphSource): void {
     try {
       const { plugins, problems } = findPlugins(this.pluginsDir)
       // while a plug-in's folder has a problem, its embeddings may still be wanted once it is fixed: keep them all
@@ -131,12 +138,25 @@ export class GraphMethods {
       throw new Error(`the plug-in for ${method} is not installed`)
     }
     const process = this.process(plugin)
-    if (!(await process.ready(methodId))) {
+    if (!(await this.isReady(plugin, methodId))) {
       await process.prepare(methodId, ({ done, total }) => onProgress?.({ phase: 'model', done, total }))
+      this.readiness.set(this.readyKey(plugin, methodId), true)
     }
     // the cache keeps the full name with the plug-in's version, the plug-in knows only its own method's
     const embedder = { embed: (_method: string, texts: readonly string[]) => process.embed(methodId, texts) }
     return embedCards(cards, cacheKey(plugin, methodId), embedder, this.cache, ({ done, total }) => onProgress?.({ phase: 'cards', done, total }), signal)
+  }
+
+  private readyKey = (plugin: InstalledPlugin, method: string): string => `${plugin.dir}@${plugin.manifest.version}/${method}`
+
+  /** Whether the method's model is there; asked of the plug-in once, then known (it changes only by `prepare`). */
+  private async isReady(plugin: InstalledPlugin, method: string): Promise<boolean> {
+    const key = this.readyKey(plugin, method)
+    const known = this.readiness.get(key)
+    if (known !== undefined) return known
+    const ready = await this.process(plugin).ready(method)
+    this.readiness.set(key, ready)
+    return ready
   }
 
   /** The plug-in's process, one per installed version. */

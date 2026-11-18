@@ -65,6 +65,8 @@ setTimeout(personalize, 2 * 60_000)
 setInterval(personalize, 30 * 60_000)
 // the card graph's ways to compare cards: words, and the methods of plug-ins in <data dir>/plugins
 const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')))
+// embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
+setTimeout(() => graphMethods.prune(service), 10_000)
 
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {

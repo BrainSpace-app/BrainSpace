@@ -1,11 +1,12 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GraphProgress } from '../../shared/api'
 import { Store } from '../db'
 import { EmbeddingCache } from '../embeddings'
 import { GraphMethods, GraphReplaced, WORDS } from '../graphMethods'
+import { PluginProcess } from '../plugins'
 import { Service } from '../service'
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'plugins', 'fake-embeddings')
@@ -44,6 +45,15 @@ describe('GraphMethods', () => {
       { id: WORDS, label: 'Words (TF-IDF)', ready: true, download: 0 },
       { id: 'fake-embeddings/fake', label: 'Meaning (fake)', ready: false, download: 1000 }
     ])
+  })
+
+  it('asks a plug-in whether it is ready once, not each time the methods are listed', async () => {
+    install()
+    const asked = vi.spyOn(PluginProcess.prototype, 'ready')
+    await methods.list()
+    await methods.list()
+    expect(asked).toHaveBeenCalledTimes(1)
+    asked.mockRestore()
   })
 
   it('makes the graph with a plug-in: downloads the model, embeds the cards, then uses the cache', async () => {
@@ -102,11 +112,14 @@ describe('GraphMethods', () => {
     await methods.graph(service, null, 'fake-embeddings/fake')
     expect(cache.count()).toBe(2)
     service.deleteCards([a.id])
+    // a graph by words leaves the embeddings alone; the next pruning forgets them
     await methods.graph(service, null, WORDS)
+    expect(cache.count()).toBe(2)
+    methods.prune(service)
     expect(cache.count()).toBe(1)
     expect(cache.methods()).toEqual(['fake-embeddings/fake@1.0.0'])
     rmSync(join(dir, 'plugins', 'fake-embeddings'), { recursive: true })
-    await methods.graph(service, null, WORDS)
+    methods.prune(service)
     expect(cache.methods()).toEqual([])
   })
 
