@@ -22,10 +22,13 @@ import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
-import { NetworkIcon } from 'lucide-react'
-import { AssistantIcon, EditIcon, ImportIcon, MicIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
+import { ChevronDown } from 'lucide-react'
+import { Button } from '../components/shadcn/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/shadcn/dropdown-menu'
+import styles from '../css/Dashboard.module.css'
+import { ImportIcon, PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
-import { DeckIcon, IconButton } from '../components/ui'
+import { DeckIcon } from '../components/ui'
 import { exportCsv, importApkg, importCsv } from '../data'
 import { dueOf, summaryOf, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
@@ -167,6 +170,9 @@ export function Dashboard({
 
 
   const menu: MenuItem[] = [
+    ['Ask study assistant', () => onAskAi(deck ?? null)],
+    ...(deck && isMac && due > 0 ? [['Study by voice', () => onTalk(deck.id)] as MenuItem] : []),
+    ...(deck ? [['Share deck…', () => onShareDeck(deck)] as MenuItem] : []),
     ['Edit dashboard', () => setEditing(true)],
     ...((deck
       ? [
@@ -383,8 +389,9 @@ export function Dashboard({
     <div className={`dashboard ${deck?.cover ? 'has-cover' : ''}`}>
       {deck?.cover && <Cover key={deck.cover} file={deck.cover} />}
       <div className="page wide">
-        <header className="dash-header">
+        <header className={`dash-header ${styles.header}`}>
           <div className="dash-title">
+            <span className={styles.scope}>{deck ? 'Deck dashboard' : 'Library dashboard'}</span>
             <h1>
               {deck ? (
                 <button className="big-icon" title="Change icon & background" onClick={() => setDialog('look')}>
@@ -399,35 +406,21 @@ export function Dashboard({
             </span>
           </div>
           <div className="row-actions dash-actions">
-            {deck && (
-              <button className="primary with-icon" disabled={due === 0} onClick={() => onStudy(deck.id)}>
-                <StudyIcon /> Study{due > 0 ? ` (${due})` : ''}
-              </button>
+            {deck && due > 0 && (
+              <Button onClick={() => onStudy(deck.id)}><StudyIcon /> Study {plural(due, 'card')}</Button>
             )}
-            {/* the dialog mode listens with macOS's speech recognition */}
-            {deck && isMac && (
-              <button className="with-icon" disabled={due === 0} onClick={() => onTalk(deck.id)} title="Study by voice: the app asks, you answer out loud (⇧⌘D)">
-                <MicIcon /> Talk
-              </button>
-            )}
-            <button className={`with-icon ${deck ? '' : 'primary'}`} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
+            {deck && due === 0 && <span className={styles.status}>No cards due</span>}
+            <Button variant={deck && due > 0 ? 'outline' : 'default'} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
               <PlusIcon /> Add cards
-            </button>
-            <button className="with-icon" onClick={() => onAskAi(deck ?? null)} title={deck ? `Ask the study assistant about ${deck.name}` : 'Ask the study assistant'}>
-              <AssistantIcon /> Ask AI
-            </button>
-            {total > 1 && (
-              <button className="with-icon" onClick={() => onGraph(deck?.id ?? null)} title="See which cards are alike, grouped into topics">
-                <NetworkIcon size={15} /> Graph
-              </button>
-            )}
-            {deck && (
-              <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
-                <ShareIcon /> Share
-              </button>
-            )}
-            <IconButton icon={<EditIcon />} title="Edit the dashboard: arrange blocks, add text and images" className={editing ? 'active' : ''} onClick={() => setEditing(!editing)} />
-            <RowMenu items={menu} />
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button variant="outline">Tools <ChevronDown /></Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {menu.map(([label, action, danger]) => (
+                  <DropdownMenuItem key={label} variant={danger ? 'destructive' : 'default'} onSelect={action}>{label}</DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
 
