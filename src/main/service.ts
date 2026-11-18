@@ -1,4 +1,6 @@
 import type {
+  CardGraph,
+  CardGraphResult,
   CardInput,
   CardRecord,
   CardView,
@@ -10,6 +12,7 @@ import type {
   DeckOptions,
   ExportResult,
   FsrsFitStatus,
+  GraphPositions,
   ImportProgress,
   ImportResult,
   StudySession
@@ -20,6 +23,8 @@ import type { Rating } from '../shared/scheduler'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairs, similarCards } from './similar'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
+import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
+import { keepTopicIds, memoryKey } from './graphMemory'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
 import type { MediaStore } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
@@ -587,7 +592,9 @@ export class Service {
     const deckOf = this.store.studiedCardDecks()
     const rollover = new Map<number, number>()
     const rolloverHour = (cardId: number): number => {
-      const deckId = deckOf.get(cardId) ?? 0
+      const deckId = deckOf.get(cardId)
+      // a card without a deck here cannot be (its answers come from the cards' table), but it must not stop the fit
+      if (deckId === undefined) return DEFAULT_CONFIG.rolloverHour
       if (!rollover.has(deckId)) rollover.set(deckId, this.store.deckConfig(deckId).rolloverHour)
       return rollover.get(deckId)!
     }
@@ -670,6 +677,17 @@ export class Service {
     return { leech, suspended: leech && config.leechAction === 'suspend' }
   }
 
+  /** When the card would be due next for each answer (Again, Hard, Good, Easy), with its own deck's options. */
+  cardIntervals(cardId: number): [string, string, string, string] {
+    const now = this.clock()
+    const card = this.store.getCard(cardId)
+    if (!card) throw new Error(`card ${cardId} not found`)
+    const config = this.store.deckConfig(card.deckId)
+    const states = schedulingStates(card, now, config)
+    const label = (key: keyof typeof states): string => describeInterval(states[key], now, config)
+    return [label('again'), label('hard'), label('good'), label('easy')]
+  }
+
   undo(): boolean {
     return this.store.undoLast() !== null
   }
@@ -688,6 +706,49 @@ export class Service {
 
   heatmap(deckId: number | null): Heatmap {
     return computeHeatmap(this.store.heatmapRows(deckId), this.clock(), DEFAULT_CONFIG.rolloverHour)
+  }
+
+  /** Which cards of the deck (with its subdecks), or of all decks, are alike, and the topics they form. */
+  cardGraph(deckId: number | null, options: Partial<GraphOptions> = {}): CardGraph {
+    return buildCardGraph(this.store.cardsForExport(deckId), options)
+  }
+
+  /**
+   * The graph of these cards, by their words or by embeddings from a plug-in. It pauses now and then, so the main
+   * process keeps answering the window while thousands of cards are compared.
+   */
+  buildGraph(cards: readonly GraphCard[], options: Partial<GraphOptions> = {}, embeddings?: Embeddings, signal?: AbortSignal): Promise<CardGraph> {
+    return buildCardGraphAsync(cards, options, embeddings, undefined, true, signal)
+  }
+
+  /**
+   * The graph as the window shows it: its topics keep the ids (and so the colors) they had the last time this graph
+   * (deck and method) was shown, with where their discs lay then.
+   */
+  rememberGraph(deckId: number | null, graph: CardGraph & { method: string; notice: string | null }): CardGraphResult {
+    const key = memoryKey(deckId, graph.method)
+    // decks deleted since are forgotten here (not when deleting: that can be undone)
+    this.store.pruneGraphMemory()
+    const kept = keepTopicIds(graph, this.store.graphMemory(key))
+    this.store.setGraphMemory(key, kept.memory)
+    return { ...kept.graph, positions: kept.memory.positions }
+  }
+
+  /** Remembers where the window laid out the topics' discs, for the next time this graph is shown. */
+  saveGraphPositions(deckId: number | null, method: string, positions: GraphPositions): void {
+    const key = memoryKey(deckId, method)
+    const memory = this.store.graphMemory(key)
+    if (memory) this.store.setGraphMemory(key, { ...memory, positions })
+  }
+
+  /** The ids of all cards, e.g. to forget the embeddings of cards that are gone. */
+  allCardIds(): number[] {
+    return this.store.allCardIds()
+  }
+
+  /** The cards of the graph, e.g. to embed them with a plug-in. */
+  graphCards(deckId: number | null): GraphCard[] {
+    return this.store.cardsForExport(deckId).map(({ id, deckId, front, back, tags }) => ({ id, deckId, front, back, tags }))
   }
 
   // --- settings ---

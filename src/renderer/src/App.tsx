@@ -20,6 +20,7 @@ import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
+import { CardGraph } from './views/CardGraph'
 import { Settings } from './views/Settings'
 import { Study } from './views/Study'
 import { Dialog } from './views/Dialog'
@@ -38,6 +39,8 @@ type Route =
   | { page: 'settings' }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
   | { page: 'note'; path: string; line?: number }
+  /** The card graph of a deck, or of all decks. */
+  | { page: 'graph'; id: number | null }
 
 interface Toast {
   id: number
@@ -311,6 +314,7 @@ export function App() {
     )
     if (route.page === 'study') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
     if (route.page === 'talk') crumbs.push({ label: 'Dialog', icon: <MicIcon /> })
+    if (route.page === 'graph') crumbs.push({ label: 'Card graph' })
   }
 
   let content: ReactNode
@@ -324,6 +328,7 @@ export function App() {
         onOpen={open}
         onStudy={(id) => go({ page: 'study', id })}
         onTalk={(id) => go({ page: 'talk', id })}
+        onGraph={(id) => go({ page: 'graph', id })}
         // from "All decks", cards go into the first deck until another is chosen
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
@@ -334,6 +339,16 @@ export function App() {
         onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
         onOpenNote={openNote}
         reload={reload}
+        notify={notify}
+      />
+    )
+  } else if (route.page === 'graph') {
+    content = (
+      <CardGraph
+        key={route.id ?? 'all'}
+        deckId={route.id}
+        onEditCard={setEditingCard}
+        onAnswered={() => void reload()}
         notify={notify}
       />
     )

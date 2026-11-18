@@ -3,6 +3,7 @@ import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
 import type { Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
+import type { GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
 import { DEFAULT_CONFIG, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
 
@@ -492,6 +493,8 @@ export class Store {
       `)
       this.db.pragma(`user_version = ${Math.max(version, 12)}`)
     })()
+    // what the card graph remembers between openings (graphMemory.ts), as JSON, by deck and method
+    this.db.exec(`CREATE TABLE IF NOT EXISTS graph_memory (key TEXT PRIMARY KEY, data TEXT NOT NULL)`)
     const cardColumns = this.db.pragma('table_info(cards)') as { name: string }[]
     if (!cardColumns.some((column) => column.name === 'reset_after_review_id')) {
       this.db.transaction(() => {
@@ -1155,9 +1158,12 @@ export class Store {
     return row.n
   }
 
-  /** The deck of every card that was studied, by card id. */
+  /**
+   * The deck of every card that was answered, by card id: also of a card that is new again but keeps its answers, e.g.
+   * one imported from Anki with its review history after it was reset there.
+   */
   studiedCardDecks(): Map<number, number> {
-    const rows = this.db.prepare(`SELECT id, deck_id AS deckId FROM cards WHERE kind != 'new'`).all() as {
+    const rows = this.db.prepare(`SELECT id, deck_id AS deckId FROM cards WHERE id IN (SELECT card_id FROM revlog)`).all() as {
       id: number
       deckId: number
     }[]
@@ -1297,6 +1303,32 @@ export class Store {
   /** After a restart: turns that were running when the app ended were interrupted. */
   interruptRunningChats(): void {
     this.db.prepare(`UPDATE chat_messages SET status = 'interrupted' WHERE status = 'running'`).run()
+  }
+
+  // --- the card graph's memory ---
+
+  graphMemory(key: string): GraphMemory | null {
+    const row = this.db.prepare(`SELECT data FROM graph_memory WHERE key = ?`).get(key) as { data: string } | undefined
+    return row ? (JSON.parse(row.data) as GraphMemory) : null
+  }
+
+  /** Forgets what the card graph remembers of decks that are gone (keys start with the deck id, or "all"). */
+  pruneGraphMemory(): number {
+    const { changes } = this.db
+      .prepare(`DELETE FROM graph_memory WHERE substr(key, 1, instr(key, ':') - 1) NOT IN (SELECT CAST(id AS TEXT) FROM decks UNION SELECT 'all')`)
+      .run()
+    return Number(changes)
+  }
+
+  /** The ids of all cards. */
+  allCardIds(): number[] {
+    return (this.db.prepare(`SELECT id FROM cards`).all() as { id: number }[]).map((r) => r.id)
+  }
+
+  setGraphMemory(key: string, memory: GraphMemory): void {
+    this.db
+      .prepare(`INSERT INTO graph_memory (key, data) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data`)
+      .run(key, JSON.stringify(memory))
   }
 
   // --- settings ---

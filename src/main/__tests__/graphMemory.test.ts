@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest'
+import type { CardGraph } from '../../shared/api'
+import { keepTopicIds } from '../graphMemory'
+
+/** A graph whose topics hold these cards (topic ids 0, 1, … in this order), plus loose cards; `groups`: each topic's. */
+function graph(topics: number[][], loose: number[] = [], groups: (number | null)[] = []): CardGraph {
+  return {
+    nodes: [
+      ...topics.flatMap((cards, topic) => cards.map((id) => ({ id, deckId: 1, label: `card ${id}`, topic }))),
+      ...loose.map((id) => ({ id, deckId: 1, label: `card ${id}`, topic: null }))
+    ],
+    edges: [],
+    topics: topics.map((cards, id) => ({ id, words: [`t${id}`], size: cards.length, group: groups[id] ?? null })),
+    groups: [...new Set(groups.filter((g) => g !== null))].map((id) => ({ id, words: [`g${id}`], size: 0, topics: 0 }))
+  }
+}
+
+/** Each card's topic in the renamed graph. */
+const topicsOf = (g: CardGraph): Record<number, number | null> => Object.fromEntries(g.nodes.map((n) => [n.id, n.topic]))
+
+describe('keepTopicIds', () => {
+  it('keeps the ids the first time, and remembers each card\'s topic', () => {
+    const first = keepTopicIds(graph([[1, 2, 3], [4, 5]], [6]), null)
+    expect(first.graph.topics.map((t) => t.id)).toEqual([0, 1])
+    expect(first.memory).toEqual({ topics: { 1: 0, 2: 0, 3: 0, 4: 1, 5: 1 }, next: 2, positions: {} })
+  })
+
+  it('gives a topic of mostly the same cards its old id, though it is now numbered otherwise', () => {
+    const before = keepTopicIds(graph([[1, 2, 3], [4, 5]]), null).memory
+    // the second topic grew and is now the largest, so it comes first
+    const now = keepTopicIds(graph([[4, 5, 7, 8], [1, 2, 3]]), before)
+    expect(topicsOf(now.graph)).toEqual({ 4: 1, 5: 1, 7: 1, 8: 1, 1: 0, 2: 0, 3: 0 })
+    expect(now.graph.topics.map((t) => [t.id, t.size])).toEqual([
+      [1, 4],
+      [0, 3]
+    ])
+  })
+
+  it('gives a new topic a new id, never one a gone topic had', () => {
+    const before = keepTopicIds(graph([[1, 2], [3, 4], [5, 6]]), null).memory
+    // topic 1 (cards 3, 4) is gone; cards 7 and 8 form a new one
+    const now = keepTopicIds(graph([[1, 2], [5, 6], [7, 8]]), before)
+    expect(topicsOf(now.graph)).toEqual({ 1: 0, 2: 0, 5: 2, 6: 2, 7: 3, 8: 3 })
+    expect(now.memory.next).toBe(4)
+  })
+
+  it('keeps the id for the larger part when a topic splits', () => {
+    const before = keepTopicIds(graph([[1, 2, 3, 4, 5, 6]]), null).memory
+    const now = keepTopicIds(graph([[1, 2, 3, 4], [5, 6]]), before)
+    expect(topicsOf(now.graph)).toEqual({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 1, 6: 1 })
+  })
+
+  it('does not keep an id for a topic that has only a few of the old one\'s cards', () => {
+    const before = keepTopicIds(graph([[1, 2, 3, 4, 5, 6]]), null).memory
+    // card 1 joined cards that were in no topic before; the old topic's other cards are in none now
+    const now = keepTopicIds(graph([[1, 7, 8, 9]], [2, 3, 4, 5, 6]), before)
+    expect(now.graph.topics[0].id).toBe(1)
+  })
+
+  it('names each group by the lowest id of its topics', () => {
+    const before = keepTopicIds(graph([[1, 2], [3, 4], [5, 6]]), null).memory
+    // the same topics in another order, topics 1 and 2 (cards 3–6) now in group 0
+    const now = keepTopicIds(graph([[5, 6], [3, 4], [1, 2]], [], [0, 0, null]), before)
+    expect(now.graph.topics.map((t) => [t.id, t.group])).toEqual([
+      [2, 1],
+      [1, 1],
+      [0, null]
+    ])
+    expect(now.graph.groups.map((g) => g.id)).toEqual([1])
+  })
+
+  it('drops the remembered places of topics that are gone', () => {
+    const before = { ...keepTopicIds(graph([[1, 2], [3, 4]]), null).memory, positions: { 0: [5, 5], 1: [9, 9] } as Record<string, [number, number]> }
+    const now = keepTopicIds(graph([[1, 2]], [3, 4]), before)
+    expect(now.memory.positions).toEqual({ 0: [5, 5] })
+  })
+})
