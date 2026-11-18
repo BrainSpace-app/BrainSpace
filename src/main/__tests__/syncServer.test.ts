@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -145,6 +145,19 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await both.sync.now()
     await onCloud.sync.now()
     expect(fronts(onCloud, 'History')).toContain('from bob')
+
+    // a deck someone else shares does not go into a folder that is not encrypted
+    const bobs = bob.service.createDeck('From Bob')
+    bob.service.addCard({ deckId: bobs.id, front: "bob's card", back: 'x', tags: '' })
+    await bob.sync.share(bobs.id, 'ada', 'read', (await bob.sync.sharePerson('ada')).fingerprint)
+    await both.sync.now()
+    await both.sync.now()
+    expect(fronts(both, 'From Bob')).toEqual(["bob's card"])
+    expect(both.sync.status().cloud.pending).toBe(false)
+    const uid = (bob.store.connection().prepare('SELECT uid FROM decks WHERE id = ?').get(bobs.id) as { uid: string }).uid
+    expect(readdirSync(join(cloud.path, 'docs'))).not.toContain(`d-${uid}`)
+    await onCloud.sync.now()
+    expect(names(onCloud)).not.toContain('From Bob')
 
     // one place is disconnected: the other goes on
     expect(await both.sync.disconnect('cloud')).toMatchObject({ cloud: { target: null, state: 'off' }, server: { state: 'idle' } })

@@ -220,6 +220,8 @@ use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they im
 - Before you share, the dialog shows a short code of the other person's key. The same code is in their Settings ›
   Sync ("Your key"). Compare the two, by phone or in person, to be sure the server gave you the right person's key.
   BrainSpace remembers the key and warns when the server gives another one for that person later.
+- A deck someone else shares with you goes to your devices through the server only, not into a folder or WebDAV
+  target that is not encrypted, where the cloud provider could read it.
 - "Can read" is enforced by the server: someone who can read the deck holds its keys too, so a server you do not
   trust could let their changes through.
 - The server only passes on what your device encrypted for the other person; it cannot read the deck.

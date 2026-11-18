@@ -263,6 +263,11 @@ export class ServerTransport implements SyncTransport {
     return this.roles.get(doc) !== 'read'
   }
 
+  /** The documents other users shared with this one, as of the last sync. */
+  othersDocs(): string[] {
+    return [...this.roles].filter(([, role]) => role !== 'owner').map(([doc]) => doc)
+  }
+
   /** The user's role in the document as of the last sync, or null when the server does not have it for them. */
   role(doc: string): string | null {
     return this.roles.get(doc) ?? null

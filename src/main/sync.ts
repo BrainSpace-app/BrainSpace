@@ -53,6 +53,8 @@ interface StoredPlace {
   encrypted?: boolean
   /** On a sync server: the public keys of the users this device shared with, by name, to notice when one changes. */
   pins?: Record<string, string>
+  /** On a sync server: the documents other users shared with this one; they are kept out of unencrypted cloud storage. */
+  othersDocs?: string[]
 }
 
 interface Stored {
@@ -329,7 +331,7 @@ export class SyncController {
   /** The place as the engine's target: a deck shared for reading only is not written to the server. */
   private target(place: SyncPlace): { target: string; canWrite?: (doc: string) => boolean } {
     const { transport } = this.live[place]
-    return { target: place, canWrite: transport instanceof ServerTransport ? (doc) => transport.canWrite(doc) : undefined }
+    return { target: place, canWrite: transport?.canWrite ? (doc) => transport.canWrite!(doc) : undefined }
   }
 
   private placeStatus(place: SyncPlace): SyncPlaceStatus {
@@ -525,7 +527,10 @@ export class SyncController {
       live.transport = new ServerTransport(client, codec)
     } else {
       const files = this.files(target)
-      live.transport = new FileTransport(files, this.config.device, vault ? new EncryptedCodec(files, fromBase64(vault)) : plainCodec)
+      const transport = new FileTransport(files, this.config.device, vault ? new EncryptedCodec(files, fromBase64(vault)) : plainCodec)
+      // other people's decks stay off storage that the cloud provider can read
+      if (!vault) transport.canWrite = (doc) => !this.config.server?.othersDocs?.includes(doc)
+      live.transport = transport
     }
     live.unwatch = live.transport.watch(() => {
       live.poked = true
@@ -574,7 +579,7 @@ export class SyncController {
       live.error = null
       live.failures = 0
       live.nextAt = 0
-      this.save(place, { lastSync: this.clock() })
+      this.save(place, { lastSync: this.clock(), ...(live.transport instanceof ServerTransport && { othersDocs: live.transport.othersDocs() }) })
       if (result.changed || result.pulled || result.pushed) this.lastActive = this.clock()
       return result.changed
     } catch (e) {

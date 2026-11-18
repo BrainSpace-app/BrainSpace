@@ -135,6 +135,8 @@ type Cursor = Record<string, { u: number; s: number }>
 export class FileTransport implements SyncTransport {
   /** Files of the last sync that could not be read; they are tried again the next time. */
   readonly problems: string[] = []
+  /** Which documents may be written to the target; all when not set. */
+  canWrite?: (doc: string) => boolean
   /** This device's folder per document: the last number used, and which updates are there. */
   private readonly own = new Map<string, { last: number; updates: Set<number> }>()
   /** Updates this device wrote in this session: it need not read them back. */
