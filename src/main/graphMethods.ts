@@ -1,4 +1,4 @@
-import type { CardGraph, CardGraphResult, GraphMethod, GraphProgress } from '../shared/api'
+import { WORDS_METHOD as WORDS_ID, type CardGraph, type CardGraphResult, type GraphMethod, type GraphProgress } from '../shared/api'
 
 /** A graph as made here: the service adds what it remembers of it (`Service.rememberGraph`). */
 export type MadeGraph = Omit<CardGraphResult, 'positions'>
@@ -10,7 +10,7 @@ import { findPlugins, PluginProcess, type InstalledPlugin, type PluginProcessOpt
 // installed plug-in (specs/embedding-plugin.md). A plug-in method that fails never breaks the graph: it falls back
 // to words, with a notice. No Electrobun import: the tests use it with a fake plug-in.
 
-export const WORDS = 'tfidf'
+export const WORDS = WORDS_ID
 const WORDS_METHOD: GraphMethod = { id: WORDS, label: 'Words (TF-IDF)', ready: true, download: 0 }
 
 /** Where the graph's cards come from and how it is built: the service. */

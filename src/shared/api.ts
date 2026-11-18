@@ -176,6 +176,9 @@ export interface GraphRequest {
 export type GraphPositions = Record<string, [number, number]>
 
 /** A way to compare cards: by words (built in), or a plug-in's, e.g. by meaning with Sentence-BERT. */
+/** The card graph's built-in method, comparing cards by their words (src/main/graphMethods.ts). */
+export const WORDS_METHOD = 'tfidf'
+
 export interface GraphMethod {
   /** "tfidf", or "<plug-in id>/<method id>". */
   id: string

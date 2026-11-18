@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CardGraphResult, CardRecord, GraphMethod, GraphProgress, TopicSize } from '../../../shared/api'
+import { WORDS_METHOD, type CardGraphResult, type CardRecord, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
 import { Modal } from '../components/Modal'
@@ -40,8 +40,6 @@ const LAYER_MARGIN = 0.2
 /** How many strands between topics are drawn at most: the ones in view with the most links. */
 const STRANDS = 200
 
-/** The built-in method, by words (src/main/graphMethods.ts). */
-const WORDS = 'tfidf'
 
 const megabytes = (bytes: number): string => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${Math.round(bytes / 1e6)} MB`)
 
@@ -80,7 +78,7 @@ export function CardGraph({
   notify: Notify
 }) {
   // how cards are compared: by words, or a plug-in's method (kept across openings)
-  const [method, setMethod] = useSetting('graphMethod', (stored) => (typeof stored === 'string' ? stored : WORDS))
+  const [method, setMethod] = useSetting('graphMethod', (stored) => (typeof stored === 'string' ? stored : WORDS_METHOD))
   // how finely the cards are split into topics (kept across openings)
   const [topicSize, setTopicSize] = useSetting<TopicSize>('graphTopicSize', (stored) =>
     stored === 'large' || stored === 'small' ? stored : 'medium'
@@ -97,6 +95,10 @@ export function CardGraph({
   )
   // again after each graph: making one may have downloaded a model, so that method no longer asks
   const methods = useLoad(() => window.api.cardGraphMethods(), [graph?.method], notify)
+  // a plug-in removed since it was chosen: back to words, else every opening would fail with it
+  useEffect(() => {
+    if (methods && !methods.some((m) => m.id === method)) setMethod(WORDS_METHOD)
+  }, [methods, method, setMethod])
   const [progress, setProgress] = useState<GraphProgress | null>(null)
   // a method that downloads its model first, until the user agreed
   const [asking, setAsking] = useState<GraphMethod | null>(null)
@@ -174,7 +176,7 @@ export function CardGraph({
         {methods && methods.length > 1 && (
           <label className={styles.method}>
             Compare by
-            <select value={methods.some((m) => m.id === method) ? method : WORDS} onChange={(e) => choose(e.target.value)}>
+            <select value={methods.some((m) => m.id === method) ? method : WORDS_METHOD} onChange={(e) => choose(e.target.value)}>
               {methods.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
