@@ -81,6 +81,19 @@ export class SyncRows {
     return this.store.transaction(fn)
   }
 
+  /** Runs `fn` inside a transaction so that what it wrote is undone when it throws; the error is passed on. */
+  attempt(fn: () => void): void {
+    this.db.exec(`SAVEPOINT sync_entry`)
+    try {
+      fn()
+    } catch (e) {
+      this.db.exec(`ROLLBACK TO sync_entry`)
+      throw e
+    } finally {
+      this.db.exec(`RELEASE sync_entry`)
+    }
+  }
+
   // --- what changed here ---
 
   tracking(): boolean {

@@ -532,3 +532,35 @@ describe('entries from other devices', () => {
     expect(b.service.getCard(cardId(b, 'DNA')).suspended).toBe(false)
   })
 })
+
+describe('what cannot be used', () => {
+  it('sets aside an update that cannot be read and keeps syncing', async () => {
+    const [a, b] = await pair()
+    await target.push('user', new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01]))
+    await expect(b.sync()).resolves.toBeDefined()
+    expect(b.engine.skipped()).toHaveLength(1)
+
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
+    await settle(a, b)
+    expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA'])
+  })
+
+  it('tries a card that cannot be written again, then sets it aside, and the others arrive', async () => {
+    const [a, b] = await pair()
+    b.store.connection().exec(`CREATE TRIGGER refuse BEFORE INSERT ON cards WHEN NEW.front = 'boom' BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'boom', back: 'x', tags: '' })
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
+    await a.sync()
+    await b.sync()
+    expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA'])
+    expect(b.engine.skipped()).toEqual([])
+    await b.sync()
+    await b.sync()
+    expect(b.engine.skipped()).toEqual([expect.stringContaining('refused')])
+
+    b.store.connection().exec(`DROP TRIGGER refuse`)
+    a.service.updateCard(cardId(a, 'boom'), { deckId: deckId(a, 'Biology'), front: 'boom', back: 'changed', tags: '' })
+    await settle(a, b)
+    expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA', 'boom'])
+  })
+})

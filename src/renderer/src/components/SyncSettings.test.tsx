@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SyncStatus } from '../../../shared/sync'
 import { SyncSettings } from './SyncSettings'
 
-const OFF: SyncStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0 }
+const OFF: SyncStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, skipped: [] }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
 
 let root: Root

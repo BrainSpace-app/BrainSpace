@@ -6,6 +6,8 @@ export interface Pulled {
   updates: Uint8Array[]
   /** Where to continue the next time; the transport's own format. */
   cursor: string | null
+  /** Where each update came from, to name one that cannot be used. */
+  sources?: string[]
 }
 
 export interface SyncTransport {

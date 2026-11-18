@@ -31,6 +31,8 @@ export interface SyncStatus {
   pending: boolean
   /** Files on the target that could not be read; they are tried again. */
   unreadable: number
+  /** What other devices wrote that could not be used here and was left out, described for the user. */
+  skipped: string[]
 }
 
 export interface SyncConnected {

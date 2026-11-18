@@ -127,7 +127,8 @@ export class SyncController {
       lastSync: this.config.lastSync,
       error: this.error,
       pending: !!target && this.engine.hasWork(),
-      unreadable: this.transport?.problems.length ?? 0
+      unreadable: this.transport?.problems.length ?? 0,
+      skipped: this.engine.skipped()
     }
   }
 

@@ -133,6 +133,7 @@ export class FileTransport implements SyncTransport {
   async pull(doc: string, cursor: string | null): Promise<Pulled> {
     const at = (cursor ? JSON.parse(cursor) : {}) as Cursor
     const updates: Uint8Array[] = []
+    const sources: string[] = []
     const devices = (await this.files.list(`docs/${doc}`)).filter((name) => !RESERVED.has(name) && !name.startsWith('.'))
     for (const device of devices) {
       const dir = `docs/${doc}/${device}`
@@ -144,6 +145,7 @@ export class FileTransport implements SyncTransport {
         const data = await this.open(doc, 'snapshot', `${dir}/snapshot-${pad(snapshot)}.ysnap`)
         if (data) {
           updates.push(data)
+          sources.push(`${dir}/snapshot-${pad(snapshot)}.ysnap`)
           seen.s = snapshot
           seen.u = Math.max(seen.u, snapshot)
         }
@@ -161,11 +163,12 @@ export class FileTransport implements SyncTransport {
           // unreadable for now: the later ones wait, so none is skipped for good
           if (!data) break
           updates.push(data)
+          sources.push(`${dir}/${pad(seq)}.yupd`)
         }
         seen.u = seq
       }
     }
-    return { updates, cursor: JSON.stringify(at) }
+    return { updates, cursor: JSON.stringify(at), sources }
   }
 
   private async open(doc: string, kind: BlobKind, path: string): Promise<Uint8Array | null> {

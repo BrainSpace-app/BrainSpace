@@ -3,7 +3,7 @@ import type { Store } from '../main/db'
 import { imageRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
-import { sha256, type SyncMedia, type SyncTransport } from './transport'
+import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
 
 // The sync engine. The database stays what the app reads and writes; next to it are Yjs documents that hold the
 // same decks, cards, progress and reviews in a form that merges:
@@ -30,6 +30,8 @@ const LOCAL = 'local'
 const REMOTE = 'remote'
 /** A document's log is folded into its state when it has this many entries. */
 const LOG_LIMIT = 200
+/** How often an entry from another device that cannot be written here is tried before it is set aside. */
+const TRIES = 3
 /** How far ahead of this device's clock another device's progress time may be. */
 const MAX_AHEAD_MS = 5 * 60_000
 
@@ -79,6 +81,10 @@ interface Changed {
   reviews: Set<string>
   progress: Set<string>
 }
+
+const noChanges = (): Changed => ({ decks: new Set(), cards: new Set(), reviews: new Set(), progress: new Set() })
+
+const KIND_NAMES: Record<keyof Changed, string> = { decks: 'deck', cards: 'card', reviews: 'review', progress: 'progress of card' }
 
 export interface SyncResult {
   /** Whether the database changed, so the window should reload. */
@@ -269,7 +275,12 @@ export class SyncEngine {
   private readonly clock: () => number
   private readonly media: SyncMedia | undefined
   private readonly layoutImages: (layout: unknown) => string[]
-  private changed: Changed = { decks: new Set(), cards: new Set(), reviews: new Set(), progress: new Set() }
+  private changed: Changed = noChanges()
+  /** Entries from other devices that could not be written here, to try again with the next sync. */
+  private retry: Changed = noChanges()
+  private readonly tries = new Map<string, number>()
+  /** What was left out because it could not be used, described for the user. */
+  private readonly setAside = new Set<string>()
   /** Deck documents whose images have to be looked at again. */
   private readonly mediaStale = new Set<string>()
   /** Images known to be on the target, as `doc/hash`. */
@@ -535,6 +546,25 @@ export class SyncEngine {
 
   // --- from the documents into the database ---
 
+  /** What other devices wrote that could not be used here and was left out. */
+  skipped(): string[] {
+    return [...this.setAside]
+  }
+
+  /** Writes one entry; when that fails, the entry is tried again with the next syncs, then set aside. */
+  private entry(kind: keyof Changed, uid: string, fn: () => void): void {
+    const key = `${kind}/${uid}`
+    try {
+      this.rows.attempt(fn)
+      this.tries.delete(key)
+    } catch (e) {
+      const tries = (this.tries.get(key) ?? 0) + 1
+      this.tries.set(key, tries)
+      if (tries < TRIES) this.retry[kind].add(uid)
+      else this.setAside.add(`The ${KIND_NAMES[kind]} ${uid}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
   private fields(entry: Entry): { name: string; config: string; created_at: number; icon: string | null; cover: string | null; description: string; dashboard: string | null } {
     return {
       name: str(entry.get('name'), 'Deck') || 'Deck',
@@ -621,13 +651,13 @@ export class SyncEngine {
           continue
         }
         // a parent that is in no document: the deck goes to the top level
-        this.placeDeck(item.uid, item.entry, parent ?? null, !!parentUid && !parent)
+        this.entry('decks', item.uid, () => this.placeDeck(item.uid, item.entry, parent ?? null, !!parentUid && !parent))
         incoming.delete(item.uid)
       }
       if (later.length === waiting.length) {
         // new decks that are each other's parents
         const first = later.shift()!
-        this.placeDeck(first.uid, first.entry, null, true)
+        this.entry('decks', first.uid, () => this.placeDeck(first.uid, first.entry, null, true))
         incoming.delete(first.uid)
       }
       waiting = later
@@ -642,35 +672,7 @@ export class SyncEngine {
 
     // cards
     const inserted = new Set<string>()
-    for (const uid of changed.cards) {
-      const found = this.find('cards', uid)
-      const local = this.rows.card(uid)
-      if (!found) {
-        if (local) this.rows.deleteCard(local.id)
-        continue
-      }
-      let deck = this.rows.deck(str(found.entry.get('deck')))
-      let repaired = false
-      if (!deck || goneIds.has(deck.id)) {
-        deck = fallback(found.loaded.id)
-        repaired = true
-      }
-      if (!deck) continue
-      const fields = {
-        deck_id: deck.id,
-        front: str(found.entry.get('front')),
-        back: str(found.entry.get('back')),
-        tags: str(found.entry.get('tags')),
-        variants: strOrNull(found.entry.get('variants')),
-        created_at: num(found.entry.get('createdAt'), this.clock())
-      }
-      if (local) this.rows.updateCard(local.id, fields)
-      else {
-        this.rows.insertCard({ uid, ...fields })
-        inserted.add(uid)
-      }
-      if (repaired) this.rows.markDirty('card', uid)
-    }
+    for (const uid of changed.cards) this.entry('cards', uid, () => this.placeCard(uid, inserted, goneIds, fallback))
 
     // deleted decks, subdecks first; what was put into them here meanwhile stays
     const depth = (deck: DeckRow): number => {
@@ -713,35 +715,67 @@ export class SyncEngine {
       })
       for (const uid of inserted) changed.progress.add(uid)
     }
-    for (const uid of changed.reviews) {
-      const raw = reviews.get(uid)
-      const local = this.rows.review(uid)
-      if (raw === undefined) {
-        if (local) this.rows.deleteReview(uid)
-        continue
-      }
-      const value = readReview(raw)
-      if (local || !value) continue
-      const card = this.rows.card(value.c)
-      if (card) this.rows.insertReview(card.id, reviewRow(uid, value))
-    }
+    for (const uid of changed.reviews) this.entry('reviews', uid, () => this.placeReview(uid, reviews.get(uid)))
     if (changed.progress.size) {
       const index = this.progressIndex()
-      for (const uid of changed.progress) {
-        const card = this.rows.card(uid)
-        const newest = index.get(uid)?.[0]?.value
-        if (!card || !newest || sameProgress(newest, progressOf(card))) continue
-        this.rows.setProgress(card.id, {
-          state: newest.state,
-          due: newest.due,
-          reps: newest.reps,
-          last_review: newest.lastReview,
-          suspended: newest.suspended ? 1 : 0,
-          reset_uid: newest.resetAfter
-        })
-      }
+      for (const uid of changed.progress) this.entry('progress', uid, () => this.placeProgress(uid, index.get(uid)?.[0]?.value))
     }
     return true
+  }
+
+  private placeCard(uid: string, inserted: Set<string>, goneIds: Set<number>, fallback: (docId: string | null) => DeckRow | undefined): void {
+    const found = this.find('cards', uid)
+    const local = this.rows.card(uid)
+    if (!found) {
+      if (local) this.rows.deleteCard(local.id)
+      return
+    }
+    let deck = this.rows.deck(str(found.entry.get('deck')))
+    let repaired = false
+    if (!deck || goneIds.has(deck.id)) {
+      deck = fallback(found.loaded.id)
+      repaired = true
+    }
+    if (!deck) return
+    const fields = {
+      deck_id: deck.id,
+      front: str(found.entry.get('front')),
+      back: str(found.entry.get('back')),
+      tags: str(found.entry.get('tags')),
+      variants: strOrNull(found.entry.get('variants')),
+      created_at: num(found.entry.get('createdAt'), this.clock())
+    }
+    if (local) this.rows.updateCard(local.id, fields)
+    else {
+      this.rows.insertCard({ uid, ...fields })
+      inserted.add(uid)
+    }
+    if (repaired) this.rows.markDirty('card', uid)
+  }
+
+  private placeReview(uid: string, raw: unknown): void {
+    const local = this.rows.review(uid)
+    if (raw === undefined) {
+      if (local) this.rows.deleteReview(uid)
+      return
+    }
+    const value = readReview(raw)
+    if (local || !value) return
+    const card = this.rows.card(value.c)
+    if (card) this.rows.insertReview(card.id, reviewRow(uid, value))
+  }
+
+  private placeProgress(uid: string, newest: Progress | undefined): void {
+    const card = this.rows.card(uid)
+    if (!card || !newest || sameProgress(newest, progressOf(card))) return
+    this.rows.setProgress(card.id, {
+      state: newest.state,
+      due: newest.due,
+      reps: newest.reps,
+      last_review: newest.lastReview,
+      suspended: newest.suspended ? 1 : 0,
+      reset_uid: newest.resetAfter
+    })
   }
 
   // --- with the target ---
@@ -753,12 +787,13 @@ export class SyncEngine {
   async sync(transport: SyncTransport): Promise<SyncResult> {
     const cursors = this.rows.cursors()
     const ids = new Set([USER_DOC, ...(await transport.listDocs()), ...cursors.keys()])
-    const pulled: { id: string; updates: Uint8Array[]; cursor: string | null }[] = []
+    const pulled: ({ id: string } & Pulled)[] = []
     for (const id of ids) pulled.push({ id, ...(await transport.pull(id, cursors.get(id) ?? null)) })
 
     // nothing came and nothing is to be sent: the documents need not be loaded for that
     const nothing = pulled.every((p) => !p.updates.length && p.cursor === (cursors.get(p.id) ?? null))
-    if (nothing && !this.live && !this.mediaWaiting && this.rows.tracking() && !this.rows.hasDirty() && !this.rows.pending().size) {
+    const retrying = Object.values(this.retry).some((uids: Set<string>) => uids.size > 0)
+    if (nothing && !retrying && !this.live && !this.mediaWaiting && this.rows.tracking() && !this.rows.hasDirty() && !this.rows.pending().size) {
       return { changed: false, pulled: 0, pushed: 0 }
     }
     this.open()
@@ -768,11 +803,12 @@ export class SyncEngine {
         const first = !this.rows.tracking()
         // what changed here goes in before what others changed, so the documents merge the two
         if (!first) this.write(this.rows.takeDirty())
-        this.changed = { decks: new Set(), cards: new Set(), reviews: new Set(), progress: new Set() }
+        this.changed = this.retry
+        this.retry = noChanges()
         for (const p of pulled) {
           if (!p.updates.length && !this.docs.has(p.id)) continue
           const loaded = this.ensure(p.id)
-          for (const update of p.updates) Y.applyUpdate(loaded.doc, update, REMOTE)
+          p.updates.forEach((update, i) => this.integrate(loaded.doc, update, p.sources?.[i] ?? `an update of ${p.id}`))
           if (p.cursor !== loaded.cursor) {
             this.rows.setCursor(p.id, p.cursor)
             loaded.cursor = p.cursor
@@ -801,6 +837,15 @@ export class SyncEngine {
     }
     this.compact(false)
     return { changed: changed || fetched, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+  }
+
+  /** Merges an update from the target; one that Yjs cannot read is set aside, it would fail every time. */
+  private integrate(doc: Y.Doc, update: Uint8Array, source: string): void {
+    try {
+      Y.applyUpdate(doc, update, REMOTE)
+    } catch (e) {
+      this.setAside.add(`${source}: ${e instanceof Error ? e.message : String(e)}`)
+    }
   }
 
   /** Folds long logs into the documents' states. */

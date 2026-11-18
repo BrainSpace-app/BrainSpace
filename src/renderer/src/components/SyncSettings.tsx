@@ -139,6 +139,19 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             while the folder is still being synced; they are tried again.
           </p>
         )}
+        {status.skipped.length > 0 && (
+          <details className={`muted small ${styles.note}`}>
+            <summary>
+              {status.skipped.length} {status.skipped.length === 1 ? 'entry' : 'entries'} from your other devices could not be used
+              here and {status.skipped.length === 1 ? 'was' : 'were'} left out. The rest is synced.
+            </summary>
+            <ul className={`selectable ${styles.skipped}`}>
+              {status.skipped.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </details>
+        )}
         <div className={styles.actions}>
           {leaving ? (
             <>
