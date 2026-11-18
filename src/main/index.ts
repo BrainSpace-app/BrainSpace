@@ -20,6 +20,8 @@ import { currentNotes, notesHandlers } from './notesHandlers'
 import { startMediaServer } from './mediaServer'
 import { buildMenu } from './menu'
 import { Service } from './service'
+import { EmbeddingCache } from './embeddings'
+import { GraphMethods } from './graphMethods'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
 import { maximizedWatcher, windowHandlers } from './windowControls'
 
@@ -61,14 +63,21 @@ const mediaServer = await startMediaServer(media, (path) => currentNotes(service
 const personalize = (): void => void service.personalize().catch((error: unknown) => console.error('fitting FSRS failed', error))
 setTimeout(personalize, 2 * 60_000)
 setInterval(personalize, 30 * 60_000)
+// the card graph's ways to compare cards: words, and the methods of plug-ins in <data dir>/plugins
+const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')))
+// embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
+setTimeout(() => graphMethods.prune(service), 10_000)
 
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {
   win?.webview.rpc?.send.event({ name, payload: toWire(payload) })
 }
 
-// tell the window when an AI assistant changed something through MCP, so it reloads
-const mcp = new McpController(service, media, () => emit('data:changed'))
+// tell the window when an AI assistant changed something through MCP, so it reloads and says what changed
+const mcp = new McpController(service, media, (change) => {
+  emit('data:changed')
+  emit('mcp:changed', change)
+})
 const voice = new DialogController(service, media)
 // the study assistant runs the user's own Claude Code through the Agent SDK, loaded when first used
 const chat = new ChatController({
@@ -98,7 +107,7 @@ const takeOpenedFile = (): string | null => {
 }
 
 const handlers: Handlers = {
-  ...createHandlers({ service, store, media, mcp, voice, chat, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  ...createHandlers({ service, store, media, mcp, voice, chat, graphMethods, mediaBase: mediaServer.base, takeOpenedFile }, emit),
   ...notesHandlers(service, notesFolder),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
@@ -176,6 +185,7 @@ if (mcp.config().enabled) await mcp.start()
 
 Electrobun.events.on('before-quit', () => {
   chat.closeAll()
+  graphMethods.stop()
   void mcp.stop()
   void mediaServer.close()
   voice.stopListening()

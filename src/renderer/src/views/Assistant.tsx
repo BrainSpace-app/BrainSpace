@@ -70,6 +70,17 @@ function toolText(tool: ToolInfo): string {
       return `${running ? 'Looking through' : 'Looked through'} ${deck ?? 'your cards'}`
     case 'get_stats':
       return running ? 'Checking your progress' : 'Checked your progress'
+    case 'get_card':
+    case 'card_history':
+      return running ? 'Looking at a card' : 'Looked at a card'
+    case 'similar_cards':
+      return running ? 'Looking for similar cards' : `Found ${n('similar card')}`
+    case 'find_duplicates':
+      return running ? 'Looking for duplicates' : tool.count ? `Found ${plural(tool.count, 'pair')} that say almost the same` : 'Found no duplicates'
+    case 'problem_cards':
+      return running ? 'Looking for the cards you forget' : `Found ${n('card')} you often forget`
+    case 'tag_cards':
+      return running ? 'Changing tags' : `Changed the tags of ${n('card')}`
     case 'study_next':
       return running ? `Picking a card${deck ? ` from ${deck}` : ''}` : `Picked a card${deck ? ` from ${deck}` : ''}`
     case 'add_cards':
@@ -81,8 +92,15 @@ function toolText(tool: ToolInfo): string {
       return running ? 'Updating the deck' : `Updated ${deck ?? 'the deck'}`
     case 'delete_deck':
       return running ? 'Deleting the deck' : `Deleted ${deck ?? 'the deck'}${tool.count ? ` with ${n('card')}` : ''}`
-    case 'update_card':
-      return running ? 'Updating the card' : 'Updated the card'
+    case 'update_card': {
+      // which card, so a row of changes can be followed
+      const front = tool.cards?.[0] ? previewText(tool.cards[0].front) : ''
+      const which = front ? `“${front.length > 40 ? `${front.slice(0, 39)}…` : front}”` : 'the card'
+      return running ? `Updating ${which}` : `Updated ${which}`
+    }
+    case 'update_cards':
+      if (running) return `Updating ${n('card')}${deck ? ` in ${deck}` : ''}`
+      return `Updated ${n('card')}${deck ? ` in ${deck}` : ''}${tool.failures?.length ? ` · ${tool.failures.length} not` : ''}`
     case 'move_cards':
       return running ? 'Moving cards' : `Moved ${n('card')}${deck ? ` to ${deck}` : ''}`
     case 'delete_cards':
@@ -96,7 +114,8 @@ function toolText(tool: ToolInfo): string {
   }
 }
 
-const isRead = (tool: ToolInfo): boolean => ['list_decks', 'get_deck', 'list_cards', 'search_cards', 'get_stats', 'study_next'].includes(tool.name)
+const isRead = (tool: ToolInfo): boolean =>
+  ['list_decks', 'get_deck', 'list_cards', 'search_cards', 'get_card', 'similar_cards', 'find_duplicates', 'problem_cards', 'card_history', 'get_stats', 'study_next'].includes(tool.name)
 
 // Radix Select has no empty value, so "use the default" needs a name of its own.
 const DEFAULT_MODEL = 'default'
@@ -499,6 +518,17 @@ function Message({
           </ToolDetailsTrigger>
         )}
       </ToolHeader>
+      {tool.state === 'failed' && tool.error && <p className={styles.toolError}>{tool.error}</p>}
+      {/* cards a batch could not change: shown right away, with why */}
+      {!!tool.failures?.length && (
+        <ul className={styles.toolFailures}>
+          {tool.failures.map((f, i) => (
+            <li key={i}>
+              <span className={styles.cardFront}>{previewText(f.front)}</span>: {f.error}
+            </li>
+          ))}
+        </ul>
+      )}
       {!quiet && tool.cards && (
         <ToolContent>
           <ul className={styles.toolCards}>
@@ -506,6 +536,7 @@ function Message({
               <li key={i}>
                 <span className={styles.cardFront}>{previewText(c.front)}</span>
                 {c.back !== undefined && <span className={styles.cardBack}> — {previewText(c.back)}</span>}
+                {c.detail && <span className={styles.cardBack}> · {c.detail}</span>}
               </li>
             ))}
           </ul>

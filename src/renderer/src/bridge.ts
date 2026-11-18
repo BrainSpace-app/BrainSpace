@@ -1,5 +1,5 @@
 import { Electroview, type RPCSchema } from 'electrobun/view'
-import type { BrainSpaceApi, ImportProgress, MenuCommand } from '../../shared/api'
+import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand } from '../../shared/api'
 import type { ListenEvent } from '../../shared/dialog'
 import type { ChatEvent } from '../../shared/chat'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
@@ -51,6 +51,7 @@ export const api: BrainSpaceApi = {
   mediaBase: call('app:mediaBase'),
   copyText: call('app:copyText'),
   openExternal: call('app:openExternal'),
+  checkForUpdate: call('app:checkForUpdate'),
 
   decks: call('decks:list'),
   recentDecks: call('decks:recent'),
@@ -84,6 +85,11 @@ export const api: BrainSpaceApi = {
   fsrsFit: call('fsrs:fit'),
   setFsrsFitEnabled: call('fsrs:setFitEnabled'),
   resetFsrsFit: call('fsrs:resetFit'),
+  cardGraph: call('cards:graph'),
+  cardGraphMethods: call('cards:graphMethods'),
+  saveGraphPositions: call('cards:graphPositions'),
+  getCard: call('cards:get'),
+  cardIntervals: call('cards:intervals'),
   settings: call('settings:get'),
   setSetting: call('settings:set'),
 
@@ -128,6 +134,10 @@ export const api: BrainSpaceApi = {
   chatSetModel: call('chat:setModel'),
   chatModels: call('chat:models'),
   chatUndo: call('chat:undo'),
+  setCardVariants: call('cards:setVariants'),
+  addCardVariants: call('cards:addVariants'),
+  suggestVariants: call('cardTypes:suggest'),
+  judgeTypedAnswer: call('cardTypes:judge'),
 
   notesFolder: call('notes:folder'),
   chooseNotesFolder: call('notes:chooseFolder'),
@@ -148,9 +158,11 @@ export const api: BrainSpaceApi = {
   onDialogListening: on<ListenEvent>('dialog:listening'),
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
+  onExternalChange: on<ExternalChange>('mcp:changed'),
   onDeckFileOpened: on<void>('deckFile:opened'),
   onDeckFileProgress: on<ImportProgress>('deckFile:progress'),
   onImportProgress: on<ImportProgress>('import:progress'),
+  onGraphProgress: on<GraphProgress>('graph:progress'),
 
   ownTitleBar: call('window:ownTitleBar'),
   minimizeWindow: call('window:minimize'),

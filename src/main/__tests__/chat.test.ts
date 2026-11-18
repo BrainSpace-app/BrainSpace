@@ -14,6 +14,7 @@ import {
   claudeEntrypoint,
   claudeVersion,
   classifyError,
+  failureText,
   findClaude,
   withContext,
   type AgentSdk
@@ -313,6 +314,54 @@ describe('the study assistant', () => {
     })
   })
 
+  it('keeps BrainSpace’s reason when a step fails', () => {
+    expect(failureText('<tool_use_error>MCP error -32602: Error: Card type 2 (trueFalse): Say whether the statement is true or false.</tool_use_error>')).toBe(
+      'Card type 2 (trueFalse): Say whether the statement is true or false.'
+    )
+    expect(failureText('  ')).toBeUndefined()
+    expect(failureText('x'.repeat(400))?.length).toBe(298)
+  })
+
+  it('tells the assistant about card types and the learner’s settings', async () => {
+    service.setSetting('cardTypes', { enabled: ['cloze', 'typed'] })
+    script = (_prompt, q) => q.result('s')
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Hi', [])
+    await until(() => queries.length === 1)
+    const prompt = queries[0].options.systemPrompt as string
+    expect(prompt).toMatch(/Card types: give the cards you create the types that clearly fit them/)
+    expect(prompt).toMatch(/Types that come up while studying: cloze, typed answer/)
+  })
+
+  it('asks Claude Code one structured question, without tools or a saved session', async () => {
+    script = (prompt, q) => {
+      expect(prompt).toContain('<answer>Kraftwerk der Zelle</answer>')
+      q.emit({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { verdict: 'right', feedback: 'Stimmt.' } })
+    }
+    const answer = await controller().complete('<answer>Kraftwerk der Zelle</answer>', { type: 'object' })
+    expect(answer).toEqual({ verdict: 'right', feedback: 'Stimmt.' })
+    const [q] = queries
+    expect(q.options).toMatchObject({ tools: [], settingSources: [], persistSession: false, outputFormat: { type: 'json_schema', schema: { type: 'object' } } })
+    expect(q.options.mcpServers).toBeUndefined()
+    expect(q.options.model).toBeUndefined()
+    script = (_prompt, q2) => q2.emit({ type: 'result', subtype: 'success', is_error: false, result: '{"ok":true}' })
+    expect(await controller().complete('x', {}, { model: 'sonnet' })).toEqual({ ok: true })
+    expect(queries[1].options.model).toBe('sonnet')
+    expect(q.options.env).not.toHaveProperty('ANTHROPIC_API_KEY')
+    expect(q.closed).toBe(true)
+  })
+
+  it('says why a structured question failed', async () => {
+    await expect(controller(null).complete('x', {})).rejects.toThrow(/Claude Code was not found/)
+    script = (_prompt, q) => q.emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Not logged in · Please run /login'] })
+    await expect(controller().complete('x', {})).rejects.toThrow(/not signed in/)
+    script = (_prompt, q) => q.emit({ type: 'result', subtype: 'success', is_error: false, result: 'Sure! Here you go' })
+    await expect(controller().complete('x', {})).rejects.toThrow(/expected form/)
+    script = () => {}
+    await expect(controller().complete('x', {}, { timeoutMs: 20 })).rejects.toThrow(/too long/)
+  })
+
   it('adds cards through the in-process tools, with counts and the deck', async () => {
     service.addCards('Biology', [{ front: 'What makes ATP?', back: 'Mitochondria' }])
     script = async (_prompt, q) => {
@@ -405,6 +454,51 @@ describe('the study assistant', () => {
     expect(chat.undo(row.id, id).tool?.undone).toBe(true)
     expect(service.getCard(card.id).front).toBe('When did Rome fall?')
     expect(() => chat.undo(row.id, id)).toThrow('no longer')
+  })
+
+  it('changes many cards with one approval and one step, listing the cards it could not change', async () => {
+    const deckId = service.createDeck('Italian', null).id
+    const sms = service.addCard({ deckId, front: 'SMS', back: 'esse emme esse', tags: '' })
+    const dna = service.addCard({ deckId, front: 'DNA', back: 'di enne a', tags: '' })
+    const input = {
+      cards: [
+        { id: sms.id, variants: [{ type: 'ordering', prompt: 'Spell SMS', steps: ['esse', 'emme', 'esse'] }] },
+        { id: dna.id, variants: [{ type: 'cloze', text: 'no gap' }] }
+      ]
+    }
+    script = async (_prompt, q) => {
+      q.init('s')
+      q.toolUse('t1', 'update_cards', input)
+      const decision = await q.ask('update_cards', input, 't1')
+      if ((decision as { behavior: string }).behavior === 'allow') {
+        const { text } = await q.callTool('update_cards', input)
+        q.toolResult('t1', text)
+      }
+      q.result('s')
+    }
+    const chat = controller()
+    const { id } = chat.createConversation()
+    await chat.send(id, 'Add card types to the Italian deck')
+    await until(() => events.some((e) => e.type === 'approval'))
+    const preview = (events.find((e) => e.type === 'approval') as { preview: ChangePreview }).preview
+    expect(preview).toMatchObject({ title: 'Change 2 cards?', deck: 'Italian', confirmLabel: 'Save 2 cards' })
+    expect(preview.details).toContain('Card types for 2 cards: Ordering 1, Cloze 1')
+    chat.decide(preview.id, true)
+    await until(turnEnded(id))
+
+    const row = all(chat, id).filter((m) => m.role === 'tool').at(-1)!
+    expect(row.tool).toMatchObject({
+      name: 'update_cards',
+      state: 'done',
+      deck: 'Italian',
+      count: 1,
+      cards: [{ id: sms.id, front: 'SMS', detail: 'Ordering' }],
+      failures: [{ front: 'DNA', error: expect.stringMatching(/gap/) as string }]
+    })
+    expect(service.getCard(sms.id).variants).toHaveLength(1)
+    // one Undo takes the whole batch back
+    chat.undo(row.id, id)
+    expect(service.getCard(sms.id).variants).toEqual([])
   })
 
   it('stops a turn: pending approvals are declined and late events are dropped', async () => {
