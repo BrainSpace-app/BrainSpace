@@ -9,7 +9,7 @@ import { DialogButtons, IconButton, Segmented } from '../components/ui'
 import styles from '../css/CardGraph.module.css'
 import { topicColor } from '../graph/mapScene'
 import { GRAPH_VIEWS, readView, viewOf } from '../graph/registry'
-import type { GraphView, Strengths } from '../graph/scene'
+import type { GraphView, Recent, Strengths } from '../graph/scene'
 import { createStage, ZOOM_STEP, type Stage } from '../graph/stage'
 import { useLoad } from '../hooks'
 import { readWords } from '../ignoredWords'
@@ -100,6 +100,9 @@ export function CardGraph({
   const [answers, setAnswers] = useState(0)
   const strengthsById = useLoad(() => window.api.cardStrengths(deckId), [deckId, answers], notify)
   const strengths = useMemo(() => (strengthsById ? new Map(Object.entries(strengthsById).map(([id, strength]) => [Number(id), strength])) : null), [strengthsById])
+  // the cards answered in the last days, which sparkle: also those answered from here
+  const recentById = useLoad(() => window.api.recentAnswers(deckId), [deckId, answers], notify)
+  const recent = useMemo(() => (recentById ? new Map(Object.entries(recentById).map(([id, at]) => [Number(id), at])) : null), [recentById])
   // counts the times the user asked to lay the topics out anew, in each view
   const [rearranged, setRearranged] = useState<Record<string, number>>({})
 
@@ -137,6 +140,7 @@ export function CardGraph({
         bundled={bundled}
         motion={motion}
         strengths={glow && view.strengths ? strengths : null}
+        recent={glow && view.strengths ? recent : null}
         variant={rearranged[view.id] ?? 0}
         onOpenCard={study}
         onColors={(color) => setColorOf(() => color)}
@@ -231,7 +235,7 @@ export function CardGraph({
           </label>
         )}
         {view.strengths && (
-          <label className={styles.bundle} title="Cards, topics and lobes are colored by how well you remember their cards now: the probability of recalling each, from your answers.">
+          <label className={styles.bundle} title="Cards, topics and lobes are colored by how well you remember their cards now: the probability of recalling each, from your answers. What you know well is solid, what you do not is glassy, and the cards you answered in the last three days sparkle.">
             <input type="checkbox" checked={glow} onChange={(e) => setGlow(e.target.checked)} />
             Glow by memory
           </label>
@@ -249,6 +253,12 @@ export function CardGraph({
             <span className={styles.legendItem}>
               <span className={`${styles.legendDot} ${styles.legendNew}`} />
               new
+            </span>
+            <span className={styles.legendItem}>
+              <span className={styles.legendSpark} aria-hidden="true">
+                ✦
+              </span>
+              learned lately
             </span>
           </div>
         )}
@@ -292,6 +302,7 @@ function GraphCanvas({
   bundled,
   motion,
   strengths,
+  recent,
   variant,
   onOpenCard,
   onColors
@@ -306,6 +317,8 @@ function GraphCanvas({
   motion: boolean
   /** How well each card is remembered, when the view is to show it. */
   strengths: Strengths | null
+  /** The cards answered recently, when the view is to show them. */
+  recent: Recent | null
   /** Changes when the user asks to lay the topics out anew in this view, instead of from where they were. */
   variant: number
   onOpenCard: (id: number) => void
@@ -319,6 +332,7 @@ function GraphCanvas({
   const stage = useRef<Stage | null>(null)
   const bundledRef = useRef(bundled)
   const strengthsRef = useRef(strengths)
+  const recentRef = useRef(recent)
   // each graph's finished layouts by view, so that switching back to a view shows it at once
   const layouts = useRef(new WeakMap<CardGraphResult, Map<string, { variant: number; layout: unknown }>>())
   // the variant each view was last laid out with: a new one means the user asked to lay it out anew
@@ -370,8 +384,9 @@ function GraphCanvas({
 
   useEffect(() => {
     strengthsRef.current = strengths
+    recentRef.current = recent
     stage.current?.invalidate()
-  }, [strengths])
+  }, [strengths, recent])
 
   useEffect(() => {
     stage.current?.focus(selected)
@@ -387,7 +402,7 @@ function GraphCanvas({
       const show = (): void => {
         shownView.current = view.id
         shown.current = { view, layout, graph, deckId }
-        stage.current?.show(view.scene(layout, graph, { bundled: () => bundledRef.current, strengths: () => strengthsRef.current }))
+        stage.current?.show(view.scene(layout, graph, { bundled: () => bundledRef.current, strengths: () => strengthsRef.current, recent: () => recentRef.current }))
         colors.current((topic) => view.topicColor(layout, topic))
         setFading(false)
       }

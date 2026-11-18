@@ -456,6 +456,11 @@ export interface BrainSpaceApi {
    * probability from 0 to 1 that it would be recalled, null for a card not studied yet.
    */
   cardStrengths(deckId: number | null): Promise<Record<number, number | null>>
+  /**
+   * When each card of the deck (with its subdecks), or of all decks, that was answered in the last three days was last
+   * answered, in milliseconds since 1970, by card id.
+   */
+  recentAnswers(deckId: number | null): Promise<Record<number, number>>
 
   /** Whether FSRS is fitted to the user's answers, and how the last fit went. */
   fsrsFit(): Promise<FsrsFitStatus>

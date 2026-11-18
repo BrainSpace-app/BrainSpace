@@ -185,6 +185,7 @@ export function createHandlers(
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))
   handle('cards:strengths', (deckId: number | null) => service.cardStrengths(deckId))
+  handle('cards:recent', (deckId: number | null) => service.recentAnswers(deckId))
   // without the OpenAI key, which only the main process uses
   handle('fsrs:fit', () => service.fsrsFit())
   handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))

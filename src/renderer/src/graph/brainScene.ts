@@ -7,7 +7,7 @@ import { meets } from './mapScene'
 import { inside, powerCell } from './powerCells'
 import { impulsesAt } from './pulses'
 import { foliaField, relief, waveField, WINDING_REACH, windingBorders, windingCell, type Wave } from './sulci'
-import type { Camera, DrawContext, Grab, GraphView, Hit, OverlayContext, Scene, SceneEvent, SceneOptions, Strengths, Target, Theme } from './scene'
+import type { Camera, DrawContext, Grab, GraphView, Hit, OverlayContext, Recent, Scene, SceneEvent, SceneOptions, Strengths, Target, Theme } from './scene'
 
 // The brain: the card graph as one brain, in the same levels as the map. Far out, each group of topics is a lobe
 // with its name; a lobe opens into its topics, the folds, as it grows on screen, and a fold into its cards, the
@@ -77,13 +77,30 @@ const RIPPLE = 30
 
 /**
  * With the cards' strengths shown, a card is drawn by how well it is remembered: in one of these steps, the last one
- * with a glow around it; a card not studied yet as a ring. A fold and a lobe are as strongly colored as their cards
- * are remembered on average (a card not studied counts as forgotten), but never fainter than `FAINTEST`.
+ * with a glow around it; a card not studied yet as a ring. A fold and a lobe are glassy (`FAINTEST`) while none of
+ * their cards were studied, keep some color (up to `STUDIED`, much of it from the first few) by how many were, even
+ * if forgotten since, and are fully colored as their cards are remembered on average from `MASTERY.from` to
+ * `MASTERY.to` (a card not studied counts as forgotten): what is known stands out, and what was learned once still
+ * shows.
  */
 const STRENGTH_STEPS = [0.6, 0.8, 0.9]
 const STEP_ALPHA = [0.34, 0.56, 0.8, 1]
-const FAINTEST = 0.38
+const FAINTEST = 0.14
+const STUDIED = 0.55
+const MASTERY = { from: 0.5, to: 0.9 }
 const HALO = 1.9
+/**
+ * Cards answered in the last days sparkle where they lie, the most recent `SPARKLES` at most: each twinkles about
+ * every `period` milliseconds, `size` pixels across, as bright as it is recent (fully for `fresh` milliseconds, half
+ * as bright after `half` more).
+ */
+const SPARKLES = 60
+const SPARKLE = { size: 22, period: 1700, fresh: 3_600_000, half: 86_400_000, faintest: 0.15 }
+/**
+ * The folds with cards answered recently light up in the impulses' color, so that they show from afar, as on a scan
+ * of a brain at work: at most `most` of them, breathing once every `period` milliseconds, at most this strong.
+ */
+const BREATH = { most: 24, period: 2800, strength: 0.42 }
 const stepOf = (strength: number): number => STRENGTH_STEPS.filter((from) => strength >= from).length
 
 /** A way an impulse travels: a bowed line from `a` past `c` to `b`, in world units. */
@@ -387,21 +404,31 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   }
   const widths = new Map<string, number>()
 
-  // how well each topic's and each lobe's cards are remembered on average, for the strengths last drawn
-  let remembered: { of: Strengths; topic: Map<number, number>; lobe: number[] } | null = null
+  // how well each topic's and each lobe's cards are remembered on average, and what share of them was studied at
+  // all, for the strengths last drawn
+  type Known = { remembered: number; studied: number }
+  let remembered: { of: Strengths; topic: Map<number, Known>; lobe: Known[] } | null = null
   const rememberedBy = (strengths: Strengths): NonNullable<typeof remembered> => {
     if (remembered?.of !== strengths) {
-      const sums = layout.lobes.map(() => ({ sum: 0, cards: 0 }))
-      const topic = new Map<number, number>()
+      const sums = layout.lobes.map(() => ({ sum: 0, studied: 0, cards: 0 }))
+      const topic = new Map<number, Known>()
+      const share = (part: number, cards: number): number => (cards ? part / cards : 0)
       for (const disc of discs) {
-        const sum = disc.cards.reduce((total, id) => total + (strengths.get(id) ?? 0), 0)
-        topic.set(disc.key, disc.cards.length ? sum / disc.cards.length : 0)
+        let [sum, studied] = [0, 0]
+        for (const id of disc.cards) {
+          const strength = strengths.get(id)
+          if (strength == null) continue
+          sum += strength
+          studied++
+        }
+        topic.set(disc.key, { remembered: share(sum, disc.cards.length), studied: share(studied, disc.cards.length) })
         const lobe = layout.lobeOf.get(disc.key)
         if (lobe === undefined) continue
         sums[lobe].sum += sum
+        sums[lobe].studied += studied
         sums[lobe].cards += disc.cards.length
       }
-      remembered = { of: strengths, topic, lobe: sums.map((s) => (s.cards ? s.sum / s.cards : 0)) }
+      remembered = { of: strengths, topic, lobe: sums.map((s) => ({ remembered: share(s.sum, s.cards), studied: share(s.studied, s.cards) })) }
     }
     return remembered
   }
@@ -421,6 +448,41 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
   }
   const lobeOfGroup = new Map(layout.lobes.flatMap((lobe, i) => (lobe.group === null ? [] : [[lobe.group, i] as const])))
   let glow: { color: string; image: HTMLCanvasElement } | null = null
+  /** A sparkle, made once for a color: a four-pointed star in a soft glow. */
+  let sparkle: { color: string; image: HTMLCanvasElement } | null = null
+  const sparkleOf = (color: string): HTMLCanvasElement => {
+    if (sparkle?.color !== color) {
+      const half = SPARKLE.size
+      const image = document.createElement('canvas')
+      image.width = image.height = 2 * half
+      const context = image.getContext('2d')!
+      const gradient = context.createRadialGradient(half, half, 0, half, half, half)
+      gradient.addColorStop(0, color)
+      gradient.addColorStop(1, 'transparent')
+      context.globalAlpha = 0.55
+      context.fillStyle = gradient
+      context.fillRect(0, 0, 2 * half, 2 * half)
+      context.globalAlpha = 1
+      context.fillStyle = '#fff'
+      context.beginPath()
+      for (let i = 0; i < 8; i++) {
+        const [angle, reach] = [(i * Math.PI) / 4 - Math.PI / 2, i % 2 ? 0.14 * half : 0.95 * half]
+        context.lineTo(half + reach * Math.cos(angle), half + reach * Math.sin(angle))
+      }
+      context.fill()
+      sparkle = { color, image }
+    }
+    return sparkle.image
+  }
+  /** The cards answered recently, the most recent first, at most `SPARKLES`. */
+  let latest: { of: Recent; cards: { id: number; at: number }[] } | null = null
+  const latestOf = (recent: Recent): { id: number; at: number }[] => {
+    if (latest?.of !== recent) {
+      const cards = [...recent].filter(([id]) => layout.keyOf.has(id)).map(([id, at]) => ({ id, at }))
+      latest = { of: recent, cards: cards.sort((a, b) => b.at - a.at || a.id - b.id).slice(0, SPARKLES) }
+    }
+    return latest.cards
+  }
   /** The impulse's glow in this color: a small picture, drawn once. */
   const glowOf = (color: string): HTMLCanvasElement => {
     if (glow?.color !== color) {
@@ -456,7 +518,11 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
     const strengths = options.strengths()
     const known = strengths && rememberedBy(strengths)
     /** How strongly a lobe or a topic is colored: fully, or by how well its cards are remembered. */
-    const lit = (share: number | undefined): number => (known ? FAINTEST + (1 - FAINTEST) * (share ?? 0) : 1)
+    const lit = (of: Known | undefined): number => {
+      if (!known) return 1
+      const t = Math.min(1, Math.max(0, ((of?.remembered ?? 0) - MASTERY.from) / (MASTERY.to - MASTERY.from)))
+      return Math.min(1, FAINTEST + (STUDIED - FAINTEST) * Math.sqrt(of?.studied ?? 0) + (1 - STUDIED) * t * t * (3 - 2 * t))
+    }
     partPaths ??= Object.fromEntries(BRAIN_PARTS.map((part) => [part, polygonPath(layout.parts[part])]))
     context.translate(width / 2 + camera.x, height / 2 + camera.y)
     context.scale(k, k)
@@ -845,6 +911,60 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       }
       context.restore()
     }
+    // the cards answered recently: the parts they lie in breathe, and they sparkle where they lie; twinkling, or
+    // steady while nothing is to move
+    const recent = options.recent?.() ?? null
+    let sparkling = false
+    if (recent?.size) {
+      const clock = Date.now()
+      const brightness = (at: number): number => {
+        const age = Math.max(0, clock - at)
+        return Math.max(SPARKLE.faintest, age < SPARKLE.fresh ? 1 : 0.5 ** ((age - SPARKLE.fresh) / SPARKLE.half))
+      }
+      // each fold once, as bright as its most recent card, whether its lobe is open or not
+      const parts = new Map<number, { path: Path2D; within: Path2D; box: Box; bright: number }>()
+      for (const { id, at } of latestOf(recent)) {
+        const key = layout.keyOf.get(id)!
+        const lobe = layout.lobeOf.get(key)
+        if (lobe === undefined || parts.has(key) || parts.size >= BREATH.most) continue
+        const cell = layout.cells.get(key)
+        if (!cell?.length) continue
+        parts.set(key, { path: foldPath(key), within: lobePath(lobe), box: boxOf(cell), bright: brightness(at) })
+      }
+      partPaths ??= Object.fromEntries(BRAIN_PARTS.map((part) => [part, polygonPath(layout.parts[part])]))
+      const breath = impulses > 0 ? 0.5 - 0.5 * Math.cos((2 * Math.PI * now) / BREATH.period) : 0.5
+      for (const part of parts.values()) {
+        const [from, to] = [screen({ x: part.box.left - windingReach, y: part.box.top - windingReach }), screen({ x: part.box.right + windingReach, y: part.box.bottom + windingReach })]
+        if (to.x < 0 || to.y < 0 || from.x > size.width || from.y > size.height) continue
+        context.save()
+        context.translate(size.width / 2 + camera.x, size.height / 2 + camera.y)
+        context.scale(k, k)
+        context.clip(partPaths.cerebrum)
+        context.clip(part.within)
+        context.globalAlpha = BREATH.strength * part.bright * (0.25 + 0.75 * breath)
+        context.fillStyle = palette.impulse
+        context.fill(part.path)
+        context.restore()
+        const room = 4
+        dirty(Math.max(0, from.x - room), Math.max(0, from.y - room), Math.min(size.width, to.x + room), Math.min(size.height, to.y + room))
+        sparkling = true
+      }
+      const sprite = sparkleOf(palette.impulse)
+      for (const { id, at } of latestOf(recent)) {
+        const place = screen(cardPoint(id, 1))
+        const bright = brightness(at)
+        const seed = mix(id) / 0x1_0000_0000
+        // each in its own time, a little faster or slower
+        const twinkle = impulses > 0 ? Math.max(0, Math.sin(2 * Math.PI * (now / (SPARKLE.period * (0.75 + 0.5 * seed)) + seed))) ** 3 : 0.55
+        const wide = SPARKLE.size * (0.55 + 0.45 * twinkle) * (0.7 + 0.3 * bright)
+        if (place.x < -wide || place.y < -wide || place.x > size.width + wide || place.y > size.height + wide) continue
+        context.globalAlpha = bright * (0.2 + 0.8 * twinkle)
+        context.drawImage(sprite, place.x - wide / 2, place.y - wide / 2, wide, wide)
+        dirty(place.x - wide / 2, place.y - wide / 2, place.x + wide / 2, place.y + wide / 2)
+        sparkling = true
+      }
+      context.globalAlpha = 1
+    }
     if (impulses <= 0) {
       // nothing is to move by itself
       bursts = []
@@ -890,7 +1010,7 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
       dirty(at.x - reach - 2, at.y - reach - 2, at.x + reach + 2, at.y + reach + 2)
     }
     context.globalAlpha = 1
-    return moving || bursts.length > 0 || ripples.length > 0
+    return moving || sparkling || bursts.length > 0 || ripples.length > 0
   }
 
   /** After lobes or topics were moved by hand: their cells have other shapes. */

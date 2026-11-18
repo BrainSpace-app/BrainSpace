@@ -152,8 +152,9 @@ by their words, or by meaning with the optional Meaning plug-in ("Compare by").
   topic moves within its lobe, and takes the lobe along when pulled out of it. Places are kept between openings;
   Rearrange lays the view out anew.
 - Glow by memory (brain): cards are drawn by how likely you are to recall them now. Solid with a glow is remembered
-  well, fainter is fading, a ring is a card not studied yet. Lobes and folds are colored as strongly as their cards
-  are remembered on average.
+  well, fainter is fading, a ring is a card not studied yet. Lobes and folds stay grey and glassy until you study
+  their cards, keep some color once you have (even if you have forgotten them since), and become solid as you know
+  them. The cards you answered in the last three days sparkle, and their topics light up.
 - Animate (brain): impulses travel along the links while the page is open. They pause while the window is hidden and
   with the system's "reduce motion" setting.
 - Topic size splits the cards more or less finely; Ignored words leaves words such as course names out of the topics'

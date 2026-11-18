@@ -91,6 +91,7 @@ export const api: BrainSpaceApi = {
   getCard: call('cards:get'),
   cardIntervals: call('cards:intervals'),
   cardStrengths: call('cards:strengths'),
+  recentAnswers: call('cards:recent'),
   settings: call('settings:get'),
   setSetting: call('settings:set'),
 

@@ -110,11 +110,16 @@ export interface Scene {
 /** How well each card is remembered now, by card id: 0 to 1, null for a card not studied yet (main/strength.ts). */
 export type Strengths = ReadonlyMap<number, number | null>
 
+/** When each card answered in the last few days was last answered, in milliseconds since 1970, by card id. */
+export type Recent = ReadonlyMap<number, number>
+
 export interface SceneOptions {
   /** Whether links between two topics are drawn together as strands (the user's choice, read at each draw). */
   bundled: () => boolean
   /** The cards' strengths, for a view that shows them; null while they are not to be shown (read at each draw). */
   strengths: () => Strengths | null
+  /** The cards answered recently, for a view that shows them with the strengths; null while they are not to be shown. */
+  recent?: () => Recent | null
 }
 
 /** A way to show the card graph. */

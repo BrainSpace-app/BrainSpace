@@ -341,3 +341,12 @@
   border: 1px solid hsl(var(--brain-hue-1) var(--brain-neuron-s) var(--brain-neuron-l));
   background: none;
 }
+
+/* the cards answered in the last days, which sparkle in the brain */
+.legendSpark {
+  width: 0.55rem;
+  color: var(--brain-impulse);
+  font-size: 0.7rem;
+  line-height: 1;
+  text-align: center;
+}

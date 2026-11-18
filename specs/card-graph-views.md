@@ -26,8 +26,11 @@ computer busy.
       ripples; choosing a topic sends impulses to the topics it is linked to. At most 30 times a second and 24
       impulses, half of both behind another window, none while the window is hidden, with "reduce motion", or with
       "Animate" off.
-- [ ] "Glow by memory": a card is drawn by the probability of recalling it now (FSRS), a card not studied as a ring,
-      and folds and lobes by their cards' average. It follows answers given from the graph.
+- [ ] "Glow by memory": a card is drawn by the probability of recalling it now (FSRS), a card not studied as a ring.
+      Folds and lobes are glassy while none of their cards were studied, keep some color by how many were (even if
+      forgotten since), and are fully colored as their cards are remembered. The cards answered in the last three
+      days sparkle, and their folds light up and breathe; steady with "reduce motion" or "Animate" off. It follows
+      answers given from the graph.
 - [ ] Holding the pointer on a topic, or alt-dragging it, moves it: a disc or a closed group in the map; a lobe, or
       a topic within its lobe, in the brain. What it is put onto makes room, and the place is remembered.
 - [ ] While the graph is made or laid out, a brain draws itself, filled as far as the work is done when that is known.
@@ -56,7 +59,8 @@ computer busy.
   not the number of topics.
 - The brain's colors are custom properties in `css/CardGraph.module.css`.
 - `src/main/strength.ts`: a card's strength from its memory state and the time since its last answer, with its
-  deck's FSRS parameters; `cards:strengths` gives them by card id, apart from the graph.
+  deck's FSRS parameters; `cards:strengths` gives them by card id, apart from the graph, and `cards:recent` when
+  each card answered in the last three days was last answered.
 - Measured on 7,258 cards (742 topics in 255 groups, by words): the brain's layout 0.6 s (the map's 0.4 s), and
   0.04 s for a deck of 1,000 cards; drawing the map's picture takes about half as long as before (3 to 6 ms of
   script). With fewer, larger groups (734 topics in 21 groups and 20 lone topics) the brain's layout takes 0.2 s.

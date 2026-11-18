@@ -1151,6 +1151,23 @@ describe('card graph', () => {
     expect(Object.keys(service.cardStrengths(null)).map(Number).sort((a, b) => a - b)).toEqual([fresh.id, known.id, other.id].sort((a, b) => a - b))
   })
 
+  it('tells which cards of a deck were answered in the last three days, and when', () => {
+    const deck = service.createDeck('Recent')
+    const [early, late, untouched] = [add('early', 'card', deck.id), add('late', 'card', deck.id), add('untouched', 'card', deck.id)]
+    const elsewhere = add('elsewhere', 'card')
+    service.answer(early.id, 3)
+    service.answer(elsewhere.id, 3)
+    const first = now
+    now += 2 * DAY
+    service.answer(late.id, 3)
+    expect(service.recentAnswers(deck.id)).toEqual({ [early.id]: first, [late.id]: now })
+    expect(Object.keys(service.recentAnswers(null)).map(Number)).toContain(elsewhere.id)
+    // after three days, no longer
+    now += 1.5 * DAY
+    expect(service.recentAnswers(deck.id)).toEqual({ [late.id]: now - 1.5 * DAY })
+    expect(service.recentAnswers(deck.id)[untouched.id]).toBeUndefined()
+  })
+
   it('shows a card\'s intervals as studying it would, also when it is not due', () => {
     const deck = service.createDeck('Steps')
     service.setDeckOptions(deck.id, { ...service.getDeckOptions(deck.id), learnSteps: [60, 120] })

@@ -62,6 +62,9 @@ const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
 const UNDO_LIMIT = 50
+/** The card graph shows the cards answered in this many days as learned recently. */
+const RECENT_DAYS = 3
+const DAY = 86_400_000
 
 const cleanName = (name: string): string => {
   const trimmed = name.trim()
@@ -767,6 +770,20 @@ export class Service {
     }
     return Object.fromEntries(
       this.store.cardsForExport(deckId).map((card) => [card.id, cardStrength(card.state, card.lastReview, now, modelOf(card.deckId))])
+    )
+  }
+
+  /**
+   * When each card of the deck (with its subdecks), or of all decks, that was answered in the last `RECENT_DAYS` days
+   * was last answered (milliseconds since 1970), by card id. For the card graph, where recently learned cards sparkle.
+   */
+  recentAnswers(deckId: number | null): Record<number, number> {
+    const since = this.clock() - RECENT_DAYS * DAY
+    return Object.fromEntries(
+      this.store
+        .cardsForExport(deckId)
+        .filter((card) => card.lastReview !== null && card.lastReview >= since)
+        .map((card) => [card.id, card.lastReview!])
     )
   }
 
