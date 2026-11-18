@@ -17,6 +17,23 @@ const exists = async (file: string): Promise<boolean> => {
   }
 }
 
+const TEMPORARY = '.tmp-'
+/** Older than this, a temporary file is one a crash left behind. */
+const LEFT_BEHIND_MS = 60 * 60 * 1000
+
+async function removeLeftBehind(dir: string): Promise<void> {
+  const before = Date.now() - LEFT_BEHIND_MS
+  for (const name of await readdir(dir)) {
+    if (!name.startsWith(TEMPORARY)) continue
+    const file = join(dir, name)
+    try {
+      if ((await lstat(file)).mtimeMs < before) await rm(file, { force: true })
+    } catch (e) {
+      if (!missing(e)) throw e
+    }
+  }
+}
+
 /** Puts the finished temporary file under the name `file`, unless a file has that name already. */
 async function createFrom(temporary: string, file: string, path: string): Promise<void> {
   try {
@@ -35,10 +52,11 @@ async function createFrom(temporary: string, file: string, path: string): Promis
 /** The files of a sync target in a folder on this computer, e.g. one that iCloud Drive or Dropbox keeps in sync. */
 export function folderFiles(root: string): Files {
   const at = (path: string): string => join(root, ...path.split('/'))
+  const tidied = new Set<string>()
   return {
     async list(dir) {
       try {
-        return await readdir(at(dir))
+        return (await readdir(at(dir))).filter((name) => !name.startsWith('.'))
       } catch (e) {
         if (missing(e)) return []
         throw e
@@ -54,9 +72,14 @@ export function folderFiles(root: string): Files {
     },
     async write(path, data, options = {}) {
       const file = at(path)
-      await mkdir(dirname(file), { recursive: true })
+      const dir = dirname(file)
+      await mkdir(dir, { recursive: true })
+      if (!tidied.has(dir)) {
+        tidied.add(dir)
+        await removeLeftBehind(dir)
+      }
       // under another name first: neither a reader here nor the cloud client finds half a file under the real one
-      const temporary = join(dirname(file), `.tmp-${randomBytes(6).toString('hex')}`)
+      const temporary = join(dir, `${TEMPORARY}${randomBytes(6).toString('hex')}`)
       await writeFile(temporary, data)
       try {
         if (options.replace) await rename(temporary, file)

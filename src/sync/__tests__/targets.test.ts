@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -222,6 +222,20 @@ describe('a file written once', () => {
     expect(await files.read('media/x')).toEqual(new Uint8Array([1]))
     expect(readdirSync(join(root, 'media'))).toEqual(['x'])
     expect(vi.mocked(fs.link)).toHaveBeenCalled()
+  })
+
+  it('removes temporary files a crash left behind, and lists none', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    mkdirSync(join(root, 'docs/d/a'), { recursive: true })
+    writeFileSync(join(root, 'docs/d/a/.tmp-old'), 'half')
+    writeFileSync(join(root, 'docs/d/a/.tmp-new'), 'being written')
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000)
+    utimesSync(join(root, 'docs/d/a/.tmp-old'), twoHoursAgo, twoHoursAgo)
+    expect(await files.list('docs/d/a')).toEqual([])
+    await files.write('docs/d/a/000000000001.yupd', new Uint8Array([1]))
+    expect(readdirSync(join(root, 'docs/d/a')).sort()).toEqual(['.tmp-new', '000000000001.yupd'])
+    expect(await files.list('docs/d/a')).toEqual(['000000000001.yupd'])
   })
 
   it('tells when another installation pushes under the same device id', async () => {
