@@ -24,7 +24,7 @@ import type { ChatAttachment } from '../shared/chat'
 import type { ChatController } from './chat'
 import { CARD_TYPE_SETTING, JUDGEMENT_SCHEMA, JUDGE_MODEL, SUGGESTION_SCHEMA, VARIANT_TYPES, readCardTypeSettings, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type Variant, type VariantType } from '../shared/cardTypes'
 import type { Service } from './service'
-import { checkForUpdate } from './updateCheck'
+import { checkForUpdateIfOn } from './updateCheck'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
@@ -138,7 +138,7 @@ export function createHandlers(
 
   handle('app:checkForUpdate', async () => {
     const current = await appVersion()
-    return current ? checkForUpdate(current) : null
+    return current ? checkForUpdateIfOn(current, service) : null
   })
 
   handle('decks:list', () => service.decks())

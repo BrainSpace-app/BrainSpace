@@ -1,5 +1,8 @@
 // Comparing the app's version with the latest release's, to tell the user when the one they run is too old.
 
+/** The setting that switches the check for updates on (the default) or off. */
+export const UPDATE_CHECK_SETTING = 'checkForUpdates'
+
 export interface Version {
   major: number
   minor: number
