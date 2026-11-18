@@ -46,6 +46,15 @@ At startup the app compares its version with the tag of the latest GitHub releas
 the release's notes mention a security fix (the word "security" or a CVE number). Newer patch and minor versions
 are left alone. Prereleases are not looked at, and without network or a readable release nothing is shown.
 
+To try the notice, `BRAINSPACE_UPDATE_URL` names a file or web address with a release as GitHub's API returns it
+(`tag_name`, `html_url` on github.com, `body`), and `BRAINSPACE_APP_VERSION` sets the version the app compares:
+
+```sh
+BRAINSPACE_UPDATE_URL=data/release-major.json pnpm dev
+```
+
+After "Not now" the version is remembered in the data folder's settings; try another `tag_name` to see the notice again.
+
 The .deb's version is the SemVer version in Debian's order (`scripts/lib/debian.mjs`): `0.1.0-beta.1` becomes
 `0.1.0~beta.1`, which apt treats as older than `0.1.0`. Only versions that keep their SemVer order in dpkg are
 accepted: `x.y.z`, or `x.y.z-<prerelease>` with dot-separated numbers (no leading zeros) and the words `alpha`, `beta`

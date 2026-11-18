@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { checkForUpdate } from '../updateCheck'
 
@@ -35,4 +38,20 @@ it('says nothing without a release, offline or with an odd answer', async () => 
   expect(await checkForUpdate('0.1.0', answering({ tag_name: 'v9.0.0' }))).toBeNull()
   expect(await checkForUpdate('0.1.0', answering(release('v9.0.0', '', 'https://example.com/')))).toBeNull()
   expect(await checkForUpdate('0.1.0', asFetch(() => Promise.reject(new Error('offline'))))).toBeNull()
+})
+
+it('reads the release from a file, to try the notice', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-update-'))
+  try {
+    const file = join(dir, 'release.json')
+    writeFileSync(file, JSON.stringify(release('v2.0.0')))
+    expect(await checkForUpdate('1.0.0', asFetch(() => Promise.reject(new Error('no network'))), file)).toEqual({
+      version: '2.0.0',
+      url: URL,
+      security: false
+    })
+    expect(await checkForUpdate('1.0.0', fetch, join(dir, 'missing.json'))).toBeNull()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

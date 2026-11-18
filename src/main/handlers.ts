@@ -137,7 +137,7 @@ export function createHandlers(
   })
 
   handle('app:checkForUpdate', async () => {
-    const current = await appVersion()
+    const current = process.env.BRAINSPACE_APP_VERSION || (await appVersion())
     return current ? checkForUpdate(current) : null
   })
 
