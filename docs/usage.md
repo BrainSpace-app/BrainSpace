@@ -193,7 +193,9 @@ names nor images, only how many files there are, how big they are and when they 
 password once. When the password is set, BrainSpace shows a recovery key once: keep it somewhere safe. With the
 password and the recovery key both lost, the data on the target cannot be read by anyone; your devices keep their
 data, and you can disconnect and start a new sync in an empty folder. Changing the password (Settings › Sync)
-keeps the recovery key and the other devices working. A sync password needs at least 12 characters: whoever holds
+keeps the recovery key and the other devices working: the data stays encrypted with the same key, which the new
+password now opens. Someone who learned the old password and kept a copy of the keys file can therefore still read
+it; against that, disconnect and start a new sync in an empty folder (or with a new account on a server). A sync password needs at least 12 characters: whoever holds
 the target's files (the cloud provider, too) can try passwords on their own computers, as fast as they can.
 
 Encryption is your choice. **Without a sync password the target is not encrypted:** whoever can open the folder or

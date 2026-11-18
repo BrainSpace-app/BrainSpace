@@ -178,7 +178,11 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             >
               Cancel
             </Button>
-            <span className="muted small">{PASSWORD_HINT}</span>
+            <span className="muted small">
+              {PASSWORD_HINT} The data stays encrypted with the same key: the recovery key and your other devices keep working,
+              and someone who already got that key with the old password can still read it. If that is the worry, disconnect and
+              start a new sync instead.
+            </span>
           </SettingRow>
         )}
         <SettingRow label="Status">
