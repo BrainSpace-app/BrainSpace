@@ -1,6 +1,7 @@
 import type { UpdateInfo } from '../shared/api'
 import { declaresSecurityFix, updateLevel } from '../shared/version'
 
+const RELEASES_PAGE = 'https://github.com/BrainSpace-app/BrainSpace/releases/'
 const LATEST_RELEASE = 'https://api.github.com/repos/BrainSpace-app/BrainSpace/releases/latest'
 
 /**
@@ -16,7 +17,7 @@ export async function checkForUpdate(current: string, fetchJson: typeof fetch = 
     if (!response.ok) return null
     const release = (await response.json()) as { tag_name?: unknown; html_url?: unknown; body?: unknown }
     if (typeof release.tag_name !== 'string' || typeof release.html_url !== 'string') return null
-    if (!release.html_url.startsWith('https://github.com/')) return null
+    if (!release.html_url.startsWith(RELEASES_PAGE)) return null
     const security = typeof release.body === 'string' && declaresSecurityFix(release.body)
     if (updateLevel(current, release.tag_name, security) !== 'major') return null
     return { version: release.tag_name.replace(/^v/, ''), url: release.html_url, security }

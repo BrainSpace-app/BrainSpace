@@ -37,3 +37,12 @@ it('says nothing without a release, offline or with an odd answer', async () => 
   expect(await checkForUpdate('0.1.0', answering(release('v9.0.0', '', 'https://example.com/')))).toBeNull()
   expect(await checkForUpdate('0.1.0', asFetch(() => Promise.reject(new Error('offline'))))).toBeNull()
 })
+
+it('only links to the releases of this repository', async () => {
+  for (const url of [
+    'https://github.com/evil/BrainSpace/releases/tag/v9.0.0',
+    'https://github.com/BrainSpace-app/BrainSpace-fork/releases/tag/v9.0.0',
+    'https://github.com/BrainSpace-app/BrainSpace/issues/1'
+  ])
+    expect(await checkForUpdate('0.1.0', answering(release('v9.0.0', '', url)))).toBeNull()
+})
