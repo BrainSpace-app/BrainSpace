@@ -10,11 +10,12 @@ import styles from '../css/SettingsFields.module.css'
 
 const FieldLabel = createContext<string | undefined>(undefined)
 
-export function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
+export function SettingsSection({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <Card className={styles.section}>
       <CardHeader className={styles.sectionHeader}>
         <CardTitle><h2 className={styles.sectionTitle}>{title}</h2></CardTitle>
+        {actions}
       </CardHeader>
       <CardContent className={styles.sectionContent}>{children}</CardContent>
     </Card>

@@ -1,0 +1,241 @@
+# How studying works
+
+BrainSpace shows you each card at the moment you are about to forget it. Cards you know well come back
+rarely, cards you struggle with come back soon. The way it decides follows Anki's scheduler, so if you
+know Anki, most of this will feel familiar.
+
+## Studying a deck
+
+Open a deck and click **Study**, or press [[⇧⌘S]]. Studying a deck always includes its subdecks.
+
+1. You see the question. Think of the answer.
+2. Click **Show answer**, or press [[Space]] or [[Enter]].
+3. Say how well you knew it with one of the four answer buttons, or press [[1]], [[2]], [[3]] or [[4]].
+   [[Space]] or [[Enter]] answers **Good**.
+
+Each answer button shows when you would see the card again, for example "10m", "3d" or "2.5mo".
+
+At the top you can **Undo** your last answer ([[Z]] or [[U]]), **Suspend** the current card, or
+**End** the session ([[Esc]]). The bar below the header shows how far you are through today's cards.
+
+![A card being studied: the counts and a progress bar at the top, Undo, Suspend and End at the right, the question and its answer, and the four answer buttons with their intervals.](screenshots/study.webp)
+
+By default the question stays on screen above the answer. If you prefer to see only the answer, turn
+this off in the [deck options](help:studying#deck-options).
+
+### In which order cards come
+
+- Learning cards that are due right now come first.
+- Then reviews and new cards. New cards are spread evenly between the reviews, so you don't get all
+  of them at the start or the end.
+- Reviews are taken by the day they became due, in random order within a day. New cards come deck by
+  deck, in the order you added them.
+- When nothing else is left, a learning card due within the next 20 minutes is shown early, so you
+  don't have to wait for it.
+
+If the next learning card is further away, you see **Waiting for the next card** with the time left.
+Stay on that screen and the card appears by itself when it is due. When everything is done, you see
+**All done for today**.
+
+A new study day starts at 4 in the morning, not at midnight. Cards due "tomorrow" become due then.
+
+## The study counts
+
+While studying, and next to every deck, you see three numbers:
+
+- **New**: cards you have never studied that you can still learn today. This is limited by the
+  deck's "New cards per day".
+- **Learning**: cards you are learning or relearning right now, that are due within the next 20
+  minutes. This includes cards you forgot in a review.
+- **Due**: reviews that are due today, up to the deck's "Max reviews per day".
+
+While you study, the number of the queue the current card comes from is underlined.
+
+### Why the Learning count does not go down
+
+The Learning count counts **cards**, not steps. A card stays in it until it has passed its last
+learning step. For example, with the default learning steps of 1 and 10 minutes:
+
+- You answer a new card **Good**. It moves from New to Learning and comes back in 10 minutes.
+- Because 10 minutes is within the 20-minute window, it still counts as Learning.
+- You answer it **Good** again. Now it has passed all steps, leaves Learning and is scheduled for a
+  later day.
+
+So when you answer a learning card and it comes back in another step, the Learning count stays the
+same. That is expected. It only drops when a card graduates, or when its next step is more than 20
+minutes away.
+
+## Card types
+
+A card can also be asked as multiple choice, true or false, matching, cloze, ordering, typed answer or
+reversed. Then you answer, BrainSpace checks the answer and suggests a rating. See
+[Card types](help:card-types).
+
+## Answer buttons
+
+There are four buttons. What they do depends on whether a card is still being learned or is already a
+review card.
+
+### While a card is new or learning
+
+A new card goes through the deck's **learning steps** (by default 1 minute, then 10 minutes).
+
+- **Again**: back to the first step. With the default steps, you see it again in 1 minute.
+- **Hard**: repeats the current step. On the first step it waits a little longer than Again: halfway
+  between the first and second step (about 6 minutes with the defaults).
+- **Good**: moves on to the next step. After the last step the card "graduates" and becomes a review
+  card, due on a later day.
+- **Easy**: graduates the card right away, with a longer first interval than Good.
+
+### While a card is a review
+
+- **Again**: you forgot it. This counts as a lapse. The card goes into the deck's **relearning steps**
+  (by default one step of 10 minutes) and then back to the reviews, with a much shorter interval than
+  before.
+- **Hard**: you remembered with a lot of effort. The card comes back sooner than with Good.
+- **Good**: you remembered normally. The interval grows.
+- **Easy**: it was very easy. The interval grows more than with Good.
+
+### While a card is relearning
+
+A card you forgot in a review works like a learning card again, but with the relearning steps:
+**Again** starts the steps over, **Hard** repeats the current step, **Good** moves on (after the last
+step it returns to the reviews), and **Easy** returns it to the reviews right away.
+
+Intervals of a few days or more are varied a little at random, so cards you learned together don't
+all come back on the same day.
+
+## Deck options
+
+Open a deck's options with **Options…** in the deck's **⋯** menu. Each deck has its own options. They apply to the cards in that
+deck. A subdeck's cards follow the subdeck's own options.
+
+- **Name** and **Inside**: the deck's name, and which deck it sits in ("Top level" for none).
+- **New cards per day**: how many new cards you can start each day. Default 20. Use 0 to pause new
+  cards.
+- **Max reviews per day**: the most reviews you get each day. Default 200. New cards you study count
+  against this limit too, so when reviews use it up, no more new cards are shown that day.
+- **Learning steps (min)**: the waits, in minutes, between the first answers to a new card. Write
+  them separated by spaces, for example `1 10`. Each **Good** moves the card one step further; after
+  the last step it becomes a review card. Steps must be positive numbers. If you leave the field
+  empty, a new card becomes a review card after its first answer.
+- **Relearning steps (min)**: the same for a card you forgot in a review. Default `10`. With no
+  relearning steps, a forgotten card goes straight back to the reviews.
+- **Show the question together with the answer**: when on, the question stays above the answer.
+  When off, only the answer is shown after you reveal it.
+- **A card forgotten 8 times (a "leech")**: what happens to a leech. See
+  [Suspend, leeches, forget and undo](help:studying#suspend-leeches-forget-and-undo).
+- **Use FSRS (otherwise classic SM-2)**: which scheduling algorithm the deck uses. See
+  [FSRS and SM-2](help:studying#fsrs-and-sm-2).
+- **Desired retention**: only shown when FSRS is on.
+
+Learning cards have no daily limit. Once you have started a card, you always get to finish its steps.
+
+### Limits of a parent deck and its subdecks
+
+When you study a deck, its subdecks are studied with it. A card is only shown while **its own deck
+and every deck above it, up to the one you are studying,** still have room in their daily limits.
+
+Example: "Languages" allows 20 new cards per day. Its subdecks "French" and "Spanish" allow 15 each.
+
+- Studying **Languages**, you get at most 20 new cards in total, and at most 15 of them from French
+  and at most 15 from Spanish.
+- Studying **French** on its own, you get up to 15 new French cards. The limit of Languages does not
+  apply here.
+- Cards you studied today count everywhere. If you already did 15 new French cards, studying
+  Languages afterwards gives you at most 5 more, all from Spanish.
+
+New cards come deck by deck, in the order the decks appear in the sidebar. The same rules apply to
+reviews with "Max reviews per day".
+
+## FSRS and SM-2
+
+Each deck uses one of two algorithms to decide when a card comes back.
+
+### FSRS (the default)
+
+FSRS is a modern algorithm. From your answers it estimates, for every card, how well you remember it
+and how fast you will forget it. It then schedules the card for the day your chance of still
+remembering it drops to your **desired retention**.
+
+**Desired retention** is set with the slider in the deck options, from 70% to 99%. Default 90%.
+
+- Higher means you forget fewer cards, but you get more reviews each day.
+- Lower means fewer reviews, but you forget more.
+- 90% is a good choice for most people. Going above 95% costs a lot of extra reviews.
+
+### SM-2 (classic)
+
+SM-2 is the older algorithm that Anki used for many years. Each card has an "ease". Every interval is
+the previous one times this ease, so intervals grow steadily. **Hard** and **Again** lower a card's
+ease, **Easy** raises it. A card you graduate with **Good** comes back after 1 day, with **Easy**
+after 4 days. Desired retention does not apply to SM-2.
+
+### Which one to pick
+
+- Pick **FSRS** in almost all cases. It usually needs fewer reviews for the same result, and you can
+  choose how much you want to remember.
+- Pick **SM-2** if you are used to it from Anki and want the same, predictable behaviour.
+
+You can switch at any time. Your cards and their history stay; from the next answer on, the card is
+scheduled with the algorithm you chose.
+
+## Fitting FSRS to your answers
+
+By default, FSRS uses parameters fitted to many learners. With **App settings › Study defaults › Fit to my answers**
+switched on, BrainSpace learns from your own answers how fast you forget, once you have given a few hundred of
+them, and refits now and then. If the default parameters predict your answers as well, it keeps them. Below the
+switch you see when it last fitted and to how many answers. **Reset** goes back to the default parameters until
+the next fit. A deck with its own FSRS parameters keeps them.
+
+## Suspend, leeches, forget and undo
+
+### Suspending cards
+
+A suspended card no longer comes up for study, but keeps its progress. You can suspend:
+
+- the current card while studying, with the **Suspend** button;
+- cards in a deck's card list, from the **Suspend** button, a card's right-click menu or the pause
+  icon on its row.
+
+Suspended cards are marked "Suspended" in the card list. To bring them back, select them there and
+choose **Unsuspend**.
+
+### Leeches
+
+A card you keep forgetting is called a leech. A card becomes a leech the 8th time you forget it in a
+review (answer **Again**), and again at every 4 more lapses after that (the 12th, the 16th time, and so
+on). You then see a message, and the card gets the tag "leech".
+
+What else happens is set in the deck options under **A card forgotten 8 times (a "leech")**:
+
+- **gets the tag "leech"** (the default): the card stays in your study.
+- **gets the tag "leech" and is suspended**: the card is also taken out of your study until you
+  unsuspend it.
+
+A leech is usually a sign that the card is too hard or unclear. Try rewriting it, or splitting it
+into smaller cards. You can find all leeches by searching for the tag "leech".
+
+### Forget & relearn
+
+**Forget & relearn** makes all cards of a deck and its subdecks new again, so you learn the deck from
+the start. You find it in the deck's menu, in its right-click menu in the sidebar, and as a button on
+the deck's dashboard. BrainSpace asks before it does anything.
+
+To start over with only some cards, use **Reset progress** on a single card, or select cards in the
+card list and choose **Reset progress** (or **Reset to new** in the right-click menu).
+
+In both cases the review history is kept for the statistics. Answers you gave those cards earlier
+today no longer count against today's limits.
+
+### Undo
+
+While studying, **Undo** (or [[Z]] or [[U]]) takes back your most recent answer: the card returns
+to the state it had before, and it is shown again. Press it again to go back further, one answer at a
+time. If the answer had made the card a leech, the "leech" tag and the suspension are taken back too.
+
+Undo while studying also takes back a card you just suspended there.
+
+Other changes show a message with an **Undo** button for a few seconds: suspending, unsuspending,
+resetting, moving or deleting cards, Forget & relearn, and deleting a deck. Click it to take the
+change back.

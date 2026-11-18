@@ -187,6 +187,15 @@ describe('checking answers', () => {
     expect(checkAnswer(cloze, { type: 'cloze', gaps: ['nucleus', 'ATP'] })).toBe('wrong')
   })
 
+  it('lets ordering steps repeat, and counts equal steps as right in each other\'s place', () => {
+    const sms: Variant = { type: 'ordering', prompt: 'Spell SMS', steps: ['esse', 'emme', 'esse'] }
+    expect(parseVariant(sms)).toEqual(sms)
+    expect(() => parseVariant({ type: 'ordering', steps: ['a', 'a', 'a'] })).toThrow(/two different/)
+    // the two "esse" swapped is still right
+    expect(checkAnswer(sms, { type: 'ordering', order: [2, 1, 0] })).toBe('right')
+    expect(checkAnswer(sms, { type: 'ordering', order: [1, 0, 2] })).toBe('wrong')
+  })
+
   it('checks ordering by the steps in the right place', () => {
     expect(checkAnswer(ordering, { type: 'ordering', order: [0, 1, 2, 3] })).toBe('right')
     expect(checkAnswer(ordering, { type: 'ordering', order: [0, 1, 3, 2] })).toBe('wrong')

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckFilePreview, DeckInfo, CollectionInfo, MenuCommand, SpaceInfo } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, CollectionInfo, ExternalChange, MenuCommand, SpaceInfo } from '../../shared/api'
 import { isWithin, movedPath, noteName, type NoteEntry } from '../../shared/notes'
 import { spaceOfNote } from '../../shared/spaces'
 import { useAppearance } from './appearance'
@@ -18,6 +18,8 @@ import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
+import { HelpContext } from './components/HelpLink'
+import { CircleHelp, Network } from 'lucide-react'
 import { AssistantIcon, GearIcon, Logo, MicIcon, NoteIcon, StudyIcon } from './components/Icons'
 import { SearchField } from './components/SearchField'
 import { SearchResults } from './components/SearchResults'
@@ -25,12 +27,15 @@ import { SpaceSidebar } from './components/SpaceSidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { Button } from './components/shadcn/button'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
+import { UpdateNotice } from './components/UpdateNotice'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
+import { CardGraph } from './views/CardGraph'
 import { Settings, type AppSettingsSection } from './views/Settings'
 import { Study } from './views/Study'
 import { Dialog } from './views/Dialog'
 import { Assistant } from './views/Assistant'
+import { Help } from './views/Help'
 import { Note } from './views/Note'
 import { SpaceOverview } from './views/SpaceOverview'
 import { Spaces } from './views/Spaces'
@@ -51,6 +56,8 @@ type Route =
   | { page: 'talk'; id: number }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
   | { page: 'note'; path: string; line?: number }
+  /** The card graph of a deck, or of all decks. */
+  | { page: 'graph'; id: number | null }
 
 const HOME: Route = { page: 'spaces' }
 
@@ -88,6 +95,8 @@ export function App() {
     setSettingsSection(section)
     setSettingsOpen(true)
   }
+  /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
+  const [helpAt, setHelpAt] = useState<string | null>(null)
   /** The deck the "Add cards" dialog opens with, while it is open. */
   const [addingTo, setAddingTo] = useState<number | null>(null)
   /** The deck waiting for the user to confirm deleting it. */
@@ -160,15 +169,48 @@ export function App() {
     }
   }, [reload])
 
+  // and say what changed, with Undo where it can be undone; a burst of changes makes one note
+  useEffect(() => {
+    let batch: ExternalChange[] = []
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const show = (): void => {
+      const changes = batch
+      batch = []
+      const tokens = changes.flatMap((c) => (c.undoToken === undefined ? [] : [c.undoToken]))
+      const text =
+        changes.length === 1 ? changes[0].summary : `${changes.length} changes, the last: ${changes[changes.length - 1].summary}`
+      // all of them undone, the latest first, when each could be
+      const undo =
+        tokens.length && tokens.length === changes.length
+          ? async () => {
+              for (const token of [...tokens].reverse()) await window.api.undoChange(token)
+              await reload()
+            }
+          : undefined
+      notify(`Through MCP: ${text}`, 'ok', undo)
+    }
+    const off = window.api.onExternalChange((change) => {
+      batch.push(change)
+      clearTimeout(timer)
+      timer = setTimeout(show, 700)
+    })
+    return () => {
+      clearTimeout(timer)
+      off()
+    }
+  }, [notify, reload])
+
   const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
   const spaceById = (id: number | null): SpaceInfo | undefined => spaces.find((s) => s.id === id)
+
+  const routeDeck = route.page === 'deck' || route.page === 'study' || route.page === 'talk' || route.page === 'graph' ? route.id : null
 
   /** The space the page is in, if any. */
   const space: SpaceInfo | undefined =
     route.page === 'space'
       ? spaceById(route.id)
-      : route.page === 'deck' || route.page === 'study' || route.page === 'talk'
-        ? spaceById(deckOf(route.id)?.spaceId ?? null)
+      : routeDeck !== null
+        ? spaceById(deckOf(routeDeck)?.spaceId ?? null)
         : route.page === 'note'
           ? spaceOfNote(spaces, route.path)
           : undefined
@@ -179,7 +221,6 @@ export function App() {
   }
 
   // the open deck or space was deleted: go back to the start screen
-  const routeDeck = route.page === 'deck' || route.page === 'study' || route.page === 'talk' ? route.id : null
   const routeSpace = route.page === 'space' ? route.id : null
   useEffect(() => {
     if (routeDeck !== null && decks.length > 0 && !decks.some((d) => d.id === routeDeck)) go(HOME)
@@ -204,11 +245,14 @@ export function App() {
     setHistory(({ stack, at }) => ({ stack, at: Math.min(Math.max(at + by, 0), stack.length - 1) }))
   const open = (id: number): void => go({ page: 'deck', id })
   const openSpace = (id: number): void => go({ page: 'space', id })
+  const openHelp = (to: string): void => setHelpAt(to)
   const toggleSidebar = (): void => setAppearance({ sidebarHidden: !appearance.sidebarHidden })
 
   // the mouse's back and forward buttons move through the history (⌘[ and ⌘] are in the Go menu)
   useEffect(() => {
     const onMouse = (e: MouseEvent): void => {
+      // not under the help, which leaves the page as it is
+      if (helpAt !== null) return
       if (e.button === 3) step(-1)
       if (e.button === 4) step(1)
     }
@@ -261,7 +305,8 @@ export function App() {
         setSearchRequest((n) => n + 1)
       },
       study: () => (current === null ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
-      talk: () => (current === null ? notify('Open a deck to study first') : go({ page: 'talk', id: current }))
+      talk: () => (current === null ? notify('Open a deck to study first') : go({ page: 'talk', id: current })),
+      help: () => openHelp('getting-started')
     }
     actions[command]()
   }
@@ -370,12 +415,13 @@ export function App() {
     const path: DeckInfo[] = []
     for (let d = deckOf(route.id); d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
-    crumbs.push(space ? { label: space.name, onClick: () => openSpace(space.id) } : { label: 'Not in a space' })
+    if (route.id !== null) crumbs.push(space ? { label: space.name, onClick: () => openSpace(space.id) } : { label: 'Not in a space' })
     path.forEach((d, i) =>
       crumbs.push({ label: d.name, icon: d.icon ? <span className="crumb-emoji">{d.icon}</span> : undefined, onClick: i < last ? () => open(d.id) : undefined })
     )
     if (route.page === 'study') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
     if (route.page === 'talk') crumbs.push({ label: 'Dialog', icon: <MicIcon /> })
+    if (route.page === 'graph') crumbs.push({ label: 'Card graph' })
   }
 
   let content: ReactNode = null
@@ -442,6 +488,7 @@ export function App() {
         onOpen={(id) => (id === null ? go(space ? { page: 'space', id: space.id } : HOME) : open(id))}
         onStudy={(id) => go({ page: 'study', id })}
         onTalk={(id) => go({ page: 'talk', id })}
+        onGraph={(id) => go({ page: 'graph', id })}
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
@@ -451,6 +498,16 @@ export function App() {
         onImportDeckFile={() => void run(() => openDeckFile(showDeckFile))}
         onOpenNote={openNote}
         reload={reload}
+        notify={notify}
+      />
+    )
+  } else if (route.page === 'graph') {
+    content = (
+      <CardGraph
+        key={route.id ?? 'all'}
+        deckId={route.id}
+        onEditCard={setEditingCard}
+        onAnswered={() => void reload()}
         notify={notify}
       />
     )
@@ -513,15 +570,23 @@ export function App() {
               {route.page === 'spaces' && <>
                 <SearchField className={styles.homeSearch} value={query} onChange={setQuery}
                   placeholder="Search all spaces" focusRequest={searchRequest} />
+                <Button variant="ghost" size="icon-sm" aria-label="Card graph" title="Card graph"
+                  onClick={() => go({ page: 'graph', id: null })}>
+                  <Network />
+                </Button>
                 <Button variant="ghost" size="icon-sm" className={styles.settingsToggle}
                   aria-label="App settings" title="App settings" onClick={() => openSettings()}>
                   <GearIcon />
                 </Button>
               </>}
+              <Button variant="ghost" size="icon-sm" aria-label="Help" title="Help" onClick={() => openHelp('getting-started')}>
+                <CircleHelp />
+              </Button>
               {companionToggle}
             </>
           }
         />
+        <UpdateNotice />
         <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
       </div>
 
@@ -539,7 +604,7 @@ export function App() {
   )
 
   return (
-    <>
+    <HelpContext.Provider value={openHelp}>
       {space ? (
         <div className="shell" inert={settingsOpen}>
           <SpaceSidebar
@@ -635,6 +700,8 @@ export function App() {
         />
       )}
 
+      {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
+
       <ImportProgressOverlay />
 
       {toast && (
@@ -654,6 +721,6 @@ export function App() {
           )}
         </div>
       )}
-    </>
+    </HelpContext.Provider>
   )
 }

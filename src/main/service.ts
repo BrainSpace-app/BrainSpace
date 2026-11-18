@@ -1,4 +1,6 @@
 import type {
+  CardGraph,
+  CardGraphResult,
   CardInput,
   CardRecord,
   CardView,
@@ -10,6 +12,7 @@ import type {
   DeckOptions,
   ExportResult,
   FsrsFitStatus,
+  GraphPositions,
   ImportProgress,
   ImportResult,
   SpaceInfo,
@@ -22,7 +25,10 @@ import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell } from '../
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
+import { duplicatePairsAsync, similarCards } from './similar'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type SpaceScope, type StoredCard } from './db'
+import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
+import { keepTopicIds, memoryKey } from './graphMemory'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
 import type { MediaStore } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
@@ -64,6 +70,19 @@ const cleanName = (name: string): string => {
   if (!trimmed) throw new Error('Name cannot be empty')
   return trimmed
 }
+
+/** A change to one card in `updateCards`; what is left out stays. */
+export interface CardChange {
+  id: number
+  front?: string
+  back?: string
+  tags?: string
+  deckId?: number
+  variants?: Variant[]
+}
+
+/** A card's tags as a list. */
+const tagList = (tags: string): string[] => tags.split(/\s+/).filter(Boolean)
 
 function cleanCard(input: CardInput): CardInput {
   const front = input.front.trim()
@@ -366,6 +385,112 @@ export class Service {
     this.store.updateCard(id, cleanCard(input))
   }
 
+  /**
+   * Changes many cards at once, e.g. an AI assistant adding card types to a deck. Each card is checked on its own:
+   * the ones that are fine are saved, together, as one change that `undoChange` takes back with its token (null when
+   * none was saved); the others are reported with what is wrong. Left-out fields stay as they are.
+   */
+  updateCards(changes: CardChange[]): { updated: number[]; failed: { id: number; error: string }[]; token: number | null } {
+    const ready: { id: number; input: CardInput }[] = []
+    const failed: { id: number; error: string }[] = []
+    const seen = new Set<number>()
+    for (const change of changes) {
+      try {
+        if (seen.has(change.id)) throw new Error('This card is changed twice in the list')
+        seen.add(change.id)
+        const card = this.store.getCard(change.id)
+        if (!card) throw new Error(`There is no card ${change.id}`)
+        const deckId = change.deckId ?? card.deckId
+        if (!this.store.deckExists(deckId)) throw new Error('That deck does not exist')
+        const input = cleanCard({
+          deckId,
+          front: change.front ?? card.front,
+          back: change.back ?? card.back,
+          tags: change.tags ?? card.tags,
+          variants: change.variants
+        })
+        ready.push({ id: change.id, input })
+      } catch (e) {
+        failed.push({ id: change.id, error: e instanceof Error ? e.message : String(e) })
+      }
+    }
+    if (!ready.length) return { updated: [], failed, token: null }
+    const token = this.undoable(
+      ready.map((r) => r.id),
+      () => this.store.transaction(() => ready.forEach((r) => this.store.updateCard(r.id, r.input)))
+    )
+    return { updated: ready.map((r) => r.id), failed, token }
+  }
+
+  /**
+   * Adds and removes tags on cards, keeping their other tags, as one change `undoChange` takes back. Returns how many
+   * cards changed, and the token (null when none did).
+   */
+  tagCards(ids: number[], add: string[], remove: string[]): { changed: number; token: number | null } {
+    const adding = tagList(normalizeTags(add.join(' ')))
+    const removing = new Set(tagList(normalizeTags(remove.join(' '))).map((t) => t.toLowerCase()))
+    const changes = ids.flatMap((id) => {
+      const card = this.store.getCard(id)
+      if (!card) throw new Error(`There is no card ${id}`)
+      const kept = tagList(card.tags).filter((t) => !removing.has(t.toLowerCase()))
+      const tags = normalizeTags([...kept, ...adding.filter((t) => !kept.some((k) => k.toLowerCase() === t.toLowerCase()))].join(' '))
+      return tags === card.tags ? [] : [{ card, tags }]
+    })
+    if (!changes.length) return { changed: 0, token: null }
+    const token = this.undoable(
+      changes.map((c) => c.card.id),
+      () =>
+        this.store.transaction(() =>
+          changes.forEach(({ card, tags }) => this.store.updateCard(card.id, { deckId: card.deckId, front: card.front, back: card.back, tags }))
+        )
+    )
+    return { changed: changes.length, token }
+  }
+
+  /** A card's answers since it was last reset, oldest first. */
+  cardHistory(id: number): { rating: Rating; at: number }[] {
+    this.getCard(id)
+    return (this.store.reviewHistories(id).get(id) ?? []).map(({ rating, at }) => ({ rating, at }))
+  }
+
+  /** The cards forgotten most often in a deck (with subdecks) or all decks: most lapses first, leeches included. */
+  problemCards(deckId: number | null, limit = 20): CardRecord[] {
+    return this.store
+      .cardsForExport(deckId)
+      .map(record)
+      .filter((c) => c.lapses > 0 || /(^|\s)leech(\s|$)/i.test(c.tags))
+      .sort((a, b) => b.lapses - a.lapses || a.id - b.id)
+      .slice(0, Math.min(Math.max(Math.trunc(limit) || 20, 1), 200))
+  }
+
+  /** The cards most like a card or a text, in a deck (with subdecks) or all decks, by their words. */
+  similarCards(
+    query: { cardId: number } | { text: string },
+    deckId: number | null,
+    limit = 10
+  ): (CardRecord & { similarity: number })[] {
+    const cards = this.store.cardsForExport(deckId)
+    const own = 'cardId' in query ? this.getCard(query.cardId) : null
+    const text = own ? `${own.front} ${own.back}` : (query as { text: string }).text
+    if (!text.trim()) throw new Error('Give a card or a text to compare with')
+    const found = similarCards(cards, text, { limit: Math.min(Math.max(Math.trunc(limit) || 10, 1), 50), exclude: own?.id })
+    const byId = new Map(cards.map((c) => [c.id, c]))
+    return found.map(({ id, similarity }) => ({ ...record(byId.get(id)!), similarity }))
+  }
+
+  /** Pairs of cards in a deck (with subdecks) or all decks that say almost the same, most alike first. */
+  async duplicateCards(deckId: number | null, minSimilarity = 0.8, limit = 50): Promise<{ a: CardRecord; b: CardRecord; similarity: number }[]> {
+    const cards = this.store.cardsForExport(deckId)
+    const byId = new Map(cards.map((c) => [c.id, c]))
+    const pairs = await duplicatePairsAsync(cards, {
+      minSimilarity: Math.min(Math.max(minSimilarity, 0.3), 1),
+      limit: Math.min(Math.max(Math.trunc(limit) || 50, 1), 200)
+    })
+    return pairs.map(
+      ({ a, b, similarity }) => ({ a: record(byId.get(a)!), b: record(byId.get(b)!), similarity })
+    )
+  }
+
   /** Replaces a card's variants, e.g. after Claude made them for a card just added. */
   setCardVariants(id: number, variants: Variant[]): void {
     const card = this.getCard(id)
@@ -588,7 +713,9 @@ export class Service {
     const deckOf = this.store.studiedCardDecks()
     const rollover = new Map<number, number>()
     const rolloverHour = (cardId: number): number => {
-      const deckId = deckOf.get(cardId) ?? 0
+      const deckId = deckOf.get(cardId)
+      // a card without a deck here cannot be (its answers come from the cards' table), but it must not stop the fit
+      if (deckId === undefined) return DEFAULT_CONFIG.rolloverHour
       if (!rollover.has(deckId)) rollover.set(deckId, this.store.deckConfig(deckId).rolloverHour)
       return rollover.get(deckId)!
     }
@@ -671,6 +798,17 @@ export class Service {
     return { leech, suspended: leech && config.leechAction === 'suspend' }
   }
 
+  /** When the card would be due next for each answer (Again, Hard, Good, Easy), with its own deck's options. */
+  cardIntervals(cardId: number): [string, string, string, string] {
+    const now = this.clock()
+    const card = this.store.getCard(cardId)
+    if (!card) throw new Error(`card ${cardId} not found`)
+    const config = this.store.deckConfig(card.deckId)
+    const states = schedulingStates(card, now, config)
+    const label = (key: keyof typeof states): string => describeInterval(states[key], now, config)
+    return [label('again'), label('hard'), label('good'), label('easy')]
+  }
+
   undo(): boolean {
     return this.store.undoLast() !== null
   }
@@ -689,6 +827,49 @@ export class Service {
 
   heatmap(deckId: number | null): Heatmap {
     return computeHeatmap(this.store.heatmapRows(deckId), this.clock(), DEFAULT_CONFIG.rolloverHour)
+  }
+
+  /** Which cards of the deck (with its subdecks), or of all decks, are alike, and the topics they form. */
+  cardGraph(deckId: number | null, options: Partial<GraphOptions> = {}): CardGraph {
+    return buildCardGraph(this.store.cardsForExport(deckId), options)
+  }
+
+  /**
+   * The graph of these cards, by their words or by embeddings from a plug-in. It pauses now and then, so the main
+   * process keeps answering the window while thousands of cards are compared.
+   */
+  buildGraph(cards: readonly GraphCard[], options: Partial<GraphOptions> = {}, embeddings?: Embeddings, signal?: AbortSignal): Promise<CardGraph> {
+    return buildCardGraphAsync(cards, options, embeddings, undefined, true, signal)
+  }
+
+  /**
+   * The graph as the window shows it: its topics keep the ids (and so the colors) they had the last time this graph
+   * (deck and method) was shown, with where their discs lay then.
+   */
+  rememberGraph(deckId: number | null, graph: CardGraph & { method: string; notice: string | null }): CardGraphResult {
+    const key = memoryKey(deckId, graph.method)
+    // decks deleted since are forgotten here (not when deleting: that can be undone)
+    this.store.pruneGraphMemory()
+    const kept = keepTopicIds(graph, this.store.graphMemory(key))
+    this.store.setGraphMemory(key, kept.memory)
+    return { ...kept.graph, positions: kept.memory.positions }
+  }
+
+  /** Remembers where the window laid out the topics' discs, for the next time this graph is shown. */
+  saveGraphPositions(deckId: number | null, method: string, positions: GraphPositions): void {
+    const key = memoryKey(deckId, method)
+    const memory = this.store.graphMemory(key)
+    if (memory) this.store.setGraphMemory(key, { ...memory, positions })
+  }
+
+  /** The ids of all cards, e.g. to forget the embeddings of cards that are gone. */
+  allCardIds(): number[] {
+    return this.store.allCardIds()
+  }
+
+  /** The cards of the graph, e.g. to embed them with a plug-in. */
+  graphCards(deckId: number | null): GraphCard[] {
+    return this.store.cardsForExport(deckId).map(({ id, deckId, front, back, tags }) => ({ id, deckId, front, back, tags }))
   }
 
   // --- settings ---

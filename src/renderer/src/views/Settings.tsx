@@ -6,6 +6,7 @@ import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DialogSettings } from '../components/DialogSettings'
 import { McpSettings } from '../components/McpSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
+import { UpdateSettings } from '../components/UpdateSettings'
 import { SettingsSelect, SettingRow as Row, SettingsSection } from '../components/SettingsFields'
 import { Button } from '../components/shadcn/button'
 import fieldStyles from '../css/SettingsFields.module.css'
@@ -163,6 +164,7 @@ export function Settings({
 
             {section === 'data' && <>
               <NotesSettings notify={notify} />
+              <UpdateSettings />
               <SettingsSection title="Collection backups & export">
                 <p className={fieldStyles.description}>
                   Export and backup include every space. To export a single deck, use its ⋯ menu.

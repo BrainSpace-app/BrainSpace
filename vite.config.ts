@@ -15,6 +15,12 @@ export default defineConfig({
       { find: '@', replacement: fileURLToPath(new URL('./src/renderer/src', import.meta.url)) }
     ]
   },
-  build: { outDir: '../../out/renderer', emptyOutDir: true },
+  build: {
+    outDir: '../../out/renderer',
+    emptyOutDir: true,
+    // the window loads its scripts from the app bundle, not over the network: the formula renderer (math) and
+    // the code highlighter are large and load when first needed, the main script is about 1.5 MB
+    chunkSizeWarningLimit: 2000
+  },
   server: { port: 5173, strictPort: true }
 })

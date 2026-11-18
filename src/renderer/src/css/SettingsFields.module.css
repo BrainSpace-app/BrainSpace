@@ -1,5 +1,5 @@
 .section { gap: 0; padding: 0; overflow: hidden; box-shadow: none; }
-.sectionHeader { padding: 1.2rem 1.4rem; border-bottom: 1px solid var(--border); }
+.sectionHeader { display: flex; align-items: center; gap: 0.5rem; padding: 1.2rem 1.4rem; border-bottom: 1px solid var(--border); }
 .sectionTitle { margin: 0; font-size: 0.95rem; font-weight: 600; }
 .sectionContent { display: grid; gap: 0; padding: 0 1.4rem; min-width: 0; }
 .sectionContent > * { min-width: 0; }

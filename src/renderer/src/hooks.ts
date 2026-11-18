@@ -28,14 +28,15 @@ export function useRun(notify: Notify): (action: () => Promise<unknown>) => Prom
   )
 }
 
-/** Loads data whenever `deps` change; null until it arrives. Errors are shown as a toast. */
+/** Loads data whenever `deps` change; null until it arrives. Errors are shown as a toast (of the latest load only). */
 export function useLoad<T>(load: () => Promise<T>, deps: DependencyList, notify: Notify): T | null {
   const [data, setData] = useState<T | null>(null)
   useEffect(() => {
     let current = true
     load()
       .then((result) => current && setData(result))
-      .catch((e) => notify(errorMessage(e), 'error'))
+      // a load that was replaced (deps changed) may fail, e.g. because a newer one stopped it: nobody waits for it
+      .catch((e) => current && notify(errorMessage(e), 'error'))
     return () => {
       current = false
     }

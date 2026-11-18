@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import type { FsrsFitStatus } from '../../../shared/api'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
+import { HelpLink } from './HelpLink'
 import { SettingRow, SettingsSection, SettingsSwitch } from './SettingsFields'
 
 /** What the last fit did, in one line. */
@@ -29,8 +30,8 @@ export function SchedulerSettings({ notify }: { notify: Notify }) {
   if (!status) return null
 
   return (
-    <SettingsSection title="Personalized intervals">
-      <SettingRow label="Fit to my answers" description="Learn from your review history to schedule cards around how you remember.">
+    <SettingsSection title="Personalized intervals" actions={<HelpLink to="studying#fitting-fsrs-to-your-answers" label="About fitting FSRS" />}>
+      <SettingRow label="Fit to my answers" description="Learn from your review history to schedule cards around how you remember. Decks with custom FSRS parameters keep them.">
         <SettingsSwitch checked={status.enabled}
           onCheckedChange={(enabled) => void run(async () => setStatus(await window.api.setFsrsFitEnabled(enabled)))} />
         {status.enabled && status.last && (
