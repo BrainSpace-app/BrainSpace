@@ -45,6 +45,15 @@ const deckSummary = (d: DeckInfo) => ({
   learned_percent: d.total ? Math.round(((d.progress.young + d.progress.mature) / d.total) * 100) : 0
 })
 
+/** The card id of a batch entry that did not pass, when it has one. */
+const idOf = (raw: unknown): number | null => {
+  const id = raw && typeof raw === 'object' ? (raw as { id?: unknown }).id : undefined
+  return typeof id === 'number' ? id : null
+}
+
+const zodMessage = (error: z.ZodError): string =>
+  error.issues.map((issue) => `${issue.path.length ? `${issue.path.join('.')}: ` : ''}${issue.message}`).join('; ')
+
 /** A card's front as a short line of text, for messages. */
 const shortText = (html: string): string => {
   const t = plainText(html)
@@ -216,6 +225,15 @@ export function registerTools(
   ]))
   const variants = z.array(variant).max(20).describe('Card types: other ways to ask the card while studying; see the card guide')
   const ids = z.array(z.number().int()).min(1).max(1000).describe('Card ids, from search_cards')
+  const batchEntry = z.object({
+    id: z.number().int(),
+    front: z.string().min(1).optional(),
+    back: z.string().min(1).optional(),
+    tags: z.string().optional(),
+    deck_id: deckId.optional(),
+    variants: variants.optional().describe("Replaces all of the card's variants; [] removes them; leave out to keep them")
+  })
+  const { $schema: _schema, ...batchEntryShape } = z.toJSONSchema(batchEntry, { io: 'input' })
   // each change is shown in the app right away, with what it was
   const changing = <T>(fn: () => T, describe: (result: T) => ExternalChange): T => {
     const result = fn()
@@ -492,27 +510,18 @@ export function registerTools(
     'update_cards',
     {
       description: `${description('update_cards')} Each entry changes one card like update_card; fields left out stay.`,
-      inputSchema: {
-        cards: z
-          .array(
-            z.object({
-              id: z.number().int(),
-              front: z.string().min(1).optional(),
-              back: z.string().min(1).optional(),
-              tags: z.string().optional(),
-              deck_id: deckId.optional(),
-              variants: variants.optional().describe("Replaces all of the card's variants; [] removes them; leave out to keep them")
-            })
-          )
-          .min(1)
-          .max(200)
-      }
+      // each entry is checked on its own in the handler, so one wrong entry does not refuse the others; the
+      // assistant still sees the entry's fields
+      inputSchema: { cards: z.array(z.unknown().meta(batchEntryShape)).min(1).max(200) }
     },
     ({ cards }) => {
+      const checked = cards.map((raw) => ({ raw, entry: batchEntry.safeParse(raw) }))
+      const invalid = checked.flatMap(({ raw, entry }) => (entry.success ? [] : [{ id: idOf(raw), error: zodMessage(entry.error) }]))
+      const valid = checked.flatMap(({ entry }) => (entry.success ? [entry.data] : []))
       const result = changing(
         () =>
           service.updateCards(
-            cards.map((c) => ({
+            valid.map((c) => ({
               id: c.id,
               front: c.front === undefined ? undefined : toEditorHtml(c.front),
               back: c.back === undefined ? undefined : toEditorHtml(c.back),
@@ -522,12 +531,12 @@ export function registerTools(
             }))
           ),
         (r) => ({
-          summary: `Changed ${cardWord(r.updated.length)}${r.failed.length ? `; ${cardWord(r.failed.length)} not` : ''}`,
+          summary: `Changed ${cardWord(r.updated.length)}${r.failed.length + invalid.length ? `; ${cardWord(r.failed.length + invalid.length)} not` : ''}`,
           ...(r.token !== null && { undoToken: r.token })
         })
       )
       // the ones that failed, with why: fix only those and send them again
-      return text({ updated: result.updated.length, failed: result.failed, undo_token: result.token })
+      return text({ updated: result.updated.length, failed: [...invalid, ...result.failed], undo_token: result.token })
     }
   )
 

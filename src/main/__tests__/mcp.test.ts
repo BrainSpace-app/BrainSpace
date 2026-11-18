@@ -360,3 +360,27 @@ it('finds similar and duplicate cards, tags many cards, and offers resources and
   const improve = await client.getPrompt({ name: 'improve_deck', arguments: { deck: 'Biology' } })
   expect((improve.messages[0].content as { text: string }).text).toContain('find_duplicates')
 })
+
+it('saves the valid entries of a batch also when others do not match the schema', async () => {
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  await call(client, 'add_cards', { deck: 'Biology', cards: [{ front: 'ATP?', back: 'Mitochondria' }, { front: 'DNA?', back: 'Nucleus' }] })
+  const [a, b] = service.searchCards('', service.decks().find((d) => d.name === 'Biology')!.id)
+  const result = (await call(client, 'update_cards', {
+    cards: [
+      { id: a.id, back: 'The mitochondria' },
+      // only one option: the schema's minimum
+      { id: b.id, variants: [{ type: 'choice', options: [{ text: 'Nucleus', correct: true }] }] },
+      { front: 'no id' }
+    ]
+  })) as { updated: number; failed: { id: number | null; error: string }[] }
+  expect(result.updated).toBe(1)
+  expect(service.getCard(a.id).back).toBe('The mitochondria')
+  expect(result.failed).toEqual([
+    { id: b.id, error: expect.stringMatching(/options/) as string },
+    { id: null, error: expect.stringMatching(/id/) as string }
+  ])
+  // the assistant still sees each entry's fields
+  const { tools } = await client.listTools()
+  expect(JSON.stringify(tools.find((t) => t.name === 'update_cards')!.inputSchema)).toContain('"const":"choice"')
+})

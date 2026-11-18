@@ -1178,14 +1178,17 @@ function toolResult(tool: ToolInfo, result: Record<string, unknown> | unknown[])
     case 'list_cards':
       return { count: Array.isArray(result.cards) ? result.cards.length : undefined }
     case 'update_cards': {
-      const failed = Array.isArray(result.failed) ? (result.failed as { id: number; error: string }[]) : []
+      const failed = Array.isArray(result.failed) ? (result.failed as { id: number | null; error: string }[]) : []
       const fronts = new Map((tool.cards ?? []).map((c) => [c.id, c.front]))
       return {
         count: num('updated') ?? 0,
         undoToken: num('undo_token'),
         // the cards that were saved stay in the list; the failed ones are listed with why
         cards: (tool.cards ?? []).filter((c) => !failed.some((f) => f.id === c.id)),
-        failures: failed.map((f) => ({ front: fronts.get(f.id) ?? `Card ${f.id}`, error: failureText(f.error) ?? f.error }))
+        failures: failed.map((f) => ({
+          front: (f.id !== null && fronts.get(f.id)) || (f.id === null ? 'An entry without a card id' : `Card ${f.id}`),
+          error: failureText(f.error) ?? f.error
+        }))
       }
     }
     default:
