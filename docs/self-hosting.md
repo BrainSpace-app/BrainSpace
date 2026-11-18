@@ -54,6 +54,11 @@ not for all of them at once. Without it, the server ignores `X-Forwarded-For`. O
 let the server serve HTTPS itself: put the certificate and its key into `config/` next to `docker-compose.yml` and set
 `TLS_CERT=/config/cert.pem` and `TLS_KEY=/config/key.pem` in `.env`.
 
+The compose file publishes the port on `127.0.0.1` only, so nothing but a proxy on the same computer reaches the
+plain HTTP port. When the server serves HTTPS itself, or the proxy runs on another machine, set `BIND_ADDRESS=0.0.0.0`
+(or the one address of the host to listen on) in `.env`. A proxy in a container of its own can instead join the
+compose network and reach `server:8080`.
+
 ## Who may sign in
 
 Without a configuration file there are accounts with passwords, which you add with `user add`. People sign in with
