@@ -14,15 +14,29 @@ interface BunSecrets {
 }
 
 const SERVICE = 'BrainSpace sync'
+/**
+ * How long a call may take. A locked keychain asks the user to unlock it; where nobody answers (no prompt can be
+ * shown), libsecret waits for ever, and so would the sync and quitting the app.
+ */
+export const KEYCHAIN_TIMEOUT_MS = 60_000
+
+/** Rejects when `promise` has not settled within `ms`. */
+export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The keychain did not answer.')), ms)
+  })
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
 
 export function systemSecrets(): SecretStore | null {
   const secrets = (globalThis as { Bun?: { secrets?: BunSecrets } }).Bun?.secrets
   if (!secrets) return null
   return {
-    get: (name) => secrets.get({ service: SERVICE, name }),
-    set: (name, value) => secrets.set({ service: SERVICE, name, value }),
+    get: (name) => within(secrets.get({ service: SERVICE, name }), KEYCHAIN_TIMEOUT_MS),
+    set: (name, value) => within(secrets.set({ service: SERVICE, name, value }), KEYCHAIN_TIMEOUT_MS),
     delete: async (name) => {
-      await secrets.delete({ service: SERVICE, name })
+      await within(secrets.delete({ service: SERVICE, name }), KEYCHAIN_TIMEOUT_MS)
     }
   }
 }
