@@ -228,8 +228,10 @@ use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they im
   With "Can edit" that new name is the deck's name for everyone.
 
 Disconnect stops syncing with that place on this device (and signs it out of a sync server); its data and what is on
-the target stay, and the other place, when set up, goes on. The sync passwords, a WebDAV password and the sync's
-state are stored in the database on this device and are left out of database backups, so a restored backup sets
-sync up anew.
+the target stay, and the other place, when set up, goes on. The keys that open the synced data, the sign-in on a
+sync server and a WebDAV password are kept in the system's keychain (the Keychain on macOS, the Credential Manager on
+Windows, the Secret Service of GNOME or KDE on Linux), so a copy of the database file does not open them. Where
+there is no keychain, they are kept in the database on this device instead. The sync's state is stored in the
+database. Both are left out of database backups, so a restored backup sets sync up anew.
 
 The files on the target are described in [sync-format.md](sync-format.md).

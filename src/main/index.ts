@@ -20,6 +20,7 @@ import { currentNotes, notesHandlers } from './notesHandlers'
 import { startMediaServer } from './mediaServer'
 import { buildMenu } from './menu'
 import { Service } from './service'
+import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
@@ -98,6 +99,7 @@ const sync = new SyncController({
   service,
   media,
   backupDir: join(dataDir, 'backups'),
+  secrets: systemSecrets(),
   emit: (status) => emit('sync:status', status),
   changed: () => emit('data:changed'),
   // a sync server's sign-in page, in a window of its own: sandboxed, so the page cannot reach the app

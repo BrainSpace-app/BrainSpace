@@ -15,6 +15,7 @@ import { LEGACY_SYNC_TARGET, type Store } from './db'
 import { layoutImages } from './deckFile'
 import type { MediaStore } from './media'
 import type { Service } from './service'
+import type { SecretStore } from './secrets'
 import { openDatabase } from './sqlite'
 
 // Sync in the app: keeps the targets and their secrets (in the settings, never sent to the window), builds the
@@ -48,6 +49,8 @@ interface StoredPlace {
   /** This device's sign-in on a sync server. */
   tokens: Tokens | null
   lastSync: number | null
+  /** Whether the target is encrypted, kept also when the vault key is in the keychain. */
+  encrypted?: boolean
 }
 
 interface Stored {
@@ -55,7 +58,38 @@ interface Stored {
   device: string
   cloud: StoredPlace | null
   server: StoredPlace | null
+  /** Whether the places' secrets are in the system's keychain rather than in the settings. */
+  keychain?: boolean
 }
+
+/** What of a place must not be readable from a copy of the database. */
+interface PlaceSecrets {
+  vault: string | null
+  tokens: Tokens | null
+  /** The WebDAV password. */
+  password: string | null
+}
+
+const secretsOf = (place: StoredPlace): PlaceSecrets => ({
+  vault: place.vault,
+  tokens: place.tokens,
+  password: place.target.kind === 'webdav' ? place.target.password : null
+})
+
+const withoutSecrets = (place: StoredPlace): StoredPlace => ({
+  ...place,
+  vault: null,
+  tokens: null,
+  encrypted: !!place.vault || !!place.encrypted,
+  target: place.target.kind === 'webdav' ? { ...place.target, password: '' } : place.target
+})
+
+const withSecrets = (place: StoredPlace, secrets: PlaceSecrets): StoredPlace => ({
+  ...place,
+  vault: secrets.vault,
+  tokens: secrets.tokens,
+  target: place.target.kind === 'webdav' ? { ...place.target, password: secrets.password ?? '' } : place.target
+})
 
 /** The settings from when there was one target only. */
 interface StoredBefore extends Partial<StoredPlace> {
@@ -115,6 +149,8 @@ export interface SyncDeps {
   openLogin?: (url: string, onClosed: () => void) => () => void
   /** Opens an address in the system's browser, to sign in there instead. */
   openExternal?: (url: string) => void
+  /** The system's keychain for the vault keys, sign-ins and WebDAV passwords; without one they stay in the settings. */
+  secrets?: SecretStore | null
   clock?: () => number
   /** For tests. */
   fetch?: typeof fetch
@@ -165,6 +201,14 @@ export class SyncController {
   private cancelSignIn: (() => void) | null = null
   /** Who signed in to which server, until `connect` uses it. */
   private signedIn: { url: string; user: string; tokens: Tokens } | null = null
+  /** Whether the secrets are kept in the keychain; false also while that is not known yet. */
+  private keychain: boolean
+  /** The keychain failed in this session: the secrets stay in the settings. */
+  private keychainFailed = false
+  /** The secrets read from the keychain at start. */
+  private readonly secretsLoaded: Promise<void>
+  /** Writes to the keychain, one after the other. */
+  private keychainWrites: Promise<void> = Promise.resolve()
 
   constructor(private readonly deps: SyncDeps) {
     this.clock = deps.clock ?? Date.now
@@ -174,8 +218,10 @@ export class SyncController {
     const before = stored?.target
     if (before) {
       this.config[syncPlaceOf(before)] = { target: before, vault: stored.vault ?? null, tokens: stored.tokens ?? null, lastSync: stored.lastSync ?? null }
-      deps.service.setSetting(SYNC_SETTING, this.config)
     }
+    this.keychain = stored?.keychain === true && !!deps.secrets
+    this.secretsLoaded = this.keychain ? this.loadSecrets() : Promise.resolve()
+    if (before || !this.keychain) this.persist()
     this.engine = this.makeEngine()
     // and what the database knows about that target: it is the place that is set up
     if (this.engine.targets().includes(LEGACY_SYNC_TARGET)) {
@@ -195,8 +241,10 @@ export class SyncController {
    */
   private newDevice(): void {
     this.engine.release()
+    const before = this.config.device
     this.config = { ...this.config, device: crypto.randomUUID() }
-    this.deps.service.setSetting(SYNC_SETTING, this.config)
+    this.persist()
+    if (this.keychain) this.queueKeychain(() => Promise.all(SYNC_PLACES.map((place) => this.deps.secrets!.delete(`${before}/${place}`))).then(() => {}))
     this.engine = this.makeEngine()
     this.engine.drop('cloud')
     this.close('cloud')
@@ -209,7 +257,62 @@ export class SyncController {
   private save(place: SyncPlace, change: Partial<StoredPlace> | null): void {
     const current = this.config[place]
     this.config = { ...this.config, [place]: change && current ? { ...current, ...change } : (change as StoredPlace | null) }
-    this.deps.service.setSetting(SYNC_SETTING, this.config)
+    this.persist()
+  }
+
+  // --- the secrets ---
+
+  /**
+   * Stores the configuration. With a keychain the secrets go there and the settings keep the rest, so a copy of the
+   * database file opens nothing; without one, or when it fails, they stay in the settings.
+   */
+  private persist(): void {
+    const strip = (place: StoredPlace | null): StoredPlace | null => (place && this.keychain ? withoutSecrets(place) : place)
+    this.deps.service.setSetting(SYNC_SETTING, { device: this.config.device, cloud: strip(this.config.cloud), server: strip(this.config.server), keychain: this.keychain })
+    if (this.keychain) this.queueKeychain(() => this.writeSecrets())
+    else if (this.deps.secrets && !this.keychainFailed && this.connected().length) this.queueKeychain(() => this.moveToKeychain())
+  }
+
+  private queueKeychain(write: () => Promise<void>): void {
+    this.keychainWrites = this.keychainWrites.then(write).catch(() => {
+      // the keychain cannot be used here (e.g. Linux without a Secret Service): the settings keep the secrets
+      this.keychainFailed = true
+      if (!this.keychain) return
+      this.keychain = false
+      this.persist()
+    })
+  }
+
+  private secretName(place: SyncPlace): string {
+    return `${this.config.device}/${place}`
+  }
+
+  private async writeSecrets(): Promise<void> {
+    for (const place of SYNC_PLACES) {
+      const stored = this.config[place]
+      if (stored) await this.deps.secrets!.set(this.secretName(place), JSON.stringify(secretsOf(stored)))
+      else await this.deps.secrets!.delete(this.secretName(place))
+    }
+  }
+
+  private async moveToKeychain(): Promise<void> {
+    if (this.keychain) return
+    await this.writeSecrets()
+    this.keychain = true
+    this.persist()
+  }
+
+  private async loadSecrets(): Promise<void> {
+    for (const place of SYNC_PLACES) {
+      const stored = this.config[place]
+      if (!stored) continue
+      try {
+        const saved = await this.deps.secrets!.get(this.secretName(place))
+        if (saved) this.config[place] = withSecrets(stored, JSON.parse(saved) as PlaceSecrets)
+      } catch (e) {
+        this.live[place].error = `The sync's keys cannot be read from the system's keychain: ${e instanceof Error ? e.message : String(e)}`
+      }
+    }
   }
 
   private files(target: Exclude<SyncTarget, { kind: 'server' }>): Files {
@@ -233,7 +336,7 @@ export class SyncController {
     const target = stored?.target
     return {
       target: !target ? null : target.kind === 'webdav' ? { kind: 'webdav', url: target.url, user: target.user } : target,
-      encrypted: !!stored?.vault,
+      encrypted: !!stored?.vault || !!stored?.encrypted,
       state: !target ? 'off' : live.syncing ? 'syncing' : live.error ? 'error' : 'idle',
       lastSync: stored?.lastSync ?? null,
       error: live.error,
@@ -344,6 +447,7 @@ export class SyncController {
    * first time. The other place, when it is set up, stays as it is.
    */
   async connect(input: SyncConnect): Promise<SyncConnected> {
+    await this.secretsLoaded
     const place = syncPlaceOf(input.target)
     if (this.config[place]) throw new Error(place === 'server' ? 'A sync server is already set up. Disconnect it first.' : 'Sync is already set up. Disconnect first.')
     let vault: Uint8Array | null = null
@@ -402,11 +506,13 @@ export class SyncController {
 
   /** Builds the transport for the place's target, once, and listens to the target. */
   private async open(place: SyncPlace): Promise<Transport | null> {
+    await this.secretsLoaded
     const live = this.live[place]
     if (live.transport) return live.transport
     const stored = this.config[place]
     if (!stored) return null
     const { target, vault, tokens } = stored
+    if (stored.encrypted && !vault) throw new Error("The sync's keys are missing from the system's keychain. Disconnect and connect again.")
     if (target.kind === 'server') {
       if (!tokens || !vault) throw new Error('This device is signed out of the sync server. Disconnect and sign in again.')
       const client = this.client(target.url, tokens)
@@ -490,6 +596,7 @@ export class SyncController {
   }
 
   async changePassword(place: SyncPlace, password: string): Promise<SyncStatus> {
+    await this.secretsLoaded
     const stored = this.config[place]
     if (!stored?.vault) throw new Error('This sync target is not encrypted.')
     checkNewPassword(password)
@@ -502,6 +609,7 @@ export class SyncController {
 
   /** Ends the sync with a place on this device. The data here and on the target stays, and so does the other place. */
   async disconnect(place: SyncPlace): Promise<SyncStatus> {
+    await this.secretsLoaded
     await this.running
     const stored = this.config[place]
     if (stored?.target.kind === 'server' && stored.tokens) await this.client(stored.target.url, stored.tokens).signOut()
@@ -626,5 +734,6 @@ export class SyncController {
     await this.running
     this.note()
     for (const place of SYNC_PLACES) this.close(place)
+    await this.keychainWrites
   }
 }
