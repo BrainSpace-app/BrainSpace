@@ -1,4 +1,4 @@
-import type { CardGraph } from '../../../shared/api'
+import type { CardGraph, CardGraphEdge } from '../../../shared/api'
 import { BUNDLE_STRENGTH, bundledPath, linkMiddles, strandWidth, type Point } from '../edgeBundles'
 import {
   CARD_RADIUS,
@@ -11,7 +11,8 @@ import {
   type Area,
   type Box,
   type Disc,
-  type GraphLayout
+  type GraphLayout,
+  type Pair
 } from '../graphLayout'
 import type { Camera, DrawContext, GraphView, Hit, Scene, SceneOptions, Target } from './scene'
 
@@ -23,6 +24,24 @@ const MIN_NAMED_TOPIC = 3
 
 /** How many strands between topics are drawn at most: the ones in view with the most links. */
 const STRANDS = 200
+
+/** How many single links are drawn at most, between cards of open topics and within them: the strongest pairs first. */
+const LINKS = 4000
+
+/**
+ * Links are drawn in this many strengths, each as one path: a path per link, each with its own color, made a
+ * thousand calls a frame, which WebKit passes to another process one by one.
+ */
+const STRENGTHS = 4
+
+/** The links by strength: weakest first. */
+function byStrength(edges: readonly CardGraphEdge[]): CardGraphEdge[][] {
+  const parts: CardGraphEdge[][] = Array.from({ length: STRENGTHS }, () => [])
+  for (const e of edges) parts[Math.min(STRENGTHS - 1, Math.max(0, Math.floor(e.similarity * STRENGTHS)))].push(e)
+  return parts
+}
+/** The similarity a part of `byStrength` stands for: its middle. */
+const strengthOf = (part: number): number => (part + 0.5) / STRENGTHS
 
 /** A topic's color: hues spread by the golden angle, so neighbouring topic ids differ clearly. */
 export const topicColor = (topic: number | null, alpha = 1): string =>
@@ -65,7 +84,20 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
   const groupsBySize = [...layout.groups.values()].sort((a, b) => (groupsById.get(b.id)?.size ?? 0) - (groupsById.get(a.id)?.size ?? 0) || a.id - b.id)
   const groupName = (id: number): string => groupsById.get(id)?.words.slice(0, 2).join(' · ') ?? ''
   // the strands with the most links first: only the strongest in view are drawn
-  const byStrength = [...layout.pairs].sort((p, q) => q.edges.length - p.edges.length || p.a - q.a || p.b - q.b)
+  const strongest = [...layout.pairs].sort((p, q) => q.edges.length - p.edges.length || p.a - q.a || p.b - q.b)
+  // each pair's and each topic's links by strength, sorted when first drawn
+  const pairLinks = new Map<Pair, CardGraphEdge[][]>()
+  const innerLinks = new Map<number, CardGraphEdge[][]>()
+  const linksOf = <K>(kept: Map<K, CardGraphEdge[][]>, key: K, edges: readonly CardGraphEdge[]): CardGraphEdge[][] => {
+    let parts = kept.get(key)
+    if (!parts) {
+      parts = byStrength(edges)
+      kept.set(key, parts)
+    }
+    return parts
+  }
+  // the names' widths, by font and text: measuring is slow
+  const widths = new Map<string, number>()
 
   const bounds: Box = discs.length
     ? {
@@ -108,6 +140,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     const shown = (key: number): number => (focus === null || key === focus ? 1 : 0.15)
     // like the roads of a map: the strongest strands in view, as many at any zoom
     let strands = 0
+    let links = 0
 
     // the groups' areas: each its discs and some room around them, filled as one shape
     for (const area of layout.groups.values()) {
@@ -156,7 +189,7 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
 
     // between topics, over the discs: one strand while both are discs, the single links once one of them opens
     context.lineCap = 'round'
-    for (const pair of byStrength) {
+    for (const pair of strongest) {
       if (!meets(seen, pair.box)) continue
       const [a, b] = [layout.discs.get(pair.a)!, layout.discs.get(pair.b)!]
       // within a closed group, or between groups while they are closed, the links stay in the groups' strands
@@ -180,16 +213,19 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
         path(a, b, middles.slice(1, -1), BUNDLE_STRENGTH.between)
         context.stroke()
       }
-      if (opened > 0 && fade > 0) {
+      if (opened > 0 && fade > 0 && links < LINKS) {
         context.lineWidth = 1 / k
-        for (const e of pair.edges) {
-          const [s, t] = [e.source, e.target]
-          const [ds, dt] = layout.keyOf.get(s) === a.key ? [a, b] : [b, a]
-          context.strokeStyle = `rgba(128, 128, 128, ${((dim ? 0.04 : 0.08 + 0.3 * e.similarity) * opened * fade).toFixed(3)})`
+        links += pair.edges.length
+        linksOf(pairLinks, pair, pair.edges).forEach((part, strength) => {
+          if (!part.length) return
+          context.strokeStyle = `rgba(128, 128, 128, ${((dim ? 0.04 : 0.08 + 0.3 * strengthOf(strength)) * opened * fade).toFixed(3)})`
           context.beginPath()
-          path(cardPoint(s, open.get(ds.key)!), cardPoint(t, open.get(dt.key)!), middlesOf(ds, dt), BUNDLE_STRENGTH.between)
+          for (const e of part) {
+            const [ds, dt] = layout.keyOf.get(e.source) === a.key ? [a, b] : [b, a]
+            path(cardPoint(e.source, open.get(ds.key)!), cardPoint(e.target, open.get(dt.key)!), middlesOf(ds, dt), BUNDLE_STRENGTH.between)
+          }
           context.stroke()
-        }
+        })
       }
     }
 
@@ -198,21 +234,27 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
       const o = open.get(disc.key)!
       if (o <= 0) continue
       // within the topic: its links and its cards
-      context.lineWidth = 1 / k
-      for (const e of layout.inner.get(disc.key) ?? []) {
+      const inner = layout.inner.get(disc.key) ?? []
+      if (inner.length && links < LINKS) {
+        context.lineWidth = 1 / k
+        links += inner.length
         const dim = focus !== null && disc.key !== focus
-        context.strokeStyle = `rgba(128, 128, 128, ${((dim ? 0.04 : 0.12 + 0.4 * e.similarity) * o).toFixed(3)})`
-        context.beginPath()
-        path(cardPoint(e.source, o), cardPoint(e.target, o), [disc], BUNDLE_STRENGTH.within)
-        context.stroke()
+        linksOf(innerLinks, disc.key, inner).forEach((part, strength) => {
+          if (!part.length) return
+          context.strokeStyle = `rgba(128, 128, 128, ${((dim ? 0.04 : 0.12 + 0.4 * strengthOf(strength)) * o).toFixed(3)})`
+          context.beginPath()
+          for (const e of part) path(cardPoint(e.source, o), cardPoint(e.target, o), [disc], BUNDLE_STRENGTH.within)
+          context.stroke()
+        })
       }
       context.fillStyle = topicColor(disc.key, shown(disc.key) * o)
+      context.beginPath()
       for (const id of disc.cards) {
         const p = cardPoint(id, o)
-        context.beginPath()
+        context.moveTo(p.x + CARD_RADIUS, p.y)
         context.arc(p.x, p.y, CARD_RADIUS, 0, 2 * Math.PI)
-        context.fill()
       }
+      context.fill()
     }
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
 
@@ -226,7 +268,14 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
     const placed: Box[] = []
     /** Draws a name at (x, y) unless it would overlap one already drawn or lie out of view. */
     const name = (text: string, x: number, y: number, alpha: number): void => {
-      const half = context.measureText(text).width / 2 + 4
+      if (alpha <= 0.05) return
+      const key = `${context.font}\n${text}`
+      let wide = widths.get(key)
+      if (wide === undefined) {
+        wide = context.measureText(text).width
+        widths.set(key, wide)
+      }
+      const half = wide / 2 + 4
       const box = { left: x - half, top: y - 10, right: x + half, bottom: y + 10 }
       if (alpha <= 0.05 || box.right < 0 || box.left > width || box.bottom < 0 || box.top > height) return
       if (placed.some((p) => meets(box, p))) return
