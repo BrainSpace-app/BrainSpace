@@ -20,6 +20,10 @@ const PASSWORD_HINT = `At least ${MIN_SYNC_PASSWORD} characters. A few unrelated
 
 const time = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
+/** What is asked for after each start on a device without a keychain. */
+const askedAfterStart = (status: Pick<SyncPlaceStatus, 'encrypted' | 'target'>): string =>
+  [status.encrypted && 'the sync password', status.target?.kind === 'webdav' && 'the WebDAV password'].filter(Boolean).join(' and ')
+
 /** What the status row says, and its color. */
 function summary(status: SyncPlaceStatus): { text: string; look: string } {
   if (status.state === 'syncing') return { text: 'Syncing…', look: styles.busy }
@@ -272,8 +276,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         {status.asksAfterStart && !status.locked && (
           <p className={`muted small ${styles.note}`}>
             This device has no keychain that BrainSpace can use, and BrainSpace keeps passwords and keys nowhere else: after each start
-            it asks for {status.encrypted ? 'the sync password' : 'the WebDAV password'} again. On Linux, a keychain such as GNOME
-            Keyring or KWallet keeps it for you.
+            it asks for {askedAfterStart(status)} again. On Linux, a keychain such as GNOME Keyring or KWallet keeps them for you.
           </p>
         )}
         {status.skipped.length > 0 && (
