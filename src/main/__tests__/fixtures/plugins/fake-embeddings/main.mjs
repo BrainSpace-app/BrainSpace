@@ -1,7 +1,9 @@
 // A fake embedding plug-in for the tests of src/main/plugins.ts, speaking the same protocol as a real one. Its
 // "model" is a file it writes when prepared; its vectors are words hashed into 32 numbers, so texts that share
 // words get similar vectors. Texts starting with these words make it misbehave on purpose: CRASH ends it, SLOW never
-// answers, NOISE writes a line that is not protocol first. Runs in Node and in Bun.
+// answers, NOISE writes a line that is not protocol first, NULL writes the line "null" first. With a file
+// slow-prepare in its folder, preparing takes 600 ms with progress, and other requests wait for it, as a real plug-in
+// that answers one request at a time. Runs in Node and in Bun.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
@@ -21,17 +23,25 @@ function vector(text) {
   return Buffer.from(v.map((x) => x / norm).buffer).toString('base64')
 }
 
+let preparing = Promise.resolve()
+
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const { id, op, method, texts } = JSON.parse(line)
   if (method !== 'fake') return send({ id, error: `Unknown method ${method}` })
+  if (op !== 'prepare') await preparing
   if (op === 'status') return send({ id, result: { ready: existsSync(MODEL) } })
   if (op === 'prepare') {
-    for (let done = 0; done <= 3; done++) {
-      send({ id, progress: { done, total: 3 } })
-      await new Promise((r) => setTimeout(r, 5))
+    const slow = existsSync(new URL('./slow-prepare', import.meta.url))
+    const steps = slow ? 10 : 3
+    let done
+    preparing = new Promise((r) => (done = r))
+    for (let step = 0; step <= steps; step++) {
+      send({ id, progress: { done: step, total: steps } })
+      await new Promise((r) => setTimeout(r, slow ? 60 : 5))
     }
     mkdirSync(new URL('./models/', import.meta.url), { recursive: true })
     writeFileSync(MODEL, 'ok')
+    done()
     return send({ id, result: {} })
   }
   if (op === 'embed') {
@@ -42,6 +52,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     }
     if (texts.some((t) => t.startsWith('SLOW'))) return
     if (texts.some((t) => t.startsWith('NOISE'))) process.stdout.write('loading weights...\n')
+    if (texts.some((t) => t.startsWith('NULL'))) process.stdout.write('null\n')
     return send({ id, result: { vectors: texts.map(vector) } })
   }
   send({ id, error: `Unknown op ${op}` })

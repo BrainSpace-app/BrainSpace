@@ -87,6 +87,22 @@ describe('PluginProcess', () => {
     expect(await p.embed('fake', ['NOISE', 'word'])).toHaveLength(2)
   })
 
+  it('skips a line that is JSON but not a message, such as null', async () => {
+    const p = run()
+    await p.prepare('fake')
+    expect(await p.embed('fake', ['NULL', 'word'])).toHaveLength(2)
+  })
+
+  it('keeps waiting for requests behind a long prepare while the plug-in reports progress', async () => {
+    writeFileSync(join(dir, 'fake-embeddings', 'slow-prepare'), '')
+    const p = run({ timeoutMs: 200 })
+    const prepared = p.prepare('fake')
+    // asked while it prepares: it answers only afterwards, after more than the time limit
+    const status = p.ready('fake')
+    await prepared
+    expect(await status).toBe(true)
+  })
+
   it('reports a crash with what the plug-in wrote, and starts it again on the next request', async () => {
     const p = run()
     await p.prepare('fake')

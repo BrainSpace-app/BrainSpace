@@ -166,6 +166,13 @@ export class PluginProcess {
     })
   }
 
+  private restartTimers(): void {
+    for (const [id, pending] of this.pending) {
+      clearTimeout(pending.timer)
+      pending.timer = this.timeout(id)
+    }
+  }
+
   private timeout(id: number): ReturnType<typeof setTimeout> {
     return setTimeout(() => {
       const p = this.pending.get(id)
@@ -207,12 +214,12 @@ export class PluginProcess {
     } catch {
       return // not protocol: e.g. a library's log line
     }
+    if (!message || typeof message !== 'object') return
     const p = typeof message.id === 'number' ? this.pending.get(message.id) : undefined
-    if (!p || !message || typeof message !== 'object') return
+    if (!p) return
     if (message.progress) {
-      // progress means it is working: the time limit starts again
-      clearTimeout(p.timer)
-      p.timer = this.timeout(message.id as number)
+      // it answers one request at a time: while it works on one, the ones waiting behind it are not stuck either
+      this.restartTimers()
       p.onProgress?.(message.progress)
       return
     }
