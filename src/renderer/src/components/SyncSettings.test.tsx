@@ -72,6 +72,13 @@ describe('the Sync settings', () => {
     await type('Repeat it', 'other')
     expect(host.textContent).toContain('The two passwords differ')
     await type('Repeat it', 'correct horse battery')
+    await click('Suggest one')
+    const suggested = [...host.querySelectorAll('code')].at(-1)?.textContent ?? ''
+    expect(suggested).toMatch(/^[a-z]+(-[a-z]+){5}$/)
+    expect(button('Start syncing').disabled).toBe(false)
+    await type('Choose a sync password', 'correct horse battery')
+    expect(host.textContent).not.toContain(suggested)
+    await type('Repeat it', 'correct horse battery')
     await click('Start syncing')
 
     expect(api.syncConnect).toHaveBeenCalledWith({ target: FOLDER, password: 'correct horse battery' })

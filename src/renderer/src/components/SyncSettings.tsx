@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { suggestPassphrase } from '../../../shared/passphrase'
 import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
@@ -35,6 +36,8 @@ export function SyncSettings({ notify }: { notify: Notify }) {
   const [encrypt, setEncrypt] = useState(false)
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
+  /** A password BrainSpace suggested, shown in clear so it can be noted. */
+  const [suggested, setSuggested] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
   const [changing, setChanging] = useState(false)
@@ -56,8 +59,35 @@ export function SyncSettings({ notify }: { notify: Notify }) {
     setFound(null)
     setPassword('')
     setRepeat('')
+    setSuggested(null)
     setEncrypt(false)
   }
+
+  const choose = (value: string): void => {
+    setPassword(value)
+    setSuggested(null)
+  }
+
+  const suggest = (): void => {
+    const passphrase = suggestPassphrase()
+    setPassword(passphrase)
+    setRepeat(passphrase)
+    setSuggested(passphrase)
+  }
+
+  const suggestion = (
+    <>
+      <button className="small-button" onClick={suggest}>
+        Suggest one
+      </button>
+      {suggested && (
+        <span className="small">
+          Suggested: <code className={`selectable ${styles.path}`}>{suggested}</code> Note it down or keep it in a password manager:
+          your other devices need it. You can also type one of your own.
+        </span>
+      )}
+    </>
+  )
 
   if (!status) return null
 
@@ -109,7 +139,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
         </SettingRow>
         {changing && (
           <SettingRow label="New password">
-            <input className={styles.input} type="password" value={password} placeholder="New sync password" onChange={(e) => setPassword(e.target.value)} />
+            <input className={styles.input} type="password" value={password} placeholder="New sync password" onChange={(e) => choose(e.target.value)} />
             <input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />
             <button
               className="small-button"
@@ -134,6 +164,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             >
               Cancel
             </button>
+            {suggestion}
             <span className="muted small">{PASSWORD_HINT}</span>
           </SettingRow>
         )}
@@ -308,9 +339,10 @@ export function SyncSettings({ notify }: { notify: Notify }) {
                 type="password"
                 value={password}
                 placeholder={found.encrypted ? 'Sync password or recovery key' : 'Choose a sync password'}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => choose(e.target.value)}
               />
               {!found.exists && <input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
+              {!found.exists && suggestion}
               {!found.exists && <span className="muted small">{PASSWORD_HINT}</span>}
             </SettingRow>
           )}
