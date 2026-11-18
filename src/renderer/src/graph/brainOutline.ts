@@ -9,15 +9,15 @@ export type BrainPart = 'cerebrum' | 'cerebellum' | 'stem'
 
 /** The parts as SVG paths, with M, C, L and Z only, in absolute coordinates. Back to front: the stem lies behind. */
 export const BRAIN_PATHS: Record<BrainPart, string> = {
-  stem: 'M54 62 C55 67 57 73 58 80 L66 80 C65 74 65 68 65 62 Z',
-  cerebellum: 'M62 60 C66 55 86 54 91 59 C96 65 90 76 78 77 C68 78 59 70 62 60 Z',
+  stem: 'M57 60 C54 63 53 70 56 74 C58 76 60 79 60 85 L68 85 C67 79 67 74 68 69 C68 65 67 62 66 60 Z',
+  cerebellum: 'M64 63 C65 58 73 55 83 55 C91 55 97 58 97 64 C97 71 90 77 80 78 C72 79 66 76 64 70 Z',
   cerebrum:
-    'M9 47 C3 36 6 18 24 10 C38 3 60 2 76 9 C90 15 98 28 96 41 C95 49 90 55 82 56 C75 57 70 55 64 57 C58 66 42 69 32 63 C28 61 27 55 30 51 C25 52 15 53 9 47 Z'
+    'M6 46 C2 36 4 22 14 14 C24 6 40 3 54 4 C70 5 84 11 91 21 C96 28 98 37 96 44 C94 50 89 53 83 55 C77 57 71 58 67 61 C63 65 57 68 49 69 C41 70 34 68 30 64 C26 61 26 56 29 53 C24 52 19 52 14 51 C10 50 7 49 6 46 Z'
 }
 export const BRAIN_PARTS: readonly BrainPart[] = ['stem', 'cerebellum', 'cerebrum']
 
 /** The box all parts lie in, with a little room, for an `<svg>` of the brain. */
-export const BRAIN_VIEW_BOX = '0 0 100 82'
+export const BRAIN_VIEW_BOX = '0 0 100 86'
 
 /** Where the cerebellum hangs on the cerebrum: it grows and shrinks about this point, so that it stays attached. */
 export const CEREBELLUM_ANCHOR: Point = { x: 72, y: 57 }

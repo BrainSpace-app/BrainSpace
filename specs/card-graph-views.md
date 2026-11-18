@@ -41,7 +41,11 @@ computer busy.
 - Brain layout: each lobe's topics among themselves, then the lobes as circles inside the cerebrum's outline (a
   distance field keeps them in), which is scaled to what they need; then a power diagram divides the cerebrum
   among the lobes and each lobe among its topics, so a disc always lies in its cell. `graphLayout.ts` shares
-  `prepare` and `finish` with it, and `layoutCards`, `openness` and `groupOpenness` are used as they are.
+  `prepare` and `finish` with it, and `layoutCards`, `openness` and `groupOpenness` are used as they are. The stem
+  grows and shrinks with the cerebellum, about where it hangs on the cerebrum, so that the neck stays together.
+- Remembered places come back exactly: a lobe is turned and its circle laid around its topics before the lobes are
+  kept apart, a remembered lobe keeps its topics as they were, a brain that had to grow grows as much again before
+  they are put back, and a lobe put down where the others cannot make room moves itself as far as it must.
 - Canvas 2D only, no new dependency: the window is the system's webview, on Linux often without a GPU. No
   `shadowBlur`, filters or gradients made per frame. What moves is drawn on a second canvas at one pixel per CSS
   pixel, only where something is.

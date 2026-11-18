@@ -211,15 +211,19 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
         m.x = (remembered[m.key][0] - home.x) * scale
         m.y = (remembered[m.key][1] - home.y) * scale
       }
-      // pushed apart where they overlap now (a topic that grew, a new one), each held near where it is
-      const places = new Map(unit.members.map((m) => [m.key, { x: m.x, y: m.y }]))
-      const simulation = forceSimulation(unit.members)
-        .stop()
-        .alpha(0.3)
-        .force('collide', forceCollide<Member>((m) => m.r + PAD / 2).iterations(2))
-        .force('x', forceX<Member>((m) => places.get(m.key)!.x).strength(0.3))
-        .force('y', forceY<Member>((m) => places.get(m.key)!.y).strength(0.3))
-      for (let i = 0; i < 40; i++) simulation.tick()
+      // pushed apart where they overlap now (a topic that grew, a new one), each held near where it is; a lobe as it
+      // was is kept exactly as it was, or it would drift a little each time
+      const overlap = unit.members.some((m, i) => unit.members.slice(i + 1).some((n) => Math.hypot(m.x - n.x, m.y - n.y) < m.r + n.r))
+      if (known.length < unit.members.length || overlap) {
+        const places = new Map(unit.members.map((m) => [m.key, { x: m.x, y: m.y }]))
+        const simulation = forceSimulation(unit.members)
+          .stop()
+          .alpha(0.3)
+          .force('collide', forceCollide<Member>((m) => m.r + PAD / 2).iterations(2))
+          .force('x', forceX<Member>((m) => places.get(m.key)!.x).strength(0.3))
+          .force('y', forceY<Member>((m) => places.get(m.key)!.y).strength(0.3))
+        for (let i = 0; i < 40; i++) simulation.tick()
+      }
       const shift = enclose(unit)
       home.x += shift.x / scale
       home.y += shift.y / scale
@@ -238,6 +242,15 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
     (0.9 * field.pole.r * scale) / Math.sqrt(units.length + 1)
   )
   const settling = units.some((u) => u.home)
+  // a brain that had to grow to hold its lobes the last time (below) grows as much again before they are put back,
+  // or they would be pushed apart
+  const homesFit = (): boolean =>
+    units.every((a, i) => {
+      if (!a.home) return true
+      if (field.at(a.home.x, a.home.y) * scale < a.r - 1) return false
+      return units.slice(i + 1).every((b) => !b.home || Math.hypot(a.home!.x - b.home.x, a.home!.y - b.home.y) * scale >= a.r + b.r - 1)
+    })
+  for (let attempt = 0; settling && attempt < TRIES && !homesFit(); attempt++) scale *= GROW
   if (settling) {
     for (const unit of units) {
       if (unit.home) {
@@ -292,6 +305,28 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
     yield
   }
   for (const unit of units) unit.fx = unit.fy = null
+
+  // ... a new lobe is turned so that its topics face the lobes they are linked to, and its circle laid around them
+  // anew, before the lobes are kept apart: so the lobes end as they are found again from their topics' places
+  for (const unit of units) {
+    if (unit.members.length < 2 || unit.home) continue
+    let [sin, cos] = [0, 0]
+    for (const { member, other, count } of outward.get(unit) ?? []) {
+      const to = unitOf.get(other)!
+      const reach = Math.hypot(member.x, member.y)
+      if (reach < 1e-6 || Math.hypot(to.x - unit.x, to.y - unit.y) < 1e-6) continue
+      const turn = Math.atan2(to.y - unit.y, to.x - unit.x) - Math.atan2(member.y, member.x)
+      sin += count * reach * Math.sin(turn)
+      cos += count * reach * Math.cos(turn)
+    }
+    if (!sin && !cos) continue
+    const [s, c] = [Math.sin(Math.atan2(sin, cos)), Math.cos(Math.atan2(sin, cos))]
+    for (const m of unit.members) [m.x, m.y] = [m.x * c - m.y * s, m.x * s + m.y * c]
+    // the topics stay where they are
+    const shift = enclose(unit)
+    unit.x += shift.x
+    unit.y += shift.y
+  }
 
   /** Keeps the lobes apart and inside for some steps, each near where it is. */
   const settleFor = (ticks: number): void => {
@@ -355,24 +390,7 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
     }
   }
 
-  // 5. a new lobe is turned so that its topics face the lobes they are linked to
-  for (const unit of units) {
-    if (unit.members.length < 2 || unit.home) continue
-    let [sin, cos] = [0, 0]
-    for (const { member, other, count } of outward.get(unit) ?? []) {
-      const to = unitOf.get(other)!
-      const reach = Math.hypot(member.x, member.y)
-      if (reach < 1e-6 || Math.hypot(to.x - unit.x, to.y - unit.y) < 1e-6) continue
-      const turn = Math.atan2(to.y - unit.y, to.x - unit.x) - Math.atan2(member.y, member.x)
-      sin += count * reach * Math.sin(turn)
-      cos += count * reach * Math.cos(turn)
-    }
-    if (!sin && !cos) continue
-    const [s, c] = [Math.sin(Math.atan2(sin, cos)), Math.cos(Math.atan2(sin, cos))]
-    for (const m of unit.members) [m.x, m.y] = [m.x * c - m.y * s, m.x * s + m.y * c]
-  }
-
-  // 6. the topics' discs, and the brain's parts around them
+  // 5. the topics' discs, and the brain's parts around them
   const discs = new Map<number, Disc>()
   for (const unit of units) {
     for (const m of unit.members) {
@@ -385,13 +403,14 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
     y: CEREBELLUM_ANCHOR.y * scale + (p.y - CEREBELLUM_ANCHOR.y) * cerebellumScale
   })
   const parts: Record<BrainPart, Point[]> = {
-    stem: brainPolygon('stem').map((p) => ({ x: p.x * scale, y: p.y * scale })),
+    // the stem goes with the cerebellum, so that the two stay together however large it is
+    stem: brainPolygon('stem').map(inCerebellum),
     cerebellum: brainPolygon('cerebellum').map(inCerebellum),
     cerebrum: outline.map((p) => ({ x: p.x * scale, y: p.y * scale }))
   }
   if (loose) discs.set(LOOSE, { key: LOOSE, ...inCerebellum(cerebellumField.pole), r: looseRadius, cards: loose, group: null })
 
-  // 7. the cerebrum divided among the lobes, and each lobe among its topics
+  // 6. the cerebrum divided among the lobes, and each lobe among its topics
   const lobes: Lobe[] = units.map((unit) => ({ group: unit.group, topics: unit.members.map((m) => m.key), x: unit.x, y: unit.y, r: unit.r, cell: [] }))
   const lobeOf = new Map(lobes.flatMap((lobe, i) => lobe.topics.map((key) => [key, i] as const)))
   const layout: BrainLayout = { ...finish(prepared, discs), scale, parts, lobes, lobeOf, cells: new Map() }
@@ -480,7 +499,7 @@ export function settleLobe(layout: BrainLayout, index: number): void {
     .force('collide', forceCollide<Node>((n) => n.r + 0.5).iterations(3))
     .force('contain', () => {
       for (const node of nodes) {
-        if (node.i === index) continue
+        if (node.fx != null) continue
         const over = node.r - field.at(node.x / scale, node.y / scale) * scale
         if (over <= 0) continue
         const inward = field.gradient(node.x / scale, node.y / scale)
@@ -488,9 +507,23 @@ export function settleLobe(layout: BrainLayout, index: number): void {
         node.vy! += inward.y * over
       }
     })
-    .force('x', forceX<Node>((n) => lobes[n.i].x).strength(0.05))
-    .force('y', forceY<Node>((n) => lobes[n.i].y).strength(0.05))
-  for (let i = 0; i < 50; i++) simulation.tick()
+  // as the layout keeps its lobes apart (brainSteps): each near where it is, in rounds, so that a push passes on
+  // through a crowd
+  const settle = (): void => {
+    for (let round = 0; round < SETTLE_TICKS; round += 10) {
+      const places = nodes.map((n) => ({ x: n.x, y: n.y }))
+      simulation.force('x', forceX<Node>((n) => places[n.i].x).strength(0.02)).force('y', forceY<Node>((n) => places[n.i].y).strength(0.02))
+      for (let i = 0; i < 10; i++) simulation.tick()
+    }
+  }
+  settle()
+  // where the others cannot make room, it moves itself as far as it must: else it would be moved the next time the
+  // brain is laid out, away from where it was remembered
+  const put = nodes[index]
+  if (nodes.some((n) => n !== put && Math.hypot(n.x - put.x, n.y - put.y) < n.r + put.r - 1)) {
+    put.fx = put.fy = null
+    settle()
+  }
   nodes.forEach((node, i) => {
     const lobe = lobes[i]
     for (const key of lobe.topics) {
