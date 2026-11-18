@@ -20,3 +20,5 @@
 .actions { display: flex; flex-wrap: wrap; gap: 0.6667rem; align-items: center; }
 .skipped { margin: 0.4rem 0 0; padding-left: 1.2rem; font: 0.78rem ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .warning { margin: 0; line-height: 1.5; padding: 0.6rem 0.8rem; border-radius: 0.5rem; border: 1px solid color-mix(in srgb, var(--hard) 50%, var(--border)); background: color-mix(in srgb, var(--hard) 12%, var(--surface)); }
+.locked { display: grid; gap: 0.6667rem; padding: 0.9333rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 0.6rem; background: var(--accent-soft); }
+.locked p { margin: 0; line-height: 1.5; }
