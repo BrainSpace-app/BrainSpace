@@ -1,4 +1,5 @@
 import type { Counts } from '../../../shared/api'
+import { HelpLink } from './HelpLink'
 
 const QUEUES: { key: keyof Counts; label: string; title: string }[] = [
   { key: 'new', label: 'New', title: 'New cards left today' },
@@ -23,6 +24,7 @@ export function CountChips({ counts, active }: { counts: Counts; active?: keyof 
           <span>{label}</span>
         </div>
       ))}
+      <HelpLink to="studying#the-study-counts" label="What the counts mean" />
     </div>
   )
 }

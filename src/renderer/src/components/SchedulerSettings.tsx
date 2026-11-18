@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FsrsFitStatus } from '../../../shared/api'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
+import { HelpLink } from './HelpLink'
 import { SettingRow } from './ui'
 
 /** What the last fit did, in one line. */
@@ -28,7 +29,9 @@ export function SchedulerSettings({ notify }: { notify: Notify }) {
 
   return (
     <section className="panel settings">
-      <h2>Scheduling</h2>
+      <h2>
+        Scheduling <HelpLink to="studying#fitting-fsrs-to-your-answers" label="About fitting FSRS" />
+      </h2>
       <p className="muted small">
         FSRS can learn from your answers how fast you forget, and set the intervals from that instead of from the
         average learner. A deck with its own FSRS parameters keeps them.

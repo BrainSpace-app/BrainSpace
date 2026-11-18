@@ -1,0 +1,80 @@
+# Keyboard shortcuts
+
+Most things in BrainSpace can be done from the keyboard; here are the shortcuts from the menu, followed by the ones that work in particular places.
+
+<!-- menu-shortcuts -->
+
+## In the study view
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[Space]] or [[Enter]] | Show the answer |
+| [[1]] | Answer **Again** |
+| [[2]] | Answer **Hard** |
+| [[3]] | Answer **Good** |
+| [[4]] | Answer **Easy** |
+| [[Space]] or [[Enter]] | Answer **Good**, once the answer is shown |
+| [[Z]] or [[U]] | Undo the last answer, or suspending the last card |
+| [[Esc]] | End the session and go back to the deck |
+
+### In the dialog mode
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[Space]] | Done answering, while BrainSpace is listening |
+| [[Enter]] | Send the answer you typed |
+| [[1]] to [[4]] | Change the grade after the feedback, or grade yourself |
+| [[Esc]] | End the dialog and go back to the deck |
+
+## In the card editor
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[⌘B]] | Bold |
+| [[⌘I]] | Italic |
+| [[⌘U]] | Underline |
+| [[⌘Z]] | Undo typing |
+| [[⇧⌘Z]] | Redo |
+| [[⌘↵]] | Add the card, in **Add cards** |
+| [[⌘↵]] | Insert or save, in the formula and code dialogs |
+| [[Tab]] | Indent by two spaces, in the code dialog |
+| [[Esc]] | Close the dialog |
+
+Typing `\(` and `\)` around some text also turns it into a formula.
+
+## Everywhere else
+
+### In the sidebar
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[Enter]] | In the search field: open the first deck found |
+| [[Esc]] | In the search field: clear the search |
+| [[Enter]] | On a deck: open it |
+| [[→]] | On a deck with subdecks: fold it open |
+| [[←]] | On a deck with subdecks: fold it closed |
+| [[Delete]] or [[Backspace]] | On a deck: delete it (BrainSpace asks first) |
+
+### In a deck's card list
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[⌘A]] | Select all cards in the list |
+| [[Esc]] | Clear the selection |
+| [[⌘]]-click | Add a card to the selection, or take it out |
+| [[⇧]]-click | Select all cards from the one clicked last |
+
+### When a card is open
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[←]] | Show the previous card |
+| [[→]] | Show the next card |
+| [[E]] | Edit the card |
+
+### Dialogs and the mouse
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[Esc]] | Close the dialog or menu that is open |
+| Mouse back and forward buttons | Go back and forward through the pages you visited |

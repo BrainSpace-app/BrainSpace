@@ -32,6 +32,7 @@ import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
 import { isMac } from '../platform'
+import { HelpLink } from '../components/HelpLink'
 
 /** The page for one deck, or for all decks when `deckId` is null. */
 export function Dashboard({
@@ -438,6 +439,7 @@ export function Dashboard({
                 {' '}
                 · drag blocks by their bar, set their width{deck ? ' · this deck gets its own layout' : ''}
               </span>
+              <HelpLink to="decks#edit-mode" label="About the edit mode" />
             </span>
             <span className="spacer" />
             <button className="with-icon" onClick={() => addNew('text')}>

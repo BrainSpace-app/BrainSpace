@@ -374,6 +374,7 @@ export type MenuCommand =
   | 'search'
   | 'study'
   | 'talk'
+  | 'help'
 
 /** The main process's API, as `window.api` in the window (see bridge.ts and handlers.ts). */
 export interface BrainSpaceApi {
