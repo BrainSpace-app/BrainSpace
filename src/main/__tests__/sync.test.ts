@@ -59,14 +59,14 @@ describe('sync in the app', () => {
     a.service.addCard({ deckId: 1, front: '<img src="pic.png">', back: 'x', tags: '' })
 
     expect(await a.sync.inspect(folder())).toEqual({ target: folder(), exists: false, encrypted: false })
-    const connected = await a.sync.connect({ target: folder(), password: null })
+    const connected = await a.sync.connect({ target: folder(), password: null, unencrypted: true })
     expect(connected.recoveryKey).toBeNull()
     expect(connected.status).toMatchObject({ target: folder(), encrypted: false, state: 'idle', error: null, pending: false })
     expect(connected.status.lastSync).toBeGreaterThan(0)
 
     const b = device('b')
     expect(await b.sync.inspect(folder())).toMatchObject({ exists: true, encrypted: false })
-    await b.sync.connect({ target: folder(), password: null })
+    await b.sync.connect({ target: folder(), password: null, unencrypted: true })
     expect(fronts(b)).toEqual(['<img src="pic.png">', 'hello'])
     expect(readdirSync(join(dir, 'b-media'))).toEqual(['pic.png'])
     expect(b.changes).toBe(1)
@@ -85,7 +85,7 @@ describe('sync in the app', () => {
     const a = device('a')
     const found = await a.sync.inspect(folder())
     expect(found).toEqual({ target: { kind: 'folder', path: join(cloud, 'BrainSpace') }, exists: false, encrypted: false })
-    await a.sync.connect({ target: found.target, password: null })
+    await a.sync.connect({ target: found.target, password: null, unencrypted: true })
     expect(readdirSync(cloud).sort()).toEqual(['BrainSpace', 'holiday.jpg'])
     // the next device is pointed at the outer folder too and finds the data
     expect(await device('b').sync.inspect(folder())).toEqual({ target: found.target, exists: true, encrypted: false })
@@ -100,7 +100,7 @@ describe('sync in the app', () => {
 
     const b = device('b')
     expect(await b.sync.inspect(folder())).toMatchObject({ exists: true, encrypted: true })
-    await expect(b.sync.connect({ target: folder(), password: null })).rejects.toThrow(/is encrypted/)
+    await expect(b.sync.connect({ target: folder(), password: null, unencrypted: true })).rejects.toThrow(/is encrypted/)
     await expect(b.sync.connect({ target: folder(), password: 'wrong' })).rejects.toThrow(/Wrong sync password/)
     expect(b.sync.status().target).toBeNull()
     await b.sync.connect({ target: folder(), password: 'correct horse' })
@@ -117,10 +117,23 @@ describe('sync in the app', () => {
     expect(fronts(d)).toEqual(['secret'])
   })
 
+  it('syncs without encryption only when the user agreed, and asks for a long enough password', async () => {
+    const a = device('a')
+    await expect(a.sync.connect({ target: folder(), password: null })).rejects.toThrow(/not encrypted/)
+    await expect(a.sync.connect({ target: folder(), password: 'short' })).rejects.toThrow(/at least 12 characters/)
+    expect(a.sync.status().target).toBeNull()
+    await a.sync.connect({ target: folder(), password: null, unencrypted: true })
+
+    const b = device('b')
+    await expect(b.sync.connect({ target: folder(), password: null })).rejects.toThrow(/not encrypted/)
+    await b.sync.connect({ target: folder(), password: null, unencrypted: true })
+    expect(b.sync.status()).toMatchObject({ encrypted: false, state: 'idle' })
+  })
+
   it('takes a new device id when a copy of its database syncs under the same one', async () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'before', back: 'x', tags: '' })
-    await a.sync.connect({ target: folder(), password: null })
+    await a.sync.connect({ target: folder(), password: null, unencrypted: true })
     await a.store.backup(join(dir, 'b.db'))
     const b = device('b')
     b.sync.start()
@@ -141,24 +154,24 @@ describe('sync in the app', () => {
   it('keeps the data when disconnected, and merges without duplicates when connected again', async () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'one', back: 'x', tags: '' })
-    await a.sync.connect({ target: folder(), password: null })
+    await a.sync.connect({ target: folder(), password: null, unencrypted: true })
     expect(await a.sync.disconnect()).toMatchObject({ target: null, state: 'off' })
     expect(fronts(a)).toEqual(['one'])
     a.service.addCard({ deckId: 1, front: 'two', back: 'x', tags: '' })
     expect(a.sync.status().pending).toBe(false)
-    await a.sync.connect({ target: folder(), password: null })
+    await a.sync.connect({ target: folder(), password: null, unencrypted: true })
     expect(fronts(a)).toEqual(['one', 'two'])
     const b = device('b')
-    await b.sync.connect({ target: folder(), password: null })
+    await b.sync.connect({ target: folder(), password: null, unencrypted: true })
     expect(fronts(b)).toEqual(['one', 'two'])
   })
 
   it('counts a change from when it was made, not from when it is synced', async () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'q', back: 'x', tags: '' })
-    await a.sync.connect({ target: folder(), password: null })
+    await a.sync.connect({ target: folder(), password: null, unencrypted: true })
     const b = device('b')
-    await b.sync.connect({ target: folder(), password: null })
+    await b.sync.connect({ target: folder(), password: null, unencrypted: true })
     const card = (d: Device) => d.service.searchCards('q', null, 1)[0]
 
     // a answers and does not sync yet; the app notes changes every few seconds
@@ -177,7 +190,7 @@ describe('sync in the app', () => {
 
   it('shows an error and stays connected when the target cannot be used', async () => {
     const a = device('a')
-    await a.sync.connect({ target: folder(), password: null })
+    await a.sync.connect({ target: folder(), password: null, unencrypted: true })
     rmSync(cloud, { recursive: true })
     writeFileSync(cloud, 'not a folder any more')
     a.service.addCard({ deckId: 1, front: 'offline', back: 'x', tags: '' })

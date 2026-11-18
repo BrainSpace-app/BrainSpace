@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from '../shared/sync'
+import { MIN_SYNC_PASSWORD, type SyncConnect, type SyncConnected, type SyncInspect, type SyncStatus, type SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, recoveryKey, unlockVault } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
@@ -40,6 +40,10 @@ interface Stored {
 }
 
 const base64 = (data: Uint8Array): string => Buffer.from(data).toString('base64')
+
+function checkNewPassword(password: string): void {
+  if (password.length < MIN_SYNC_PASSWORD) throw new Error(`The sync password needs at least ${MIN_SYNC_PASSWORD} characters.`)
+}
 
 const mediaFiles = (media: MediaStore): SyncMedia => ({
   has: (name) => {
@@ -181,11 +185,15 @@ export class SyncController {
     const format = await readFormat(files)
     let vault: Uint8Array | null = null
     let recovery: string | null = null
+    const unencrypted = format ? format.encryption === 'none' : !input.password
+    // format.json is not authenticated: a target that says it is not encrypted is used only when the user agreed
+    if (unencrypted && !input.unencrypted) throw new Error('This sync target is not encrypted. Confirm that your data may be synced without encryption.')
     if (format?.encryption === 'aes-256-gcm') {
       if (!input.password) throw new Error('This sync target is encrypted: enter its sync password or recovery key.')
       vault = await unlockVault(files, input.password)
     } else if (!format) {
       if (input.password) {
+        checkNewPassword(input.password)
         vault = await createVault(files, input.password)
         recovery = recoveryKey(vault)
       }
@@ -268,7 +276,7 @@ export class SyncController {
   async changePassword(password: string): Promise<SyncStatus> {
     const { target, vault } = this.config
     if (!target || !vault) throw new Error('This sync target is not encrypted.')
-    if (!password) throw new Error('Enter a password.')
+    checkNewPassword(password)
     await changePassword(this.files(target), new Uint8Array(Buffer.from(vault, 'base64')), password)
     return this.status()
   }

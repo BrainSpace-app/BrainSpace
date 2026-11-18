@@ -17,3 +17,4 @@
 .key { font: 0.95rem ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; padding: 0.5333rem 0.6667rem; border-radius: 0.4rem; background: var(--surface); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.6667rem; align-items: center; }
 .skipped { margin: 0.4rem 0 0; padding-left: 1.2rem; font: 0.78rem ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.warning { margin: 0; line-height: 1.5; padding: 0.6rem 0.8rem; border-radius: 0.5rem; border: 1px solid color-mix(in srgb, var(--hard) 50%, var(--border)); background: color-mix(in srgb, var(--hard) 12%, var(--surface)); }

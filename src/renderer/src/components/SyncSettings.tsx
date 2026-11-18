@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { SyncInspect, SyncStatus } from '../../../shared/sync'
+import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
 import { Segmented, SettingRow } from './ui'
 
 type Kind = 'folder' | 'webdav'
+
+const UNENCRYPTED =
+  'Without a sync password your cards, images and learning progress are stored on the sync target unencrypted: anyone who can open the folder or the server, the cloud provider included, can read and change them.'
+const PASSWORD_HINT = `At least ${MIN_SYNC_PASSWORD} characters. A few unrelated words are easy to remember and hard to guess.`
 
 const time = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -15,6 +19,11 @@ function summary(status: SyncStatus): { text: string; look: string } {
   if (status.state === 'error') return { text: 'Not synced', look: styles.failed }
   if (!status.lastSync) return { text: 'Not synced yet', look: '' }
   return { text: status.pending ? `Changes waiting · last sync ${time(status.lastSync)}` : `Up to date · last sync ${time(status.lastSync)}`, look: styles.ok }
+}
+
+function connectLabel(exists: boolean, plain: boolean): string {
+  if (exists) return plain ? 'Connect without encryption' : 'Connect and merge'
+  return plain ? 'Start syncing without encryption' : 'Start syncing'
 }
 
 /** The Settings section for syncing across devices: choose a folder or a WebDAV server, see the status, disconnect. */
@@ -91,6 +100,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
         </SettingRow>
         <SettingRow label="Encryption">
           <span>{status.encrypted ? 'Encrypted with your sync password' : 'Not encrypted'}</span>
+          {!status.encrypted && <span className="muted small">Anyone who can open the folder or server can read and change your cards.</span>}
           {status.encrypted && !changing && (
             <button className="small-button" onClick={() => setChanging(true)}>
               Change password
@@ -103,7 +113,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             <input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />
             <button
               className="small-button"
-              disabled={busy || !password || password !== repeat}
+              disabled={busy || password.length < MIN_SYNC_PASSWORD || password !== repeat}
               onClick={() =>
                 work(async () => {
                   setStatus(await window.api.syncChangePassword(password))
@@ -124,6 +134,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             >
               Cancel
             </button>
+            <span className="muted small">{PASSWORD_HINT}</span>
           </SettingRow>
         )}
         <SettingRow label="Status">
@@ -184,8 +195,11 @@ export function SyncSettings({ notify }: { notify: Notify }) {
     )
   }
 
-  const mismatch = !found?.exists && encrypt && password !== repeat
-  const needsPassword = found?.encrypted || (!found?.exists && encrypt)
+  const creating = !found?.exists && encrypt
+  const mismatch = creating && password !== repeat
+  const tooShort = creating && password.length < MIN_SYNC_PASSWORD
+  const needsPassword = found?.encrypted || creating
+  const plain = !!found && !needsPassword
   return (
     <section className="panel settings">
       <h2>Sync</h2>
@@ -274,7 +288,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             {found.exists
               ? found.encrypted
                 ? 'There is encrypted BrainSpace data here. Enter its sync password or recovery key to join; it is merged with what is on this device.'
-                : 'There is BrainSpace data here. It is merged with what is on this device; a copy of your database is kept first.'
+                : 'There is BrainSpace data here, and it is not encrypted. It is merged with what is on this device; a copy of your database is kept first.'
               : 'Nothing is here yet: this device starts the sync. Then connect your other devices to the same place.'}
           </p>
           {!found.exists && (
@@ -297,8 +311,10 @@ export function SyncSettings({ notify }: { notify: Notify }) {
                 onChange={(e) => setPassword(e.target.value)}
               />
               {!found.exists && <input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
+              {!found.exists && <span className="muted small">{PASSWORD_HINT}</span>}
             </SettingRow>
           )}
+          {plain && <p className={`small ${styles.warning}`}>{UNENCRYPTED}</p>}
           {!found.exists && encrypt && (
             <p className={`muted small ${styles.note}`}>
               You need this password on each device. If you lose it and the recovery key shown next, the data on the sync target
@@ -308,18 +324,18 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           <div className={styles.actions}>
             <button
               className="primary"
-              disabled={busy || (needsPassword && !password) || mismatch}
+              disabled={busy || (needsPassword && !password) || mismatch || tooShort}
               onClick={() =>
                 work(async () => {
                   const target = kind === 'webdav' && found.target.kind === 'webdav' ? { ...found.target, password: webdav.password } : found.target
-                  const connected = await window.api.syncConnect({ target, password: needsPassword ? password : null })
+                  const connected = await window.api.syncConnect(needsPassword ? { target, password } : { target, password: null, unencrypted: true })
                   setStatus(connected.status)
                   setRecoveryKey(connected.recoveryKey)
                   reset()
                 })
               }
             >
-              {busy ? 'Connecting…' : found.exists ? 'Connect and merge' : 'Start syncing'}
+              {busy ? 'Connecting…' : connectLabel(found.exists, plain)}
             </button>
             {mismatch && <span className="muted small">The two passwords differ.</span>}
           </div>
