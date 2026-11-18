@@ -1,49 +1,8 @@
 # Working with AI
 
-BrainSpace can work with AI in three ways. The study assistant chats with you in the app and uses your Claude
-subscription. The MCP server lets an AI assistant such as Claude read and change your cards. The dialog mode lets
-an OpenAI model quiz you by voice. None of them works until you set it up.
-
-## AI assistant
-
-The study assistant answers questions, explains topics, quizzes you and makes flashcards from your material. It
-is separate from the MCP server below, which you do not need for it.
-
-![The study assistant's panel next to a deck's dashboard, offering to explain a topic, practice with you or make flashcards.](screenshots/assistant.webp)
-
-### Setting it up
-
-The assistant uses Claude Code, a separate program from Anthropic, with your own Claude subscription.
-
-1. Open **Settings** ([[⌘,]]) and go to **Study assistant**. If Claude Code is not found, it shows you how to
-   install it.
-2. In a terminal, run `claude` once and sign in.
-
-If Claude Code is installed somewhere BrainSpace does not look, enter its place under **Path** and click
-**Use this path**.
-
-BrainSpace never asks for or stores a password, API key or token, and it never installs or updates Claude Code.
-
-### Using it
-
-Click the sparkle button at the top right of the window, or **Ask AI** on a deck. A card has **Ask AI** in its menu.
-Type your message and press [[Enter]]. [[⇧]] and [[Enter]] start a new line, and [[Esc]] stops an answer.
-
-- Type `@` to attach decks and cards.
-- Click **+** to attach images and PDFs, or paste them or drag them in. PNG, JPEG, GIF, WebP and PDF work, up to
-  5 files per message: 5 MiB per image, 20 MiB per PDF and 20 MiB in total.
-- The clock button at the top of the panel shows your earlier conversations.
-
-### Costs and privacy
-
-- Your subscription's usage limits apply.
-- Your messages, attached files, and the decks and cards Claude looks at to answer them are sent to Anthropic.
-- Claude can read your decks and cards and add new cards right away. Editing, moving, pausing or deleting cards
-  or decks, changing deck options and recording study ratings each wait for your approval: you see a preview and
-  decide.
-- It has no access to your files, the terminal or the web.
-- Conversations are kept in BrainSpace's database on this computer. To delete one, open the **⋯** menu at the
-  top of the panel and choose **Delete conversation**. This also removes its attached files.
+BrainSpace can work with AI in two ways. The MCP server lets an AI assistant such as Claude read and change your
+cards. The dialog mode, a plug-in, lets an OpenAI model quiz you by voice. Neither works until you set it up.
+Other plug-ins can bring AI features of their own; see [Plug-ins](help:plugins).
 
 ## MCP server
 
@@ -148,11 +107,14 @@ In the dialog mode you study by talking. BrainSpace reads each due card aloud as
 answer, and an OpenAI model checks it and tells you what was missing. The card is then scheduled with that
 grade, as if you had pressed the button yourself.
 
-The dialog mode works on macOS only for now, because it uses the Mac's own speech recognition.
+The dialog mode is a plug-in. It is not part of BrainSpace itself: until you install it, there is no **Talk**
+button, no menu item and no **Dialog mode** in Settings. Install `dialog.bsplugin` (built with `pnpm plugins:build`
+into `build/plugins/`) in the plug-in manager. The plug-in works on macOS only for now, because it uses the Mac's
+own speech recognition, and it must be built on a Mac with the Xcode command line tools for that.
 
 ### Setting it up
 
-Open **Settings** and go to **Dialog mode**.
+Open **Settings** and go to **Dialog mode** (the plug-in's own section).
 
 - **OpenAI API key:** you need your own key. Create one at platform.openai.com under API keys, paste it in
   and click **Save**. Afterwards only its last four characters are shown. **Remove** deletes it.
@@ -171,7 +133,7 @@ recognition. Allow both.
 
 ### Using it
 
-Open a deck with due cards and click **Talk**, or press [[⇧⌘D]].
+Open a deck with due cards and click **Talk**.
 
 - Answer out loud. BrainSpace stops listening when you pause, or click **Done answering** ([[Space]]).
 - You can also type your answer and press [[Enter]], or click **I don't know**.
@@ -202,5 +164,5 @@ voices are free.
 - **Your voice is not sent to OpenAI.** The speech recognition is done by macOS, on your Mac for languages
   that support it. For other languages, macOS may use Apple's servers. BrainSpace only sends the recognized
   text to OpenAI.
-- **Your API key** is stored in the local database and only used to talk to OpenAI. The BrainSpace window
-  never sees it. It is included in database backups, so keep those private.
+- **Your API key** is stored in the plug-in's settings on this computer and only used to talk to OpenAI. The
+  BrainSpace window never sees it.
