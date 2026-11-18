@@ -121,6 +121,10 @@ cannot be read by anyone. Their devices still have their data and can start anew
 In `.env`: `MAX_UPLOAD_MB` (default 64) is the largest single upload, an image or one large change. `QUOTA_MB`
 (default 2048, 0 for none) is what the decks a user owns may hold in all; shared decks count for their owner.
 
+A device stays signed in while it syncs at least every 90 days, for at most `SESSION_MAX_DAYS` (default 365, 0 for
+no end); then the user signs in again. A refresh token that comes back after it was used (beyond a 30-second grace
+period for a lost answer) signs that device out, since someone else may have a copy.
+
 `RATE_LIMIT` (default 30, 0 for none) is how many requests one address may send per minute to the sign-in routes
 (`/authorize`, `/login`, `/register`, `/forgot`, `/reset`, `/token`). After five wrong passwords for a name, further
 tries for that name from the same address wait, up to five minutes; the name still signs in from anywhere else.

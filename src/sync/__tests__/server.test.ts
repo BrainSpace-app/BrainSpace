@@ -131,14 +131,20 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await expect(unlockVault(serverVault(a.client), 'the password of the account')).rejects.toThrow(/Wrong sync password/)
     expect((await readKeyPair(store, vault))?.publicKey).toBe((await lookUp(a.client, 'bob')).publicKey)
 
-    // an access token that has run out is renewed with the refresh token, once
+    // an access token that has run out is renewed with the refresh token
     const tokens = await signIn('bob', 'password of bob')
     const renewed: Tokens[] = []
     const client = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, onTokens: (t) => renewed.push(t) })
     expect((await account(client)).name).toBe('bob')
     expect(renewed).toHaveLength(1)
+    // right after, the same refresh token works once more, for an answer that got lost, in place of the first renewal
+    const retry = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, onTokens: () => {} })
+    expect((await account(retry)).name).toBe('bob')
+    await expect(account(new ServerClient({ url, tokens: renewed[0], onTokens: () => {} }))).rejects.toBeInstanceOf(SignedOutError)
+    // any further use is someone with a copy: the sign-in ends
     const gone = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, onTokens: () => {} })
     await expect(account(gone)).rejects.toBeInstanceOf(SignedOutError)
+    await expect(account(retry)).rejects.toBeInstanceOf(SignedOutError)
   })
 
   it('shares a deck: read only, then for writing, and ends it with a new key', async () => {
