@@ -1,16 +1,4 @@
-/* the drawer over the app, from the right like the study companion; wider, for the contents and a page */
-.backdrop { position: fixed; inset: 0; z-index: 40; background: #0a0c1066; animation: fade 0.12s ease-out; }
-.drawer {
-  position: absolute; top: 0; right: 0; bottom: 0; width: min(56rem, 100% - 2rem); display: flex; flex-direction: column;
-  border-left: 1px solid var(--border); background: var(--surface); box-shadow: -12px 0 40px #0002; outline: none;
-  animation: slide 0.18s ease-out;
-}
-.head { display: flex; align-items: center; gap: 0.5rem; height: 3rem; flex-shrink: 0; padding: 0 0.5rem 0 1.2rem; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
-.title { flex: 1; margin: 0; font-size: 0.875rem; font-weight: 500; letter-spacing: -0.025em; }
-.close { width: 2rem; height: 2rem; border: 0; background: none; color: var(--muted); }
-.close:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
-.close svg { width: 1.0667rem; height: 1.0667rem; }
-/* one column by the drawer's own width, not the window's */
+/* one column by the sheet's own width, not the window's */
 .body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; container-type: inline-size; }
 .page { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 1.6rem; align-items: start; padding: 1.6rem 1.6rem 3rem; }
 .page > * { min-width: 0; }
@@ -45,5 +33,4 @@
 }
 .link:hover { color: var(--accent); border-color: var(--accent); }
 @container (max-width: 38rem) { .page { grid-template-columns: minmax(0, 1fr); } .nav { position: static; } }
-@keyframes fade { from { opacity: 0; } }
-@keyframes slide { from { transform: translateX(2rem); opacity: 0; } }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

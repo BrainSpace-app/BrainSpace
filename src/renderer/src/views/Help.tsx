@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { createPortal } from 'react-dom'
+import { SearchIcon } from 'lucide-react'
 import { findHelp, renderHelp, searchHelp, TOPICS } from '../help'
-import { CloseIcon, SearchIcon } from '../components/Icons'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../components/shadcn/sheet'
 import { isMac } from '../platform'
 import styles from '../css/Help.module.css'
 
-/** Follows a click on a link to another help page (data-help, see help.ts) instead of leaving the app. */
 const onHelpLink = (open: (to: string) => void) => (e: MouseEvent) => {
   const link = (e.target as HTMLElement).closest('a[data-help]')
   if (!link) return
@@ -14,12 +13,12 @@ const onHelpLink = (open: (to: string) => void) => (e: MouseEvent) => {
 }
 
 /**
- * The help, in a drawer over the app: its contents, a search across all pages, and one page, scrolled to `to`'s
- * section. Whatever is open underneath (a study session, a card being edited) stays as it was.
+ * The help in a sheet over the app, at `to` (a page, or a section of it: "studying#deck-options"). Whatever is open
+ * underneath, a study session or a card being edited, stays as it was.
  */
 export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string) => void; onClose: () => void }) {
   const [query, setQuery] = useState('')
-  // opened again at another place (a "?", the menu): show that instead of the search results
+  // opened again at another place, by a "?" or the menu: that place, not the search results
   const [shown, setShown] = useState(to)
   if (shown !== to) {
     setShown(to)
@@ -31,29 +30,11 @@ export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string)
   const article = useRef<HTMLElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
-  // what had the focus before, to get it back on closing
   const [before] = useState(() => document.activeElement as HTMLElement | null)
-  const backdrop = useRef<HTMLDivElement>(null)
-
-  // the rest of the window (the app, an open dialog) is out of reach meanwhile, also for Tab; before the focus
-  // returns there on closing (effects are cleaned up in this order)
-  useEffect(() => {
-    const others = [...document.body.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== backdrop.current && !el.inert)
-    for (const el of others) el.inert = true
-    return () => {
-      for (const el of others) el.inert = false
-    }
-  }, [])
-
-  useEffect(() => {
-    search.current?.focus()
-    return () => before?.focus()
-  }, [before])
 
   useEffect(() => {
     const target = found.section && article.current?.querySelector(`#help-${found.section.id}`)
     if (target) target.scrollIntoView({ block: 'start' })
-    // another page: from its top
     else body.current?.scrollTo({ top: 0 })
   }, [found.topic, found.section])
 
@@ -62,41 +43,29 @@ export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string)
     onOpen(next)
   }
 
-  return createPortal(
-    <div
-      ref={backdrop}
-      className={styles.backdrop}
-      onMouseDown={(e) => {
-        if (e.target !== e.currentTarget) return
-        // the click would take the focus that closing gives back
-        e.preventDefault()
-        onClose()
-      }}
-    >
-      <aside
-        className={styles.drawer}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Help"
-        // clicks on its text keep the focus in here, so keys never reach the screen underneath
-        tabIndex={-1}
-        onKeyDown={(e) => {
-          // keep keys (1–4, Space, Escape while studying) from reaching the window's listeners
-          e.stopPropagation()
-          if (e.key === 'Escape') onClose()
+  return (
+    <Sheet open onOpenChange={(isOpen) => !isOpen && onClose()}>
+      <SheetContent
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          search.current?.focus()
         }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault()
+          if (before?.isConnected) before.focus()
+        }}
+        // the study screen listens on the window for 1–4, Space and Escape
+        onKeyDown={(e) => e.stopPropagation()}
       >
-        <header className={styles.head}>
-          <h1 className={styles.title}>Help</h1>
-          <button className={`icon-button ${styles.close}`} title="Close help" aria-label="Close help" onClick={onClose}>
-            <CloseIcon />
-          </button>
-        </header>
+        <SheetHeader>
+          <SheetTitle>Help</SheetTitle>
+          <SheetDescription className={styles.hidden}>How BrainSpace works, with a search across all topics</SheetDescription>
+        </SheetHeader>
         <div ref={body} className={styles.body}>
           <div className={styles.page}>
             <nav className={styles.nav}>
               <label className="search">
-                <SearchIcon />
+                <SearchIcon size={15} />
                 <input ref={search} type="search" placeholder="Search the help" value={query} onChange={(e) => setQuery(e.target.value)} />
               </label>
               {TOPICS.map((topic) => (
@@ -122,8 +91,7 @@ export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string)
             )}
           </div>
         </div>
-      </aside>
-    </div>,
-    document.body
+      </SheetContent>
+    </Sheet>
   )
 }
