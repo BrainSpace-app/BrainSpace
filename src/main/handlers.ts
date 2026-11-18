@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { CardInput, DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, DeckLook, DeckOptions, ExportResult, GraphPositions, GraphRequest, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
-import type { Rating } from '../shared/scheduler'
+import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
+import type { InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
@@ -17,12 +17,12 @@ import type { MediaStore } from './media'
 import { helperPath } from './native'
 import { chromiumCandidates, chromiumPdfArgs, pageFooterCss, withoutPageMarks } from './studySheet'
 import { newToken, type McpController } from './mcp'
-import { PRIVATE_SETTINGS, type DialogController } from './dialog'
-import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dialog'
 import type { McpConfig } from '../shared/mcpTools'
-import type { ChatAttachment } from '../shared/chat'
-import type { ChatController } from './chat'
-import { CARD_TYPE_SETTING, JUDGEMENT_SCHEMA, JUDGE_MODEL, SUGGESTION_SCHEMA, VARIANT_TYPES, readCardTypeSettings, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type Variant, type VariantType } from '../shared/cardTypes'
+import { exportWithPlugin, importWithPlugin } from './coreOps'
+import type { Hooks } from './hooks'
+import type { PluginManager } from './pluginManager'
+import { PLUGIN_EXTENSION } from './pluginInstall'
+import { serviceHandlers, type Handlers } from './serviceHandlers'
 import type { Service } from './service'
 import { checkForUpdateIfOn } from './updateCheck'
 
@@ -31,8 +31,7 @@ const stamp = (): string => new Date().toISOString().slice(0, 10)
 /** Sends an event to the window, e.g. import progress. */
 export type Emit = (name: string, payload?: unknown) => void
 
-/** The main process's API by channel name; the window's `window.api` calls these (see bridge.ts). */
-export type Handlers = Record<string, (...args: never[]) => unknown>
+export type { Handlers }
 
 /** `path`, or `name (2).ext`, `name (3).ext`, … when a file of that name exists. */
 function freePath(path: string): string {
@@ -108,13 +107,14 @@ async function chooseFile(extensions: string[]): Promise<string | null> {
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, voice, chat, graphMethods, mediaBase, takeOpenedFile }: {
+  { service, store, media, mcp, hooks, plugins, graphMethods, mediaBase, takeOpenedFile }: {
     service: Service
     store: Store
     media: MediaStore
     mcp: McpController
-    voice: DialogController
-    chat: ChatController
+    /** The plug-ins' part in studying and the card types: the plug-in manager, or NO_HOOKS. */
+    hooks: Hooks
+    plugins: PluginManager
     /** The ways to compare cards in the card graph, with the installed plug-ins. */
     graphMethods: GraphMethods
     mediaBase: string
@@ -123,14 +123,14 @@ export function createHandlers(
   },
   emit: Emit
 ): Handlers {
-  const handlers: Handlers = {}
+  const handlers: Handlers = serviceHandlers(service, hooks)
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
     handlers[channel] = fn
   }
 
   handle('app:mediaBase', () => mediaBase)
   handle('app:copyText', (text: string) => Utils.clipboardWriteText(text))
-  // links in the assistant's answers open in the system browser, never in the app's window
+  // links in a plug-in's pages open in the system browser, never in the app's window
   handle('app:openExternal', (url: string) => {
     if (!/^(https?:|mailto:)/i.test(url)) throw new Error('Only web and mail links can be opened')
     Utils.openExternal(url)
@@ -141,35 +141,9 @@ export function createHandlers(
     return current ? checkForUpdateIfOn(current, service) : null
   })
 
-  handle('decks:list', () => service.decks())
-  handle('decks:recent', () => service.recentDecks())
-  handle('decks:create', (name: string, parentId: number | null) => service.createDeck(name, parentId))
-  handle('decks:rename', (id: number, name: string) => service.renameDeck(id, name))
-  handle('decks:setLook', (id: number, look: DeckLook) => service.setDeckLook(id, look))
-  handle('decks:setDashboard', (id: number, layout: unknown) => service.setDeckDashboard(id, layout))
-  handle('decks:move', (id: number, parentId: number | null) => service.moveDeck(id, parentId))
-  handle('decks:delete', (id: number) => service.deleteDeck(id))
-  handle('decks:getOptions', (id: number) => service.getDeckOptions(id))
-  handle('decks:setOptions', (id: number, o: DeckOptions) => service.setDeckOptions(id, o))
-
-  handle('cards:add', (input: CardInput) => service.addCard(input))
-  handle('cards:update', (id: number, input: CardInput) => service.updateCard(id, input))
-  handle('cards:delete', (ids: number[]) => service.deleteCards(ids))
-  handle('cards:suspend', (ids: number[], suspended: boolean) => service.setSuspended(ids, suspended))
-  handle('cards:reset', (ids: number[]) => service.resetCards(ids))
-  handle('cards:move', (ids: number[], deckId: number) => service.moveCards(ids, deckId))
-  handle('decks:forget', (deckId: number) => service.forgetDeck(deckId))
-  handle('undo:change', (token: number) => service.undoChange(token))
-  handle('cards:print', (deckId: number) => service.printCards(deckId))
-  handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
 
-  handle('study:session', (deckId: number) => service.study(deckId))
-  handle('study:answer', (cardId: number, rating: Rating, takenMs: number) => service.answer(cardId, rating, takenMs))
-  handle('study:undo', () => service.undo())
-  handle('stats:get', (deckId: number | null) => service.stats(deckId))
-  handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
   handle('cards:graph', (deckId: number | null, method: string = WORDS, request: GraphRequest = {}) =>
     graphMethods
       .graph(service, deckId, method, (progress) => emit('graph:progress', progress), {
@@ -182,68 +156,55 @@ export function createHandlers(
   handle('cards:graphPositions', (deckId: number | null, method: string, positions: GraphPositions) =>
     service.saveGraphPositions(deckId, method, positions)
   )
-  handle('cards:get', (id: number) => service.getCard(id))
-  handle('cards:intervals', (id: number) => service.cardIntervals(id))
-  // without the OpenAI key, which only the main process uses
   handle('fsrs:fit', () => service.fsrsFit())
   handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
   handle('fsrs:resetFit', () => service.resetFsrsFit())
-  handle('settings:get', () => {
-    const settings = service.settings()
-    for (const key of PRIVATE_SETTINGS) delete settings[key]
-    return settings
-  })
-  handle('dialog:status', () => voice.status())
-  handle('dialog:configure', (change: Partial<DialogConfig>) => voice.configure(change))
-  handle('dialog:setKey', (key: string) => voice.setKey(key))
-  handle('dialog:question', (cardId: number, deckId: number, history: DialogExchange[]) => voice.question(cardId, deckId, history))
-  handle('dialog:deckLanguage', (deckId: number) => voice.deckLanguage(deckId))
-  handle('dialog:setDeckLanguage', (deckId: number, language: DialogLanguage | null) => voice.setDeckLanguage(deckId, language))
-  handle('dialog:grade', (cardId: number, question: string, answer: string) => voice.grade(cardId, question, answer))
-  handle('dialog:stopListening', () => voice.stopListening())
-  handle('dialog:voice', (text: string) => voice.voice(text))
-  handle('dialog:say', (text: string, rate: number) => voice.say(text, rate))
-  handle('dialog:stopSaying', () => voice.stopSaying())
-  handle('dialog:listen', (locale: string) => voice.listen(locale, (e) => emit('dialog:listening', e)))
   handle('mcp:status', () => mcp.status())
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
-  handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))
 
-  handle('chat:claudeStatus', () => chat.claudeStatus())
-  handle('chat:setClaudePath', (path: string | null) => chat.setClaudePath(path))
-  handle('chat:conversations', () => chat.conversations())
-  handle('chat:create', () => chat.createConversation())
-  handle('chat:rename', (id: number, title: string) => chat.renameConversation(id, title))
-  handle('chat:delete', (id: number) => chat.deleteConversation(id))
-  handle('chat:messages', (id: number, beforeId: number | null) => chat.messages(id, beforeId))
-  handle('chat:send', (id: number, text: string, attachments: ChatAttachment[]) => chat.send(id, text, attachments))
-  handle('chat:stop', (id: number) => chat.stop(id))
-  handle('chat:decide', (approvalId: string, allow: boolean) => chat.decide(approvalId, allow))
-  handle('chat:approvals', (id: number) => chat.approvals(id))
-  handle('chat:setModel', (id: number, model: string | null) => chat.setModel(id, model))
-  handle('chat:models', () => chat.availableModels())
-  handle('chat:undo', (messageId: number, conversationId: number) => chat.undo(messageId, conversationId))
-
-  // card types (shared/cardTypes.ts), with the learner's own Claude Code
-  handle('cards:setVariants', (id: number, variants: Variant[]) => service.setCardVariants(id, variants))
-  handle('cards:addVariants', (id: number, variants: Variant[]) => service.addCardVariants(id, variants))
-  /** The learner's card type settings: whether the feature is on, and the Claude model it uses. */
-  const cardTypes = () => readCardTypeSettings(service.settings()[CARD_TYPE_SETTING])
-  const cardTypesOn = (): void => {
-    if (!cardTypes().on) throw new Error('Card types are switched off in Settings')
-  }
-  handle('cardTypes:suggest', async (front: string, back: string, types: VariantType[]) => {
-    cardTypesOn()
-    const asked = VARIANT_TYPES.filter((t) => types.includes(t))
-    if (!asked.length) throw new Error('Choose at least one card type')
-    const variants = parseSuggestions(await chat.complete(suggestionPrompt(front, back, asked), SUGGESTION_SCHEMA, { model: cardTypes().model }), asked)
-    if (!variants.length) throw new Error('Claude found no variant that suits this card')
-    return variants
+  handle('plugin:list', () => plugins.list())
+  handle('plugin:uiSources', () => plugins.uiSources())
+  handle('plugin:uiReport', (id: string, ok: boolean, error: string | null) => plugins.reportUi(id, ok, error))
+  handle('plugin:call', (id: string, name: string, args: unknown[]) => plugins.call(id, name, args ?? []))
+  handle('plugin:settings', (id: string) => plugins.pluginSettings(id))
+  handle('plugin:setSetting', (id: string, key: string, value: unknown) => plugins.setPluginSetting(id, key, value))
+  handle('plugin:setEnabled', (id: string, on: boolean) => plugins.setEnabled(id, on))
+  handle('plugin:reload', (id: string) => plugins.reload(id))
+  handle('plugin:uninstall', (id: string, removeData: boolean) => plugins.uninstall(id, removeData))
+  handle('plugin:install', async (): Promise<InstallResult | null> => {
+    const file = await chooseFile([PLUGIN_EXTENSION])
+    return file ? plugins.install(file) : null
   })
-  handle('cardTypes:judge', async (question: string, expected: string, given: string) => {
-    cardTypesOn()
-    return parseJudgement(await chat.complete(judgementPrompt(question, expected, given), JUDGEMENT_SCHEMA, { timeoutMs: 60_000, model: cardTypes().model ?? JUDGE_MODEL }))
+  handle('plugin:installFolder', async (): Promise<InstallResult | null> => {
+    const [folder] = await Utils.openFileDialog({
+      startingFolder: lastFolder ?? Utils.paths.documents,
+      canChooseFiles: false,
+      canChooseDirectory: true,
+      allowsMultipleSelection: false
+    })
+    return folder ? plugins.install(folder) : null
+  })
+  handle('plugin:notices', () => plugins.notices())
+  handle('plugin:dismissNotice', (id: string) => plugins.dismissNotice(id))
+
+  handle('data:importPlugin', async (pluginId: string, formatId: string, deckId: number): Promise<ImportResult | null> => {
+    const format = plugins.list().find((p) => p.id === pluginId)?.importFormats.find((f) => f.id === formatId)
+    if (!format) throw new Error('That import format is not available')
+    const file = await chooseFile(format.extensions)
+    if (!file) return null
+    return importWithPlugin(service, hooks, pluginId, formatId, basename(file), readFileSync(file).toString('base64'), deckId)
+  })
+
+  handle('data:exportPlugin', async (pluginId: string, formatId: string, deckId: number | null): Promise<ExportResult | null> => {
+    const format = plugins.list().find((p) => p.id === pluginId)?.exportFormats.find((f) => f.id === formatId)
+    if (!format) throw new Error('That export format is not available')
+    const path = await chooseSavePath(`brainspace-cards-${stamp()}.${format.extension}`)
+    if (!path) return null
+    const { content, count } = await exportWithPlugin(service, hooks, pluginId, formatId, deckId)
+    writeFileSync(path, content)
+    Utils.showItemInFolder(path)
+    return { count, path }
   })
 
   handle('data:import', async (deckId: number): Promise<ImportResult | null> => {

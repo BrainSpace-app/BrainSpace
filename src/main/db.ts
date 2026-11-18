@@ -23,26 +23,6 @@ interface CardRow {
   deck_name?: string
 }
 
-export interface ChatConversationRow {
-  id: number
-  title: string
-  session_id: string | null
-  model: string | null
-  created_at: number
-  updated_at: number
-}
-
-export interface ChatMessageRow {
-  id: number
-  conversation_id: number
-  role: string
-  text: string
-  status: string
-  /** JSON: the message's tool, attachments or error. */
-  data: string | null
-  created_at: number
-}
-
 export interface StoredCard extends ScheduledCard {
   deckId: number
   deckName: string
@@ -1267,59 +1247,6 @@ export class Store {
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})`
       )
       .all(deckId, this.scopeOrNull(deckId)) as HeatmapRow[]
-  }
-
-  // --- the study assistant's conversations ---
-
-  chatConversations(): ChatConversationRow[] {
-    return this.db.prepare(`SELECT * FROM chat_conversations ORDER BY updated_at DESC, id DESC`).all() as ChatConversationRow[]
-  }
-
-  chatConversation(id: number): ChatConversationRow | null {
-    return (this.db.prepare(`SELECT * FROM chat_conversations WHERE id = ?`).get(id) as ChatConversationRow | undefined) ?? null
-  }
-
-  createChatConversation(title: string, now: number): ChatConversationRow {
-    const { lastInsertRowid } = this.db
-      .prepare(`INSERT INTO chat_conversations (title, created_at, updated_at) VALUES (?, ?, ?)`)
-      .run(title, now, now)
-    return this.chatConversation(Number(lastInsertRowid))!
-  }
-
-  /** Changes what is given; `session_id` and `model` take null to clear them. */
-  updateChatConversation(id: number, change: Partial<Pick<ChatConversationRow, 'title' | 'session_id' | 'model' | 'updated_at'>>): void {
-    const keys = Object.keys(change) as (keyof typeof change)[]
-    this.db
-      .prepare(`UPDATE chat_conversations SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
-      .run(...keys.map((k) => change[k]), id)
-  }
-
-  deleteChatConversation(id: number): void {
-    this.db.prepare(`DELETE FROM chat_conversations WHERE id = ?`).run(id)
-  }
-
-  addChatMessage(m: Omit<ChatMessageRow, 'id'>): ChatMessageRow {
-    const { lastInsertRowid } = this.db
-      .prepare(`INSERT INTO chat_messages (conversation_id, role, text, status, data, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(m.conversation_id, m.role, m.text, m.status, m.data, m.created_at)
-    return { ...m, id: Number(lastInsertRowid) }
-  }
-
-  updateChatMessage(id: number, { text, status, data }: Pick<ChatMessageRow, 'text' | 'status' | 'data'>): void {
-    this.db.prepare(`UPDATE chat_messages SET text = ?, status = ?, data = ? WHERE id = ?`).run(text, status, data, id)
-  }
-
-  /** The newest `limit` messages before `beforeId` (all when null), oldest first. */
-  chatMessages(conversationId: number, beforeId: number | null, limit: number): ChatMessageRow[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM chat_messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?`)
-      .all(conversationId, beforeId ?? Number.MAX_SAFE_INTEGER, limit) as ChatMessageRow[]
-    return rows.reverse()
-  }
-
-  /** After a restart: turns that were running when the app ended were interrupted. */
-  interruptRunningChats(): void {
-    this.db.prepare(`UPDATE chat_messages SET status = 'interrupted' WHERE status = 'running'`).run()
   }
 
   // --- the card graph's memory ---

@@ -44,12 +44,14 @@ export class GraphMethods {
   constructor(
     private readonly pluginsDir: string,
     private readonly cache: EmbeddingCache,
-    private readonly options: PluginProcessOptions = {}
+    private readonly options: PluginProcessOptions = {},
+    /** Whether the plug-in manager has the plug-in on and checked; only those offer their methods. */
+    private readonly isEnabled: (pluginId: string) => boolean = () => true
   ) {}
 
   /** Words, and the methods of the plug-ins installed now (looked up each time, so a new plug-in shows at once). */
   async list(): Promise<GraphMethod[]> {
-    const offered = findPlugins(this.pluginsDir).plugins.flatMap((plugin) => plugin.manifest.methods.map((m) => ({ plugin, m })))
+    const offered = findPlugins(this.pluginsDir).plugins.filter((p) => this.isEnabled(p.manifest.id)).flatMap((plugin) => plugin.manifest.methods.map((m) => ({ plugin, m })))
     const methods = await Promise.all(
       offered.map(async ({ plugin, m }) => ({
         id: `${plugin.manifest.id}/${m.id}`,
@@ -133,9 +135,9 @@ export class GraphMethods {
     signal: AbortSignal
   ): Promise<Embeddings> {
     const [pluginId, methodId] = method.split('/')
-    const plugin = findPlugins(this.pluginsDir).plugins.find((p) => p.manifest.id === pluginId)
+    const plugin = findPlugins(this.pluginsDir).plugins.find((p) => p.manifest.id === pluginId && this.isEnabled(p.manifest.id))
     if (!plugin || !methodId || !plugin.manifest.methods.some((m) => m.id === methodId)) {
-      throw new Error(`the plug-in for ${method} is not installed`)
+      throw new Error(`the plug-in for ${method} is not installed or is turned off`)
     }
     const process = this.process(plugin)
     if (!(await this.isReady(plugin, methodId))) {
