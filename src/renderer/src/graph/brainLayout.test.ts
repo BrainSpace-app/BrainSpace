@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CardGraph } from '../../../shared/api'
+import type { CardGraph, GraphPositions } from '../../../shared/api'
 import { LOOSE, topicRadius } from '../graphLayout'
 import { brainLayout, brainPositions, moveLobe, moveTopic, settleLobe, settleTopic, type BrainLayout } from './brainLayout'
 import { contains, polygonArea } from './brainOutline'
@@ -42,10 +42,11 @@ function check(layout: BrainLayout, tolerance = 1.5): void {
       expect(inside(layout.lobes[layout.lobeOf.get(disc.key)!].cell, x, y), `topic ${disc.key} in its lobe`).toBe(true)
     }
   }
+  // with room between them that grows with their size
   for (let i = 0; i < discs.length; i++) {
     for (let j = i + 1; j < discs.length; j++) {
       expect(Math.hypot(discs[i].x - discs[j].x, discs[i].y - discs[j].y), `topics ${discs[i].key} and ${discs[j].key} apart`).toBeGreaterThan(
-        discs[i].r + discs[j].r - tolerance
+        1.5 * (discs[i].r + discs[j].r) - tolerance
       )
     }
   }
@@ -59,6 +60,17 @@ function check(layout: BrainLayout, tolerance = 1.5): void {
 }
 
 const sizes = (t: number): number => 3 + ((t * 7) % 23)
+
+/** Where the topics lay, each lobe's topics `factor` times as far from their middle. */
+function spreadBy(layout: BrainLayout, factor: number): GraphPositions {
+  const places = brainPositions(layout)
+  return Object.fromEntries(
+    layout.lobes.flatMap((lobe) => {
+      const [x, y] = [0, 1].map((i) => lobe.topics.reduce((sum, key) => sum + places[key][i], 0) / lobe.topics.length)
+      return lobe.topics.map((key) => [key, [x + (places[key][0] - x) * factor, y + (places[key][1] - y) * factor] as [number, number]])
+    })
+  )
+}
 
 describe('brainLayout', () => {
   const g = graph(40, sizes, 4, 12)
@@ -99,14 +111,28 @@ describe('brainLayout', () => {
     expect(brainPositions(brainLayout(shuffled))).toEqual(brainPositions(layout))
   })
 
-  it('keeps the topics where they lay last time', () => {
-    const before = brainPositions(layout)
-    const again = brainLayout(g, before)
-    check(again)
-    const now = brainPositions(again)
-    for (const key of Object.keys(before)) {
-      expect(Math.hypot(now[key][0] - before[key][0], now[key][1] - before[key][1]), `topic ${key}`).toBeLessThan(1.5)
+  it('keeps the topics where they lay last time, in a brain as large', () => {
+    const large = graph(1200, sizes, 5, 400, 3)
+    for (const [shown, before] of [[g, layout], [large, brainLayout(large)]] as const) {
+      const again = brainLayout(shown, brainPositions(before))
+      expect(again.scale).toBe(before.scale)
+      expect(brainPositions(again)).toEqual(brainPositions(before))
     }
+  })
+
+  it('lays out anew, about where they were, lobes remembered with less room than they keep now, and does not grow for them', () => {
+    const again = brainLayout(g, spreadBy(layout, 0.5))
+    check(again)
+    expect(again.scale).toBeLessThanOrEqual(layout.scale)
+    const moved = again.lobes.map((lobe, i) => Math.hypot(lobe.x / again.scale - layout.lobes[i].x / layout.scale, lobe.y / again.scale - layout.lobes[i].y / layout.scale))
+    // in outline units: the brain is about 100 wide
+    expect(moved.sort((a, b) => a - b)[Math.floor(moved.length / 2)]).toBeLessThan(6)
+  })
+
+  it('lays out anew lobes whose topics were remembered far apart, as when they were in other lobes before', () => {
+    const again = brainLayout(g, spreadBy(layout, 4))
+    check(again)
+    expect(again.scale).toBeLessThan(1.3 * layout.scale)
   })
 
   it('finds a new topic and a new group a place among the remembered ones, which stay about where they were', () => {

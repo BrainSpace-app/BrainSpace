@@ -44,12 +44,17 @@ computer busy.
   `powerCells.ts`, `brainOutline.ts`, `brainLayout.ts` and `pulses.ts` are pure and tested in Node.
 - Brain layout: each lobe's topics among themselves, then the lobes as circles inside the cerebrum's outline (a
   distance field keeps them in), which is scaled to what they need; then a power diagram divides the cerebrum
-  among the lobes and each lobe among its topics, so a disc always lies in its cell. `graphLayout.ts` shares
+  among the lobes and each lobe among its topics, so a disc always lies in its cell. A topic keeps room around it
+  that grows with its radius (0.6 of it, plus a little), to its neighbours and to its lobe's border, so that topics
+  stand at least 1.5 times their radii apart and their names have room. `graphLayout.ts` shares
   `prepare` and `finish` with it, and `layoutCards`, `openness` and `groupOpenness` are used as they are. The stem
   grows and shrinks with the cerebellum, about where it hangs on the cerebrum, so that the neck stays together.
 - Remembered places come back exactly: a lobe is turned and its circle laid around its topics before the lobes are
   kept apart, a remembered lobe keeps its topics as they were, a brain that had to grow grows as much again before
-  they are put back, and a lobe put down where the others cannot make room moves itself as far as it must.
+  they are put back (how much, the room between a lobe's closest topics tells), and a lobe put down where the others
+  cannot make room moves itself as far as it must. Places from a layout with less room than now (a brain that would
+  have to grow by more than 30 %), and a lobe whose topics lie far apart (they were in other lobes before), are laid
+  out anew about where they were, without growing the brain for them.
 - Canvas 2D only, no new dependency: the window is the system's webview, on Linux often without a GPU. No
   `shadowBlur`, filters or gradients made per frame. What moves is drawn on a second canvas at one pixel per CSS
   pixel, only where something is.

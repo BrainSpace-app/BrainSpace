@@ -8,10 +8,13 @@ import { powerCell } from './powerCells'
 // Laid out in two levels so that a lobe is always one piece: each lobe's topics among themselves, then the lobes in the
 // cerebrum. In steps, so that the window stays responsive.
 
-/** Room around a lobe's topics, in world units. */
+/** Room between linked lobes and around the cerebellum's cards, in world units. */
 const GAP = 6
-/** Room between two topics of a lobe. */
-const PAD = 5
+/** The room a topic keeps to its neighbours and its lobe's border, growing with it: a large topic stands as far apart as it looks. */
+const ROOM = { share: 0.6, least: 2.5 }
+const clearance = (r: number): number => ROOM.share * r + ROOM.least
+/** A topic with the room it keeps. */
+const reach = (r: number): number => r + clearance(r)
 /** The share of the cerebrum the lobes' circles take: the rest is room to arrange them. */
 const FILL = 0.68
 /** Rounds of moving each lobe toward the middle of its share: otherwise they huddle in the cerebrum's middle, leaving long wedges at the edge. */
@@ -23,10 +26,18 @@ const CEREBELLUM = { least: 0.7, most: 1.3 }
 /** When the lobes do not fit, the brain grows by this, at most this many times. */
 const GROW = 1.08
 const TRIES = 6
+/** How much closer than their room the force layout may leave two topics, as a share. */
+const SLACK = 0.05
+/** A remembered brain grows back at most this much. */
+const REGROW = 1.3
+/** A remembered lobe whose topics lie this many times farther apart than it needs is laid out anew. */
+const SCATTERED = 2
 
 const LOBE_TICKS = 60
 const TICKS = 120
 const SETTLE_TICKS = 60
+/** When a lobe is put down by hand: the others take longer to make room than to settle. */
+const ROOM_TICKS = 120
 
 type Member = SimulationNodeDatum & { key: number; r: number; x: number; y: number }
 type Unit = SimulationNodeDatum & {
@@ -89,7 +100,7 @@ function enclose(unit: Unit): Point {
     m.x -= shift.x
     m.y -= shift.y
   }
-  unit.r = Math.max(...unit.members.map((m) => Math.hypot(m.x, m.y) + m.r)) + GAP
+  unit.r = Math.max(...unit.members.map((m) => Math.hypot(m.x, m.y) + reach(m.r)))
   return shift
 }
 
@@ -145,7 +156,7 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
 
   for (const unit of units) {
     if (unit.members.length > 1) {
-      const spacing = 1.5 * (unit.members.reduce((sum, m) => sum + m.r + PAD, 0) / unit.members.length)
+      const spacing = 1.5 * (unit.members.reduce((sum, m) => sum + reach(m.r), 0) / unit.members.length)
       sunflower(unit.members, { x: 0, y: 0 }, spacing)
       const simulation = forceSimulation(unit.members)
         .stop()
@@ -153,10 +164,10 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
         .force(
           'link',
           forceLink<Member, { source: Member; target: Member; count: number }>(within.get(unit) ?? [])
-            .distance((l) => l.source.r + l.target.r + 2 * PAD)
+            .distance((l) => reach(l.source.r) + reach(l.target.r))
             .strength((l) => 0.3 * Math.min(1, l.count / 3))
         )
-        .force('collide', forceCollide<Member>((m) => m.r + PAD / 2).iterations(2))
+        .force('collide', forceCollide<Member>((m) => reach(m.r)).iterations(2))
         .force('x', forceX<Member>(0).strength(0.1))
         .force('y', forceY<Member>(0).strength(0.1))
       for (let i = 0; i < LOBE_TICKS; i++) simulation.tick()
@@ -178,36 +189,89 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
   const cerebellumNeeds = loose ? (looseRadius + GAP) / cerebellumField.pole.r : 0
   scale = Math.max(scale, cerebellumNeeds / CEREBELLUM.most)
 
+  // a remembered lobe: where its topics lay from their middle, in outline units. Topics scattered far wider than the
+  // lobe needs (they were in other lobes before) are laid out anew, about where they were.
+  const kept = new Map<Unit, { middle: Point; at: Map<Member, Point> }>()
   for (const unit of units) {
     const known = unit.members.filter((m) => remembered[m.key])
     if (!known.length) continue
-    const home = {
+    const middle = {
       x: known.reduce((sum, m) => sum + remembered[m.key][0], 0) / known.length,
       y: known.reduce((sum, m) => sum + remembered[m.key][1], 0) / known.length
     }
-    if (unit.members.length > 1) {
-      for (const m of known) {
-        m.x = (remembered[m.key][0] - home.x) * scale
-        m.y = (remembered[m.key][1] - home.y) * scale
-      }
-      // a lobe as it was is kept exactly, or it would drift a little each time
-      const overlap = unit.members.some((m, i) => unit.members.slice(i + 1).some((n) => Math.hypot(m.x - n.x, m.y - n.y) < m.r + n.r))
-      if (known.length < unit.members.length || overlap) {
-        const places = new Map(unit.members.map((m) => [m.key, { x: m.x, y: m.y }]))
-        const simulation = forceSimulation(unit.members)
-          .stop()
-          .alpha(0.3)
-          .force('collide', forceCollide<Member>((m) => m.r + PAD / 2).iterations(2))
-          .force('x', forceX<Member>((m) => places.get(m.key)!.x).strength(0.3))
-          .force('y', forceY<Member>((m) => places.get(m.key)!.y).strength(0.3))
-        for (let i = 0; i < 40; i++) simulation.tick()
+    const at = new Map(known.map((m) => [m, { x: remembered[m.key][0] - middle.x, y: remembered[m.key][1] - middle.y }]))
+    const spread = Math.max(...[...at.values()].map((p) => Math.hypot(p.x, p.y)))
+    kept.set(unit, { middle, at: spread * scale > SCATTERED * unit.r ? new Map<Member, Point>() : at })
+  }
+  const laidOut = new Map(units.flatMap((u) => u.members.map((m) => [m, { x: m.x, y: m.y }] as const)))
+  const putBack = (): void => {
+    for (const [unit, { middle, at }] of kept) {
+      for (const m of unit.members) {
+        const place = at.get(m)
+        m.x = place ? place.x * scale : laidOut.get(m)!.x
+        m.y = place ? place.y * scale : laidOut.get(m)!.y
       }
       const shift = enclose(unit)
-      home.x += shift.x / scale
-      home.y += shift.y / scale
+      unit.home = { x: middle.x + shift.x / scale, y: middle.y + shift.y / scale }
+    }
+  }
+  // with half the room as slack: a lobe laid out here always keeps that much
+  const crowded = (unit: Unit): boolean =>
+    unit.members.some((m, i) =>
+      unit.members.slice(i + 1).some((n) => Math.hypot(m.x - n.x, m.y - n.y) < m.r + n.r + (clearance(m.r) + clearance(n.r)) / 2)
+    )
+  const whole = (unit: Unit): boolean => kept.get(unit)?.at.size === unit.members.length
+  const homesFit = (): boolean =>
+    units.every((a, i) => {
+      if (!a.home) return true
+      if (field.at(a.home.x, a.home.y) * scale < a.r - 1) return false
+      return units.slice(i + 1).every((b) => !b.home || Math.hypot(a.home!.x - b.home.x, a.home!.y - b.home.y) * scale >= a.r + b.r - 1)
+    })
+  // a lobe's closest topics keep just their room: the scale it was laid out at
+  const laidOutAt = (at: Map<Member, Point>): number => {
+    const places = [...at]
+    let most = 0
+    places.forEach(([m, p], i) => {
+      for (const [n, q] of places.slice(i + 1)) most = Math.max(most, (reach(m.r) + reach(n.r)) / Math.max(1e-6, Math.hypot(p.x - q.x, p.y - q.y)))
+    })
+    return most
+  }
+  const settling = kept.size > 0
+  if (settling) {
+    // a brain that had to grow last time grows as much again before the lobes are put back: smaller, their topics would
+    // be squeezed together. How much, its lobes' topics tell (with none, how the lobes lay among each other). Had it to
+    // grow more than REGROW, it was laid out with less room than now: its lobes are laid out anew instead.
+    const least = scale
+    // the middle one: a lobe whose topics were moved by hand, or grew, may be tighter than the rest
+    const lobeScales = [...kept.values()].filter(({ at }) => at.size > 1).map(({ at }) => laidOutAt(at)).sort((a, b) => a - b)
+    const wanted = lobeScales.length ? (1 - SLACK) * lobeScales[(lobeScales.length - 1) >> 1] : null
+    const grownBack = (): boolean => (wanted === null ? homesFit() : scale >= wanted)
+    for (;;) {
+      putBack()
+      if (grownBack()) break
+      if (scale * GROW > least * REGROW) {
+        scale = least
+        putBack()
+        break
+      }
+      scale *= GROW
+    }
+    for (const unit of kept.keys()) {
+      // a lobe as it was is kept exactly, or it would drift a little each time
+      if (unit.members.length < 2 || (whole(unit) && !crowded(unit))) continue
+      const places = new Map(unit.members.map((m) => [m.key, { x: m.x, y: m.y }]))
+      const simulation = forceSimulation(unit.members)
+        .stop()
+        .alpha(0.3)
+        .force('collide', forceCollide<Member>((m) => reach(m.r)).iterations(2))
+        .force('x', forceX<Member>((m) => places.get(m.key)!.x).strength(0.3))
+        .force('y', forceY<Member>((m) => places.get(m.key)!.y).strength(0.3))
+      for (let i = 0; i < 40; i++) simulation.tick()
+      const shift = enclose(unit)
+      unit.home!.x += shift.x / scale
+      unit.home!.y += shift.y / scale
       yield
     }
-    unit.home = home
   }
 
   const mean = units.reduce((sum, u) => sum + u.r, 0) / Math.max(1, units.length)
@@ -218,15 +282,6 @@ export function* brainSteps(graph: CardGraph, remembered: GraphPositions = {}, v
     { x: field.pole.x * scale, y: field.pole.y * scale },
     (0.9 * field.pole.r * scale) / Math.sqrt(units.length + 1)
   )
-  const settling = units.some((u) => u.home)
-  // a brain that had to grow last time grows as much again before the lobes are put back, or they would be pushed apart
-  const homesFit = (): boolean =>
-    units.every((a, i) => {
-      if (!a.home) return true
-      if (field.at(a.home.x, a.home.y) * scale < a.r - 1) return false
-      return units.slice(i + 1).every((b) => !b.home || Math.hypot(a.home!.x - b.home.x, a.home!.y - b.home.y) * scale >= a.r + b.r - 1)
-    })
-  for (let attempt = 0; settling && attempt < TRIES && !homesFit(); attempt++) scale *= GROW
   if (settling) {
     for (const unit of units) {
       if (unit.home) {
@@ -467,7 +522,7 @@ export function settleLobe(layout: BrainLayout, index: number): void {
     })
   // in rounds, each held near where it is, so that a push passes on through a crowd
   const settle = (): void => {
-    for (let round = 0; round < SETTLE_TICKS; round += 10) {
+    for (let round = 0; round < ROOM_TICKS; round += 10) {
       const places = nodes.map((n) => ({ x: n.x, y: n.y }))
       simulation.force('x', forceX<Node>((n) => places[n.i].x).strength(0.02)).force('y', forceY<Node>((n) => places[n.i].y).strength(0.02))
       for (let i = 0; i < 10; i++) simulation.tick()
@@ -500,7 +555,7 @@ export function moveTopic(layout: BrainLayout, key: number, to: Point): void {
   if (index === undefined || !disc) return
   const lobe = layout.lobes[index]
   let [x, y] = [to.x - lobe.x, to.y - lobe.y]
-  const most = Math.max(0, lobe.r - GAP - disc.r)
+  const most = Math.max(0, lobe.r - reach(disc.r))
   const far = Math.hypot(x, y)
   if (far > most) [x, y] = [(x * most) / far, (y * most) / far]
   disc.x = lobe.x + x
@@ -520,11 +575,11 @@ export function settleTopic(layout: BrainLayout, key: number): void {
     .stop()
     .alpha(0.5)
     .alphaDecay(0)
-    .force('collide', forceCollide<Node>((n) => n.r + PAD / 2).iterations(3))
+    .force('collide', forceCollide<Node>((n) => reach(n.r)).iterations(3))
     .force('within', () => {
       for (const node of nodes) {
         const far = Math.hypot(node.x - lobe.x, node.y - lobe.y)
-        const over = far + node.r - (lobe.r - GAP)
+        const over = far + reach(node.r) - lobe.r
         if (over <= 0 || far < 1e-6 || discs[node.i].key === key) continue
         node.vx! -= ((node.x - lobe.x) / far) * over
         node.vy! -= ((node.y - lobe.y) / far) * over
