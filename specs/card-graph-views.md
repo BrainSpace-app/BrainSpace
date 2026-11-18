@@ -59,7 +59,8 @@ computer busy.
   deck's FSRS parameters; `cards:strengths` gives them by card id, apart from the graph.
 - Measured on 7,258 cards (742 topics in 255 groups, by words): the brain's layout 0.6 s (the map's 0.4 s), and
   0.04 s for a deck of 1,000 cards; drawing the map's picture takes about half as long as before (3 to 6 ms of
-  script).
+  script). With fewer, larger groups (734 topics in 21 groups and 20 lone topics) the brain's layout takes 0.2 s.
+- Between lobes, which are few and large, at most 16 strands are drawn, at most 3 pixels wide.
 
 ## Out of scope
 

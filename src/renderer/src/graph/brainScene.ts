@@ -54,6 +54,9 @@ const FOLIA = { columns: 420, period: 0.65 }
 const DEEP = 0.22
 /** A fibre between two lobes or topics is at most this wide, in screen pixels, and bows this far aside, as a share of its length. */
 const FIBRE_WIDTH = 5
+/** Between lobes, which are few and large: at most this many fibres, this wide, so that they do not cover the brain. */
+const LOBE_STRANDS = 16
+const LOBE_FIBRE_WIDTH = 3
 const BOW = 0.14
 /** The largest lobes are named however small they are on screen, this many: something to find one's way by. */
 const ALWAYS_NAMED = 8
@@ -594,18 +597,21 @@ export function brainScene(layout: BrainLayout, graph: CardGraph, options: Scene
 
     // between lobes, while they are closed: one fibre each, in a slight bow, the strongest in view
     let strands = 0
+    // the pairs come strongest first
+    const mostLinks = Math.max(1, layout.groupPairs[0]?.links ?? 1)
     for (const pair of layout.groupPairs) {
       const [a, b] = [layout.groups.get(pair.a)!, layout.groups.get(pair.b)!]
       const closed = 1 - Math.min(groupOpen.get(a.id)!, groupOpen.get(b.id)!)
       if (closed <= 0) continue
       if (!meets(seen, { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) })) continue
       const chosen = focusGroup !== null && (a.id === focusGroup || b.id === focusGroup)
-      const fade = chosen ? 1 : Math.min(1, Math.max(0, (STRANDS - strands) / (0.3 * STRANDS)))
+      const fade = chosen ? 1 : Math.min(1, Math.max(0, (LOBE_STRANDS - strands) / (0.3 * LOBE_STRANDS)))
       if (!chosen) strands++
       if (fade <= 0) continue
       const dim = focusGroup !== null && !chosen
-      context.strokeStyle = fibre(closed * fade * (dim ? 0.04 : 0.1 + 0.22 * Math.min(1, pair.links / 10)))
-      context.lineWidth = fibreWidth(pair.links)
+      // by how many links it holds against the strongest
+      context.strokeStyle = fibre(closed * fade * (dim ? 0.04 : 0.08 + 0.16 * (pair.links / mostLinks)))
+      context.lineWidth = Math.min(LOBE_FIBRE_WIDTH, strandWidth(pair.links)) / k
       context.beginPath()
       bow(a, b, (a.id + b.id) % 2 === 0)
       context.stroke()
