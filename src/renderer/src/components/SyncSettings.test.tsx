@@ -66,7 +66,7 @@ describe('the Sync settings', () => {
     expect(button('Start syncing').disabled).toBe(true)
     await type('Choose a sync password', 'too short')
     await type('Repeat it', 'too short')
-    expect(host.textContent).toContain('At least 12 characters')
+    expect(host.textContent).toContain('At least 10 characters')
     expect(button('Start syncing').disabled).toBe(true)
     await type('Choose a sync password', 'correct horse battery')
     await type('Repeat it', 'other')

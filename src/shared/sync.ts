@@ -14,7 +14,7 @@ export interface SyncInspect {
 }
 
 /** The fewest characters a new sync password may have: whoever holds the target's files can guess it offline. */
-export const MIN_SYNC_PASSWORD = 12
+export const MIN_SYNC_PASSWORD = 10
 
 export interface SyncConnect {
   target: SyncTarget
