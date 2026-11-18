@@ -1,0 +1,7 @@
+{
+  "id": "fake-embeddings",
+  "name": "Fake embeddings",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "methods": [{ "id": "fake", "label": "Meaning (fake)", "input": "text", "download": 1000 }]
+}

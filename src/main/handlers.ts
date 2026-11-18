@@ -4,12 +4,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { CardInput, DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, DeckLook, DeckOptions, ExportResult, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
+import type { CardInput, DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, DeckLook, DeckOptions, ExportResult, GraphPositions, GraphRequest, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
 import type { Rating } from '../shared/scheduler'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
 import { dialogFileTypes } from './fileDialog'
+import { topicResolution } from './cardGraph'
+import { WORDS, type GraphMethods } from './graphMethods'
 import { heicToJpeg } from './heic'
 import type { MediaStore } from './media'
 import { helperPath } from './native'
@@ -107,7 +109,7 @@ async function chooseFile(extensions: string[]): Promise<string | null> {
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, voice, chat, sync, mediaBase, takeOpenedFile }: {
+  { service, store, media, mcp, voice, chat, sync, graphMethods, mediaBase, takeOpenedFile }: {
     service: Service
     store: Store
     media: MediaStore
@@ -115,6 +117,8 @@ export function createHandlers(
     voice: DialogController
     chat: ChatController
     sync: SyncController
+    /** The ways to compare cards in the card graph, with the installed plug-ins. */
+    graphMethods: GraphMethods
     mediaBase: string
     /** The deck file opened in Finder that the window has not taken yet, if any; taking it clears it. */
     takeOpenedFile: () => string | null
@@ -163,6 +167,20 @@ export function createHandlers(
   handle('study:undo', () => service.undo())
   handle('stats:get', (deckId: number | null) => service.stats(deckId))
   handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
+  handle('cards:graph', (deckId: number | null, method: string = WORDS, request: GraphRequest = {}) =>
+    graphMethods
+      .graph(service, deckId, method, (progress) => emit('graph:progress', progress), {
+        resolution: topicResolution(request.topicSize),
+        ignoredWords: Array.isArray(request.ignoredWords) ? request.ignoredWords.filter((w) => typeof w === 'string') : []
+      })
+      .then((graph) => service.rememberGraph(deckId, graph))
+  )
+  handle('cards:graphMethods', () => graphMethods.list())
+  handle('cards:graphPositions', (deckId: number | null, method: string, positions: GraphPositions) =>
+    service.saveGraphPositions(deckId, method, positions)
+  )
+  handle('cards:get', (id: number) => service.getCard(id))
+  handle('cards:intervals', (id: number) => service.cardIntervals(id))
   // without the OpenAI key, which only the main process uses
   handle('fsrs:fit', () => service.fsrsFit())
   handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
