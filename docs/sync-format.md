@@ -18,10 +18,13 @@ This document describes **format version 1**.
 | `docs/<doc>/media/<id>`                    | An image the document's cards or decks use                              |
 
 `<device>` is a random id each installation makes for itself. **A device only writes files in its own `<device>`
-folders, and never changes a file once it is written** (it is written under a temporary name `.tmp-…` and renamed;
-readers ignore names they do not know). Two devices therefore never write the same file, and a cloud client never
-has a conflict to resolve. Images are named by their content and written once. The exception is `keys.json`, which
-changing the sync password rewrites.
+folders, and never changes a file once it is written** (it is written under a temporary name `.tmp-…` and linked to
+its name, which fails when the name is taken; on WebDAV with `If-None-Match: *`; readers ignore names they do not
+know). Two devices therefore never write the same file, and a cloud client never has a conflict to resolve. A device
+whose write finds the file there already shares its id with another installation (a copy of its database): it takes
+a new id and writes everything again under it. Images are named by their content and written once. The exceptions
+are `format.json` and `keys.json`, which changing the sync password rewrites. Temporary files older than an hour are
+removed.
 
 A device with 50 updates of a document writes a snapshot and removes its own updates the snapshot covers, and its
 older snapshots. Readers remember per device the last update and the last snapshot they read. A file that cannot be
@@ -62,6 +65,10 @@ in any order, any number of times, gives the same document.
 
 Times are epoch milliseconds; card states are the JSON the scheduler stores.
 
+Readers check every entry: a review or progress entry whose fields have other types is left out, and a progress `at`
+more than five minutes after the reader's clock counts as 0. An update Yjs cannot read is left out; an entry the
+database refuses is tried with the next two syncs, then left out. Both are shown in the settings.
+
 A deck or card that is in several deck documents (two devices moved it to different places at the same time)
 counts in the one whose id sorts first.
 
@@ -86,6 +93,16 @@ file is recognised. Images are stored as they are, under the SHA-256 of their co
 
 Not hidden from whoever can read the target: the number of documents (top-level decks) and devices, the sizes of
 files and when they are written.
+
+Not protected:
+
+- `format.json` is not authenticated. A device that joins a target which says `none` asks the user to agree to
+  syncing without encryption; devices already connected keep their keys.
+- Completeness and freshness. Blobs are bound to their document and kind, not to their number or device, and
+  nothing records how many files there should be. Whoever can change the files cannot read or alter an update, but
+  can hold back the newest files or put back an older snapshot, and no device notices. A signed list of the last
+  number per device would close this; format version 1 has none.
+- Unencrypted targets: anyone who can write to the target can add or change decks, cards and progress.
 
 ```json
 {
