@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckFilePreview, DeckInfo, MenuCommand } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { backup, exportCsv, importApkg, importCsv } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
-import { listenForShortcuts } from './linuxShortcuts'
-import { isLinux } from './platform'
+import { listenForShortcuts } from './windowShortcuts'
+import { hasOwnTitleBar, platform } from './platform'
+import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
 import { CompanionPanel } from './components/CompanionPanel'
@@ -14,16 +15,20 @@ import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './comp
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
-import { AssistantIcon, HomeIcon, GearIcon, MicIcon, StudyIcon } from './components/Icons'
+import { AssistantIcon, HomeIcon, GearIcon, MicIcon, NoteIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
-import { TopBar, type Crumb } from './components/TopBar'
+import { TopBar, WindowControls, type Crumb } from './components/TopBar'
+import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
+import { CardGraph } from './views/CardGraph'
 import { Settings } from './views/Settings'
 import { Study } from './views/Study'
 import { Dialog } from './views/Dialog'
 import { Assistant } from './views/Assistant'
 import { Help } from './views/Help'
+import { Note } from './views/Note'
+import { isWithin, movedPath, noteName } from '../../shared/notes'
 import { askAbout } from './assistant'
 import { errorMessage, previewText, type Notify } from './util'
 
@@ -34,6 +39,10 @@ type Route =
   /** The dialog mode: studying by voice. */
   | { page: 'talk'; id: number }
   | { page: 'settings' }
+  /** `line`: where to start in the note (from 1), e.g. a search result's. */
+  | { page: 'note'; path: string; line?: number }
+  /** The card graph of a deck, or of all decks. */
+  | { page: 'graph'; id: number | null }
 
 interface Toast {
   id: number
@@ -100,6 +109,37 @@ export function App() {
       off()
     }
   }, [reload])
+
+  // and say what changed, with Undo where it can be undone; a burst of changes makes one note
+  useEffect(() => {
+    let batch: ExternalChange[] = []
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const show = (): void => {
+      const changes = batch
+      batch = []
+      const tokens = changes.flatMap((c) => (c.undoToken === undefined ? [] : [c.undoToken]))
+      const text =
+        changes.length === 1 ? changes[0].summary : `${changes.length} changes, the last: ${changes[changes.length - 1].summary}`
+      // all of them undone, the latest first, when each could be
+      const undo =
+        tokens.length && tokens.length === changes.length
+          ? async () => {
+              for (const token of [...tokens].reverse()) await window.api.undoChange(token)
+              await reload()
+            }
+          : undefined
+      notify(`Through MCP: ${text}`, 'ok', undo)
+    }
+    const off = window.api.onExternalChange((change) => {
+      batch.push(change)
+      clearTimeout(timer)
+      timer = setTimeout(show, 700)
+    })
+    return () => {
+      clearTimeout(timer)
+      off()
+    }
+  }, [notify, reload])
 
   // the open deck was deleted: go back to the overview
   const routeId = 'id' in route ? route.id : null
@@ -189,11 +229,17 @@ export function App() {
     return window.api.onDeckFileOpened(open)
   }, [run])
 
-  // Linux has no application menu: its shortcuts are caught here and do what the menu item would
+  // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
+  // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
   useEffect(() => {
-    if (!isLinux) return
-    return listenForShortcuts(window, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
+    if (platform === 'darwin') return
+    return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
   }, [])
+
+  // WebKitGTK's threaded scrolling can stop the window drawing on Linux (wheelScroll.ts): there the window scrolls
+  // itself. The main process says whether this is Linux (the window with its own title bar, shared/windowChrome.ts),
+  // as WebKitGTK's user agent need not name Linux.
+  useEffect(() => (hasOwnTitleBar ? listenForScrolling(window) : undefined), [])
 
   /** Asks before deleting a deck that has cards or subdecks; an empty one goes right away. */
   const askDelete = (deck: DeckInfo): void => {
@@ -238,6 +284,17 @@ export function App() {
     }
   }
 
+  const openNote = (path: string, line?: number): void => go(line ? { page: 'note', path, line } : { page: 'note', path })
+
+  const noteMoved = (from: string, to: string | null): void =>
+    setHistory(({ stack, at }) => ({
+      at,
+      stack: stack.map((r): Route => {
+        if (r.page !== 'note' || !isWithin(r.path, from)) return r
+        return to === null ? { page: 'deck', id: null } : { ...r, path: movedPath(r.path, from, to) }
+      })
+    }))
+
   const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
 
   /** Opens the assistant about a card, or else a deck (null: no deck). */
@@ -251,7 +308,10 @@ export function App() {
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
   if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
-  else {
+  else if (route.page === 'note') {
+    const parts = route.path.split('/')
+    crumbs.push({ label: 'Notes', icon: <NoteIcon /> }, ...parts.map((part) => ({ label: noteName(part) })))
+  } else {
     const deck = deckOf(route.id)
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
@@ -262,6 +322,7 @@ export function App() {
     )
     if (route.page === 'study') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
     if (route.page === 'talk') crumbs.push({ label: 'Dialog', icon: <MicIcon /> })
+    if (route.page === 'graph') crumbs.push({ label: 'Card graph' })
   }
 
   let content: ReactNode
@@ -275,6 +336,7 @@ export function App() {
         onOpen={open}
         onStudy={(id) => go({ page: 'study', id })}
         onTalk={(id) => go({ page: 'talk', id })}
+        onGraph={(id) => go({ page: 'graph', id })}
         // from "All decks", cards go into the first deck until another is chosen
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
@@ -283,7 +345,18 @@ export function App() {
         onAskAi={askAi}
         onShareDeck={setSharing}
         onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+        onOpenNote={openNote}
         reload={reload}
+        notify={notify}
+      />
+    )
+  } else if (route.page === 'graph') {
+    content = (
+      <CardGraph
+        key={route.id ?? 'all'}
+        deckId={route.id}
+        onEditCard={setEditingCard}
+        onAnswered={() => void reload()}
         notify={notify}
       />
     )
@@ -311,6 +384,12 @@ export function App() {
         onChanged={() => void reload()}
         notify={notify}
       />
+    )
+  } else if (route.page === 'note') {
+    const { path } = route
+    content = (
+      <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={route.line} notify={notify} onOpenNote={openNote}
+        onRenamed={noteMoved} />
     )
   } else {
     content = (
@@ -340,6 +419,9 @@ export function App() {
           onShareDeck={setSharing}
           onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
           onHelp={() => openHelp('getting-started')}
+          activeNote={route.page === 'note' ? route.path : null}
+          onOpenNote={openNote}
+          onNoteMoved={noteMoved}
           settingsOpen={route.page === 'settings'}
           helpOpen={helpAt !== null}
           reload={reload}
@@ -353,7 +435,6 @@ export function App() {
 
         <div className="study-workspace">
           <div className="content">
-            {!assistantOpen && <button className="assistant-toggle" title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}><AssistantIcon /></button>}
             <TopBar
               crumbs={crumbs}
               canBack={history.at > 0}
@@ -362,6 +443,14 @@ export function App() {
               onForward={() => step(1)}
               onToggleSidebar={toggleSidebar}
               sidebarHidden={appearance.sidebarHidden}
+              showWindowControls={!assistantOpen}
+              actions={
+                !assistantOpen && (
+                  <button className={styles.companionToggle} title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}>
+                    <AssistantIcon />
+                  </button>
+                )
+              }
             />
             <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
           </div>
@@ -371,7 +460,8 @@ export function App() {
               <Assistant decks={decks} notify={notify} onOpenDeck={open}
                 onSettings={() => { setAssistantOpen(false); go({ page: 'settings' }) }}
                 onClose={() => setAssistantOpen(false)}
-                contextDeck={'id' in route ? deckOf(route.id) ?? null : null} />
+                contextDeck={'id' in route ? deckOf(route.id) ?? null : null}
+                windowControls={hasOwnTitleBar ? <WindowControls /> : undefined} />
             </CompanionPanel>
           )}
         </div>

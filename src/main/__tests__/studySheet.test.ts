@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chromiumCandidates, chromiumPdfArgs, cssString, pageFooterCss } from '../studySheet'
+import { chromiumCandidates, chromiumPdfArgs, cssString, pageFooterCss, withoutPageMarks } from '../studySheet'
 
 describe('study sheet footer', () => {
   it('keeps plain deck paths readable', () => {
@@ -32,5 +32,13 @@ describe('Chromium for PDFs', () => {
     expect(args).toContain('--user-data-dir=/tmp/profile')
     expect(args).toContain('--no-pdf-header-footer')
     expect(args.at(-1)).toBe('file:///tmp/sheet.html')
+  })
+})
+
+describe('withoutPageMarks', () => {
+  it('empties the marks that only the macOS helper reads, and keeps the rest', () => {
+    const html = '<header><span class="page-mark" data-page-mark="" aria-hidden="true">BSTOPIC12X</span><h2>Numeri</h2></header>'
+    expect(withoutPageMarks(html)).toBe('<header><span class="page-mark" data-page-mark="" aria-hidden="true"></span><h2>Numeri</h2></header>')
+    expect(withoutPageMarks('<span data-page-of="BSTOPIC12X"></span>')).toBe('<span data-page-of="BSTOPIC12X"></span>')
   })
 })

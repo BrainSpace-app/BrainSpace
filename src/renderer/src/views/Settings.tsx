@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { AssistantSettings } from '../components/AssistantSettings'
+import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DialogSettings } from '../components/DialogSettings'
 import { McpSettings } from '../components/McpSettings'
+import { SchedulerSettings } from '../components/SchedulerSettings'
 import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
 import { backup, exportCsv, importApkg } from '../data'
 import { useRun } from '../hooks'
@@ -112,12 +114,18 @@ export function Settings({
         </Row>
       </section>
 
+      <SchedulerSettings notify={notify} />
+
+      <CardTypeSettings />
+
       {/* the dialog mode listens with macOS's speech recognition */}
       {isMac && <DialogSettings notify={notify} />}
 
       <AssistantSettings notify={notify} />
 
       <McpSettings notify={notify} />
+
+      <NotesSettings notify={notify} />
 
       <section className="panel">
         <h2>Your data</h2>
@@ -142,11 +150,42 @@ export function Settings({
           <button onClick={() => run(() => backup(notify))}>Back up database</button>
         </div>
         <p className="muted small">
-          The Anki import keeps note fields, images and the deck hierarchy; templates, cloze rendering and review history
-          are not imported. CSV export contains the cards only; a database backup also keeps scheduling and review
-          history.
+          The Anki import keeps note fields, images and the deck hierarchy, and turns cloze notes into cards with a cloze
+          type; templates are not imported. CSV export contains the cards and their card types; a database backup also
+          keeps scheduling and review history.
         </p>
       </section>
     </div>
+  )
+}
+
+function NotesSettings({ notify }: { notify: Notify }) {
+  const [folder, setFolder] = useState<string | null>(null)
+  const run = useRun(notify)
+  useEffect(() => {
+    window.api.notesFolder().then(setFolder, () => {})
+  }, [])
+  return (
+    <section className="panel">
+      <h2>Notes</h2>
+      <p className="muted">
+        Notes are Markdown (.md) files in a folder on this computer, with its subfolders as the folders in the
+        sidebar. Files you add or change there show up when you come back to BrainSpace.
+      </p>
+      {folder && <p className="small"><code>{folder}</code></p>}
+      <div className="row-actions left">
+        <button onClick={() => run(() => window.api.revealNote(''))}>Show in folder</button>
+        <button
+          onClick={() =>
+            run(async () => {
+              const chosen = await window.api.chooseNotesFolder()
+              if (chosen) setFolder(chosen)
+            })
+          }
+        >
+          Choose another folder…
+        </button>
+      </div>
+    </section>
   )
 }

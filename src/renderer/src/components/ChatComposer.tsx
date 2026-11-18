@@ -5,8 +5,9 @@ import { PromptInput, PromptInputButton, PromptInputFooter, PromptInputTextarea,
 import { Button } from '@/components/shadcn/button'
 
 import { chatFileUploadUrl, chatFileUrl, type DeckInfo } from '../../../shared/api'
-import { CHAT_FILE_ACCEPT, CHAT_FILE_BYTES, isChatFile, type ChatAttachment, type ChatReference, type StoredChatFile } from '../../../shared/chat'
+import { CHAT_FILE_ACCEPT, CHAT_FILE_BYTES, isChatFile, type ChatAttachment, type ChatNote, type ChatReference, type StoredChatFile } from '../../../shared/chat'
 import { displayPath } from '../decks'
+import { allNotes } from '../../../shared/notes'
 import { addDraftAttachments, setDraft, trackFileUpload } from '../assistant'
 import { mentionAt, referenceKey, removeMention } from '../chatComposer'
 import { errorMessage, previewText, type Notify } from '../util'
@@ -16,6 +17,7 @@ export const attachmentChip = (a: ChatAttachment): string => `${styles.attachmen
 export const AttachmentLabel = memo(function AttachmentLabel({ attachment: a }: { attachment: ChatAttachment }) {
   if (a.kind === 'image') return <><img className={styles.attachmentImage} src={chatFileUrl(a.id)} alt={a.title} /><span>{a.title}</span></>
   if (a.kind === 'pdf') return <><span className={styles.pdfBadge}>PDF</span><span className={styles.fileTitle}>{a.title}</span></>
+  if (a.kind === 'note') return <>{`Note: ${a.title}`}</>
   return <>{a.kind === 'deck' ? `Deck: ${displayPath(a.title)}` : `Card: ${a.title}`}</>
 })
 
@@ -62,13 +64,15 @@ export function ChatComposer({ draftId, text, attachments, decks, composer, plac
   const [dismissed, setDismissed] = useState(true)
   const [cards, setCards] = useState<ChatReference[]>([])
   const [searching, setSearching] = useState(false)
+  const [notes, setNotes] = useState<ChatNote[]>([])
   const [selected, setSelected] = useState(0)
   const [dragging, setDragging] = useState(false)
   const mention = dismissed ? null : mentionAt(text, caret)
   const query = mention?.query ?? ''
   const open = !!mention
   const deckResults: ChatReference[] = decks.filter((d) => d.path.toLocaleLowerCase().includes(query.toLocaleLowerCase())).slice(0, 8).map((d) => ({ kind: 'deck', id: d.id, title: d.path }))
-  const results = [...deckResults, ...cards]
+  const noteResults = notes.filter((n) => n.id.toLocaleLowerCase().includes(query.toLocaleLowerCase())).slice(0, 8)
+  const results: (ChatReference | ChatNote)[] = [...deckResults, ...noteResults, ...cards]
 
   useEffect(() => {
     setCards([])
@@ -76,6 +80,9 @@ export function ChatComposer({ draftId, text, attachments, decks, composer, plac
     if (!open) return
     let cancelled = false
     setSearching(true)
+    void window.api.noteTree().then((tree) => {
+      if (!cancelled) setNotes(allNotes(tree).map((n) => ({ kind: 'note', id: n.path, title: n.path.replace(/\.md$/i, '') })))
+    }).catch(() => { if (!cancelled) setNotes([]) })
     const timer = setTimeout(() => {
       void window.api.searchCards(query, null, 8).then((found) => {
         if (!cancelled) setCards(found.map((c) => ({ kind: 'card', id: c.id, title: `${previewText(c.front).slice(0, 90)} · ${displayPath(c.deckName)}` })))
@@ -86,7 +93,7 @@ export function ChatComposer({ draftId, text, attachments, decks, composer, plac
 
   useEffect(() => { setDismissed(true); setDragging(false) }, [draftId])
 
-  const select = (reference: ChatReference): void => {
+  const select = (reference: ChatReference | ChatNote): void => {
     if (!mention) return
     const next = removeMention(text, mention)
     addDraftAttachments(draftId, [reference])
@@ -144,13 +151,13 @@ export function ChatComposer({ draftId, text, attachments, decks, composer, plac
         }}><XIcon /></Button>
       </span>)}
     </div>}
-    {open && <div id="chat-references" role="listbox" aria-label="Reference a deck or card" className={styles.referencePicker}>
+    {open && <div id="chat-references" role="listbox" aria-label="Reference a deck, card or note" className={styles.referencePicker}>
       {results.map((r, i) => <Button type="button" variant="ghost" role="option" aria-selected={i === selected} id={`chat-reference-${i}`} key={`${r.kind}${r.id}`}
         className={`${styles.referenceOption} ${i === selected ? styles.selectedReference : ''}`}
         onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setSelected(i)} onClick={() => select(r)}>
-        <span className={styles.referenceKind}>{r.kind === 'deck' ? 'Deck' : 'Card'}</span><span className={styles.referenceTitle}>{r.kind === 'deck' ? displayPath(r.title) : r.title}</span>
+        <span className={styles.referenceKind}>{r.kind === 'deck' ? 'Deck' : r.kind === 'note' ? 'Note' : 'Card'}</span><span className={styles.referenceTitle}>{r.kind === 'deck' ? displayPath(r.title) : r.title}</span>
       </Button>)}
-      {!results.length && <p className={styles.emptyReferences}>{searching ? 'Searching…' : 'No decks or cards found'}</p>}
+      {!results.length && <p className={styles.emptyReferences}>{searching ? 'Searching…' : 'No decks, cards or notes found'}</p>}
     </div>}
     <PromptInput onSubmit={onSubmit} className={styles.prompt}>
         <PromptInputTextarea ref={composer} rows={2} aria-label="Message" placeholder={placeholder} value={text}
@@ -166,7 +173,7 @@ export function ChatComposer({ draftId, text, attachments, decks, composer, plac
         <PromptInputTools className={styles.tools}>
           <input ref={fileInput} type="file" accept={CHAT_FILE_ACCEPT} multiple hidden onChange={(e) => { void attach(Array.from(e.target.files ?? [])); e.target.value = '' }} />
           <PromptInputButton title="Attach images or PDFs (PNG, JPEG, GIF, WebP, PDF)" aria-label="Attach images or PDFs" onClick={() => fileInput.current?.click()}><PlusIcon /></PromptInputButton>
-          <PromptInputButton title="Reference a deck or card" aria-label="Reference a deck or card" onClick={referenceCaret}><AtSignIcon /></PromptInputButton>
+          <PromptInputButton title="Reference a deck, card or note" aria-label="Reference a deck, card or note" onClick={referenceCaret}><AtSignIcon /></PromptInputButton>
         </PromptInputTools>
         {children}
       </PromptInputFooter>

@@ -91,6 +91,9 @@ Cards:
 - `front`, `back`: HTML, as BrainSpace stores it (see `src/shared/cardHtml.ts`). Images are `<img src="<name>">`, where
   `<name>` is a file in `media/`.
 - `tags`: separated by spaces.
+- `variants` (optional): the card's other types, such as multiple choice or cloze, as BrainSpace stores them (see
+  `src/shared/cardTypes.ts`); left out when the card has none. Variants a reader cannot use are skipped. A card's
+  hash includes them only when it has some, so cards without them match files written before they existed.
 
 ## `progress.json`
 

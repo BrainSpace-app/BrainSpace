@@ -188,3 +188,21 @@ export const AssistantIcon = () => (
     <circle cx="19" cy="5" r="0.9" />
   </svg>
 )
+const FOLDER = 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'
+export const FolderIcon = () => (
+  <Svg>
+    <path d={FOLDER} />
+  </Svg>
+)
+export const FolderPlusIcon = () => (
+  <Svg>
+    <path d={FOLDER} />
+    <path d="M12 10v6M9 13h6" />
+  </Svg>
+)
+export const NoteIcon = () => (
+  <Svg>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+    <path d="M14 3v5h5M9 13h6M9 17h6" />
+  </Svg>
+)

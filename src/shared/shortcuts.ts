@@ -1,10 +1,11 @@
 import type { MenuCommand } from './api'
 
-// The menu's keyboard shortcuts, in one place. macOS and Windows take them from the application menu; Linux has
-// none, so there the window catches them itself (linuxShortcut, used by App.tsx).
+// The keyboard shortcuts, in one place. macOS and Windows take the app's from the application menu; Linux has
+// none, so there the window catches them itself (windowShortcut, used by App.tsx). Each system's own shortcuts
+// (quit, close, full screen) follow its conventions: the menu's roles on macOS, the window off the Mac.
 
-/** What a menu item does in the main process itself; the other items are passed to the window. */
-export type WindowAction = 'reload' | 'devTools' | 'zoomIn' | 'zoomOut' | 'resetZoom'
+/** What a menu item or shortcut does in the main process itself; the other items are passed to the window. */
+export type WindowAction = 'reload' | 'devTools' | 'zoomIn' | 'zoomOut' | 'resetZoom' | 'quit' | 'close' | 'fullScreen'
 
 /** Shortcuts in Electrobun's accelerator form; CommandOrControl is ⌘ on the Mac and Ctrl elsewhere. */
 export const SHORTCUTS: Partial<Record<MenuCommand | WindowAction, string>> = {
@@ -64,7 +65,10 @@ export const MENU_LABELS: Record<MenuCommand | WindowAction, string> = {
   search: 'Search Decks & Cards',
   study: 'Study Current Deck',
   talk: 'Study Current Deck by Voice',
-  help: 'BrainSpace Help'
+  help: 'BrainSpace Help',
+  quit: 'Quit BrainSpace',
+  close: 'Close Window',
+  fullScreen: 'Toggle Full Screen'
 }
 
 /** An accelerator as the system writes it: "⇧⌘N" on the Mac, "Ctrl+Shift+N" elsewhere. */
@@ -77,8 +81,43 @@ export function acceleratorLabel(accelerator: string, mac: boolean): string {
   return [has('CommandOrControl') && 'Ctrl', has('Shift') && 'Shift', has('Option') && 'Alt', key].filter(Boolean).join('+')
 }
 
+/**
+ * The system's own shortcuts off the Mac, which the window catches: macOS has them as menu roles (below). Windows
+ * quits and closes with Alt+F4 through the system, so it needs only full screen; Linux apps also quit with Ctrl+Q
+ * and close their window with Ctrl+W.
+ */
+const OFF_MAC_SHORTCUTS: Record<'win32' | 'linux', Partial<Record<WindowAction, string>>> = {
+  win32: { fullScreen: 'F11' },
+  linux: { fullScreen: 'F11', quit: 'CommandOrControl+Q', close: 'CommandOrControl+W' }
+}
+
+/**
+ * The standard macOS shortcuts of the menu's roles (quit, hide, the edit commands, …). Electrobun gives roles no
+ * keys of their own, so without these ⌘Q, ⌘W, ⌘C and the rest do nothing. Windows needs none: Alt+F4 quits through
+ * the system, and the webview handles Ctrl+C, Ctrl+V, Ctrl+Z and the like itself.
+ */
+const MAC_ROLE_SHORTCUTS: Record<string, string> = {
+  quit: 'Command+Q',
+  hide: 'Command+H',
+  hideOthers: 'Command+Option+H',
+  close: 'Command+W',
+  minimize: 'Command+M',
+  toggleFullScreen: 'Control+Command+F',
+  undo: 'Command+Z',
+  redo: 'Command+Shift+Z',
+  cut: 'Command+X',
+  copy: 'Command+C',
+  paste: 'Command+V',
+  pasteAndMatchStyle: 'Command+Option+Shift+V',
+  selectAll: 'Command+A'
+}
+
+/** The shortcut of a menu role on this system, if it has one. */
+export const roleShortcut = (role: string, platform: string): string | undefined =>
+  platform === 'darwin' ? MAC_ROLE_SHORTCUTS[role] : undefined
+
 export const isWindowAction = (action: string): action is WindowAction =>
-  ['reload', 'devTools', 'zoomIn', 'zoomOut', 'resetZoom'].includes(action)
+  ['reload', 'devTools', 'zoomIn', 'zoomOut', 'resetZoom', 'quit', 'close', 'fullScreen'].includes(action)
 
 /** Whether the window may ask for this action: reloading and the developer tools are for development only. */
 export const allowedWindowAction = (action: string, dev: boolean): action is WindowAction =>
@@ -112,9 +151,14 @@ export function isShortcut(accelerator: string, e: KeyPress): boolean {
   )
 }
 
-/** The menu item a key press on Linux stands for, or null; the dialog mode is macOS only, so it has none. */
-export function linuxShortcut(e: KeyPress): MenuCommand | WindowAction | null {
-  const hit = Object.entries(SHORTCUTS).find(([, accelerator]) => isShortcut(accelerator, e))
-  if (!hit || hit[0] === 'talk') return null
-  return hit[0] as MenuCommand | WindowAction
+/**
+ * The menu item or window action a key press stands for, on a system where the window catches shortcuts: on Linux
+ * all of the menu's (it has no menu) and its own, on Windows only its own (the menu handles the rest), on macOS
+ * none. The dialog mode is macOS only, so it has none either.
+ */
+export function windowShortcut(e: KeyPress, platform: string): MenuCommand | WindowAction | null {
+  if (platform !== 'win32' && platform !== 'linux') return null
+  const shortcuts = { ...(platform === 'linux' ? SHORTCUTS : {}), ...OFF_MAC_SHORTCUTS[platform] }
+  const hit = Object.entries(shortcuts).find(([action, accelerator]) => action !== 'talk' && isShortcut(accelerator, e))
+  return hit ? (hit[0] as MenuCommand | WindowAction) : null
 }

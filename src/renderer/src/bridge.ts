@@ -1,5 +1,5 @@
 import { Electroview, type RPCSchema } from 'electrobun/view'
-import type { BrainSpaceApi, ImportProgress, MenuCommand } from '../../shared/api'
+import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand } from '../../shared/api'
 import type { ListenEvent } from '../../shared/dialog'
 import type { ChatEvent } from '../../shared/chat'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
@@ -81,6 +81,14 @@ export const api: BrainSpaceApi = {
   undo: call('study:undo'),
   stats: call('stats:get'),
   heatmap: call('stats:heatmap'),
+  fsrsFit: call('fsrs:fit'),
+  setFsrsFitEnabled: call('fsrs:setFitEnabled'),
+  resetFsrsFit: call('fsrs:resetFit'),
+  cardGraph: call('cards:graph'),
+  cardGraphMethods: call('cards:graphMethods'),
+  saveGraphPositions: call('cards:graphPositions'),
+  getCard: call('cards:get'),
+  cardIntervals: call('cards:intervals'),
   settings: call('settings:get'),
   setSetting: call('settings:set'),
 
@@ -125,14 +133,35 @@ export const api: BrainSpaceApi = {
   chatSetModel: call('chat:setModel'),
   chatModels: call('chat:models'),
   chatUndo: call('chat:undo'),
+  setCardVariants: call('cards:setVariants'),
+  addCardVariants: call('cards:addVariants'),
+  suggestVariants: call('cardTypes:suggest'),
+  judgeTypedAnswer: call('cardTypes:judge'),
+
+  notesFolder: call('notes:folder'),
+  chooseNotesFolder: call('notes:chooseFolder'),
+  noteTree: call('notes:tree'),
+  readNote: call('notes:read'),
+  writeNote: call('notes:write'),
+  createNote: call('notes:createNote'),
+  createNoteFolder: call('notes:createFolder'),
+  renameNote: call('notes:rename'),
+  moveNote: call('notes:move'),
+  noteBacklinks: call('notes:backlinks'),
+  searchNotes: call('notes:search'),
+  saveNoteImage: call('notes:saveImage'),
+  deleteNote: call('notes:delete'),
+  revealNote: call('notes:reveal'),
 
   onChatEvent: on<ChatEvent>('chat:event'),
   onDialogListening: on<ListenEvent>('dialog:listening'),
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
+  onExternalChange: on<ExternalChange>('mcp:changed'),
   onDeckFileOpened: on<void>('deckFile:opened'),
   onDeckFileProgress: on<ImportProgress>('deckFile:progress'),
   onImportProgress: on<ImportProgress>('import:progress'),
+  onGraphProgress: on<GraphProgress>('graph:progress'),
 
   ownTitleBar: call('window:ownTitleBar'),
   minimizeWindow: call('window:minimize'),

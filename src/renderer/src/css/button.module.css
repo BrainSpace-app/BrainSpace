@@ -8,6 +8,14 @@
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
+  /* WebKit draws buttons grey with a border unless told otherwise; the variants add their own */
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background-color: transparent;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
   border-radius: .6rem;
   font-size: .875rem;
   font-weight: 500;

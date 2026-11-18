@@ -1,15 +1,14 @@
 import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQuestion, DialogStatus, ListenEvent } from './dialog'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
+import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
 import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
 import type { Rating } from './scheduler'
+import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
 
 export type { Heatmap, Stats }
-/**
- * Card images are served from the media folder by a small server of the main process, on 127.0.0.1 with a
- * secret token in the path: `<base>/<file name>`. The window learns the base when it starts (`mediaBase`).
- */
+
 let mediaBase = ''
 export const setMediaBase = (base: string): void => {
   mediaBase = base
@@ -17,6 +16,8 @@ export const setMediaBase = (base: string): void => {
 export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURIComponent(name)}`
 /** Files attached to conversations have their own storage, separate from card media. */
 export const chatFileUrl = (name: string): string => `${mediaBase}/chat/${encodeURIComponent(name)}`
+/** An image in the notes folder, by its path there. */
+export const noteFileUrl = (path: string): string => `${mediaBase}/notes/${path.split('/').map(encodeURIComponent).join('/')}`
 export const chatFileUploadUrl = (): string => `${mediaBase}/chat`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
@@ -93,6 +94,8 @@ export interface CardView {
 }
 
 export interface CardRecord extends CardView {
+  /** Other ways to ask the card while studying (shared/cardTypes.ts). */
+  variants: Variant[]
   deckId: number
   deckName: string
   tags: string
@@ -104,11 +107,102 @@ export interface CardRecord extends CardView {
   lapses: number
 }
 
+/** A card in the card graph. */
+export interface CardGraphNode {
+  id: number
+  deckId: number
+  /** The start of the card's front as plain text. */
+  label: string
+  /** The topic's id, or null for a card that is like no other. */
+  topic: number | null
+}
+
+/** Two similar cards (by card id), with their similarity from 0 to 1. */
+export interface CardGraphEdge {
+  source: number
+  target: number
+  similarity: number
+}
+
+/** A group of similar cards, named by the words that set it apart from the other topics. */
+export interface CardGraphTopic {
+  /** The same as the last time the graph was shown, for a topic of mostly the same cards (main/graphMemory.ts). */
+  id: number
+  words: string[]
+  size: number
+  /** The group of topics it belongs to, or null when it is in none with other topics. */
+  group: number | null
+}
+
+/** Topics linked to each other a lot, the level above them: named like a topic, apart from the other groups. */
+export interface CardGraphGroup {
+  /** The same as the last time the graph was shown, as far as its topics are (main/graphMemory.ts). */
+  id: number
+  words: string[]
+  /** Its cards. */
+  size: number
+  /** Its topics, at least two. */
+  topics: number
+}
+
+/** Which cards are alike, and the topics and groups of topics they form. */
+export interface CardGraph {
+  nodes: CardGraphNode[]
+  edges: CardGraphEdge[]
+  topics: CardGraphTopic[]
+  groups: CardGraphGroup[]
+}
+
+/** The card graph as the window gets it: with the method that made it, and why it is not the one asked for. */
+export interface CardGraphResult extends CardGraph {
+  method: string
+  /** Set when the chosen method failed and the graph fell back to words (TF-IDF). */
+  notice: string | null
+  /** Where the window last laid out the topics' discs, by topic id: it starts from there (empty the first time). */
+  positions: GraphPositions
+}
+
+/** How large the card graph's topics are: how finely it splits the cards. */
+export type TopicSize = 'large' | 'medium' | 'small'
+
+/** What the window asks of the card graph besides the deck and method. */
+export interface GraphRequest {
+  topicSize?: TopicSize
+  /** Words to leave out, e.g. course names (the user's list): not in names, nor in comparing by words. */
+  ignoredWords?: string[]
+}
+
+/** Topic id → the place of its disc in the card graph's layout. */
+export type GraphPositions = Record<string, [number, number]>
+
+/** A way to compare cards: by words (built in), or a plug-in's, e.g. by meaning with Sentence-BERT. */
+/** The card graph's built-in method, comparing cards by their words (src/main/graphMethods.ts). */
+export const WORDS_METHOD = 'tfidf'
+
+export interface GraphMethod {
+  /** "tfidf", or "<plug-in id>/<method id>". */
+  id: string
+  label: string
+  /** Whether using it downloads nothing first. */
+  ready: boolean
+  /** What getting it ready downloads, in bytes. */
+  download: number
+}
+
+/** Sent while the card graph is made with a plug-in: first getting its model, then embedding the cards. */
+export interface GraphProgress {
+  phase: 'model' | 'cards'
+  done: number
+  total: number
+}
+
 export interface CardInput {
   deckId: number
   front: string
   back: string
   tags: string
+  /** Checked when saved. Left out when updating: the card keeps its variants. */
+  variants?: Variant[]
 }
 
 export interface StudyItem {
@@ -117,6 +211,23 @@ export interface StudyItem {
   intervals: [string, string, string, string]
   /** Which of the three counts the card is from. */
   queue: keyof Counts
+  /** How the card is shown this time: chosen at random among the basic card and its enabled variants. */
+  presentation: Presentation
+}
+
+/** How FSRS is fitted to the user's answers, for Settings. */
+export interface FsrsFitStatus {
+  /** Off: the default parameters are used, and no fit runs. */
+  enabled: boolean
+  /** The last fit, or null before there were enough answers for one. */
+  last: {
+    /** How many answers it was fitted to. */
+    answers: number
+    /** Epoch ms. */
+    fittedAt: number
+    /** False when the default parameters predicted the user's answers as well, so they are still used. */
+    used: boolean
+  } | null
 }
 
 export interface StudySession {
@@ -321,6 +432,27 @@ export interface BrainSpaceApi {
   stats(deckId: number | null): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */
   heatmap(deckId: number | null): Promise<Heatmap>
+  /**
+   * Which cards of the deck (with subdecks) or of all decks are alike, and the topics they form, compared with a
+   * method from `cardGraphMethods` (words by default). A plug-in method may download its model first, which the
+   * window asks about before; `onGraphProgress` tells how far it is.
+   */
+  cardGraph(deckId: number | null, method?: string, request?: GraphRequest): Promise<CardGraphResult>
+  /** Remembers where the topics' discs lie, for the next time this graph (deck and method) is shown. */
+  saveGraphPositions(deckId: number | null, method: string, positions: GraphPositions): Promise<void>
+  /** The ways to compare cards: words, and those of installed plug-ins. */
+  cardGraphMethods(): Promise<GraphMethod[]>
+  /** One card, e.g. to edit it from the card graph. */
+  getCard(id: number): Promise<CardRecord>
+  /** When the card would be due next for each answer (Again, Hard, Good, Easy), e.g. "10m" or "4d". */
+  cardIntervals(id: number): Promise<[string, string, string, string]>
+
+  /** Whether FSRS is fitted to the user's answers, and how the last fit went. */
+  fsrsFit(): Promise<FsrsFitStatus>
+  /** Off: every deck without its own FSRS parameters uses the default ones. */
+  setFsrsFitEnabled(enabled: boolean): Promise<FsrsFitStatus>
+  /** Forgets the fit: the default parameters are used until the next fit. */
+  resetFsrsFit(): Promise<FsrsFitStatus>
 
   /** App-wide settings stored in the database, e.g. `appearance` and `dashboard`. */
   settings(): Promise<Record<string, unknown>>
@@ -362,10 +494,39 @@ export interface BrainSpaceApi {
   mcpNewToken(): Promise<McpStatus>
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */
   windowAction(action: WindowAction): Promise<void>
+  /** The folder on disk that holds the Markdown notes. */
+  notesFolder(): Promise<string>
+  /** Asks for another notes folder and uses it from now on; null when cancelled. */
+  chooseNotesFolder(): Promise<string | null>
+  /** The notes folder's folders and `.md` files. */
+  noteTree(): Promise<NoteEntry[]>
+  readNote(path: string): Promise<string>
+  /** Saves an existing note; fails when it was moved or deleted meanwhile. */
+  writeNote(path: string, text: string): Promise<void>
+  /** Creates an empty note named `name`.md in `folder` ('' for the top level). Returns its path. */
+  createNote(folder: string, name: string): Promise<string>
+  /** Creates a folder in `parent`. Returns its path. */
+  createNoteFolder(parent: string, name: string): Promise<string>
+  /** Renames a note or folder in place; links to it in other notes follow. Returns its new path. */
+  renameNote(path: string, name: string): Promise<string>
+  /** Moves a note or folder into `folder` ('' for the top level); links follow. Returns its new path. */
+  moveNote(path: string, folder: string): Promise<string>
+  /** The notes that link to this one. */
+  noteBacklinks(path: string): Promise<NoteBacklink[]>
+  /** Notes by name and by their text. */
+  searchNotes(query: string): Promise<NoteMatch[]>
+  /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
+  saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
+  /** Moves a note or folder to the system's Trash. */
+  deleteNote(path: string): Promise<void>
+  /** Shows a note or folder in Finder (Explorer, the file manager). */
+  revealNote(path: string): Promise<void>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
   onDataChanged(handler: () => void): () => void
+  /** An AI assistant changed something through the MCP server (not the study assistant, which shows its own steps). */
+  onExternalChange(handler: (change: ExternalChange) => void): () => void
   /** The progress of `importDeckFile`. Returns the unsubscribe function. */
   onDeckFileProgress(handler: (progress: ImportProgress) => void): () => void
   /** Called when a deck file was opened in Finder; `openDeckFile(true)` takes it. Returns the unsubscribe function. */
@@ -423,10 +584,20 @@ export interface BrainSpaceApi {
   chatModels(): Promise<ChatModel[]>
   /** Takes back what a tool row of the conversation changed. */
   chatUndo(messageId: number, conversationId: number): Promise<ChatMessage>
+  /** Replaces a card's variants (shared/cardTypes.ts), leaving the rest of the card as it is. */
+  setCardVariants(id: number, variants: Variant[]): Promise<void>
+  /** Adds types to the ones the card has now; its types afterwards, or null when the card is gone. */
+  addCardVariants(id: number, variants: Variant[]): Promise<Variant[] | null>
+  /** Claude's suggested variants for a card's front and back, of these types (shared/cardTypes.ts). */
+  suggestVariants(front: string, back: string, types: VariantType[]): Promise<Variant[]>
+  /** Claude's judgement of a typed answer that is not an exact match. */
+  judgeTypedAnswer(question: string, expected: string, given: string): Promise<TypedJudgement>
   onChatEvent(handler: (event: ChatEvent) => void): () => void
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void
+  /** Subscribe to progress of `cardGraph` with a plug-in method. Returns the unsubscribe function. */
+  onGraphProgress(handler: (progress: GraphProgress) => void): () => void
 
   // the buttons of the app's own title bar (Linux, see shared/windowChrome.ts)
   /** Whether the top bar is the window's title bar, with buttons to minimize, maximize and close. */
@@ -439,4 +610,12 @@ export interface BrainSpaceApi {
   closeWindow(): Promise<void>
   /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */
   onWindowMaximized(handler: (maximized: boolean) => void): () => void
+}
+
+/** A change an AI assistant made through BrainSpace's MCP server, for a note in the window. */
+export interface ExternalChange {
+  /** What changed, e.g. "Changed 12 cards". */
+  summary: string
+  /** Takes it back (`undoChange`), when it can be. */
+  undoToken?: number
 }

@@ -193,6 +193,27 @@ describe('deck files', () => {
     expect(planImport(receiver.store, receiver.media, update)).toMatchObject({ cards: { add: 0, update: 0, unchanged: 5 }, removed: [], conflicts: [] })
   })
 
+  it('carry card types, and bring changes to them', async () => {
+    const top = sharer.service.createDeck('Cells').id
+    const quiz = { type: 'trueFalse' as const, statement: 'Ribosomes make ATP', correct: false }
+    const card = sharer.service.addCard({ deckId: top, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    sharer.service.addCard({ deckId: top, front: 'Plain', back: 'card', tags: '' })
+    const file = exportDeck(sharer, top)
+    expect(file.cards.find((c) => c.front === 'Plain')).not.toHaveProperty('variants')
+
+    const r = await receiver.service.importDeckFile(receiver.media, file, NONE)
+    const local = () => cardsOf(receiver, r.deckId).find((c) => c.front === 'What makes ATP?')!
+    expect(local().variants).toEqual([quiz])
+
+    // a change to the types alone is an update
+    const cloze = { type: 'cloze' as const, text: 'The {{mitochondrion}} makes ATP.' }
+    sharer.service.setCardVariants(card.id, [quiz, cloze])
+    const update = exportDeck(sharer, top)
+    expect(planImport(receiver.store, receiver.media, update)).toMatchObject({ cards: { update: 1, unchanged: 1 } })
+    await receiver.service.importDeckFile(receiver.media, update, NONE)
+    expect(local().variants).toEqual([quiz, cloze])
+  })
+
   it('keep deck options the receiver changed', async () => {
     const { top } = biology()
     const first = await receiver.service.importDeckFile(receiver.media, exportDeck(sharer, top), NONE)

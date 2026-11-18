@@ -51,3 +51,9 @@ export const chromiumPdfArgs = (pageUrl: string, pdf: string, profile: string): 
   `--print-to-pdf=${pdf}`,
   pageUrl
 ]
+
+/**
+ * The page without the marks the macOS helper uses to find each topic's page (data-page-mark, PrintDialog.tsx): where
+ * it is not used (Edge, Chrome, a browser), they would otherwise be text in the PDF.
+ */
+export const withoutPageMarks = (html: string): string => html.replace(/(<span\b[^>]*\bdata-page-mark\b[^>]*>)[^<]*(<\/span>)/g, '$1$2')
