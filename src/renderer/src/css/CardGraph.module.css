@@ -1,4 +1,4 @@
-/* The card graph page. Plain for now: the design comes later. */
+/* The card graph page: the canvas with its toolbar, and the panel beside it. */
 
 .root {
   position: relative;
@@ -21,15 +21,68 @@
   width: 100%;
   height: 100%;
   cursor: grab;
+  /* another view fades in after the one before faded out (FADE_MS in CardGraph.tsx) */
+  transition: opacity 0.12s;
 }
 
 .canvas:active {
   cursor: grabbing;
 }
 
-.status {
+.canvas:focus {
+  outline: none;
+}
+
+.canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.canvasFading {
+  opacity: 0;
+}
+
+/* over the canvas, top left: the views, and zooming */
+.toolbar {
   position: absolute;
   top: 0.75rem;
+  left: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tools {
+  display: flex;
+  padding: 0.2rem;
+  gap: 0.1333rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6667rem;
+  background: var(--surface-2);
+}
+
+.tools .tool {
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 0;
+  border-radius: 0.4667rem;
+  background: none;
+  color: var(--muted);
+}
+
+.tools .tool:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+}
+
+.tools .tool svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.status {
+  position: absolute;
+  bottom: 0.6rem;
   left: 1rem;
   font-size: 0.8rem;
   color: var(--muted);
@@ -134,7 +187,7 @@
   white-space: nowrap;
 }
 
-.topicSize {
+.topicCount {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -166,13 +219,14 @@
   font-size: 0.85rem;
 }
 
-.rearrange {
+.panelButton {
   align-self: flex-start;
   margin-bottom: 0.5rem;
   font-size: 0.8rem;
 }
 
-.topicSize {
+/* a named control of the panel, its name above it */
+.setting {
   display: grid;
   gap: 0.25rem;
   margin-bottom: 0.5rem;

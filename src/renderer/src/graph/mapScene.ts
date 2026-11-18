@@ -1,7 +1,19 @@
 import type { CardGraph } from '../../../shared/api'
 import { BUNDLE_STRENGTH, bundledPath, linkMiddles, strandWidth, type Point } from '../edgeBundles'
-import { CARD_RADIUS, groupOpenness, layoutCards, LOOSE, openness, type Area, type Box, type Disc, type GraphLayout } from '../graphLayout'
-import type { Camera, DrawContext, Hit, Scene, SceneOptions, Target } from './scene'
+import {
+  CARD_RADIUS,
+  discPositions,
+  groupOpenness,
+  layoutCards,
+  layoutSteps,
+  LOOSE,
+  openness,
+  type Area,
+  type Box,
+  type Disc,
+  type GraphLayout
+} from '../graphLayout'
+import type { Camera, DrawContext, GraphView, Hit, Scene, SceneOptions, Target } from './scene'
 
 // The map: similar cards close together and linked, colored by topic, in levels. Zoomed out, each topic is a disc and
 // the links between two topics one strand; a disc opens into its cards as it grows on screen (graphLayout.ts).
@@ -294,4 +306,14 @@ export function mapScene(layout: GraphLayout, graph: CardGraph, options: SceneOp
   }
 
   return { bounds, draw, hit, describe, target }
+}
+
+/** The map as a view of the card graph. */
+export const mapView: GraphView<GraphLayout> = {
+  id: 'map',
+  label: 'Map',
+  bundling: true,
+  layout: layoutSteps,
+  positions: discPositions,
+  scene: mapScene
 }

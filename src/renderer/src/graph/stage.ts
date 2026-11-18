@@ -1,5 +1,5 @@
 import type { Point } from '../edgeBundles'
-import { fitCamera, glideCamera, seenBox, worldAt, zoomAt } from './camera'
+import { cameraOn, fitCamera, seenBox, tweenCamera, worldAt, zoomAt } from './camera'
 import type { Camera, Scene, Size, Target, Theme } from './scene'
 
 // The card graph's stage: the canvas, the camera (pan, zoom, gliding) and the pointer, for whichever scene is shown.
@@ -11,8 +11,14 @@ import type { Camera, Scene, Size, Target, Theme } from './scene'
  */
 const LAYER_MARGIN = 0.2
 
-/** How long gliding to a topic or group takes, in milliseconds. */
+/** How long gliding to a topic or group takes, in milliseconds; to all of the scene; one step of zooming. */
 const GLIDE_MS = 400
+const FIT_MS = 300
+const ZOOM_MS = 150
+
+/** A step of zooming by key or button, and of panning by key (pixels). */
+export const ZOOM_STEP = 1.4
+const PAN_STEP = 60
 
 export interface StageHost {
   /** A card was clicked. */
@@ -28,6 +34,10 @@ export interface Stage {
   focus(topic: number | null): void
   /** Draws the scene anew: something it draws by has changed. */
   invalidate(): void
+  /** Glides to where all of the scene shows. */
+  fit(): void
+  /** Zooms in (above 1) or out by this factor, around the view's middle. */
+  zoomBy(factor: number): void
   destroy(): void
 }
 
@@ -43,6 +53,8 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
   let focused: number | null = null
   let size: Size = { width: 0, height: 0 }
   let animation = 0
+  // with the system's "reduce motion", the camera jumps instead of gliding
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
   const theme = (): Theme => {
     const style = getComputedStyle(canvas)
@@ -101,20 +113,35 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     screenContext.drawImage(layer, sx, sy, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height)
   }
 
-  /** Glides to a circle of the world, so that it fills most of the view. */
-  function glide(target: Target): void {
+  /** Moves the camera to another over `ms` milliseconds; `then` runs once it is there. */
+  function tween(to: Camera, ms: number, then?: () => void): void {
     fitting = false
     cancelAnimationFrame(animation)
     const from = { ...camera }
     const start = performance.now()
     const step = (now: number): void => {
-      const t = Math.min(1, (now - start) / GLIDE_MS)
-      camera = glideCamera(from, target, size, t)
+      const t = reduceMotion.matches ? 1 : Math.min(1, (now - start) / ms)
+      camera = tweenCamera(from, to, t)
       render()
       if (t < 1) animation = requestAnimationFrame(step)
+      else then?.()
     }
-    animation = requestAnimationFrame(step)
+    if (reduceMotion.matches) step(start)
+    else animation = requestAnimationFrame(step)
   }
+
+  /** Glides to a circle of the world, so that it fills most of the view. */
+  const glide = (target: Target): void => tween(cameraOn(target, size), GLIDE_MS)
+
+  /** Glides to where all of the scene shows, and keeps fitting it from then on. */
+  function fit(): void {
+    if (!scene || !size.width || !size.height) return
+    tween(fitCamera(scene.bounds, size), FIT_MS, () => {
+      fitting = true
+    })
+  }
+
+  const zoomBy = (factor: number): void => tween(zoomAt(camera, { x: 0, y: 0 }, camera.k * factor), ZOOM_MS)
 
   const resize = (): void => {
     const { width, height } = canvas.getBoundingClientRect()
@@ -136,6 +163,8 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     cancelAnimationFrame(animation)
     drag = { x: e.clientX, y: e.clientY, moved: false }
     canvas.setPointerCapture(e.pointerId)
+    // for the keys (WebKit does not focus a canvas on a click)
+    canvas.focus({ preventScroll: true })
   }
   const onMove = (e: PointerEvent): void => {
     if (drag) {
@@ -175,12 +204,29 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
     render()
   }
   const onLeave = (): void => host.onTip(null)
+  // + and - zoom, 0 shows all, the arrows pan. Each handled key is marked as handled here, whatever a handler before
+  // this one did to it (the page's own, wheelScroll.ts on Linux).
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    const pan: Record<string, [number, number]> = { ArrowLeft: [PAN_STEP, 0], ArrowRight: [-PAN_STEP, 0], ArrowUp: [0, PAN_STEP], ArrowDown: [0, -PAN_STEP] }
+    if (e.key === '+' || e.key === '=') zoomBy(ZOOM_STEP)
+    else if (e.key === '-' || e.key === '_') zoomBy(1 / ZOOM_STEP)
+    else if (e.key === '0') fit()
+    else if (pan[e.key]) {
+      cancelAnimationFrame(animation)
+      fitting = false
+      camera = { ...camera, x: camera.x + pan[e.key][0], y: camera.y + pan[e.key][1] }
+      render()
+    } else return
+    e.preventDefault()
+  }
 
   canvas.addEventListener('pointerdown', onDown)
   canvas.addEventListener('pointermove', onMove)
   canvas.addEventListener('pointerup', onUp)
   canvas.addEventListener('pointerleave', onLeave)
   canvas.addEventListener('wheel', onWheel, { passive: false })
+  canvas.addEventListener('keydown', onKey)
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
   resize()
@@ -200,6 +246,8 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       redraw()
     },
     invalidate: redraw,
+    fit,
+    zoomBy,
     destroy() {
       cancelAnimationFrame(animation)
       cancelAnimationFrame(scheduled)
@@ -211,6 +259,7 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       canvas.removeEventListener('pointerup', onUp)
       canvas.removeEventListener('pointerleave', onLeave)
       canvas.removeEventListener('wheel', onWheel)
+      canvas.removeEventListener('keydown', onKey)
       scene = null
     }
   }

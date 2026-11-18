@@ -1,21 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import { WORDS_METHOD, type CardGraphResult, type CardRecord, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
+import { FitIcon, ZoomInIcon, ZoomOutIcon } from '../components/Icons'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
 import { Modal } from '../components/Modal'
-import { DialogButtons, Segmented } from '../components/ui'
+import { DialogButtons, IconButton, Segmented } from '../components/ui'
 import styles from '../css/CardGraph.module.css'
-import { mapScene, topicColor } from '../graph/mapScene'
-import { createStage, type Stage } from '../graph/stage'
-import { discPositions, layoutSteps } from '../graphLayout'
+import { topicColor } from '../graph/mapScene'
+import { GRAPH_VIEWS, readView, viewOf } from '../graph/registry'
+import type { GraphView } from '../graph/scene'
+import { createStage, ZOOM_STEP, type Stage } from '../graph/stage'
 import { useLoad } from '../hooks'
 import { readWords } from '../ignoredWords'
 import { useSetting } from '../settings'
 import type { Notify } from '../util'
 
-// The card graph's page: the graph on a canvas (graph/stage.ts shows a scene of it, graph/mapScene.ts the map), and
-// beside it how the cards are compared and the list of topics. Clicking a topic zooms to it, clicking a card
-// practises it and the rest of its topic.
+// The card graph's page: the graph on a canvas, in the view the user chose (graph/registry.ts has the views,
+// graph/stage.ts shows the chosen one's scene), and beside it how the cards are compared and the list of topics.
+// Clicking a topic zooms to it, clicking a card practises it and the rest of its topic.
+
+/** How long the canvas takes to fade out before another view shows, in milliseconds (the same as in the styles). */
+const FADE_MS = 120
 
 
 const megabytes = (bytes: number): string => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${Math.round(bytes / 1e6)} MB`)
@@ -78,8 +83,11 @@ export function CardGraph({
   const [mode, setMode] = useState<StudyMode>('explore')
   // links between topics drawn together into strands (kept across openings)
   const [bundled, setBundled] = useSetting('graphBundled', (stored) => stored !== false)
-  // counts the times the user asked to lay the topics out anew
-  const [rearranged, setRearranged] = useState(0)
+  // how the graph is shown (kept across openings)
+  const [viewId, setViewId] = useSetting('graphView', readView)
+  const view = viewOf(viewId)
+  // counts the times the user asked to lay the topics out anew, in each view
+  const [rearranged, setRearranged] = useState<Record<string, number>>({})
 
   if (!graph) return <div className={styles.empty}>{progressText(progress)}</div>
   if (graph.nodes.length === 0) return <div className={styles.empty}>No cards yet</div>
@@ -100,7 +108,16 @@ export function CardGraph({
 
   return (
     <div className={styles.root}>
-      <GraphCanvas deckId={deckId} graph={graph} selected={selected} bundled={bundled} rearranged={rearranged} onOpenCard={study} />
+      <GraphCanvas
+        deckId={deckId}
+        graph={graph}
+        view={view}
+        onView={setViewId}
+        selected={selected}
+        bundled={bundled}
+        variant={rearranged[view.id] ?? 0}
+        onOpenCard={study}
+      />
       {working && <div className={styles.working}>{progressText(progress)}</div>}
       {asking && (
         <Modal
@@ -152,7 +169,7 @@ export function CardGraph({
         <div className={styles.mode} title="Explore: look at cards without recording anything. Practice: answer them, which sets when they are due next.">
           <Segmented<StudyMode> value={mode} options={[['explore', 'Explore'], ['practice', 'Practice']]} onChange={setMode} />
         </div>
-        <div className={styles.topicSize} title="How finely the cards are split into topics. Topics keep their colors and places as far as they stay the same.">
+        <div className={styles.setting} title="How finely the cards are split into topics. Topics keep their colors and places as far as they stay the same.">
           Topic size
           <Segmented<TopicSize>
             value={topicSize}
@@ -164,21 +181,23 @@ export function CardGraph({
             onChange={setTopicSize}
           />
         </div>
-        <label className={styles.bundle} title="Draw the links between two topics together, as one strand through both topics' middles">
-          <input type="checkbox" checked={bundled} onChange={(e) => setBundled(e.target.checked)} />
-          Bundle links
-        </label>
+        {view.bundling && (
+          <label className={styles.bundle} title="Draw the links between two topics together, as one strand through both topics' middles">
+            <input type="checkbox" checked={bundled} onChange={(e) => setBundled(e.target.checked)} />
+            Bundle links
+          </label>
+        )}
         <button
-          className={styles.rearrange}
+          className={styles.panelButton}
           onClick={() => setEditingWords(true)}
           title="Words left out of topic names and of comparing cards by words, e.g. course names"
         >
           Ignored words{ignoredWords.length ? ` (${ignoredWords.length})` : ''}…
         </button>
         <button
-          className={styles.rearrange}
-          onClick={() => setRearranged((n) => n + 1)}
-          title="The topics keep their places between openings. This lays them out anew, as if the graph were new."
+          className={styles.panelButton}
+          onClick={() => setRearranged((counts) => ({ ...counts, [view.id]: (counts[view.id] ?? 0) + 1 }))}
+          title="The topics keep their places between openings. This lays them out anew in this view, as if the graph were new."
         >
           Rearrange
         </button>
@@ -191,7 +210,7 @@ export function CardGraph({
           >
             <span className={styles.swatch} style={{ background: topicColor(t.id) }} />
             <span className={styles.topicWords}>{t.words.join(', ')}</span>
-            <span className={styles.topicSize}>{t.size}</span>
+            <span className={styles.topicCount}>{t.size}</span>
           </button>
         ))}
       </aside>
@@ -202,26 +221,36 @@ export function CardGraph({
 function GraphCanvas({
   deckId,
   graph,
+  view,
+  onView,
   selected,
   bundled,
-  rearranged,
+  variant,
   onOpenCard
 }: {
   deckId: number | null
   graph: CardGraphResult
+  view: GraphView
+  onView: (id: string) => void
   selected: number | null
   bundled: boolean
-  /** Changes when the user asks to lay the topics out anew, instead of from where they were. */
-  rearranged: number
+  /** Changes when the user asks to lay the topics out anew in this view, instead of from where they were. */
+  variant: number
   onOpenCard: (id: number) => void
 }) {
-  const laidOutFresh = useRef(rearranged)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stage = useRef<Stage | null>(null)
   const bundledRef = useRef(bundled)
+  // each graph's finished layouts by view, so that switching back to a view shows it at once
+  const layouts = useRef(new WeakMap<CardGraphResult, Map<string, { variant: number; layout: unknown }>>())
+  // the variant each view was last laid out with: a new one means the user asked to lay it out anew
+  const lastVariant = useRef<Record<string, number>>({})
+  const shownView = useRef<string | null>(null)
   const [hover, setHover] = useState<{ text: string; x: number; y: number } | null>(null)
   // while a large graph is being laid out
   const [laying, setLaying] = useState(false)
+  // while the view before fades out
+  const [fading, setFading] = useState(false)
   // the latest callback, so that a new one does not lay the graph out again
   const openCard = useRef(onOpenCard)
   useEffect(() => {
@@ -248,25 +277,46 @@ function GraphCanvas({
   }, [selected])
 
   useEffect(() => {
-    // from where the discs lay last time, unless the user asked to lay them out anew
-    const fresh = rearranged !== laidOutFresh.current
-    laidOutFresh.current = rearranged
-    const start = fresh ? {} : (graph.positions.map ?? {})
-    // a large graph is laid out a few milliseconds per frame, so the window stays responsive meanwhile
-    const steps = layoutSteps(graph, start, fresh ? rearranged : 0)
     let frame = 0
+    let timer = 0
+    const began = performance.now()
+    const switching = shownView.current !== null && shownView.current !== view.id
+    if (switching) setFading(true)
+    const reveal = (layout: unknown): void => {
+      const show = (): void => {
+        shownView.current = view.id
+        stage.current?.show(view.scene(layout, graph, { bundled: () => bundledRef.current }))
+        setFading(false)
+      }
+      // another view: once the one before has faded out
+      if (switching) timer = window.setTimeout(show, Math.max(0, FADE_MS - (performance.now() - began)))
+      else show()
+    }
+    const known = layouts.current.get(graph)?.get(view.id)
+    if (known?.variant === variant) {
+      reveal(known.layout)
+      return () => clearTimeout(timer)
+    }
+    // from where the topics lay last time in this view, unless the user asked to lay them out anew
+    const fresh = variant !== (lastVariant.current[view.id] ?? 0)
+    lastVariant.current[view.id] = variant
+    const start = fresh ? {} : (graph.positions[view.id] ?? {})
+    // a large graph is laid out a few milliseconds per frame, so the window stays responsive meanwhile
+    const steps = view.layout(graph, start, fresh ? variant : 0)
     const work = (): void => {
       const until = performance.now() + 12
       for (;;) {
         const step = steps.next()
         if (step.done) {
           setLaying(false)
-          // remembered for the next time, when the discs moved
-          const positions = discPositions(step.value)
+          const ofGraph = layouts.current.get(graph) ?? new Map<string, { variant: number; layout: unknown }>()
+          layouts.current.set(graph, ofGraph.set(view.id, { variant, layout: step.value }))
+          // remembered for the next time, when the topics moved
+          const positions = view.positions(step.value)
           if (JSON.stringify(positions) !== JSON.stringify(start)) {
-            window.api.saveGraphPositions(deckId, graph.method, 'map', positions).catch((e: unknown) => console.error('Card graph:', e))
+            window.api.saveGraphPositions(deckId, graph.method, view.id, positions).catch((e: unknown) => console.error('Card graph:', e))
           }
-          stage.current?.show(mapScene(step.value, graph, { bundled: () => bundledRef.current }))
+          reveal(step.value)
           return
         }
         if (performance.now() > until) {
@@ -278,12 +328,25 @@ function GraphCanvas({
     }
     work()
     // the graph shown before stays until the new one is laid out
-    return () => cancelAnimationFrame(frame)
-  }, [graph, rearranged, deckId])
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  }, [graph, view, variant, deckId])
 
   return (
     <div className={styles.canvasArea}>
-      <canvas ref={canvasRef} className={styles.canvas} />
+      <canvas ref={canvasRef} className={`${styles.canvas} ${fading ? styles.canvasFading : ''}`} tabIndex={0} aria-label="Card graph" />
+      <div className={styles.toolbar}>
+        {GRAPH_VIEWS.length > 1 && (
+          <Segmented small label="View" value={view.id} options={GRAPH_VIEWS.map((v): [string, string] => [v.id, v.label])} onChange={onView} />
+        )}
+        <div className={styles.tools}>
+          <IconButton className={styles.tool} icon={<ZoomOutIcon />} title="Zoom out (−)" onClick={() => stage.current?.zoomBy(1 / ZOOM_STEP)} />
+          <IconButton className={styles.tool} icon={<ZoomInIcon />} title="Zoom in (+)" onClick={() => stage.current?.zoomBy(ZOOM_STEP)} />
+          <IconButton className={styles.tool} icon={<FitIcon />} title="Show all (0)" onClick={() => stage.current?.fit()} />
+        </div>
+      </div>
       <div className={styles.status}>
         {graph.nodes.length} cards · {graph.edges.length} links
       </div>

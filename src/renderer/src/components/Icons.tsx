@@ -199,3 +199,22 @@ export const NoteIcon = () => (
     <path d="M14 3v5h5M9 13h6M9 17h6" />
   </Svg>
 )
+
+export const ZoomInIcon = () => (
+  <Svg>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5M8 11h6M11 8v6" />
+  </Svg>
+)
+export const ZoomOutIcon = () => (
+  <Svg>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5M8 11h6" />
+  </Svg>
+)
+/** Show all of it: the corners of a frame. */
+export const FitIcon = () => (
+  <Svg>
+    <path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3" />
+  </Svg>
+)

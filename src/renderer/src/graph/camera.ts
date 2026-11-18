@@ -46,14 +46,23 @@ export function zoomAt(camera: Camera, at: Point, k: number): Camera {
 /** The zoom at which a target fills most of the view. */
 export const glideZoom = (target: Target, view: Size): number => Math.min((0.8 * Math.min(view.width, view.height)) / (2 * target.r), target.most)
 
+/** The camera that shows a target in the view's middle, filling most of it. */
+export function cameraOn(target: Target, view: Size): Camera {
+  const k = glideZoom(target, view)
+  return { x: -target.x * k, y: -target.y * k, k }
+}
+
 /**
- * The camera a share `t` (0 to 1) of the way from `from` to showing `target`: eased in and out, the zoom by its
- * logarithm, so that it looks as fast far out as close up.
+ * The camera a share `t` (0 to 1) of the way from one to another: eased in and out, the zoom by its logarithm, so
+ * that it looks as fast far out as close up.
  */
-export function glideCamera(from: Camera, target: Target, view: Size, t: number): Camera {
+export function tweenCamera(from: Camera, to: Camera, t: number): Camera {
   const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
-  const k = Math.exp(Math.log(from.k) + (Math.log(glideZoom(target, view)) - Math.log(from.k)) * e)
+  const k = Math.exp(Math.log(from.k) + (Math.log(to.k) - Math.log(from.k)) * e)
   // the world point in the view's middle moves in a line
   const [x, y] = [-from.x / from.k, -from.y / from.k]
-  return { x: -(x + (target.x - x) * e) * k, y: -(y + (target.y - y) * e) * k, k }
+  return { x: -(x + (-to.x / to.k - x) * e) * k, y: -(y + (-to.y / to.k - y) * e) * k, k }
 }
+
+/** The camera a share `t` of the way from `from` to showing `target`. */
+export const glideCamera = (from: Camera, target: Target, view: Size, t: number): Camera => tweenCamera(from, cameraOn(target, view), t)
