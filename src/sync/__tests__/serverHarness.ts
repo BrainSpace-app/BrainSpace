@@ -45,7 +45,7 @@ export async function startTestServer(users: string[]): Promise<TestServer> {
   const binary = given && existsSync(given) ? given : join(work, 'brainspace-sync')
   if (binary !== given) execFileSync(go!, ['build', '-o', binary, './cmd/brainspace-sync'], { cwd: join(root, 'server'), stdio: 'inherit' })
   const url = `http://127.0.0.1:${await freePort()}`
-  const env = { ...process.env, DATA_DIR: join(work, 'data'), PUBLIC_URL: url, PORT: new URL(url).port, CONFIG_FILE: '' }
+  const env = { ...process.env, DATA_DIR: join(work, 'data'), PUBLIC_URL: url, PORT: new URL(url).port, CONFIG_FILE: '', RATE_LIMIT: '0' }
   for (const user of users) execFileSync(binary, ['user', 'add', user], { env: { ...env, PASSWORD: `password of ${user}` } })
   const server: ChildProcess = spawn(binary, [], { env, stdio: 'ignore' })
   for (let tries = 0; ; tries++) {

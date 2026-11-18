@@ -47,7 +47,10 @@ sync.example.org {
 }
 ```
 
-(`flush_interval -1` passes the server's change notifications on at once; with nginx use `proxy_buffering off`.) Or
+(`flush_interval -1` passes the server's change notifications on at once; with nginx use `proxy_buffering off`.)
+Behind a proxy, set `TRUSTED_PROXY` in `.env` to its address (for example `TRUSTED_PROXY=172.16.0.0/12` for a proxy
+in another container, or `127.0.0.1` on the same host without Docker), so the server limits sign-ins per client and
+not for all of them at once. Without it, the server ignores `X-Forwarded-For`. Or
 let the server serve HTTPS itself: put the certificate and its key into `config/` next to `docker-compose.yml` and set
 `TLS_CERT=/config/cert.pem` and `TLS_KEY=/config/key.pem` in `.env`.
 
@@ -117,6 +120,11 @@ cannot be read by anyone. Their devices still have their data and can start anew
 
 In `.env`: `MAX_UPLOAD_MB` (default 64) is the largest single upload, an image or one large change. `QUOTA_MB`
 (default 2048, 0 for none) is what the decks a user owns may hold in all; shared decks count for their owner.
+
+`RATE_LIMIT` (default 30, 0 for none) is how many requests one address may send per minute to the sign-in routes
+(`/authorize`, `/login`, `/register`, `/forgot`, `/reset`, `/token`). After five wrong passwords for a name, further
+tries for that name from the same address wait, up to five minutes; the name still signs in from anywhere else.
+
 
 ## Backup
 
