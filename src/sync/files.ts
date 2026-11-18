@@ -18,15 +18,36 @@ export const FORMAT = 'brainspace-sync'
 /** The version this BrainSpace writes; `compatible` is the oldest version that can read a target. */
 export const FORMAT_VERSION = 1
 
+export interface WriteOptions {
+  /** Replace the file when it exists; without this, writing a file that exists throws FileExists. */
+  replace?: boolean
+}
+
 /** The files of a target, by path with `/`. */
 export interface Files {
   /** The names directly in the folder; none when it does not exist. */
   list(dir: string): Promise<string[]>
   read(path: string): Promise<Uint8Array | null>
   /** Writes the whole file, creating its folders; a reader never finds half of it under that name. */
-  write(path: string, data: Uint8Array): Promise<void>
+  write(path: string, data: Uint8Array, options?: WriteOptions): Promise<void>
   remove(path: string): Promise<void>
   watch?(onChange: () => void): () => void
+}
+
+/** A file that is written only once exists already. */
+export class FileExists extends Error {
+  constructor(readonly path: string) {
+    super(`The file ${path} exists on the sync target already.`)
+    this.name = 'FileExists'
+  }
+}
+
+/** This device's folder holds a file this installation did not write: another one syncs under the same device id. */
+export class DeviceIdTaken extends Error {
+  constructor(readonly device: string) {
+    super("Another installation writes to the sync target with this device's id.")
+    this.name = 'DeviceIdTaken'
+  }
 }
 
 export type BlobKind = 'update' | 'snapshot' | 'media'
@@ -98,7 +119,7 @@ export async function readFormat(files: Files): Promise<Format | null> {
 
 export async function writeFormat(files: Files, encryption: Format['encryption']): Promise<void> {
   const format: Format = { format: FORMAT, version: FORMAT_VERSION, compatible: 1, encryption }
-  await files.write('format.json', text.encode(JSON.stringify(format, null, 2)))
+  await files.write('format.json', text.encode(JSON.stringify(format, null, 2)), { replace: true })
 }
 
 const SEQ = /^(\d{12})\.yupd$/
@@ -189,10 +210,22 @@ export class FileTransport implements SyncTransport {
     return mine
   }
 
+  /** Writes a file of this device's folder, which must not exist yet. */
+  private async writeOwn(doc: string, path: string, blob: Uint8Array): Promise<void> {
+    try {
+      await this.files.write(path, blob)
+    } catch (e) {
+      if (e instanceof FileExists) throw new DeviceIdTaken(this.device)
+      // the write may have arrived even so: the folder is listed again before the next number is chosen
+      this.own.delete(doc)
+      throw e
+    }
+  }
+
   async push(doc: string, update: Uint8Array): Promise<void> {
     const mine = await this.mine(doc)
     const seq = mine.last + 1
-    await this.files.write(`docs/${doc}/${this.device}/${pad(seq)}.yupd`, await this.codec.seal(doc, 'update', update))
+    await this.writeOwn(doc, `docs/${doc}/${this.device}/${pad(seq)}.yupd`, await this.codec.seal(doc, 'update', update))
     mine.last = seq
     mine.updates.add(seq)
     this.written.set(doc, (this.written.get(doc) ?? new Set()).add(seq))
@@ -207,13 +240,15 @@ export class FileTransport implements SyncTransport {
     const mine = await this.mine(doc)
     const dir = `docs/${doc}/${this.device}`
     const before = (await this.files.list(dir)).filter((n) => SNAPSHOT.test(n))
-    await this.files.write(`${dir}/snapshot-${pad(mine.last)}.ysnap`, await this.codec.seal(doc, 'snapshot', state))
+    const name = `snapshot-${pad(mine.last)}.ysnap`
+    // there already when an earlier snapshot was written but its updates were not all removed
+    if (!before.includes(name)) await this.writeOwn(doc, `${dir}/${name}`, await this.codec.seal(doc, 'snapshot', state))
     this.written.set(doc, (this.written.get(doc) ?? new Set()).add(mine.last))
     for (const seq of [...mine.updates]) {
       await this.files.remove(`${dir}/${pad(seq)}.yupd`)
       mine.updates.delete(seq)
     }
-    for (const name of before) if (name !== `snapshot-${pad(mine.last)}.ysnap`) await this.files.remove(`${dir}/${name}`)
+    for (const old of before) if (old !== name) await this.files.remove(`${dir}/${old}`)
   }
 
   async hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]> {
@@ -232,7 +267,12 @@ export class FileTransport implements SyncTransport {
 
   async putMedia(doc: string, hash: string, data: Uint8Array): Promise<void> {
     const [id] = await this.codec.mediaIds(doc, hash)
-    await this.files.write(`docs/${doc}/media/${id}`, await this.codec.seal(doc, 'media', data))
+    try {
+      await this.files.write(`docs/${doc}/media/${id}`, await this.codec.seal(doc, 'media', data))
+    } catch (e) {
+      // named by its content: another device has put the same image there
+      if (!(e instanceof FileExists)) throw e
+    }
   }
 
   watch(onChange: () => void): () => void {

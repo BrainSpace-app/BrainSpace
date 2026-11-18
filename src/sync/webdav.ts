@@ -1,4 +1,4 @@
-import type { Files } from './files'
+import { FileExists, type Files } from './files'
 
 // The files of a sync target on a WebDAV server (Nextcloud, ownCloud, a NAS, …), with fetch only, so it also runs
 // where there is no file system.
@@ -85,13 +85,15 @@ export function webdavFiles(options: WebdavOptions): Files {
       if (!response.ok) throw failed('reading a file', response)
       return new Uint8Array(await response.arrayBuffer())
     },
-    async write(path, data) {
-      const put = (): Promise<Response> => call('PUT', path, { body: data, headers: { 'Content-Type': 'application/octet-stream' } })
+    async write(path, data, options = {}) {
+      const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream', ...(options.replace ? {} : { 'If-None-Match': '*' }) }
+      const put = (): Promise<Response> => call('PUT', path, { body: data, headers })
       let response = made.has(path.slice(0, Math.max(path.lastIndexOf('/'), 0))) ? await put() : null
       if (!response || response.status === 404 || response.status === 409) {
         await makeFolder(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
         response = await put()
       }
+      if (response.status === 412 && !options.replace) throw new FileExists(path)
       if (!response.ok) throw failed('writing a file', response)
     },
     async remove(path) {

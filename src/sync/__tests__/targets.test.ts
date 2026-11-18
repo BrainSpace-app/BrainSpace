@@ -3,15 +3,21 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import * as fs from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { changePassword, createVault, EncryptedCodec, parseRecoveryKey, recoveryKey, unlockVault } from '../crypto'
 import { SyncEngine } from '../engine'
-import { FileTransport, plainCodec, readFormat, writeFormat, type Codec, type Files } from '../files'
+import { DeviceIdTaken, FileExists, FileTransport, plainCodec, readFormat, writeFormat, type Codec, type Files } from '../files'
 import { folderFiles } from '../folder'
 import type { SyncMedia } from '../transport'
 import { webdavFiles, webdavUrl } from '../webdav'
+
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>()
+  return { ...actual, link: vi.fn(actual.link) }
+})
 
 // few rounds: the tests derive many keys
 const ITERATIONS = 1000
@@ -189,8 +195,54 @@ describe('a folder', () => {
     const files = folderFiles(join(dir, 'cloud'))
     await files.write('format.json', new TextEncoder().encode(JSON.stringify({ format: 'brainspace-sync', version: 9, compatible: 9, encryption: 'none' })))
     await expect(readFormat(files)).rejects.toThrow(/newer BrainSpace/)
-    await files.write('format.json', new TextEncoder().encode('{"something":"else"}'))
+    await files.write('format.json', new TextEncoder().encode('{"something":"else"}'), { replace: true })
     await expect(readFormat(files)).rejects.toThrow(/not a BrainSpace sync folder/)
+  })
+})
+
+describe('a file written once', () => {
+  it('is not replaced in a folder', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    await files.write('docs/d/a/000000000001.yupd', new Uint8Array([1]))
+    await expect(files.write('docs/d/a/000000000001.yupd', new Uint8Array([2]))).rejects.toThrow(FileExists)
+    expect(await files.read('docs/d/a/000000000001.yupd')).toEqual(new Uint8Array([1]))
+    await files.write('docs/d/a/000000000001.yupd', new Uint8Array([3]), { replace: true })
+    expect(await files.read('docs/d/a/000000000001.yupd')).toEqual(new Uint8Array([3]))
+    expect(readdirSync(join(root, 'docs/d/a'))).toEqual(['000000000001.yupd'])
+  })
+
+  it('is not replaced in a folder without hard links', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    const unsupported = Object.assign(new Error('not supported'), { code: 'ENOTSUP' })
+    vi.mocked(fs.link).mockRejectedValueOnce(unsupported).mockRejectedValueOnce(unsupported)
+    await files.write('media/x', new Uint8Array([1]))
+    await expect(files.write('media/x', new Uint8Array([2]))).rejects.toThrow(FileExists)
+    expect(await files.read('media/x')).toEqual(new Uint8Array([1]))
+    expect(readdirSync(join(root, 'media'))).toEqual(['x'])
+    expect(vi.mocked(fs.link)).toHaveBeenCalled()
+  })
+
+  it('tells when another installation pushes under the same device id', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    const first = new FileTransport(files, 'a', plainCodec)
+    const copy = new FileTransport(files, 'a', plainCodec)
+    await copy.push('d-1', new Uint8Array([9]))
+    await first.push('d-1', new Uint8Array([1]))
+    const twin = new FileTransport(files, 'a', plainCodec)
+    await twin.push('d-1', new Uint8Array([2]))
+    await expect(first.push('d-1', new Uint8Array([3]))).rejects.toThrow(DeviceIdTaken)
+    await expect(copy.push('d-1', new Uint8Array([4]))).rejects.toThrow("Another installation writes to the sync target with this device's id.")
+  })
+
+  it('accepts an image that is there already', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    const image = new Uint8Array([1, 2, 3])
+    const hash = Buffer.from(await crypto.subtle.digest('SHA-256', image)).toString('hex')
+    await new FileTransport(files, 'a', plainCodec).putMedia('d-1', hash, image)
+    await new FileTransport(files, 'b', plainCodec).putMedia('d-1', hash, image)
+    expect(await new FileTransport(files, 'c', plainCodec).getMedia('d-1', hash)).toEqual(image)
   })
 })
 
@@ -315,6 +367,7 @@ function webdavServer(user: string, password: string): Promise<{ server: Server;
       }
       if (req.method === 'PUT') {
         if (!folders.has(parent)) return answer(409)
+        if (req.headers['if-none-match'] === '*' && files.has(path)) return answer(412)
         files.set(path, Buffer.concat(chunks))
         return answer(201)
       }
@@ -360,6 +413,32 @@ describe('WebDAV', () => {
     const dav = await webdavServer('ada', 'right')
     closers.push(() => dav.server.close())
     await expect(webdavFiles({ url: dav.url, user: 'ada', password: 'wrong' }).list('')).rejects.toThrow(/refused the user name or password/)
+  })
+
+  it('writes a file only once', async () => {
+    const dav = await webdavServer('ada', 'pw')
+    closers.push(() => dav.server.close())
+    dav.folders.add('/dav')
+    const files = webdavFiles({ url: dav.url, user: 'ada', password: 'pw' })
+    await files.write('docs/d/a/000000000001.yupd', new Uint8Array([1]))
+    await expect(files.write('docs/d/a/000000000001.yupd', new Uint8Array([2]))).rejects.toThrow(FileExists)
+    expect(dav.files.get('/dav/Brain Space/docs/d/a/000000000001.yupd')).toEqual(Buffer.from([1]))
+    await writeFormat(files, 'none')
+    await writeFormat(files, 'none')
+  })
+
+  it('sends If-None-Match unless the file may be replaced', async () => {
+    const puts: (string | null)[] = []
+    const fetch = ((_url: string, init: RequestInit) => {
+      if (init.method !== 'PUT') return Promise.resolve(new Response(null, { status: 201 }))
+      const condition = new Headers(init.headers).get('If-None-Match')
+      puts.push(condition)
+      return Promise.resolve(new Response(null, { status: condition === '*' ? 412 : 201 }))
+    }) as typeof globalThis.fetch
+    const files = webdavFiles({ url: 'https://cloud.example.org/dav', user: 'ada', password: 'pw', fetch })
+    await files.write('format.json', new Uint8Array([1]), { replace: true })
+    await expect(files.write('format.json', new Uint8Array([1]))).rejects.toMatchObject({ name: 'FileExists', path: 'format.json' })
+    expect(puts).toEqual([null, '*'])
   })
 
   it('accepts https addresses only, except on this computer', () => {

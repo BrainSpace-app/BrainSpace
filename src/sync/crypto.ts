@@ -129,7 +129,7 @@ export async function unlockVault(files: Files, secret: string): Promise<Uint8Ar
 
 /** Sets another password; the vault key, and with it the recovery key and what the other devices hold, stays. */
 export async function changePassword(files: Files, vault: Uint8Array, password: string, iterations = PBKDF2_ITERATIONS): Promise<void> {
-  await files.write('keys.json', text.encode(JSON.stringify(await wrapVault(vault, password, iterations), null, 2)))
+  await files.write('keys.json', text.encode(JSON.stringify(await wrapVault(vault, password, iterations), null, 2)), { replace: true })
 }
 
 // --- blobs ---
