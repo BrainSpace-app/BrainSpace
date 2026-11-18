@@ -10,7 +10,7 @@
 
 .continue {
   display: flex; flex-wrap: wrap; align-items: center; gap: 1.3333rem; padding: 1.3333rem 1.6rem;
-  border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 0.8rem; background: linear-gradient(105deg, color-mix(in srgb, var(--accent) 10%, var(--surface)), var(--surface));
 }
 .continueText { flex: 1 1 17rem; min-width: 0; }
 .continueTitle { margin-top: 0.1333rem; font-size: 1.3333rem; font-weight: 600; }

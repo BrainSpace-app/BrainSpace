@@ -76,7 +76,7 @@ export function SpaceOverview({
         <Card className={styles.today} aria-label="Today">
           <CardHeader>
             <CardDescription className={styles.eyebrow}>Today</CardDescription>
-            <CardTitle className={styles.big}>{due ? `${plural(due, 'card')} to review` : 'All done for today'}</CardTitle>
+            <CardTitle className={styles.big}>{due ? `${plural(due, 'card')} to review` : topics.length ? 'All done for today' : 'Create your first deck'}</CardTitle>
           </CardHeader>
           <CardContent className={styles.stack}>
             <p className={styles.text}>
@@ -92,7 +92,7 @@ export function SpaceOverview({
             <div className={styles.buttons}>
               {next && (
                 <Button size="lg" onClick={() => onStudy(next.id)}>
-                  Start studying
+                  Study {next.name}
                 </Button>
               )}
               {space.examDate === null && !settingExam && (

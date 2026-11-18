@@ -151,7 +151,7 @@ export function Spaces({
       <div className={styles.header}>
         <div>
           <h1 className={styles.title}>Your spaces</h1>
-          <p className={styles.lead}>Each space holds everything for one subject: its flashcards and its notes.</p>
+          <p className={styles.lead}>Open a subject to find its decks, notes and study progress.</p>
         </div>
         <ButtonGroup aria-label="Create">
           <Button variant="outline" size="lg" onClick={openNewSpace}>
@@ -176,15 +176,16 @@ export function Spaces({
         <section aria-label="Continue" className={styles.continue}>
           <SpaceBadge space={next} size="lg" />
           <div className={styles.continueText}>
-            <div className={styles.eyebrow}>Continue where you stopped</div>
+            <div className={styles.eyebrow}>Suggested session · {next.name}</div>
             <div className={styles.continueTitle}>
-              {next.name} · {plural(dueCount(next.counts), 'card')} to review
+              {nextDeck.name}
             </div>
             <div className={styles.muted}>
-              About {plural(studyMinutes(dueCount(next.counts)), 'minute')}.
+              {plural(dueCount(nextDeck.counts), 'card')} ready · About {plural(studyMinutes(dueCount(nextDeck.counts)), 'minute')}.
               {next.examDate !== null && ` ${examText(next.examDate)}`}
             </div>
           </div>
+          <Button variant="outline" size="lg" onClick={() => onOpenSpace(next.id)}>Open space</Button>
           <Button size="lg" onClick={() => onStudy(nextDeck.id)}>
             Start studying
           </Button>
