@@ -66,6 +66,17 @@ App:
       the server are replaced by a snapshot under it. A member can leave a deck.
 - [ ] Changes to a deck shared for reading are not sent.
 
+Review of #96 (app):
+
+- [ ] Vault keys, tokens and a WebDAV password are kept in the system's keychain (Bun.secrets); without a keychain,
+      or when it fails, in the settings as before. Secrets already in the settings move to a keychain that appears.
+- [ ] A key's short code has 128 bits. Sharing sends the code the user compared; a device remembers each key it
+      shared with, warns when the server gives another one, and does not wrap a new document key for a changed one.
+      The key agreement binds both public keys (BSK3).
+- [ ] A new sync password has at least 12 characters, with a hint; changing it says that the data's key stays.
+- [ ] Signing in uses the browser by default, the app's window is the second way.
+- [ ] Decks other users share are not written to an unencrypted folder or WebDAV target.
+
 General:
 
 - [ ] Every dependency is under a permissive license (MIT, BSD, ISC, Apache-2.0, MPL-2.0); the server's CI job checks
