@@ -14,6 +14,12 @@ const PASSWORD_HINT = `At least ${MIN_SYNC_PASSWORD} characters. A few unrelated
 
 const time = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
+/** What of the place's secrets is kept on this device, for the warning when there is no keychain. */
+function storedSecrets(status: SyncStatus): string {
+  const what = [status.encrypted && 'the key that opens your synced data', status.target?.kind === 'webdav' && 'the WebDAV password'].filter(Boolean)
+  return `${what.join(' and ')} ${what.length > 1 ? 'are' : 'is'}`
+}
+
 /** What the status row says, and its color. */
 function summary(status: SyncStatus): { text: string; look: string } {
   if (status.state === 'syncing') return { text: 'Syncing…', look: styles.busy }
@@ -179,6 +185,13 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           <p className={`muted small ${styles.note}`}>
             {status.unreadable} {status.unreadable === 1 ? 'file' : 'files'} on the sync target could not be read yet. This is usual
             while the folder is still being synced; they are tried again.
+          </p>
+        )}
+        {status.secretsInDatabase && (
+          <p className={`small ${styles.warning}`}>
+            This device has no keychain that BrainSpace can use, so {storedSecrets(status)} stored in BrainSpace&apos;s database on
+            this device. Anyone with a copy of that file, for example from a backup of your computer, can use them. On Linux, install and
+            unlock a keychain such as GNOME Keyring or KWallet; BrainSpace moves them there at its next start.
           </p>
         )}
         {status.skipped.length > 0 && (

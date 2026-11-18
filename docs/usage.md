@@ -195,8 +195,11 @@ A copy of the database that keeps syncing (Migration Assistant, a copied virtual
 the original at first. When one of them finds a file in its device folder that it did not write, it takes a new id
 and sends everything again.
 
-Disconnect stops syncing on this device; its data and the files on the target stay. The sync password, a WebDAV
-password and the sync's state are stored in the database on this device and are left out of database backups, so a
-restored backup sets sync up anew.
+Disconnect stops syncing on this device; its data and the files on the target stay. The sync password itself is not
+stored. The key it opens and a WebDAV password are kept in the system's keychain (the Keychain on macOS, the
+Credential Manager on Windows, the Secret Service of GNOME or KWallet on Linux), so a copy of the database file does
+not open them. Where there is no keychain, they are kept in the database on this device instead, and Settings › Sync
+warns about it. The sync's state is stored in the database. Both are left out of database backups, so a restored
+backup sets sync up anew.
 
 The files on the target are described in [sync-format.md](sync-format.md).
