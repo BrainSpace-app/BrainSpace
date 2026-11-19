@@ -20,6 +20,8 @@ concurrency:
 
 jobs:
   deploy:
+    # the website goes online with the repository: while it is private, Pages is not set up and the job is skipped
+    if: ${{ !github.event.repository.private }}
     runs-on: [self-hosted, Linux, X64]
     container: debian:trixie-slim
     timeout-minutes: 10
