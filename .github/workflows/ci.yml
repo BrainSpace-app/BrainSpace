@@ -244,7 +244,9 @@ jobs:
           mkdir -p dist/android
           cp android/app/build/outputs/apk/debug/app-debug.apk "dist/android/BrainSpace-$version-android-debug.apk"
 
+      # like the packages, a pull request's APK is built but not kept, as it would count against the artifact storage
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
         with:
           name: apk-android
           path: dist/android/*.apk
