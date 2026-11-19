@@ -54,7 +54,10 @@ jobs:
     name: ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     # Linux x64 on the self-hosted runner, in a container; no container (an empty image) on the hosted runners
-    container: ${{ matrix.container || '' }}
+    container:
+      image: ${{ matrix.container || '' }}
+      # an init process as PID 1 reaps the processes the start check and its tests kill
+      options: --init
     timeout-minutes: 45
     strategy:
       fail-fast: false
