@@ -38,7 +38,7 @@ export default {
       external: ['better-sqlite3']
     },
     copy: {
-      'out/renderer': 'views/mainview',
+      ...(process.env.BRAINSPACE_RENDERER_URL ? {} : { 'out/renderer': 'views/mainview' }),
       // the native helpers (macOS): speech recognition for the dialog mode, and PDFs; see native/build.mjs
       'build/speech': 'speech',
       'build/pdf': 'pdf'

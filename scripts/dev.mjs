@@ -19,10 +19,12 @@ const app = spawn('pnpm', ['exec', 'electrobun', 'dev', '--watch'], {
   stdio: 'inherit',
   env: { ...process.env, BRAINSPACE_RENDERER_URL: url, BRAINSPACE_DATA_DIR: data, BRAINSPACE_PROJECT_DIR: root }
 })
-const stop = () => {
-  app.kill()
-  void vite.close().then(() => process.exit())
-}
-app.on('exit', stop)
-process.on('SIGINT', stop)
-process.on('SIGTERM', stop)
+app.once('error', (error) => {
+  console.error(error.message)
+})
+app.once('close', (code, signal) => {
+  process.exitCode = code ?? (signal === 'SIGTERM' || signal === 'SIGINT' ? 0 : 1)
+  void vite.close()
+})
+process.once('SIGINT', () => app.kill())
+process.once('SIGTERM', () => app.kill())
