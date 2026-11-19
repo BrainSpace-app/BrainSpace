@@ -190,7 +190,9 @@ jobs:
               --platform ${{ matrix.os == 'macos' && 'darwin' || matrix.os == 'win' && 'win32' || 'linux' }} --arch ${{ matrix.arch }}
           done
 
+      # a pull request's packages are built and checked but not kept, as they would count against the artifact storage
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
         with:
           name: packages-${{ matrix.os }}-${{ matrix.arch }}
           path: dist/release/*
