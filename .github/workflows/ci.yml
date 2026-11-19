@@ -200,14 +200,16 @@ jobs:
           # counts against the account's storage; the release job has copied a tag's packages by then
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 3 || 1 }}
 
-  # the mobile app's debug APK (docs/mobile.md), as an artifact of the run. GitHub's Ubuntu runners come with the
-  # Android SDK and ANDROID_HOME; the Android Gradle plugin downloads what is missing. Signed with a new debug key on
-  # every run, so an installed app has to be uninstalled before an APK from another run installs over it.
+  # the mobile app's debug APK (docs/mobile.md), as an artifact of the run. setup-android brings the SDK's command-line
+  # tools and accepts the licenses; the Android Gradle plugin downloads the platform and build tools it needs. Signed
+  # with a new debug key on every run, so an installed app has to be uninstalled before an APK from another run
+  # installs over it.
   android:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     name: android
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
+    container: node:24-trixie
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -225,6 +227,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+
+      - uses: android-actions/setup-android@v4
 
       # caches Gradle's distribution and dependencies
       - uses: gradle/actions/setup-gradle@v6
