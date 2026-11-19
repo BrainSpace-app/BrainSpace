@@ -131,6 +131,8 @@ reviews with a TypeScript port of Anki's scheduler and the FSRS memory model.
 Cards and images are stored locally, in a SQLite database and a media folder.`)}
 `
   )
+  // dpkg-deb refuses a group- or world-writable control folder, which a umask of 0 (the CI container) gives
+  normalizeModes(join(pkg, 'DEBIAN'))
   const out = join(release, `brainspace_${debVersion}_${debArch}.deb`)
   run('dpkg-deb', ['--build', '--root-owner-group', '-Zxz', pkg, out])
   return out
