@@ -35,7 +35,8 @@ export interface AssistantState {
 const EMPTY_THREAD: Thread = { messages: [], more: false, loaded: false, running: false, approvals: [] }
 export const EMPTY_DRAFT: Draft = { text: '', attachments: [] }
 
-let state: AssistantState = { conversations: [], loaded: false, activeId: null, threads: {}, drafts: {}, models: [], creating: false, draftModel: null }
+const initialState: AssistantState = { conversations: [], loaded: false, activeId: null, threads: {}, drafts: {}, models: [], creating: false, draftModel: null }
+let state = initialState
 const listeners = new Set<() => void>()
 const set = (next: Partial<AssistantState>): void => {
   state = { ...state, ...next }
@@ -87,7 +88,9 @@ function onEvent(e: ChatEvent): void {
     case 'turn':
       flushText()
       setThread(e.conversationId, { running: e.running })
-      if (!e.running && !state.models.length) void window.api.chatModels().then((models) => set({ models }))
+      if (!e.running && !state.models.length) {
+        void refreshModels().catch(() => {})
+      }
       return
     case 'approval':
       setThread(e.preview.conversationId, (t) => ({ approvals: [...t.approvals, e.preview] }))
@@ -103,13 +106,33 @@ function onEvent(e: ChatEvent): void {
   }
 }
 
-let started = false
+let generation = 0
+let unsubscribe: (() => void) | undefined
+let modelRequest: Promise<void> | undefined
+export function refreshModels(): Promise<void> {
+  if (modelRequest) return modelRequest
+  const current = generation
+  modelRequest = window.api.chatModels().then((models) => {
+    if (current === generation) set({ models })
+  }).finally(() => { if (current === generation) modelRequest = undefined })
+  return modelRequest
+}
+
+export function resetAssistant(): void {
+  generation++
+  modelRequest = undefined
+  unsubscribe?.()
+  unsubscribe = undefined
+  pendingText.clear()
+  set(initialState)
+}
+
 export function startAssistant(): void {
-  if (started) return
-  started = true
-  window.api.onChatEvent(onEvent)
-  void window.api.chatConversations().then((conversations) => set({ conversations, loaded: true }))
-  void window.api.chatModels().then((models) => set({ models }))
+  if (unsubscribe) return
+  const current = generation
+  unsubscribe = window.api.onChatEvent(onEvent)
+  void window.api.chatConversations().then((conversations) => current === generation && set({ conversations, loaded: true })).catch(() => {})
+  void refreshModels().catch(() => {})
 }
 
 export function useAssistant(): AssistantState {
@@ -187,6 +210,7 @@ export function askAbout(attachment: ChatAttachment | null): void {
 
 /** Sends the draft; a new conversation is created for the start page's. The draft clears once it is saved. */
 export async function send(id: number | null, text: string, attachments: ChatAttachment[]): Promise<void> {
+  const current = generation
   const key = id ?? 0
   if (state.drafts[key]?.pendingFiles) throw new Error('Wait for the attachments to finish uploading')
   if (sending.has(key) || (id !== null && thread(id).running)) throw new Error('Wait for the answer, or stop it first')
@@ -196,7 +220,9 @@ export async function send(id: number | null, text: string, attachments: ChatAtt
   try {
     if (target === null) {
       const conversation = await window.api.chatCreate()
+      if (current !== generation) return
       if (state.draftModel) conversation.model = (await window.api.chatSetModel(conversation.id, state.draftModel)).model
+      if (current !== generation) return
       target = conversation.id
       // Keep the draft in the new conversation if its first request fails.
       setDraft(target, { text, attachments })
@@ -206,6 +232,7 @@ export async function send(id: number | null, text: string, attachments: ChatAtt
     scrolls.set(target, null)
     setThread(target, { running: true })
     await window.api.chatSend(target, text, attachments)
+    if (current !== generation) return
     const drafts = { ...state.drafts }
     // Preserve anything the learner typed while the send request was in flight.
     for (const draftKey of new Set([key, target])) {

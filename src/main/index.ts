@@ -18,7 +18,8 @@ import { McpController } from './mcp'
 import { MediaStore } from './media'
 import { currentNotes, notesHandlers } from './notesHandlers'
 import { startMediaServer } from './mediaServer'
-import { buildMenu } from './menu'
+import { aiSettings } from './ai'
+import { buildMenu, onMenuAction } from './menu'
 import { Service } from './service'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
@@ -107,7 +108,7 @@ const takeOpenedFile = (): string | null => {
 }
 
 const handlers: Handlers = {
-  ...createHandlers({ service, store, media, mcp, voice, chat, graphMethods, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  ...createHandlers({ service, store, media, mcp, voice, chat, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, onAiEnabled: (enabled) => buildMenu(dev, enabled) }, emit),
   ...notesHandlers(service, notesFolder),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
@@ -171,7 +172,8 @@ const windowActions: Record<WindowAction, () => void> = {
   // F11 off the Mac; macOS has the menu's Toggle Full Screen (⌃⌘F)
   fullScreen: () => win?.setFullScreen(!win.isFullScreen())
 }
-buildMenu(dev, (action) => {
+buildMenu(dev, aiSettings(service).enabled)
+onMenuAction((action) => {
   if (isWindowAction(action)) windowActions[action]()
   // the window knows the open deck and page
   else emit('menu', action)
@@ -181,7 +183,7 @@ handlers['window:action'] = (action: WindowAction) => {
   if (allowedWindowAction(action, dev)) windowActions[action]()
 }
 
-if (mcp.config().enabled) await mcp.start()
+if (aiSettings(service).enabled && mcp.config().enabled) await mcp.start()
 
 Electrobun.events.on('before-quit', () => {
   chat.closeAll()

@@ -1,3 +1,4 @@
+import { useAiSettings } from '../settings'
 import tagStyles from '../css/TagInput.module.css'
 import styles from '../css/CardTypes.module.css'
 import type { LexicalEditor } from 'lexical'
@@ -64,6 +65,7 @@ export function AddCardsDialog({
   const [prefs, setPrefs] = useSetting('addCards', readPrefs)
   const [cardTypes, changeCardTypes] = useCardTypeSettings()
   // the switch in Settings › Card types; off, the dialog shows no card types at all
+  const enabled = useAiSettings().enabled
   const ai = cardTypes.on && cardTypes.autoAi
   const [deckId, setDeckId] = useState(initialDeckId)
   const [front, setFront] = useState('')
@@ -160,8 +162,8 @@ export function AddCardsDialog({
             <SlidersHorizontalIcon size={14} /> Advanced
           </button>
         </div>
-        {cardTypes.on && (
-          <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with your Claude Code subscription">
+        {enabled && cardTypes.on && (
+          <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with your selected provider">
             <SparklesIcon size={15} />
             Automatically add other card types
             <input type="checkbox" checked={ai} onChange={(e) => changeCardTypes({ autoAi: e.target.checked })} />

@@ -77,6 +77,7 @@ export type ChatStatus = 'done' | 'running' | 'interrupted' | 'error'
 
 /** Why a turn could not finish; the window words it for the learner (see `CHAT_ERROR_TEXT`). */
 export type ChatErrorKind =
+  | 'provider'
   | 'not_signed_in'
   | 'limit'
   | 'offline'
@@ -179,10 +180,11 @@ export interface ChatPage {
 }
 
 export const CHAT_ERROR_TEXT: Record<ChatErrorKind, string> = {
+  provider: 'The AI provider could not answer.',
   not_signed_in: 'Claude Code is not signed in. Open a terminal, run `claude` once and sign in, then try again.',
   limit: 'Your Claude subscription has reached its usage limit for now. Try again later.',
   offline: 'Claude could not be reached. Check your internet connection, then try again.',
-  missing_claude: 'Claude Code could not be found. Settings › Study assistant shows how to install it.',
+  missing_claude: 'Claude Code could not be found. Settings › AI providers shows how to install it.',
   unsupported: 'This version of Claude Code is too old for BrainSpace. Update it in a terminal, then try again.',
   crashed: 'Claude Code stopped unexpectedly. Your conversation is saved; send your message again to continue.',
   resume_failed: 'This conversation cannot be continued with Claude. Your transcript is kept; start a new conversation to go on.'

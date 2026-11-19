@@ -1,0 +1,19 @@
+.list {
+  display: inline-flex;
+  gap: .25rem;
+  padding: .25rem;
+  margin-bottom: var(--gap);
+  background: var(--surface-2);
+  border-radius: .65rem;
+}
+.trigger {
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+.trigger[data-state='active'] {
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--border);
+}

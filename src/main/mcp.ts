@@ -1,3 +1,4 @@
+import { aiSettings } from './ai'
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -772,10 +773,12 @@ export class McpController {
   }
 
   async start(): Promise<void> {
+    if (!aiSettings(this.service).enabled) return
     const { port, token } = this.config()
     this.error = null
     // catches its own errors, so its promise never rejects
     const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+      if (!aiSettings(this.service).enabled) return void res.writeHead(503).end()
       if (!req.url?.startsWith(PATH)) return void res.writeHead(404).end()
       if (!tokenMatches(req, token)) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('Missing or wrong token')
       try {
@@ -805,7 +808,8 @@ export class McpController {
         resolve()
       })
       http.listen(port, '127.0.0.1', () => {
-        this.server = http
+        if (aiSettings(this.service).enabled) this.server = http
+        else http.close()
         resolve()
       })
     })

@@ -62,6 +62,15 @@ Reply as JSON: {"rating": 1-4, "feedback": "..."}`
 const speechHelper = (): string | null => helperPath('speech', 'brainspace-speech')
 
 export class DialogController {
+  private requests = new AbortController()
+
+  stop(): void {
+    this.requests.abort()
+    this.requests = new AbortController()
+    this.stopListening()
+    this.stopSaying()
+  }
+
   private listening: ChildProcess | null = null
   private saying: ChildProcess | null = null
 
@@ -102,8 +111,9 @@ export class DialogController {
   /** One JSON answer from the chat completions API. */
   private async ask<T>(system: string, user: string, images: string[] = []): Promise<T> {
     const key = this.key()
-    if (!key) throw new Error('Add your OpenAI API key in Settings › Dialog mode first')
+    if (!key) throw new Error('Add your OpenAI API key in Settings › AI providers › Dialog mode first')
     const { model } = this.config()
+    const signal = AbortSignal.any([this.requests.signal, AbortSignal.timeout(30_000)])
     const send = async (tuning: Record<string, unknown>) => {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
@@ -122,7 +132,7 @@ export class DialogController {
           response_format: { type: 'json_object' },
           ...tuning
         }),
-        signal: AbortSignal.timeout(30_000)
+        signal
       })
       const data = (await res.json().catch(() => ({}))) as { error?: { message?: string }; choices?: { message: { content: string } }[] }
       return { res, data }
@@ -238,7 +248,7 @@ export class DialogController {
   /** Speech from OpenAI's text to speech, as MP3. */
   async voice(text: string): Promise<Uint8Array> {
     const key = this.key()
-    if (!key) throw new Error('Add your OpenAI API key in Settings › Dialog mode first')
+    if (!key) throw new Error('Add your OpenAI API key in Settings › AI providers › Dialog mode first')
     const res = await fetch('https://api.openai.com/v1/audio/speech', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -249,7 +259,7 @@ export class DialogController {
         instructions: 'You are a warm, encouraging tutor quizzing a student. Speak naturally and clearly, at a relaxed pace.',
         response_format: 'mp3'
       }),
-      signal: AbortSignal.timeout(30_000)
+      signal: AbortSignal.any([this.requests.signal, AbortSignal.timeout(30_000)])
     })
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } }

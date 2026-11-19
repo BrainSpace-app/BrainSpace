@@ -30,6 +30,7 @@ import { Assistant } from './views/Assistant'
 import { Help } from './views/Help'
 import { Note } from './views/Note'
 import { isWithin, movedPath, noteName } from '../../shared/notes'
+import { useAiSettings } from './settings'
 import { askAbout } from './assistant'
 import { errorMessage, previewText, type Notify } from './util'
 
@@ -39,7 +40,7 @@ type Route =
   | { page: 'study'; id: number }
   /** The dialog mode: studying by voice. */
   | { page: 'talk'; id: number }
-  | { page: 'settings' }
+  | { page: 'settings'; tab?: 'ai' }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
   | { page: 'note'; path: string; line?: number }
   /** The card graph of a deck, or of all decks. */
@@ -53,10 +54,12 @@ interface Toast {
 }
 
 export function App() {
+  const ai = useAiSettings()
   const [appearance, setAppearance] = useAppearance()
   // pages visited, for back and forward
   const [history, setHistory] = useState<{ stack: Route[]; at: number }>({ stack: [{ page: 'deck', id: null }], at: 0 })
-  const route = history.stack[history.at]
+  const visited = history.stack[history.at]
+  const route: Route = !ai.enabled && visited.page === 'talk' ? { page: 'deck', id: visited.id } : visited
   const [decks, setDecks] = useState<DeckInfo[]>([])
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
@@ -216,7 +219,7 @@ export function App() {
         setSearchRequest((n) => n + 1)
       },
       study: () => (current === null ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
-      talk: () => (current === null ? notify('Open a deck to study first') : go({ page: 'talk', id: current })),
+      talk: () => ai.enabled && (current === null ? notify('Open a deck to study first') : go({ page: 'talk', id: current })),
       help: () => openHelp('getting-started')
     }
     actions[command]()
@@ -381,7 +384,7 @@ export function App() {
         deckId={deck.id}
         deckName={deck.name}
         onDone={() => open(deck.id)}
-        onSettings={() => go({ page: 'settings' })}
+        onSettings={() => go({ page: 'settings', tab: 'ai' })}
         onChanged={() => void reload()}
         notify={notify}
       />
@@ -394,7 +397,7 @@ export function App() {
     )
   } else {
     content = (
-      <Settings
+      <Settings key={route.tab ?? 'general'} initialTab={route.tab}
         appearance={appearance}
         onChange={setAppearance}
         onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
@@ -444,9 +447,9 @@ export function App() {
               onForward={() => step(1)}
               onToggleSidebar={toggleSidebar}
               sidebarHidden={appearance.sidebarHidden}
-              showWindowControls={!assistantOpen}
+              showWindowControls={!assistantOpen || !ai.enabled}
               actions={
-                !assistantOpen && (
+                ai.enabled && !assistantOpen && (
                   <button className={styles.companionToggle} title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}>
                     <AssistantIcon />
                   </button>
@@ -457,10 +460,10 @@ export function App() {
             <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
           </div>
 
-          {assistantOpen && (
+          {ai.enabled && assistantOpen && (
             <CompanionPanel>
-              <Assistant decks={decks} notify={notify} onOpenDeck={open}
-                onSettings={() => { setAssistantOpen(false); go({ page: 'settings' }) }}
+              <Assistant key={ai.active} decks={decks} notify={notify} onOpenDeck={open}
+                onSettings={() => { setAssistantOpen(false); go({ page: 'settings', tab: 'ai' }) }}
                 onClose={() => setAssistantOpen(false)}
                 contextDeck={'id' in route ? deckOf(route.id) ?? null : null}
                 windowControls={hasOwnTitleBar ? <WindowControls /> : undefined} />

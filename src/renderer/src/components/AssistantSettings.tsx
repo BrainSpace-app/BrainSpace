@@ -26,7 +26,7 @@ export function AssistantSettings({ notify }: { notify: Notify }) {
       <h2>Study assistant</h2>
       <p className="muted small">
         The Assistant uses Claude Code, installed on this computer and signed in with your own Claude subscription.
-        BrainSpace never asks for or stores a password, API key or token, and never installs or updates Claude Code.
+        Claude Code manages your sign-in and subscription.
       </p>
 
       <SettingRow label="Claude Code">

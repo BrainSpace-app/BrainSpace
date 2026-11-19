@@ -24,6 +24,7 @@ interface CardRow {
 }
 
 export interface ChatConversationRow {
+  provider: string
   id: number
   title: string
   session_id: string | null
@@ -517,6 +518,7 @@ export class Store {
       })()
     }
     // card types (shared/cardTypes.ts): the card's variants as JSON. Checked by column, as above.
+    if (missing('chat_conversations', 'provider')) this.db.exec("ALTER TABLE chat_conversations ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude'")
     if (missing('cards', 'variants')) this.db.exec(`ALTER TABLE cards ADD COLUMN variants TEXT;`)
   }
 
@@ -1262,10 +1264,10 @@ export class Store {
     return (this.db.prepare(`SELECT * FROM chat_conversations WHERE id = ?`).get(id) as ChatConversationRow | undefined) ?? null
   }
 
-  createChatConversation(title: string, now: number): ChatConversationRow {
+  createChatConversation(title: string, now: number, provider = 'claude'): ChatConversationRow {
     const { lastInsertRowid } = this.db
-      .prepare(`INSERT INTO chat_conversations (title, created_at, updated_at) VALUES (?, ?, ?)`)
-      .run(title, now, now)
+      .prepare(`INSERT INTO chat_conversations (title, created_at, updated_at, provider) VALUES (?, ?, ?, ?)`)
+      .run(title, now, now, provider)
     return this.chatConversation(Number(lastInsertRowid))!
   }
 

@@ -1,3 +1,4 @@
+import { useAiSettings } from '../settings'
 import { CheckIcon, ChevronUpIcon, LoaderCircleIcon, PlusIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { TYPE_LABELS, VARIANT_TYPES, listLines, typesToGenerate, pairFromLine, parseVariant, variantSummary, type Variant, type VariantType } from '../../../shared/cardTypes'
@@ -49,6 +50,7 @@ export function VariantsEditor({
   onChange: (variants: Variant[]) => void
   notify: Notify
 }) {
+  const ai = useAiSettings()
   const [settings] = useCardTypeSettings()
   /**
    * The tile open: one of the card's variants (an index in `variants`, or `variants.length` for a new one), or one of
@@ -155,7 +157,7 @@ export function VariantsEditor({
   return (
     <div className={styles.editor}>
       {variants.length === 0 && suggested.length === 0 && !editing && (
-        <p className={styles.empty}>Ask this card in other ways while studying: let AI suggest card types, or add one yourself.</p>
+        <p className={styles.empty}>Ask this card in other ways while studying: add a card type below.</p>
       )}
 
       <div className={styles.tiles}>
@@ -259,7 +261,7 @@ export function VariantsEditor({
           </button>
         ))}
       </div>
-      <button
+      {ai.enabled && <button
         type="button"
         className={styles.aiButton}
         disabled={suggesting || !canAsk}
@@ -273,7 +275,7 @@ export function VariantsEditor({
           <b>{suggesting ? 'AI is making card types…' : suggested.length || variants.length ? 'Suggest more card types with AI' : 'Suggest card types with AI'}</b>
           <span>{canAsk ? 'Multiple choice, cloze, matching and more from your front and back' : 'Fill in the front and back first'}</span>
         </span>
-      </button>
+      </button>}
     </div>
   )
 }

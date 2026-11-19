@@ -17,6 +17,8 @@ import type { MediaStore } from './media'
 import { helperPath } from './native'
 import { chromiumCandidates, chromiumPdfArgs, pageFooterCss, withoutPageMarks } from './studySheet'
 import { newToken, type McpController } from './mcp'
+import { AI_SETTING, aiSettings, codexStatus, changeAi, publicAi } from './ai'
+import { defaultModelFor, providerKind, type AiChange } from '../shared/ai'
 import { PRIVATE_SETTINGS, type DialogController } from './dialog'
 import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dialog'
 import type { McpConfig } from '../shared/mcpTools'
@@ -108,7 +110,7 @@ async function chooseFile(extensions: string[]): Promise<string | null> {
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, voice, chat, graphMethods, mediaBase, takeOpenedFile }: {
+  { service, store, media, mcp, voice, chat, graphMethods, mediaBase, takeOpenedFile, onAiEnabled }: {
     service: Service
     store: Store
     media: MediaStore
@@ -118,6 +120,7 @@ export function createHandlers(
     /** The ways to compare cards in the card graph, with the installed plug-ins. */
     graphMethods: GraphMethods
     mediaBase: string
+    onAiEnabled: (enabled: boolean) => void
     /** The deck file opened in Finder that the window has not taken yet, if any; taking it clears it. */
     takeOpenedFile: () => string | null
   },
@@ -125,7 +128,11 @@ export function createHandlers(
 ): Handlers {
   const handlers: Handlers = {}
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
-    handlers[channel] = fn
+    const needsAi = /^(chat:|cardTypes:|dialog:|mcp:)/.test(channel)
+    handlers[channel] = (...args: A) => {
+      if (needsAi && !aiSettings(service).enabled) throw new Error('AI is switched off.')
+      return fn(...args)
+    }
   }
 
   handle('app:mediaBase', () => mediaBase)
@@ -172,13 +179,13 @@ export function createHandlers(
   handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
   handle('cards:graph', (deckId: number | null, method: string = WORDS, request: GraphRequest = {}) =>
     graphMethods
-      .graph(service, deckId, method, (progress) => emit('graph:progress', progress), {
+      .graph(service, deckId, aiSettings(service).enabled ? method : WORDS, (progress) => emit('graph:progress', progress), {
         resolution: topicResolution(request.topicSize),
         ignoredWords: Array.isArray(request.ignoredWords) ? request.ignoredWords.filter((w) => typeof w === 'string') : []
       })
       .then((graph) => service.rememberGraph(deckId, graph))
   )
-  handle('cards:graphMethods', () => graphMethods.list())
+  handle('cards:graphMethods', () => graphMethods.list(aiSettings(service).enabled))
   handle('cards:graphPositions', (deckId: number | null, method: string, positions: GraphPositions) =>
     service.saveGraphPositions(deckId, method, positions)
   )
@@ -190,8 +197,30 @@ export function createHandlers(
   handle('fsrs:resetFit', () => service.resetFsrsFit())
   handle('settings:get', () => {
     const settings = service.settings()
+    settings[AI_SETTING] = publicAi(aiSettings(service))
     for (const key of PRIVATE_SETTINGS) delete settings[key]
     return settings
+  })
+  handle('ai:runtimeStatus', async (provider: string) => {
+    const settings = aiSettings(service)
+    if (!settings.enabled) throw new Error('AI is switched off.')
+    if (providerKind(settings, provider) === 'codex') return codexStatus({ ...settings, active: provider })
+    return chat.authStatus(provider)
+  })
+  handle('ai:configure', async (change: AiChange) => {
+    const current = aiSettings(service)
+    const next = changeAi(current, change)
+    if (current.active !== next.active || current.enabled !== next.enabled || ('runtime' in change && current.active === (change.id ?? 'codex')) || ('edit' in change && current.active === change.edit)) chat.closeAll()
+    service.setSetting(AI_SETTING, next)
+    if (current.enabled !== next.enabled) {
+      onAiEnabled(next.enabled)
+      if (!next.enabled) {
+        graphMethods.stop()
+        voice.stop()
+        await mcp.stop()
+      } else if (mcp.config().enabled) await mcp.start()
+    }
+    return publicAi(next)
   })
   handle('dialog:status', () => voice.status())
   handle('dialog:configure', (change: Partial<DialogConfig>) => voice.configure(change))
@@ -208,7 +237,10 @@ export function createHandlers(
   handle('mcp:status', () => mcp.status())
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
-  handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))
+  handle('settings:set', (key: string, value: unknown) => {
+    if (key === AI_SETTING) throw new Error('Use the AI provider settings to change providers.')
+    service.setSetting(key, value)
+  })
 
   handle('chat:claudeStatus', () => chat.claudeStatus())
   handle('chat:setClaudePath', (path: string | null) => chat.setClaudePath(path))
@@ -222,7 +254,7 @@ export function createHandlers(
   handle('chat:decide', (approvalId: string, allow: boolean) => chat.decide(approvalId, allow))
   handle('chat:approvals', (id: number) => chat.approvals(id))
   handle('chat:setModel', (id: number, model: string | null) => chat.setModel(id, model))
-  handle('chat:models', () => chat.availableModels())
+  handle('chat:models', (id?: string) => chat.availableModels(id))
   handle('chat:undo', (messageId: number, conversationId: number) => chat.undo(messageId, conversationId))
 
   // card types (shared/cardTypes.ts), with the learner's own Claude Code
@@ -243,7 +275,7 @@ export function createHandlers(
   })
   handle('cardTypes:judge', async (question: string, expected: string, given: string) => {
     cardTypesOn()
-    return parseJudgement(await chat.complete(judgementPrompt(question, expected, given), JUDGEMENT_SCHEMA, { timeoutMs: 60_000, model: cardTypes().model ?? JUDGE_MODEL }))
+    return parseJudgement(await chat.complete(judgementPrompt(question, expected, given), JUDGEMENT_SCHEMA, { timeoutMs: 60_000, model: cardTypes().model ?? defaultModelFor(aiSettings(service)) ?? JUDGE_MODEL }))
   })
 
   handle('data:import', async (deckId: number): Promise<ImportResult | null> => {

@@ -1,3 +1,4 @@
+import { useAiSettings } from '../settings'
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, type CardRecord, type DeckInfo } from '../../../shared/api'
 import type { Appearance } from '../appearance'
@@ -83,6 +84,7 @@ export function Dashboard({
   const deck = deckId === null ? null : decks.find((d) => d.id === deckId)
   const children = decks.filter((d) => d.parentId === deckId)
   const [addingSub, setAddingSub] = useState(false)
+  const ai = useAiSettings()
   const [dialog, setDialog] = useState<'options' | 'look' | null>(null)
   const [cardQuery, setCardQuery] = useState('')
   const [cardCount, setCardCount] = useState({ count: 0, more: false })
@@ -218,7 +220,7 @@ export function Dashboard({
                 onContextMenu={(e) =>
                   context.show(e, [
                     ['Open', () => onOpen(d.id)],
-                    ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem, ...(isMac ? [['Talk', () => onTalk(d.id)] as MenuItem] : [])] : [])
+                    ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem, ...(ai.enabled && isMac ? [['Talk', () => onTalk(d.id)] as MenuItem] : [])] : [])
                   ])
                 }
               />
@@ -405,7 +407,7 @@ export function Dashboard({
               </button>
             )}
             {/* the dialog mode listens with macOS's speech recognition */}
-            {deck && isMac && (
+            {ai.enabled && deck && isMac && (
               <button className="with-icon" disabled={due === 0} onClick={() => onTalk(deck.id)} title="Study by voice: the app asks, you answer out loud (⇧⌘D)">
                 <MicIcon /> Talk
               </button>
@@ -413,9 +415,9 @@ export function Dashboard({
             <button className={`with-icon ${deck ? '' : 'primary'}`} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
               <PlusIcon /> Add cards
             </button>
-            <button className="with-icon" onClick={() => onAskAi(deck ?? null)} title={deck ? `Ask the study assistant about ${deck.name}` : 'Ask the study assistant'}>
+            {ai.enabled && <button className="with-icon" onClick={() => onAskAi(deck ?? null)} title={deck ? `Ask the study assistant about ${deck.name}` : 'Ask the study assistant'}>
               <AssistantIcon /> Ask AI
-            </button>
+            </button>}
             {total > 1 && (
               <button className="with-icon" onClick={() => onGraph(deck?.id ?? null)} title="See which cards are alike, grouped into topics">
                 <NetworkIcon size={15} /> Graph

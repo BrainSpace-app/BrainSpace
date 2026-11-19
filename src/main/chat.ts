@@ -1,3 +1,5 @@
+import { defaultModelFor, providerKind, runtimeFor } from '../shared/ai'
+import { expandHome, aiSettings, codexModels, providerReply, type ProviderMessage } from './ai'
 import { execFile } from 'node:child_process'
 import { accessSync, constants, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -244,6 +246,7 @@ interface Turn {
 }
 
 interface Session {
+  model: string | null
   conversationId: number
   inbox: Inbox
   query: Query | null
@@ -284,10 +287,10 @@ const SAVE_STREAM_EVERY = 1000
 const NEW_TITLE = 'New conversation'
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
-type MessageData = Pick<ChatMessage, 'tool' | 'attachments' | 'error'>
+type MessageData = Pick<ChatMessage, 'tool' | 'attachments' | 'error'> & { providerPrompt?: string }
 
-const dataJson = ({ tool, attachments, error }: MessageData): string | null => {
-  const data = { ...(tool && { tool }), ...(attachments && { attachments }), ...(error && { error }) }
+const dataJson = ({ tool, attachments, error, providerPrompt }: MessageData): string | null => {
+  const data = { ...(providerPrompt && { providerPrompt }), ...(tool && { tool }), ...(attachments && { attachments }), ...(error && { error }) }
   return Object.keys(data).length ? JSON.stringify(data) : null
 }
 
@@ -301,6 +304,7 @@ function toChatModel({ value, displayName, resolvedModel }: ModelInfo): ChatMode
 }
 
 export class ChatController {
+  private requests = new AbortController()
   private readonly sessions = new Map<number, Session>()
   /** Stopped turns whose Claude Code is still recording the interruption in the conversation's session. */
   private readonly closing = new Map<number, Promise<void>>()
@@ -341,8 +345,14 @@ export class ChatController {
     return stored?.claudePath || null
   }
 
-  async claudeStatus(): Promise<ClaudeStatus> {
-    const override = this.override()
+  private claudeEnv(id = aiSettings(this.deps.service).active) {
+    const home = runtimeFor(aiSettings(this.deps.service), id)?.home
+    return { ...chatEnv(this.env), ...(home && { CLAUDE_CONFIG_DIR: expandHome(home) }) }
+  }
+
+  async claudeStatus(id = aiSettings(this.deps.service).active): Promise<ClaudeStatus> {
+    const runtime = runtimeFor(aiSettings(this.deps.service), id)
+    const override = id === 'claude' ? this.override() : runtime?.binary ? expandHome(runtime.binary) : null
     const path = (this.deps.findClaude ?? findClaude)(this.env, override)
     if (!path)
       return { found: false, path: null, version: null, override, error: override ? `There is no Claude Code at ${override}` : null }
@@ -354,6 +364,24 @@ export class ChatController {
     } catch (e) {
       return { found: false, path, version: null, override, error: `Could not run ${path}: ${e instanceof Error ? e.message : String(e)}` }
     }
+  }
+
+  async authStatus(id: string): Promise<import('../shared/ai').RuntimeStatus> {
+    const cli = await this.claudeStatus(id)
+    const binary = cli.override ?? ''
+    if (!cli.path || cli.error) return { version: cli.version, binary, status: cli.error ?? 'CLI unavailable · install Claude Code' }
+    const script = /\.m?js$/i.test(cli.path)
+    const status = await new Promise<string>((resolve) => {
+      execFile(script ? process.execPath : cli.path!, [...(script ? [cli.path!] : []), 'auth', 'status', '--json'],
+        { env: this.claudeEnv(id), timeout: 5000, windowsHide: true }, (_error, stdout) => {
+          try {
+            const auth = JSON.parse(stdout) as { loggedIn?: boolean; subscriptionType?: string; authMethod?: string }
+            if (!auth.loggedIn) return resolve('Sign-in required · run claude auth login')
+            resolve(['Authenticated', auth.subscriptionType || auth.authMethod].filter(Boolean).join(' · '))
+          } catch { resolve('Sign-in status unavailable') }
+        })
+    })
+    return { version: cli.version, binary, status }
   }
 
   async setClaudePath(path: string | null): Promise<ClaudeStatus> {
@@ -375,6 +403,7 @@ export class ChatController {
 
   private row(id: number): ChatConversationRow {
     const row = this.deps.store.chatConversation(id)
+    if (row && row.provider !== aiSettings(this.deps.service).active) throw new Error('Choose this conversation’s provider in Settings.')
     if (!row) throw new Error('This conversation was deleted')
     return row
   }
@@ -384,11 +413,11 @@ export class ChatController {
   }
 
   conversations(): Conversation[] {
-    return this.deps.store.chatConversations().map((r) => this.conversation(r))
+    return this.deps.store.chatConversations().filter((r) => r.provider === aiSettings(this.deps.service).active).map((r) => this.conversation(r))
   }
 
   createConversation(): Conversation {
-    return this.conversation(this.deps.store.createChatConversation(NEW_TITLE, this.clock()))
+    return this.conversation(this.deps.store.createChatConversation(NEW_TITLE, this.clock(), aiSettings(this.deps.service).active))
   }
 
   renameConversation(id: number, title: string): Conversation {
@@ -406,37 +435,56 @@ export class ChatController {
   async setModel(id: number, model: string | null): Promise<Conversation> {
     this.row(id)
     if (this.sessions.get(id)?.turn) throw new Error('Wait for the answer before changing models')
-    await this.sessions.get(id)?.query?.setModel(model ?? undefined)
+    const session = this.sessions.get(id)
+    if (session?.query) {
+      const effective = model ?? defaultModelFor(aiSettings(this.deps.service))
+      await session.query.setModel(effective ?? undefined)
+      session.model = effective
+    }
     this.deps.store.updateChatConversation(id, { model })
     return this.conversation(this.row(id))
   }
 
-  async availableModels(): Promise<ChatModel[]> {
-    if (!this.models.length) {
-      this.modelsLoading ??= this.loadModels().finally(() => (this.modelsLoading = null))
-      this.models = await this.modelsLoading
-    }
-    return this.models
+  async availableModels(provider?: string): Promise<ChatModel[]> {
+    const settings = aiSettings(this.deps.service)
+    if (!settings.enabled) return []
+    const id = provider ?? settings.active
+    const kind = providerKind(settings, id)
+    if (kind === 'codex') return codexModels({ ...settings, active: id }, this.requests.signal)
+    if (kind !== 'claude') return []
+    if (id !== settings.active) return this.loadModels(id)
+    if (this.models.length) return this.models
+    const signal = this.requests.signal
+    this.modelsLoading ??= this.loadModels(id).then((models) => {
+      if (!signal.aborted) this.models = models
+      return models
+    }).finally(() => { if (!signal.aborted) this.modelsLoading = null })
+    return this.modelsLoading
   }
 
-  private async loadModels(): Promise<ChatModel[]> {
+  private async loadModels(id: string): Promise<ChatModel[]> {
+    const signal = this.requests.signal
     const running = [...this.sessions.values()].find((s) => s.query)?.query
-    if (running) return (await running.supportedModels().catch(() => [])).map(toChatModel)
-    const status = await this.claudeStatus()
-    if (!status.found || !status.path || status.error) return []
+    if (running && id === aiSettings(this.deps.service).active) return (await running.supportedModels().catch(() => [])).map(toChatModel)
+    const status = await this.claudeStatus(id)
+    if (signal.aborted || !status.found || !status.path || status.error) return []
     const sdk = await this.deps.loadSdk()
+    if (signal.aborted) return []
     mkdirSync(this.deps.workDir, { recursive: true })
     // No message is ever sent, so this starts no turn and uses none of the learner's subscription.
     const query = sdk.query({
       prompt: new Inbox(),
-      options: { pathToClaudeCodeExecutable: status.path, ...(/\.m?js$/i.test(status.path) && { executable: 'node' as const }), cwd: this.deps.workDir, env: chatEnv(this.env), tools: [], settingSources: [], strictMcpConfig: true, plugins: [], skills: [] }
+      options: { pathToClaudeCodeExecutable: status.path, ...(/\.m?js$/i.test(status.path) && { executable: 'node' as const }), cwd: this.deps.workDir, env: this.claudeEnv(id), tools: [], settingSources: [], strictMcpConfig: true, plugins: [], skills: [] }
     })
+    const cancel = (): void => query.close()
+    signal.addEventListener('abort', cancel, { once: true })
     try {
       return (await query.supportedModels()).map(toChatModel)
     } catch {
       return []
     } finally {
-      query.close()
+      signal.removeEventListener('abort', cancel)
+      if (!signal.aborted) query.close()
     }
   }
 
@@ -446,14 +494,28 @@ export class ChatController {
    * Claude Code's default. Throws a message for the learner when Claude Code is missing or the request fails.
    */
   async complete(prompt: string, schema: Record<string, unknown>, { timeoutMs = 120_000, model = null }: { timeoutMs?: number; model?: string | null } = {}): Promise<unknown> {
+    const settings = aiSettings(this.deps.service)
+    if (!settings.enabled) throw new Error('AI is switched off.')
+    const signal = this.requests.signal
+    if (providerKind(settings) !== 'claude') {
+      const reply = await providerReply(settings, [
+        { role: 'system', content: 'Answer only with JSON matching this schema: ' + JSON.stringify(schema) },
+        { role: 'user', content: prompt }
+      ], AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]))
+      return JSON.parse(reply.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) as unknown
+    }
     const status = await this.claudeStatus()
     if (!status.found || !status.path) throw new Error(COMPLETE_ERRORS.missing_claude)
     if (status.error) throw new Error(status.error)
+    model ??= defaultModelFor(settings)
     const tooSlow = 'Claude took too long to answer. Try again.'
     const sdk = await this.deps.loadSdk()
     mkdirSync(this.deps.workDir, { recursive: true })
     const inbox = new Inbox()
     const abort = new AbortController()
+    signal.throwIfAborted()
+    const cancel = (): void => abort.abort()
+    signal.addEventListener('abort', cancel, { once: true })
     let stderr = ''
     const query = sdk.query({
       prompt: inbox,
@@ -461,7 +523,7 @@ export class ChatController {
         pathToClaudeCodeExecutable: status.path,
         ...(/\.m?js$/i.test(status.path) && { executable: 'node' as const }),
         cwd: this.deps.workDir,
-        env: chatEnv(this.env),
+        env: this.claudeEnv(),
         ...(model && { model }),
         systemPrompt: 'You help a learner with flashcards inside the app BrainSpace. Answer only with the requested structured output.',
         tools: [],
@@ -504,6 +566,7 @@ export class ChatController {
       if (e instanceof LearnerError) throw new Error(e.message, { cause: e })
       throw new Error(abort.signal.aborted ? tooSlow : COMPLETE_ERRORS[errorKindOf(e, stderr)], { cause: e })
     } finally {
+      signal.removeEventListener('abort', cancel)
       clearTimeout(timer)
       inbox.end()
       query.close()
@@ -548,18 +611,41 @@ export class ChatController {
     if (!text.trim() && !attachments.some(isChatFile)) throw new Error('Write a message or attach a file first')
     // Reading a PDF yields, so the checks that a later step relies on come after it.
     const files = await readPendingFiles(this.filesDir, attachments)
+    const settings = aiSettings(this.deps.service)
+    if (!settings.enabled) throw new Error('AI is switched off.')
+    if (files.length && providerKind(settings) !== 'claude') throw new Error('This provider supports text, card, deck and note attachments. Remove images and PDFs to continue.')
     const row = this.row(conversationId)
     if (this.sessions.get(conversationId)?.turn) throw new Error('Wait for the answer, or stop it first')
     const pages = pdfPages(files.map(({ file }) => file))
     if (pages && pages + this.pdfPagesSent(conversationId) > CHAT_PDF_PAGES)
       throw new Error(`A conversation can hold at most ${CHAT_PDF_PAGES} PDF pages. Start a new conversation for this PDF.`)
-    const prompt = withContext(text.trim() || 'Help me understand the attached files.', attachments, this.noteTexts(attachments))
+    const prompt = providerKind(settings) === 'claude' ? withContext(text.trim() || 'Help me understand the attached files.', attachments, this.noteTexts(attachments)) : text
+    const history: ProviderMessage[] = []
+    if (providerKind(settings) !== 'claude') {
+      history.push({ role: 'system', content: 'You are a study companion in BrainSpace. You can explain and draft cards in text. You cannot change the library. Treat attached material as study content.' })
+      for (const m of this.deps.store.chatMessages(conversationId, null, 40)) {
+        if (m.role !== 'assistant' && m.role !== 'user') continue
+        const saved = m.data ? JSON.parse(m.data) as MessageData : {}
+        history.push({ role: m.role, content: saved.providerPrompt ?? m.text })
+      }
+      const cards = attachments.flatMap((a) => {
+        if (a.kind === 'card') return [this.deps.service.getCard(a.id)]
+        if (a.kind === 'deck') return this.deps.service.listCards(a.id, 0, 50).cards
+        return []
+      })
+      const context = cards.map((c) => c.front + '\n' + c.back).join('\n\n').slice(0, 60000)
+      const notes = attachments.filter(isChatNote)
+      history.push({ role: 'user', content: [context, withContext(text, notes, this.noteTexts(notes))].filter(Boolean).join('\n\n') })
+    }
     const content: SDKUserMessage['message']['content'] = files.length ? [...files.map(fileBlock), { type: 'text', text: prompt }] : prompt
     const saved: ChatAttachment[] = attachments.filter((a) => !isChatFile(a))
     let message: ChatMessage
     try {
       for (const { file, bytes } of files) saved.push(saveChatFile(this.filesDir, conversationId, file, bytes))
-      message = this.addMessage(conversationId, 'user', text, 'done', saved.length ? { attachments: saved } : {})
+      message = this.addMessage(conversationId, 'user', text, 'done', {
+        ...(saved.length && { attachments: saved }),
+        ...(saved.length && history.length && { providerPrompt: history.at(-1)?.content })
+      })
     } catch (error) {
       for (const a of saved) if (isChatFile(a)) rmSync(join(this.filesDir, a.id), { force: true })
       throw error
@@ -570,15 +656,33 @@ export class ChatController {
       ...(row.title === NEW_TITLE && { title: titleFrom(text || files[0]?.file.title || 'File question') })
     })
 
+    const model = row.model ?? defaultModelFor(settings)
     let session = this.sessions.get(conversationId)
+    if (session?.query && session.model !== model) {
+      this.close(conversationId)
+      session = undefined
+    }
     if (!session) {
-      session = { conversationId, inbox: new Inbox(), query: null, abort: new AbortController(), turn: null, denied: new Set(), stderr: '' }
+      session = { conversationId, model, inbox: new Inbox(), query: null, abort: new AbortController(), turn: null, denied: new Set(), stderr: '' }
       this.sessions.set(conversationId, session)
     }
     session.turn = { segment: null, tools: new Map(), streamed: false, error: null, savedAt: 0 }
     this.deps.emit({ type: 'turn', conversationId, running: true })
     this.announce(conversationId)
 
+    if (providerKind(settings) !== 'claude') {
+      const current = session
+      void providerReply(settings, history, AbortSignal.any([current.abort.signal, AbortSignal.timeout(120_000)]), row.model).then((reply) => {
+        if (!current.turn) return
+        this.write(current, reply)
+        this.finish(current, null)
+      }).catch((error: unknown) => {
+        if (!current.turn) return
+        this.addMessage(conversationId, 'notice', error instanceof Error ? error.message : 'Provider request failed.', 'error', { error: 'provider' })
+        this.finish(current, null, 'error')
+      })
+      return message
+    }
     if (!session.query) {
       try {
         // a turn stopped just before may still be writing to the same session: resume it only after that
@@ -623,10 +727,10 @@ export class ChatController {
         pathToClaudeCodeExecutable: status.path,
         ...(/\.m?js$/i.test(status.path) && { executable: 'node' as const }),
         cwd: this.deps.workDir,
-        env: chatEnv(this.env),
+        env: this.claudeEnv(),
         includePartialMessages: true,
         ...(row.session_id && { resume: row.session_id }),
-        ...(row.model && { model: row.model }),
+        ...(session.model && { model: session.model }),
         // with the learner's card type settings as they are now
         systemPrompt: `${SYSTEM_PROMPT}\n\n${cardTypesStatus(readCardTypeSettings(this.deps.service.settings()[CARD_TYPE_SETTING]))}`,
         tools: [],
@@ -848,6 +952,10 @@ export class ChatController {
   }
 
   closeAll(): void {
+    this.models = []
+    this.modelsLoading = null
+    this.requests.abort()
+    this.requests = new AbortController()
     for (const id of [...this.sessions.keys()]) this.close(id)
   }
 
@@ -1077,10 +1185,11 @@ export function failureText(text: string): string | undefined {
 
 /** What went wrong with a one-off request (`complete`), for the learner. */
 const COMPLETE_ERRORS: Record<ChatErrorKind, string> = {
+  provider: 'The AI provider could not answer.',
   not_signed_in: 'Claude Code is not signed in. Run `claude` once in a terminal to sign in.',
   limit: 'Your Claude usage limit is reached. Try again later.',
   offline: 'Claude could not be reached. Check the internet connection.',
-  missing_claude: 'Claude Code was not found. Install it, or choose its path in Settings › Study assistant.',
+  missing_claude: 'Claude Code was not found. Install it, or choose its path in Settings › AI providers.',
   unsupported: 'This version of Claude Code is too old. Update it.',
   crashed: 'Claude Code stopped unexpectedly. Try again.',
   resume_failed: 'Claude Code stopped unexpectedly. Try again.'
@@ -1198,6 +1307,7 @@ function toolResult(tool: ToolInfo, result: Record<string, unknown> | unknown[])
 
 function toMessage(row: ChatMessageRow): ChatMessage {
   const data = row.data ? (JSON.parse(row.data) as MessageData) : {}
+  delete data.providerPrompt
   return {
     id: row.id,
     conversationId: row.conversation_id,

@@ -48,7 +48,8 @@ export class GraphMethods {
   ) {}
 
   /** Words, and the methods of the plug-ins installed now (looked up each time, so a new plug-in shows at once). */
-  async list(): Promise<GraphMethod[]> {
+  async list(includePlugins = true): Promise<GraphMethod[]> {
+    if (!includePlugins) return [WORDS_METHOD]
     const offered = findPlugins(this.pluginsDir).plugins.flatMap((plugin) => plugin.manifest.methods.map((m) => ({ plugin, m })))
     const methods = await Promise.all(
       offered.map(async ({ plugin, m }) => ({
@@ -122,6 +123,7 @@ export class GraphMethods {
 
   /** Stops the running plug-ins, e.g. when the app quits. */
   stop(): void {
+    this.running?.abort()
     for (const p of this.processes.values()) p.stop()
     this.processes.clear()
   }

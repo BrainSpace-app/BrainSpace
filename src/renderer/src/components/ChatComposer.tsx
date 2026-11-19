@@ -1,3 +1,5 @@
+import { providerKind } from '../../../shared/ai'
+import { useAiSettings } from '../settings'
 import styles from '@/css/ChatComposer.module.css'
 import { memo, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { AtSignIcon, PlusIcon, XIcon } from 'lucide-react'
@@ -59,6 +61,7 @@ export function ChatComposer({ draftId, text, attachments, decks, composer, plac
   notify: Notify
   children: ReactNode
 }) {
+  const filesAllowed = providerKind(useAiSettings()) === 'claude'
   const fileInput = useRef<HTMLInputElement>(null)
   const [caret, setCaret] = useState(0)
   const [dismissed, setDismissed] = useState(true)
@@ -103,6 +106,7 @@ export function ChatComposer({ draftId, text, attachments, decks, composer, plac
   }
 
   const attach = async (files: File[]): Promise<void> => {
+    if (!filesAllowed || !files.length) return
     // Bound to the conversation it started in, and counted so sending waits for it.
     trackFileUpload(draftId, 1)
     try {
@@ -139,7 +143,7 @@ export function ChatComposer({ draftId, text, attachments, decks, composer, plac
   }
 
   return <div className={`${styles.root} ${dragging ? styles.dragging : ''}`}
-    onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true) } }}
+    onDragOver={(e) => { if (filesAllowed && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true) } }}
     onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }}
     onDrop={(e) => { e.preventDefault(); setDragging(false); void attach(Array.from(e.dataTransfer.files)) }}>
     {attachments.length > 0 && <div className={styles.attachments}>
@@ -172,7 +176,7 @@ export function ChatComposer({ draftId, text, attachments, decks, composer, plac
       <PromptInputFooter className={styles.footer}>
         <PromptInputTools className={styles.tools}>
           <input ref={fileInput} type="file" accept={CHAT_FILE_ACCEPT} multiple hidden onChange={(e) => { void attach(Array.from(e.target.files ?? [])); e.target.value = '' }} />
-          <PromptInputButton title="Attach images or PDFs (PNG, JPEG, GIF, WebP, PDF)" aria-label="Attach images or PDFs" onClick={() => fileInput.current?.click()}><PlusIcon /></PromptInputButton>
+          {filesAllowed && <PromptInputButton title="Attach images or PDFs (PNG, JPEG, GIF, WebP, PDF)" aria-label="Attach images or PDFs" onClick={() => fileInput.current?.click()}><PlusIcon /></PromptInputButton>}
           <PromptInputButton title="Reference a deck, card or note" aria-label="Reference a deck, card or note" onClick={referenceCaret}><AtSignIcon /></PromptInputButton>
         </PromptInputTools>
         {children}

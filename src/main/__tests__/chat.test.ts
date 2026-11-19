@@ -1,3 +1,4 @@
+import { aiSettings, changeAi, publicAi, AI_SETTING } from '../ai'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk/core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -5,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChangePreview, ChatEvent, ChatMessage } from '../../shared/chat'
 import {
   CHAT_TOOLS,
@@ -272,6 +273,22 @@ describe('the study assistant', () => {
     await chat.send(id, 'Thanks!')
     await until(() => all(chat, id).length === 6)
     expect(queries[1].options.resume).toBe('session-1')
+  })
+
+  it('applies a changed provider default to the next Claude turn while preserving the conversation', async () => {
+    script = (_prompt, q) => { q.init('same-session'); q.result('same-session') }
+    const chat = controller()
+    const { id } = chat.createConversation()
+    for (const defaultModel of ['sonnet', 'opus', '']) {
+      service.setSetting(AI_SETTING, changeAi(aiSettings(service), { provider: 'claude', defaultModel }))
+      events = []
+      await chat.send(id, 'Continue')
+      await until(turnEnded(id))
+      expect(queries.at(-1)?.options.model).toBe(defaultModel || undefined)
+      expect(chat.conversations()[0].model).toBeNull()
+    }
+    expect(queries.at(-1)?.options.resume).toBe('same-session')
+    chat.closeAll()
   })
 
   it('runs Claude Code with only BrainSpace’s tools, no settings, and no API keys', async () => {
@@ -872,4 +889,100 @@ it('refuses a PDF that would take the conversation past the page limit, counting
   await chat.send(id, 'A question with no new PDF')
   await until(turnEnded(id))
   expect(queries[0].inputs).toHaveLength(2)
+})
+
+describe('AI provider selection', () => {
+  it('keeps selection separate from availability and restores a provider when AI is re-enabled', () => {
+    let ai = aiSettings(service)
+    ai = changeAi(ai, { toggle: 'claude', on: false })
+    expect(ai.active).toBe('codex')
+    expect(() => changeAi(ai, { active: 'claude' })).toThrow('Enable')
+    ai = changeAi(ai, { toggle: 'codex', on: false })
+    expect(ai.enabled).toBe(false)
+    ai = changeAi(ai, { enabled: true })
+    expect(ai.disabled).toEqual(['claude'])
+    expect(ai.active).toBe('codex')
+  })
+
+  it.skipIf(process.platform === 'win32')('uses the signed-in Codex CLI and sends the prompt through stdin', async () => {
+    const executable = join(dir, 'codex')
+    writeFileSync(executable, `#!/usr/bin/env node
+      if (process.argv[2] === 'app-server') {
+        require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+          const { id, method, params } = JSON.parse(line)
+          if (method === 'initialized') return
+          const result = method === 'initialize' ? {} : params.cursor
+            ? { data: [{ model: 'study', displayName: 'Study' }] }
+            : { data: [{ model: 'internal', hidden: true }], nextCursor: 'next' }
+          console.log(JSON.stringify({ id, result }))
+        })
+      } else {
+        const messages = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
+        console.log(JSON.stringify({ prompt: messages.at(-1).content, args: process.argv.slice(2), home: process.env.CODEX_HOME, hasKey: Boolean(process.env.OPENAI_API_KEY) }))
+      }
+    `, { mode: 0o700 })
+    vi.stubEnv('PATH', dir + delimiter + process.env.PATH)
+    vi.stubEnv('OPENAI_API_KEY', 'ignore-this-key')
+    const chat = controller()
+    try {
+      service.setSetting(AI_SETTING, changeAi(aiSettings(service), { addInstance: { kind: 'codex', name: 'Work Codex', home: dir, binary: executable } }))
+      const reply = await chat.complete('Explain ATP', {}) as { args: string[] }
+      expect(reply).toMatchObject({ prompt: 'Explain ATP', home: dir, hasKey: false })
+      expect(reply.args).toEqual(expect.arrayContaining(['exec', '--ephemeral', 'read-only', 'forced_login_method="chatgpt"']))
+      expect(reply.args).not.toContain('--model')
+      const instanceId = aiSettings(service).active
+      service.setSetting(AI_SETTING, changeAi(aiSettings(service), { provider: instanceId, defaultModel: 'preferred' }))
+      const generated = await chat.complete('Explain ATP', {}) as { args: string[] }
+      expect(generated.args.slice(-3)).toEqual(['--model', 'preferred', '-'])
+      expect(await chat.availableModels()).toEqual([{ value: 'study', displayName: 'Study' }])
+      const { id } = chat.createConversation()
+      await chat.setModel(id, 'study')
+      await chat.send(id, 'Explain ATP')
+      await until(turnEnded(id))
+      const turn = JSON.parse(all(chat, id).at(-1)!.text) as { args: string[] }
+      expect(turn.args.slice(-3)).toEqual(['--model', 'study', '-'])
+      expect(sdkLoads).toBe(0)
+    } finally {
+      chat.closeAll()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('keeps provider histories separate and sends chat and structured requests to the selected endpoint', async () => {
+    const chat = controller()
+    const original = chat.createConversation()
+    const settings = changeAi(aiSettings(service), {
+      add: { name: 'Local model', baseUrl: 'http://localhost:11434/v1/', model: 'study' }, apiKey: 'test-key'
+    })
+    service.setSetting(AI_SETTING, settings)
+    expect(publicAi(settings)).not.toHaveProperty('keys')
+    expect(chat.conversations()).toEqual([])
+    await expect(chat.send(original.id, 'Private history')).rejects.toThrow('provider')
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true, json: () => Promise.resolve({ choices: [{ message: { content: '{"answer":"ATP"}' } }] })
+    } as Response)
+    try {
+      const { id } = chat.createConversation()
+      await chat.send(id, 'Energy?')
+      await until(turnEnded(id))
+      expect(all(chat, id).at(-1)?.text).toBe('{"answer":"ATP"}')
+      await chat.send(id, 'Explain.')
+      const request = JSON.parse(fetch.mock.calls[1][1]!.body as string) as { messages: unknown[]; model: string }
+      expect(request.model).toBe('study')
+      expect(request.messages).toContainEqual({ role: 'user', content: 'Energy?' })
+      expect(await chat.complete('Energy?', {})).toEqual({ answer: 'ATP' })
+      expect(fetch).toHaveBeenCalledWith('http://localhost:11434/v1/chat/completions', expect.objectContaining({
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-key' }
+      }))
+      expect(sdkLoads).toBe(0)
+      chat.closeAll()
+      service.setSetting(AI_SETTING, changeAi(settings, { enabled: false }))
+      await expect(chat.send(id, 'Again')).rejects.toThrow('off')
+      await expect(chat.complete('Again', {})).rejects.toThrow('off')
+      expect(fetch).toHaveBeenCalledTimes(3)
+    } finally {
+      fetch.mockRestore()
+      chat.closeAll()
+    }
+  })
 })

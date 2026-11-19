@@ -1,8 +1,6 @@
 # Working with AI
 
-BrainSpace can work with AI in three ways. The study assistant chats with you in the app and uses your Claude
-subscription. The MCP server lets an AI assistant such as Claude read and change your cards. The dialog mode lets
-an OpenAI model quiz you by voice. None of them works until you set it up.
+Choose a provider for the study companion and card assistance in **Settings → AI providers**. Turn **AI features** off there to hide the companion, AI card controls and voice study, and stop the MCP server. You can keep studying and editing cards by hand.
 
 ## AI assistant
 
@@ -13,16 +11,11 @@ is separate from the MCP server below, which you do not need for it.
 
 ### Setting it up
 
-The assistant uses Claude Code, a separate program from Anthropic, with your own Claude subscription.
+- **Claude Code** uses your Claude subscription. Install Claude Code, run `claude` in a terminal and sign in. If BrainSpace cannot find it, enter the executable under **Binary path**.
+- **Codex** uses your ChatGPT subscription. Install the latest Codex CLI, run `codex login` and choose ChatGPT.
+- **Add provider** opens a chooser. Select **Codex**, **Claude**, **Ollama** or **OpenAI-compatible API**, then **Next**. Give the instance a name. CLI instances can use a separate sign-in directory. For an API, enter the base URL, model ID and optional key. Choose **Add instance** to save and use it.
 
-1. Open **Settings** ([[⌘,]]) and go to **Study assistant**. If Claude Code is not found, it shows you how to
-   install it.
-2. In a terminal, run `claude` once and sign in.
-
-If Claude Code is installed somewhere BrainSpace does not look, enter its place under **Path** and click
-**Use this path**.
-
-BrainSpace never asks for or stores a password, API key or token, and it never installs or updates Claude Code.
+Select a provider to see its status and settings. A green dot means it is ready, an amber dot means it needs attention, and **In use** marks the provider the assistant uses. Choose **Use this provider** to route chat and card assistance to it. Turn off **Available in the assistant** to hide a provider without removing it. Edit the fields, then choose **Save changes**, or **Discard** to undo your edits. Set **Default model** for each provider instance. Chat uses that model until you choose a different one for a conversation. Clear the field for a CLI provider to use its own default again. Each provider has its own conversation history. Codex and API providers can explain attached cards, decks and notes and draft flashcards in chat. Claude Code also supports file uploads and direct library changes. Voice study has its own OpenAI settings on the same tab.
 
 ### Using it
 
@@ -30,18 +23,18 @@ Click the sparkle button at the top right of the window, or **Ask AI** on a deck
 Type your message and press [[Enter]]. [[⇧]] and [[Enter]] start a new line, and [[Esc]] stops an answer.
 
 - Type `@` to attach decks and cards.
-- Click **+** to attach images and PDFs, or paste them or drag them in. PNG, JPEG, GIF, WebP and PDF work, up to
+- With Claude Code, click **+** to attach images and PDFs, or paste them or drag them in. PNG, JPEG, GIF, WebP and PDF work, up to
   5 files per message: 5 MiB per image, 20 MiB per PDF and 20 MiB in total.
 - The clock button at the top of the panel shows your earlier conversations.
 
 ### Costs and privacy
 
-- Your subscription's usage limits apply.
-- Your messages, attached files, and the decks and cards Claude looks at to answer them are sent to Anthropic.
+- The selected provider receives the text needed to answer. Its usage limits or API charges apply. API keys are stored in the local database and included in database backups.
+- With Claude Code, messages, attached files and the cards Claude reads are sent to Anthropic.
 - Claude can read your decks and cards and add new cards right away. Editing, moving, pausing or deleting cards
   or decks, changing deck options and recording study ratings each wait for your approval: you see a preview and
   decide.
-- It has no access to your files, the terminal or the web.
+- Claude Code can use the BrainSpace tools listed in the companion.
 - Conversations are kept in BrainSpace's database on this computer. To delete one, open the **⋯** menu at the
   top of the panel and choose **Delete conversation**. This also removes its attached files.
 
@@ -88,7 +81,7 @@ what changed and an **Undo** where it can be undone.
 
 ### Turning it on
 
-1. Open **Settings** ([[⌘,]]) and go to **MCP server**.
+1. Open **Settings** ([[⌘,]]) and go to **AI providers → MCP server**.
 2. Switch **Server** on. The status next to it should say **Running**.
 
 BrainSpace then shows the **Address**, the **Port** and the **Token**. The address is
@@ -152,7 +145,7 @@ The dialog mode works on macOS only for now, because it uses the Mac's own speec
 
 ### Setting it up
 
-Open **Settings** and go to **Dialog mode**.
+Open **Settings** and go to **AI providers → Dialog mode**.
 
 - **OpenAI API key:** you need your own key. Create one at platform.openai.com under API keys, paste it in
   and click **Save**. Afterwards only its last four characters are shown. **Remove** deletes it.

@@ -562,6 +562,8 @@ export interface BrainSpaceApi {
   onDialogListening(handler: (event: ListenEvent) => void): () => void
 
   /** The installed Claude Code the study assistant uses. */
+  aiRuntimeStatus(provider: string): Promise<import('./ai').RuntimeStatus>
+  configureAi(change: import('./ai').AiChange): Promise<import('./ai').AiSettings>
   chatClaudeStatus(): Promise<ClaudeStatus>
   /** Uses Claude Code at this path; null finds it on PATH again. */
   chatSetClaudePath(path: string | null): Promise<ClaudeStatus>
@@ -583,7 +585,7 @@ export interface BrainSpaceApi {
   /** null: Claude Code's default model. */
   chatSetModel(id: number, model: string | null): Promise<Conversation>
   /** The models Claude Code offers; empty until a conversation ran. */
-  chatModels(): Promise<ChatModel[]>
+  chatModels(provider?: string): Promise<ChatModel[]>
   /** Takes back what a tool row of the conversation changed. */
   chatUndo(messageId: number, conversationId: number): Promise<ChatMessage>
   /** Replaces a card's variants (shared/cardTypes.ts), leaving the rest of the card as it is. */

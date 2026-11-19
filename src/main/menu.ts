@@ -23,7 +23,7 @@ const item = (action: MenuCommand | WindowAction): ApplicationMenuItemConfig => 
  * system handles in the window. Application menus exist on macOS and Windows, not on Linux: there the window
  * catches the shortcuts itself, and everything is reachable in the window as well.
  */
-export function buildMenu(dev: boolean, onAction: (action: string) => void): void {
+export function buildMenu(dev: boolean, aiEnabled: boolean): void {
   if (process.platform === 'linux') return
   const menu: ApplicationMenuItemConfig[] = [
     ...(isMac
@@ -101,7 +101,7 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
         item('search'),
         item('study'),
         // the dialog mode listens with macOS's speech recognition
-        ...(isMac ? [item('talk')] : ([] as Item[]))
+        ...(isMac && aiEnabled ? [item('talk')] : ([] as Item[]))
       ]
     },
     {
@@ -114,6 +114,10 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
     }
   ]
   ApplicationMenu.setApplicationMenu(menu)
+}
+
+export function onMenuAction(onAction: (action: string) => void): void {
+  if (process.platform === 'linux') return
   ApplicationMenu.on('application-menu-clicked', (event) => {
     const action = (event as { data?: { action?: string } }).data?.action
     if (action) onAction(action)

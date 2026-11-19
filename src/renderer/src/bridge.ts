@@ -120,6 +120,8 @@ export const api: BrainSpaceApi = {
   dialogVoice: call('dialog:voice'),
   dialogSay: call('dialog:say'),
   dialogStopSaying: call('dialog:stopSaying'),
+  aiRuntimeStatus: call('ai:runtimeStatus'),
+  configureAi: call('ai:configure'),
   chatClaudeStatus: call('chat:claudeStatus'),
   chatSetClaudePath: call('chat:setClaudePath'),
   chatConversations: call('chat:conversations'),

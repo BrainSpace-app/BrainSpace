@@ -32,7 +32,7 @@ Plain front and back stays best for explanations and long answers. Give a card o
 
 Pasting a list into an option, step or pair fills in several at once.
 
-AI here is Claude, through your Claude Code subscription: the card is sent to Anthropic.
+Suggestions send the card to the provider selected in **Settings → AI providers**.
 
 ## Studying with card types
 
@@ -64,7 +64,7 @@ In **Settings › Card types**:
   and the PDF quiz hide card types.
 - **While studying:** which types come up. A type that is off is kept on the card but not asked.
 - **New cards:** let AI add types to every card you add.
-- **AI model:** the Claude model for card types. With Claude Code's default, typed answers are checked with
+- **AI model:** shown when Claude Code is selected. Choose the Claude model for card types. With Claude Code's default, typed answers are checked with
   Haiku, which is quick.
 - **Typed answers:** also ask cards without a typed answer type as one, with the back as the answer.
 - **Checking:** whether AI checks typed answers.

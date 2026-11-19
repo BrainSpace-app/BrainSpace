@@ -1,3 +1,5 @@
+import { defaultModelFor, providerKind } from '../../../shared/ai'
+import { useAiSettings } from '../settings'
 import styles from '@/css/Assistant.module.css'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, EllipsisIcon, HistoryIcon, LayersIcon, LightbulbIcon, MessageCircleQuestionIcon, PanelRightCloseIcon, PlusIcon, TriangleAlertIcon, XIcon, type LucideIcon } from 'lucide-react'
@@ -25,6 +27,7 @@ import {
   savedScroll,
   send,
   setDraft,
+  refreshModels,
   startAssistant,
   useAssistant
 } from '../assistant'
@@ -138,6 +141,7 @@ export function Assistant({
   onOpenDeck: (id: number) => void
   onSettings: () => void
 }) {
+  const ai = useAiSettings()
   const state = useAssistant()
   const run = useRun(notify)
   const id = state.activeId
@@ -185,8 +189,10 @@ export function Assistant({
   const lastSpoken = messages.findLast((m) => m.role === 'assistant' || m.role === 'user')
   const empty = id === null || (thread?.loaded && messages.length === 0)
   const cardAttached = draft.attachments.some((a) => a.kind === 'card')
-  const models = state.models.length ? state.models.filter((m) => m.value !== DEFAULT_MODEL) : FALLBACK_MODELS
-  const defaultModelName = state.models.find((m) => m.value === DEFAULT_MODEL)?.displayName ?? 'Default model'
+  const models = state.models.length ? state.models.filter((m) => m.value !== DEFAULT_MODEL) : providerKind(ai) === 'claude' ? FALLBACK_MODELS : []
+  const selectedModel = (conversation ? conversation.model : state.draftModel) ?? DEFAULT_MODEL
+  const configuredDefault = defaultModelFor(ai)
+  const defaultModelName = configuredDefault ? `Default (${models.find((m) => m.value === configuredDefault)?.displayName ?? configuredDefault})` : state.models.find((m) => m.value === DEFAULT_MODEL)?.displayName ?? (providerKind(ai) === 'codex' ? 'Codex default' : 'Default model')
   const starters = cardAttached ? CARD_STARTERS : STARTERS
 
   return (
@@ -298,9 +304,10 @@ export function Assistant({
           <ChatComposer draftId={id ?? 0} text={draft.text} attachments={draft.attachments} decks={decks}
             composer={composer} placeholder={`${empty ? 'Ask a question' : 'Ask a follow-up'} · @ for decks and cards`} onKeyDown={onKey} onSubmit={submit} notify={notify}>
             <PromptInputTools className={styles.composerTools}>
-              <Select
+              {providerKind(ai) === 'claude' || providerKind(ai) === 'codex' ? <Select
                 disabled={running || sending}
-                value={(conversation ? conversation.model : state.draftModel) ?? DEFAULT_MODEL}
+                onOpenChange={(open) => { if (open && providerKind(ai) === 'codex') void run(refreshModels) }}
+                value={selectedModel}
                 onValueChange={(value) => {
                   const model = value === DEFAULT_MODEL ? null : value
                   if (conversation) void run(() => chooseModel(conversation.id, model))
@@ -313,9 +320,9 @@ export function Assistant({
                 <SelectContent>
                   <SelectItem value={DEFAULT_MODEL}>{defaultModelName}</SelectItem>
                   {models.map((model) => <SelectItem key={model.value} value={model.value}>{model.displayName}</SelectItem>)}
-                  {conversation?.model && state.models.length > 0 && !state.models.some((m) => m.value === conversation.model) && <SelectItem value={conversation.model}>{conversation.model}</SelectItem>}
+                  {selectedModel !== DEFAULT_MODEL && !models.some((m) => m.value === selectedModel) && <SelectItem value={selectedModel}>{selectedModel}</SelectItem>}
                 </SelectContent>
-              </Select>
+              </Select> : <span className="muted small">{ai.providers.find((p) => p.id === ai.active)?.model ?? 'Codex'}</span>}
               {running ? (
                 <PromptInputSubmit className={styles.stopButton} status="streaming" onStop={() => id !== null && void run(() => window.api.chatStop(id))} title="Stop the answer (Esc)" />
               ) : (
@@ -471,7 +478,7 @@ function Message({
       <Alert className={styles.errorNotice}>
         <TriangleAlertIcon />
         <AlertDescription className={styles.errorDescription}>
-          <p>{CHAT_ERROR_TEXT[kind]}</p>
+          <p>{kind === 'provider' ? message.text : CHAT_ERROR_TEXT[kind]}</p>
           {(kind === 'missing_claude' || kind === 'unsupported') && (
             <Button variant="link" className={styles.settingsLink} onClick={onSettings}>
               Open Settings

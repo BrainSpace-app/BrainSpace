@@ -1,3 +1,4 @@
+import { useAiSettings } from '../settings'
 import tagStyles from '../css/TagInput.module.css'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { TagChip, TagInput, TagList } from './TagInput'
@@ -50,6 +51,7 @@ export function CardList({
   notify: Notify
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
+  const ai = useAiSettings()
   const [cardTypes] = useCardTypeSettings()
   /** The card shown in the viewer, while it is open. */
   const [viewing, setViewing] = useState<{ id: number; edit: boolean } | null>(null)
@@ -174,7 +176,7 @@ export function CardList({
         ? ([
             ['Open', () => setViewing({ id: card.id, edit: false })],
             ['Edit', () => setViewing({ id: card.id, edit: true })],
-            ['Ask AI', () => onAskAi(card)]
+            ...(ai.enabled ? [['Ask AI', () => onAskAi(card)] as MenuItem] : [])
           ] as MenuItem[])
         : []),
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
@@ -343,7 +345,7 @@ export function CardList({
           onClose={closeViewer}
           onChanged={refresh}
           onNeedMore={() => more && setLimit(cards.length + PAGE)}
-          onAskAi={onAskAi}
+          onAskAi={ai.enabled ? onAskAi : undefined}
         />
       )}
       {context.menu}
