@@ -1,7 +1,7 @@
 # Typecheck, tests, the release build, its packages and a start check of the packaged app: on pull requests for Linux
-# x64, Windows x64 and macOS arm64, on a tag v* or a manual run for every system and architecture Electrobun supports.
-# A tag additionally collects the packages into a GitHub release. A pull request that only changes documentation skips
-# the build. Branch protection requires the job Check, as its name is the same on every event.
+# x64, on a tag v*, a published release or a manual run for every system and architecture Electrobun supports.
+# A tag or a release additionally collects the packages into its GitHub release. A pull request that only changes
+# documentation skips the build. Branch protection requires the job Check, as its name is the same on every event.
 name: CI
 
 on:
@@ -9,6 +9,8 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
+  release:
+    types: [published]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -62,14 +64,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # os and arch as Electrobun names them in dist/ (stable-<os>-<arch>-…). A pull request runs one per system, as
-        # the repository is private and macOS costs ten times as much as Linux; a tag or a manual run takes them all.
-        # Linux x64 runs on the self-hosted runner, the other systems and architectures on GitHub's runners.
+        # os and arch as Electrobun names them in dist/ (stable-<os>-<arch>-…). Linux x64 runs on the self-hosted
+        # runner, the other systems and architectures on GitHub's runners, which the private repository pays for: a pull
+        # request runs Linux x64 alone, a tag, a release or a manual run takes them all.
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request' && '[
-          {"runner":["self-hosted","Linux","X64"],"container":"node:24-trixie","os":"linux","arch":"x64"},
-          {"runner":"windows-latest","os":"win","arch":"x64"},
-          {"runner":"macos-latest","os":"macos","arch":"arm64"}
+          {"runner":["self-hosted","Linux","X64"],"container":"node:24-trixie","os":"linux","arch":"x64"}
           ]' || '[
           {"runner":["self-hosted","Linux","X64"],"container":"node:24-trixie","os":"linux","arch":"x64"},
           {"runner":"ubuntu-24.04-arm","os":"linux","arch":"arm64"},
