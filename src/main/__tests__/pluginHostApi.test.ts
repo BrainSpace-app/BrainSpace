@@ -2,8 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hostHandler, type HostContext, type HostHandler } from '../pluginHostApi'
+import { hostHandler, PLUGIN_READABLE_SETTINGS, type HostContext, type HostHandler } from '../pluginHostApi'
 import { PluginSettings } from '../pluginStore'
+import { DEFAULT_CARD_TYPE_SETTINGS } from '../../shared/cardTypes'
+
+const cardTypeSettings = { ...DEFAULT_CARD_TYPE_SETTINGS, on: false }
 
 let dir: string
 let calls: string[]
@@ -20,10 +23,14 @@ beforeEach(() => {
   ctx = {
     handlers: () => ({
       'settings:get': answer('settings:get', {
+        cardTypes: cardTypeSettings,
         notesFolder: '/notes',
         recentDecks: [],
         mcp: { enabled: true, port: 1234, token: 'bearer-secret' },
-        someApiKey: 'sk-1',
+        sync: { password: 'x', vaultKey: 'y', token: 'z' },
+        somethingNew: 'not listed',
+        apiKey: 'sk-1',
+        someApiKey: 'sk-2',
         updateToken: 't'
       }),
       'cards:add': answer('cards:add', 7),
@@ -52,9 +59,22 @@ describe('hostHandler', () => {
     expect(calls).toEqual([])
   })
 
-  it('does not hand out the external MCP server settings or other secrets with settings:get', async () => {
+  it('hands out only the settings on the allow list with settings:get', async () => {
     const settings = (await host('invoke', ['settings:get'])) as Record<string, unknown>
-    expect(settings).toEqual({ notesFolder: '/notes', recentDecks: [] })
+    expect(PLUGIN_READABLE_SETTINGS).toEqual(['cardTypes'])
+    expect(settings).toEqual({ cardTypes: cardTypeSettings })
+  })
+
+  it('drops the MCP setting, a sync setting with secrets, settings that do not exist yet and keys the old deny list caught', async () => {
+    const settings = (await host('invoke', ['settings:get'])) as Record<string, unknown>
+    for (const key of ['mcp', 'sync', 'somethingNew', 'apiKey', 'someApiKey', 'updateToken', 'notesFolder', 'recentDecks']) {
+      expect(settings).not.toHaveProperty(key)
+    }
+  })
+
+  it('does not invent a listed setting that is not stored', async () => {
+    ctx.handlers = () => ({ 'settings:get': () => ({ mcp: { token: 't' } }) })
+    expect(await host('invoke', ['settings:get'])).toEqual({})
   })
 
   it("keeps a plug-in's own settings per plug-in, with `_` for those the window may not see", async () => {

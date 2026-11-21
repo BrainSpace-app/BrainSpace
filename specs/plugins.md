@@ -16,7 +16,7 @@ module). How the parts work, how to write one and what a plug-in can and cannot 
   `import.format`, `export.format`, `mcp.tool`) and any other name its window module calls with `api.call`.
   `backend.host(name, ...)` asks the app (`src/main/pluginHostApi.ts`); `backend.emit(name, payload)` tells the window.
   Keys of its settings that start with `_` (e.g. an API key) never reach the window; they are stored in plain text like the
-  others. `settings:get` (the app's settings, through `invoke`) does not return the `mcp` setting or token, or other secrets, to a script.
+  others. `settings:get` (the app's settings, through `invoke`) returns only an allow list of settings to a script (`cardTypes`); every other setting is hidden, and a new setting stays hidden until it is added to the list on purpose.
   The script runs with an allowlisted environment (PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_*, TZ, temp dirs, Windows
   system variables, XDG_*, proxy and SSL certificate variables, DISPLAY and Wayland variables, and everything starting with
   `BRAINSPACE_`); other variables, such as API keys and tokens, are not passed on. The host API is an allowlist of what a

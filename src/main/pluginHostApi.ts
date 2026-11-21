@@ -1,5 +1,6 @@
 import type { Handlers } from './serviceHandlers'
 import type { PluginSettings } from './pluginStore'
+import { CARD_TYPE_SETTING } from '../shared/cardTypes'
 
 // What a plug-in's script can ask of the app, over its `host` messages (src/shared/pluginBackend.ts). The allowlist
 // limits what the script can ask the APP for. It is not a sandbox: the script is an ordinary process with the user's
@@ -9,11 +10,11 @@ import type { PluginSettings } from './pluginStore'
 const ALLOWED =
   /^(decks:(list|recent|create|rename|move|setLook|setDashboard|getOptions|setOptions|delete|forget)|cards:(add|update|delete|suspend|reset|move|search|get|intervals|setVariants|addVariants)|study:(session|answer|undo)|stats:(get|heatmap)|undo:change|settings:get|notes:(read|tree|search|backlinks))$/
 
-/** Settings a plug-in does not get to read: the external MCP server's config holds its bearer token. */
-const SECRET_SETTING = /^mcp$|token|secret|password|key$/i
+/** The settings a plug-in's script may read. Unknown keys are never passed on: a new setting stays hidden until it is added here on purpose. */
+export const PLUGIN_READABLE_SETTINGS: readonly string[] = [CARD_TYPE_SETTING]
 
 function readableSettings(all: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(all).filter(([key]) => !SECRET_SETTING.test(key)))
+  return Object.fromEntries(PLUGIN_READABLE_SETTINGS.filter((key) => Object.hasOwn(all, key)).map((key) => [key, all[key]]))
 }
 
 export interface McpEndpoint {

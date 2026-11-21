@@ -151,7 +151,7 @@ trust. These are the facts behind that sentence.
   not stop a plug-in from reading files or asking other programs.
 - **The host API allowlist is not a sandbox.** `backend.host('invoke', channel, …)` only reaches the channels of the
   app's API listed in `src/main/pluginHostApi.ts`; that limits what a plug-in can ask the app, not what the plug-in's
-  own process can do. `settings:get` does not return the MCP server's setting or token, or other secrets.
+  own process can do. `settings:get` returns only an allow list of settings (`cardTypes`); every other setting, such as the MCP server's token, is hidden, and a new setting stays hidden until it is added to the list on purpose.
 - **A plug-in's window module runs inside the app's own window.** It gets the whole app API (`api.app`, the same
   object as `window.api`), which is internal and has no version. It can do whatever the window can do, including
   reading the page.
@@ -370,8 +370,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   - `invoke(channel, ...args)`: the app's own API, for an allowlist of channels: `decks:*` (list, recent, create,
     rename, move, setLook, setDashboard, getOptions, setOptions, delete, forget), `cards:*` (add, update, delete,
     suspend, reset, move, search, get, intervals, setVariants, addVariants), `study:session`, `study:answer`,
-    `study:undo`, `stats:get`, `stats:heatmap`, `undo:change`, `settings:get` (without the MCP setting or token and
-    other secrets) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`. Other channels (files, windows,
+    `study:undo`, `stats:get`, `stats:heatmap`, `undo:change`, `settings:get` (only the `cardTypes` setting; every other
+    setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`. Other channels (files, windows,
     other plug-ins) are refused. This is a limit on what the plug-in can ask the app, not a sandbox (section 2).
   - `settings.all()` and `settings.set(key, value)`: the plug-in's own settings (null removes a key). **Keys starting
     with `_` are never given to the window.** They are still stored in plain text (section 2).
