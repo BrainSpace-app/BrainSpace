@@ -42,3 +42,4 @@
 .actions { display: flex; gap: 0.5333rem; flex-wrap: wrap; }
 .confirmText { margin: 0 0 0.8rem; }
 .dataOption { display: flex; align-items: flex-start; gap: 0.5333rem; cursor: pointer; }
+.note { margin: 0 0 0.4rem; }

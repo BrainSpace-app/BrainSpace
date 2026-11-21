@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
-import type { InstallResult } from '../shared/plugins'
+import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
@@ -172,19 +172,21 @@ export function createHandlers(
   handle('plugin:setEnabled', (id: string, on: boolean) => plugins.setEnabled(id, on))
   handle('plugin:reload', (id: string) => plugins.reload(id))
   handle('plugin:uninstall', (id: string, removeData: boolean) => plugins.uninstall(id, removeData))
-  handle('plugin:install', async (): Promise<InstallResult | null> => {
+  handle('plugin:stage', async (): Promise<InstallPreview | null> => {
     const file = await chooseFile([PLUGIN_EXTENSION])
-    return file ? plugins.install(file) : null
+    return file ? plugins.stage(file) : null
   })
-  handle('plugin:installFolder', async (): Promise<InstallResult | null> => {
+  handle('plugin:stageFolder', async (): Promise<InstallPreview | null> => {
     const [folder] = await Utils.openFileDialog({
       startingFolder: lastFolder ?? Utils.paths.documents,
       canChooseFiles: false,
       canChooseDirectory: true,
       allowsMultipleSelection: false
     })
-    return folder ? plugins.install(folder) : null
+    return folder ? plugins.stage(folder) : null
   })
+  handle('plugin:install', (token: string): Promise<InstallResult> => plugins.installStaged(token))
+  handle('plugin:discardStaged', (token: string) => plugins.discardStaged(token))
   handle('plugin:notices', () => plugins.notices())
   handle('plugin:dismissNotice', (id: string) => plugins.dismissNotice(id))
 

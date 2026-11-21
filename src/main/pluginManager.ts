@@ -1,11 +1,13 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import {
   PLUGIN_EVENTS,
   type CheckStep,
   type ExtensionPoint,
+  type InstallPreview,
   type InstallResult,
+  type Permission,
   type PluginCheck,
   type PluginInfo,
   type PluginManifest,
@@ -38,6 +40,8 @@ export interface PluginTiming {
   windowMs: number
   /** How long a request of the window to a plug-in may go without an answer. */
   requestMs: number
+  /** How long an unpacked plug-in waits for the user's decision before it is removed. */
+  stagedMs: number
 }
 
 export interface PluginManagerOptions {
@@ -55,7 +59,7 @@ export interface PluginManagerOptions {
   timing?: Partial<PluginTiming>
 }
 
-const DEFAULT_TIMING: PluginTiming = { checks: {}, hooks: {}, windowMs: 20_000, requestMs: 120_000 }
+const DEFAULT_TIMING: PluginTiming = { checks: {}, hooks: {}, windowMs: 20_000, requestMs: 120_000, stagedMs: 600_000 }
 const STRIKES_TO_TURN_OFF = 5
 const RUNTIME_ERRORS_KEPT = 20
 const UPLOAD_MS = 600_000
@@ -80,6 +84,11 @@ interface Entry {
   signature: string
   /** A different signature seen once: it must hold still for a poll before the plug-in is reloaded. */
   seen: string | null
+}
+
+interface Staged {
+  plugin: StagedPlugin
+  timer: ReturnType<typeof setTimeout>
 }
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -143,6 +152,7 @@ export class PluginManager implements Hooks {
   /** Work in the queue: the folders are in motion while it runs, so they are not looked at. */
   private busy = 0
   private readonly arriving = new Map<string, string>()
+  private readonly staged = new Map<string, Staged>()
 
   constructor(private readonly o: PluginManagerOptions) {
     this.state = new PluginStateFile(join(o.dataDir, 'plugins.json'))
@@ -304,6 +314,7 @@ export class PluginManager implements Hooks {
   /** Finds the plug-ins and checks the ones that are on, one after the other. Never throws and is not waited for. */
   async start(): Promise<void> {
     try {
+      this.clearStagingDir()
       this.scan()
       this.turnOffInterrupted()
       for (const entry of [...this.entries.values()]) {
@@ -318,6 +329,7 @@ export class PluginManager implements Hooks {
   /** Stops every plug-in; the window had no time to confirm those still loading, which is no crash. */
   stop(): void {
     this.unwatch()
+    for (const token of [...this.staged.keys()]) this.discardStaged(token)
     for (const entry of this.entries.values()) {
       this.clearWindowTimer(entry)
       entry.process?.stop()
@@ -449,11 +461,50 @@ export class PluginManager implements Hooks {
     })
   }
 
-  /** Installs or updates from a .bsplugin file, a folder (a path) or the bytes of an archive. Never throws. */
+  /** Unpacks a .bsplugin file, a folder (a path) or the bytes of an archive for the user to look at; nothing of it runs. Throws when it is no plug-in. */
+  stage(source: string | Uint8Array): Promise<InstallPreview> {
+    return Promise.resolve().then(() => {
+      const plugin = this.unpack(source)
+      const token = randomUUID()
+      const timer = setTimeout(() => this.discardStaged(token), this.timing.stagedMs)
+      timer.unref?.()
+      this.staged.set(token, { plugin, timer })
+      return this.previewOf(token, plugin.manifest)
+    })
+  }
+
+  /** Installs or updates with a plug-in that was staged. Never throws. */
+  installStaged(token: string): Promise<InstallResult> {
+    return this.exclusive(async () => {
+      const entry = this.staged.get(token)
+      if (!entry || !existsSync(entry.plugin.dir)) {
+        this.discardStaged(token)
+        return this.refused('This plug-in is no longer waiting to be installed. Choose it again.')
+      }
+      clearTimeout(entry.timer)
+      this.staged.delete(token)
+      try {
+        return await this.put(entry.plugin)
+      } catch (e) {
+        return this.refused(reason(e))
+      }
+    })
+  }
+
+  /** The user chose not to install a staged plug-in. */
+  discardStaged(token: string): void {
+    const entry = this.staged.get(token)
+    if (!entry) return
+    clearTimeout(entry.timer)
+    this.staged.delete(token)
+    rmSync(entry.plugin.dir, { recursive: true, force: true })
+  }
+
+  /** Installs or updates at once from a .bsplugin file, a folder (a path) or the bytes of an archive. Never throws. */
   install(source: string | Uint8Array): Promise<InstallResult> {
     return this.exclusive(async () => {
       try {
-        return await this.installNow(source)
+        return await this.put(this.unpack(source))
       } catch (e) {
         return this.refused(reason(e))
       }
@@ -668,18 +719,40 @@ export class PluginManager implements Hooks {
     return { id: '', name: '', version: '', updated: false, previousVersion: null, ok: false, error }
   }
 
-  private stage(source: string | Uint8Array): StagedPlugin {
+  private unpack(source: string | Uint8Array): StagedPlugin {
     if (typeof source !== 'string') return stageArchive(source, this.stagingDir)
     return statSync(source).isDirectory() ? stageFolder(source, this.stagingDir) : stageArchive(readFileSync(source), this.stagingDir)
   }
 
-  private async installNow(source: string | Uint8Array): Promise<InstallResult> {
-    let staged: StagedPlugin
-    try {
-      staged = this.stage(source)
-    } catch (e) {
-      return this.refused(reason(e))
+  private previewOf(token: string, manifest: PluginManifest): InstallPreview {
+    const current = this.entries.get(manifest.id)?.plugin?.manifest
+    const before: Permission[] = current?.permissions ?? []
+    return {
+      token,
+      id: manifest.id,
+      name: manifest.name,
+      version: manifest.version,
+      author: manifest.author,
+      description: manifest.description,
+      permissions: manifest.permissions,
+      extends: manifest.extends,
+      hasBackend: !!manifest.main,
+      hasUi: !!manifest.ui,
+      installed: current ? { version: current.version, permissions: before } : null,
+      newPermissions: manifest.permissions.filter((p) => !before.includes(p))
     }
+  }
+
+  private clearStagingDir(): void {
+    if (!existsSync(this.stagingDir)) return
+    const kept = new Set([...this.staged.values()].map((s) => s.plugin.dir))
+    for (const name of readdirSync(this.stagingDir)) {
+      const dir = join(this.stagingDir, name)
+      if (name.startsWith('.staging-') && !kept.has(dir)) rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  private async put(staged: StagedPlugin): Promise<InstallResult> {
     const { manifest } = staged
     const id = manifest.id
     const target = join(this.o.pluginsDir, id)

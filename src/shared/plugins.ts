@@ -34,12 +34,12 @@ export type ExtensionPoint = keyof typeof EXTENSION_POINTS
 export const isExtensionPoint = (value: unknown): value is ExtensionPoint =>
   typeof value === 'string' && Object.hasOwn(EXTENSION_POINTS, value)
 
-/** What the plug-in does on the machine, for the manager to show before the user turns it on. */
+/** What a plug-in says it does on the machine. These are declarations for the user to read, not limits: BrainSpace does not enforce or check them. */
 export const PERMISSIONS = {
-  cards: 'Reads and changes your decks and cards',
-  network: 'Connects to the internet',
-  files: 'Reads and writes files on this computer',
-  programs: 'Runs other programs on this computer'
+  cards: 'Says it reads and changes your decks and cards',
+  network: 'Says it connects to the internet',
+  files: 'Says it reads and writes files on this computer',
+  programs: 'Says it runs other programs on this computer'
 } as const
 
 export type Permission = keyof typeof PERMISSIONS
@@ -329,4 +329,23 @@ export interface InstallResult {
   /** It passed the checks and is on. When not: it is off (a new plug-in) or the old version is back (an update). */
   ok: boolean
   error?: string
+}
+
+/** A plug-in unpacked for the user to look at before it is installed; nothing of it has run. */
+export interface InstallPreview {
+  /** Names the unpacked folder when it is installed or discarded. */
+  token: string
+  id: string
+  name: string
+  version: string
+  author: string
+  description: string
+  permissions: Permission[]
+  extends: ExtensionPoint[]
+  hasBackend: boolean
+  hasUi: boolean
+  /** The installed version this would replace; null for a new plug-in. */
+  installed: { version: string; permissions: Permission[] } | null
+  /** Declared now but not by the installed version; all of them for a new plug-in. */
+  newPermissions: Permission[]
 }

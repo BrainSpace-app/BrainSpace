@@ -1,10 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginNotice } from '../../shared/plugins'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
+import { packFolder } from '../pluginInstall'
 import { PluginManager } from '../pluginManager'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
@@ -20,7 +22,7 @@ const dataDir = (): string => join(root, 'data')
 const pluginsDir = (): string => join(dataDir(), 'plugins')
 const timing = { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 }, hooks: { notify: 600, filter: 600 }, windowMs: 400, requestMs: 3000 }
 
-const create = (): PluginManager =>
+const create = (stagedMs?: number): PluginManager =>
   new PluginManager({
     pluginsDir: pluginsDir(),
     dataDir: dataDir(),
@@ -28,7 +30,7 @@ const create = (): PluginManager =>
     handlers: () => serviceHandlers(service, manager),
     emit: (name, payload) => events.push({ name, payload }),
     mcpEndpoint: () => null,
-    timing
+    timing: stagedMs === undefined ? timing : { ...timing, stagedMs }
   })
 
 beforeEach(() => {
@@ -458,5 +460,118 @@ describe('what the window and the plug-ins ask of each other', () => {
     await start()
     const base64 = Buffer.from('one|1\ntwo|2').toString('base64')
     expect(await manager.callPlugin('fake-hooks', 'import.format', 'lines', 'x.lines', base64)).toMatchObject({ cards: [{ front: 'one', back: '1' }, { front: 'two', back: '2' }] })
+  })
+})
+
+describe('installing after a look', () => {
+  const stagingDir = (): string => join(dataDir(), 'plugin-staging')
+  const staged = (): string[] => (existsSync(stagingDir()) ? readdirSync(stagingDir()) : [])
+  const source = (name: string, as?: string): string => copyFixture(name, join(root, 'sources'), as)
+  const withManifest = (folder: string, change: Record<string, unknown>): void => {
+    const file = join(folder, 'plugin.json')
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), ...change }))
+  }
+
+  it('unpacks a plug-in for a look without running or listing it, and installs it on request', async () => {
+    const preview = await manager.stage(source('fake-hooks'))
+    expect(preview).toMatchObject({
+      id: 'fake-hooks',
+      name: 'Fake hooks',
+      version: '1.0.0',
+      author: 'Tests',
+      permissions: ['cards'],
+      hasBackend: true,
+      hasUi: true,
+      installed: null,
+      newPermissions: ['cards']
+    })
+    expect(preview.token).toMatch(/\S{16,}/)
+    expect(preview.extends).toContain('study.outcome')
+    expect(manager.list()).toEqual([])
+    expect(manager.has('study.outcome')).toBe(false)
+    expect(existsSync(join(pluginsDir(), 'fake-hooks'))).toBe(false)
+    expect(log('fake-hooks')).toBe('')
+    expect(staged()).toHaveLength(1)
+
+    const result = await manager.installStaged(preview.token)
+    expect(result).toMatchObject({ ok: true, updated: false, id: 'fake-hooks' })
+    expect(info('fake-hooks')).toMatchObject({ enabled: true })
+    expect(manager.has('study.outcome')).toBe(true)
+    expect(staged()).toEqual([])
+  })
+
+  it('stages a .bsplugin file and the bytes of an archive', async () => {
+    const folder = source('ui-only')
+    const file = join(root, 'ui-only.bsplugin')
+    writeFileSync(file, packFolder(folder))
+    expect((await manager.stage(file)).id).toBe('ui-only')
+    expect((await manager.stage(packFolder(folder))).id).toBe('ui-only')
+  })
+
+  it('removes the unpacked folder when the user cancels, and a token works once', async () => {
+    const { token } = await manager.stage(source('fake-hooks'))
+    manager.discardStaged(token)
+    expect(staged()).toEqual([])
+    expect(manager.list()).toEqual([])
+    expect((await manager.installStaged(token)).error).toContain('no longer waiting')
+    expect(existsSync(join(pluginsDir(), 'fake-hooks'))).toBe(false)
+    manager.discardStaged(token)
+  })
+
+  it('refuses an unknown token with a clear error and installs nothing', async () => {
+    const result = await manager.installStaged('not-a-token')
+    expect(result).toMatchObject({ ok: false, error: 'This plug-in is no longer waiting to be installed. Choose it again.' })
+    expect(manager.list()).toEqual([])
+  })
+
+  it('throws for what is no plug-in, and leaves nothing unpacked', async () => {
+    await expect(manager.stage(new Uint8Array([1, 2, 3]))).rejects.toThrow('cannot be unpacked')
+    await expect(manager.stage(zipSync({ 'readme.txt': new Uint8Array([1]) }))).rejects.toThrow('no plugin.json')
+    await expect(manager.stage(join(root, 'nothing-here'))).rejects.toThrow()
+    expect(staged()).toEqual([])
+  })
+
+  it('tells an update what it replaces and which permissions are new', async () => {
+    const folder = source('fake-hooks')
+    await manager.install(folder)
+    withManifest(folder, { version: '2.0.0', permissions: ['cards', 'network', 'programs'] })
+    const preview = await manager.stage(folder)
+    expect(preview.installed).toEqual({ version: '1.0.0', permissions: ['cards'] })
+    expect(preview.newPermissions).toEqual(['network', 'programs'])
+    expect(info('fake-hooks').version).toBe('1.0.0')
+    const result = await manager.installStaged(preview.token)
+    expect(result).toMatchObject({ ok: true, updated: true, previousVersion: '1.0.0', version: '2.0.0' })
+  })
+
+  it('rolls a staged update back when it fails its checks', async () => {
+    await manager.install(source('fake-hooks'))
+    const broken = source('fake-hooks', 'fake-hooks-v2')
+    withManifest(broken, { version: '2.0.0' })
+    const main = readFileSync(join(broken, 'main.mjs'), 'utf8')
+    writeFileSync(join(broken, 'main.mjs'), main.replace(/'study\.beforeAnswer': .*/, "'study.beforeAnswer': () => { throw new Error('v2 is broken') },"))
+    const { token } = await manager.stage(broken)
+    const result = await manager.installStaged(token)
+    expect(result).toMatchObject({ ok: false, updated: true, previousVersion: '1.0.0' })
+    expect(info('fake-hooks')).toMatchObject({ version: '1.0.0', enabled: true })
+  })
+
+  it('removes a staged plug-in nobody decided on, after a while', async () => {
+    manager.stop()
+    manager = create(40)
+    const { token } = await manager.stage(source('fake-hooks'))
+    expect(staged()).toHaveLength(1)
+    await vi.waitFor(() => expect(staged()).toEqual([]))
+    expect((await manager.installStaged(token)).ok).toBe(false)
+  })
+
+  it('removes unpacked folders at stop and those left from an earlier run at start', async () => {
+    mkdirSync(join(stagingDir(), '.staging-old'), { recursive: true })
+    writeFileSync(join(stagingDir(), '.staging-old', 'plugin.json'), '{}')
+    await manager.start()
+    expect(staged()).toEqual([])
+    await manager.stage(source('ui-only'))
+    expect(staged()).toHaveLength(1)
+    manager.stop()
+    expect(staged()).toEqual([])
   })
 })

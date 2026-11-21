@@ -1,7 +1,7 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
-import type { InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
+import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
@@ -555,9 +555,14 @@ export interface BrainSpaceApi {
   /** Reads the plug-in's files again and starts it anew (also done by the app when they change). */
   pluginReload(id: string): Promise<void>
   pluginUninstall(id: string, removeData: boolean): Promise<void>
-  /** Install or update from a .bsplugin file or a folder, chosen in a native dialog; null when cancelled. */
-  pluginInstall(): Promise<InstallResult | null>
-  pluginInstallFolder(): Promise<InstallResult | null>
+  /** Unpacks a .bsplugin file, chosen in a native dialog, for the user to look at; nothing of it runs. Null when cancelled. */
+  pluginStage(): Promise<InstallPreview | null>
+  /** The same for a folder. */
+  pluginStageFolder(): Promise<InstallPreview | null>
+  /** Installs or updates with a staged plug-in; it is checked and turned on, or rolled back. */
+  pluginInstall(token: string): Promise<InstallResult>
+  /** Removes a staged plug-in the user did not want. */
+  pluginDiscardStaged(token: string): Promise<void>
   /** The plug-ins turned off that the user has not been told about yet. */
   pluginNotices(): Promise<PluginNotice[]>
   pluginDismissNotice(id: string): Promise<void>

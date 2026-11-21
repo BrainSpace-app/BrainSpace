@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
-import type { InstallResult, PluginInfo } from '../../../shared/plugins'
+import type { InstallPreview, InstallResult, PluginInfo } from '../../../shared/plugins'
 import { setPluginInfos } from '../plugins/info'
 // the shadcn components import their styles through the "@" alias, which the Node test run does not know
 vi.mock('../components/shadcn/alert', async () => (await import('../plugins/shadcnTesting')).alert)
@@ -42,6 +42,22 @@ const failed: PluginInfo = {
   hasBackend: true
 }
 
+const preview: InstallPreview = {
+  token: 'abc123',
+  id: 'voice',
+  name: 'Voice quiz',
+  version: '1.3.0',
+  author: 'Ada',
+  description: 'Study by voice.',
+  permissions: ['cards', 'network'],
+  extends: ['page'],
+  hasBackend: true,
+  hasUi: true,
+  installed: { version: '1.2.0', permissions: ['cards'] },
+  newPermissions: ['network']
+}
+const installed: InstallResult = { id: 'voice', name: 'Voice quiz', version: '1.3.0', updated: true, previousVersion: '1.2.0', ok: true }
+
 let host: HTMLElement
 let root: Root
 let api: Record<string, ReturnType<typeof vi.fn>>
@@ -56,8 +72,10 @@ beforeEach(() => {
     pluginSetEnabled: vi.fn(() => Promise.resolve()),
     pluginReload: vi.fn(() => Promise.resolve()),
     pluginUninstall: vi.fn(() => Promise.resolve()),
-    pluginInstall: vi.fn(() => Promise.resolve(null)),
-    pluginInstallFolder: vi.fn(() => Promise.resolve(null))
+    pluginStage: vi.fn(() => Promise.resolve(null)),
+    pluginStageFolder: vi.fn(() => Promise.resolve(null)),
+    pluginInstall: vi.fn(() => Promise.resolve(installed)),
+    pluginDiscardStaged: vi.fn(() => Promise.resolve())
   }
   window.api = api as unknown as BrainSpaceApi
   setPluginInfos([])
@@ -91,7 +109,10 @@ describe('the plug-in manager', () => {
     expect(text).toContain('Study by voice.')
     expect(text).toContain('A page of its own, for example a new study mode')
     expect(text).toContain('A button on the deck dashboard')
-    expect(text).toContain('Connects to the internet')
+    expect(text).toContain('Says it connects to the internet')
+    expect(text).toContain('What it says it does')
+    expect(text).toContain('BrainSpace does not check or limit it')
+    expect(text).toContain('not harmful ones')
     expect(text).toContain('Turned off: failed its check')
     expect(text).toContain('Plug-in file is valid')
     expect(text).toContain('Starts without crashing')
@@ -122,14 +143,97 @@ describe('the plug-in manager', () => {
     expect(api.pluginUninstall).toHaveBeenCalledWith('voice', true)
   })
 
-  it('shows the result of an install', async () => {
-    const result: InstallResult = { id: 'voice', name: 'Voice quiz', version: '1.3.0', updated: true, previousVersion: '1.2.0', ok: false, error: 'It crashed' }
-    api.pluginInstall.mockResolvedValue(result)
+  it('says that a plug-in without declared permissions is not thereby limited', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, permissions: [] }])
     await show()
-    await act(() => Promise.resolve(button('Install from file').click()))
-    expect(host.textContent).toContain('rolled back')
-    expect(host.textContent).toContain('1.2.0 is still installed')
-    expect(host.textContent).toContain('It crashed')
+    expect(host.textContent).toContain('Declares nothing (not checked)')
+    expect(host.textContent).not.toContain('Nothing beyond its own parts of the app')
+  })
+
+  describe('installing', () => {
+    const dialog = (): HTMLElement => document.querySelector<HTMLElement>('[role="dialog"]')!
+    const inDialog = (text: string): HTMLButtonElement =>
+      [...dialog().querySelectorAll('button')].find((b) => b.textContent === text) as HTMLButtonElement
+    const choose = async (what: 'file' | 'folder' = 'file'): Promise<void> => {
+      await show()
+      await act(() => Promise.resolve(button(`Install from ${what}`).click()))
+    }
+
+    it('shows what was chosen before anything is installed: warning, declarations and what changes', async () => {
+      api.pluginStage.mockResolvedValue(preview)
+      await choose()
+      expect(dialog().getAttribute('aria-label')).toBe('Install Voice quiz 1.3.0?')
+      const text = dialog().textContent ?? ''
+      expect(text).toContain('by Ada')
+      expect(text).toContain('Study by voice.')
+      expect(text).toContain('A plug-in is a program. It can do anything you can do on this computer')
+      expect(text).toContain('Install it only if you trust who made it. BrainSpace cannot check that.')
+      expect(text).toContain('What the plug-in says it does (not checked by BrainSpace)')
+      expect(text).toContain('A page of its own, for example a new study mode')
+      expect(text).toContain('Says it reads and changes your decks and cards')
+      expect(text).toContain('Update from 1.2.0 to 1.3.0')
+      expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('Newly declared: Says it connects to the internet')
+      expect(api.pluginInstall).not.toHaveBeenCalled()
+    })
+
+    it('says so when there is no author, and marks nothing as new for a plug-in that is not an update', async () => {
+      api.pluginStage.mockResolvedValue({ ...preview, author: '', installed: null, newPermissions: ['cards', 'network'] })
+      await choose()
+      expect(dialog().textContent).toContain('No author given')
+      expect(dialog().textContent).not.toContain('Update from')
+      expect(dialog().querySelector('[class*="newlyDeclared"]')).toBeNull()
+    })
+
+    it('stages a folder with the folder button', async () => {
+      api.pluginStageFolder.mockResolvedValue(preview)
+      await choose('folder')
+      expect(api.pluginStage).not.toHaveBeenCalled()
+      expect(dialog()).not.toBeNull()
+    })
+
+    it('removes the unpacked plug-in when the user cancels, and installs nothing', async () => {
+      api.pluginStage.mockResolvedValue(preview)
+      await choose()
+      await act(() => Promise.resolve(inDialog('Cancel').click()))
+      expect(api.pluginDiscardStaged).toHaveBeenCalledWith('abc123')
+      expect(api.pluginInstall).not.toHaveBeenCalled()
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+    })
+
+    it('treats Escape as cancel', async () => {
+      api.pluginStage.mockResolvedValue(preview)
+      await choose()
+      await act(() => Promise.resolve(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))))
+      expect(api.pluginDiscardStaged).toHaveBeenCalledWith('abc123')
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+    })
+
+    it('shows nothing when the file dialog was cancelled', async () => {
+      await choose()
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+      expect(api.pluginDiscardStaged).not.toHaveBeenCalled()
+    })
+
+    it('installs the staged plug-in and shows the result', async () => {
+      api.pluginStage.mockResolvedValue(preview)
+      await choose()
+      await act(() => Promise.resolve(inDialog('Install').click()))
+      expect(api.pluginInstall).toHaveBeenCalledWith('abc123')
+      expect(api.pluginDiscardStaged).not.toHaveBeenCalled()
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+      expect(host.textContent).toContain('Voice quiz was updated from 1.2.0 to 1.3.0.')
+    })
+
+    it('says that a failed update was rolled back', async () => {
+      const result: InstallResult = { ...installed, ok: false, error: 'It crashed' }
+      api.pluginStage.mockResolvedValue(preview)
+      api.pluginInstall.mockResolvedValue(result)
+      await choose()
+      await act(() => Promise.resolve(inDialog('Install').click()))
+      expect(host.textContent).toContain('rolled back')
+      expect(host.textContent).toContain('1.2.0 is still installed')
+      expect(host.textContent).toContain('It crashed')
+    })
   })
 
   it('words each outcome of an install', () => {

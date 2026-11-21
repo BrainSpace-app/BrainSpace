@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { CheckIcon, FileUpIcon, FolderUpIcon, PuzzleIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
-import { CHECK_STEP_LABELS, EXTENSION_POINTS, PERMISSIONS, type InstallResult, type PluginInfo, type PluginStatus } from '../../../shared/plugins'
+import { CHECK_STEP_LABELS, EXTENSION_POINTS, PERMISSIONS, type InstallPreview, type InstallResult, type PluginInfo, type PluginStatus } from '../../../shared/plugins'
 import { HelpLink } from '../components/HelpLink'
+import { InstallPluginDialog } from '../components/InstallPluginDialog'
 import { Modal } from '../components/Modal'
 import { Alert, AlertDescription } from '../components/shadcn/alert'
 import { Button } from '../components/shadcn/button'
@@ -41,6 +42,7 @@ export function Plugins({ notify }: { notify: Notify }) {
   const plugins = usePlugins()
   const run = useRun(notify)
   const [installing, setInstalling] = useState(false)
+  const [preview, setPreview] = useState<InstallPreview | null>(null)
   const [result, setResult] = useState<InstallResult | null>(null)
   const [uninstalling, setUninstalling] = useState<PluginInfo | null>(null)
 
@@ -51,8 +53,8 @@ export function Plugins({ notify }: { notify: Notify }) {
   const install = (folder: boolean): void => {
     setInstalling(true)
     void run(async () => {
-      const done = await (folder ? window.api.pluginInstallFolder() : window.api.pluginInstall())
-      if (done) setResult(done)
+      const staged = await (folder ? window.api.pluginStageFolder() : window.api.pluginStage())
+      if (staged) setPreview(staged)
     }).finally(() => setInstalling(false))
   }
   const message = result && installMessage(result)
@@ -112,6 +114,9 @@ export function Plugins({ notify }: { notify: Notify }) {
         </div>
       )}
 
+      {preview && (
+        <InstallPluginDialog preview={preview} notify={notify} onInstalled={setResult} onClose={() => setPreview(null)} />
+      )}
       {uninstalling && <UninstallDialog plugin={uninstalling} notify={notify} onClose={() => setUninstalling(null)} />}
     </div>
   )
@@ -165,9 +170,10 @@ function PluginRow({ plugin, notify, onUninstall }: { plugin: PluginInfo; notify
           )}
         </div>
         <div>
-          <h3 className={styles.factTitle}>May</h3>
+          <h3 className={styles.factTitle}>What it says it does</h3>
+          <p className={`muted small ${styles.note}`}>Declared by the plug-in; BrainSpace does not check or limit it.</p>
           {plugin.permissions.length === 0 ? (
-            <span className="muted small">Nothing beyond its own parts of the app</span>
+            <span className="muted small">Declares nothing (not checked)</span>
           ) : (
             <ul className={styles.bullets}>
               {plugin.permissions.map((permission) => (
@@ -183,6 +189,7 @@ function PluginRow({ plugin, notify, onUninstall }: { plugin: PluginInfo; notify
           <h3 className={styles.factTitle}>Last check</h3>
           {check && <span className="muted small">{checkTime(check.at)}</span>}
         </div>
+        <p className={`muted small ${styles.note}`}>The checks find plug-ins that crash or break the app, not harmful ones.</p>
         {!check ? (
           <span className="muted small">{plugin.status === 'checking' ? 'Being checked…' : 'Not checked yet'}</span>
         ) : (
