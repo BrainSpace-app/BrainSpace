@@ -194,8 +194,8 @@ ${text}
 }
 
 /**
- * Registers BrainSpace's tools on an MCP server: the external HTTP server's, or an in-process
- * one (chat.ts), which leaves out add_image because it reads files and the web.
+ * Registers BrainSpace's tools on an MCP server: the external HTTP server's, or the internal one that plug-ins can ask
+ * for, which leaves out add_image because it reads files and the web.
  */
 export function registerTools(
   server: Pick<McpServer, 'registerTool'>,
