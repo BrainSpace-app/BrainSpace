@@ -55,7 +55,7 @@ includes its subdecks. As in Anki, a full deck name is written `Parent::Child`: 
 use it, and typing `Semester 1::Math` as a new deck name creates both levels. Databases from before subdecks
 existed are upgraded: deck names containing `::` (from earlier Anki imports) become real subdecks.
 
-The dialog mode is the first plug-in (`plugins/dialog/`, see its README and `specs/plugins.md`); without it nothing of it
+The dialog mode is a plug-in (`plugins/dialog/`, see its README, `docs/plugins.md` and `specs/plugins.md`); without it nothing of it
 appears in the app. Build it with `pnpm plugins:build` (→ `build/plugins/dialog.bsplugin`) and install it in the plug-in
 manager, or put the folder from `node plugins/dialog/build.mjs data/plugins/dialog` into `pnpm dev`'s data folder.
 With it, "Talk" on a deck quizzes you by voice: an OpenAI model (default `gpt-5.4-nano`) words
@@ -66,7 +66,7 @@ The model sees the session's last cards (questions, answers, grades), so each qu
 Say "repeat" or "stop", or type the answer instead. Images on the front show while it asks, and the card with its
 images shows after each answer. When the back has an image, the question asks you to describe it; the model only sees
 images if "Card images" is on in Settings, otherwise you grade yourself (say again, hard, good or easy, or click). Each deck can have its own language, chosen in the dialog; its
-subdecks use it too. The API key is entered in Settings › Dialog mode, stored in the plug-in's own settings (under a name the window never
+subdecks use it too. The API key is entered in Settings › Dialog mode, stored in plain text in the plug-in's own settings (under a name the window never
 receives), and only used by the plug-in's script (`plugins/dialog/src/controller.ts`). The speech recognition is a small Swift
 program (`plugins/dialog/native/speech/`), compiled by the plug-in's build on macOS (Xcode command line tools) and
 shipped inside the plug-in. macOS asks once for the microphone and speech recognition, for "BrainSpace Speech".

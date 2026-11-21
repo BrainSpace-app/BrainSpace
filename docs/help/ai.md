@@ -164,5 +164,6 @@ voices are free.
 - **Your voice is not sent to OpenAI.** The speech recognition is done by macOS, on your Mac for languages
   that support it. For other languages, macOS may use Apple's servers. BrainSpace only sends the recognized
   text to OpenAI.
-- **Your API key** is stored in the plug-in's settings on this computer and only used to talk to OpenAI. The
-  BrainSpace window never sees it.
+- **Your API key** is stored as plain text in the plug-in's settings folder on this computer and only used to talk to OpenAI. The
+  BrainSpace window never sees it, but it is not encrypted: anyone who can read your files can read it. Remove it
+  when you stop using the plug-in.

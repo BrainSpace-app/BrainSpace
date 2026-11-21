@@ -95,6 +95,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `cardGraph.ts` - the card graph: similar cards by their words (TF-IDF) or by embeddings, links and topics, no Electrobun dependency; `similarity.ts` compares embeddings, in worker threads for many cards; `leiden.ts` finds its topics and groups; `graphMemory.ts` keeps topic ids and places between openings
   - `plugins.ts` - the plug-in process: JSON lines over stdin and stdout; `embeddings.ts` caches the embeddings of the plug-ins that have embedding methods, `graphMethods.ts` offers them to the card graph
   - `pluginManager.ts` and the files around it, see [Plug-ins](#plug-ins)
+- `plugins/dialog/` - the dialog mode (a voice quiz with OpenAI), a plug-in, not part of the app; see its README
 - `plugins/embeddings/` - the optional "Meaning" plug-in (Sentence-BERT), not part of the app; see its README
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/shared/rpc.ts`, `wire.ts` - the messages between the main process and the window (bytes as base64)
@@ -116,29 +117,17 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
 
 ## Plug-ins
 
-The contract is in `specs/plugins.md`; the manifest is parsed by `src/shared/plugins.ts`, what a window module may register is typed in `src/shared/pluginUi.ts`, and the functions a script offers are served with `src/shared/pluginBackend.ts`. A plug-in is installed into `<data dir>/plugins/<id>/`; its settings and files are in `<data dir>/plugin-data/<id>/`, apart from its code, and `<data dir>/plugins.json` keeps the user's switch, the latest check and the crash marker.
+How plug-ins work, how to write one, what the checks do and what is not protected (a plug-in is a program with the user's rights, not a sandbox) is in [plugins.md](plugins.md). The contract is in `specs/plugins.md`; the manifest is parsed by `src/shared/plugins.ts`, what a window module may register is typed in `src/shared/pluginUi.ts`, and the functions a script offers are served with `src/shared/pluginBackend.ts`. A plug-in is installed into `<data dir>/plugins/<id>/`; its settings and files are in `<data dir>/plugin-data/<id>/`, apart from its code, and `<data dir>/plugins.json` keeps the user's switch, the latest check and the crash marker. The plug-ins in this repository are `plugins/dialog` and `plugins/embeddings`.
 
 The main process files (none imports Electrobun except `handlers.ts` and `index.ts`, so the tests can use the rest):
 
-- `pluginManager.ts` - `PluginManager`: finds, checks, runs and turns off plug-ins, installs, updates (with rollback) and removes them, and is the app's `Hooks`. `start()` is never waited for and never throws. `watch()` looks every 1.5 s at the size and time of change of each plug-in's `plugin.json`, script, module and styles; a change that holds still for two looks (so a build still writing is not loaded half done) reloads the plug-in (`reload`: read the files again, stop the old process, check, start), a removed folder drops it, and a folder copied in is taken in. A rebuilt plug-in's window module gets a new address (`?v=<version>-<hash of the files>`), so the window loads the new one.
-- `pluginChecks.ts` - what every plug-in goes through each time it loads: its files, its script (`$hello`, a handler for each extension point it declares) and the core on a scratch database with the plug-in's hooks active (decks, cards, studying through `answerCard`, undo, CSV and deck file round trips, its export formats, backup, integrity, its MCP tools). The window's step is reported later (`plugin:uiReport`).
+- `pluginManager.ts` - `PluginManager`: finds, checks, runs and turns off plug-ins, installs, updates (with rollback) and removes them, and is the app's `Hooks`. Installing is two steps: `stage` / `stageFolder` unpack a file or folder into a staging folder and hand the window what it shows in the confirmation (nothing of the plug-in runs), and `install(token)` moves it in, checks and starts it; `discardStaged(token)` drops it. `start()` is never waited for and never throws. `watch()` looks every 1.5 s at the size and time of change of each plug-in's `plugin.json`, script, module and styles; a change that holds still for two looks (so a build still writing is not loaded half done) reloads the plug-in (`reload`: read the files again, stop the old process, check, start), a removed folder drops it, and a folder copied in is taken in. A rebuilt plug-in's window module gets a new address (`?v=<version>-<hash of the files>`), so the window loads the new one.
+- `plugins.ts` - one plug-in's process: JSON lines over stdin and stdout. The script gets an allowlisted environment (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TZ`, temp folders, Windows system variables, `XDG_*`, proxy and SSL certificate variables, `DISPLAY`/Wayland, and `BRAINSPACE_*`), not the app's whole one, so API keys and tokens of the app's environment are not passed on.
+- `pluginChecks.ts` - what every plug-in goes through each time it loads: its files, its script (`$hello`, a handler for each extension point it declares) and the core on a scratch database with the plug-in's hooks active (decks, cards, studying through `answerCard`, undo, CSV and deck file round trips, its export formats, backup, integrity, its MCP tools). The window's step is reported later (`plugin:uiReport`). These checks find plug-ins that crash or break the app, not harmful ones.
 - `pluginHooks.ts` - the hooks over plug-in processes: forgiving in the app (a failing or slow plug-in is skipped, five strikes turn it off), strict in the checks.
 - `hooks.ts`, `coreOps.ts`, `serviceHandlers.ts` - the app asks plug-ins through `Hooks`; the handlers and the checks run the same `answerCard`, `importWithPlugin`, `exportWithPlugin` and so on.
-- `pluginHostApi.ts` - what a script may ask of the app with `backend.host(...)`.
-- `pluginInstall.ts` - unpacking a `.bsplugin` (a zip with `plugin.json` at its top) or a folder into a staging folder, refusing files outside it; `packFolder` makes the archive.
-- `pluginStore.ts`, `pluginTools.ts` - the state file and settings; the plug-ins' MCP tools as zod shapes. `mcp.ts` registers them on the external MCP server and on a second, internal one that starts when a plug-in asks for it. `mediaServer.ts` serves a plug-in's window module and files.
-
-Write a plug-in as a folder with a `plugin.json` (`id` equal to the folder name, `name`, `version`, `main` and/or `ui`, `extends` for what it hooks into, `permissions`) and the files it names. A script is plain JavaScript run by the app's own Bun; bundle `serve` into it:
-
-```js
-import { serve } from './backend.mjs'
-
-const backend = serve({
-  'study.outcome': (outcome) => ({ ...outcome, due: outcome.due + 60_000 }),
-  ping: async () => (await backend.host('invoke', 'decks:list')).length
-})
-```
-
-A window module is one script (an IIFE that sets `BrainSpacePlugin`, with React taken from `window.__brainspaceHost`). Pack the folder with `packFolder` (`zip -r my-plugin.bsplugin .` inside the folder works too) and install it in the plug-in manager, or install the folder itself. A plug-in that fails its checks is installed but off, and an update that fails them is rolled back to the version before it.
+- `pluginHostApi.ts` - what a script may ask of the app with `backend.host(...)`: an allowlist of the app's channels (`settings:get` leaves out the `mcp` setting and other secrets), its own settings and folders, and the internal MCP server. It limits what a script can ask the app, it is not a sandbox.
+- `pluginInstall.ts` - unpacking a `.bsplugin` (a zip with `plugin.json` at its top) or a folder into a staging folder, refusing files outside it and archives with too many or too large files before unpacking; `packFolder` makes the archive.
+- `pluginStore.ts`, `pluginTools.ts` - the state file and settings (plain text in `plugin-data/<id>/settings.json`); the plug-ins' MCP tools as zod shapes. `mcp.ts` registers them on the external MCP server and on a second, internal one that starts when a plug-in asks for it. `mediaServer.ts` serves a plug-in's window module and files.
 
 The tests: `src/main/__tests__/plugin*.test.ts` run the plug-ins in `src/main/__tests__/fixtures/plugins/` (a working one and broken ones that crash, never answer, throw or hang in studying, answer the scheduler with nonsense, and so on) with Node; `pluginFixtures.ts` copies one and adds `backend.mjs`, made from `src/shared/pluginBackend.ts`.

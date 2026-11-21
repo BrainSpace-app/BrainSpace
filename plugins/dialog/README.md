@@ -1,6 +1,6 @@
 # Dialog mode plug-in
 
-Study by talking. The first plug-in, and the reference for how one is made: nothing of the dialog mode is in the app
+Study by talking. A plug-in of this repository, and the reference for how one is made (see [docs/plugins.md](../../docs/plugins.md)): nothing of the dialog mode is in the app
 itself, and without this plug-in there is no Talk button, no menu item and no settings section for it.
 
 BrainSpace reads each due card aloud as a question (worded by an OpenAI model, in the deck's own language), listens to
@@ -9,8 +9,9 @@ that grade. Images on the front are shown; with "Card images" on they are also s
 
 ## What it needs
 
-- An **OpenAI API key** of your own (Settings › Dialog mode). It is kept in the plug-in's settings under `_openaiKey`, which
-  the window never receives. The cards' text goes to OpenAI; your voice stays on the Mac.
+- An **OpenAI API key** of your own (Settings › Dialog mode). It is kept **in plain text** in the plug-in's settings folder
+  on this computer (`<data dir>/plugin-data/dialog/settings.json`) under `_openaiKey`: the window never receives it, but the
+  file is not encrypted. The cards' text goes to OpenAI; your voice stays on the Mac.
 - **macOS** for speech recognition (and for the "System voice" and "macOS voices"). Talk is only offered on a Mac. The helper
   (`native/speech`, Swift) is compiled by the plug-in's build with `swiftc` (Xcode command line tools) and ends up in the
   plug-in as `native/speech/brainspace-speech`; built elsewhere, the plug-in works but reports speech recognition as missing.
@@ -26,7 +27,7 @@ node plugins/dialog/build.mjs data/plugins/dialog   # straight into the data fol
 
 While the app runs, building into its data folder is enough: the app notices that the plug-in's files changed (once they stop changing) and reloads the plug-in, so it need not be uninstalled and installed again. **Reload** in the plug-in manager does the same by hand.
 
-Install `dialog.bsplugin` in the plug-in manager (Settings › Plug-ins). The build uses `plugins/lib/build.mjs`.
+Install `dialog.bsplugin` in the plug-in manager (sidebar › Plug-ins); the manager shows what the plug-in says it does and asks for confirmation first. The build uses `plugins/lib/build.mjs`.
 
 ## Parts
 

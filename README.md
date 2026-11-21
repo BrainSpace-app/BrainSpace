@@ -14,18 +14,21 @@ once there are enough of them (it can be switched off in Settings).
 - Anki `.apkg` and CSV/TSV import, export, database backup and PDF study sheets
 - Plug-ins that extend almost every part of the app, installed, updated, switched off and removed in the plug-in manager;
   each one is checked every time it loads, so a faulty plug-in is turned off and never stops the app or its core features
-- Plug-ins that ship in this repository (not part of the app): voice quizzes on macOS using OpenAI (`plugins/dialog`)
+- Plug-ins that ship in this repository (not part of the app): voice quizzes on macOS using OpenAI (`plugins/dialog`) and card similarity by meaning (`plugins/embeddings`)
 - An optional MCP server for external AI assistants, enabled in Settings
 
 Not yet supported: filtered decks, preview mode and the load balancer.
 
 ## Plug-ins
 
-Plug-ins are installed from the plug-in manager (sidebar › Plug-ins) from a `.bsplugin` file or a folder. They run
-apart from the app: a plug-in's script is its own process, and its window part is checked and isolated, so a
-plug-in that crashes, hangs or breaks studying, cards, the deck list, import/export or the database is turned off
-with a note saying which one and why. See [docs/help/plugins.md](docs/help/plugins.md) for using them and
-[specs/plugins.md](specs/plugins.md) and [docs/development.md](docs/development.md) for writing them.
+Plug-ins are installed from the plug-in manager (sidebar › Plug-ins) from a `.bsplugin` file or a folder; the manager
+shows what a plug-in says it does and asks for confirmation before anything is installed or run. A plug-in's script
+runs in its own process, its settings and files are in their own folder, and every time a plug-in loads it is checked,
+so a plug-in that crashes, hangs or breaks studying, cards, the deck list, import/export or the database is turned off
+with a note saying which one and why. This is not a sandbox: a plug-in is a program that can do anything the user can
+do, the checks do not find harmful plug-ins, and plug-ins should only be installed from people you trust. See
+[docs/plugins.md](docs/plugins.md) for how they work and how to write one, [docs/help/plugins.md](docs/help/plugins.md)
+for using them, and [specs/plugins.md](specs/plugins.md) for the contract.
 
 ```sh
 pnpm plugins:build   # build/plugins/<id>.bsplugin for each plug-in in plugins/
