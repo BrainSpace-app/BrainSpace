@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
 import { PluginManager } from '../pluginManager'
-import { packFolder, readManifest } from '../pluginInstall'
+import { packFolder, readManifest, stageArchive } from '../pluginInstall'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
 import { copyFixture } from './pluginFixtures'
@@ -175,5 +175,50 @@ describe('uninstall', () => {
     mkdirSync(join(dataDir(), 'keep'), { recursive: true })
     await expect(manager.uninstall('../keep', true)).rejects.toThrow('not installed')
     expect(existsSync(join(dataDir(), 'keep'))).toBe(true)
+  })
+})
+
+describe('archive limits', () => {
+  const manifest = new TextEncoder().encode(JSON.stringify({ id: 'x', name: 'X', version: '1.0.0', ui: 'ui.js' }))
+  const staging = (): string => join(root, 'staging')
+
+  it('refuses a zip bomb from the sizes in its directory, without inflating anything', () => {
+    const zip = zipSync({ 'plugin.json': manifest, 'ui.js': new Uint8Array(64) })
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength)
+    let patched = 0
+    for (let i = 0; i + 46 <= zip.length; i++) {
+      if (view.getUint32(i, true) === 0x02014b50) {
+        view.setUint32(i + 24, 700_000_000, true)
+        patched++
+      }
+    }
+    expect(patched).toBe(2)
+    const started = Date.now()
+    expect(() => stageArchive(zip, staging())).toThrow('The plug-in is too large')
+    expect(Date.now() - started).toBeLessThan(500)
+    expect(existsSync(staging()) ? readdirSync(staging()) : []).toEqual([])
+  })
+
+  it('refuses a real archive that expands past the limit before unpacking it', () => {
+    const zip = zipSync({ 'plugin.json': manifest, 'big.bin': new Uint8Array(3_000_000) })
+    expect(zip.length).toBeLessThan(20_000)
+    expect(() => stageArchive(zip, staging(), { maxBytes: 1_000_000, maxFiles: 10 })).toThrow('The plug-in is too large')
+  })
+
+  it('adds up the sizes of many small files', () => {
+    const files: Record<string, Uint8Array> = { 'plugin.json': manifest }
+    for (let i = 0; i < 10; i++) files[`f${i}.bin`] = new Uint8Array(1000)
+    expect(() => stageArchive(zipSync(files), staging(), { maxBytes: 5000, maxFiles: 100 })).toThrow('The plug-in is too large')
+  })
+
+  it('refuses an archive with too many files', () => {
+    const files: Record<string, Uint8Array> = { 'plugin.json': manifest }
+    for (let i = 0; i < 20; i++) files[`f${i}.txt`] = new Uint8Array(1)
+    expect(() => stageArchive(zipSync(files), staging(), { maxBytes: 1_000_000, maxFiles: 10 })).toThrow('The plug-in has too many files')
+  })
+
+  it('still unpacks an archive within the limits', () => {
+    const staged = stageArchive(zipSync({ 'plugin.json': manifest, 'ui.js': new Uint8Array(10) }), staging(), { maxBytes: 1000, maxFiles: 2 })
+    expect(staged.manifest.id).toBe('x')
   })
 })

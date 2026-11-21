@@ -12,6 +12,13 @@ export const PLUGIN_EXTENSION = 'bsplugin'
 const MAX_BYTES = 600_000_000
 const MAX_FILES = 20_000
 
+export interface ArchiveLimits {
+  maxBytes: number
+  maxFiles: number
+}
+
+class TooBig extends Error {}
+
 export interface StagedPlugin {
   manifest: PluginManifest
   /** The folder with the plug-in's files, ready to be moved in. */
@@ -36,17 +43,31 @@ function manifestRoot(names: string[]): string {
 }
 
 /** Unpacks the archive into a new folder inside `stagingRoot`, refusing paths that lead out of it. */
-export function stageArchive(archive: Uint8Array, stagingRoot: string): StagedPlugin {
+export function stageArchive(archive: Uint8Array, stagingRoot: string, limits: ArchiveLimits = { maxBytes: MAX_BYTES, maxFiles: MAX_FILES }): StagedPlugin {
   mkdirSync(stagingRoot, { recursive: true })
   let files: Record<string, Uint8Array>
+  let count = 0
+  let declared = 0
   try {
-    files = unzipSync(archive, { filter: (f) => !f.name.endsWith('/') })
-  } catch {
-    throw new Error('This file is not a plug-in: it cannot be unpacked')
+    // the sizes in the archive's directory are known before an entry is inflated: a small zip that expands to
+    // gigabytes is refused here, not after it filled the memory
+    files = unzipSync(archive, {
+      filter: (f) => {
+        if (f.name.endsWith('/')) return false
+        count += 1
+        declared += f.originalSize
+        if (count > limits.maxFiles) throw new TooBig('The plug-in has too many files')
+        if (f.originalSize > limits.maxBytes || declared > limits.maxBytes) throw new TooBig('The plug-in is too large')
+        return true
+      }
+    })
+  } catch (e) {
+    if (e instanceof TooBig) throw new Error(e.message, { cause: e })
+    throw new Error('This file is not a plug-in: it cannot be unpacked', { cause: e })
   }
   const names = Object.keys(files)
-  if (names.length > MAX_FILES) throw new Error('The plug-in has too many files')
-  if (names.reduce((n, name) => n + files[name].length, 0) > MAX_BYTES) throw new Error('The plug-in is too large')
+  if (names.length > limits.maxFiles) throw new Error('The plug-in has too many files')
+  if (names.reduce((n, name) => n + files[name].length, 0) > limits.maxBytes) throw new Error('The plug-in is too large')
   const prefix = manifestRoot(names)
   const dir = mkdtempSync(join(stagingRoot, '.staging-'))
   try {
