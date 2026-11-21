@@ -33,6 +33,16 @@ export interface Progress {
   total: number
 }
 
+const KEPT_VARIABLES =
+  /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_.*|TZ|TMPDIR|TMP|TEMP|USERPROFILE|APPDATA|LOCALAPPDATA|SystemRoot|SystemDrive|windir|ComSpec|PATHEXT|USERNAME|COMPUTERNAME|HOMEDRIVE|HOMEPATH|ProgramData|ProgramFiles|OS|XDG_.*|(HTTP|HTTPS|NO)_PROXY|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|DISPLAY|WAYLAND_DISPLAY|BRAINSPACE_.*)$/i
+
+/** What a plug-in's script gets of the environment: no tokens or keys. Hygiene, not a sandbox: the script is an ordinary program with the user's rights. */
+export function pluginEnvironment(env: Record<string, string | undefined>, extra: Record<string, string> = {}): Record<string, string> {
+  const kept: Record<string, string> = {}
+  for (const [name, value] of Object.entries(env)) if (value !== undefined && KEPT_VARIABLES.test(name)) kept[name] = value
+  return { ...kept, ...extra }
+}
+
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 
 /**
@@ -196,7 +206,7 @@ export class PluginProcess {
     const child = spawn(this.o.runtime, [main], {
       cwd: this.plugin.dir,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, ...this.o.env }
+      env: pluginEnvironment(process.env, this.o.env)
     })
     this.child = child
     this.stderr = []
