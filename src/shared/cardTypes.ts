@@ -258,8 +258,8 @@ export function parseVariant(value: unknown): Variant {
         const pair = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>
         return { left: str(pair.left, `Pair ${i + 1}, left`), right: str(pair.right, `Pair ${i + 1}, right`) }
       })
-      for (const side of ['left', 'right'] as const)
-        if (new Set(pairs.map((p) => p[side])).size !== pairs.length) throw new Error(`Matching items on the ${side} must differ`)
+      // the right side may repeat ("il libro", "il gatto": both "il"); the left side names the pairs
+      if (new Set(pairs.map((p) => p.left)).size !== pairs.length) throw new Error('Matching items on the left must differ')
       return { type: 'matching', prompt: str(v.prompt, 'The matching task', true), pairs }
     }
     case 'cloze': {
@@ -427,7 +427,10 @@ export function printedAnswer(variant: Variant, seed: string): string {
     case 'trueFalse':
       return variant.correct ? 'True' : 'False'
     case 'matching':
-      return variant.pairs.map((_, i) => `${i + 1} → ${LETTERS[order.indexOf(i)]}`).join(', ')
+      // a right item that comes more than once fits each of its pairs
+      return variant.pairs
+        .map((pair, i) => `${i + 1} → ${order.flatMap((k, at) => (variant.pairs[k].right === pair.right ? [LETTERS[at]] : [])).join('/')}`)
+        .join(', ')
     case 'ordering':
       return variant.steps.map((_, step) => LETTERS[order.indexOf(step)]).join(' → ')
     case 'cloze':
@@ -489,6 +492,10 @@ export type GivenAnswer =
   | { type: 'ordering'; order: number[] }
   | { type: 'typed'; text: string }
 
+/** Whether the left item `left` is connected rightly to the right item of pair `right`: equal right items count alike. */
+export const matches = (variant: Extract<Variant, { type: 'matching' }>, left: number, right: number | null): boolean =>
+  right !== null && variant.pairs[right]?.right === variant.pairs[left].right
+
 /**
  * Checks an answer: right, partly right (more than half of the parts), or wrong. A typed answer that is not a clear
  * match returns null: the user or Claude judges it.
@@ -507,7 +514,7 @@ export function checkAnswer(variant: Variant, given: GivenAnswer): Verdict | nul
       return given.value === variant.correct ? 'right' : 'wrong'
     case 'matching':
       if (given.type !== 'matching') break
-      return share(variant.pairs.filter((_, i) => given.chosen[i] === i).length, variant.pairs.length)
+      return share(variant.pairs.filter((_, i) => matches(variant, i, given.chosen[i])).length, variant.pairs.length)
     case 'cloze': {
       if (given.type !== 'cloze') break
       const gaps = clozeGaps(variant.text)

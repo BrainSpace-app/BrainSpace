@@ -175,6 +175,18 @@ describe('checking answers', () => {
     expect(checkAnswer(v, { type: 'trueFalse', value: true })).toBe('wrong')
   })
 
+  it('takes a matching task whose right items repeat, and counts equal ones alike', () => {
+    const articles = parseVariant({ type: 'matching', prompt: 'Article', pairs: [{ left: 'libro', right: 'il' }, { left: 'gatto', right: 'il' }, { left: 'casa', right: 'la' }] })
+    expect(articles.type).toBe('matching')
+    if (articles.type !== 'matching') return
+    expect(checkAnswer(articles, { type: 'matching', chosen: [1, 0, 2] })).toBe('right')
+    expect(checkAnswer(articles, { type: 'matching', chosen: [2, 0, 1] })).toBe('wrong')
+    expect(() => parseVariant({ type: 'matching', pairs: [{ left: 'a', right: '1' }, { left: 'a', right: '2' }] })).toThrow(/left must differ/)
+    const order = printOrder(articles, 'seed')
+    const both = order.flatMap((k, at) => (k < 2 ? ['ABC'[at]] : [])).join('/')
+    expect(printedAnswer(articles, 'seed').split(', ').slice(0, 2)).toEqual([`1 → ${both}`, `2 → ${both}`])
+  })
+
   it('checks matching by the pairs connected right', () => {
     expect(checkAnswer(matching, { type: 'matching', chosen: [0, 1, 2] })).toBe('right')
     expect(checkAnswer(matching, { type: 'matching', chosen: [0, 1, null] })).toBe('partly')
