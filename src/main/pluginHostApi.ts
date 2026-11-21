@@ -1,13 +1,20 @@
 import type { Handlers } from './serviceHandlers'
 import type { PluginSettings } from './pluginStore'
 
-// What a plug-in's script can ask of the app, over its `host` messages (src/shared/pluginBackend.ts). A plug-in only gets
-// the parts of the app's own API that read and change cards, studying and notes; never files, windows or other
-// plug-ins. No Electrobun import.
+// What a plug-in's script can ask of the app, over its `host` messages (src/shared/pluginBackend.ts). The allowlist
+// limits what the script can ask the APP for. It is not a sandbox: the script is an ordinary process with the user's
+// rights (files, network, programs). No Electrobun import.
 
 /** The channels of the app's API a plug-in's script may call. */
 const ALLOWED =
   /^(decks:(list|recent|create|rename|move|setLook|setDashboard|getOptions|setOptions|delete|forget)|cards:(add|update|delete|suspend|reset|move|search|get|intervals|setVariants|addVariants)|study:(session|answer|undo)|stats:(get|heatmap)|undo:change|settings:get|notes:(read|tree|search|backlinks))$/
+
+/** Settings a plug-in does not get to read: the external MCP server's config holds its bearer token. */
+const SECRET_SETTING = /^mcp$|token|secret|password|key$/i
+
+function readableSettings(all: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(all).filter(([key]) => !SECRET_SETTING.test(key)))
+}
 
 export interface McpEndpoint {
   url: string
@@ -35,7 +42,8 @@ export function hostHandler(id: string, ctx: HostContext): HostHandler {
         if (typeof channel !== 'string' || !ALLOWED.test(channel)) throw new Error(`A plug-in may not call ${String(channel)}`)
         const handler = ctx.handlers()[channel]
         if (!handler) throw new Error(`The app does not have ${channel}`)
-        return (handler as (...a: unknown[]) => unknown)(...rest)
+        const result = await (handler as (...a: unknown[]) => unknown)(...rest)
+        return channel === 'settings:get' ? readableSettings(result as Record<string, unknown>) : result
       }
       case 'settings.all':
         return ctx.settings.all(id)
@@ -44,6 +52,7 @@ export function hostHandler(id: string, ctx: HostContext): HostHandler {
         return null
       case 'paths':
         return { data: ctx.settings.dir(id), media: ctx.mediaDir }
+      // the internal MCP server with its whole tool set, so a plug-in that gets this can do whatever those tools do
       case 'mcp':
         return ctx.mcp()
       case 'changed':

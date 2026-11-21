@@ -1,0 +1,81 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { hostHandler, type HostContext, type HostHandler } from '../pluginHostApi'
+import { PluginSettings } from '../pluginStore'
+
+let dir: string
+let calls: string[]
+let ctx: HostContext
+let host: HostHandler
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'brainspace-host-api-'))
+  calls = []
+  const answer = (name: string, value: unknown) => (): unknown => {
+    calls.push(name)
+    return value
+  }
+  ctx = {
+    handlers: () => ({
+      'settings:get': answer('settings:get', {
+        notesFolder: '/notes',
+        recentDecks: [],
+        mcp: { enabled: true, port: 1234, token: 'bearer-secret' },
+        someApiKey: 'sk-1',
+        updateToken: 't'
+      }),
+      'cards:add': answer('cards:add', 7),
+      'settings:set': answer('settings:set', null),
+      'files:open': answer('files:open', null)
+    }),
+    settings: new PluginSettings(join(dir, 'plugin-data')),
+    mediaDir: join(dir, 'media'),
+    mcp: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'internal' }),
+    changed: vi.fn()
+  }
+  host = hostHandler('demo', ctx)
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+describe('hostHandler', () => {
+  it('calls a channel on the allowlist', async () => {
+    expect(await host('invoke', ['cards:add', { front: 'a' }])).toBe(7)
+    expect(calls).toEqual(['cards:add'])
+  })
+
+  it('refuses channels outside the allowlist without calling them', async () => {
+    for (const channel of ['settings:set', 'files:open', 'cards:addX', 'xcards:add', 'cards:add\n', 7]) {
+      await expect(host('invoke', [channel])).rejects.toThrow('A plug-in may not call')
+    }
+    expect(calls).toEqual([])
+  })
+
+  it('does not hand out the external MCP server settings or other secrets with settings:get', async () => {
+    const settings = (await host('invoke', ['settings:get'])) as Record<string, unknown>
+    expect(settings).toEqual({ notesFolder: '/notes', recentDecks: [] })
+  })
+
+  it("keeps a plug-in's own settings per plug-in, with `_` for those the window may not see", async () => {
+    await host('settings.set', ['_secret', 'x'])
+    await host('settings.set', ['shown', 1])
+    expect(await host('settings.all', [])).toEqual({ _secret: 'x', shown: 1 })
+    expect(ctx.settings.visible('demo')).toEqual({ shown: 1 })
+    expect(ctx.settings.all('other')).toEqual({})
+    await host('settings.set', ['shown', null])
+    expect(await host('settings.all', [])).toEqual({ _secret: 'x' })
+  })
+
+  it('refuses setting keys that are not plain names', async () => {
+    for (const key of ['', '_', '1a', '../x', 'a b']) await expect(host('settings.set', [key, 1])).rejects.toThrow('invalid setting')
+  })
+
+  it('answers paths, mcp and changed, and refuses anything else', async () => {
+    expect(await host('paths', [])).toEqual({ data: join(dir, 'plugin-data', 'demo'), media: join(dir, 'media') })
+    expect(await host('mcp', [])).toEqual({ url: 'http://127.0.0.1:1/mcp', token: 'internal' })
+    await host('changed', [])
+    expect(ctx.changed).toHaveBeenCalledOnce()
+    await expect(host('exec', ['ls'])).rejects.toThrow('does not answer')
+  })
+})

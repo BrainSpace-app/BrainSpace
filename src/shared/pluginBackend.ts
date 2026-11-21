@@ -7,7 +7,7 @@ import type { Readable, Writable } from 'node:stream'
 type Handler = (...args: never[]) => unknown
 
 export interface Backend {
-  /** Asks the app for something (see src/main/pluginHost.ts for what it answers). */
+  /** Asks the app for something (see src/main/pluginHostApi.ts for what it answers). */
   host<T = unknown>(name: string, ...args: unknown[]): Promise<T>
   /** Tells the app, and the plug-in's window module, something. */
   emit(name: string, payload?: unknown): void
