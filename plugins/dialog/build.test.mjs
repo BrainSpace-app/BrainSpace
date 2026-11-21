@@ -42,6 +42,7 @@ describe('the built plug-in', () => {
       const hello = await next()
       expect(hello.result.handlers).toEqual(expect.arrayContaining(['status', 'configure', 'setKey', 'question', 'deckLanguage', 'setDeckLanguage', 'grade', 'listen', 'stopListening', 'voice', 'say', 'stopSaying']))
 
+      const speechAvailable = process.platform === 'darwin' && existsSync(join(built.outDir, 'native', 'speech', 'brainspace-speech'))
       send({ id: 2, op: 'call', name: 'status', args: [] })
       let answer = await next()
       while (answer.host) {
@@ -49,7 +50,7 @@ describe('the built plug-in', () => {
         send({ reply: answer.id, result: { _openaiKey: 'sk-abcd1234' } })
         answer = await next()
       }
-      expect(answer).toMatchObject({ id: 2, result: { hasKey: true, keyEnd: '1234', speechAvailable: false } })
+      expect(answer).toMatchObject({ id: 2, result: { hasKey: true, keyEnd: '1234', speechAvailable } })
     } finally {
       child.kill()
     }
