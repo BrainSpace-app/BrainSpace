@@ -355,6 +355,8 @@ kbd {
 .section-extra input[type='search'] { min-width: 0; width: 16rem; padding: 0.4rem 0.7333rem; }
 .section-head .row-menu .icon-button { width: 2rem; height: 2rem; color: var(--muted); border-color: transparent; background: none; }
 .section-body { padding: 0.2rem var(--pad) var(--pad); display: grid; gap: 1.2rem; min-width: 0; }
+/* a folded block keeps its own height, not the height of the open block next to it */
+.dash-section.collapsed { align-self: start; }
 .dash-section.collapsed .section-head { min-height: 3.2rem; }
 .section-note { margin: 0; }
 .hidden-note { margin: -0.5333rem 0.1333rem 0; }
