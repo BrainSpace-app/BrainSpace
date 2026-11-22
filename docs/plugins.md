@@ -113,7 +113,7 @@ version aside first; if the new version fails its checks, the old one is put bac
 
 ### 1.5 The plug-in manager
 
-`src/renderer/src/views/Plugins.tsx`, reached from the sidebar. It lists each plug-in with name, version, author,
+`src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings. It lists each plug-in with name, version, author,
 description, "Hooks into", what the plug-in says it does (its declared permissions), status, an on/off switch,
 **Reload**, **Uninstall…** (with a "delete its data too" choice) and the last check: each step with a tick or cross,
 its duration and the error text, plus errors recorded while running. Notices for turned-off plug-ins appear under the

@@ -21,7 +21,7 @@ Not yet supported: filtered decks, preview mode and the load balancer.
 
 ## Plug-ins
 
-Plug-ins are installed from the plug-in manager (sidebar › Plug-ins) from a `.bsplugin` file or a folder; the manager
+Plug-ins are installed from the plug-in manager (Settings › Plug-ins) from a `.bsplugin` file or a folder; the manager
 shows what a plug-in says it does and asks for confirmation before anything is installed or run. A plug-in's script
 runs in its own process, its settings and files are in their own folder, and every time a plug-in loads it is checked,
 so a plug-in that crashes, hangs or breaks studying, cards, the deck list, import/export or the database is turned off
