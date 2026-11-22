@@ -62,7 +62,9 @@ in any order, any number of times, gives the same document.
     pd: previous due, pl: previous last review, ms: time taken, im: imported, lt: leech tag added, ls: leech
     suspended }`. Reviews are only added, or removed when an answer is undone.
   - `progress`: map of `<card uid>/<device>` → `{ state, due, reps, lastReview, suspended, resetAfter, at }`. Each
-    device writes its own entry; the entry with the newest `at` (epoch ms) is the card's progress.
+    device writes its own entry; the entry with the newest `at` (epoch ms) is the card's progress. `resetAfter` is the
+    uid of the last review before the card was reset (null: it had none); the reviews made after that one, by `t`,
+    count for the card's history.
 
 Times are epoch milliseconds; card states are the JSON the scheduler stores.
 

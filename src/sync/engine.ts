@@ -726,7 +726,12 @@ export class SyncEngine {
       })
       for (const uid of inserted) changed.progress.add(uid)
     }
-    for (const uid of changed.reviews) this.entry('reviews', uid, () => this.placeReview(uid, reviews.get(uid)))
+    for (const uid of changed.reviews) {
+      this.entry('reviews', uid, () => this.placeReview(uid, reviews.get(uid)))
+      // a reset that came after this review could not point at it before it was here
+      const card = readReview(reviews.get(uid))?.c
+      if (card) changed.progress.add(card)
+    }
     if (changed.progress.size) {
       const index = this.progressIndex()
       for (const uid of changed.progress) this.entry('progress', uid, () => this.placeProgress(uid, index.get(uid)?.[0]?.value))

@@ -166,6 +166,11 @@ export interface DeckSnapshot {
 /** Every stored column of a card (`kind` is computed from `state`). */
 const LEGACY_CARD_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
 const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, uid, origin, variants`
+/**
+ * Whether review `r` of card `c` came after the card was last reset: after the review the reset came after, by when
+ * it was made, as reviews synced from other devices get later ids than older ones made here.
+ */
+const SINCE_RESET = `(c.reset_after_review_id = 0 OR (r.reviewed_at, r.id) > (SELECT m.reviewed_at, m.id FROM revlog m WHERE m.id = c.reset_after_review_id))`
 
 export interface CardsSnapshot {
   cards: CardSnapshot[]
@@ -871,7 +876,7 @@ export class Store {
     const state: CardState = { kind: 'new', position: n }
     this.db
       .prepare(`UPDATE cards SET state = ?, due = ?, reps = 0, last_review = NULL,
-        reset_after_review_id = (SELECT IFNULL(MAX(id), 0) FROM revlog WHERE card_id = cards.id) WHERE id = ?`)
+        reset_after_review_id = IFNULL((SELECT id FROM revlog WHERE card_id = cards.id ORDER BY reviewed_at DESC, id DESC LIMIT 1), 0) WHERE id = ?`)
       .run(JSON.stringify(state), now, id)
   }
 
@@ -1027,7 +1032,7 @@ export class Store {
         `SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind, COUNT(*) AS n
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
-           AND r.id > c.reset_after_review_id
+           AND ${SINCE_RESET}
          GROUP BY c.deck_id, kind`
       )
       .all(scope, scope, todayStart) as { deckId: number; kind: CardKind; n: number }[]
@@ -1196,7 +1201,7 @@ export class Store {
       .prepare(
         `SELECT r.card_id AS cardId, r.rating, r.reviewed_at AS at, json_extract(r.state_before, '$.kind') AS kindBefore
          FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE r.id > c.reset_after_review_id AND r.rating BETWEEN 1 AND 4 AND (? IS NULL OR r.card_id = ?)
+         WHERE ${SINCE_RESET} AND r.rating BETWEEN 1 AND 4 AND (? IS NULL OR r.card_id = ?)
          ORDER BY r.card_id, r.reviewed_at, r.id`
       )
       .all(cardId, cardId) as (PastAnswer & { cardId: number })[]
@@ -1214,7 +1219,7 @@ export class Store {
     const row = this.db
       .prepare(
         `SELECT COUNT(*) AS n FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE r.id > c.reset_after_review_id AND r.rating BETWEEN 1 AND 4`
+         WHERE ${SINCE_RESET} AND r.rating BETWEEN 1 AND 4`
       )
       .get() as { n: number }
     return row.n

@@ -252,6 +252,25 @@ describe('studying', () => {
     // the history stays
     expect(reviews(a)).toBe(1)
   })
+
+  it('does not count a review made before a reset that arrives after it', async () => {
+    const [a, b] = await pair()
+    const c = device('c')
+    await settle(a, b, c)
+    now += MIN
+    c.service.answer(cardId(c, 'DNA'), 3)
+    c.engine.flush()
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 3)
+    b.service.resetCards([cardId(b, 'DNA')])
+    await b.sync()
+    await a.sync()
+    await c.sync()
+    await a.sync()
+    expect(reviews(a)).toBe(2)
+    expect(a.store.answerCount()).toBe(0)
+    expect(a.service.getCard(cardId(a, 'DNA'))).toMatchObject({ kind: 'new', reps: 0 })
+  })
 })
 
 describe('progress changed on two devices', () => {
