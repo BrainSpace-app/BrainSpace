@@ -49,7 +49,8 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `panel` | window | a panel beside the page with a top-bar toggle |
 | `dashboard.block`, `deck.action`, `deck.menu`, `card.menu` | window | blocks, buttons and menu items on decks and cards |
 | `editor.toolbar` | window | a tool in the card editor (selected text, replace selection, insert HTML) |
-| `card.render` | window | changes how a card side is shown (the output is sanitized afterwards) |
+| `note.toolbar` | window | a tool in the notes editor (the note's text, selected text, replace selection, insert text) |
+| `card.render` | window | changes how a card side is shown; may return a promise (the output is sanitized afterwards) |
 | `settings` | window | a plug-in's own settings section |
 | `menu.item` | window | an item in the app's **Plug-ins** menu, declared in the manifest, with an optional shortcut (1.10) |
 | `study.rating` | script | may change the rating (1 to 4) of an answer before it is recorded |
@@ -394,7 +395,8 @@ when the app changes; keep such use small and in one place.
 | `deck.menu` | `register.deckMenu` | `{ id, label, visible?(deck), onClick(deck, host) }` |
 | `card.menu` | `register.cardMenu` | `{ id, label, onClick(card, host) }` |
 | `editor.toolbar` | `register.editorTool` | `{ id, label, icon, run(editor, host) }` with `editor.selectedText()`, `replaceSelection(text)`, `insertHtml(html)` |
-| `card.render` | `register.cardRenderer` | `(html, { side, cardId }) => html`; synchronous and fast; the result is sanitized afterwards |
+| `note.toolbar` | `register.noteTool` | `{ id, label, icon, run(editor, host) }` with `editor.path`, `text()`, `selectedText()`, `replaceSelection(text)`, `insertText(text)` (Markdown source of the open note) |
+| `card.render` | `register.cardRenderer` | `(html, { side, cardId }) => html \| Promise<html>`; the result is sanitized afterwards |
 | `settings` | `register.settings` | `{ id, title, render({ host }) }`; the app draws the titled panel around it, so render only the content |
 | `menu.item` | `register.menuItem` | `{ id, run(host) }` for an item declared in the manifest's `menuItems` (1.10) |
 
