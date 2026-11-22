@@ -248,8 +248,9 @@ export function Settings({
 
             {section === 'data' && (
               <>
+                {/* the notes folder and the update check need the desktop app */}
                 {!isMobile && <NotesSettings notify={notify} />}
-                <UpdateSettings />
+                {!isMobile && <UpdateSettings />}
                 <SettingsSection title="Your data">
                   <p className={fieldStyles.description}>
                     {isMobile
