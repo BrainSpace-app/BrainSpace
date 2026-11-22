@@ -74,6 +74,10 @@ it builds on shows **Needed by: …**.
   themselves when it works again. **Uninstall…** tells you which ones will stop.
 - Plug-ins that need each other cannot work. They are all turned off, and a notice says so.
 
+A plug-in can be told when cards or decks are added, changed or deleted, when BrainSpace has started it, when you open a deck
+and when you finish studying, so that it can react. These messages name the card or deck; they do not contain what is
+written on your cards. Like everything a plug-in does, this is up to the plug-in: see
+[Install only from people you trust](help:plugins#install-only-from-people-you-trust).
 
 ## Checks
 
@@ -84,6 +88,8 @@ Every time a plug-in loads, BrainSpace checks that it
 3. does not break the core: adding and editing cards, studying, CSV and deck file import and export and the
    database still work with it, tried on a scratch copy and never on your decks, and
 4. loads in the window without an error.
+
+A plug-in that needs others is checked once they work.
 
 These checks protect against plug-ins that crash or break features. They do not tell whether a plug-in is safe or
 harmful: the scratch copy keeps your decks out of the test, but it is no protection against a plug-in that wants to
