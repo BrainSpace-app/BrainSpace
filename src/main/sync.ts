@@ -166,7 +166,8 @@ export class SyncController {
       target: stored?.target ?? null,
       vault: stored?.vault ?? null,
       lastSync: stored?.lastSync ?? null,
-      encrypted: stored?.encrypted
+      encrypted: stored?.encrypted,
+      local: stored?.local ?? null
     }
     this.keychain = stored?.keychain === true && !!deps.secrets
     this.secretsLoaded = this.keychain ? this.loadSecrets() : Promise.resolve()

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -198,6 +198,26 @@ describe('sync in the app', () => {
       await b.sync.connect({ target: folder(), password: 'correct horse battery' })
       expect(fronts(b)).toEqual(['after the start', 'secret'])
     }
+  })
+
+  it('unlocks after a start without a keychain while the target cannot be reached', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    await a.sync.stop()
+
+    const again = device('a')
+    await again.sync.stop()
+    expect(JSON.stringify(again.service.settings()[SYNC_SETTING])).toContain('"local":{"keys"')
+    const away = `${cloud}-away`
+    renameSync(cloud, away)
+    writeFileSync(cloud, 'not a folder any more')
+    const later = device('a')
+    later.service.addCard({ deckId: 1, front: 'offline', back: 'x', tags: '' })
+    expect(await later.sync.unlock({ password: 'correct horse battery', webdavPassword: null })).toMatchObject({ locked: null, state: 'error' })
+    rmSync(cloud)
+    renameSync(away, cloud)
+    expect((await later.sync.now()).error).toBeNull()
   })
 
   it('moves secrets that older settings hold into a keychain that appears', async () => {
