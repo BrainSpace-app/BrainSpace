@@ -134,6 +134,7 @@ export const api: BrainSpaceApi = {
   chooseNotesFolder: call('notes:chooseFolder'),
   noteTree: call('notes:tree'),
   readNote: call('notes:read'),
+  noteDates: call('notes:dates'),
   writeNote: call('notes:write'),
   createNote: call('notes:createNote'),
   createNoteFolder: call('notes:createFolder'),
