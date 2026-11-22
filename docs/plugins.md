@@ -383,7 +383,7 @@ when the app changes; keep such use small and in one place.
 | `study.outcome` | `{ cardId, due, intervalDays }` | null for no change, or `{ due }`, `{ intervalDays }` and `{ suspend: true }` (alone or together); see "Answers to the study points" below |
 | `study.judgeTypedAnswer` | `(question, expected, given)` | `{ verdict: "right" \| "partly" \| "wrong", feedback }` |
 | `cards.suggestVariants` | `(front, back, types)` | `{ variants: [...] }` of the card types in `src/shared/cardTypes.ts`; invalid ones are dropped |
-| `import.format` | `(formatId, fileName, base64)` | `{ deck?: "Path::Of::Deck", cards: [{ front, back, tags? }] }` |
+| `import.format` | `(formatId, fileName, base64)` | `{ deck?: "Path::Of::Deck", cards: [{ front, back, tags?, variants?, progress? }], images?: [{ name, base64 }] }`; see "What an import may carry" below |
 | `export.format` | `(formatId, cards)` | `{ content, base64? }` (UTF-8 text, or base64 for binary) |
 | `mcp.tool` | `(toolName, args)` | text or any JSON value; an error becomes a tool error |
 | `cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `study.ended` | one payload object, see 1.8 | nothing (the answer is ignored) |
