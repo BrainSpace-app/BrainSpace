@@ -22,7 +22,8 @@ const readNotes = (stored: unknown): Set<string> =>
 
 type Editing =
   | { kind: 'deck'; parentId: number | null; folder?: string }
-  | { kind: 'note' | 'folder'; folder: string }
+  /** `space`: the new folder becomes a space right away. */
+  | { kind: 'note' | 'folder'; folder: string; space?: boolean }
   | { kind: 'rename'; path: string }
   | null
 
@@ -62,7 +63,9 @@ export function ContentTree({
   notify,
   newDeckRequest,
   newNoteRequest = 0,
-  newFolderRequest = 0
+  newFolderRequest = 0,
+  newSpaceRequest = 0,
+  onCreateSpace
 }: {
   decks: DeckInfo[]
   activeDeckId: number | null | undefined
@@ -95,6 +98,10 @@ export function ContentTree({
   newNoteRequest?: number
   /** Bumped by the sidebar's New folder button. */
   newFolderRequest?: number
+  /** Bumped by the sidebar's New space button. */
+  newSpaceRequest?: number
+  /** Makes a new folder a space. */
+  onCreateSpace?: (path: string) => void
 }) {
   const [notes, setNotes] = useState<NoteEntry[]>([])
   const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
@@ -154,6 +161,8 @@ export function ContentTree({
   useRequest(newNoteRequest, openTopNoteForm)
   const openTopFolderForm = useCallback(() => setEditing({ kind: 'folder', folder: '' }), [])
   useRequest(newFolderRequest, openTopFolderForm)
+  const openTopSpaceForm = useCallback(() => setEditing({ kind: 'folder', folder: '', space: true }), [])
+  useRequest(newSpaceRequest, openTopSpaceForm)
 
   const toggleDecks = useCallback(
     (ids: number[], open: boolean): void =>
@@ -245,12 +254,13 @@ export function ContentTree({
       onOpenDeck(deck.id)
     })
 
-  const createNote = (kind: 'note' | 'folder', folder: string, name: string): void =>
+  const createNote = (kind: 'note' | 'folder', folder: string, name: string, space = false): void =>
     void run(async () => {
       const path = kind === 'note' ? await window.api.createNote(folder, name) : await window.api.createNoteFolder(folder, name)
       setEditing(null)
       await reloadNotes()
       if (kind === 'note') onOpenNote(path)
+      else if (space && onCreateSpace) onCreateSpace(path)
       else toggleFolders([path], true)
     })
 
@@ -475,7 +485,9 @@ export function ContentTree({
         ? 'Deck name, Enter to add'
         : current.kind === 'note'
           ? 'Note name, Enter to add'
-          : 'Folder name, Enter to add'
+          : current.space
+            ? 'Space name, Enter to add'
+            : 'Folder name, Enter to add'
     return (
       <NameForm
         key={`new-${current.kind}`}
@@ -483,7 +495,7 @@ export function ContentTree({
         style={{ paddingLeft: indent(depth) + 20 }}
         placeholder={placeholder}
         onSubmit={(name) =>
-          current.kind === 'deck' ? createDeck(name, current.parentId, current.folder) : createNote(current.kind, current.folder, name)
+          current.kind === 'deck' ? createDeck(name, current.parentId, current.folder) : createNote(current.kind, current.folder, name, current.space)
         }
         onCancel={() => setEditing(null)}
       />

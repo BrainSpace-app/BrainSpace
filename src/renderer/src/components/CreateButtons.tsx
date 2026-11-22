@@ -1,13 +1,24 @@
-import { FileText, Folder, Layers, Plus } from 'lucide-react'
+import { FileText, Folder, Layers, Plus, SquareDashedMousePointer } from 'lucide-react'
 import styles from '../css/CreateButtons.module.css'
 import { Button } from './shadcn/button'
 
-/** Three large buttons at the foot of the sidebar: a new deck, a new note, a new folder. */
-export function CreateButtons({ onDeck, onNote, onFolder }: { onDeck: () => void; onNote: () => void; onFolder: () => void }) {
+/** Large buttons at the foot of the sidebar: a new deck, note, folder or space. */
+export function CreateButtons({
+  onDeck,
+  onNote,
+  onFolder,
+  onSpace
+}: {
+  onDeck: () => void
+  onNote: () => void
+  onFolder: () => void
+  onSpace?: () => void
+}) {
   const items = [
     { label: 'Deck', Icon: Layers, onClick: onDeck, title: 'New deck' },
     { label: 'Note', Icon: FileText, onClick: onNote, title: 'New note' },
-    { label: 'Folder', Icon: Folder, onClick: onFolder, title: 'New folder' }
+    { label: 'Folder', Icon: Folder, onClick: onFolder, title: 'New folder' },
+    ...(onSpace ? [{ label: 'Space', Icon: SquareDashedMousePointer, onClick: onSpace, title: 'New space' }] : [])
   ]
   return (
     <div className={styles.bar} role="group" aria-label="Create">

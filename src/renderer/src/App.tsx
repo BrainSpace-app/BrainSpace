@@ -6,7 +6,7 @@ import { SquareDashedMousePointer } from 'lucide-react'
 import { notesChanged } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
-import { readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
+import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
@@ -580,6 +580,10 @@ export function App() {
           favoriteSpaces={shownFavorites}
           onStudyDeck={(id) => go({ page: 'study', id })}
           onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
+          onCreateSpace={(path) => {
+            setSpaces((now) => ({ ...now, [path]: generateSpace([], spaceDefaults) }))
+            openFolder(path)
+          }}
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
           onNoteMoved={noteMoved}

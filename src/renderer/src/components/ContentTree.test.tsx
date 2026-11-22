@@ -167,6 +167,8 @@ async function showTree(
     newFolderRequest?: number
     onOpenFolder?: (path: string) => void
     spaceFolders?: ReadonlySet<string>
+    newSpaceRequest?: number
+    onCreateSpace?: (path: string) => void
   } = {}
 ) {
   const onOpenDeck = vi.fn()
@@ -196,6 +198,8 @@ async function showTree(
           newFolderRequest={opts.newFolderRequest ?? 0}
           onOpenFolder={opts.onOpenFolder}
           spaceFolders={opts.spaceFolders}
+          newSpaceRequest={opts.newSpaceRequest ?? 0}
+          onCreateSpace={opts.onCreateSpace}
         />
       )
     })
@@ -225,6 +229,18 @@ async function submitName(name: string): Promise<void> {
 }
 
 describe('ContentTree', () => {
+  it('makes a new folder a space when it comes from the New space button', async () => {
+    const onCreateSpace = vi.fn()
+    const opts: { newSpaceRequest: number; onCreateSpace: (path: string) => void } = { newSpaceRequest: 0, onCreateSpace }
+    const { rerender } = await showTree(opts)
+    opts.newSpaceRequest = 1
+    rerender()
+    await settle()
+    expect(host.querySelector<HTMLInputElement>('form input')!.placeholder).toBe('Space name, Enter to add')
+    await submitName('Chemistry')
+    expect(onCreateSpace).toHaveBeenCalledWith('Chemistry')
+  })
+
   it('frames an open space with what is in it, and opens its page on a click', async () => {
     const onOpenFolder = vi.fn()
     await showTree({ onOpenFolder, spaceFolders: new Set(['Neuroscience']) })
