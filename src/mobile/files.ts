@@ -11,6 +11,8 @@ import { toBase64 } from './media'
 
 type ToWorker = (channel: string, args: unknown[]) => Promise<unknown>
 
+const ANKI_EXTENSIONS = ['apkg', 'colpkg']
+
 /** A file the user picks with the system's file picker, or null when cancelled. */
 function pickFile(): Promise<File | null> {
   return new Promise((resolve) => {
@@ -24,12 +26,15 @@ function pickFile(): Promise<File | null> {
 }
 
 /** The picked file's bytes, or null when cancelled; throws for a file of another type. */
-async function pickBytes(extension: string, kind: string): Promise<{ name: string; bytes: Uint8Array } | null> {
+async function pickBytes(extensions: string[], kind: string): Promise<{ name: string; bytes: Uint8Array } | null> {
   const file = await pickFile()
   if (!file) return null
-  if (extensionOf(file.name).toLowerCase() !== `.${extension}`) throw new Error(`Choose ${kind} (.${extension})`)
+  const extension = extensionOf(file.name).toLowerCase().slice(1)
+  if (!extensions.includes(extension)) throw new Error(`Choose ${kind} (${extensions.map((e) => `.${e}`).join(', ')})`)
   return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }
 }
+
+const isAnkiPackage = (name: string): boolean => ANKI_EXTENSIONS.includes(extensionOf(name).toLowerCase().slice(1))
 
 const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
 
@@ -45,11 +50,16 @@ const isCancel = (e: unknown): boolean => e instanceof Error && /cancel/i.test(e
 
 /** The `data:` channels the window answers itself. */
 export function fileChannels(toWorker: ToWorker) {
+  const importApkg = (bytes: Uint8Array): Promise<ImportResult> => toWorker('mobile:importApkg', [bytes]) as Promise<ImportResult>
+
   return {
-    'data:openDeckFile': async (fromFinder?: boolean): Promise<DeckFilePreview | null> => {
+    'data:openDeckFile': async (fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null> => {
       if (fromFinder) return null
-      const picked = await pickBytes('bsdeck', 'a deck file')
-      return picked ? ((await toWorker('mobile:openDeckFile', [picked.bytes, picked.name])) as DeckFilePreview) : null
+      // Import deck file takes Anki packages too, as on the desktop
+      const picked = await pickBytes(['bsdeck', ...ANKI_EXTENSIONS], 'a deck file')
+      if (!picked) return null
+      if (isAnkiPackage(picked.name)) return { anki: await importApkg(picked.bytes) }
+      return (await toWorker('mobile:openDeckFile', [picked.bytes, picked.name])) as DeckFilePreview
     },
 
     'data:exportDeckFile': async (deckId: number, options: DeckFileOptions): Promise<ExportResult | null> => {
@@ -67,8 +77,8 @@ export function fileChannels(toWorker: ToWorker) {
     },
 
     'data:importApkg': async (): Promise<ImportResult | null> => {
-      const picked = await pickBytes('apkg', 'an Anki package')
-      return picked ? ((await toWorker('mobile:importApkg', [picked.bytes])) as ImportResult) : null
+      const picked = await pickBytes(ANKI_EXTENSIONS, 'an Anki package')
+      return picked ? importApkg(picked.bytes) : null
     }
   }
 }
