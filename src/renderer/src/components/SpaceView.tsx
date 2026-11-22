@@ -15,6 +15,7 @@ import {
   Folder,
   Image,
   Layers,
+  Network,
   Pencil,
   Plus,
   Puzzle,
@@ -248,6 +249,7 @@ export function SpaceView({
   onForgetAll = () => {},
   onStudyDeck = () => {},
   onStudyFolder = () => {},
+  onGraph = () => {},
   onCardsChanged = () => {},
   onMoved = () => {},
   onOpenDeck,
@@ -281,6 +283,8 @@ export function SpaceView({
   onStudyDeck?: (id: number) => void
   /** Studies the decks of a folder inside the space. */
   onStudyFolder?: (path: string, deckIds: number[]) => void
+  /** Opens the card graph of the space's decks. */
+  onGraph?: (deckIds: number[]) => void
   /** Cards were changed in a module; the decks' numbers are read again. */
   onCardsChanged?: () => void
   /** A note, file or folder got a new path. */
@@ -839,6 +843,11 @@ export function SpaceView({
           <Settings2 /> Space settings
         </Button>
         <span className={styles.spacer} />
+        {cards > 1 && (
+          <Button size="sm" variant="outline" onClick={() => onGraph(allDecks.map((d) => d.id))} title="See which cards of the space are alike, grouped into topics">
+            <Network /> Graph
+          </Button>
+        )}
         <Button
           size="sm"
           variant="outline"

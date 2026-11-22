@@ -51,6 +51,8 @@ type Route =
   | { page: 'study'; id: number }
   /** The decks of a folder or a space, studied together. */
   | { page: 'studyFolder'; path: string; ids: number[] }
+  /** The card graph of a space's decks. */
+  | { page: 'graphFolder'; path: string; ids: number[] }
   /** A page of a plug-in (`register.page`). */
   | { page: 'plugin'; pluginId: string; pageId: string; params: Record<string, unknown> }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
@@ -435,11 +437,12 @@ export function App() {
   const crumbs: Crumb[] = []
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'spaces') crumbs.push({ label: 'Spaces', icon: <SquareDashedMousePointer size={16} /> })
-  else if (route.page === 'note' || route.page === 'folder' || route.page === 'studyFolder') {
+  else if (route.page === 'note' || route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder') {
     const parts = route.path.split('/')
     crumbs.push({ label: 'Notes', icon: <NoteIcon /> }, ...folderCrumbs(route.page === 'note' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
     if (route.page === 'note') crumbs.push({ label: noteName(parts.at(-1)!) })
     if (route.page === 'studyFolder') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
+    if (route.page === 'graphFolder') crumbs.push({ label: 'Card graph' })
   } else {
     const deck = deckOf(route.id)
     const path: DeckInfo[] = []
@@ -532,6 +535,8 @@ export function App() {
         notify={notify}
       />
     )
+  } else if (route.page === 'graphFolder') {
+    content = <CardGraph key={route.path} deckId={route.ids} onEditCard={setEditingCard} onAnswered={() => void reload()} notify={notify} />
   } else if (route.page === 'studyFolder') {
     const { path, ids } = route
     content = (
@@ -574,6 +579,7 @@ export function App() {
         favorite={favorites.includes(route.path)}
         onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
         onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
+        onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
         reloadDecks={reload}
         onMoved={noteMoved}
         onForgetAll={(list) => forgetMany(route.path, list)}
@@ -617,6 +623,7 @@ export function App() {
           favoriteSpaces={shownFavorites}
           onStudyDeck={(id) => go({ page: 'study', id })}
           onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
+          onGraphFolder={(path, ids) => go({ page: 'graphFolder', path, ids })}
           onCreateSpace={(path) => {
             setSpaces((now) => ({ ...now, [path]: generateSpace([], spaceDefaults) }))
             openFolder(path)

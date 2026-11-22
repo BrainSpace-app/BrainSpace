@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { WORDS_METHOD, type CardGraphResult, type CardRecord, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
+import { WORDS_METHOD, type CardGraphResult, type CardRecord, type GraphMethod, type GraphProgress, type GraphScope, type TopicSize } from '../../../shared/api'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
 import { Modal } from '../components/Modal'
@@ -71,7 +71,7 @@ export function CardGraph({
   onAnswered,
   notify
 }: {
-  deckId: number | null
+  deckId: GraphScope
   onEditCard: (card: CardRecord) => void
   /** After a card was answered in practice mode. */
   onAnswered: () => void
@@ -87,10 +87,12 @@ export function CardGraph({
   const [ignoredWords, setIgnoredWords] = useSetting('graphIgnoredWords', readWords)
   const [editingWords, setEditingWords] = useState(false)
   const ignoredKey = ignoredWords.join('\n')
+  // a list of decks is the same graph while it lists the same decks
+  const scopeKey = JSON.stringify(deckId)
   const graph = useLoad(
-    () => window.api.cardGraph(deckId, method, { topicSize, ignoredWords }),
+    () => window.api.cardGraph(JSON.parse(scopeKey) as GraphScope, method, { topicSize, ignoredWords }),
     // the words by their content, not the array
-    [deckId, method, topicSize, ignoredKey],
+    [scopeKey, method, topicSize, ignoredKey],
     notify
   )
   // again after each graph: making one may have downloaded a model, so that method no longer asks
@@ -243,7 +245,7 @@ function GraphCanvas({
   rearranged,
   onOpenCard
 }: {
-  deckId: number | null
+  deckId: GraphScope
   graph: CardGraphResult
   selected: number | null
   bundled: boolean

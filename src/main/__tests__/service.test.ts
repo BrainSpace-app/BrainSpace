@@ -1413,3 +1413,16 @@ describe('studying several decks together', () => {
     expect(service.study([]).item).toBeNull()
   })
 })
+
+describe('the card graph of a space', () => {
+  it('takes the cards of several decks, and remembers its topics apart from each deck', () => {
+    const a = service.createDeck('Verbs', null).id
+    const b = service.createDeck('Nouns', null).id
+    const c = service.createDeck('Other', null).id
+    service.addCard({ deckId: a, front: 'essere', back: 'to be', tags: '' })
+    service.addCard({ deckId: b, front: 'casa', back: 'house', tags: '' })
+    service.addCard({ deckId: c, front: 'elsewhere', back: 'x', tags: '' })
+    expect(service.graphCards([a, b]).map((card) => card.front).sort()).toEqual(['casa', 'essere'])
+    expect(service.graphCards(a).map((card) => card.front)).toEqual(['essere'])
+  })
+})

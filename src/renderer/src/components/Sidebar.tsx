@@ -42,6 +42,7 @@ export function Sidebar({
   favoriteSpaces = [],
   onStudyDeck,
   onStudyFolder,
+  onGraphFolder,
   onCreateSpace,
   spacesOpen = false,
   onSpaces = () => {},
@@ -84,6 +85,7 @@ export function Sidebar({
   onUnspace?: (path: string) => void
   onStudyDeck?: (id: number) => void
   onStudyFolder?: (path: string, deckIds: number[]) => void
+  onGraphFolder?: (path: string, deckIds: number[]) => void
   /** Makes a new folder a space and opens it. */
   onCreateSpace?: (path: string) => void
   /** The spaces kept at the top. */
@@ -294,6 +296,7 @@ export function Sidebar({
             onUnspace={onUnspace}
             onStudyDeck={onStudyDeck}
             onStudyFolder={onStudyFolder}
+            onGraphFolder={onGraphFolder}
             onNoteMoved={onNoteMoved}
             onDeleteDeck={onDeleteDeck}
             onForgetDeck={onForgetDeck}

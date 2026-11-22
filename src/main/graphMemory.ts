@@ -76,4 +76,9 @@ export function keepTopicIds<G extends CardGraph>(graph: G, memory: GraphMemory 
 }
 
 /** The key a graph is remembered by: its deck (or all decks) and how its cards were compared. */
-export const memoryKey = (deckId: number | null, method: string): string => `${deckId ?? 'all'}:${method}`
+/** Where a graph is remembered: per deck, per set of decks (a space), or for all decks. */
+export const memoryKey = (deckId: number | readonly number[] | null, method: string): string => {
+  if (deckId === null) return `all:${method}`
+  if (typeof deckId === 'number') return `${deckId}:${method}`
+  return `decks ${[...deckId].sort((a, b) => a - b).join(',')}:${method}`
+}

@@ -1,4 +1,4 @@
-import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Plus, SquareDashedMousePointer } from 'lucide-react'
+import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus, SquareDashedMousePointer } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, decksBelow, type ContentNode } from '../../../shared/folders'
@@ -52,6 +52,7 @@ export function ContentTree({
   onUnspace,
   onStudyDeck,
   onStudyFolder,
+  onGraphFolder,
   onOpenDeck,
   onOpenNote,
   onOpenFolder,
@@ -83,6 +84,8 @@ export function ContentTree({
   onStudyDeck?: (id: number) => void
   /** Studies the decks of a folder or a space together. */
   onStudyFolder?: (path: string, deckIds: number[]) => void
+  /** Opens the card graph of a space's decks. */
+  onGraphFolder?: (path: string, deckIds: number[]) => void
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
   /** Opens the page that lists everything in a folder. */
@@ -663,6 +666,17 @@ export function ContentTree({
               </div>
               {node.kind === 'deck' && open && newForm((e) => e.kind === 'deck' && e.parentId === node.deck.id, depth + 1)}
               {node.kind === 'folder' && open && newForm((e) => e.folder === node.entry.path, depth + 1)}
+              {isSpace(node) && open && onGraphFolder && node.kind === 'folder' && decksBelow(node.children).length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={styles.graphRow}
+                  style={{ paddingLeft: indent(depth + 1) + 20 }}
+                  onClick={() => onGraphFolder(node.entry.path, decksBelow(node.children).map((d) => d.id))}
+                >
+                  <Network /> Card graph
+                </Button>
+              )}
             </div>
           )
         })}

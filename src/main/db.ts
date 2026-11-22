@@ -912,10 +912,12 @@ export class Store {
   }
 
   /** Every card of a deck and its subdecks, or of all decks, in creation order. */
-  cardsForExport(deckId: number | null): StoredCard[] {
+  cardsForExport(deckId: number | readonly number[] | null): StoredCard[] {
+    // several decks: each with its subdecks
+    const scope = Array.isArray(deckId) ? JSON.stringify((deckId as readonly number[]).flatMap((id) => JSON.parse(this.scope(id)) as number[])) : this.scopeOrNull(deckId as number | null)
     const rows = this.db
       .prepare(`${CARD_SELECT} WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) ORDER BY c.id`)
-      .all(deckId, this.scopeOrNull(deckId)) as CardRow[]
+      .all(scope, scope) as CardRow[]
     return rows.map(toCard)
   }
 
@@ -1363,7 +1365,7 @@ export class Store {
   /** Forgets what the card graph remembers of decks that are gone (keys start with the deck id, or "all"). */
   pruneGraphMemory(): number {
     const { changes } = this.db
-      .prepare(`DELETE FROM graph_memory WHERE substr(key, 1, instr(key, ':') - 1) NOT IN (SELECT CAST(id AS TEXT) FROM decks UNION SELECT 'all')`)
+      .prepare(`DELETE FROM graph_memory WHERE key NOT LIKE 'decks %' AND substr(key, 1, instr(key, ':') - 1) NOT IN (SELECT CAST(id AS TEXT) FROM decks UNION SELECT 'all')`)
       .run()
     return Number(changes)
   }

@@ -244,3 +244,9 @@ button.chevron:hover {
 .spaceTop.spaceEnd {
   border-radius: 0.6667rem;
 }
+
+.graphRow {
+  justify-content: flex-start;
+  width: 100%;
+  color: var(--muted);
+}

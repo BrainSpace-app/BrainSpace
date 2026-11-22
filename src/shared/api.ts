@@ -229,6 +229,9 @@ export interface FsrsFitStatus {
   } | null
 }
 
+/** What a card graph shows: a deck with its subdecks, several decks (a space), or all decks (null). */
+export type GraphScope = number | readonly number[] | null
+
 export interface StudySession {
   item: StudyItem | null
   counts: Counts
@@ -445,9 +448,10 @@ export interface BrainSpaceApi {
    * method from `cardGraphMethods` (words by default). A plug-in method may download its model first, which the
    * window asks about before; `onGraphProgress` tells how far it is.
    */
-  cardGraph(deckId: number | null, method?: string, request?: GraphRequest): Promise<CardGraphResult>
+  /** `deckId`: a deck, the decks of a space (a list), or all decks (null). */
+  cardGraph(deckId: GraphScope, method?: string, request?: GraphRequest): Promise<CardGraphResult>
   /** Remembers where the topics' discs lie, for the next time this graph (deck and method) is shown. */
-  saveGraphPositions(deckId: number | null, method: string, positions: GraphPositions): Promise<void>
+  saveGraphPositions(deckId: GraphScope, method: string, positions: GraphPositions): Promise<void>
   /** The ways to compare cards: words, and those of installed plug-ins. */
   cardGraphMethods(): Promise<GraphMethod[]>
   /** One card, e.g. to edit it from the card graph. */

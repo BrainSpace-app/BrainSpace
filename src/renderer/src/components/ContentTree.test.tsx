@@ -169,6 +169,7 @@ async function showTree(
     spaceFolders?: ReadonlySet<string>
     newSpaceRequest?: number
     onCreateSpace?: (path: string) => void
+    onGraphFolder?: (path: string, ids: number[]) => void
   } = {}
 ) {
   const onOpenDeck = vi.fn()
@@ -200,6 +201,7 @@ async function showTree(
           spaceFolders={opts.spaceFolders}
           newSpaceRequest={opts.newSpaceRequest ?? 0}
           onCreateSpace={opts.onCreateSpace}
+          onGraphFolder={opts.onGraphFolder}
         />
       )
     })
@@ -229,6 +231,15 @@ async function submitName(name: string): Promise<void> {
 }
 
 describe('ContentTree', () => {
+  it('has the card graph of an open space that has decks', async () => {
+    decks = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Neuroscience' } : d))
+    const onGraphFolder = vi.fn()
+    await showTree({ onGraphFolder, spaceFolders: new Set(['Neuroscience']) })
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Expand Neuroscience"]')!.click())
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === ' Card graph' || b.textContent?.trim() === 'Card graph')!.click())
+    expect(onGraphFolder).toHaveBeenCalledWith('Neuroscience', [1])
+  })
+
   it('makes a new folder a space when it comes from the New space button', async () => {
     const onCreateSpace = vi.fn()
     const opts: { newSpaceRequest: number; onCreateSpace: (path: string) => void } = { newSpaceRequest: 0, onCreateSpace }

@@ -1,4 +1,5 @@
 import type {
+  GraphScope,
   SubdeckMigrationProgress,
   CardGraph,
   CardGraphResult,
@@ -886,7 +887,7 @@ export class Service {
   }
 
   /** Which cards of the deck (with its subdecks), or of all decks, are alike, and the topics they form. */
-  cardGraph(deckId: number | null, options: Partial<GraphOptions> = {}): CardGraph {
+  cardGraph(deckId: GraphScope, options: Partial<GraphOptions> = {}): CardGraph {
     return buildCardGraph(this.store.cardsForExport(deckId), options)
   }
 
@@ -902,7 +903,7 @@ export class Service {
    * The graph as the window shows it: its topics keep the ids (and so the colors) they had the last time this graph
    * (deck and method) was shown, with where their discs lay then.
    */
-  rememberGraph(deckId: number | null, graph: CardGraph & { method: string; notice: string | null }): CardGraphResult {
+  rememberGraph(deckId: GraphScope, graph: CardGraph & { method: string; notice: string | null }): CardGraphResult {
     const key = memoryKey(deckId, graph.method)
     // decks deleted since are forgotten here (not when deleting: that can be undone)
     this.store.pruneGraphMemory()
@@ -912,7 +913,7 @@ export class Service {
   }
 
   /** Remembers where the window laid out the topics' discs, for the next time this graph is shown. */
-  saveGraphPositions(deckId: number | null, method: string, positions: GraphPositions): void {
+  saveGraphPositions(deckId: GraphScope, method: string, positions: GraphPositions): void {
     const key = memoryKey(deckId, method)
     const memory = this.store.graphMemory(key)
     if (memory) this.store.setGraphMemory(key, { ...memory, positions })
@@ -924,7 +925,7 @@ export class Service {
   }
 
   /** The cards of the graph, e.g. to embed them with a plug-in. */
-  graphCards(deckId: number | null): GraphCard[] {
+  graphCards(deckId: GraphScope): GraphCard[] {
     return this.store.cardsForExport(deckId).map(({ id, deckId, front, back, tags }) => ({ id, deckId, front, back, tags }))
   }
 
