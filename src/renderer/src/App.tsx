@@ -55,16 +55,17 @@ interface Toast {
 /** In the mobile app, whether the screen is wide enough for the sidebar beside the page (an iPad across). */
 function useDocked(): boolean {
   const query = '(min-width: 60rem)'
-  const [docked, setDocked] = useState(() => isMobile && window.matchMedia(query).matches)
+  const markDocked = (docked: boolean): boolean => {
+    if (docked) document.documentElement.dataset.docked = ''
+    else delete document.documentElement.dataset.docked
+    return docked
+  }
+  // marked before the first frame, which would otherwise hide the sidebar of a wide iPad for a moment
+  const [docked, setDocked] = useState(() => isMobile && markDocked(window.matchMedia(query).matches))
   useEffect(() => {
     if (!isMobile) return
     const list = window.matchMedia(query)
-    const apply = (): void => {
-      setDocked(list.matches)
-      if (list.matches) document.documentElement.dataset.docked = ''
-      else delete document.documentElement.dataset.docked
-    }
-    apply()
+    const apply = (): void => setDocked(markDocked(list.matches))
     list.addEventListener('change', apply)
     return () => list.removeEventListener('change', apply)
   }, [])
