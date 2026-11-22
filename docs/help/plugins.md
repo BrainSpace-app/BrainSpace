@@ -1,7 +1,8 @@
 # Plug-ins
 
-Plug-ins add features to BrainSpace: a new way to study, buttons on a deck, tools in the card editor, import and
-export formats, settings of their own, or tools for AI assistants connected through MCP. Features that need an
+Plug-ins add features to BrainSpace: a new way to study, buttons on a deck, tools in the card editor or the notes
+editor, items in a **Plug-ins** menu, import and export formats, settings of their own, or tools for AI assistants
+connected through MCP. Features that need an
 account or a program outside BrainSpace, such as the voice quiz, come as plug-ins too:
 without them, nothing of them shows in the app.
 
@@ -52,10 +53,27 @@ Each plug-in is listed with its name, version, author and description, and with:
   format.
 - **What it says it does**: what the plug-in says it does on your computer. This is its own statement, not something
   BrainSpace checks or enforces.
+- **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, or **Waiting for another
+  plug-in** (see below).
+- **Needs** and **Needed by**: shown when a plug-in works together with others (see below).
+- **Menu items**: the items the plug-in adds to the **Plug-ins** menu, with their shortcuts and a **Run** button (see
+  below).
 - **The switch**: turns it on or off. Turning a plug-in on checks it first.
 - **Last check**: each step of its latest check with its result and time, and the error if a step failed.
 - **Errors while it ran**: problems it caused after it was turned on.
 - **Reload** (reads the plug-in's files again, restarts it and checks it; this also happens by itself when its files change) and **Uninstall…**.
+
+## Plug-ins that need other plug-ins
+
+Some plug-ins build on another plug-in. The manager then shows **Needs: …** under the description, and the plug-in
+it builds on shows **Needed by: …**.
+
+- A plug-in that needs another one starts only when that one is installed, on and working. Until then its status is
+  **Waiting for another plug-in**, the manager says which one is missing, and its switch stays as you set it.
+- When you turn off, reload, update or uninstall a plug-in that others need, those stop too, and they start again by
+  themselves when it works again. **Uninstall…** tells you which ones will stop.
+- Plug-ins that need each other cannot work. They are all turned off, and a notice says so.
+
 
 ## Checks
 

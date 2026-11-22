@@ -8,7 +8,10 @@ A folder (or a `.bsplugin` zip with `plugin.json` at its top) installed into `<d
 files) is in `<data dir>/plugin-data/<id>/`, apart from its code: an update replaces the code, an uninstall may also remove
 the data. `plugin.json` is parsed by `parseManifest` in `src/shared/plugins.ts` (`extends` names what it hooks into,
 `permissions` what it says it does (a declaration the app shows but does not enforce), `main` its script, `ui` its window
-module). How the parts work, how to write one and what a plug-in can and cannot do: [docs/plugins.md](../docs/plugins.md).
+module, `requires` the ids of plug-ins that must be running before it (at most 10), `exports` the script handlers those
+plug-ins may call (at most 50 names), `menuItems` its menu items: `{ id, label, shortcut? }`, at most 20, `id` of
+`a-z`, `0-9` and `-` starting with a letter, `label` at most 60 characters, `shortcut` an accelerator as below).
+`menuItems` implies the point `menu.item`. How the parts work, how to write one and what a plug-in can and cannot do: [docs/plugins.md](../docs/plugins.md).
 
 - **Script (`main`)**: runs in its own process (the app's Bun) and speaks JSON lines (`src/main/plugins.ts`). It calls
   `serve(handlers)` from `src/shared/pluginBackend.ts`. Handlers are named by what calls them: the extension points
@@ -81,12 +84,15 @@ The manager lists every item with a **Run** button.
 
 ## Checks on every load (src/main/pluginChecks.ts)
 
-1. manifest and files; 2. the script starts and answers (`$hello`), with a handler for each extension point it declares;
+1. manifest and files; 2. the script starts and answers (`$hello`), with a handler for each script point it declares
+(the events too) and for each name in `exports`;
 3. the core still works with the plug-in's hooks active, on a scratch database: decks, adding and editing cards,
-studying (answers through the hooks), CSV and deck file export/import, the plug-in's own formats, the database's
-integrity and backup; 4. the window loads the module and registers without throwing (reported with `plugin:uiReport`).
+studying (answers through the hooks), one sample of each declared event, CSV and deck file export/import, the plug-in's
+own formats, the database's integrity and backup (the plug-ins it requires are not started, so its `plugin.call` is
+refused, and the scratch app has no notes to write); 4. the window loads the module and registers without throwing (reported with `plugin:uiReport`).
 The checks find plug-ins that crash, hang or break core features, not harmful ones. A plug-in that fails is turned off and the user is told which and why. A plug-in that was still loading when the app
 died at the last start is turned off at the next start (crash marker in `plugins.json`).
+
 A plug-in is checked and started only when all it requires is running; until then its `PluginInfo.status` is `waiting`
 (the other values are `ok`, `checking`, `failed`, `disabled`), the user's switch is untouched, and `waitingFor` and
 `waitingReason` say what is missing (`Needs <name>, which is not installed | is off | failed its checks | is still loading

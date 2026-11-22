@@ -29,14 +29,17 @@ check result and a crash marker.
   told about (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `study.ended`, see 1.8), the names it
   `exports` to plug-ins that need it (1.9), and any other name its window module calls.
 - **A window module (`ui`)** is one script (an IIFE that sets the global `BrainSpacePlugin`, with React taken from the
-  app through `window.__brainspaceHost`, so there is one React). The app loads the modules one after the other and
-  calls `activate(api)` with a `PluginUiApi` (`src/shared/pluginUi.ts`). The API lets it register pages, navigation
-  entries, panels, dashboard blocks, deck actions, deck menu items, card menu items, editor toolbar tools, card
-  renderers and settings sections, call its script, listen to its script's events, and use the app's API.
+  app through `window.__brainspaceHost`, so there is one React). The app loads the modules one after the other, the
+  ones a plug-in requires first, and calls `activate(api)` with a `PluginUiApi` (`src/shared/pluginUi.ts`). The API
+  lets it register pages, navigation entries, panels, dashboard blocks, deck actions, deck menu items, card menu
+  items, editor toolbar tools, notes editor tools, card renderers, settings sections and the actions of its menu
+  items, call its script, listen to its script's events, get what the window module of a required plug-in returned,
+  and use the app's API.
 
 What a script may ask of the app (`backend.host(...)`, `src/main/pluginHostApi.ts`): the app's own card, deck, study,
-stats and notes API (an allowlist of channels), its own settings, its folders, a "data changed" notice, and the
-address and token of an internal MCP server. Section 5 says what this allowlist is and is not.
+stats and notes API (an allowlist of channels; notes can be read, written and created, never deleted), its own
+settings, its folders, a "data changed" notice, the address and token of an internal MCP server, and calls to the
+exported handlers of the plug-ins it requires. Section 2 says what this allowlist is and is not.
 
 ### 1.2 The extension points
 
@@ -68,7 +71,7 @@ everything.
 1. **Manifest and files**: the manifest is valid, the id equals the folder name, the named files exist inside the
    folder.
 2. **Process**: the script starts without crashing and answers `$hello`, with a handler for every script-side point
-   the plug-in declared.
+   the plug-in declared (the events too) and for every name in its `exports`.
 3. **Core features**: the plug-in is run against a **scratch** database, service and media folder (its host calls are
    served from there) with its hooks active and strict: database integrity, create and list decks, add cards (one with
    a typed variant), edit one, search, set variants, the study queue, answers through the same `answerCard` the app
@@ -84,6 +87,7 @@ everything.
 4. **Window**: the window loads the module and `activate` runs without throwing; it reports with `plugin:uiReport`.
    This step shows as pending until reported.
 
+A plug-in that requires others is checked only once all of them are running; until then it waits (1.9).
 
 **What the checks are for.** They find plug-ins that crash, hang or break the app's core features. They do not find
 plug-ins that are harmful: a plug-in can tell that it runs against a scratch copy (for example from the data it is
@@ -100,11 +104,12 @@ safeguards:
   after the other.
 - **At runtime**: hook failures, timeouts and process crashes add a "strike"; successes remove one; five strikes turn
   the plug-in off. In the app the hooks are forgiving: a failing or slow plug-in is skipped and never changes what the
-  core does. A plug-in's answer to a filter hook is validated (a due date must be a finite number within a sane
-  range).
+  core does. Being told about an event counts like a hook. A plug-in's answer to a filter hook is validated (a rating
+  must be a whole number from 1 to 4, a due date a finite number within a sane range).
 - **Window**: every contributed part sits in an error boundary, so a throwing part shows a small error box and the rest
   of the window carries on. A throw in the first seconds is reported and turns the plug-in off. Card renderers run in
-  try/catch and fall back to the original HTML.
+  try/catch and fall back to the original HTML; a renderer that returns a promise that fails or takes longer than 3
+  seconds is skipped.
 
 ### 1.4 Installing, updating and removing
 
@@ -125,9 +130,13 @@ version aside first; if the new version fails its checks, the old one is put bac
 ### 1.5 The plug-in manager
 
 `src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings. It lists each plug-in with name, version, author,
-description, "Hooks into", what the plug-in says it does (its declared permissions), status, an on/off switch,
-**Reload**, **Uninstall…** (with a "delete its data too" choice) and the last check: each step with a tick or cross,
-its duration and the error text, plus errors recorded while running. Notices for turned-off plug-ins appear under the
+description, "Hooks into", what the plug-in says it does (its declared permissions), status (Working, Checking…, Off,
+Turned off: failed its check, or **Waiting for another plug-in**), an on/off switch, **Reload**, **Uninstall…** (with
+a "delete its data too" choice) and the last check: each step with a tick or cross, its duration and the error text,
+plus errors recorded while running. A plug-in that requires others shows "Needs: …" (with "(waiting)" behind each one
+that is not running, and the reason), and one that others require shows "Needed by: …"; uninstalling it warns that
+those will stop. A plug-in with menu items lists them with their shortcuts and a **Run** button (enabled while the
+plug-in is working). Notices for turned-off plug-ins appear under the
 update notice and can be dismissed; the page updates live.
 
 ### 1.6 Reload and change detection
@@ -147,6 +156,12 @@ update notice and can be dismissed; the page updates live.
 external MCP server. A second, internal MCP server (127.0.0.1, free port, random token, no `add_image`) starts when a
 plug-in asks for it with `backend.host('mcp')` and is stopped at quit. It exists so that a plug-in can give an AI
 program BrainSpace's tools over HTTP.
+
+### 1.8 Events to scripts
+
+A script is told what happens in the app by listing an event among its `extends` and handling it by name; what the
+handler returns is ignored. The payloads carry ids only, never card text or deck names; a handler that needs more asks
+the app with `backend.host('invoke', 'cards:get', id)` and the like.
 
 | Point | Sent when | Payload |
 | --- | --- | --- |
@@ -174,6 +189,9 @@ program BrainSpace's tools over HTTP.
   for with `study.outcome`.
 
 ### 1.9 Plug-ins that need each other
+
+A plug-in can build on another. The manifest says so with two lists: `requires` (ids of the plug-ins it needs) and
+`exports` (names of its own script's handlers that the plug-ins which require it may call).
 
 - **Waiting:** a plug-in runs only when everything it requires is running (on, passed its checks, loaded). Until then
   its status is "Waiting for another plug-in", the user's switch stays on, and it is not checked yet. The manager gives
@@ -204,6 +222,22 @@ program BrainSpace's tools over HTTP.
   while the base is missing, off or broken.
 - **Not covered:** `requires` takes ids only (no version, no optional requirement), and the install confirmation does
   not list it; the manager shows it afterwards.
+
+A base module and an adapter module, as plain functions (`plugin.json` of the adapter has `"requires": ["base"]`):
+
+```ts
+// ui.tsx of the plug-in "base"
+export function activate(api: PluginUiApi) {
+  const providers = new Map<string, Provider>()
+  return { register: (id: string, provider: Provider) => void providers.set(id, provider) }
+}
+
+// ui.tsx of an adapter
+export async function activate(api: PluginUiApi) {
+  const base = (await api.require('base')) as { register(id: string, provider: Provider): void }
+  base.register('my-adapter', myProvider)
+}
+```
 
 ## 2. Security and trust
 
@@ -308,6 +342,9 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `mcpTools` | no | tools for the MCP server: `{ name, description, arguments: { <name>: { type: "string" \| "number" \| "boolean", description, optional? } } }` |
 | `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data |
 | `keepAlive` | no | keep the script running when idle (default: it is stopped after a minute without requests and started again by the next one) |
+| `requires` | no | ids of plug-ins that must be running before this one (at most 10; not itself, none twice); see 1.9 |
+| `exports` | no | names of script handlers that the plug-ins which require this one may call with `plugin.call` (at most 50; letters, digits, `_`, `.`, `-`, starting with a letter, at most 64 characters); each must be answered by the script |
+| `menuItems` | no | `{ id, label, shortcut? }`, at most 20: `id` is `a-z`, `0-9` and `-`, starts with a letter, at most 40 characters and unique; `label` at most 60 characters; `shortcut` as in 1.10. The window module registers what each one does |
 
 Paths must stay inside the folder; the files named must exist. Declaring `mcpTools`, `importFormats` or `exportFormats`
 also adds `mcp.tool`, `import.format` or `export.format` to `extends`.
@@ -513,8 +550,21 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     rename, move, setLook, setDashboard, getOptions, setOptions, delete, forget), `cards:*` (add, update, delete,
     suspend, reset, move, search, get, intervals, setVariants, addVariants), `study:session`, `study:answer`,
     `study:undo`, `stats:get`, `stats:heatmap`, `undo:change`, `settings:get` (only the `cardTypes` setting; every other
-    setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`. Other channels (files, windows,
-    other plug-ins) are refused. This is a limit on what the plug-in can ask the app, not a sandbox (section 2).
+    setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`, `notes:write`,
+    `notes:createNote`, `notes:createFolder`. Other channels (files, windows, other plug-ins, deleting, renaming or
+    moving notes) are refused. This is a limit on what the plug-in can ask the app, not a sandbox (section 2).
+    Changes made through `invoke` send the events of 1.8 to the other plug-ins, with your id as `source`.
+  - **Notes:** a path is relative to the notes folder, with `/` between its parts, and no part may start with a dot.
+    `notes:write(path, text)` replaces the text of an existing note: the path must end in `.md`, the text is a string
+    of at most 2 MB, and a note that is not there fails (create it first). `notes:createNote(folder, name)` makes an
+    empty note (give the name without `.md`; `folder` is "" for the top level; missing folders are made; it fails if
+    the note exists) and returns its path. `notes:createFolder(parent, name)` makes a folder and returns its path. A
+    name may not contain `/ \ : * ? " < > |` or start with a dot. After a successful write or create the window is told
+    as with `changed()`: the notes list is refreshed and the open note is read again. If the user has typed in that
+    note and not saved yet, the typing is kept and saved about 0.6 seconds later, replacing what the plug-in wrote.
+  - `plugin.call(pluginId, name, ...args)`: runs an exported handler of a plug-in you list in `requires` and returns its
+    answer (1.9). It fails with a message when the plug-in is not listed, does not export the name or is not
+    running, and always during the checks, so catch the error where a handler uses it.
   - `settings.all()` and `settings.set(key, value)`: the plug-in's own settings (null removes a key). **Keys starting
     with `_` are never given to the window.** They are still stored in plain text (section 2).
   - `paths()`: `{ data, media }`, the plug-in's own data folder and the folder of the card images.
@@ -548,7 +598,9 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 
 - `activate(api)` is called once after the script passed its checks. `api` has: `call`, `on`, `app` (the app's API,
   `window.api`: internal, unversioned, see 4.2), `settings.all()` and `settings.set()` (the visible settings),
-  `fileUrl`, `uploadUrl`, `register`, `id` and `version`.
+  `fileUrl`, `uploadUrl`, `register`, `require`, `id` and `version`.
+- `activate` may return a value (or a promise of one) for the plug-ins that require this one; they get it with
+  `await api.require('<id>')` (1.9). `activate` must finish within 10 seconds.
 - Built as one script (IIFE `BrainSpacePlugin`). `react`, `react/jsx-runtime` and `react-dom` come from the app, so
   there is one React; do not bundle your own.
 - You may import the app's own components and helpers at build time through the `@/` alias
@@ -584,12 +636,15 @@ On every load (start, install, update, switching on, reload) the plug-in goes th
 
 - **manifest:** valid JSON, the id equals the folder name, every file you name exists. The message says what is wrong.
 - **process:** the script starts within 15 seconds and answers `$hello` (done for you by `serve`). It must not exit,
-  and must have a handler for every script-side point in `extends`. Do heavy start-up work lazily (load big libraries
+  and must have a handler for every script-side point in `extends` (the events too) and for every name in `exports`.
+  Do heavy start-up work lazily (load big libraries
   on first use), so a missing service or key never stops it from starting.
 - **core:** your hooks run for real against a scratch database: studying, import/export and the rest. So
-  `study.beforeAnswer`, `study.afterAnswer` and `study.outcome` must answer within 5 seconds, not throw, and
-  `study.outcome` must return a sane due date or null. Your `export.format` is called with the scratch cards and must
-  return `{ content }`.
+  `study.rating`, `study.beforeAnswer`, `study.afterAnswer` and `study.outcome` must answer within 5 seconds, not
+  throw, and answer with null or a value the app accepts (a rating from 1 to 4, a sane due date, a number of days; see
+  4.3). Each event you declare is called once with a sample payload and must answer within 5 seconds without throwing.
+  Your `export.format` is called with the scratch cards and must return `{ content }`. The plug-ins you require are
+  not running there, so `plugin.call` fails during the checks.
 - **window:** `activate` returns without throwing and only registers declared points.
 
 If a check fails the user sees which plug-in, which step and why, and the manager keeps the result.
@@ -653,4 +708,7 @@ Treat it as legacy; new plug-ins use `serve`. Its README describes it.
 - `plugins/embeddings`: the older protocol described above.
 - `src/main/__tests__/fixtures/plugins/fake-hooks`: the smallest plug-in that uses most script-side points, with
   import and export formats and an MCP tool.
+- `src/main/__tests__/fixtures/plugins/base-provider` and `adapter`: a plug-in that others build on and one that
+  requires it (`exports`, `requires`, `plugin.call`, `api.require`); `fake-events` handles the events and `menu-items`
+  declares menu items.
 - `src/shared/pluginUi.ts`: the exact types of everything `api.register` accepts.
