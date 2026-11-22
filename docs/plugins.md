@@ -51,8 +51,10 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `editor.toolbar` | window | a tool in the card editor (selected text, replace selection, insert HTML) |
 | `card.render` | window | changes how a card side is shown (the output is sanitized afterwards) |
 | `settings` | window | a plug-in's own settings section |
+| `menu.item` | window | an item in the app's **Plug-ins** menu, declared in the manifest, with an optional shortcut (1.10) |
+| `study.rating` | script | may change the rating (1 to 4) of an answer before it is recorded |
 | `study.beforeAnswer`, `study.afterAnswer` | script | told before and after an answer is recorded |
-| `study.outcome` | script | may adjust the scheduler's due date; the core only accepts a sensible number |
+| `study.outcome` | script | may adjust the scheduler's decision: the due date or the number of days, and may suspend the card; the core only accepts sensible values |
 | `study.judgeTypedAnswer`, `cards.suggestVariants` | script | AI help for typed answers and card types |
 | `cards.changed`, `decks.changed` | script | told when cards or decks were added, changed, moved or deleted (1.8) |
 | `app.ready` | script | told when the plug-in has been loaded and is running (1.8) |
@@ -375,9 +377,10 @@ when the app changes; keep such use small and in one place.
 
 | Point | Called with | Should return |
 | --- | --- | --- |
-| `study.beforeAnswer` | `{ cardId, deckId, rating, takenMs }` | nothing |
-| `study.afterAnswer` | the same plus `leech`, `suspended`, `due` | nothing |
-| `study.outcome` | `{ cardId, due, intervalDays }` | `{ ...outcome, due }` with a new due date (epoch ms, within a sane range), or null for no change; anything else is ignored |
+| `study.rating` | `{ cardId, deckId, rating, takenMs }` | `{ rating }` with a whole number from 1 to 4, or null for no change |
+| `study.beforeAnswer` | the same, with the final rating | nothing |
+| `study.afterAnswer` | the same plus `leech`, `suspended`, `due`, and `originalRating` when `study.rating` changed the rating | nothing |
+| `study.outcome` | `{ cardId, due, intervalDays }` | null for no change, or `{ due }`, `{ intervalDays }` and `{ suspend: true }` (alone or together); see "Answers to the study points" below |
 | `study.judgeTypedAnswer` | `(question, expected, given)` | `{ verdict: "right" \| "partly" \| "wrong", feedback }` |
 | `cards.suggestVariants` | `(front, back, types)` | `{ variants: [...] }` of the card types in `src/shared/cardTypes.ts`; invalid ones are dropped |
 | `import.format` | `(formatId, fileName, base64)` | `{ deck?: "Path::Of::Deck", cards: [{ front, back, tags? }] }` |
