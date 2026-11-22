@@ -23,7 +23,7 @@ import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
 import { NetworkIcon } from 'lucide-react'
-import { EditIcon, ImportIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
+import { EditIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon, IconButton } from '../components/ui'
 import { exportCsv, importApkg, importCsv } from '../data'
@@ -493,11 +493,6 @@ export function Dashboard({
           })}
           {!editing && <PluginDashboardBlocks deck={deck ?? null} />}
         </div>
-        <footer className="dash-foot">
-          <button className="with-icon" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you, or an Anki package (.apkg, .colpkg) (⌘O)">
-            <ImportIcon /> Import deck file…
-          </button>
-        </footer>
         {context.menu}
       </div>
 
