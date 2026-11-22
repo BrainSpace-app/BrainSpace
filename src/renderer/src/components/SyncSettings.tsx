@@ -7,6 +7,7 @@ import type { Notify } from '../util'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
+import { PasswordInput } from './PasswordInput'
 import { Spinner } from './shadcn/spinner'
 import { Switch } from './shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
@@ -178,10 +179,10 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
               </p>
               <div className={styles.actions}>
                 {status.locked.syncPassword && (
-                  <Input className={styles.input} type="password" value={password} placeholder="Sync password or recovery key" onChange={(e) => setPassword(e.target.value)} />
+                  <PasswordInput className={styles.input} value={password} placeholder="Sync password or recovery key" onChange={(e) => setPassword(e.target.value)} />
                 )}
                 {status.locked.webdavPassword && (
-                  <Input className={styles.input} type="password" value={webdavAgain} placeholder="WebDAV password" onChange={(e) => setWebdavAgain(e.target.value)} />
+                  <PasswordInput className={styles.input} value={webdavAgain} placeholder="WebDAV password" onChange={(e) => setWebdavAgain(e.target.value)} />
                 )}
                 <Button
                   size="sm"
@@ -223,8 +224,8 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         </SettingRow>
         {changing && (
           <SettingRow label="New password">
-            <Input className={styles.input} type="password" value={password} placeholder="New sync password" onChange={(e) => choose(e.target.value)} />
-            <Input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />
+            <PasswordInput className={styles.input} value={password} placeholder="New sync password" onChange={(e) => choose(e.target.value)} />
+            <PasswordInput className={styles.input} value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />
             <Button
               variant="outline"
               size="sm"
@@ -294,7 +295,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             </ul>
           </details>
         )}
-        <div className={styles.actions}>
+        <div className={`${styles.actions} ${styles.footer}`}>
           {leaving ? (
             <>
               <span className="muted small">
@@ -476,9 +477,8 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             />
           </SettingRow>
           <SettingRow label="Password">
-            <Input
+            <PasswordInput
               className={styles.input}
-              type="password"
               value={webdav.password}
               placeholder="An app password, if your server offers them"
               onChange={(e) => {
@@ -527,14 +527,13 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           )}
           {needsPassword && (
             <SettingRow label="Sync password">
-              <Input
+              <PasswordInput
                 className={styles.input}
-                type="password"
                 value={password}
                 placeholder={creating ? 'Choose a sync password' : 'Sync password or recovery key'}
                 onChange={(e) => choose(e.target.value)}
               />
-              {creating && <Input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
+              {creating && <PasswordInput className={styles.input} value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
               {creating && suggestion}
               {creating && <span className="muted small">{PASSWORD_HINT}</span>}
             </SettingRow>
