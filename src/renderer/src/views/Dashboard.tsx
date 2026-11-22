@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, type DeckInfo } from '../../../shared/api'
 import type { Appearance } from '../appearance'
 import { CardList } from '../components/Cards'
@@ -17,7 +17,7 @@ import {
   type SectionId
 } from '../components/DashboardSection'
 import { FieldInput } from '../components/FieldInput'
-import { readImage, shrinkImage } from '../images'
+import { ImageBlock } from '../components/ImageBlock'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
@@ -486,7 +486,7 @@ export function Dashboard({
                     </div>
                   )
                 ) : (
-                  <ImageBlock block={b} editing={editing} notify={notify} onChange={(patch) => change(b.id, patch)} />
+                  <ImageBlock image={b.image ?? null} size={b.size ?? 'medium'} editing={editing} notify={notify} onChange={(patch) => change(b.id, patch)} />
                 )}
               </DashboardBlock>
             )
@@ -560,54 +560,3 @@ function AboutEditor({ deck, onSave }: { deck: DeckInfo; onSave: (description: s
   )
 }
 
-const IMAGE_HEIGHTS: Record<NonNullable<Block['size']>, string> = { small: '10rem', medium: '16rem', large: '26rem' }
-
-/** A picture on the dashboard; in the edit mode, choose it and its height. */
-function ImageBlock({ block, editing, notify, onChange }: { block: Block; editing: boolean; notify: Notify; onChange: (patch: Partial<Block>) => void }) {
-  const input = useRef<HTMLInputElement>(null)
-  const run = useRun(notify)
-  const choose = (file: File): Promise<void> =>
-    run(async () => {
-      const image = await shrinkImage(await readImage(file), 2400)
-      onChange({ image: await window.api.saveImage(image.name, image.data) })
-    })
-  const size = block.size ?? 'medium'
-  return (
-    <div className="block-image">
-      {block.image ? (
-        <img src={mediaUrl(block.image)} alt="" style={{ height: IMAGE_HEIGHTS[size] }} draggable={false} />
-      ) : (
-        editing && (
-          <button className="block-image-empty" onClick={() => input.current?.click()} style={{ height: IMAGE_HEIGHTS[size] }}>
-            Choose an image…
-          </button>
-        )
-      )}
-      {editing && (
-        <div className="row-actions">
-          <button className="small-button" onClick={() => input.current?.click()}>
-            {block.image ? 'Other image…' : 'Choose image…'}
-          </button>
-          <div className="segmented small" role="radiogroup" aria-label="Height">
-            {(['small', 'medium', 'large'] as const).map((s) => (
-              <button key={s} role="radio" aria-checked={size === s} className={size === s ? 'on' : ''} onClick={() => onChange({ size: s })}>
-                {s[0].toUpperCase() + s.slice(1)}
-              </button>
-            ))}
-          </div>
-          <input
-            ref={input}
-            type="file"
-            accept="image/*,.heic,.heif"
-            hidden
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file) void choose(file)
-              e.target.value = ''
-            }}
-          />
-        </div>
-      )}
-    </div>
-  )
-}
