@@ -14,6 +14,8 @@ type ToWorker = (channel: string, args: unknown[], transfer?: Transferable[]) =>
 const ANKI_EXTENSIONS = ['apkg', 'colpkg']
 /** As on the desktop (main/handlers.ts). */
 const MAX_ANKI_BYTES = 2 * 2 ** 30
+/** How long after the app is back the picker's answer may still come; WebViews without the `cancel` event send none. */
+const CANCEL_GRACE_MS = 3000
 
 /** A file the user picks with the system's file picker, or null when cancelled. */
 function pickFile(): Promise<File | null> {
@@ -21,8 +23,17 @@ function pickFile(): Promise<File | null> {
     const input = document.createElement('input')
     input.type = 'file'
     // no `accept`: Android knows no MIME type for .bsdeck and .apkg, and would grey them out
-    input.addEventListener('change', () => resolve(input.files?.[0] ?? null))
-    input.addEventListener('cancel', () => resolve(null))
+    const done = (file: File | null): void => {
+      window.removeEventListener('blur', onAway)
+      window.removeEventListener('focus', onBack)
+      resolve(file)
+    }
+    const onBack = (): void => void setTimeout(() => done(input.files?.[0] ?? null), CANCEL_GRACE_MS)
+    // only once the picker took the window's focus: before, a focus is not the picker closing
+    const onAway = (): void => window.addEventListener('focus', onBack, { once: true })
+    input.addEventListener('change', () => done(input.files?.[0] ?? null))
+    input.addEventListener('cancel', () => done(null))
+    window.addEventListener('blur', onAway, { once: true })
     input.click()
   })
 }
