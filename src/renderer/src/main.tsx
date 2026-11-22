@@ -32,7 +32,7 @@ window.addEventListener('keydown', (e) => {
   const target = e.target as HTMLElement
   if (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
   // A dialog dismisses itself on Escape only when the key is still unhandled
-  if (e.key === 'Escape' && target.closest('[role="dialog"], [role="menu"]')) return
+  if (e.key === 'Escape' && document.querySelector('[role="dialog"], [role="menu"]')) return
   const plain = (e.key.length === 1 && e.key !== ' ') || e.key === 'Escape'
   // Enter on a button or link presses it; with nothing focused it has nothing to do
   if (plain || (e.key === 'Enter' && target === document.body)) e.preventDefault()
