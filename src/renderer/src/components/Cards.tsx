@@ -536,9 +536,12 @@ function CardForm({
   const [variants, setVariants] = useState(card.variants)
   const [cardTypes] = useCardTypeSettings()
   const run = useRun(notify)
+  // against what the form started with, not the card prop, which a reload can replace while the form is open
+  const [start] = useState(() => ({ front: card.front, back: card.back, tags: card.tags, deckId: card.deckId, variants: JSON.stringify(card.variants) }))
   const dirty =
-    front !== card.front || back !== card.back || tags !== card.tags || deckId !== card.deckId || JSON.stringify(variants) !== JSON.stringify(card.variants)
+    front !== start.front || back !== start.back || tags !== start.tags || deckId !== start.deckId || JSON.stringify(variants) !== start.variants
   useEffect(() => onDirty(dirty), [dirty, onDirty])
+  useEffect(() => () => onDirty(false), [onDirty])
   const save = (): Promise<void> =>
     run(async () => {
       await window.api.updateCard(card.id, { deckId, front, back, tags, variants })

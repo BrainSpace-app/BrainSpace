@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import styles from '../css/Modal.module.css'
+import { Alert, AlertDescription } from './shadcn/alert'
+import { Button } from './shadcn/button'
 
 export function Modal({
   title,
@@ -77,7 +80,7 @@ export function DangerButton({ label, onConfirm }: { label: string; onConfirm: (
 /**
  * Closing a form with unsaved input asks first (#90): `close` shows the question instead of closing, and closes at
  * once when nothing is unsaved; `question` goes into the modal's `notice`. `close(then)` asks the same before `then`
- * (e.g. leaving the editor without closing the dialog). Escape while it asks goes back to editing.
+ * (e.g. leaving the editor without closing the dialog). The same trigger again (Escape twice) goes back to editing.
  */
 export function useDiscardQuestion(
   dirty: boolean,
@@ -85,27 +88,31 @@ export function useDiscardQuestion(
   what = 'your changes'
 ): { close: (then?: () => void) => void; question: ReactNode } {
   const [pending, setPending] = useState<(() => void) | null>(null)
+  // the input was undone meanwhile: nothing is asked any more, and a later close asks anew
+  useEffect(() => {
+    if (!dirty) setPending(null)
+  }, [dirty])
   const close = (then: () => void = onClose): void => {
     if (!dirty) then()
-    else setPending((now) => (now ? null : then))
+    else setPending((now) => (now === then ? null : then))
   }
   const discard = (): void => {
     const then = pending
     setPending(null)
     then?.()
   }
-  const question =
-    pending && dirty ? (
-      <div className="modal-question" role="alert">
-        <span>Discard {what}?</span>
-        <span className="spacer" />
-        <button type="button" autoFocus onClick={() => setPending(null)}>
+  const question = pending && dirty && (
+    <Alert variant="destructive" className={styles.question}>
+      <AlertDescription className={styles.questionBody}>
+        <span className={styles.questionText}>Discard {what}?</span>
+        <Button type="button" variant="outline" size="sm" autoFocus onClick={() => setPending(null)}>
           Keep editing
-        </button>
-        <button type="button" className="danger" onClick={discard}>
+        </Button>
+        <Button type="button" variant="destructive" size="sm" onClick={discard}>
           Discard
-        </button>
-      </div>
-    ) : null
-  return { close, question }
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+  return { close, question: question || null }
 }

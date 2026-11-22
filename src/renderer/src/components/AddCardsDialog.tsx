@@ -137,6 +137,7 @@ export function AddCardsDialog({
           })
         }
         onClose={onClose}
+        writing={writing}
       />
     )
 
@@ -249,18 +250,21 @@ function ReviewTypes({
   notify,
   onBack,
   onSave,
-  onClose
+  onClose,
+  writing
 }: {
   card: Added
   notify: Notify
   onBack: () => void
   onSave: (variants: Variant[]) => void
   onClose: () => void
+  /** The next card is being written behind this view: closing the dialog would lose it too. */
+  writing: boolean
 }) {
   const [variants, setVariants] = useState(card.variants)
   // changed here, not by AI's types arriving
   const [changed, setChanged] = useState(false)
-  const { close, question } = useDiscardQuestion(changed, onClose, 'the changed card types')
+  const { close, question } = useDiscardQuestion(changed || writing, onClose, changed ? 'the changed card types' : 'the card you are writing')
   // AI finished while the review was open: its types join the list, after what was changed here
   useEffect(() => {
     if (card.made) setVariants((now) => [...now, ...card.made!.filter((v) => !now.includes(v))])
@@ -270,11 +274,11 @@ function ReviewTypes({
       title="Card types"
       wide
       onClose={() => close()}
-      keepOpen={changed}
+      keepOpen={changed || writing}
       notice={question}
       footer={
         <>
-          <button type="button" onClick={onBack}>
+          <button type="button" onClick={() => (changed ? close(onBack) : onBack())}>
             <ArrowLeftIcon size={14} /> Back to adding
           </button>
           <span className="spacer" />
