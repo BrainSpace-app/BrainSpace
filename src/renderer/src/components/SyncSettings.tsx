@@ -4,8 +4,13 @@ import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncStatus } from '../../../s
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
+import { Alert, AlertDescription } from './shadcn/alert'
+import { Button } from './shadcn/button'
+import { Input } from './shadcn/input'
+import { Spinner } from './shadcn/spinner'
+import { Switch } from './shadcn/switch'
+import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 import { SettingRow, SettingsSection } from './SettingsFields'
-import { Segmented } from './ui'
 
 type Kind = 'folder' | 'webdav'
 
@@ -83,9 +88,9 @@ export function SyncSettings({ notify }: { notify: Notify }) {
 
   const suggestion = (
     <>
-      <button className="small-button" onClick={suggest}>
+      <Button variant="outline" size="sm" onClick={suggest}>
         Suggest one
-      </button>
+      </Button>
       {suggested && (
         <span className="small">
           Suggested: <code className={`selectable ${styles.path}`}>{suggested}</code> Note it down or keep it in a password manager:
@@ -98,15 +103,17 @@ export function SyncSettings({ notify }: { notify: Notify }) {
   if (!status) return null
 
   const recovery = recoveryKey && (
-    <div className={styles.recovery}>
-      <p>
-        <b>Your recovery key.</b> It opens your synced data if you forget the sync password. Keep it somewhere safe: it is
-        shown only now, and without the password and this key the data on the sync target cannot be read by anyone.
-      </p>
-      <code className={`selectable ${styles.key}`}>{recoveryKey}</code>
-      <div className={styles.actions}>
-        <button
-          className="small-button"
+    <Alert className={styles.recovery}>
+      <AlertDescription className={styles.recoveryBody}>
+        <p>
+          <b>Your recovery key.</b> It opens your synced data if you forget the sync password. Keep it somewhere safe: it is
+          shown only now, and without the password and this key the data on the sync target cannot be read by anyone.
+        </p>
+        <code className={`selectable ${styles.key}`}>{recoveryKey}</code>
+        <div className={styles.actions}>
+        <Button
+          variant="outline"
+          size="sm"
           onClick={() =>
             void run(async () => {
               await window.api.copyText(recoveryKey)
@@ -115,12 +122,13 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           }
         >
           Copy
-        </button>
-        <button className="small-button" onClick={() => setRecoveryKey(null)}>
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setRecoveryKey(null)}>
           I have saved it
-        </button>
-      </div>
-    </div>
+        </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
   )
 
   if (status.target) {
@@ -129,36 +137,39 @@ export function SyncSettings({ notify }: { notify: Notify }) {
       <SettingsSection title="Sync">
         {recovery}
         {status.locked && (
-          <div className={styles.locked}>
-            <p className="small">
-              BrainSpace keeps no passwords on this device, as it has no keychain to use. Enter{' '}
-              {[status.locked.syncPassword && 'the sync password (or the recovery key)', status.locked.webdavPassword && 'the WebDAV password']
-                .filter(Boolean)
-                .join(' and ')}{' '}
-              to sync again.
-            </p>
-            <div className={styles.actions}>
-              {status.locked.syncPassword && (
-                <input className={styles.input} type="password" value={password} placeholder="Sync password or recovery key" onChange={(e) => setPassword(e.target.value)} />
-              )}
-              {status.locked.webdavPassword && (
-                <input className={styles.input} type="password" value={webdavAgain} placeholder="WebDAV password" onChange={(e) => setWebdavAgain(e.target.value)} />
-              )}
-              <button
-                className="primary"
-                disabled={busy || (status.locked.syncPassword && !password) || (status.locked.webdavPassword && !webdavAgain)}
-                onClick={() =>
-                  work(async () => {
-                    setStatus(await window.api.syncUnlock({ password: password || null, webdavPassword: webdavAgain || null }))
-                    setPassword('')
-                    setWebdavAgain('')
-                  })
-                }
-              >
-                Unlock
-              </button>
-            </div>
-          </div>
+          <Alert className={styles.locked}>
+            <AlertDescription className={styles.recoveryBody}>
+              <p>
+                BrainSpace keeps no passwords on this device, as it has no keychain to use. Enter{' '}
+                {[status.locked.syncPassword && 'the sync password (or the recovery key)', status.locked.webdavPassword && 'the WebDAV password']
+                  .filter(Boolean)
+                  .join(' and ')}{' '}
+                to sync again.
+              </p>
+              <div className={styles.actions}>
+                {status.locked.syncPassword && (
+                  <Input className={styles.input} type="password" value={password} placeholder="Sync password or recovery key" onChange={(e) => setPassword(e.target.value)} />
+                )}
+                {status.locked.webdavPassword && (
+                  <Input className={styles.input} type="password" value={webdavAgain} placeholder="WebDAV password" onChange={(e) => setWebdavAgain(e.target.value)} />
+                )}
+                <Button
+                  size="sm"
+                  disabled={busy || (status.locked.syncPassword && !password) || (status.locked.webdavPassword && !webdavAgain)}
+                  onClick={() =>
+                    work(async () => {
+                      setStatus(await window.api.syncUnlock({ password: password || null, webdavPassword: webdavAgain || null }))
+                      setPassword('')
+                      setWebdavAgain('')
+                    })
+                  }
+                >
+                  {busy && <Spinner />}
+                  Unlock
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
         )}
         <SettingRow label={status.target.kind === 'folder' ? 'Folder' : 'WebDAV'}>
           <code className={`selectable ${styles.path}`}>
@@ -169,17 +180,18 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           <span>{status.encrypted ? 'Encrypted with your sync password' : 'Not encrypted'}</span>
           {!status.encrypted && <span className="muted small">Anyone who can open the folder or server can read and change your cards.</span>}
           {status.encrypted && !changing && (
-            <button className="small-button" onClick={() => setChanging(true)}>
+            <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
               Change password
-            </button>
+            </Button>
           )}
         </SettingRow>
         {changing && (
           <SettingRow label="New password">
-            <input className={styles.input} type="password" value={password} placeholder="New sync password" onChange={(e) => choose(e.target.value)} />
-            <input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />
-            <button
-              className="small-button"
+            <Input className={styles.input} type="password" value={password} placeholder="New sync password" onChange={(e) => choose(e.target.value)} />
+            <Input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />
+            <Button
+              variant="outline"
+              size="sm"
               disabled={busy || password.length < MIN_SYNC_PASSWORD || password !== repeat}
               onClick={() =>
                 work(async () => {
@@ -191,27 +203,32 @@ export function SyncSettings({ notify }: { notify: Notify }) {
               }
             >
               Save
-            </button>
-            <button
-              className="small-button"
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => {
                 setChanging(false)
                 reset()
               }}
             >
               Cancel
-            </button>
+            </Button>
             {suggestion}
             <span className="muted small">{PASSWORD_HINT}</span>
           </SettingRow>
         )}
         <SettingRow label="Status">
           <span className={`${styles.state} ${look}`}>{text}</span>
-          <button className="small-button" disabled={busy || status.state === 'syncing'} onClick={() => work(async () => setStatus(await window.api.syncNow()))}>
+          <Button variant="outline" size="sm" disabled={busy || status.state === 'syncing'} onClick={() => work(async () => setStatus(await window.api.syncNow()))}>
             Sync now
-          </button>
+          </Button>
         </SettingRow>
-        {status.error && <p className={styles.error}>{status.error}</p>}
+        {status.error && (
+          <Alert variant="destructive">
+            <AlertDescription className={styles.error}>{status.error}</AlertDescription>
+          </Alert>
+        )}
         {status.unreadable > 0 && (
           <p className={`muted small ${styles.note}`}>
             {status.unreadable} {status.unreadable === 1 ? 'file' : 'files'} on the sync target could not be read yet. This is usual
@@ -241,8 +258,9 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           {leaving ? (
             <>
               <span className="muted small">This device stops syncing. Your data here and on the sync target stays.</span>
-              <button
-                className="small-button danger"
+              <Button
+                variant="destructive"
+                size="sm"
                 disabled={busy}
                 onClick={() =>
                   work(async () => {
@@ -254,15 +272,15 @@ export function SyncSettings({ notify }: { notify: Notify }) {
                 }
               >
                 Disconnect
-              </button>
-              <button className="small-button" onClick={() => setLeaving(false)}>
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setLeaving(false)}>
                 Cancel
-              </button>
+              </Button>
             </>
           ) : (
-            <button className="small-button" onClick={() => setLeaving(true)}>
+            <Button variant="outline" size="sm" onClick={() => setLeaving(true)}>
               Disconnect…
-            </button>
+            </Button>
           )}
         </div>
       </SettingsSection>
@@ -282,24 +300,28 @@ export function SyncSettings({ notify }: { notify: Notify }) {
         BrainSpace works as before without it. Settings and assistant conversations are not synced.
       </p>
       <SettingRow label="Sync through">
-        <Segmented
+        <ToggleGroup
+          type="single"
           value={kind}
-          options={[
-            ['folder', 'A folder'],
-            ['webdav', 'WebDAV']
-          ]}
-          onChange={(next) => {
-            setKind(next)
+          aria-label="Sync through"
+          onValueChange={(next) => {
+            // a click on the chosen one would choose none
+            if (!next) return
+            setKind(next as Kind)
             reset()
           }}
-        />
+        >
+          <ToggleGroupItem value="folder">A folder</ToggleGroupItem>
+          <ToggleGroupItem value="webdav">WebDAV</ToggleGroupItem>
+        </ToggleGroup>
       </SettingRow>
 
       {kind === 'folder' ? (
         <SettingRow label="Folder">
           {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.path}</code>}
-          <button
-            className="small-button"
+          <Button
+            variant="outline"
+              size="sm"
             disabled={busy}
             onClick={() =>
               work(async () => {
@@ -312,12 +334,12 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             }
           >
             {found ? 'Choose another…' : 'Choose folder…'}
-          </button>
+          </Button>
         </SettingRow>
       ) : (
         <>
           <SettingRow label="Address">
-            <input
+            <Input
               className={styles.input}
               type="url"
               value={webdav.url}
@@ -329,18 +351,19 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             />
           </SettingRow>
           <SettingRow label="User">
-            <input className={styles.input} value={webdav.user} autoComplete="off" onChange={(e) => setWebdav({ ...webdav, user: e.target.value })} />
+            <Input className={styles.input} value={webdav.user} autoComplete="off" onChange={(e) => setWebdav({ ...webdav, user: e.target.value })} />
           </SettingRow>
           <SettingRow label="Password">
-            <input
+            <Input
               className={styles.input}
               type="password"
               value={webdav.password}
               placeholder="An app password, if your server offers them"
               onChange={(e) => setWebdav({ ...webdav, password: e.target.value })}
             />
-            <button
-              className="small-button"
+            <Button
+              variant="outline"
+              size="sm"
               disabled={busy || !webdav.url.trim()}
               onClick={() =>
                 work(async () => {
@@ -350,7 +373,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
               }
             >
               Check
-            </button>
+            </Button>
           </SettingRow>
         </>
       )}
@@ -366,9 +389,8 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           </p>
           {!found.exists && (
             <SettingRow label="Encryption">
-              <label className="switch">
-                <input type="checkbox" checked={encrypt} onChange={(e) => setEncrypt(e.target.checked)} />
-                <span className="switch-track" />
+              <label className={styles.toggle}>
+                <Switch checked={encrypt} onCheckedChange={setEncrypt} />
                 {encrypt ? 'Encrypt with a password' : 'Off'}
               </label>
               <span className="muted small">Then nobody who can see the folder or server can read your cards.</span>
@@ -376,14 +398,14 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           )}
           {needsPassword && (
             <SettingRow label="Sync password">
-              <input
+              <Input
                 className={styles.input}
                 type="password"
                 value={password}
                 placeholder={found.encrypted ? 'Sync password or recovery key' : 'Choose a sync password'}
                 onChange={(e) => choose(e.target.value)}
               />
-              {!found.exists && <input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
+              {!found.exists && <Input className={styles.input} type="password" value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />}
               {!found.exists && suggestion}
               {!found.exists && <span className="muted small">{PASSWORD_HINT}</span>}
             </SettingRow>
@@ -396,8 +418,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             </p>
           )}
           <div className={styles.actions}>
-            <button
-              className="primary"
+            <Button
               disabled={busy || (needsPassword && !password) || mismatch || tooShort}
               onClick={() =>
                 work(async () => {
@@ -409,8 +430,9 @@ export function SyncSettings({ notify }: { notify: Notify }) {
                 })
               }
             >
+              {busy && <Spinner />}
               {busy ? 'Connecting…' : connectLabel(found.exists, plain)}
-            </button>
+            </Button>
             {mismatch && <span className="muted small">The two passwords differ.</span>}
           </div>
         </>

@@ -11,9 +11,11 @@
 .busy::before { background: var(--accent); }
 .failed { color: var(--again); }
 .failed::before { background: var(--again); }
-.error { margin: 0; color: var(--again); font-size: 0.85rem; line-height: 1.45; overflow-wrap: anywhere; }
-.recovery { display: grid; gap: 0.6667rem; padding: 0.9333rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 0.6rem; background: var(--accent-soft); }
-.recovery p { margin: 0; line-height: 1.5; }
+.error { overflow-wrap: anywhere; }
+.recovery { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft); }
+.recoveryBody { gap: 0.6667rem; color: var(--text); }
+.recoveryBody p { margin: 0; line-height: 1.5; }
+.toggle { display: inline-flex; align-items: center; gap: 0.5333rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
 .key { font: 0.95rem ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; padding: 0.5333rem 0.6667rem; border-radius: 0.4rem; background: var(--surface); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.6667rem; align-items: center; }
 .skipped { margin: 0.4rem 0 0; padding-left: 1.2rem; font: 0.78rem ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }

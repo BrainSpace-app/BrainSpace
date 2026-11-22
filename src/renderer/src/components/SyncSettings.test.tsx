@@ -61,7 +61,7 @@ describe('the Sync settings', () => {
     expect(host.textContent).toContain('stored on the sync target unencrypted')
     expect(button('Start syncing without encryption').disabled).toBe(false)
 
-    act(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
+    act(() => host.querySelector<HTMLButtonElement>('button[role="switch"]')!.click())
     expect(host.textContent).not.toContain('stored on the sync target unencrypted')
     expect(button('Start syncing').disabled).toBe(true)
     await type('Choose a sync password', 'too short')
