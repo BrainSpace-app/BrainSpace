@@ -14,4 +14,4 @@
 you could not check. For a UI change, add before and after screenshots, and a short recording when timing or motion
 matters. Upload them to GitHub, never commit them. -->
 
-<!-- If an agent did the work, end with its model and harness. -->
+<!-- No attribution lines such as `Co-Authored-By: …` or `Generated with …`, also when an agent did the work (see AGENTS.md). -->
