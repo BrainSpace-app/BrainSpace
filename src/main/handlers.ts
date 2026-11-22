@@ -1,6 +1,7 @@
 import { Updater, Utils } from 'electrobun/main'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -253,7 +254,9 @@ export function createHandlers(
     importingAnki = true
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
-      return await importApkgFile(readFileSync(file), store, media, send)
+      // shown before the file is read, which takes a while for a large package
+      send({ phase: 'reading', done: 0, total: 1 })
+      return await importApkgFile(await readFile(file), store, media, send)
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
       importingAnki = false
