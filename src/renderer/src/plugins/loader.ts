@@ -18,10 +18,10 @@ declare global {
   }
 }
 
-/** How a plug-in's files get into the page; replaced in tests. */
+/** How a plug-in's files get into the page, given their text; replaced in tests. */
 export interface LoaderEnv {
-  loadStyles(url: string, pluginId: string): Promise<void>
-  loadScript(url: string, pluginId: string): Promise<void>
+  loadStyles(css: string, pluginId: string): void
+  loadScript(code: string, pluginId: string): Promise<void>
   remove(pluginId: string): void
 }
 
@@ -35,25 +35,19 @@ const withTimeout = <T>(work: Promise<T>, what: string, ms = LOAD_TIMEOUT_MS): P
   })
 
 export const domEnv: LoaderEnv = {
-  loadStyles: (url, pluginId) =>
-    withTimeout(
-      new Promise<void>((resolve, reject) => {
-        const link = document.createElement('link')
-        link.rel = 'stylesheet'
-        link.href = url
-        link.dataset.plugin = pluginId
-        link.onload = () => resolve()
-        link.onerror = () => reject(new Error('The plug-in’s styles could not be loaded'))
-        document.head.append(link)
-      }),
-      'Loading the plug-in’s styles'
-    ),
-  loadScript: (url, pluginId) =>
-    withTimeout(
+  loadStyles: (css, pluginId) => {
+    const style = document.createElement('style')
+    style.textContent = css
+    style.dataset.plugin = pluginId
+    document.head.append(style)
+  },
+  // a blob: URL, so that the window's content security policy names no port (src/renderer/index.html)
+  loadScript: (code, pluginId) => {
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+    return withTimeout(
       new Promise<void>((resolve, reject) => {
         const script = document.createElement('script')
         script.src = url
-        script.crossOrigin = 'anonymous'
         script.dataset.plugin = pluginId
         let thrown: string | null = null
         // scripts run one at a time, so an error while this one runs is its own
@@ -71,10 +65,13 @@ export const domEnv: LoaderEnv = {
         document.head.append(script)
       }),
       'Loading the plug-in’s module'
-    ).catch((e) => {
-      document.querySelectorAll(`script[data-plugin="${pluginId}"]`).forEach((el) => el.remove())
-      throw e
-    }),
+    )
+      .catch((e) => {
+        document.querySelectorAll(`script[data-plugin="${pluginId}"]`).forEach((el) => el.remove())
+        throw e
+      })
+      .finally(() => URL.revokeObjectURL(url))
+  },
   remove: (pluginId) => document.querySelectorAll(`[data-plugin="${pluginId}"]`).forEach((el) => el.remove())
 }
 
@@ -85,14 +82,7 @@ interface Entry {
   dispose: (() => void)[]
 }
 
-/** Where a file of the plug-in's window module is: `module` is the path the media server serves (or, bare, a file in ui/). */
-export function addressOf(mediaBase: string, pluginId: string, file: string): string {
-  if (/^https?:\/\//.test(file)) return file
-  if (file.startsWith('/')) return mediaBase + file
-  return `${mediaBase}/plugin/${encodeURIComponent(pluginId)}/ui/${file.split('/').map(encodeURIComponent).join('/')}`
-}
-
-const keyOf = (s: PluginUiSource): string => [s.version, s.module, s.styles ?? '', s.extends.join()].join('|')
+const keyOf = (s: PluginUiSource): string => [s.version, s.revision, s.module, s.styles ?? '', s.extends.join()].join('|')
 
 /** The plug-in's window module as `activate` gets it. */
 function createApi(source: PluginUiSource, entry: Entry): PluginUiApi {
@@ -181,11 +171,10 @@ export class PluginLoader {
     this.entries.set(id, entry)
     let failure: string | null = null
     try {
-      const mediaBase = await window.api.mediaBase()
-      const url = (file: string): string => `${addressOf(mediaBase, id, file)}?v=${encodeURIComponent(source.version)}`
-      if (source.styles) await this.env.loadStyles(url(source.styles), id)
+      if (source.styles) this.env.loadStyles(await window.api.pluginUiFile(id, source.styles), id)
+      const code = await window.api.pluginUiFile(id, source.module)
       window.BrainSpacePlugin = undefined
-      await this.env.loadScript(url(source.module), id)
+      await this.env.loadScript(code, id)
       const module = window.BrainSpacePlugin as PluginModule | undefined
       window.BrainSpacePlugin = undefined
       if (!module || typeof module.activate !== 'function') throw new Error('The plug-in’s module does not define BrainSpacePlugin.activate')

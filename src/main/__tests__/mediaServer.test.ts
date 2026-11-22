@@ -29,7 +29,6 @@ it('serves card images, refuses path traversal and a wrong token, and no longer 
 })
 
 const routes = (calls: string[]): PluginRoutes => ({
-  uiFile: (id, file) => (id === 'p' && file === 'ui/module.js' ? join(dirOf.current, 'module.js') : id === 'p' && file === 'style.css' ? join(dirOf.current, 'style.css') : null),
   upload: (id, body) => {
     calls.push(`upload ${id} ${body.length}`)
     return body.length === 3 ? Promise.reject(new Error('The plug-in does not take that')) : Promise.resolve({ name: 'stored.txt' })
@@ -41,28 +40,6 @@ const routes = (calls: string[]): PluginRoutes => ({
   dataFile: (id, name) => (id === 'p' && name === 'a b.mp3' ? join(dirOf.current, 'a b.mp3') : null)
 })
 const dirOf = { current: '' }
-
-it('serves a plug-in\'s module and styles with their types, for any origin, and without a long cache', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
-  dirOf.current = dir
-  writeFileSync(join(dir, 'module.js'), 'var BrainSpacePlugin = {}')
-  writeFileSync(join(dir, 'style.css'), 'a { color: red }')
-  const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, routes([]))
-  try {
-    const module = await fetch(`${server.base}/plugin/p/ui/ui/module.js?v=1.0.0`)
-    expect(module.status).toBe(200)
-    expect(module.headers.get('content-type')).toContain('text/javascript')
-    expect(module.headers.get('access-control-allow-origin')).toBe('*')
-    expect(module.headers.get('cache-control')).toBe('no-cache')
-    expect(await module.text()).toBe('var BrainSpacePlugin = {}')
-    expect((await fetch(`${server.base}/plugin/p/ui/style.css`)).headers.get('content-type')).toContain('text/css')
-    expect((await fetch(`${server.base}/plugin/p/ui/main.mjs`)).status).toBe(404)
-    expect((await fetch(`${server.base}/plugin/other/ui/ui/module.js`)).status).toBe(404)
-    expect((await fetch(`${server.base}/plugin/p/ui/..%2Fsecret`)).status).toBe(404)
-    expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/plugin/p/ui/ui/module.js`)).status).toBe(404)
-    expect((await fetch(`${server.base}/plugin/p/ui/ui/module.js`, { method: 'POST', body: 'x' })).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
-})
 
 it('hands uploads to the plug-in and answers with what it says, and its errors as errors', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
@@ -110,7 +87,7 @@ it('has no plug-in routes without plug-ins', async () => {
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
-it('serves what a plug-in manager offers: its module once it passed the checks, and what its script stores', async () => {
+it('serves what a plug-in manager offers: what its script stores, and not its window module', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
   const manager = new PluginManager({
     pluginsDir: join(dir, 'plugins'),
@@ -124,19 +101,13 @@ it('serves what a plug-in manager offers: its module once it passed the checks, 
   copyFixture('fake-hooks', join(dir, 'plugins'))
   const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, manager)
   try {
-    expect((await fetch(`${server.base}/plugin/fake-hooks/ui/ui/module.js`)).status).toBe(404)
     await manager.start()
-    const [source] = manager.uiSources()
-    const module = await fetch(server.base + source.module)
-    expect(module.status).toBe(200)
-    expect(await module.text()).toContain('BrainSpacePlugin')
-    expect((await fetch(`${server.base}/plugin/fake-hooks/ui/main.mjs`)).status).toBe(404)
+    expect((await fetch(`${server.base}/plugin/fake-hooks/ui/ui/module.js`)).status).toBe(404)
     const stored = await (await fetch(`${server.base}/plugin/fake-hooks/upload`, { method: 'POST', body: 'hello' })).json() as { name: string }
     expect(await (await fetch(`${server.base}/plugin/fake-hooks/files/${stored.name}`)).text()).toBe('hello')
     expect((await fetch(`${server.base}/plugin/fake-hooks/files/${stored.name}`, { method: 'DELETE' })).status).toBe(204)
     expect((await fetch(`${server.base}/plugin/fake-hooks/files/${stored.name}`)).status).toBe(404)
     await manager.setEnabled('fake-hooks', false)
-    expect((await fetch(server.base + source.module)).status).toBe(404)
     expect((await fetch(`${server.base}/plugin/fake-hooks/upload`, { method: 'POST', body: 'x' })).status).toBe(400)
   } finally { manager.stop(); await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })

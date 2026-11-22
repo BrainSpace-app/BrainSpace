@@ -201,6 +201,7 @@ export function createHandlers(
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:uiSources', () => plugins.uiSources())
+  handle('plugin:uiFile', (id: string, file: string) => plugins.readUiFile(id, file))
   handle('plugin:uiReport', (id: string, ok: boolean, error: string | null) => plugins.reportUi(id, ok, error))
   handle('plugin:call', (id: string, name: string, args: unknown[]) => plugins.call(id, name, args ?? []))
   handle('plugin:settings', (id: string) => plugins.pluginSettings(id))

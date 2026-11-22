@@ -6,8 +6,8 @@ import type { MediaStore } from './media'
 
 // Card images are files in the media folder. The window loads them from this small server on 127.0.0.1,
 // at http://127.0.0.1:<port>/<token>/<file name>. The token is new on every start, so other programs on the
-// computer, and web pages in a browser, cannot guess the addresses. Plug-ins' window modules and files are served
-// here too, under /plugin/<id>/ (specs/plugins.md).
+// computer, and web pages in a browser, cannot guess the addresses. Files a plug-in stored are served here too, under
+// /plugin/<id>/ (specs/plugins.md); its window module is not, since the window's script-src names no port.
 
 const TYPES: Record<string, string> = {
   '.png': 'image/png',
@@ -22,11 +22,7 @@ const TYPES: Record<string, string> = {
 
 const PLUGIN_TYPES: Record<string, string> = {
   ...TYPES,
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
   '.json': 'application/json',
-  '.map': 'application/json',
   '.txt': 'text/plain; charset=utf-8',
   '.pdf': 'application/pdf',
   '.mp3': 'audio/mpeg',
@@ -42,8 +38,6 @@ export const PLUGIN_UPLOAD_BYTES = 100 * 1024 * 1024
 
 /** What the plug-in manager offers the server (an interface, so that the server needs no manager). */
 export interface PluginRoutes {
-  /** A file of a plug-in's window module (its script or styles), when the plug-in is on. */
-  uiFile(id: string, file: string): string | null
   /** The plug-in's script takes a file; its answer goes back to the window. */
   upload(id: string, body: Uint8Array): Promise<unknown>
   removeUpload(id: string, name: string): Promise<void>
@@ -87,7 +81,7 @@ function sendFile(res: ServerResponse, file: string | null, types: Record<string
   createReadStream(file).pipe(res)
 }
 
-/** The plug-in routes after the token: plugin/<id>/ui/<file…>, plugin/<id>/upload, plugin/<id>/files/<name>. */
+/** The plug-in routes after the token: plugin/<id>/upload, plugin/<id>/files/<name>. */
 function pluginRoute(req: IncomingMessage, res: ServerResponse, rest: string[], plugins: PluginRoutes | undefined): void {
   if (!plugins) return void res.writeHead(404).end()
   let parts: string[]
@@ -101,7 +95,6 @@ function pluginRoute(req: IncomingMessage, res: ServerResponse, rest: string[], 
     return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, DELETE', 'Access-Control-Allow-Headers': 'Content-Type' }).end()
   }
   try {
-    if (kind === 'ui' && req.method === 'GET' && path.length) return sendFile(res, plugins.uiFile(id, path.join('/')), PLUGIN_TYPES, 'no-cache')
     if (kind === 'upload' && req.method === 'POST' && !path.length) return void uploadToPlugin(req, res, plugins, id)
     if (kind === 'files' && path.length === 1) {
       if (req.method === 'GET') return sendFile(res, plugins.dataFile(id, path[0]), PLUGIN_TYPES, 'private, max-age=3600')

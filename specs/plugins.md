@@ -34,7 +34,7 @@ died at the last start is turned off at the next start (crash marker in `plugins
 
 ## Channels (window → main)
 
-`plugin:list` → `PluginInfo[]`; `plugin:uiSources` → `PluginUiSource[]`; `plugin:uiReport(id, ok, error)`;
+`plugin:list` → `PluginInfo[]`; `plugin:uiSources` → `PluginUiSource[]` (the module's and styles' file names as the manifest gives them, and a `revision` that changes when the plug-in's files do); `plugin:uiFile(id, file)` → the text of that file, for a plug-in that is on and a file its manifest names as `ui` or `styles` (the window loads the module from a `blob:` URL and the styles as a `<style>` element, so its content security policy names no port); `plugin:uiReport(id, ok, error)`;
 `plugin:call(id, name, args)`; `plugin:settings(id)`; `plugin:setSetting(id, key, value)`; `plugin:setEnabled(id, on)`;
 `plugin:reload(id)`; `plugin:uninstall(id, removeData)`; installing takes two steps: `plugin:stage()` (a file the user picks)
 or `plugin:stageFolder()` (a folder) unpack the plug-in into a staging folder and return what the manager shows in its
@@ -46,7 +46,6 @@ Events (main → window): `plugins:changed`, `plugins:notice` (`PluginNotice`), 
 
 ## Served by the media server (`{mediaBase}` = `http://127.0.0.1:<port>/<token>`)
 
-`{mediaBase}/plugin/<id>/ui/<file>` the plug-in's module and styles (only for enabled plug-ins that passed the script
-checks); `POST {mediaBase}/plugin/<id>/upload` forwards the body to the script's `upload(base64)` and answers with its
+`POST {mediaBase}/plugin/<id>/upload` forwards the body to the script's `upload(base64)` and answers with its
 JSON; `GET|DELETE {mediaBase}/plugin/<id>/files/<name>` serves / removes (script's `removeUpload(name)`) files of
 `<plugin data>/files/`.

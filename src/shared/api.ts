@@ -560,6 +560,8 @@ export interface BrainSpaceApi {
   plugins(): Promise<PluginInfo[]>
   /** What the window loads for each enabled plug-in that passed the script checks. */
   pluginUiSources(): Promise<PluginUiSource[]>
+  /** The text of a file of a plug-in's window module (`PluginUiSource.module` or `styles`). */
+  pluginUiFile(id: string, file: string): Promise<string>
   /** The window module of a plug-in loaded and registered (`ok`), or why not; a plug-in that failed is turned off. */
   pluginUiReport(id: string, ok: boolean, error: string | null): Promise<void>
   /** Calls a function of the plug-in's script; throws its error. */

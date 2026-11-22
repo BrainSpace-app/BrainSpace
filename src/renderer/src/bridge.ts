@@ -123,6 +123,7 @@ export const api: BrainSpaceApi = {
 
   plugins: call('plugin:list'),
   pluginUiSources: call('plugin:uiSources'),
+  pluginUiFile: call('plugin:uiFile'),
   pluginUiReport: call('plugin:uiReport'),
   pluginCall: call('plugin:call'),
   pluginSettings: call('plugin:settings'),

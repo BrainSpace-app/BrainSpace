@@ -133,7 +133,6 @@ function signatureOf(dir: string, manifest: PluginManifest | undefined): string 
 
 const revisionOf = (signature: string): string => createHash('sha1').update(signature).digest('hex').slice(0, 8)
 
-const urlPath = (file: string): string => file.split('/').map(encodeURIComponent).join('/')
 
 export class PluginManager implements Hooks {
   private readonly entries = new Map<string, Entry>()
@@ -193,8 +192,7 @@ export class PluginManager implements Hooks {
     for (const entry of this.entries.values()) {
       const manifest = entry.plugin?.manifest
       if (!entry.live || !manifest?.ui) continue
-      const address = (file: string): string => `/plugin/${manifest.id}/ui/${urlPath(file)}?v=${encodeURIComponent(manifest.version)}-${revisionOf(entry.signature)}`
-      sources.push({ id: manifest.id, version: manifest.version, module: address(manifest.ui), styles: manifest.styles ? address(manifest.styles) : null, extends: manifest.extends })
+      sources.push({ id: manifest.id, version: manifest.version, revision: revisionOf(entry.signature), module: manifest.ui, styles: manifest.styles ?? null, extends: manifest.extends })
     }
     return sources
   }
@@ -254,6 +252,13 @@ export class PluginManager implements Hooks {
     const wanted = posix.normalize(file.replace(/\\/g, '/'))
     const declared = [manifest.ui, manifest.styles].filter((f): f is string => !!f).find((f) => posix.normalize(f.replace(/\\/g, '/')) === wanted)
     return declared ? join(entry.dir, declared) : null
+  }
+
+  /** The text of a file of the plug-in's window module (its script or styles), which the window loads from memory. */
+  readUiFile(id: string, file: string): string {
+    const path = this.uiFile(id, file)
+    if (!path) throw new Error(`${id} has no window file ${file}`)
+    return readFileSync(path, 'utf8')
   }
 
   /** A file the plug-in stored in its folder of files. */
