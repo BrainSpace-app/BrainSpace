@@ -157,12 +157,10 @@ it('makes the folder a space with its decks, folders and notes in groups', async
 it('adds a to-do list in the edit mode, ticks it off and folds a group', async () => {
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
   act(() => button('Edit space').click())
-  const add = button('Add a module to Week 1')
-  act(() => {
-    add.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
-  })
+  act(() => button('Add to Week 1').click())
   await settle()
-  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes('To-do list'))!.click())
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.includes('Modules'))!.click())
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('To-do list'))!.click())
   await settle()
   const todo = space.get()!.groups[0].modules[0]
   expect(todo.kind).toBe('todo')
@@ -197,13 +195,9 @@ it('shows what is in the folder but in no group, to sort it in', async () => {
 it('shows the files of the folder to sort in, and copies new slides into the folder', async () => {
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Slides', collapsed: false, modules: [] }] })
   expect(host.textContent).toContain('Slides 1.pdf')
-  act(() => button('Edit space').click())
-  const add = button('Add a module to Slides')
-  act(() => {
-    add.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
-  })
+  act(() => button('Add').click())
   await settle()
-  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes('Slides and files'))!.click())
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Slides and files'))!.click())
   await settle()
   expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'file', path: 'Spanish/Week 2.pptx' }])
 })

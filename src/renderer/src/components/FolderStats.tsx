@@ -5,13 +5,13 @@ import { knownShare, ProgressBar, Tile } from './Charts'
 import { CountChips } from './CountChips'
 
 /** The numbers of all the decks below a folder: tiles, today's counts and the progress bar. */
-export function FolderStats({ nodes, celebrate }: { nodes: readonly ContentNode[]; celebrate?: boolean }) {
+export function FolderStats({ nodes, celebrate, bare }: { nodes: readonly ContentNode[]; celebrate?: boolean; /** Without its frame and heading, inside a module that has them. */ bare?: boolean }) {
   const counts = countContent(nodes)
   const stats = folderStats(nodes)
   const due = stats.counts.new + stats.counts.learning + stats.counts.review
   return (
-    <section className={styles.stats} aria-label="Statistics">
-      <h2>Statistics</h2>
+    <section className={bare ? styles.bareStats : styles.stats} aria-label="Statistics">
+      {!bare && <h2>Statistics</h2>}
       <div className="tiles">
         <Tile label="Decks" value={counts.decks} />
         <Tile label="Cards" value={stats.cards} />

@@ -2,10 +2,13 @@
   display: grid;
   gap: 1.2rem;
   min-width: 0;
-  padding: 1.2rem;
-  border: 1px solid var(--border);
-  border-radius: 1.2rem;
+}
+
+/* the whole page behind a space, filled with its color and pattern */
+.backdrop {
+  min-height: 100%;
   background-color: var(--space-plain);
+  background-attachment: local;
   --grid: 24px;
 }
 
@@ -135,9 +138,11 @@
   gap: 0.4rem;
 }
 
-.folderOpen {
-  justify-content: flex-start;
-  font-weight: 600;
+.folderHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .folderDecks {
@@ -149,15 +154,15 @@
 }
 
 .folderDecks li {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 0.4rem;
-  min-width: 0;
 }
 
 .folderDeck {
   min-width: 0;
+  max-width: 100%;
   justify-content: flex-start;
 }
 
@@ -245,11 +250,7 @@
   }
 }
 
-@media (max-width: 40rem) {
-  .space {
-    padding: 0.8rem;
-  }
-}
+
 
 .file {
   display: flex;

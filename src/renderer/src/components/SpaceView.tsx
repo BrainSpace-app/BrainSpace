@@ -1,8 +1,6 @@
 import {
   ArrowDown,
   ArrowUp,
-  BarChart3,
-  CalendarDays,
   Check,
   ChevronRight,
   ExternalLink,
@@ -15,14 +13,12 @@ import {
   Folder,
   Image,
   Layers,
-  ListTodo,
   Pencil,
   Plus,
   Puzzle,
   Settings2,
   SquareDashedMousePointer,
   Trash2,
-  Type,
   PartyPopper,
   X
 } from 'lucide-react'
@@ -56,6 +52,7 @@ import { FieldInput } from './FieldInput'
 import { FolderStats } from './FolderStats'
 import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
+import { SpaceAddDialog } from './SpaceAddDialog'
 import { Markdown } from './Markdown'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
@@ -64,8 +61,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger
 } from './shadcn/dropdown-menu'
 import { Input } from './shadcn/input'
@@ -86,6 +81,10 @@ const fileIcon = (path: string): ReactNode => {
 
 /** The group that shows what is in the folder but in no group yet; it is not stored. */
 const UNSORTED = 'unsorted'
+
+/** The class names that give the page behind a space its color and pattern. */
+export const spaceBackdrop = (space: Pick<Space, 'color' | 'pattern'>): string =>
+  [styles.backdrop, styles[`color-${space.color}`], styles[`pattern-${space.pattern}`]].join(' ')
 
 /** The background swatches and patterns, as a toggle group each; also used in the settings for every space. */
 export function SpaceLookFields({
@@ -244,6 +243,8 @@ export function SpaceView({
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
   const [fresh, setFresh] = useState<string | null>(null)
   const pluginBlocks = usePluginBlocks()
+  const [adding, setAdding] = useState<{ group: string } | null>(null)
+  const openAdd = (group?: string): void => setAdding({ group: group ?? space.groups[0]?.id ?? '' })
 
   const [files, setFiles] = useState<string[]>([])
   const [filesVersion, setFilesVersion] = useState(0)
@@ -290,12 +291,12 @@ export function SpaceView({
       return next
     })
 
-  const newNote = async (): Promise<void> => {
+  const newNote = async (group?: string): Promise<void> => {
     try {
       const taken = new Set(nodes.filter((n) => n.kind === 'note').map((n) => n.entry.name.toLowerCase()))
       let title = 'New note'
       for (let n = 2; taken.has(title.toLowerCase()); n++) title = `New note ${n}`
-      add({ kind: 'note', path: await window.api.createNote(folder, title) })
+      add({ kind: 'note', path: await window.api.createNote(folder, title) }, group)
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'error')
     }
@@ -388,20 +389,21 @@ export function SpaceView({
         const innerDecks = inner.children.filter((n): n is Extract<ContentNode, { kind: 'deck' }> => n.kind === 'deck')
         return (
           <div className={styles.folder}>
-            <Button variant="ghost" className={styles.folderOpen} onClick={() => onOpenFolder(m.path)}>
-              {spaceFolders?.has(m.path) ? <SquareDashedMousePointer /> : <Folder />} {inner.entry.name}
-              <ChevronRight />
-            </Button>
-            <span className="muted small">
-              {[counts.decks && plural(counts.decks, 'deck'), counts.notes && plural(counts.notes, 'note'), counts.folders && plural(counts.folders, 'folder')]
-                .filter(Boolean)
-                .join(' · ') || 'Empty'}
-            </span>
+            <div className={styles.folderHead}>
+              <span className="muted small">
+                {[counts.decks && plural(counts.decks, 'deck'), counts.notes && plural(counts.notes, 'note'), counts.folders && plural(counts.folders, 'folder')]
+                  .filter(Boolean)
+                  .join(' · ') || 'Empty'}
+              </span>
+              <Button variant="outline" size="xs" onClick={() => onOpenFolder(m.path)}>
+                {spaceFolders?.has(m.path) ? <SquareDashedMousePointer /> : <Folder />} Open
+              </Button>
+            </div>
             {innerDecks.length > 0 && (
               <ul className={styles.folderDecks}>
                 {innerDecks.map((n) => (
                   <li key={n.deck.id}>
-                    <Button variant="ghost" size="sm" className={styles.folderDeck} onClick={() => onOpenDeck(n.deck.id)}>
+                    <Button variant="ghost" size="sm" className={styles.folderDeck} title={n.deck.name} onClick={() => onOpenDeck(n.deck.id)}>
                       <Layers /> <span>{n.deck.name}</span>
                     </Button>
                     <QueueCounts counts={n.deck.counts} />
@@ -451,7 +453,7 @@ export function SpaceView({
       case 'todo':
         return <TodoList module={m} editing={editing} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
       case 'stats':
-        return <FolderStats nodes={nodes} celebrate={defaults.playful} />
+        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare />
       case 'heatmap':
         return <Heatmap deckId={null} version={version} notify={notify} />
       case 'plugin':
@@ -463,71 +465,29 @@ export function SpaceView({
     }
   }
 
-  const addMenu = (group?: string): ReactNode => (
-    <DropdownMenuContent align="start">
-      <DropdownMenuLabel>Modules</DropdownMenuLabel>
-      <DropdownMenuItem onSelect={() => add({ kind: 'text', html: '' }, group)}>
-        <Type /> Text
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => add({ kind: 'image', image: null, size: 'medium' }, group)}>
-        <Image /> Image
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => add({ kind: 'todo', title: '', items: [] }, group)}>
-        <ListTodo /> To-do list
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => void newNote()}>
-        <FileText /> New note
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => void addFiles(group)}>
-        <Paperclip /> Slides and files…
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => add({ kind: 'stats' }, group)}>
-        <BarChart3 /> Statistics
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => add({ kind: 'heatmap' }, group)}>
-        <CalendarDays /> Activity
-      </DropdownMenuItem>
-      {pluginBlocks.length > 0 && <DropdownMenuSeparator />}
-      {pluginBlocks.length > 0 && <DropdownMenuLabel>From plug-ins</DropdownMenuLabel>}
-      {pluginBlocks.map((b) => (
-        <DropdownMenuItem key={`${b.pluginId}/${b.id}`} onSelect={() => add({ kind: 'plugin', pluginId: b.pluginId, blockId: b.id }, group)}>
-          <Puzzle /> {b.title}
-        </DropdownMenuItem>
-      ))}
-    </DropdownMenuContent>
-  )
-
   return (
-    <div className={[styles.space, styles[`color-${space.color}`], styles[`pattern-${space.pattern}`], defaults.playful ? styles.playful : ''].join(' ')}>
+    <div className={[styles.space, defaults.playful ? styles.playful : ''].join(' ')}>
       <div className={styles.toolbar} role="toolbar" aria-label={`Space of ${name}`}>
+        <Button size="sm" onClick={() => openAdd()}>
+          <Plus /> Add
+        </Button>
+        {editing && (
+          <Button size="sm" variant="outline" onClick={() => setGroups((all) => [...all, newGroup('New group')])}>
+            <Plus /> Group
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={() => setSettings(true)}>
+          <Settings2 /> Space settings
+        </Button>
+        <span className={styles.spacer} />
         {editing ? (
-          <>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm">
-                  <Plus /> Add module
-                </Button>
-              </DropdownMenuTrigger>
-              {addMenu()}
-            </DropdownMenu>
-            <Button size="sm" variant="outline" onClick={() => setGroups((all) => [...all, newGroup('New group')])}>
-              <Plus /> Group
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setSettings(true)}>
-              <Settings2 /> Space settings
-            </Button>
-            <span className={styles.spacer} />
-            <Button size="sm" onClick={() => setEditing(false)}>
-              <Check /> Done
-            </Button>
-          </>
+          <Button size="sm" onClick={() => setEditing(false)}>
+            <Check /> Done
+          </Button>
         ) : (
-          <>
-            <span className={styles.spacer} />
-            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-              <Pencil /> Edit space
-            </Button>
-          </>
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            <Pencil /> Edit space
+          </Button>
         )}
       </div>
 
@@ -557,14 +517,9 @@ export function SpaceView({
               <span className={styles.spacer} />
               {editing && stored && (
                 <>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon-sm" aria-label={`Add a module to ${group.title}`}>
-                        <Plus />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    {addMenu(group.id)}
-                  </DropdownMenu>
+                  <Button variant="ghost" size="icon-sm" aria-label={`Add to ${group.title}`} onClick={() => openAdd(group.id)}>
+                    <Plus />
+                  </Button>
                   <Button variant="ghost" size="icon-sm" aria-label={`Move ${group.title} up`} disabled={index === 0} onClick={() => moveGroup(group.id, -1)}>
                     <ArrowUp />
                   </Button>
@@ -639,6 +594,35 @@ export function SpaceView({
           </Collapsible>
         )
       })}
+
+      <SpaceAddDialog
+        open={adding !== null}
+        groups={space.groups}
+        group={adding?.group ?? ''}
+        fromSpace={loose.map((m) => ({
+          key: m.id,
+          icon: m.kind === 'deck' ? Layers : m.kind === 'folder' ? Folder : m.kind === 'note' ? FileText : Paperclip,
+          title: titleOf(m),
+          description: m.kind === 'deck' ? 'A deck of this space' : m.kind === 'folder' ? 'A folder of this space' : m.kind === 'note' ? 'A note of this space' : 'A file of this space',
+          add: m
+        }))}
+        plugins={pluginBlocks.map((b) => ({
+          key: `${b.pluginId}/${b.id}`,
+          icon: Puzzle,
+          title: b.title,
+          description: 'A block of a plug-in',
+          add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id }
+        }))}
+        onGroup={(group) => setAdding({ group })}
+        onAdd={(element) => {
+          const group = adding?.group || undefined
+          setAdding(null)
+          if (element.add === 'note') void newNote(group)
+          else if (element.add === 'files') void addFiles(group)
+          else add(element.add, group)
+        }}
+        onClose={() => setAdding(null)}
+      />
 
       <Sheet open={settings} onOpenChange={setSettings}>
         <SheetContent>

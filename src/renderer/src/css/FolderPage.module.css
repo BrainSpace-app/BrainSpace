@@ -91,3 +91,8 @@
   color: var(--review);
   font-weight: 600;
 }
+
+.bareStats {
+  display: grid;
+  gap: 1rem;
+}
