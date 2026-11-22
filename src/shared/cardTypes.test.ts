@@ -7,6 +7,7 @@ import {
   clozeGaps,
   fromAnkiCloze,
   printOrder,
+  missedPairs,
   printedAnswer,
   printedVariant,
   listLines,
@@ -154,10 +155,9 @@ describe('choosing how a card is shown', () => {
     expect(readCardTypeSettings({ enabled: ['cloze', 'nonsense'], typeAnyCard: true, model: 'sonnet' })).toEqual({
       ...DEFAULT_CARD_TYPE_SETTINGS,
       enabled: ['cloze', 'reversed'],
-      typeAnyCard: true,
-      model: 'sonnet'
+      typeAnyCard: true
     })
-    expect(readCardTypeSettings({ on: false, autoAi: true, model: ' ' })).toMatchObject({ on: false, autoAi: true, model: null })
+    expect(readCardTypeSettings({ on: false, autoAi: true })).toMatchObject({ on: false, autoAi: true })
     expect(readCardTypeSettings('x').enabled).toEqual([...VARIANT_TYPES])
   })
 })
@@ -173,6 +173,31 @@ describe('checking answers', () => {
     const v: Variant = { type: 'trueFalse', statement: 'x', correct: false }
     expect(checkAnswer(v, { type: 'trueFalse', value: false })).toBe('right')
     expect(checkAnswer(v, { type: 'trueFalse', value: true })).toBe('wrong')
+  })
+
+  it('takes a matching task whose right items repeat, and counts equal ones alike', () => {
+    const articles = parseVariant({ type: 'matching', prompt: 'Article', pairs: [{ left: 'libro', right: 'il' }, { left: 'gatto', right: 'il' }, { left: 'casa', right: 'la' }] })
+    expect(articles.type).toBe('matching')
+    if (articles.type !== 'matching') return
+    expect(checkAnswer(articles, { type: 'matching', chosen: [1, 0, 2] })).toBe('right')
+    expect(checkAnswer(articles, { type: 'matching', chosen: [2, 0, 1] })).toBe('wrong')
+    expect(() => parseVariant({ type: 'matching', pairs: [{ left: 'a', right: '1' }, { left: 'a', right: '2' }] })).toThrow(/left must differ/)
+    expect(() => parseVariant({ type: 'matching', pairs: [{ left: 'libro', right: 'il' }, { left: 'gatto', right: 'il' }] })).toThrow(/two different items on the right/)
+    // gatto took the first "il" rightly and libro went wrong: libro's missed line goes to the other "il"
+    expect(missedPairs(articles, [2, 0, null])).toEqual([
+      { left: 0, right: 1 },
+      { left: 2, right: 2 }
+    ])
+    const order = printOrder(articles, 'seed')
+    const both = order.flatMap((k, at) => (k < 2 ? ['ABC'[at]] : [])).join('/')
+    expect(printedAnswer(articles, 'seed').split(', ').slice(0, 2)).toEqual([`1 → ${both}`, `2 → ${both}`])
+  })
+
+  it('counts a cloze gap right apart from case and the kind of apostrophe', () => {
+    const articles = parseVariant({ type: 'cloze', text: '{{lo}} zaino, {{l’}}amica, {{gli}} studenti, {{le}} case' })
+    expect(checkAnswer(articles, { type: 'cloze', gaps: ['Lo', "L'", 'Gli', 'Le'] })).toBe('right')
+    expect(compareTyped('l’amica', "l'amica")).toBe('right')
+    expect(compareTyped('“Ciao”', '"ciao"')).toBe('right')
   })
 
   it('checks matching by the pairs connected right', () => {
@@ -218,7 +243,7 @@ describe('checking answers', () => {
   })
 })
 
-describe('Claude', () => {
+describe('AI plug-ins', () => {
   it('reads a judgement', () => {
     expect(parseJudgement({ verdict: 'partly', feedback: ' Missing ATP. ' })).toEqual({ verdict: 'partly', feedback: 'Missing ATP.' })
     expect(() => parseJudgement({ verdict: 'maybe' })).toThrow()

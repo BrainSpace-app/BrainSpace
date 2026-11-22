@@ -5,7 +5,7 @@ const MIN_WIDTH = 320
 const MAX_WIDTH = 760
 const clamp = (width: number) => Math.round(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, width)))
 
-export function CompanionPanel({ children }: { children: ReactNode }) {
+export function CompanionPanel({ label = 'Panel', children }: { label?: string; children: ReactNode }) {
   const [width, setWidth] = useState(() => {
     try { const saved = Number(localStorage.getItem('brainspace.companionWidth')); return saved ? clamp(saved) : DEFAULT_WIDTH } catch { return DEFAULT_WIDTH }
   })
@@ -15,8 +15,8 @@ export function CompanionPanel({ children }: { children: ReactNode }) {
     try { localStorage.setItem('brainspace.companionWidth', String(value)) } catch { /* optional preference */ }
   }
   return (
-    <aside className="study-companion" aria-label="Study companion" style={{ width, flexBasis: width }}>
-      <div className="companion-resizer" role="separator" tabIndex={0} aria-label="Resize study companion"
+    <aside className="study-companion" aria-label={label} style={{ width, flexBasis: width }}>
+      <div className="companion-resizer" role="separator" tabIndex={0} aria-label={`Resize ${label}`}
         aria-orientation="vertical" aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={width}
         title="Drag to resize · double-click to reset"
         onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId) }}

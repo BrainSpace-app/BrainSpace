@@ -1,5 +1,7 @@
 # BrainSpace study assistant powered by Claude Code
 
+> The study assistant is no longer part of BrainSpace. AI features are now offered by plug-ins (see specs/plugins.md). This spec is kept as history.
+
 ## Goal
 
 Give users a natural study companion inside BrainSpace: understand a topic, ask follow-up questions, practice recalling it, and turn what they learn into useful flashcards. The experience should feel like part of studying, with the responsiveness of T3 Code but a learning-focused interface and language. Underneath, it runs the user's installed `claude` CLI with its existing subscription login and uses BrainSpace's tools; BrainSpace never handles provider credentials or auth tokens.

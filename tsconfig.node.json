@@ -33,6 +33,7 @@
     "electrobun.config.ts",
     "scripts",
     "src/main",
+    "src/sync",
     "src/shared",
     "src/types"
   ]

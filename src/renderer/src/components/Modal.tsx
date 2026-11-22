@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import styles from '../css/Modal.module.css'
 import { isMobile } from '../platform'
 import { CloseIcon } from './Icons'
+import { Alert, AlertDescription } from './shadcn/alert'
+import { Button } from './shadcn/button'
 import { IconButton } from './ui'
 
 export function Modal({
@@ -11,7 +14,9 @@ export function Modal({
   footer,
   wide,
   actions,
-  className = ''
+  className = '',
+  keepOpen = false,
+  notice
 }: {
   title: string
   className?: string
@@ -22,6 +27,10 @@ export function Modal({
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  /** Unsaved input: a click next to the dialog does not close it (Escape still calls `onClose`, which can ask). */
+  keepOpen?: boolean
+  /** Shown above the footer, e.g. the question from `useDiscardQuestion`. */
+  notice?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -40,7 +49,7 @@ export function Modal({
       ref={ref}
       className="backdrop"
       onKeyDown={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onMouseDown={(e) => e.target === e.currentTarget && !keepOpen && onClose()}
     >
       <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-label={title}>
         <div className="modal-head">
@@ -54,6 +63,7 @@ export function Modal({
           )}
         </div>
         <div className="modal-body">{children}</div>
+        {notice}
         {footer && <div className="modal-footer">{footer}</div>}
       </div>
     </div>,
@@ -74,4 +84,44 @@ export function DangerButton({ label, onConfirm }: { label: string; onConfirm: (
       {armed ? 'Click again to confirm' : label}
     </button>
   )
+}
+
+/**
+ * Closing a form with unsaved input asks first (#90): `close` shows the question instead of closing, and closes at
+ * once when nothing is unsaved; `question` goes into the modal's `notice`. `close(then)` asks the same before `then`
+ * (e.g. leaving the editor without closing the dialog). The same trigger again (Escape twice) goes back to editing.
+ */
+export function useDiscardQuestion(
+  dirty: boolean,
+  onClose: () => void,
+  what = 'your changes'
+): { close: (then?: () => void) => void; question: ReactNode } {
+  const [pending, setPending] = useState<(() => void) | null>(null)
+  // the input was undone meanwhile: nothing is asked any more, and a later close asks anew
+  useEffect(() => {
+    if (!dirty) setPending(null)
+  }, [dirty])
+  const close = (then: () => void = onClose): void => {
+    if (!dirty) then()
+    else setPending((now) => (now === then ? null : then))
+  }
+  const discard = (): void => {
+    const then = pending
+    setPending(null)
+    then?.()
+  }
+  const question = pending && dirty && (
+    <Alert variant="destructive" className={styles.question}>
+      <AlertDescription className={styles.questionBody}>
+        <span className={styles.questionText}>Discard {what}?</span>
+        <Button type="button" variant="outline" size="sm" autoFocus onClick={() => setPending(null)}>
+          Keep editing
+        </Button>
+        <Button type="button" variant="destructive" size="sm" onClick={discard}>
+          Discard
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+  return { close, question: question || null }
 }

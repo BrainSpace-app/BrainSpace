@@ -1,0 +1,230 @@
+import { useEffect, type ReactNode } from 'react'
+import type { CardRecord, DeckInfo } from '../../../shared/api'
+import type { PluginCardRenderer } from '../../../shared/pluginUi'
+import { CompanionPanel } from '../components/CompanionPanel'
+import type { MenuItem } from '../components/RowMenu'
+import styles from '../css/PluginSlots.module.css'
+import { errorMessage, type Notify } from '../util'
+import { useHostFor } from './host'
+import { PluginNode, PluginView } from './PluginBoundary'
+import { registry, useContributions, type Contribution } from './registry'
+import { pluginName } from './report'
+
+/** Runs what a plug-in's menu item or button does; an error becomes a toast instead of an unhandled rejection. */
+export function attempt(pluginId: string, notify: Notify, action: () => unknown): void {
+  const fail = (e: unknown): void => {
+    console.error(`Plug-in ${pluginId} failed`, e)
+    notify(`${pluginName(pluginId)}: ${errorMessage(e)}`, 'error')
+  }
+  try {
+    Promise.resolve(action()).catch(fail)
+  } catch (e) {
+    fail(e)
+  }
+}
+
+/** A plug-in's `visible` or `disabled` check: an error counts as the default. */
+function ask(check: () => boolean | undefined, otherwise: boolean): boolean {
+  try {
+    return check() ?? otherwise
+  } catch {
+    return otherwise
+  }
+}
+
+/** The plug-ins' items for a deck's menu. */
+export function usePluginDeckMenu(notify: Notify): (deck: DeckInfo) => MenuItem[] {
+  const items = useContributions('deckMenu')
+  const hostFor = useHostFor()
+  return (deck) =>
+    items
+      .filter(({ item }) => ask(() => item.visible?.(deck), true))
+      .map(({ pluginId, item }): MenuItem => [item.label, () => attempt(pluginId, notify, () => item.onClick(deck, hostFor(pluginId)))])
+}
+
+/** The plug-ins' items for a card's menu. */
+export function usePluginCardMenu(notify: Notify): (card: CardRecord) => MenuItem[] {
+  const items = useContributions('cardMenu')
+  const hostFor = useHostFor()
+  return (card) =>
+    items.map(({ pluginId, item }): MenuItem => [item.label, () => attempt(pluginId, notify, () => item.onClick(card, hostFor(pluginId)))])
+}
+
+/** The plug-ins' buttons among the deck dashboard's actions. */
+export function PluginDeckActions({ deck, notify }: { deck: DeckInfo | null; notify: Notify }) {
+  const actions = useContributions('deckAction')
+  const hostFor = useHostFor()
+  return (
+    <>
+      {actions
+        .filter(({ item }) => ask(() => item.visible?.(deck), true))
+        .map(({ pluginId, item }) => (
+          <button
+            key={`${pluginId}/${item.id}`}
+            className="with-icon"
+            title={item.title}
+            disabled={ask(() => item.disabled?.(deck), false)}
+            onClick={() => attempt(pluginId, notify, () => item.onClick(deck, hostFor(pluginId)))}
+          >
+            <PluginNode pluginId={pluginId} node={item.icon} /> {item.label}
+          </button>
+        ))}
+    </>
+  )
+}
+
+/** The plug-ins' blocks on the deck dashboard, after the built-in sections. */
+export function PluginDashboardBlocks({ deck }: { deck: DeckInfo | null }) {
+  const blocks = useContributions('dashboardBlock')
+  const hostFor = useHostFor()
+  return (
+    <>
+      {blocks.map(({ pluginId, item }) => (
+        <section key={`${pluginId}/${item.id}`} className="dash-section w4">
+          <div className="section-head">
+            <h2>{item.title}</h2>
+          </div>
+          <div className="section-body">
+            <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck }} />
+          </div>
+        </section>
+      ))}
+    </>
+  )
+}
+
+/** The plug-ins' settings sections, one panel each. */
+export function PluginSettingsSections() {
+  const sections = useContributions('settings')
+  const hostFor = useHostFor()
+  return (
+    <>
+      {sections.map(({ pluginId, item }) => (
+        <section key={`${pluginId}/${item.id}`} className="panel settings">
+          <h2>{item.title}</h2>
+          <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId) }} />
+        </section>
+      ))}
+    </>
+  )
+}
+
+/** A plug-in's page, or a note that it is not there (the plug-in was turned off or removed). */
+export function PluginPageView({ pluginId, pageId, params, onLeave }: { pluginId: string; pageId: string; params: Record<string, unknown>; onLeave: () => void }) {
+  const pages = useContributions('page')
+  const hostFor = useHostFor()
+  const page = pages.find((p) => p.pluginId === pluginId && p.item.id === pageId)
+  if (!page) {
+    return (
+      <div className="page">
+        <div className={`panel ${styles.unavailable}`}>
+          <h2>This page is not available</h2>
+          <p className="muted">The plug-in that shows it is turned off, was removed, or has not loaded yet.</p>
+          <button onClick={onLeave}>Back to the decks</button>
+        </div>
+      </div>
+    )
+  }
+  return <PluginView pluginId={pluginId} render={page.item.render} props={{ host: hostFor(pluginId), params }} />
+}
+
+/** The title of a plug-in's page, for the top bar. */
+export function usePluginPageTitle(pluginId: string, pageId: string): { title: string; icon: ReactNode } | null {
+  const page = useContributions('page').find((p) => p.pluginId === pluginId && p.item.id === pageId)
+  return page ? { title: page.item.title, icon: <PluginNode pluginId={pluginId} node={page.item.icon} /> } : null
+}
+
+/** The plug-ins' entries in the sidebar, in a section of their own. */
+export function PluginNavSection({ active, onOpen }: { active: { pluginId: string; pageId: string } | null; onOpen: (pluginId: string, pageId: string, params?: Record<string, unknown>) => void }) {
+  const navs = useContributions('nav')
+  if (navs.length === 0) return null
+  return (
+    <div role="group" aria-label="Plug-ins">
+      <div className="tree-label">Plug-ins</div>
+      <div className={styles.nav}>
+        {navs.map(({ pluginId, item }) => (
+          <button
+            key={`${pluginId}/${item.id}`}
+            className={`tree-row ${active?.pluginId === pluginId && active.pageId === item.pageId ? 'active' : ''}`}
+            onClick={() => onOpen(pluginId, item.pageId, item.params)}
+          >
+            <span className="tree-icon">
+              <PluginNode pluginId={pluginId} node={item.icon} />
+            </span>
+            <span className="tree-name">{item.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** One button per registered panel among the top bar's actions. */
+export function PluginPanelToggles({ open, onToggle, className }: { open: { pluginId: string; panelId: string } | null; onToggle: (pluginId: string, panelId: string) => void; className: string }) {
+  const panels = useContributions('panel')
+  return (
+    <>
+      {panels.map(({ pluginId, item }) => {
+        const pressed = open?.pluginId === pluginId && open.panelId === item.id
+        return (
+          <button
+            key={`${pluginId}/${item.id}`}
+            className={`${className} ${styles.panelToggle}`}
+            title={item.title}
+            aria-label={`${pressed ? 'Close' : 'Open'} ${item.title}`}
+            aria-pressed={pressed}
+            onClick={() => onToggle(pluginId, item.id)}
+          >
+            <PluginNode pluginId={pluginId} node={item.icon} />
+          </button>
+        )
+      })}
+    </>
+  )
+}
+
+/** The panel that is open beside the page. */
+export interface OpenPanel {
+  pluginId: string
+  panelId: string
+  request: unknown
+  requestId: number
+}
+
+/** The open panel, in the companion's place; it closes when its plug-in is gone. */
+export function PluginPanelHost({ open, onClose }: { open: OpenPanel; onClose: () => void }) {
+  const panels = useContributions('panel')
+  const hostFor = useHostFor()
+  const panel = panels.find((p) => p.pluginId === open.pluginId && p.item.id === open.panelId)
+  useEffect(() => {
+    if (!panel) onClose()
+  }, [panel, onClose])
+  if (!panel) return null
+  return (
+    <CompanionPanel label={panel.item.title}>
+      <PluginView
+        pluginId={open.pluginId}
+        render={panel.item.render}
+        props={{ host: hostFor(open.pluginId), request: open.request, requestId: open.requestId, close: onClose }}
+      />
+    </CompanionPanel>
+  )
+}
+
+/** Runs the plug-ins' card renderers over a card side's HTML; one that throws is skipped. */
+export function renderCardHtml(
+  html: string,
+  context: Parameters<PluginCardRenderer>[1],
+  renderers: readonly Contribution<'cardRenderer'>[] = registry.get('cardRenderer')
+): string {
+  let out = html
+  for (const { pluginId, item } of renderers) {
+    try {
+      const next = item.render(out, context)
+      if (typeof next === 'string') out = next
+    } catch (e) {
+      console.error(`Plug-in ${pluginId}: its card renderer threw`, e)
+    }
+  }
+  return out
+}

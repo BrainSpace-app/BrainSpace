@@ -101,6 +101,19 @@ export function readApkg(data: Uint8Array, open: OpenCollection = openFromTempFi
 }
 
 /**
+ * The collection with its header set to the rollback journal. Anki saves collections in WAL mode, and SQLite cannot
+ * open a WAL database read-only without its -shm file ("unable to open database file", #74); this copy is only read.
+ */
+export function withoutWal(bytes: Uint8Array): Uint8Array {
+  // bytes 18 and 19 of the header: the file format's write and read version, 2 for WAL, 1 for the rollback journal
+  if (bytes.length < 100 || (bytes[18] !== 2 && bytes[19] !== 2)) return bytes
+  const copy = new Uint8Array(bytes)
+  copy[18] = 1
+  copy[19] = 1
+  return copy
+}
+
+/**
  * The notes of a package as rows, and the images they show: zip entry -> file name.
  * The images themselves are read with `readMediaFiles`, which can be done in batches.
  */
@@ -116,7 +129,7 @@ export function readCollection(data: Uint8Array, open: OpenCollection = openFrom
     : entries['collection.anki21'] ?? entries['collection.anki2']
   if (!bytes) throw new Error('This package does not contain an Anki collection.')
   if (bytes.length > 256 * 1024 * 1024) throw new Error('Anki collection is too large.')
-  const { db, close } = open(bytes)
+  const { db, close } = open(withoutWal(bytes))
   try {
     const modern = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='decks'").get()
     const decks: Record<string, { name: string }> = modern

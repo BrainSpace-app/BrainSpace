@@ -3,6 +3,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { basename, extname } from 'node:path'
 import { z } from 'zod'
 import type { CardRecord, DeckInfo, ExternalChange } from '../shared/api'
@@ -12,6 +13,7 @@ import { heicToJpeg, isHeic } from './heic'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
 import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, normalizeVariant, plainText, readCardTypeSettings, type Variant } from '../shared/cardTypes'
+import { NO_PLUGIN_TOOLS, registerPluginTools, type PluginTools } from './pluginTools'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -117,9 +119,10 @@ export const cardGuide = (service: Service): string =>
   `${CARD_GUIDE}\n\n${cardTypesStatus(readCardTypeSettings(service.settings()[CARD_TYPE_SETTING]))}`
 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
-function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void): McpServer {
+function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean): McpServer {
   const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
-  registerTools(server, service, media, changed, { addImage: true })
+  registerTools(server, service, media, changed, { addImage })
+  registerPluginTools(server, plugins, new Set(MCP_TOOLS.map((t) => t.name)))
   registerResourcesAndPrompts(server, service)
   return server
 }
@@ -191,8 +194,8 @@ ${text}
 }
 
 /**
- * Registers BrainSpace's tools on an MCP server: the external HTTP server's, or the study assistant's in-process
- * one (chat.ts), which leaves out add_image because it reads files and the web.
+ * Registers BrainSpace's tools on an MCP server: the external HTTP server's, or the internal one that plug-ins can ask
+ * for, which leaves out add_image because it reads files and the web.
  */
 export function registerTools(
   server: Pick<McpServer, 'registerTool'>,
@@ -739,6 +742,50 @@ function tokenMatches(request: IncomingMessage, token: string): boolean {
   return token.length > 0 && sent.length === expected.length && timingSafeEqual(sent, expected)
 }
 
+/** An HTTP server for an MCP server on 127.0.0.1, one fresh MCP server per request (the transport runs stateless). */
+function listenMcp(port: number, token: string, build: () => McpServer): Promise<{ http: Server; port: number } | { error: string }> {
+  let actual = port
+  // catches its own errors, so its promise never rejects
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (!req.url?.startsWith(PATH)) return void res.writeHead(404).end()
+    if (!tokenMatches(req, token)) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('Missing or wrong token')
+    try {
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+        // refuses requests from web pages that pretend to be localhost (DNS rebinding)
+        enableDnsRebindingProtection: true,
+        allowedHosts: [`127.0.0.1:${actual}`, `localhost:${actual}`]
+      })
+      const mcp = build()
+      res.on('close', () => {
+        void transport.close()
+        void mcp.close()
+      })
+      await mcp.connect(transport)
+      await transport.handleRequest(req, res)
+    } catch (e) {
+      console.error('MCP request failed', e)
+      if (!res.headersSent) res.writeHead(500).end()
+    }
+  }
+  const http = createServer((req, res) => void handle(req, res))
+  return new Promise((resolve) => {
+    http.once('error', (e: NodeJS.ErrnoException) => resolve({ error: e.code === 'EADDRINUSE' ? `Port ${port} is in use by another program` : e.message }))
+    http.listen(port, '127.0.0.1', () => {
+      actual = (http.address() as AddressInfo).port
+      resolve({ http, port: actual })
+    })
+  })
+}
+
+async function closeMcp(server: Server): Promise<void> {
+  // also drop open keep-alive connections, so clients reconnect to whatever runs on the port next
+  const closed = new Promise((resolve) => server.close(resolve))
+  server.closeAllConnections()
+  await closed
+}
+
 /** Starts, stops and reconfigures the MCP server; the configuration is kept in the settings table. */
 export class McpController {
   private server: Server | null = null
@@ -747,7 +794,8 @@ export class McpController {
   constructor(
     private readonly service: Service,
     private readonly media: MediaStore,
-    private readonly onChange: (change: ExternalChange) => void
+    private readonly onChange: (change: ExternalChange) => void,
+    private readonly plugins: PluginTools = NO_PLUGIN_TOOLS
   ) {}
 
   config(): McpConfig {
@@ -774,50 +822,55 @@ export class McpController {
   async start(): Promise<void> {
     const { port, token } = this.config()
     this.error = null
-    // catches its own errors, so its promise never rejects
-    const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-      if (!req.url?.startsWith(PATH)) return void res.writeHead(404).end()
-      if (!tokenMatches(req, token)) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('Missing or wrong token')
-      try {
-        const transport = new StreamableHTTPServerTransport({
-          sessionIdGenerator: undefined,
-          enableJsonResponse: true,
-          // refuses requests from web pages that pretend to be localhost (DNS rebinding)
-          enableDnsRebindingProtection: true,
-          allowedHosts: [`127.0.0.1:${port}`, `localhost:${port}`]
-        })
-        const mcp = buildServer(this.service, this.media, this.onChange)
-        res.on('close', () => {
-          void transport.close()
-          void mcp.close()
-        })
-        await mcp.connect(transport)
-        await transport.handleRequest(req, res)
-      } catch (e) {
-        console.error('MCP request failed', e)
-        if (!res.headersSent) res.writeHead(500).end()
-      }
-    }
-    const http = createServer((req, res) => void handle(req, res))
-    await new Promise<void>((resolve) => {
-      http.once('error', (e: NodeJS.ErrnoException) => {
-        this.error = e.code === 'EADDRINUSE' ? `Port ${port} is in use by another program` : e.message
-        resolve()
-      })
-      http.listen(port, '127.0.0.1', () => {
-        this.server = http
-        resolve()
-      })
-    })
+    const started = await listenMcp(port, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, true))
+    if ('error' in started) this.error = started.error
+    else this.server = started.http
   }
 
   async stop(): Promise<void> {
     const server = this.server
     this.server = null
-    if (!server) return
-    // also drop open keep-alive connections, so clients reconnect to whatever runs on the port next
-    const closed = new Promise((resolve) => server.close(resolve))
-    server.closeAllConnections()
-    await closed
+    if (server) await closeMcp(server)
+  }
+}
+
+/**
+ * A second MCP server for plug-ins that let an AI use BrainSpace (the study assistant): on a free port with a token
+ * of its own, started when a plug-in first asks for it and independent of the user's switch for the external one. It
+ * leaves out add_image, which reads files and the web.
+ */
+export class InternalMcp {
+  private started: Promise<{ url: string; token: string } | null> | null = null
+  private server: Server | null = null
+
+  constructor(
+    private readonly service: Service,
+    private readonly media: MediaStore,
+    private readonly onChange: (change: ExternalChange) => void,
+    private readonly plugins: PluginTools = NO_PLUGIN_TOOLS
+  ) {}
+
+  endpoint(): Promise<{ url: string; token: string } | null> {
+    this.started ??= this.start()
+    return this.started
+  }
+
+  private async start(): Promise<{ url: string; token: string } | null> {
+    const token = newToken()
+    const started = await listenMcp(0, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, false))
+    if ('error' in started) {
+      console.error('The internal MCP server did not start:', started.error)
+      this.started = null
+      return null
+    }
+    this.server = started.http
+    return { url: `http://127.0.0.1:${started.port}${PATH}`, token }
+  }
+
+  async stop(): Promise<void> {
+    const server = this.server
+    this.server = null
+    this.started = null
+    if (server) await closeMcp(server)
   }
 }

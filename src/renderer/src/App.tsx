@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, MenuCommand } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
-import { backup, exportCsv, importApkg, importCsv } from './data'
+import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
 import { listenForShortcuts } from './windowShortcuts'
@@ -9,13 +9,12 @@ import { hasOwnTitleBar, isMobile, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
-import { CompanionPanel } from './components/CompanionPanel'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
-import { AssistantIcon, HomeIcon, GearIcon, MicIcon, NoteIcon, StudyIcon } from './components/Icons'
+import { HomeIcon, NoteIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
@@ -23,23 +22,24 @@ import { UpdateNotice } from './components/UpdateNotice'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
 import { CardGraph } from './views/CardGraph'
-import { Settings } from './views/Settings'
+import { Settings, type SettingsSectionId } from './views/Settings'
 import { Study } from './views/Study'
-import { Dialog } from './views/Dialog'
-import { Assistant } from './views/Assistant'
 import { Help } from './views/Help'
 import { Note } from './views/Note'
 import { isWithin, movedPath, noteName } from '../../shared/notes'
-import { askAbout } from './assistant'
-import { errorMessage, previewText, type Notify } from './util'
+import { errorMessage, type Notify } from './util'
+import { useContributions } from './plugins/registry'
+import { PluginHostProvider, type HostBase } from './plugins/host'
+import { startPluginLoader } from './plugins/loader'
+import { PluginNotices } from './plugins/PluginNotices'
+import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginPageTitle, type OpenPanel } from './plugins/slots'
 
 /** What the main area shows. A null deck id stands for "All decks". */
 type Route =
   | { page: 'deck'; id: number | null }
   | { page: 'study'; id: number }
-  /** The dialog mode: studying by voice. */
-  | { page: 'talk'; id: number }
-  | { page: 'settings' }
+  /** A page of a plug-in (`register.page`). */
+  | { page: 'plugin'; pluginId: string; pageId: string; params: Record<string, unknown> }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
   | { page: 'note'; path: string; line?: number }
   /** The card graph of a deck, or of all decks. */
@@ -71,6 +71,9 @@ function useDocked(): boolean {
   return docked
 }
 
+const mainKey = (route: Route): string =>
+  route.page === 'plugin' ? `plugin:${route.pluginId}/${route.pageId}` : route.page + ('id' in route ? route.id : '')
+
 export function App() {
   const [appearance, setAppearance] = useAppearance()
   // pages visited, for back and forward
@@ -80,8 +83,16 @@ export function App() {
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
-  /** The study assistant's panel is showing. */
-  const [assistantOpen, setAssistantOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance')
+  const openSettings = (section: SettingsSectionId = 'appearance'): void => {
+    setSettingsSection(section)
+    setSettingsOpen(true)
+  }
+  /** The plug-in panel beside the page, one at a time. */
+  const [panel, setPanel] = useState<OpenPanel | null>(null)
+  const panelRequests = useRef(0)
+  const panels = useContributions('panel')
   /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
   const [helpAt, setHelpAt] = useState<string | null>(null)
   /** The deck the "Add cards" dialog opens with, while it is open. */
@@ -116,6 +127,9 @@ export function App() {
   useEffect(() => {
     reload().catch((e) => notify(errorMessage(e), 'error'))
   }, [reload, notify])
+
+  // plug-ins need the desktop app
+  useEffect(() => (isMobile ? undefined : startPluginLoader()), [])
 
   // an AI assistant changed cards through MCP: show it (a burst of changes reloads once)
   useEffect(() => {
@@ -217,6 +231,13 @@ export function App() {
   const [newDeckRequest, setNewDeckRequest] = useState(0)
   const [searchRequest, setSearchRequest] = useState(0)
   const run = useRun(notify)
+  const ankiImported = useCallback(
+    async (result: ImportResult): Promise<void> => {
+      notify(importSummary(result))
+      await reload()
+    },
+    [notify, reload]
+  )
   const onMenu = useRef<(command: MenuCommand) => void>(() => {})
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
@@ -235,7 +256,7 @@ export function App() {
         current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
       exportDeck: () => void run(() => exportCsv(current, notify)),
       exportAll: () => void run(() => exportCsv(null, notify)),
-      importDeckFile: () => void run(() => openDeckFile(setDeckFile)),
+      importDeckFile: () => void run(() => openDeckFile(setDeckFile, ankiImported)),
       exportDeckFile: () => {
         const deck = current === null ? undefined : deckOf(current)
         if (deck) setSharing(deck)
@@ -247,7 +268,7 @@ export function App() {
         else notify('Open the deck to print first')
       },
       backup: () => void run(() => backup(notify)),
-      settings: () => go({ page: 'settings' }),
+      settings: () => openSettings(),
       toggleSidebar,
       allDecks: () => open(null),
       back: () => step(-1),
@@ -257,7 +278,6 @@ export function App() {
         setSearchRequest((n) => n + 1)
       },
       study: () => (current === null ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
-      talk: () => (current === null ? notify('Open a deck to study first') : go({ page: 'talk', id: current })),
       help: () => openHelp('getting-started')
     }
     actions[command]()
@@ -267,10 +287,10 @@ export function App() {
   // a deck file opened in Finder, now or before the window loaded (the mobile app opens no deck files)
   useEffect(() => {
     if (isMobile) return
-    const open = (): void => void run(() => openDeckFile(setDeckFile, true))
+    const open = (): void => void run(() => openDeckFile(setDeckFile, ankiImported, true))
     open()
     return window.api.onDeckFileOpened(open)
-  }, [run])
+  }, [run, ankiImported])
 
   // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
   // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
@@ -341,17 +361,30 @@ export function App() {
 
   const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
 
-  /** Opens the assistant about a card, or else a deck (null: no deck). */
-  const askAi = (deck: DeckInfo | null, card?: CardRecord): void => {
-    if (card) askAbout({ kind: 'card', id: card.id, title: previewText(card.front).slice(0, 80) || 'Card' })
-    else if (deck) askAbout({ kind: 'deck', id: deck.id, title: deck.path })
-    else askAbout(null)
-    setAssistantOpen(true)
+  const openPluginPanel = (pluginId: string, panelId: string, request?: unknown): void =>
+    setPanel({ pluginId, panelId, request: request ?? null, requestId: ++panelRequests.current })
+  const leavePluginPage = (): void => (history.at > 0 ? step(-1) : open(null))
+
+  const pluginHost: HostBase = {
+    decks,
+    deck: 'id' in route ? deckOf(route.id) ?? null : null,
+    notify,
+    reload,
+    openDeck: open,
+    study: (id) => go({ page: 'study', id }),
+    openPage: (pluginId, pageId, params) => go({ page: 'plugin', pluginId, pageId, params: params ?? {} }),
+    closePage: () => route.page === 'plugin' && leavePluginPage(),
+    openPanel: openPluginPanel,
+    closePanel: () => setPanel(null),
+    openSettings: () => openSettings(),
+    windowControls: hasOwnTitleBar && panel ? <WindowControls /> : undefined
   }
+
+  const pluginPage = usePluginPageTitle(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
-  if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
+  if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'note') {
     const parts = route.path.split('/')
     crumbs.push({ label: 'Notes', icon: <NoteIcon /> }, ...parts.map((part) => ({ label: noteName(part) })))
@@ -365,7 +398,6 @@ export function App() {
       crumbs.push({ label: d.name, icon: d.icon ? <span className="crumb-emoji">{d.icon}</span> : undefined, onClick: i < last ? () => open(d.id) : undefined })
     )
     if (route.page === 'study') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
-    if (route.page === 'talk') crumbs.push({ label: 'Dialog', icon: <MicIcon /> })
     if (route.page === 'graph') crumbs.push({ label: 'Card graph' })
   }
 
@@ -379,16 +411,14 @@ export function App() {
         layout={appearance.subdecks}
         onOpen={open}
         onStudy={(id) => go({ page: 'study', id })}
-        onTalk={(id) => go({ page: 'talk', id })}
         onGraph={(id) => go({ page: 'graph', id })}
         // from "All decks", cards go into the first deck until another is chosen
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onPrintDeck={setPrinting}
-        onAskAi={askAi}
         onShareDeck={setSharing}
-        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
         onOpenNote={openNote}
         reload={reload}
         notify={notify}
@@ -416,19 +446,6 @@ export function App() {
         notify={notify}
       />
     )
-  } else if (route.page === 'talk') {
-    const deck = deckOf(route.id)
-    content = deck && (
-      <Dialog
-        key={deck.id}
-        deckId={deck.id}
-        deckName={deck.name}
-        onDone={() => open(deck.id)}
-        onSettings={() => go({ page: 'settings' })}
-        onChanged={() => void reload()}
-        notify={notify}
-      />
-    )
   } else if (route.page === 'note') {
     const { path } = route
     content = (
@@ -436,20 +453,13 @@ export function App() {
         onRenamed={noteMoved} />
     )
   } else {
-    content = (
-      <Settings
-        appearance={appearance}
-        onChange={setAppearance}
-        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
-        reload={reload}
-        notify={notify}
-      />
-    )
+    content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={() => open(null)} />
   }
 
   return (
     // the "?" links (HelpLink) open the help from anywhere, dialogs included
     <HelpContext.Provider value={openHelp}>
+      <PluginHostProvider base={pluginHost}>
       <div className={`shell ${drawer && drawerOpen ? 'drawer-open' : ''}`}>
         {drawer && drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
         <Sidebar
@@ -457,17 +467,19 @@ export function App() {
           activeId={'id' in route ? route.id : undefined}
           onOpen={open}
           onOpenCard={setEditingCard}
-          onSettings={() => go({ page: 'settings' })}
+          onSettings={() => openSettings()}
           onDeleteDeck={askDelete}
           onForgetDeck={askForget}
           onPrintDeck={setPrinting}
           onShareDeck={setSharing}
-          onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+          onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
           onHelp={() => openHelp('getting-started')}
           activeNote={route.page === 'note' ? route.path : null}
           onOpenNote={openNote}
           onNoteMoved={noteMoved}
-          settingsOpen={route.page === 'settings'}
+          settingsOpen={settingsOpen}
+          activePluginPage={route.page === 'plugin' ? { pluginId: route.pluginId, pageId: route.pageId } : null}
+          onOpenPluginPage={(pluginId, pageId, params) => go({ page: 'plugin', pluginId, pageId, params: params ?? {} })}
           helpOpen={helpAt !== null}
           reload={reload}
           notify={notify}
@@ -488,29 +500,25 @@ export function App() {
               onForward={() => step(1)}
               onToggleSidebar={toggleSidebar}
               sidebarHidden={sidebarHidden}
-              showWindowControls={!assistantOpen}
+              showWindowControls={!panel}
               actions={
-                // the study companion needs the desktop app
-                !assistantOpen && !isMobile && (
-                  <button className={styles.companionToggle} title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}>
-                    <AssistantIcon />
-                  </button>
+                panels.length > 0 && (
+                  <PluginPanelToggles
+                    className={styles.companionToggle}
+                    open={panel}
+                    onToggle={(pluginId, panelId) =>
+                      panel?.pluginId === pluginId && panel.panelId === panelId ? setPanel(null) : openPluginPanel(pluginId, panelId)
+                    }
+                  />
                 )
               }
             />
             <UpdateNotice />
-            <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
+            <PluginNotices onOpenManager={() => openSettings('plugins')} />
+            <main key={mainKey(route)}>{content}</main>
           </div>
 
-          {assistantOpen && (
-            <CompanionPanel>
-              <Assistant decks={decks} notify={notify} onOpenDeck={open}
-                onSettings={() => { setAssistantOpen(false); go({ page: 'settings' }) }}
-                onClose={() => setAssistantOpen(false)}
-                contextDeck={'id' in route ? deckOf(route.id) ?? null : null}
-                windowControls={hasOwnTitleBar ? <WindowControls /> : undefined} />
-            </CompanionPanel>
-          )}
+          {panel && <PluginPanelHost open={panel} onClose={() => setPanel(null)} />}
         </div>
 
         {addingTo !== null && (
@@ -562,12 +570,25 @@ export function App() {
           />
         )}
 
+        {settingsOpen && (
+          <Settings
+            decks={decks}
+            appearance={appearance}
+            onChange={setAppearance}
+            onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
+            onClose={() => setSettingsOpen(false)}
+            initialSection={settingsSection}
+            reload={reload}
+            notify={notify}
+          />
+        )}
+
         {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
 
         <ImportProgressOverlay />
 
         {toast && (
-          <div className={`toast ${toast.kind}`} role="status">
+          <div className={`toast ${toast.kind} ${styles.toast}`} role="status">
             {toast.message}
             {toast.undo && (
               <button
@@ -584,6 +605,7 @@ export function App() {
           </div>
         )}
       </div>
+      </PluginHostProvider>
     </HelpContext.Provider>
   )
 }

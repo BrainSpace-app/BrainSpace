@@ -99,9 +99,7 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
         item('forward'),
         separator,
         item('search'),
-        item('study'),
-        // the dialog mode listens with macOS's speech recognition
-        ...(isMac ? [item('talk')] : ([] as Item[]))
+        item('study')
       ]
     },
     {

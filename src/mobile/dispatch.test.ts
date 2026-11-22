@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildApi } from '../renderer/src/apiChannels'
 import type { Handlers } from '../main/serviceHandlers'
+import { NO_HOOKS } from '../main/hooks'
 import { serviceHandlers } from '../main/serviceHandlers'
 import type { Service } from '../main/service'
 import { dispatch, unavailable, windowHost, workerCall, type FromWorker, type HostResponse, type WorkerRequest, type WorkerResponse } from './dispatch'
@@ -59,7 +60,7 @@ describe('requests to the database worker', () => {
   })
 
   it('knows which channels need the desktop app', () => {
-    for (const channel of ['chat:send', 'dialog:listen', 'mcp:status', 'data:import', 'data:backup', 'media:convertHeic'])
+    for (const channel of ['plugin:list', 'sync:now', 'mcp:status', 'data:import', 'data:backup', 'media:convertHeic'])
       expect(unavailable(channel)).toBe(true)
     for (const channel of ['decks:list', 'study:answer', 'media:saveImage', 'settings:get', 'data:importApkg', 'data:openDeckFile'])
       expect(unavailable(channel)).toBe(false)
@@ -76,7 +77,7 @@ describe('requests to the database worker', () => {
     )
     // what the mobile bridge answers itself (src/mobile/bridge.ts)
     const local = ['app:mediaBase', 'app:copyText', 'app:openExternal', 'media:saveImage', 'data:openDeckFile', 'data:exportDeckFile', 'data:importApkg']
-    const worker = [...Object.keys(serviceHandlers({} as Service)), ...Object.keys(fileHandlers({} as Parameters<typeof fileHandlers>[0]))]
+    const worker = [...Object.keys(serviceHandlers({} as Service, NO_HOOKS)), ...Object.keys(fileHandlers({} as Parameters<typeof fileHandlers>[0]))]
     const missing = channels.filter((c) => !unavailable(c) && !local.includes(c) && !c.startsWith('window:') && !worker.includes(c))
     expect(missing).toEqual([])
   })

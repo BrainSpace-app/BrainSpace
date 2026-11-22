@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { MoreIcon } from './Icons'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 
 export type MenuItem = [label: string, action: () => void, danger?: boolean]
 
@@ -45,28 +46,32 @@ function MenuList({ items, onPick }: { items: MenuItem[]; onPick: () => void }) 
   )
 }
 
-/** A button (by default "⋯") with a small dropdown of actions. */
+/**
+ * A button (by default "⋯") with a small dropdown of actions: the shadcn dropdown, which keeps the menu next to the
+ * button and in view (not under the sidebar, #76), opens it upwards or scrolls it when there is no room, and works
+ * with the keyboard.
+ */
 export function RowMenu({ items, label }: { items: MenuItem[]; label?: ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  const close = useRef(() => setOpen(false)).current
-  useDismiss(open, ref, close)
+  const trigger = useRef<HTMLButtonElement>(null)
+  // the page beside the sidebar, wherever the sidebar is
+  const [page, setPage] = useState<Element | null>(null)
   return (
-    <div className="row-menu" ref={ref}>
-      <button
-        className={label ? '' : 'icon-button'}
-        title="More"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {label ?? <MoreIcon />}
-      </button>
-      {open && (
-        <div className="menu" role="menu">
-          <MenuList items={items} onPick={close} />
-        </div>
-      )}
+    <div className="row-menu">
+      <DropdownMenu onOpenChange={(open) => open && setPage(trigger.current?.closest('main') ?? null)}>
+        {/* without shadcn's data-slot: the shadcn base resets the look of such buttons, and this one keeps the app's */}
+        <DropdownMenuTrigger asChild data-slot={undefined}>
+          <button ref={trigger} className={label ? '' : 'icon-button'} title="More">
+            {label ?? <MoreIcon />}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" collisionBoundary={page} collisionPadding={8}>
+          {items.map(([text, action, danger]) => (
+            <DropdownMenuItem key={text} variant={danger ? 'destructive' : 'default'} onSelect={action}>
+              {text}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   )
 }

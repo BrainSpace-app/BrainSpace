@@ -632,16 +632,13 @@ describe('migration', () => {
     raw.close()
 
     store = new Store(join(dir, 'test.db'))
-    const conversation = store.createChatConversation('Biology', now)
-    expect(store.chatConversations()).toMatchObject([{ id: conversation.id, title: 'Biology' }])
-    expect(store.chatMessages(conversation.id, null, 10)).toEqual([])
     expect(new Service(store).searchCards('Keep me', null)).toMatchObject([{ id: card.id }])
     store.close()
 
-    // A second startup is idempotent and keeps both the conversation and schema version.
+    // A second startup is idempotent and keeps the schema version.
     store = new Store(join(dir, 'test.db'))
-    expect(store.chatConversations()).toMatchObject([{ id: conversation.id }])
     const check = new Database(join(dir, 'test.db'))
+    expect(check.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('chat_conversations', 'chat_messages')").get()).toEqual({ n: 2 })
     expect(check.pragma('user_version', { simple: true })).toBe(version)
     check.close()
   })
@@ -675,10 +672,33 @@ describe('migration', () => {
     expect(service.study(1).item?.card.id).toBe(card.id)
   })
 
+  it('dates the resets of a database from before the reset time by their review', () => {
+    const card = add('a')
+    now += MIN
+    service.answer(card.id, 3)
+    const answeredAt = now
+    now += MIN
+    service.resetCards([card.id])
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    for (const { name } of raw.prepare(`SELECT name FROM sqlite_schema WHERE type = 'trigger'`).all() as { name: string }[]) raw.exec(`DROP TRIGGER ${name}`)
+    raw.exec('ALTER TABLE cards DROP COLUMN reset_at')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    expect(store.connection().prepare('SELECT reset_at FROM cards WHERE id = ?').get(card.id)).toEqual({ reset_at: answeredAt })
+    expect(store.answerCount()).toBe(0)
+    now += MIN
+    service.answer(card.id, 3)
+    expect(store.answerCount()).toBe(1)
+  })
+
   it('adds the deck file columns to a version 12 database that has the reset column', () => {
     const card = add('a')
     store.close()
     const raw = new Database(join(dir, 'test.db'))
+    // that version had no sync triggers either; they refer to the uid
+    for (const { name } of raw.prepare(`SELECT name FROM sqlite_schema WHERE type = 'trigger'`).all() as { name: string }[]) raw.exec(`DROP TRIGGER ${name}`)
     raw.exec(`
       DROP INDEX decks_uid; DROP INDEX cards_uid;
       ALTER TABLE decks DROP COLUMN uid; ALTER TABLE decks DROP COLUMN origin; ALTER TABLE decks DROP COLUMN base;

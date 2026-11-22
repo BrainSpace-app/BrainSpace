@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { mediaUrl, type CardRecord, type DeckInfo } from '../../../shared/api'
+import { mediaUrl, type DeckInfo } from '../../../shared/api'
 import type { Appearance } from '../appearance'
 import { CardList } from '../components/Cards'
 import { Chart, ProgressBar, Tile, knownShare } from '../components/Charts'
@@ -23,7 +23,7 @@ import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
 import { NetworkIcon } from 'lucide-react'
-import { AssistantIcon, EditIcon, ImportIcon, MicIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
+import { EditIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon, IconButton } from '../components/ui'
 import { exportCsv, importApkg, importCsv } from '../data'
@@ -31,7 +31,9 @@ import { dueOf, summaryOf, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
-import { isMac, isMobile } from '../platform'
+import { isMobile } from '../platform'
+import { usePluginFormatItems } from '../plugins/formats'
+import { PluginDashboardBlocks, PluginDeckActions, usePluginDeckMenu } from '../plugins/slots'
 import { HelpLink } from '../components/HelpLink'
 
 /** The page for one deck, or for all decks when `deckId` is null. */
@@ -42,13 +44,11 @@ export function Dashboard({
   layout,
   onOpen,
   onStudy,
-  onTalk,
   onGraph,
   onAdd,
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
-  onAskAi,
   onShareDeck,
   onImportDeckFile,
   onOpenNote,
@@ -62,16 +62,12 @@ export function Dashboard({
   layout: Appearance['subdecks']
   onOpen: (id: number | null) => void
   onStudy: (id: number) => void
-  /** Studies the deck by voice, in the dialog mode. */
-  onTalk: (id: number) => void
   /** Opens the card graph of a deck, or of all decks. */
   onGraph: (id: number | null) => void
   onAdd: (deckId: number | null) => void
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
-  /** Opens the study assistant about the deck (null: All decks) or one of its cards. */
-  onAskAi: (deck: DeckInfo | null, card?: CardRecord) => void
   /** Opens the dialog to save a deck as a deck file, to share it. */
   onShareDeck: (deck: DeckInfo) => void
   /** Asks for a deck file to import. */
@@ -98,6 +94,8 @@ export function Dashboard({
   const recent = useLoad(() => (deckId === null ? window.api.recentDecks() : Promise.resolve([])), [deckId, version], notify)
   const run = useRun(notify)
   const context = useContextMenu()
+  const pluginDeckMenu = usePluginDeckMenu(notify)
+  const pluginFormats = usePluginFormatItems(deckId, notify, reload)
 
   useEffect(() => {
     setAddingSub(false)
@@ -166,37 +164,36 @@ export function Dashboard({
   const { counts, progress, due, total } = deck ? summaryOf(deck) : totals(decks)
 
 
-  const menu: MenuItem[] = [
-    ['Edit dashboard', () => setEditing(true)],
-    ...((deck
-      ? [
-          ['New subdeck', openSubdeckForm],
-          ['Icon & background…', () => setDialog('look')],
-          ['Options…', () => setDialog('options')],
-          // CSV files, the card graph and PDFs: not in the mobile app
-          ...(isMobile
-            ? []
-            : [
-                ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
-                ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
-                ['Card graph', () => onGraph(deck.id)],
-                ['Print as PDF…', () => onPrintDeck(deck)]
-              ]),
-          ['Forget & relearn…', () => onForgetDeck(deck)],
-          ['Delete deck…', () => onDeleteDeck(deck), true]
-        ]
-      : [
-          ['New deck', openSubdeckForm],
-          ['Import deck file…', onImportDeckFile],
-          ['Import Anki package…', () => run(() => importApkg(notify, reload))],
-          ...(isMobile
-            ? []
-            : [
-                ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))],
-                ['Card graph', () => onGraph(null)]
-              ])
-        ]) as MenuItem[]),
-  ]
+  // CSV files, plug-in formats, the card graph and PDFs: not in the mobile app
+  const desktopOnly = (items: MenuItem[]): MenuItem[] => (isMobile ? [] : items)
+  const pageItems: MenuItem[] = deck
+    ? [
+        ['New subdeck', openSubdeckForm],
+        ['Icon & background…', () => setDialog('look')],
+        ['Options…', () => setDialog('options')],
+        ...desktopOnly([
+          ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
+          ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
+          ...pluginFormats.imports,
+          ...pluginFormats.exports,
+          ...pluginDeckMenu(deck),
+          ['Card graph', () => onGraph(deck.id)],
+          ['Print as PDF…', () => onPrintDeck(deck)]
+        ]),
+        ['Forget & relearn…', () => onForgetDeck(deck)],
+        ['Delete deck…', () => onDeleteDeck(deck), true]
+    ]
+    : [
+        ['New deck', openSubdeckForm],
+        ['Import deck file…', onImportDeckFile],
+        ['Import Anki package…', () => run(() => importApkg(notify, reload))],
+        ...desktopOnly([
+          ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))],
+          ...pluginFormats.exports,
+          ['Card graph', () => onGraph(null)]
+        ])
+    ]
+  const menu: MenuItem[] = [['Edit dashboard', () => setEditing(true)], ...pageItems]
 
   const recentDecks = (recent ?? []).map((id) => decks.find((d) => d.id === id)).filter((d): d is DeckInfo => !!d)
   const content: Record<SectionId, { extra?: ReactNode; body: ReactNode }> = {
@@ -227,7 +224,7 @@ export function Dashboard({
                 onContextMenu={(e) =>
                   context.show(e, [
                     ['Open', () => onOpen(d.id)],
-                    ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem, ...(isMac ? [['Talk', () => onTalk(d.id)] as MenuItem] : [])] : [])
+                    ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem] : [])
                   ])
                 }
               />
@@ -380,7 +377,6 @@ export function Dashboard({
           version={version}
           onCount={(count, more) => setCardCount({ count, more })}
           onChanged={() => void reload()}
-          onAskAi={isMobile ? undefined : (card) => onAskAi(deck ?? null, card)}
           onTag={setCardQuery}
           notify={notify}
         />
@@ -413,21 +409,10 @@ export function Dashboard({
                 <StudyIcon /> Study{due > 0 ? ` (${due})` : ''}
               </button>
             )}
-            {/* the dialog mode listens with macOS's speech recognition */}
-            {deck && isMac && (
-              <button className="with-icon" disabled={due === 0} onClick={() => onTalk(deck.id)} title="Study by voice: the app asks, you answer out loud (⇧⌘D)">
-                <MicIcon /> Talk
-              </button>
-            )}
             <button className={`with-icon ${deck ? '' : 'primary'}`} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
               <PlusIcon /> Add cards
             </button>
-            {/* the study assistant runs Claude Code, which the mobile app cannot start */}
-            {!isMobile && (
-              <button className="with-icon" onClick={() => onAskAi(deck ?? null)} title={deck ? `Ask the study assistant about ${deck.name}` : 'Ask the study assistant'}>
-                <AssistantIcon /> Ask AI
-              </button>
-            )}
+            <PluginDeckActions deck={deck ?? null} notify={notify} />
             {/* the card graph compares cards in the main process's workers and plug-ins */}
             {total > 1 && !isMobile && (
               <button className="with-icon" onClick={() => onGraph(deck?.id ?? null)} title="See which cards are alike, grouped into topics">
@@ -514,14 +499,8 @@ export function Dashboard({
               </DashboardBlock>
             )
           })}
+          {!editing && <PluginDashboardBlocks deck={deck ?? null} />}
         </div>
-        {!isMobile && (
-          <footer className="dash-foot">
-            <button className="with-icon" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
-              <ImportIcon /> Import deck file…
-            </button>
-          </footer>
-        )}
         {context.menu}
       </div>
 

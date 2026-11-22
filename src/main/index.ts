@@ -8,25 +8,29 @@ import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
 import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
+import type { ExternalChange } from '../shared/api'
 import { fromWire, toWire } from '../shared/wire'
-import { ChatController } from './chat'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
-import { DialogController } from './dialog'
 import { createHandlers, type Handlers } from './handlers'
-import { McpController } from './mcp'
+import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
 import { currentNotes, notesHandlers } from './notesHandlers'
 import { startMediaServer } from './mediaServer'
+import { PluginManager } from './pluginManager'
+import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu } from './menu'
 import { Service } from './service'
+import { systemSecrets } from './secrets'
+import { SyncController } from './sync'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
+import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
 import { maximizedWatcher, windowHandlers } from './windowControls'
 
-// The main process (Electrobun, running in Bun): opens the database, serves the card images, and connects
-// the window to the service through RPC.
+// The main process (Electrobun, running in Bun): opens the database, serves the card images and the plug-ins' files, and
+// connects the window to the service through RPC.
 
 /**
  * The RPC's messages, see shared/rpc.ts. The request must not be called `call`: Electrobun's `rpc.request` is a
@@ -57,38 +61,54 @@ const media = new MediaStore(join(dataDir, 'media'))
 const service = new Service(store)
 // while developing (BRAINSPACE_DATA_DIR), notes stay in the data folder instead of Documents
 const notesFolder = process.env.BRAINSPACE_DATA_DIR ? join(dataDir, 'notes') : join(Utils.paths.documents, 'BrainSpace Notes')
-const mediaServer = await startMediaServer(media, (path) => currentNotes(service, notesFolder).absolute(path))
 // fit the scheduling to how the user remembers, once startup is done and again as answers come in
 // (it does nothing until enough did)
 const personalize = (): void => void service.personalize().catch((error: unknown) => console.error('fitting FSRS failed', error))
 setTimeout(personalize, 2 * 60_000)
 setInterval(personalize, 30 * 60_000)
-// the card graph's ways to compare cards: words, and the methods of plug-ins in <data dir>/plugins
-const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')))
-// embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
-setTimeout(() => graphMethods.prune(service), 10_000)
 
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {
   win?.webview.rpc?.send.event({ name, payload: toWire(payload) })
 }
 
+// plug-ins (specs/plugins.md): installed into <data dir>/plugins, checked each time they load, and the app's hooks while on
+const plugins = new PluginManager({
+  pluginsDir: join(dataDir, 'plugins'),
+  dataDir,
+  mediaDir: media.dir,
+  handlers: () => handlers,
+  emit,
+  mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
+  runtime: process.execPath
+})
+const mediaServer = await startMediaServer(media, (path) => currentNotes(service, notesFolder).absolute(path), plugins)
+// the card graph's ways to compare cards: words, and the methods of plug-ins that are on
+const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id))
+// embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
+setTimeout(() => graphMethods.prune(service), 10_000)
+
 // tell the window when an AI assistant changed something through MCP, so it reloads and says what changed
-const mcp = new McpController(service, media, (change) => {
+const onMcpChange = (change: ExternalChange): void => {
   emit('data:changed')
   emit('mcp:changed', change)
-})
-const voice = new DialogController(service, media)
-// the study assistant runs the user's own Claude Code through the Agent SDK, loaded when first used
-const chat = new ChatController({
+}
+// the database changed in another connection (a second BrainSpace serving the MCP tools, a script): the window
+// reloads, as its own changes and MCP's tell it themselves
+const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
+
+const mcp = new McpController(service, media, onMcpChange, plugins.tools)
+const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools)
+
+// sync across devices through a folder or a WebDAV server, when set up in Settings
+const sync = new SyncController({
   store,
   service,
   media,
-  loadSdk: () => import('@anthropic-ai/claude-agent-sdk/core'),
-  emit: (event) => emit('chat:event', event),
-  changed: () => emit('data:changed'),
-  workDir: join(dataDir, 'assistant'),
-  readNote: (path) => currentNotes(service, notesFolder).read(path)
+  backupDir: join(dataDir, 'backups'),
+  secrets: systemSecrets(),
+  emit: (status) => emit('sync:status', status),
+  changed: () => emit('data:changed')
 })
 
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
@@ -107,7 +127,7 @@ const takeOpenedFile = (): string | null => {
 }
 
 const handlers: Handlers = {
-  ...createHandlers({ service, store, media, mcp, voice, chat, graphMethods, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile }, emit),
   ...notesHandlers(service, notesFolder),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
@@ -164,7 +184,7 @@ const windowActions: Record<WindowAction, () => void> = {
   zoomIn: () => zoom(1),
   zoomOut: () => zoom(-1),
   resetZoom: () => zoom(0),
-  // Ctrl+Q on Linux; the before-quit handlers close the database and the chats as with any other quit
+  // Ctrl+Q on Linux; the before-quit handlers close the database and stop the plug-ins as with any other quit
   quit: () => void Utils.quit(),
   // Ctrl+W on Linux, as the window's close button: the last window closing quits the app
   close: () => win?.close(),
@@ -181,14 +201,21 @@ handlers['window:action'] = (action: WindowAction) => {
   if (allowedWindowAction(action, dev)) windowActions[action]()
 }
 
+// never waited for and never throws: the app starts without a plug-in that is slow or fails
+void plugins.start()
+// a plug-in whose files change (a rebuild while developing it) is loaded again, without uninstalling it
+plugins.watch()
+
 if (mcp.config().enabled) await mcp.start()
+if (!smokeTest) sync.start()
 
 Electrobun.events.on('before-quit', () => {
-  chat.closeAll()
+  void sync.stop()
+  plugins.stop()
   graphMethods.stop()
   void mcp.stop()
+  void internalMcp.stop()
   void mediaServer.close()
-  voice.stopListening()
-  voice.stopSaying()
+  stopWatchingOutside()
   store.close()
 })

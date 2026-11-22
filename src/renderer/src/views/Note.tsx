@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MarkdownEditor } from '../components/MarkdownEditor'
 import { noteFileUrl } from '../../../shared/api'
-import { allNotes, linkedNote, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteFile } from '../../../shared/notes'
+import { allNotes, linkedNote, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
 import { notesChanged, setOpenNote } from '../noteSession'
 import { errorMessage, type Notify } from '../util'
@@ -36,6 +36,8 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   const [backlinks, setBacklinks] = useState<NoteBacklink[]>([])
   const [saving, setSaving] = useState<Saving>('saved')
   const [title, setTitle] = useState(name)
+  const [dates, setDates] = useState<NoteDates | null>(null)
+  const lookAtDates = (): void => void window.api.noteDates(path).then(setDates, () => {})
   const page = useRef<HTMLDivElement>(null)
   /** The window's content area: the word count stays in its corner while the note scrolls. */
   const [corner, setCorner] = useState<Element | null>(null)
@@ -52,6 +54,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     try {
       await window.api.writeNote(path, value)
       saved.current = value
+      lookAtDates()
       if (latest.current === value) setSaving('saved')
     } catch (e) {
       setSaving('failed')
@@ -63,6 +66,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     const value = await window.api.readNote(path)
     saved.current = value
     setText(value)
+    lookAtDates()
   }
 
   useEffect(() => {
@@ -79,6 +83,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
       if (value === null || latest.current !== saved.current) return
       saved.current = value
       setText(value)
+      lookAtDates()
     }
     const onFocus = (): void => { void reread(); look() }
     const onHide = (): void => void save(true)
@@ -174,6 +179,12 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
             }
           }} />
       </h1>
+      {dates && (
+        <p className={`muted small ${styles.dates}`}>
+          {dates.created !== null && <>Created {noteDate(dates.created, Date.now())} · </>}
+          Last changed {noteDate(dates.modified, Date.now())}
+        </p>
+      )}
 
       {text !== null && (
         <MarkdownEditor text={text} onChange={change} onBlur={() => void save()} onSave={() => void save()}
