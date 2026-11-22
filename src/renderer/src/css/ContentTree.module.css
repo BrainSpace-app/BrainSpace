@@ -1,8 +1,7 @@
 .contents {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  flex: 1;
+  flex: none;
 }
 
 .label {
@@ -71,8 +70,7 @@
 }
 
 .tree {
-  flex: 1;
-  min-height: 0;
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 1px;
