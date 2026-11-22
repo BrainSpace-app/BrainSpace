@@ -198,7 +198,7 @@ export class PluginManager implements Hooks {
       const manifest = entry.plugin?.manifest
       if (!entry.live || !manifest?.ui) continue
       const address = (file: string): string => `/plugin/${manifest.id}/ui/${urlPath(file)}?v=${encodeURIComponent(manifest.version)}-${revisionOf(entry.signature)}`
-      sources.push({ id: manifest.id, version: manifest.version, module: address(manifest.ui), styles: manifest.styles ? address(manifest.styles) : null, extends: manifest.extends })
+      sources.push({ id: manifest.id, version: manifest.version, module: address(manifest.ui), styles: manifest.styles ? address(manifest.styles) : null, extends: manifest.extends, requires: manifest.requires })
     }
     return sources
   }
@@ -234,6 +234,17 @@ export class PluginManager implements Hooks {
   async call(id: string, name: string, args: unknown[] = []): Promise<unknown> {
     const entry = this.running(id)
     if (!entry.process) throw new Error(`${entry.plugin!.manifest.name} has no script to ask`)
+    return entry.process.call(name, args, { timeoutMs: this.timing.requestMs })
+  }
+
+  /** A script's request to an exported handler of a plug-in it requires. */
+  async callBetween(from: string, target: string, name: string, args: unknown[]): Promise<unknown> {
+    const caller = this.entries.get(from)?.plugin?.manifest
+    if (!caller?.requires.includes(target)) throw new Error(`${caller?.name ?? from} does not list ${target} in requires, so it may not call it`)
+    const entry = this.running(target)
+    const manifest = entry.plugin!.manifest
+    if (!manifest.exports.includes(name)) throw new Error(`${manifest.name} does not export ${name}`)
+    if (!entry.process) throw new Error(`${manifest.name} has no script to ask`)
     return entry.process.call(name, args, { timeoutMs: this.timing.requestMs })
   }
 
@@ -553,6 +564,13 @@ export class PluginManager implements Hooks {
     this.changed()
   }
 
+  /** Starts the plug-ins that are on and waited for something that is live now, one after the other. */
+  private async resume(): Promise<void> {
+    for (;;) {
+      const next = [...this.entries.values()].find((e) => e.pendingCause && e.plugin && this.isOn(e.id) && !e.live && !e.checking && this.unmet(e).length === 0)
+      if (!next) return
+      await this.load(next, next.pendingCause!)
+    }
   }
 
   private async verify(entry: Entry): Promise<PluginCheck> {
@@ -601,7 +619,8 @@ export class PluginManager implements Hooks {
       settings: this.settings,
       mediaDir: this.o.mediaDir,
       mcp: this.o.mcpEndpoint,
-      changed: () => this.o.emit('data:changed')
+      changed: () => this.o.emit('data:changed'),
+      callPlugin: (from, target, name, args) => this.callBetween(from, target, name, args)
     })
     return new PluginProcess(plugin, {
       runtime: this.o.runtime,
@@ -621,6 +640,12 @@ export class PluginManager implements Hooks {
     entry.process = null
     entry.live = false
     entry.awaitingWindow = false
+    for (const dependent of this.dependentsOf(entry.id)) {
+      if (!dependent.live) continue
+      dependent.pendingCause = 'reload'
+      this.deactivate(dependent)
+      this.state.doneLoading(dependent.id)
+    }
   }
 
   private turnOff(entry: Entry, check: PluginCheck, announce = true): void {
@@ -662,7 +687,7 @@ export class PluginManager implements Hooks {
   // --- finding ---
 
   private newEntry(id: string, dir: string): Entry {
-    return { id, dir, plugin: null, problem: null, process: null, live: false, checking: false, awaitingWindow: false, activatedAt: 0, windowTimer: null, strikes: 0, runtimeErrors: [], check: this.state.get(id)?.check ?? null, signature: 'gone', seen: null }
+    return { id, dir, plugin: null, problem: null, process: null, live: false, checking: false, awaitingWindow: false, activatedAt: 0, windowTimer: null, strikes: 0, runtimeErrors: [], check: this.state.get(id)?.check ?? null, signature: 'gone', seen: null, pendingCause: null }
   }
 
   /** (Re)reads a plug-in's folder into an entry, replacing the one there. */
@@ -730,6 +755,8 @@ export class PluginManager implements Hooks {
     const entry = this.installed(id)
     if (!entry.live || !entry.plugin) {
       const name = entry.plugin?.manifest.name ?? id
+      const waiting = this.waitingReason(entry)
+      if (waiting) throw new Error(`${name} is not running. ${waiting}`)
       throw new Error(this.isOn(id) && !entry.check?.ok ? `${name} is still being checked` : `${name} is turned off`)
     }
     return entry
@@ -744,6 +771,71 @@ export class PluginManager implements Hooks {
       targets.push({ id: manifest.id, name: manifest.name, manifest, call: (point, args, timeoutMs) => process.call(point, args, { timeoutMs }) })
     }
     return targets
+  }
+
+  // --- what plug-ins need of each other ---
+
+  private unmet(entry: Entry): string[] {
+    return (entry.plugin?.manifest.requires ?? []).filter((id) => !this.entries.get(id)?.live)
+  }
+
+  private dependentsOf(id: string): Entry[] {
+    return [...this.entries.values()].filter((e) => e.plugin?.manifest.requires.includes(id))
+  }
+
+  /** On, not running, and not for want of a check: it waits for what it requires. */
+  private isWaiting(entry: Entry): boolean {
+    return !!entry.plugin && this.isOn(entry.id) && !entry.live && !entry.checking && this.unmet(entry).length > 0
+  }
+
+  private nameOf(id: string): string {
+    return this.entries.get(id)?.plugin?.manifest.name ?? id
+  }
+
+  private waitingReason(entry: Entry): string | null {
+    if (!this.isWaiting(entry)) return null
+    return this.unmet(entry)
+      .map((id) => `Needs ${this.nameOf(id)}, which ${this.whyNotLive(id)}`)
+      .join('; ')
+  }
+
+  private whyNotLive(id: string): string {
+    const entry = this.entries.get(id)
+    if (!entry) return 'is not installed'
+    if (!entry.plugin || !this.isOn(id)) return entry.check && !entry.check.ok ? 'failed its checks' : 'is off'
+    return this.isWaiting(entry) ? 'is waiting for what it needs' : 'is still loading'
+  }
+
+  /** The plug-ins that need each other, with this one among them, or null. Only plug-ins that are on count. */
+  private cycleOf(entry: Entry): Entry[] | null {
+    const reach = (from: Entry): Set<Entry> => {
+      const seen = new Set<Entry>()
+      const queue = [from]
+      for (let next = queue.pop(); next; next = queue.pop()) {
+        for (const id of next.plugin?.manifest.requires ?? []) {
+          const required = this.entries.get(id)
+          if (required?.plugin && this.isOn(id) && !seen.has(required)) {
+            seen.add(required)
+            queue.push(required)
+          }
+        }
+      }
+      return seen
+    }
+    const forward = reach(entry)
+    if (!forward.has(entry)) return null
+    return [...forward].filter((member) => reach(member).has(entry))
+  }
+
+  private cycleCheck(cycle: Entry[]): PluginCheck {
+    const names = cycle.map((e) => this.nameOf(e.id)).sort()
+    const error = `These plug-ins need each other: ${names.join(', ')}`
+    return { at: Date.now(), ok: false, steps: [{ name: 'manifest', ok: false, error, ms: 0 }], error }
+  }
+
+  private failCycle(cycle: Entry[]): void {
+    const check = this.cycleCheck(cycle)
+    for (const member of cycle) if (this.isOn(member.id)) this.turnOff(member, check)
   }
 
   // --- installing ---
@@ -822,15 +914,21 @@ export class PluginManager implements Hooks {
     const entry = this.adopt(id, target)
     entry.runtimeErrors = []
     this.state.set(id, { enabled: true, check: null })
-    const check = await this.verify(entry)
+    const cycle = this.cycleOf(entry)
+    const check = cycle ? this.cycleCheck(cycle) : await this.verify(entry)
     if (check.ok) {
       this.dismissNotice(id)
-      this.activate(entry, check)
+      if (this.unmet(entry).length) this.wait(entry, 'install', check)
+      else {
+        this.activate(entry, check, 'install')
+        await this.resume()
+      }
       if (backup) rmSync(backup, { recursive: true, force: true })
       return result(true, previousVersion)
     }
     if (!backup) {
       this.turnOff(entry, check)
+      if (cycle) this.failCycle(cycle)
       return result(false, previousVersion, check.error)
     }
 
@@ -840,7 +938,7 @@ export class PluginManager implements Hooks {
     if (previousState) this.state.set(id, previousState)
     else this.state.forget(id)
     const restored = this.adopt(id, target)
-    if (previousState?.enabled !== false) await this.load(restored)
+    if (previousState?.enabled !== false) await this.load(restored, 'reload')
     const oldVersion = previousVersion ? ` Version ${previousVersion} is still installed.` : ''
     this.addNotice(id, manifest.name, `The update to ${manifest.version} failed its checks and was not installed.${oldVersion} ${error}`)
     this.changed()
@@ -862,7 +960,8 @@ export class PluginManager implements Hooks {
   private info(entry: Entry): PluginInfo {
     const m = entry.plugin?.manifest
     const enabled = this.isOn(entry.id) && !entry.problem
-    const status: PluginStatus = entry.checking || entry.awaitingWindow ? 'checking' : entry.live ? 'ok' : !enabled ? (entry.check && !entry.check.ok ? 'failed' : 'disabled') : 'checking'
+    const waiting = this.isWaiting(entry)
+    const status: PluginStatus = entry.checking || entry.awaitingWindow ? 'checking' : entry.live ? 'ok' : waiting ? 'waiting' : !enabled ? (entry.check && !entry.check.ok ? 'failed' : 'disabled') : 'checking'
     return {
       id: entry.id,
       name: m?.name ?? entry.id,
@@ -879,7 +978,12 @@ export class PluginManager implements Hooks {
       importFormats: m?.importFormats ?? [],
       exportFormats: m?.exportFormats ?? [],
       hasUi: !!m?.ui,
-      hasBackend: !!m?.main
+      hasBackend: !!m?.main,
+      requires: m?.requires ?? [],
+      exports: m?.exports ?? [],
+      waitingFor: waiting ? this.unmet(entry) : [],
+      waitingReason: this.waitingReason(entry),
+      neededBy: this.dependentsOf(entry.id).map((e) => e.id).sort()
     }
   }
 

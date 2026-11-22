@@ -84,4 +84,29 @@ describe('runPluginChecks', () => {
     })
   })
 
+  describe('plug-ins that need each other', () => {
+    it('checks a plug-in that requires another alone, without the one it requires', async () => {
+      const result = await check('adapter')
+      expect(result).toMatchObject({ ok: true })
+      expect(result.steps.map((s) => [s.name, s.ok])).toEqual([['manifest', true], ['process', true], ['core', true]])
+    })
+
+    it('refuses a call to another plug-in while it is being checked', async () => {
+      const result = await check('calls-on-ready')
+      expect(result.ok).toBe(false)
+      expect(result.error).toMatch(/^Telling it about app\.ready broke: .*not available while the plug-in is being checked/)
+    })
+
+    it('passes a plug-in whose exports its script answers', async () => {
+      expect((await check('base-provider')).ok).toBe(true)
+    })
+
+    it('fails a plug-in that exports a handler its script does not answer', async () => {
+      const folder = copyFixture('base-provider', join(dir, 'plugins'))
+      const file = join(folder, 'plugin.json')
+      writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), exports: ['listProviders', 'gone'] }))
+      const result = await runPluginChecks({ manifest: readManifest(folder), dir: folder }, { processMs: 3000, scratchRoot: dir })
+      expect(result.error).toMatch(/exports gone but does not answer it/)
+    })
+  })
 })

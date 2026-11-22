@@ -75,9 +75,47 @@ export function parsePluginImport(answer: unknown): PluginImport {
   return { deck: text(a.deck) && a.deck.trim() ? a.deck.trim() : null, cards }
 }
 
-/** Adds the cards a plug-in's import format read from a file. */
-export async function importWithPlugin(service: Service, hooks: Hooks, pluginId: string, format: string, fileName: string, base64: string, deckId: number): Promise<ImportResult> {
-  const read = parsePluginImport(await hooks.callPlugin(pluginId, 'import.format', format, fileName, base64))
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
+
+/** The bytes of a base64 text, or null when it is not base64, empty or longer than `max` bytes. */
+function decodeBase64(value: string, max: number): Buffer | null {
+  const clean = value.replace(/\s/g, '')
+  if (!clean || clean.length % 4 === 1 || !BASE64.test(clean)) return null
+  const bytes = Buffer.from(clean, 'base64')
+  return bytes.length > max ? null : bytes
+}
+
+/**
+ * Stores the images of a plug-in's import in the media folder: at most 200, each up to 10 MB and 100 MB together.
+ * An image that cannot be stored is skipped, and so are the ones that follow a limit. Returns the names that the
+ * store gave other than the ones asked for, and how many were skipped.
+ */
+export function storePluginImages(media: MediaStore, images: readonly unknown[]): { renamed: Map<string, string>; skipped: number } {
+  const renamed = new Map<string, string>()
+  let skipped = Math.max(images.length - MAX_IMAGES, 0)
+  let total = 0
+  for (const image of images.slice(0, MAX_IMAGES)) {
+    const { name, base64 } = (image ?? {}) as { name?: unknown; base64?: unknown }
+    const bytes = text(name) && text(base64) && safeMediaName(name) ? decodeBase64(base64, Math.min(MAX_IMAGE_BYTES, MAX_IMAGES_BYTES - total)) : null
+    if (!bytes) {
+      skipped++
+      continue
+    }
+    try {
+      const stored = media.saveImage(name as string, bytes)
+      total += bytes.length
+      if (stored !== name) renamed.set(name as string, stored)
+    } catch {
+      skipped++
+    }
+  }
+  return { renamed, skipped }
+}
+
+/** Adds the cards a plug-in's import format read from a file, with their card types, progress and images. */
+export async function importWithPlugin(service: Service, hooks: Hooks, media: MediaStore, pluginId: string, format: string, fileName: string, base64: string, deckId: number): Promise<ImportResult> {
+  const now = Date.now()
+  const read = parsePluginImport(await hooks.callPlugin(pluginId, 'import.format', format, fileName, base64), now)
   let target = deckId
   if (read.deck) target = (service.decks().find((d) => d.path === read.deck) ?? service.createDeck(read.deck, null)).id
   return service.importRows(read.cards.map((c) => ({ front: c.front, back: c.back, tags: c.tags ?? '', deck: null })), target)

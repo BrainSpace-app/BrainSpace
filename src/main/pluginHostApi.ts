@@ -33,6 +33,8 @@ export interface HostContext {
   mcp: () => McpEndpoint | null | Promise<McpEndpoint | null>
   /** Tells the window that cards or decks changed. */
   changed: () => void
+  /** Runs an exported handler of a plug-in this one requires; `from` is the caller. */
+  callPlugin: (from: string, target: string, name: string, args: unknown[]) => Promise<unknown>
 }
 
 export type HostHandler = (name: string, args: unknown[]) => Promise<unknown>
@@ -63,6 +65,11 @@ export function hostHandler(id: string, ctx: HostContext): HostHandler {
       case 'changed':
         ctx.changed()
         return null
+      case 'plugin.call': {
+        const [target, handler, ...rest] = args
+        if (typeof target !== 'string' || typeof handler !== 'string') throw new Error('plugin.call needs a plug-in id and a handler name')
+        return ctx.callPlugin(id, target, handler, rest)
+      }
       default:
         throw new Error(`The app does not answer ${name}`)
     }

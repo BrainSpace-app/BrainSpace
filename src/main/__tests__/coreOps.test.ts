@@ -112,6 +112,21 @@ describe('import and export by plug-ins', () => {
     expect(calls[0]).toEqual(['plain', 'f.txt', 'AAAA'])
     await importWithPlugin(service, hooks, 'p', 'named', 'f.txt', 'AAAA', target)
     expect(service.decks().some((d) => d.path === 'Quiz::Part 1')).toBe(true)
+  const importing = (answer: unknown): Hooks => hooksWith({ callPlugin: () => Promise.resolve(answer) })
+  const run = (answer: unknown, deck = service.createDeck('Into').id) => importWithPlugin(service, importing(answer), media, 'p', 'f', 'f.txt', 'AAAA', deck).then((result) => ({ result, deck }))
+  const cardsOf = (deck: number) => service.searchCards('', deck).map((c) => service.getCard(c.id)).sort((a, b) => a.id - b.id)
+  const choice = { type: 'choice', question: 'Which?', options: [{ text: 'a', correct: true }, { text: 'b', correct: false }] }
+  const png = (text: string) => Buffer.from(text).toString('base64')
+
+  it('imports the card types of a card and leaves out the invalid ones', async () => {
+    const { deck } = await run({ cards: [{ front: 'a', back: 'b', variants: [choice, { type: 'cloze' }, { type: 'trueFalse', statement: 'Yes', correct: true }, 'junk'] }, { front: 'c', back: 'd', variants: 'no list' }] })
+    const [first, second] = cardsOf(deck)
+    expect(first.variants.map((v) => v.type)).toEqual(['choice', 'trueFalse'])
+    expect(second.variants).toEqual([])
+    const many = Array.from({ length: 25 }, (_, i) => ({ type: 'trueFalse', statement: `S${i}`, correct: true }))
+    expect(parsePluginImport({ cards: [{ front: 'x', back: 'y', variants: many }] }).cards[0].variants).toHaveLength(20)
+  })
+
   })
 
   it('makes the file of an export, as text or base64', async () => {

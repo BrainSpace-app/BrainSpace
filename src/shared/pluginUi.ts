@@ -157,9 +157,14 @@ export interface PluginUiApi {
   fileUrl(name: string): Promise<string>
   uploadUrl(): Promise<string>
   register: PluginRegistrations
+  /**
+   * What `activate` of a plug-in listed in the manifest's `requires` returned, once that has finished. Rejects for a
+   * plug-in that is not listed, that has no window module, or that is not ready in 10 seconds.
+   */
+  require(pluginId: string): Promise<unknown>
 }
 
-/** What a plug-in's script exports to the app as `BrainSpacePlugin`. */
+/** What a plug-in's script exports to the app as `BrainSpacePlugin`. What `activate` returns is given to the plug-ins that require this one (`api.require`). */
 export interface PluginModule {
-  activate(api: PluginUiApi): void | Promise<void>
+  activate(api: PluginUiApi): unknown
 }

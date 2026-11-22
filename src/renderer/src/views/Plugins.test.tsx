@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import type { InstallPreview, InstallResult, PluginInfo } from '../../../shared/plugins'
 import { setPluginInfos } from '../plugins/info'
+import { registrationsFor, registry } from '../plugins/registry'
 // the shadcn components import their styles through the "@" alias, which the Node test run does not know
 vi.mock('../components/shadcn/alert', async () => (await import('../plugins/shadcnTesting')).alert)
 vi.mock('../components/shadcn/button', async () => (await import('../plugins/shadcnTesting')).button)
@@ -39,7 +40,13 @@ const failed: PluginInfo = {
   importFormats: [],
   exportFormats: [],
   hasUi: true,
-  hasBackend: true
+  hasBackend: true,
+  requires: [],
+  exports: [],
+  waitingFor: [],
+  waitingReason: null,
+  neededBy: [],
+  menuItems: []
 }
 
 const preview: InstallPreview = {
@@ -141,6 +148,61 @@ describe('the plug-in manager', () => {
     act(() => dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
     await act(() => Promise.resolve([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Uninstall')!.click()))
     expect(api.pluginUninstall).toHaveBeenCalledWith('voice', true)
+  })
+
+  describe('plug-ins that need each other', () => {
+    const base: PluginInfo = { ...failed, id: 'base', name: 'Base provider', enabled: true, status: 'ok', check: null, runtimeErrors: [], neededBy: ['adapter', 'idle'] }
+    const adapter: PluginInfo = {
+      ...base,
+      id: 'adapter',
+      name: 'Adapter',
+      status: 'waiting',
+      requires: ['base', 'ghost'],
+      waitingFor: ['ghost'],
+      waitingReason: 'Needs ghost, which is not installed',
+      neededBy: [],
+      menuItems: []
+    }
+    const idle: PluginInfo = { ...adapter, id: 'idle', name: 'Idle', enabled: false, status: 'disabled', requires: ['base'], waitingFor: [], waitingReason: null }
+    const card = (name: string): HTMLElement => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!
+
+    it('shows what a plug-in needs, which of it waits, and what needs it', async () => {
+      api.plugins.mockResolvedValue([base, adapter, idle])
+      await show()
+      expect(card('Adapter').textContent).toContain('Needs: Base provider, ghost (waiting)')
+      expect(card('Adapter').textContent).toContain('Needs ghost, which is not installed')
+      expect(card('Adapter').textContent).toContain('Waiting for another plug-in')
+      expect(card('Adapter').textContent).not.toContain('Needed by')
+      expect(card('Base provider').textContent).toContain('Needed by: Adapter, Idle')
+      expect(card('Base provider').textContent).not.toContain('Needs:')
+    })
+
+    it('shows nothing about it for a plug-in that is on its own', async () => {
+      await show()
+      expect(host.textContent).not.toContain('Needs:')
+      expect(host.textContent).not.toContain('Needed by')
+    })
+
+    it('warns before uninstalling a plug-in that others need, naming those that are on', async () => {
+      api.plugins.mockResolvedValue([base, adapter, idle])
+      await show()
+      act(() => [...card('Base provider').querySelectorAll('button')].find((b) => b.textContent?.includes('Uninstall'))!.click())
+      expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Adapter needs it and will stop.')
+    })
+
+    it('names several plug-ins that need the one to uninstall, and says nothing when none does', async () => {
+      const second: PluginInfo = { ...adapter, id: 'idle', name: 'Idle', enabled: true, requires: ['base'], waitingFor: [], waitingReason: null }
+      api.plugins.mockResolvedValue([base, adapter, second])
+      await show()
+      act(() => [...card('Base provider').querySelectorAll('button')].find((b) => b.textContent?.includes('Uninstall'))!.click())
+      expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Adapter, Idle need it and will stop.')
+    })
+
+    it('does not warn when the plug-in is not needed', async () => {
+      await show()
+      act(() => button('Uninstall…').click())
+      expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain('will stop')
+    })
   })
 
   it('says that a plug-in without declared permissions is not thereby limited', async () => {

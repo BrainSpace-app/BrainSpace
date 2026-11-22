@@ -281,7 +281,7 @@ export async function runPluginChecks(plugin: InstalledPlugin, options: CheckOpt
         timeoutMs: processMs,
         idleMs: 0,
         env: { BRAINSPACE_PLUGIN_ID: manifest.id, BRAINSPACE_PLUGIN_DATA: scratch.settings.dir(manifest.id), BRAINSPACE_MEDIA_DIR: scratch.media.dir },
-        onHost: hostHandler(manifest.id, { handlers: () => handlers, settings: scratch.settings, mediaDir: scratch.media.dir, mcp: () => null, changed: () => {} }),
+        onHost: hostHandler(manifest.id, { handlers: () => handlers, settings: scratch.settings, mediaDir: scratch.media.dir, mcp: () => null, changed: () => {}, callPlugin: refuseCalls }),
         onEvent: () => {}
       })
       held.candidate = running
@@ -296,6 +296,8 @@ export async function runPluginChecks(plugin: InstalledPlugin, options: CheckOpt
             const offered = Array.isArray(hello?.handlers) ? (hello.handlers as unknown[]) : []
             const missing = BACKEND_POINTS.filter((point) => manifest.extends.includes(point) && !offered.includes(point))
             if (missing.length) throw new Error(`It says it hooks into ${missing.join(', ')} but does not answer ${missing.length === 1 ? 'it' : 'them'}`)
+            const unanswered = manifest.exports.filter((name) => !offered.includes(name))
+            if (unanswered.length) throw new Error(`It says it exports ${unanswered.join(', ')} but does not answer ${unanswered.length === 1 ? 'it' : 'them'}`)
           })(),
           processMs,
           () => `${manifest.name} did not answer in time`

@@ -40,7 +40,8 @@ beforeEach(() => {
     settings: new PluginSettings(join(dir, 'plugin-data')),
     mediaDir: join(dir, 'media'),
     mcp: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'internal' }),
-    changed: vi.fn()
+    changed: vi.fn(),
+    callPlugin: vi.fn((from: string, target: string, name: string, args: unknown[]) => Promise.resolve({ from, target, name, args }))
   }
   host = hostHandler('demo', ctx)
 })
@@ -98,4 +99,15 @@ describe('hostHandler', () => {
     expect(ctx.changed).toHaveBeenCalledOnce()
     await expect(host('exec', ['ls'])).rejects.toThrow('does not answer')
   })
+
+  it('passes plugin.call on with the caller, the target, the handler and its arguments', async () => {
+    expect(await host('plugin.call', ['base', 'list', 1, { a: 2 }])).toEqual({ from: 'demo', target: 'base', name: 'list', args: [1, { a: 2 }] })
+    await expect(host('plugin.call', [7, 'list'])).rejects.toThrow('needs a plug-in id and a handler name')
+    await expect(host('plugin.call', ['base'])).rejects.toThrow('needs a plug-in id and a handler name')
+  })
 })
+
+describe('notes channels', () => {
+  let root: string
+  let notes: Notes
+

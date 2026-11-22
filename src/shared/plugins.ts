@@ -104,6 +104,10 @@ export interface PluginManifest {
   methods: EmbeddingMethod[]
   /** Stays running when idle; else it is stopped after a minute without requests. */
   keepAlive: boolean
+  /** Ids of plug-ins that must be on and passed their checks before this one runs. */
+  requires: string[]
+  /** Names of the script's handlers that the plug-ins which require this one may call. */
+  exports: string[]
 }
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
@@ -116,6 +120,12 @@ const list = (v: unknown, what: string): unknown[] => {
 
 export const PLUGIN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
 const NAME = /^[a-z][a-z0-9_]{0,39}$/
+const EXPORT_NAME = /^[a-zA-Z][\w.-]{0,63}$/
+const MAX_REQUIRES = 10
+const MAX_EXPORTS = 50
+const MENU_ITEM_ID = /^[a-z][a-z0-9-]{0,39}$/
+const MAX_MENU_ITEMS = 20
+const MAX_MENU_LABEL = 60
 
 /** A relative path that stays inside the plug-in's folder. */
 const relativePath = (value: unknown, what: string): string => {
@@ -182,6 +192,19 @@ export function parseManifest(json: unknown): PluginManifest {
     return { id: raw.id, label: raw.label, input: 'text', download: raw.download }
   })
 
+  const requires = list(m.requires, 'requires')
+  if (requires.length > MAX_REQUIRES) throw new Error(`plugin.json: requires may list at most ${MAX_REQUIRES} plug-ins`)
+  for (const required of requires) {
+    if (typeof required !== 'string' || !PLUGIN_ID.test(required)) throw new Error(`plugin.json: “${String(required)}” in requires is not a plug-in id`)
+    if (required === m.id) throw new Error('plugin.json: a plug-in cannot require itself')
+  }
+  if (new Set(requires).size !== requires.length) throw new Error('plugin.json: requires lists a plug-in twice')
+  const exportList = list(m.exports, 'exports')
+  if (exportList.length > MAX_EXPORTS) throw new Error(`plugin.json: exports may list at most ${MAX_EXPORTS} names`)
+  for (const name of exportList) {
+    if (typeof name !== 'string' || !EXPORT_NAME.test(name)) throw new Error(`plugin.json: “${String(name)}” in exports is not a handler name (letters, digits, _ . -, at most 64 characters)`)
+  }
+
   // what a plug-in offers implies what it extends, so that the manager always shows the whole of it
   const implied: ExtensionPoint[] = [
     ...(mcpTools.length ? (['mcp.tool'] as const) : []),
@@ -208,7 +231,10 @@ export function parseManifest(json: unknown): PluginManifest {
     importFormats,
     exportFormats,
     methods,
-    keepAlive: m.keepAlive === true
+    menuItems,
+    keepAlive: m.keepAlive === true,
+    requires: requires as string[],
+    exports: [...new Set(exportList as string[])]
   }
 }
 
@@ -240,7 +266,7 @@ export const CHECK_STEP_LABELS: Record<CheckStepName, string> = {
 }
 
 /** Where a plug-in is: the manager's status column. */
-export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled'
+export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled' | 'waiting'
 
 /** What the window knows about an installed plug-in. */
 export interface PluginInfo {
@@ -263,6 +289,14 @@ export interface PluginInfo {
   exportFormats: ExportFormat[]
   hasUi: boolean
   hasBackend: boolean
+  requires: string[]
+  exports: string[]
+  /** The requirements that are not live, while the plug-in is on and waits for them (status "waiting"); else empty. */
+  waitingFor: string[]
+  /** Why it waits, in words for the user; null when it does not. */
+  waitingReason: string | null
+  /** Ids of the installed plug-ins that require this one. */
+  neededBy: string[]
 }
 
 /** What the window loads for a plug-in that passed the checks. */
@@ -273,6 +307,8 @@ export interface PluginUiSource {
   module: string
   styles: string | null
   extends: ExtensionPoint[]
+  /** Plug-ins whose window modules must be loaded before this one; all of them are live. */
+  requires: string[]
 }
 
 /** A plug-in that was turned off, for the note the user gets. */

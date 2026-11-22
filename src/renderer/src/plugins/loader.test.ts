@@ -12,6 +12,7 @@ const source = (over: Partial<PluginUiSource> = {}): PluginUiSource => ({
   module: '/plugin/demo/ui/index.js',
   styles: null,
   extends: ['page'],
+  requires: [],
   ...over
 })
 
@@ -32,6 +33,12 @@ const info = (over: Partial<PluginInfo> = {}): PluginInfo => ({
   exportFormats: [],
   hasUi: true,
   hasBackend: false,
+  requires: [],
+  exports: [],
+  waitingFor: [],
+  waitingReason: null,
+  neededBy: [],
+  menuItems: [],
   ...over
 })
 
@@ -212,6 +219,128 @@ describe('keeping loaded plug-ins in step with the main process', () => {
     await loader.sync([source()], [info()])
     await loader.sync([source()], [info({ status: 'ok' })])
     expect(env.scripts).toHaveLength(1)
+  })
+})
+
+describe('plug-ins that need each other', () => {
+  const base = (over: Partial<PluginUiSource> = {}): PluginUiSource => source({ id: 'base', module: '/plugin/base/ui/index.js', ...over })
+  const adapter = (over: Partial<PluginUiSource> = {}): PluginUiSource => source({ id: 'adapter', module: '/plugin/adapter/ui/index.js', requires: ['base'], ...over })
+  const infos = [info({ id: 'base' }), info({ id: 'adapter' })]
+  const exportsOfBase = { register: vi.fn() }
+
+  beforeEach(() => {
+    exportsOfBase.register.mockClear()
+    modules.base = { activate: () => exportsOfBase }
+  })
+
+  it('loads a plug-in after the ones it requires, whatever the order it was listed in', async () => {
+    const order: string[] = []
+    modules.adapter = { activate: () => void order.push('activate adapter') }
+    modules.base = { activate: () => void order.push('activate base') }
+    await loader.sync([adapter(), base()], infos)
+    expect(order).toEqual(['activate base', 'activate adapter'])
+  })
+
+  it('gives the plug-in what the one it requires returned from activate', async () => {
+    let got: unknown
+    modules.adapter = { activate: async (api) => void (got = await api.require('base')) }
+    await loader.sync([adapter(), base()], infos)
+    expect(got).toBe(exportsOfBase)
+    expect(report).toHaveBeenCalledWith('adapter', true, null)
+  })
+
+  it('answers a plug-in that asks later, and one that asks while the other is still activating', async () => {
+    let release = (): void => {}
+    modules.base = { activate: () => new Promise<unknown>((resolve) => (release = () => resolve(exportsOfBase))) }
+    let api!: Parameters<PluginModule['activate']>[0]
+    modules.adapter = { activate: (a) => void (api = a) }
+    const done = loader.sync([base(), adapter()], infos)
+    await vi.waitFor(() => expect(env.scripts).toHaveLength(1))
+    release()
+    await done
+    expect(await api.require('base')).toBe(exportsOfBase)
+  })
+
+  it('refuses an id the plug-in did not list in requires', async () => {
+    let api!: Parameters<PluginModule['activate']>[0]
+    modules.adapter = { activate: (a) => void (api = a) }
+    await loader.sync([adapter(), base(), source({ id: 'other' })], [...infos, info({ id: 'other' })])
+    await expect(api.require('other')).rejects.toThrow('adapter did not list other in requires')
+    await expect(api.require('adapter')).rejects.toThrow('did not list adapter in requires')
+  })
+
+  it('rejects when the plug-in it requires has no window module', async () => {
+    let api!: Parameters<PluginModule['activate']>[0]
+    modules.adapter = { activate: (a) => void (api = a) }
+    await loader.sync([adapter()], [info({ id: 'base', hasUi: false }), info({ id: 'adapter' })])
+    await expect(api.require('base')).rejects.toThrow('base has no window module')
+  })
+
+  it('gives up waiting for a plug-in that never activates', async () => {
+    vi.useFakeTimers()
+    let api!: Parameters<PluginModule['activate']>[0]
+    modules.adapter = { activate: (a) => void (api = a) }
+    await loader.sync([adapter()], infos)
+    const waiting = api.require('base')
+    const outcome = expect(waiting).rejects.toThrow(/Waiting for the plug-in base to be ready took longer than 10 seconds/)
+    await vi.advanceTimersByTimeAsync(10_001)
+    await outcome
+  })
+
+  it('does not load a plug-in whose required plug-in failed, and does not report it', async () => {
+    modules.base = { activate: () => { throw new Error('base broke') } }
+    modules.adapter = { activate: () => {} }
+    await loader.sync([base(), adapter()], infos)
+    expect(report).toHaveBeenCalledTimes(1)
+    expect(report).toHaveBeenCalledWith('base', false, 'base broke')
+    expect(loader.loaded()).toEqual(['base'])
+  })
+
+  it('rejects a plug-in that waits for one that fails to load', async () => {
+    let api!: Parameters<PluginModule['activate']>[0]
+    modules.adapter = { activate: (a) => void (api = a) }
+    await loader.sync([adapter()], infos)
+    const waiting = api.require('base')
+    modules.base = { activate: () => { throw new Error('base broke') } }
+    await loader.sync([base(), adapter()], infos)
+    await expect(waiting).rejects.toThrow('The plug-in base failed to load: base broke')
+  })
+
+  it('unloads the plug-ins that need one that is unloaded, and activates them again against its new exports', async () => {
+    const seen: unknown[] = []
+    modules.adapter = { activate: async (api) => void seen.push(await api.require('base')) }
+    await loader.sync([base(), adapter()], infos)
+    const fresh = { register: vi.fn() }
+    modules.base = { activate: () => fresh }
+    await loader.sync([base({ version: '1.1.0' }), adapter()], infos)
+    expect(seen).toEqual([exportsOfBase, fresh])
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(['base', 'adapter'])
+    expect(loader.loaded().sort()).toEqual(['adapter', 'base'])
+  })
+
+  it('unloads the plug-ins that need one that is checked again, and loads both again once', async () => {
+    modules.adapter = { activate: () => {} }
+    await loader.sync([base(), adapter()], infos)
+    await loader.sync([], [info({ id: 'base', status: 'checking' }), info({ id: 'adapter', status: 'waiting' })])
+    expect(loader.loaded()).toEqual([])
+    await loader.sync([base(), adapter()], infos)
+    expect(env.scripts).toHaveLength(4)
+    expect(loader.loaded().sort()).toEqual(['adapter', 'base'])
+  })
+
+  it('unloads the plug-ins that need one that is no longer listed', async () => {
+    modules.adapter = { activate: () => {} }
+    await loader.sync([base(), adapter()], infos)
+    await loader.sync([], infos)
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(['base', 'adapter'])
+    expect(loader.loaded()).toEqual([])
+  })
+
+  it('loads again when the requirements changed', async () => {
+    modules.adapter = { activate: () => {} }
+    await loader.sync([base(), source({ id: 'plain' })], infos)
+    await loader.sync([base(), adapter({ id: 'plain', requires: ['base'] })], infos)
+    expect(env.scripts.filter((url) => url.includes('/plain/') || url.includes('adapter'))).toHaveLength(1)
   })
 })
 

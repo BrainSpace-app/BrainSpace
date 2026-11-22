@@ -64,7 +64,13 @@ const info = (extendsPoints: ExtensionPoint[]): PluginInfo => ({
   importFormats: [],
   exportFormats: [],
   hasUi: true,
-  hasBackend: true
+  hasBackend: true,
+  requires: [],
+  exports: [],
+  waitingFor: [],
+  waitingReason: null,
+  neededBy: [],
+  menuItems: []
 })
 
 const answers: Record<string, unknown> = {

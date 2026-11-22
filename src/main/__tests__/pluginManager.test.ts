@@ -639,6 +639,93 @@ describe('installing after a look', () => {
   })
 })
 
+describe('plug-ins that need each other', () => {
+  const BASE = 'base-provider'
+  const withManifest = (id: string, change: Record<string, unknown>): void => {
+    const file = join(pluginsDir(), id, 'plugin.json')
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), ...change }))
+  }
+  const installAs = (fixture: string, id: string, change: Record<string, unknown>): void => {
+    install(fixture, id)
+    withManifest(id, { id, name: id.toUpperCase(), ...change })
+  }
+  const adapterOf = (id: string, ...requires: string[]): void => installAs('adapter', id, { requires })
+  const asked = (id: string, prefix = ''): Promise<unknown> => manager.call(id, 'providers', [prefix])
+  const incoming = (name: string): string => copyFixture(name, join(root, 'incoming'))
+
+  it('keeps a plug-in waiting until what it requires is live, and says why', async () => {
+    install('adapter')
+    await start()
+    expect(info('adapter')).toMatchObject({ enabled: true, status: 'waiting', requires: [BASE], waitingFor: [BASE], waitingReason: `Needs ${BASE}, which is not installed` })
+    expect(manager.isUsable('adapter')).toBe(false)
+    expect(manager.uiSources()).toEqual([])
+
+    expect((await manager.install(incoming(BASE))).ok).toBe(true)
+    windowLoads()
+    expect(manager.isUsable('adapter')).toBe(true)
+    expect(info('adapter')).toMatchObject({ enabled: true, status: 'ok', waitingFor: [], waitingReason: null })
+    expect(manager.uiSources().map((s) => [s.id, s.requires])).toEqual([['adapter', [BASE]], [BASE, []]])
+    expect(await asked('adapter', 'x-')).toEqual(['x-alpha', 'x-beta'])
+  })
+
+  it('starts the plug-ins in the order they need, whatever their names', async () => {
+    install(BASE)
+    adapterOf('a-first', BASE)
+    adapterOf('b-second', 'a-first')
+    const started = manager.start()
+    expect(info('b-second').waitingReason).toBe('Needs A-FIRST, which is waiting for what it needs')
+    expect(info('a-first').waitingReason).toBe('Needs Base provider, which is still loading')
+    await started
+    for (const id of ['a-first', 'b-second', BASE]) expect(manager.isUsable(id)).toBe(true)
+    expect(info('a-first')).toMatchObject({ requires: [BASE], neededBy: ['b-second'] })
+    expect(info(BASE).neededBy).toEqual(['a-first'])
+  })
+
+  it('names why a requirement is not live: not installed, off, failed its checks, or waiting itself', async () => {
+    install(BASE)
+    adapterOf('mid', BASE)
+    adapterOf('top', 'mid')
+    await start()
+    await manager.setEnabled(BASE, false)
+    expect(info('mid').waitingReason).toBe('Needs Base provider, which is off')
+    expect(info('top').waitingReason).toBe('Needs MID, which is waiting for what it needs')
+    withManifest(BASE, { extends: ['study.outcome'] })
+    await manager.setEnabled(BASE, true)
+    expect(info(BASE).status).toBe('failed')
+    expect(info('mid').waitingReason).toBe('Needs Base provider, which failed its checks')
+    await manager.uninstall(BASE, false)
+    expect(info('mid')).toMatchObject({ status: 'waiting', waitingFor: [BASE], waitingReason: `Needs ${BASE}, which is not installed` })
+    await expect(manager.call('mid', 'providers', [])).rejects.toThrow(`MID is not running. Needs ${BASE}, which is not installed`)
+  })
+
+  it('lists every requirement that is missing', async () => {
+    install('adapter')
+    withManifest('adapter', { requires: [BASE, 'other'] })
+    await start()
+    expect(info('adapter')).toMatchObject({ waitingFor: [BASE, 'other'], waitingReason: `Needs ${BASE}, which is not installed; Needs other, which is not installed` })
+  })
+
+  it('stops the plug-ins that need one that is turned off, and starts them again when it is on', async () => {
+    install(BASE)
+    install('adapter')
+    await start()
+    windowLoads()
+    expect(await asked('adapter')).toEqual(['alpha', 'beta'])
+
+    await manager.setEnabled(BASE, false)
+    windowLoads()
+    expect(info('adapter')).toMatchObject({ enabled: true, status: 'waiting', waitingFor: [BASE] })
+    expect(manager.isUsable('adapter')).toBe(false)
+    expect(manager.uiSources()).toEqual([])
+    expect(stored().plugins.adapter).toMatchObject({ enabled: true })
+    await expect(asked('adapter')).rejects.toThrow('Adapter is not running')
+
+    await manager.setEnabled(BASE, true)
+    windowLoads()
+    expect(info('adapter')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(await asked('adapter')).toEqual(['alpha', 'beta'])
+  })
+
   it('stops and restarts the plug-ins that need one that is reloaded, and tells them app.ready as a reload', async () => {
     install(BASE)
     installAs('fake-events', 'watcher', { requires: [BASE], extends: ['app.ready'] })
@@ -664,3 +751,147 @@ describe('installing after a look', () => {
     expect(manager.isUsable('adapter')).toBe(true)
   })
 
+  it('keeps the dependents waiting when the plug-in they need fails its checks after a change, and starts them when it is fixed', async () => {
+    install(BASE)
+    install('adapter')
+    await start()
+    withManifest(BASE, { extends: ['study.outcome'] })
+    await manager.reload(BASE)
+    expect(info('adapter')).toMatchObject({ enabled: true, status: 'waiting', waitingReason: 'Needs Base provider, which failed its checks' })
+    withManifest(BASE, { extends: [] })
+    await manager.setEnabled(BASE, true)
+    expect(manager.isUsable('adapter')).toBe(true)
+  })
+
+  it('leaves the switch of a plug-in the user turned off alone when what it needs comes up', async () => {
+    install(BASE)
+    install('adapter')
+    await start()
+    await manager.setEnabled('adapter', false)
+    await manager.setEnabled(BASE, false)
+    await manager.setEnabled(BASE, true)
+    expect(info('adapter')).toMatchObject({ enabled: false, status: 'disabled', waitingFor: [], waitingReason: null })
+    expect(manager.isUsable('adapter')).toBe(false)
+  })
+
+  it('stops what needs a plug-in that is uninstalled, and starts it when the plug-in is installed again', async () => {
+    install(BASE)
+    install('adapter')
+    await start()
+    windowLoads()
+    await manager.uninstall(BASE, false)
+    expect(info('adapter')).toMatchObject({ enabled: true, status: 'waiting' })
+    expect(manager.isUsable('adapter')).toBe(false)
+    expect((await manager.install(incoming(BASE))).ok).toBe(true)
+    expect(manager.isUsable('adapter')).toBe(true)
+  })
+
+  it('checks a plug-in that waited when what it needs comes up, and turns it off when it fails', async () => {
+    install('adapter')
+    withManifest('adapter', { extends: ['study.outcome'] })
+    await start()
+    expect(info('adapter').status).toBe('waiting')
+    await manager.install(incoming(BASE))
+    expect(info('adapter')).toMatchObject({ enabled: false, status: 'failed' })
+    expect(notice('adapter')!.reason).toContain('study.outcome')
+  })
+
+  it('installs a plug-in before what it needs: it passes its checks and waits', async () => {
+    const result = await manager.install(incoming('adapter'))
+    expect(result).toMatchObject({ ok: true })
+    expect(info('adapter')).toMatchObject({ status: 'waiting', check: { ok: true } })
+  })
+
+  describe('plug-ins that need each other in a circle', () => {
+    const failedAlike = (ids: string[], names: string): void => {
+      for (const id of ids) {
+        expect(info(id)).toMatchObject({ enabled: false, status: 'failed' })
+        expect(notice(id)!.reason).toBe(`These plug-ins need each other: ${names}`)
+      }
+    }
+
+    it('fails both plug-ins of a pair', async () => {
+      adapterOf('a', 'b')
+      adapterOf('b', 'a')
+      await start()
+      failedAlike(['a', 'b'], 'A, B')
+    })
+
+    it('fails the plug-ins of a longer circle, and not the one that only needs it', async () => {
+      adapterOf('a', 'b')
+      adapterOf('b', 'c')
+      adapterOf('c', 'a')
+      adapterOf('d', 'a')
+      await start()
+      failedAlike(['a', 'b', 'c'], 'A, B, C')
+      expect(info('d')).toMatchObject({ enabled: true, status: 'waiting', waitingReason: 'Needs A, which failed its checks' })
+    })
+
+    it('fails the plug-ins when a change closes a circle', async () => {
+      install(BASE)
+      adapterOf('a', BASE)
+      adapterOf('b', 'a')
+      await start()
+      withManifest(BASE, { requires: ['b'] })
+      await manager.reload(BASE)
+      failedAlike([BASE, 'a', 'b'], 'A, B, Base provider')
+    })
+
+    it('does not count a plug-in that is off', async () => {
+      adapterOf('a', 'b')
+      adapterOf('b')
+      await start()
+      await manager.setEnabled('b', false)
+      withManifest('b', { requires: ['a'] })
+      await manager.reload('b')
+      expect(info('a')).toMatchObject({ enabled: true, status: 'waiting', waitingReason: 'Needs B, which is off' })
+      await manager.setEnabled('b', true)
+      failedAlike(['a', 'b'], 'A, B')
+    })
+
+    it('refuses to install a plug-in that closes a circle', async () => {
+      adapterOf('a', 'b')
+      await start()
+      const folder = copyFixture('adapter', join(root, 'incoming'), 'b')
+      writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ id: 'b', name: 'B', version: '1.0.0', main: 'main.mjs', requires: ['a'] }))
+      const result = await manager.install(folder)
+      expect(result).toMatchObject({ ok: false, error: 'These plug-ins need each other: A, B' })
+      expect(info('b')).toMatchObject({ enabled: false, status: 'failed' })
+      expect(info('a')).toMatchObject({ enabled: false, status: 'failed' })
+    })
+  })
+
+  describe('calling a plug-in that is required', () => {
+    it('runs an exported handler and gives its result', async () => {
+      install(BASE)
+      install('adapter')
+      await start()
+      expect(await asked('adapter', 'p-')).toEqual(['p-alpha', 'p-beta'])
+      expect(await manager.callBetween('adapter', BASE, 'listProviders', ['q-'])).toEqual(['q-alpha', 'q-beta'])
+    })
+
+    it('refuses a plug-in that did not list the other in requires', async () => {
+      install(BASE)
+      install('adapter')
+      install('fake-hooks')
+      await start()
+      await expect(manager.call('adapter', 'unrequired', [])).rejects.toThrow('Adapter does not list fake-hooks in requires, so it may not call it')
+      await expect(manager.callBetween('fake-hooks', BASE, 'listProviders', [])).rejects.toThrow('Fake hooks does not list base-provider in requires')
+    })
+
+    it('refuses a handler the other plug-in does not export', async () => {
+      install(BASE)
+      install('adapter')
+      await start()
+      await expect(manager.call('adapter', 'undeclared', [])).rejects.toThrow('Base provider does not export secret')
+    })
+
+    it('refuses when the other plug-in is not live', async () => {
+      install(BASE)
+      install('adapter')
+      await start()
+      await manager.setEnabled(BASE, false)
+      await expect(manager.callBetween('adapter', BASE, 'listProviders', [])).rejects.toThrow('Base provider is turned off')
+    })
+  })
+})

@@ -59,6 +59,47 @@ describe('findPlugins', () => {
   })
 })
 
+describe('requires and exports', () => {
+  const base = { id: 'adapter', name: 'x', version: '1', main: 'm.js' }
+
+  it('reads them, and defaults to none', () => {
+    expect(parseManifest(base)).toMatchObject({ requires: [], exports: [] })
+    expect(parseManifest({ ...base, requires: ['base-provider', 'other'], exports: ['list', 'a.b-c_1'] })).toMatchObject({
+      requires: ['base-provider', 'other'],
+      exports: ['list', 'a.b-c_1']
+    })
+  })
+
+  it('refuses requires that are not a list of plug-in ids', () => {
+    expect(() => parseManifest({ ...base, requires: 'other' })).toThrow('requires must be a list')
+    for (const bad of ['Bad Id', '', 7, null, '../x']) expect(() => parseManifest({ ...base, requires: [bad] })).toThrow('is not a plug-in id')
+  })
+
+  it('refuses a plug-in that requires itself, lists one twice, or lists more than ten', () => {
+    expect(() => parseManifest({ ...base, requires: ['adapter'] })).toThrow('cannot require itself')
+    expect(() => parseManifest({ ...base, requires: ['a', 'b', 'a'] })).toThrow('twice')
+    const ids = Array.from({ length: 11 }, (_, i) => `plug-${i}`)
+    expect(() => parseManifest({ ...base, requires: ids })).toThrow('at most 10')
+    expect(parseManifest({ ...base, requires: ids.slice(0, 10) }).requires).toHaveLength(10)
+  })
+
+  it('refuses exports that are not handler names, or more than fifty', () => {
+    expect(() => parseManifest({ ...base, exports: 'list' })).toThrow('exports must be a list')
+    for (const bad of ['', '1list', 'a b', '$hello', 7, 'x'.repeat(65)]) expect(() => parseManifest({ ...base, exports: [bad] })).toThrow('is not a handler name')
+    const names = Array.from({ length: 51 }, (_, i) => `n${i}`)
+    expect(() => parseManifest({ ...base, exports: names })).toThrow('at most 50')
+    expect(parseManifest({ ...base, exports: names.slice(0, 50) }).exports).toHaveLength(50)
+    expect(parseManifest({ ...base, exports: ['x'.repeat(64)] }).exports).toHaveLength(1)
+  })
+
+  it('lists an export once', () => {
+    expect(parseManifest({ ...base, exports: ['a', 'a'] }).exports).toEqual(['a'])
+  })
+})
+
+  })
+})
+
 describe('PluginProcess', () => {
   it('prepares a method with progress, then embeds texts', async () => {
     const p = run()
