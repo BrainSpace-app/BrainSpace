@@ -1121,6 +1121,7 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 /* the on-screen keyboard (--keyboard, main.tsx): a full-screen dialog ends above it, so its buttons stay in reach */
 :root[data-mobile] .backdrop:has(> .modal.wide) { align-items: flex-start; }
 :root[data-mobile] .modal.wide { height: calc(100dvh - var(--keyboard, 0px)); }
+:root[data-mobile] .backdrop { padding-bottom: calc(1.6rem + var(--keyboard, 0px)); }
 :root[data-mobile] .modal:not(.wide) { max-height: calc(100dvh - var(--keyboard, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem); }
 :root[data-mobile][data-keyboard] .modal.wide .modal-footer { padding-bottom: 0.8rem; }
 
