@@ -23,6 +23,11 @@ export const EXTENSION_POINTS = {
   'study.outcome': 'Adjusts what the scheduler decides after an answer',
   'study.judgeTypedAnswer': 'Judges typed answers that are not an exact match',
   'cards.suggestVariants': 'Suggests card types for a card',
+  'cards.changed': 'Is told when cards were added, edited, moved or deleted',
+  'decks.changed': 'Is told when decks were created, renamed, moved, changed or deleted',
+  'app.ready': 'Is told when it has been loaded and is running',
+  'deck.opened': 'Is told when a deck (or all decks) is opened',
+  'study.ended': 'Is told when a study session ends',
   'import.format': 'Imports cards from a file format',
   'export.format': 'Exports cards to a file format',
   'mcp.tool': 'Adds tools to the MCP server',
@@ -295,12 +300,43 @@ export interface AnswerEvent {
   takenMs: number
 }
 
+/** `cards.changed`: sent once per change, after it happened. `source` is the plug-in that made it; that plug-in is not told. */
+export interface CardsChangedEvent {
+  kind: 'added' | 'updated' | 'deleted' | 'moved' | 'suspended' | 'reset' | 'variants'
+  cardIds: number[]
+  deckId?: number
+  source?: string
+}
+
+/** `decks.changed`: sent once per change, after it happened. */
+export interface DecksChangedEvent {
+  kind: 'created' | 'renamed' | 'moved' | 'deleted' | 'options' | 'look' | 'forgotten'
+  deckId: number
+  source?: string
+}
+
+/** `app.ready`: sent to a plug-in once its script passed the checks and is live. */
+export interface AppReadyEvent {
+  reason: 'start' | 'install' | 'reload' | 'enable'
+}
+
+/** `deck.opened`: the window opened a deck; null is All decks. */
+export interface DeckOpenedEvent {
+  deckId: number | null
+}
+
+/** `study.ended`: a study session ended after `answered` cards. */
+export interface StudyEndedEvent {
+  deckId: number
+  answered: number
+}
+
 /** What the scheduler decided after an answer; `study.outcome` may adjust it. */
 export interface AnswerOutcome {
   cardId: number
   /** When the card is due next, epoch ms. */
   due: number
-  /** Days until due, for cards in review. */
+  /** Days until due, for cards in review. A plug-in may answer with whole days instead of `due`. */
   intervalDays: number | null
 }
 

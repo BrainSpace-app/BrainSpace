@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { join, posix } from 'node:path'
 import {
   PLUGIN_EVENTS,
+  type AppReadyEvent,
   type CheckStep,
   type ExtensionPoint,
   type InstallPreview,
@@ -16,6 +17,7 @@ import {
   type PluginUiSource
 } from '../shared/plugins'
 import type { Hooks } from './hooks'
+import { announceTo } from './pluginEvents'
 import { runPluginChecks, type CheckOptions } from './pluginChecks'
 import { ProcessHooks, type HookTarget, type HookTimeouts } from './pluginHooks'
 import { hostHandler, type McpEndpoint } from './pluginHostApi'
@@ -84,6 +86,8 @@ interface Entry {
   signature: string
   /** A different signature seen once: it must hold still for a poll before the plug-in is reloaded. */
   seen: string | null
+  /** Set while the plug-in waits for what it requires: why it goes live once that is live, told to it as the reason of `app.ready`. */
+  pendingCause: AppReadyEvent['reason'] | null
 }
 
 interface Staged {
@@ -285,8 +289,8 @@ export class PluginManager implements Hooks {
       .map((t) => t.manifest)
   }
 
-  notify(point: ExtensionPoint, payload: unknown): Promise<void> {
-    return this.hooks.notify(point, payload)
+  notify(point: ExtensionPoint, payload: unknown, except?: string): Promise<void> {
+    return this.hooks.notify(point, payload, except)
   }
 
   filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null): Promise<T> {
@@ -319,7 +323,7 @@ export class PluginManager implements Hooks {
       this.turnOffInterrupted()
       for (const entry of [...this.entries.values()]) {
         if (!entry.plugin || !this.isOn(entry.id)) continue
-        await this.exclusive(() => this.load(entry))
+        await this.exclusive(() => (this.entries.get(entry.id) === entry && !entry.live && this.isOn(entry.id) ? this.load(entry, 'start') : false))
       }
     } catch (e) {
       console.error('Loading the plug-ins failed', e)
@@ -349,7 +353,7 @@ export class PluginManager implements Hooks {
       this.dismissNotice(id)
       const fresh = this.adopt(id, entry.dir)
       this.state.set(id, { enabled: true })
-      await this.load(fresh)
+      await this.load(fresh, 'enable')
     })
   }
 
@@ -361,7 +365,7 @@ export class PluginManager implements Hooks {
     return this.exclusive(async () => {
       const entry = this.installed(id)
       const fresh = this.adopt(id, entry.dir)
-      if (this.isOn(id)) return void (await this.load(fresh))
+      if (this.isOn(id)) return void (await this.load(fresh, 'reload'))
       if (!fresh.plugin) return this.changed()
       const check = await this.verify(fresh)
       fresh.check = check
@@ -443,7 +447,7 @@ export class PluginManager implements Hooks {
           this.addNotice(entry.id, entry.id, entry.problem)
           return this.changed()
         }
-        await this.load(entry)
+        await this.load(entry, 'install')
       })
     }
   }
@@ -513,14 +517,42 @@ export class PluginManager implements Hooks {
 
   // --- checking and turning off ---
 
-  private async load(entry: Entry): Promise<boolean> {
+  /** Checks a plug-in and starts it once what it requires is live; until then it waits. Starts the plug-ins that waited for it. */
+  private async load(entry: Entry, cause: AppReadyEvent['reason']): Promise<boolean> {
+    entry.pendingCause = null
+    const cycle = this.cycleOf(entry)
+    if (cycle) {
+      this.failCycle(cycle)
+      return false
+    }
+    if (this.unmet(entry).length) {
+      this.wait(entry, cause)
+      return false
+    }
     const check = await this.verify(entry)
     if (!check.ok) {
       this.turnOff(entry, check)
       return false
     }
-    this.activate(entry, check)
+    if (this.unmet(entry).length) {
+      this.wait(entry, cause, check)
+      return false
+    }
+    this.activate(entry, check, cause)
+    await this.resume()
     return true
+  }
+
+  private wait(entry: Entry, cause: AppReadyEvent['reason'], check?: PluginCheck): void {
+    entry.pendingCause = cause
+    if (check) {
+      entry.check = check
+      this.state.set(entry.id, { check })
+      this.state.doneLoading(entry.id)
+    }
+    this.changed()
+  }
+
   }
 
   private async verify(entry: Entry): Promise<PluginCheck> {
@@ -541,7 +573,7 @@ export class PluginManager implements Hooks {
     return check
   }
 
-  private activate(entry: Entry, check: PluginCheck): void {
+  private activate(entry: Entry, check: PluginCheck, cause: AppReadyEvent['reason']): void {
     const manifest = entry.plugin!.manifest
     entry.check = check
     entry.live = true
@@ -557,6 +589,7 @@ export class PluginManager implements Hooks {
     } else {
       this.state.doneLoading(entry.id)
     }
+    announceTo(this.hooks, entry.id, 'app.ready', { reason: cause })
     this.changed()
   }
 

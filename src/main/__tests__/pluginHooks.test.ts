@@ -35,6 +35,19 @@ describe('ProcessHooks (forgiving)', () => {
     expect(o.works).toEqual(['a'])
   })
 
+  it('leaves out the plug-in named as the one that caused an event, and can tell one plug-in only', async () => {
+    const seen: string[] = []
+    const tellers = (): HookTarget[] => ['a', 'b', 'c'].map((id) => target(id, id === 'c' ? ['app.ready'] : ['cards.changed', 'app.ready'], (p) => void seen.push(`${id} ${p}`)))
+    const hooks = new ProcessHooks(tellers, { strict: false })
+    await hooks.notify('cards.changed', {}, 'a')
+    expect(seen).toEqual(['b cards.changed'])
+    seen.length = 0
+    await hooks.notifyOne('b', 'app.ready', {})
+    await hooks.notifyOne('b', 'cards.changed', {})
+    await hooks.notifyOne('zzz', 'app.ready', {})
+    expect(seen).toEqual(['b app.ready', 'b cards.changed'])
+  })
+
   it('hands a value through the plug-ins one after the other and drops answers the core does not accept', async () => {
     const o = observer()
     const hooks = new ProcessHooks(

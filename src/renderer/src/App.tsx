@@ -27,9 +27,12 @@ import { Study } from './views/Study'
 import { Help } from './views/Help'
 import { Note } from './views/Note'
 import { isWithin, movedPath, noteName } from '../../shared/notes'
-import { errorMessage, type Notify } from './util'
+import { notesChangedElsewhere } from './noteSession'
+import { errorMessage, tellPlugins, type Notify } from './util'
+import { runMenuItem, shortcutsOf } from './plugins/menuItems'
+import { usePlugins } from './plugins/info'
 import { useContributions } from './plugins/registry'
-import { PluginHostProvider, type HostBase } from './plugins/host'
+import { PluginHostProvider, toPluginHost, type HostBase } from './plugins/host'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
 import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginPageTitle, type OpenPanel } from './plugins/slots'
@@ -111,7 +114,7 @@ export function App() {
 
   useEffect(() => startPluginLoader(), [])
 
-  // an AI assistant changed cards through MCP: show it (a burst of changes reloads once)
+  // an AI assistant changed cards through MCP, or a plug-in changed notes: show it (a burst of changes reloads once)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = window.api.onDataChanged(() => {
@@ -160,6 +163,10 @@ export function App() {
   useEffect(() => {
     if (routeId !== null && decks.length > 0 && !decks.some((d) => d.id === routeId)) go({ page: 'deck', id: null })
   }, [decks, routeId])
+  const openedDeck = route.page === 'deck' ? route.id : undefined
+  useEffect(() => {
+    if (openedDeck !== undefined) tellPlugins('deck.opened', { deckId: openedDeck })
+  }, [openedDeck])
 
   const go = (next: Route): void =>
     setHistory(({ stack, at }) => {

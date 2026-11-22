@@ -70,6 +70,8 @@ describe('Notes', () => {
   it('never reaches outside the notes folder', () => {
     expect(() => notes.read('../secret.md')).toThrow('Not a path in the notes folder')
     expect(() => notes.createNote('a/../..', 'x')).toThrow('Not a path in the notes folder')
+    expect(() => notes.write('../secret.md', 'x')).toThrow('Not a path in the notes folder')
+    expect(() => notes.createFolder('..', 'x')).toThrow('Not a path in the notes folder')
   })
 
   it('renames notes, keeping .md, and folders with what is inside', () => {

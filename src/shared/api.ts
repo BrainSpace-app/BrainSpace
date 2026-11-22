@@ -382,6 +382,8 @@ export interface BrainSpaceApi {
   openExternal(url: string): Promise<void>
   /** Compares the app's version with the latest release's; null when up to date, when the update can wait, or when the check could not be made. */
   checkForUpdate(): Promise<UpdateInfo | null>
+  /** Tells the plug-ins something that happened in the window: `deck.opened` or `study.ended` (shared/plugins.ts). Throws for any other name or a bad payload. */
+  appEvent(name: string, payload: unknown): Promise<void>
   decks(): Promise<DeckInfo[]>
   /** The ids of the decks studied last, newest first. */
   recentDecks(): Promise<number[]>

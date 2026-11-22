@@ -10,7 +10,7 @@ import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJ
 import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
 import { usePluginProvides } from '../plugins/info'
-import { errorMessage, formatIn, type Notify } from '../util'
+import { errorMessage, formatIn, tellPlugins, type Notify } from '../util'
 
 // loaded with the first card that is asked as one of its other types
 const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
@@ -56,6 +56,13 @@ export function Study({
   const busy = useRef(false)
   /** Answers given in this session, for the progress bar. */
   const answered = useRef(0)
+
+  useEffect(() => {
+    const count = answered
+    return () => {
+      if (count.current > 0) tellPlugins('study.ended', { deckId, answered: count.current })
+    }
+  }, [deckId])
 
   const load = useCallback(async () => {
     setSession(await window.api.study(deckId))

@@ -1,6 +1,8 @@
+import { asPlugin } from './pluginEvents'
 import type { Handlers } from './serviceHandlers'
 import type { PluginSettings } from './pluginStore'
 import { CARD_TYPE_SETTING } from '../shared/cardTypes'
+import { NOTE_EXTENSION } from '../shared/notes'
 
 // What a plug-in's script can ask of the app, over its `host` messages (src/shared/pluginBackend.ts). The allowlist
 // limits what the script can ask the APP for. It is not a sandbox: the script is an ordinary process with the user's
@@ -43,7 +45,9 @@ export function hostHandler(id: string, ctx: HostContext): HostHandler {
         if (typeof channel !== 'string' || !ALLOWED.test(channel)) throw new Error(`A plug-in may not call ${String(channel)}`)
         const handler = ctx.handlers()[channel]
         if (!handler) throw new Error(`The app does not have ${channel}`)
-        const result = await (handler as (...a: unknown[]) => unknown)(...rest)
+        checkNotesCall(channel, rest)
+        const result = await asPlugin(id, () => (handler as (...a: unknown[]) => unknown)(...rest))
+        if (NOTE_WRITES.has(channel)) ctx.changed()
         return channel === 'settings:get' ? readableSettings(result as Record<string, unknown>) : result
       }
       case 'settings.all':

@@ -18,6 +18,7 @@ import { helperPath } from './native'
 import { chromiumCandidates, chromiumPdfArgs, pageFooterCss, withoutPageMarks } from './studySheet'
 import { newToken, type McpController } from './mcp'
 import type { McpConfig } from '../shared/mcpTools'
+import { windowEvent } from './appEvents'
 import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
@@ -149,6 +150,8 @@ export function createHandlers(
     const current = await appVersion()
     return current ? checkForUpdateIfOn(current, service) : null
   })
+
+  handle('app:event', (name: string, payload: unknown) => windowEvent(hooks, name, payload))
 
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))

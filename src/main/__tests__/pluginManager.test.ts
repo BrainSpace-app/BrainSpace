@@ -403,6 +403,69 @@ describe('hooks while the app runs', () => {
   })
 })
 
+  it('tells a plug-in app.ready once it went live, with the reason: start, reload, turning on, install', async () => {
+    install('fake-events')
+    await start()
+    await seen('fake-events', 1)
+    await manager.reload('fake-events')
+    await seen('fake-events', 2)
+    await manager.setEnabled('fake-events', false)
+    await manager.setEnabled('fake-events', true)
+    await seen('fake-events', 3)
+    const folder = copyFixture('fake-events', join(root, 'update'))
+    expect((await manager.install(folder)).ok).toBe(true)
+    await seen('fake-events', 4)
+    expect(lines('fake-events')).toEqual(['ready start', 'ready reload', 'ready enable', 'ready install'])
+  })
+
+  it('tells app.ready only to the plug-in that went live, and not at all to one that is off or fails its checks', async () => {
+    install('fake-events')
+    install('missing-event-handler')
+    await start()
+    await seen('fake-events', 1)
+    expect((await manager.install(watcher(join(root, 'incoming')))).ok).toBe(true)
+    await seen('watcher', 1)
+    await manager.setEnabled('fake-events', false)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(lines('fake-events')).toEqual(['ready start'])
+    expect(lines('watcher')).toEqual(['ready install'])
+    expect(info('missing-event-handler')).toMatchObject({ enabled: false, status: 'failed' })
+  })
+
+  it('records a failing app.ready like any hook failure, and neither turns the plug-in off nor blocks it', async () => {
+    install('errors-on-ready')
+    await start()
+    await vi.waitFor(() => expect(info('errors-on-ready').runtimeErrors[0]).toContain('app.ready: only fails live'))
+    expect(info('errors-on-ready')).toMatchObject({ enabled: true, status: 'ok', runtimeErrors: [expect.any(String)] })
+    expect(manager.has('app.ready')).toBe(true)
+  })
+
+  it('tells the plug-ins that hook in about card and deck changes made through the app’s handlers', async () => {
+    install('fake-events')
+    watcher()
+    await start()
+    await seen('watcher', 1)
+    const handlers = serviceHandlers(service, manager)
+    const added = (await handlers['cards:add']({ deckId: 1, front: 'Q', back: 'A', tags: '' } as never)) as { id: number }
+    await (handlers['decks:rename'] as (id: number, name: string) => unknown)(1, 'Renamed')
+    await vi.waitFor(() => expect(lines('watcher')).toContain('decks renamed 1 -'))
+    expect(lines('watcher')).toContain(`cards added ${added.id} 1 -`)
+  })
+
+  it('does not tell a plug-in about what its own calls changed, so a plug-in that edits cards does not loop, while others hear it', async () => {
+    install('fake-events')
+    watcher()
+    await start()
+    await seen('watcher', 1)
+    const handlers = serviceHandlers(service, manager)
+    const added = (await handlers['cards:add']({ deckId: 1, front: 'Q', back: 'A', tags: '' } as never)) as { id: number }
+    await vi.waitFor(() => expect(lines('watcher')).toContain(`cards updated ${added.id} 1 fake-events`))
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(lines('fake-events').filter((l) => l.startsWith('cards'))).toEqual([`cards added ${added.id} 1 -`])
+    expect(service.getCard(added.id).front).toBe('Edited by a plug-in')
+  })
+})
+
 describe('what the window and the plug-ins ask of each other', () => {
   it('passes a window request to the script, and the script’s host requests and events to the app and the window', async () => {
     install('fake-hooks')
@@ -575,3 +638,29 @@ describe('installing after a look', () => {
     expect(staged()).toEqual([])
   })
 })
+
+  it('stops and restarts the plug-ins that need one that is reloaded, and tells them app.ready as a reload', async () => {
+    install(BASE)
+    installAs('fake-events', 'watcher', { requires: [BASE], extends: ['app.ready'] })
+    await start()
+    await vi.waitFor(() => expect(log('watcher')).toBe('ready start\n'))
+    await manager.reload(BASE)
+    expect(manager.isUsable('watcher')).toBe(true)
+    await vi.waitFor(() => expect(log('watcher')).toBe('ready start\nready reload\n'))
+  })
+
+  it('stops the dependents while the plug-in they need is being checked again', async () => {
+    install(BASE)
+    install('adapter')
+    await start()
+    const during: boolean[] = []
+    const watching = setInterval(() => {
+      if (info(BASE).status === 'checking') during.push(manager.isUsable('adapter'))
+    }, 1)
+    await manager.reload(BASE)
+    clearInterval(watching)
+    expect(during.length).toBeGreaterThan(0)
+    expect(during.every((usable) => !usable)).toBe(true)
+    expect(manager.isUsable('adapter')).toBe(true)
+  })
+

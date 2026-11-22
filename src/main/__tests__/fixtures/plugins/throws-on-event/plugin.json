@@ -1,0 +1,7 @@
+{
+  "id": "throws-on-event",
+  "name": "Throws on an event",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": ["cards.changed", "decks.changed", "app.ready", "deck.opened", "study.ended"]
+}

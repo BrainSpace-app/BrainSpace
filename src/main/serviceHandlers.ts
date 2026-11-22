@@ -1,8 +1,10 @@
 import type { CardInput, DeckLook, DeckOptions } from '../shared/api'
 import type { Variant, VariantType, TypedJudgement } from '../shared/cardTypes'
+import type { CardsChangedEvent, DecksChangedEvent } from '../shared/plugins'
 import type { Rating } from '../shared/scheduler'
 import { answerCard, judgeTypedAnswer, suggestVariants } from './coreOps'
 import type { Hooks } from './hooks'
+import { announce } from './pluginEvents'
 import type { Service } from './service'
 
 /** The main process's API by channel name; the window's `window.api` calls these (see bridge.ts). */
@@ -19,17 +21,46 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
     handlers[channel] = fn
   }
 
+  const cardsChanged = (kind: CardsChangedEvent['kind'], cardIds: number[], deckId?: number): void => {
+    if (cardIds.length) announce(hooks, 'cards.changed', { kind, cardIds, ...(deckId === undefined ? {} : { deckId }) })
+  }
+  const decksChanged = (kind: DecksChangedEvent['kind'], deckId: number): void => announce(hooks, 'decks.changed', { kind, deckId })
+
   handle('decks:list', () => service.decks())
   handle('decks:recent', () => service.recentDecks())
-  handle('decks:create', (name: string, parentId: number | null) => service.createDeck(name, parentId))
-  handle('decks:rename', (id: number, name: string) => service.renameDeck(id, name))
-  handle('decks:setLook', (id: number, look: DeckLook) => service.setDeckLook(id, look))
+  handle('decks:create', (name: string, parentId: number | null) => {
+    const deck = service.createDeck(name, parentId)
+    decksChanged('created', deck.id)
+    return deck
+  })
+  handle('decks:rename', (id: number, name: string) => {
+    service.renameDeck(id, name)
+    decksChanged('renamed', id)
+  })
+  handle('decks:setLook', (id: number, look: DeckLook) => {
+    service.setDeckLook(id, look)
+    decksChanged('look', id)
+  })
   handle('decks:setDashboard', (id: number, layout: unknown) => service.setDeckDashboard(id, layout))
-  handle('decks:move', (id: number, parentId: number | null) => service.moveDeck(id, parentId))
-  handle('decks:delete', (id: number) => service.deleteDeck(id))
+  handle('decks:move', (id: number, parentId: number | null) => {
+    service.moveDeck(id, parentId)
+    decksChanged('moved', id)
+  })
+  handle('decks:delete', (id: number) => {
+    const token = service.deleteDeck(id)
+    decksChanged('deleted', id)
+    return token
+  })
   handle('decks:getOptions', (id: number) => service.getDeckOptions(id))
-  handle('decks:setOptions', (id: number, o: DeckOptions) => service.setDeckOptions(id, o))
-  handle('decks:forget', (deckId: number) => service.forgetDeck(deckId))
+  handle('decks:setOptions', (id: number, o: DeckOptions) => {
+    service.setDeckOptions(id, o)
+    decksChanged('options', id)
+  })
+  handle('decks:forget', (deckId: number) => {
+    const token = service.forgetDeck(deckId)
+    decksChanged('forgotten', deckId)
+    return token
+  })
 
   handle('cards:add', (input: CardInput) => service.addCard(input))
   handle('cards:update', (id: number, input: CardInput) => service.updateCard(id, input))

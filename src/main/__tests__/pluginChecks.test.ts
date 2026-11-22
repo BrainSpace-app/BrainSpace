@@ -77,4 +77,11 @@ describe('runPluginChecks', () => {
     const result = await runPluginChecks({ manifest, dir: folder }, { scratchRoot: dir })
     expect(result.error).toMatch(/files are not valid.*main script/)
   })
+    it.each(['cards.changed', 'decks.changed', 'app.ready', 'deck.opened', 'study.ended'])('fails a plug-in whose %s handler throws, naming the point', async (point) => {
+      const result = await checkWithPoints('throws-on-event', [point])
+      expect(result.ok).toBe(false)
+      expect(result.error).toMatch(new RegExp(`^Telling it about ${point.replace('.', '\\.')} broke: .*cannot take this in`))
+    })
+  })
+
 })
