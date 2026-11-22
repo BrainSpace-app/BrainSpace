@@ -42,8 +42,10 @@ export function ContentTree({
   decks,
   activeDeckId,
   activeNote,
+  activeFolder = null,
   onOpenDeck,
   onOpenNote,
+  onOpenFolder,
   onNoteMoved,
   onDeleteDeck,
   onForgetDeck,
@@ -58,8 +60,12 @@ export function ContentTree({
   decks: DeckInfo[]
   activeDeckId: number | null | undefined
   activeNote: string | null
+  /** The folder whose page is open. */
+  activeFolder?: string | null
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
+  /** Opens the page that lists everything in a folder. */
+  onOpenFolder?: (path: string) => void
   /** A note or folder got a new path (renamed, moved), or none (moved to the Trash). */
   onNoteMoved: (from: string, to: string | null) => void
   onDeleteDeck: (deck: DeckInfo) => void
@@ -374,7 +380,10 @@ export function ContentTree({
   const activate = (node: ContentNode): void => {
     if (node.kind === 'deck') onOpenDeck(node.deck.id)
     else if (node.kind === 'note') onOpenNote(node.entry.path)
-    else setOpen(node, !isOpen(node))
+    else {
+      setOpen(node, !isOpen(node))
+      onOpenFolder?.(node.entry.path)
+    }
   }
 
   const onRowKey = (e: KeyboardEvent, row: Row, index: number): void => {
@@ -450,7 +459,9 @@ export function ContentTree({
           const hasChildren = node.kind === 'folder' || (node.kind === 'deck' && node.children.length > 0)
           const open = hasChildren && isOpen(node)
           const active =
-            (node.kind === 'deck' && activeDeckId === node.deck.id) || (node.kind === 'note' && activeNote === node.entry.path)
+            (node.kind === 'deck' && activeDeckId === node.deck.id) ||
+            (node.kind === 'note' && activeNote === node.entry.path) ||
+            (node.kind === 'folder' && activeFolder === node.entry.path)
           const renaming = node.kind !== 'deck' && editing?.kind === 'rename' && editing.path === node.entry.path
           const name = node.kind === 'deck' ? node.deck.name : node.entry.name
           const title = node.kind === 'deck' ? displayPath(node.deck.path) : node.entry.path

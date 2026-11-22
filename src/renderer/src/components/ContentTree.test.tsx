@@ -165,6 +165,7 @@ async function showTree(
     newDeckRequest?: number
     newNoteRequest?: number
     newFolderRequest?: number
+    onOpenFolder?: (path: string) => void
   } = {}
 ) {
   const onOpenDeck = vi.fn()
@@ -192,6 +193,7 @@ async function showTree(
           newDeckRequest={opts.newDeckRequest ?? 0}
           newNoteRequest={opts.newNoteRequest ?? 0}
           newFolderRequest={opts.newFolderRequest ?? 0}
+          onOpenFolder={opts.onOpenFolder}
         />
       )
     })
@@ -221,6 +223,15 @@ async function submitName(name: string): Promise<void> {
 }
 
 describe('ContentTree', () => {
+  it('opens the page of a folder, and still expands it, when its row is clicked', async () => {
+    const onOpenFolder = vi.fn()
+    await showTree({ onOpenFolder })
+    expect(row('Spanish').getAttribute('aria-expanded')).toBe('false')
+    act(() => row('Spanish').click())
+    expect(onOpenFolder).toHaveBeenCalledWith('Spanish')
+    expect(row('Spanish').getAttribute('aria-expanded')).toBe('true')
+  })
+
   it.each(['newDeckRequest', 'newNoteRequest', 'newFolderRequest'] as const)('opens a name field at the top when %s goes up', async (request) => {
     const opts: { newDeckRequest?: number; newNoteRequest?: number; newFolderRequest?: number } = { [request]: 0 }
     const { rerender } = await showTree(opts)

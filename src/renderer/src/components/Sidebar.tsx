@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CircleHelpIcon } from 'lucide-react'
+import { CircleHelpIcon, Folder as FolderIcon } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
-import type { NoteMatch } from '../../../shared/notes'
+import type { NoteEntry, NoteFolder, NoteMatch } from '../../../shared/notes'
 import { displayPath, totals } from '../decks'
 import { keys } from '../platform'
 import { PluginNavSection } from '../plugins/slots'
@@ -12,8 +12,12 @@ import { QueueCounts } from './CountChips'
 import { GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, SearchIcon } from './Icons'
 import { DeckIcon } from './ui'
 
+const FOLDER_RESULTS = 8
 const CARD_RESULTS = 12
 const NOTE_RESULTS = 8
+
+const foldersIn = (entries: readonly NoteEntry[]): NoteFolder[] =>
+  entries.flatMap((entry) => (entry.kind === 'folder' ? [entry, ...foldersIn(entry.children)] : []))
 
 /** The sidebar: search, unified tree of decks, folders and notes, and settings. */
 export function Sidebar({
@@ -30,6 +34,8 @@ export function Sidebar({
   onImportDeckFile,
   activeNote,
   onOpenNote,
+  activeFolder,
+  onOpenFolder,
   onNoteMoved,
   settingsOpen,
   activePluginPage,
@@ -60,6 +66,9 @@ export function Sidebar({
   onImportDeckFile: () => void
   activeNote: string | null
   onOpenNote: (path: string, line?: number) => void
+  /** The folder whose page is open. */
+  activeFolder: string | null
+  onOpenFolder: (path: string) => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
   settingsOpen: boolean
@@ -79,6 +88,7 @@ export function Sidebar({
   const [query, setQuery] = useState('')
   const [cards, setCards] = useState<CardRecord[]>([])
   const [notes, setNotes] = useState<NoteMatch[]>([])
+  const [folders, setFolders] = useState<NoteFolder[]>([])
   const searchInput = useRef<HTMLInputElement>(null)
   const [deckClicks, setDeckClicks] = useState(0)
   const [noteClicks, setNoteClicks] = useState(0)
@@ -93,6 +103,7 @@ export function Sidebar({
   useEffect(() => {
     if (!query.trim()) {
       setNotes([])
+      setFolders([])
       return setCards([])
     }
     const timer = setTimeout(() => {
@@ -101,12 +112,14 @@ export function Sidebar({
         .then(setCards)
         .catch((e) => notify(errorMessage(e), 'error'))
       window.api.searchNotes(query).then(setNotes, () => setNotes([]))
+      window.api.noteTree().then((tree) => setFolders(foldersIn(tree)), () => setFolders([]))
     }, 150)
     return () => clearTimeout(timer)
   }, [query, notify])
 
   const q = query.trim().toLowerCase()
   const deckResults = q ? decks.filter((d) => d.path.toLowerCase().includes(q)) : []
+  const folderResults = q ? folders.filter((f) => f.path.toLowerCase().includes(q)) : []
   const all = totals(decks)
 
   return (
@@ -122,7 +135,7 @@ export function Sidebar({
         <input
           ref={searchInput}
           type="search"
-          placeholder="Search decks, cards & notes"
+          placeholder="Search decks, folders, cards & notes"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -153,6 +166,26 @@ export function Sidebar({
               <span className="result-text">
                 <span>{d.name}</span>
                 {d.parentId !== null && <span className="muted small">{displayPath(d.path)}</span>}
+              </span>
+            </button>
+          ))}
+          {folderResults.length > 0 && <div className="tree-label">Folders</div>}
+          {folderResults.slice(0, FOLDER_RESULTS).map((f) => (
+            <button
+              key={f.path}
+              className="result"
+              title={f.path}
+              onClick={() => {
+                onOpenFolder(f.path)
+                setQuery('')
+              }}
+            >
+              <span className="tree-icon">
+                <FolderIcon size={16} />
+              </span>
+              <span className="result-text">
+                <span>{f.name}</span>
+                {f.path !== f.name && <span className="muted small">{f.path}</span>}
               </span>
             </button>
           ))}
@@ -210,6 +243,8 @@ export function Sidebar({
             activeNote={activeNote}
             onOpenDeck={onOpen}
             onOpenNote={onOpenNote}
+            activeFolder={activeFolder}
+            onOpenFolder={onOpenFolder}
             onNoteMoved={onNoteMoved}
             onDeleteDeck={onDeleteDeck}
             onForgetDeck={onForgetDeck}

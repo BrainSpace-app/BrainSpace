@@ -51,3 +51,36 @@ export function contentTree(decks: readonly DeckInfo[], notes: readonly NoteEntr
   })
   return [...unfiled, ...folders]
 }
+
+/** The folder at `path` in a content tree, with the decks filed in it. */
+export function findFolderNode(nodes: readonly ContentNode[], path: string): Extract<ContentNode, { kind: 'folder' }> | undefined {
+  for (const node of nodes) {
+    if (node.kind !== 'folder') continue
+    if (node.entry.path === path) return node
+    const deeper = findFolderNode(node.children, path)
+    if (deeper) return deeper
+  }
+  return undefined
+}
+
+export interface ContentCounts {
+  decks: number
+  notes: number
+  folders: number
+}
+
+/** How many decks (subdecks too), notes and folders are below the nodes. */
+export function countContent(nodes: readonly ContentNode[]): ContentCounts {
+  const total: ContentCounts = { decks: 0, notes: 0, folders: 0 }
+  for (const node of nodes) {
+    if (node.kind === 'note') total.notes++
+    else {
+      total[node.kind === 'deck' ? 'decks' : 'folders']++
+      const inner = countContent(node.children)
+      total.decks += inner.decks
+      total.notes += inner.notes
+      total.folders += inner.folders
+    }
+  }
+  return total
+}

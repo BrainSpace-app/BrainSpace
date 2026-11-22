@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
-import { contentTree, findFolder, type ContentNode } from './folders'
+import { contentTree, countContent, findFolder, findFolderNode, type ContentNode } from './folders'
 import type { NoteEntry } from './notes'
 
 const deck = (id: number, name: string, parentId: number | null = null, folderPath: string | null = null): DeckInfo => ({
@@ -58,6 +58,16 @@ describe('folders', () => {
   it('finds nested folders by path', () => {
     expect(findFolder(notes, 'Chemistry/Week 1')?.name).toBe('Week 1')
     expect(findFolder(notes, 'Missing')).toBeUndefined()
+  })
+
+  it('finds a folder in the tree with the decks filed in it, and counts what is below', () => {
+    const filed = decks.map((d) => (d.id === 2 ? { ...d, folderPath: 'Chemistry/Week 1' } : d))
+    const tree = contentTree(filed, notes)
+    expect(findFolderNode(tree, 'Missing')).toBeUndefined()
+    const week = findFolderNode(tree, 'Chemistry/Week 1')!
+    expect(shape(week.children)).toEqual(['note Atoms', ['deck Reactions', [['deck Substitution', [['deck SN2', []]]]]]])
+    expect(countContent(week.children)).toEqual({ decks: 3, notes: 1, folders: 0 })
+    expect(countContent(findFolderNode(tree, 'Chemistry')!.children)).toEqual({ decks: 3, notes: 2, folders: 1 })
   })
 
   it('lists unfiled decks with subdecks before folders and notes', () => {
