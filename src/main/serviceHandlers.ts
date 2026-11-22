@@ -44,7 +44,7 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('cards:addVariants', (id: number, variants: Variant[]) => service.addCardVariants(id, variants))
   handle('undo:change', (token: number) => service.undoChange(token))
 
-  handle('study:session', (deckId: number) => service.study(deckId))
+  handle('study:session', (deckId: number | number[]) => service.study(Array.isArray(deckId) ? deckId.filter((id) => typeof id === 'number') : deckId))
   handle('study:answer', (cardId: number, rating: Rating, takenMs: number) => answerCard(service, hooks, cardId, rating, takenMs))
   handle('study:undo', () => service.undo())
   handle('stats:get', (deckId: number | null) => service.stats(deckId))

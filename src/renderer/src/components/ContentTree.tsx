@@ -1,7 +1,7 @@
-import { ChevronRight, FileText, Folder, MoreHorizontal, Plus, SquareDashedMousePointer } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Plus, SquareDashedMousePointer } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { contentTree, type ContentNode } from '../../../shared/folders'
+import { contentTree, decksBelow, type ContentNode } from '../../../shared/folders'
 import { isWithin, movedPath, parentPath, type NoteEntry } from '../../../shared/notes'
 import { displayPath } from '../decks'
 import { useRequest, useRun } from '../hooks'
@@ -10,6 +10,7 @@ import { useSetting } from '../settings'
 import type { Notify } from '../util'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { useContextMenu, type MenuItem } from './RowMenu'
+import { Button } from './shadcn/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
@@ -45,6 +46,8 @@ export function ContentTree({
   activeFolder = null,
   spaceFolders,
   onDeleteSpace,
+  onStudyDeck,
+  onStudyFolder,
   onOpenDeck,
   onOpenNote,
   onOpenFolder,
@@ -68,6 +71,10 @@ export function ContentTree({
   spaceFolders?: ReadonlySet<string>
   /** Asks to delete a space with its folder. */
   onDeleteSpace?: (path: string) => void
+  /** Studies a deck, from the button next to it. */
+  onStudyDeck?: (id: number) => void
+  /** Studies the decks of a folder or a space together. */
+  onStudyFolder?: (path: string, deckIds: number[]) => void
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
   /** Opens the page that lists everything in a folder. */
@@ -98,6 +105,31 @@ export function ContentTree({
   const context = useContextMenu()
   const run = useRun(notify)
   const picked = useRef<(() => void) | null>(null)
+
+  /** The button next to a deck, folder or space to study what is due in it; none when nothing is. */
+  const studyButton = (node: ContentNode): ReactNode => {
+    if (node.kind === 'note') return null
+    const decks = node.kind === 'deck' ? [node.deck] : decksBelow(node.children)
+    const due = decks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+    const study = node.kind === 'deck' ? onStudyDeck && (() => onStudyDeck(node.deck.id)) : onStudyFolder && (() => onStudyFolder(node.entry.path, decks.map((d) => d.id)))
+    if (!due || !study) return null
+    const label = `Study ${node.kind === 'deck' ? node.deck.name : node.entry.name} (${due})`
+    return (
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className={styles.study}
+        aria-label={label}
+        title={label}
+        onClick={(e) => {
+          e.stopPropagation()
+          study()
+        }}
+      >
+        <GraduationCap />
+      </Button>
+    )
+  }
 
   const isSpace = (node: ContentNode): boolean => node.kind === 'folder' && !!spaceFolders?.has(node.entry.path)
 
@@ -595,6 +627,7 @@ export function ContentTree({
                     <MoreHorizontal />
                   </button>
                 )}
+                {studyButton(node)}
                 {node.kind === 'deck' && <QueueCounts counts={node.deck.counts} />}
               </div>
               {node.kind === 'deck' && open && newForm((e) => e.kind === 'deck' && e.parentId === node.deck.id, depth + 1)}

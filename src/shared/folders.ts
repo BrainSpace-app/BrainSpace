@@ -124,3 +124,8 @@ export function folderStats(nodes: readonly ContentNode[]): FolderStats {
   add(nodes)
   return stats
 }
+
+/** The decks below the nodes, in folders too; a deck's own subdecks are left out, its numbers include them. */
+export function decksBelow(nodes: readonly ContentNode[]): DeckInfo[] {
+  return nodes.flatMap((node) => (node.kind === 'deck' ? [node.deck] : node.kind === 'folder' ? decksBelow(node.children) : []))
+}

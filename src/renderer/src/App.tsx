@@ -48,6 +48,8 @@ import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginPageTitle
 type Route =
   | { page: 'deck'; id: number | null }
   | { page: 'study'; id: number }
+  /** The decks of a folder or a space, studied together. */
+  | { page: 'studyFolder'; path: string; ids: number[] }
   /** A page of a plug-in (`register.page`). */
   | { page: 'plugin'; pluginId: string; pageId: string; params: Record<string, unknown> }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
@@ -69,7 +71,7 @@ interface Toast {
 const mainKey = (route: Route): string =>
   route.page === 'plugin'
     ? `plugin:${route.pluginId}/${route.pageId}`
-    : route.page + ('id' in route ? route.id : route.page === 'folder' ? route.path : '')
+    : route.page + ('id' in route ? route.id : 'path' in route ? route.path : '')
 
 export function App() {
   const [appearance, setAppearance] = useAppearance()
@@ -85,6 +87,20 @@ export function App() {
     setFavorites((now) => (on ? [...now.filter((p) => p !== path), path] : now.filter((p) => p !== path)))
   const shownFavorites = favorites.filter((path) => spaceFolders.has(path))
   const [deletingSpace, setDeletingSpace] = useState<string | null>(null)
+  /** Makes all cards of the decks of a space new again; one undo brings them all back. */
+  const forgetMany = (path: string, list: DeckInfo[]): void =>
+    void run(async () => {
+      const tokens: number[] = []
+      for (const deck of list) {
+        const token = await window.api.forgetDeck(deck.id)
+        if (token !== null) tokens.push(token)
+      }
+      await reload()
+      notify(`All cards of “${noteName(path.split('/').at(-1)!)}” start over as new`, 'ok', async () => {
+        for (const token of tokens.reverse()) await window.api.undoChange(token)
+        await reload()
+      })
+    })
   const deleteSpace = (path: string): void =>
     void run(async () => {
       await window.api.deleteNote(path)
@@ -384,25 +400,34 @@ export function App() {
   const pluginPage = usePluginPageTitle(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
   // where the page is: All decks › parent decks › the deck (› Study)
+  /** The folders of a path as crumbs; spaces stand out. `linkLast` makes the last one a link too. */
+  const folderCrumbs = (parts: string[], linkLast: boolean): Crumb[] =>
+    parts.map((part, i) => {
+      const path = parts.slice(0, i + 1).join('/')
+      const space = spaceFolders.has(path)
+      return {
+        label: noteName(part),
+        icon: space ? <SquareDashedMousePointer size={16} /> : undefined,
+        space,
+        onClick: i < parts.length - 1 || linkLast ? () => openFolder(path) : undefined
+      }
+    })
   const crumbs: Crumb[] = []
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'spaces') crumbs.push({ label: 'Spaces', icon: <SquareDashedMousePointer size={16} /> })
-  else if (route.page === 'note' || route.page === 'folder') {
+  else if (route.page === 'note' || route.page === 'folder' || route.page === 'studyFolder') {
     const parts = route.path.split('/')
-    const last = route.page === 'folder' ? parts.length - 1 : parts.length
-    crumbs.push(
-      { label: 'Notes', icon: <NoteIcon /> },
-      ...parts.map((part, i) => ({
-        label: noteName(part),
-        onClick: i < last ? () => openFolder(parts.slice(0, i + 1).join('/')) : undefined
-      }))
-    )
+    crumbs.push({ label: 'Notes', icon: <NoteIcon /> }, ...folderCrumbs(route.page === 'note' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
+    if (route.page === 'note') crumbs.push({ label: noteName(parts.at(-1)!) })
+    if (route.page === 'studyFolder') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
   } else {
     const deck = deckOf(route.id)
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
     crumbs.push({ label: 'All decks', icon: <HomeIcon />, onClick: last >= 0 ? () => open(null) : undefined })
+    // where the deck is filed: its folders and spaces
+    if (deck?.folderPath) crumbs.push(...folderCrumbs(deck.folderPath.split('/'), true))
     path.forEach((d, i) =>
       crumbs.push({ label: d.name, icon: d.icon ? <span className="crumb-emoji">{d.icon}</span> : undefined, onClick: i < last ? () => open(d.id) : undefined })
     )
@@ -474,6 +499,18 @@ export function App() {
         notify={notify}
       />
     )
+  } else if (route.page === 'studyFolder') {
+    const { path, ids } = route
+    content = (
+      <Study
+        key={path}
+        deckId={ids.filter((id) => deckOf(id))}
+        deckName={noteName(path.split('/').at(-1)!)}
+        onDone={() => openFolder(path)}
+        onChanged={() => void reload()}
+        notify={notify}
+      />
+    )
   } else if (route.page === 'spaces') {
     content = <SpacesPage spaces={Object.keys(spaces)} decks={decks} favorites={favorites} onOpen={openFolder} onFavorite={favorite} />
   } else if (route.page === 'folder') {
@@ -501,6 +538,8 @@ export function App() {
         spaceFolders={spaceFolders}
         onDeleteSpace={() => setDeletingSpace(route.path)}
         favorite={favorites.includes(route.path)}
+        onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
+        onForgetAll={(list) => forgetMany(route.path, list)}
         onFavorite={(on) => favorite(route.path, on)}
       />
     )
@@ -538,6 +577,8 @@ export function App() {
           spaceFolders={spaceFolders}
           onDeleteSpace={setDeletingSpace}
           favoriteSpaces={shownFavorites}
+          onStudyDeck={(id) => go({ page: 'study', id })}
+          onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
           onNoteMoved={noteMoved}

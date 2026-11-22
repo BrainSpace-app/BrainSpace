@@ -36,6 +36,8 @@ export function FolderPage({
   onDeleteSpace = () => {},
   favorite = false,
   onFavorite = () => {},
+  onStudyAll = () => {},
+  onForgetAll = () => {},
   version = 0,
   notify = () => {},
   spaceFolders
@@ -56,6 +58,10 @@ export function FolderPage({
   /** Whether the space is among the favorites. */
   favorite?: boolean
   onFavorite?: (favorite: boolean) => void
+  /** Studies these decks together. */
+  onStudyAll?: (deckIds: number[]) => void
+  /** Makes all cards of these decks new again (asked first). */
+  onForgetAll?: (decks: DeckInfo[]) => void
   version?: number
   notify?: Notify
   /** The folders that have a space. */
@@ -124,6 +130,8 @@ export function FolderPage({
           onDelete={onDeleteSpace}
           favorite={favorite}
           onFavorite={onFavorite}
+          onStudyAll={onStudyAll}
+          onForgetAll={onForgetAll}
           onOpenDeck={onOpenDeck}
           onStudy={onStudy}
           onOpenNote={onOpenNote}

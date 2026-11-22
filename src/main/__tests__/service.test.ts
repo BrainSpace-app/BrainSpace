@@ -1396,3 +1396,20 @@ describe('subdecks become folders', () => {
     expect(study.kind === 'folder' && study.children.map((e) => e.path)).toEqual(['Study/term'])
   })
 })
+
+describe('studying several decks together', () => {
+  it('adds up their counts and takes learning cards first, then reviews, then new cards', () => {
+    const fresh = service.createDeck('Fresh', null).id
+    const other = service.createDeck('Other', null).id
+    const newCard = service.addCard({ deckId: fresh, front: 'new one', back: 'a', tags: '' })
+    const learnt = service.addCard({ deckId: other, front: 'in learning', back: 'b', tags: '' })
+    service.answer(learnt.id, 1)
+    now += 10 * 60_000
+    const session = service.study([fresh, other])
+    expect(session.counts).toMatchObject({ new: 1, learning: 1 })
+    expect(session.item?.card.id).toBe(learnt.id)
+    service.answer(learnt.id, 4)
+    expect(service.study([fresh, other]).item?.card.id).toBe(newCard.id)
+    expect(service.study([]).item).toBeNull()
+  })
+})

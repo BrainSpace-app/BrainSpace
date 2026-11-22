@@ -8,6 +8,8 @@ export interface Crumb {
   icon?: ReactNode
   /** Missing for the current page. */
   onClick?: () => void
+  /** A space: stands out from the folders and decks around it. */
+  space?: boolean
 }
 
 /**
@@ -50,12 +52,12 @@ export function TopBar({
           <span key={i} className="crumb">
             {i > 0 && <span className="crumb-sep">›</span>}
             {c.onClick ? (
-              <button className="crumb-link" onClick={c.onClick} title={c.label}>
+              <button className={`crumb-link ${c.space ? 'crumb-space' : ''}`} onClick={c.onClick} title={c.label}>
                 {c.icon}
                 <span>{c.label}</span>
               </button>
             ) : (
-              <span className="crumb-current" aria-current="page" title={c.label}>
+              <span className={`crumb-current ${c.space ? 'crumb-space' : ''}`} aria-current="page" title={c.label}>
                 {c.icon}
                 <span>{c.label}</span>
               </span>

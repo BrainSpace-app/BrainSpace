@@ -768,9 +768,34 @@ export class Service {
     this.store.setCardStates(changed)
   }
 
-  study(deckId: number): StudySession {
+  /**
+   * The next card and what is left, of one deck or of several (a folder or a space). With several, their counts
+   * add up, and the next card is the first learning card that is due, else the first review, else the first new
+   * card, deck by deck in the order given; each deck keeps its own daily limits.
+   */
+  study(deckId: number | readonly number[]): StudySession {
+    if (typeof deckId === 'number') return this.studyDeck(deckId, true)
+    const sessions = deckId.map((id) => this.studyDeck(id, false))
+    if (sessions.length === 0) return { item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: true }
+    const pick = (['learning', 'review', 'new'] as const).map((queue) => sessions.find((s) => s.item?.queue === queue)).find(Boolean) ?? sessions[0]
+    const next = sessions.map((s) => s.nextLearningAt).filter((t): t is number => t !== null)
+    const chosen = pick.item ? this.store.getCard(pick.item.card.id)?.deckId : undefined
+    if (chosen !== undefined) this.noteStudied(chosen, this.clock())
+    return {
+      item: pick.item,
+      counts: sessions.reduce((sum, s) => ({ new: sum.new + s.counts.new, learning: sum.learning + s.counts.learning, review: sum.review + s.counts.review }), {
+        new: 0,
+        learning: 0,
+        review: 0
+      }),
+      nextLearningAt: next.length ? Math.min(...next) : null,
+      showQuestionWithAnswer: pick.showQuestionWithAnswer
+    }
+  }
+
+  private studyDeck(deckId: number, remember: boolean): StudySession {
     const now = this.clock()
-    this.noteStudied(deckId, now)
+    if (remember) this.noteStudied(deckId, now)
     const config = this.schedulingConfig(deckId)
     const todayStart = dayStart(now, config.rolloverHour)
     const { counts, card } = this.store.studyQueue(deckId, now, todayStart)

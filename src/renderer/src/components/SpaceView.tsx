@@ -6,6 +6,8 @@ import {
   ExternalLink,
   File,
   FolderOpen,
+  GraduationCap,
+  RotateCcw,
   Paperclip,
   Presentation,
   Sheet as SheetIcon,
@@ -25,7 +27,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { countContent, folderStats, type ContentNode } from '../../../shared/folders'
+import { countContent, decksBelow, folderStats, type ContentNode } from '../../../shared/folders'
 import {
   moveModule,
   newGroup,
@@ -65,6 +67,7 @@ import {
   DropdownMenuTrigger
 } from './shadcn/dropdown-menu'
 import { Input } from './shadcn/input'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './shadcn/sheet'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 
@@ -216,6 +219,8 @@ export function SpaceView({
   onDelete,
   favorite = false,
   onFavorite = () => {},
+  onStudyAll = () => {},
+  onForgetAll = () => {},
   onOpenDeck,
   onStudy,
   onOpenNote,
@@ -238,6 +243,10 @@ export function SpaceView({
   /** Whether the space is among the favorites, at the top of the sidebar and the start page. */
   favorite?: boolean
   onFavorite?: (favorite: boolean) => void
+  /** Studies all decks of the space together. */
+  onStudyAll?: (deckIds: number[]) => void
+  /** Makes all cards of the space's decks new again. */
+  onForgetAll?: (decks: DeckInfo[]) => void
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
@@ -245,6 +254,10 @@ export function SpaceView({
 }) {
   const [editing, setEditing] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [forgetting, setForgetting] = useState(false)
+  const allDecks = decksBelow(nodes)
+  const due = allDecks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+  const cards = allDecks.reduce((n, d) => n + d.total, 0)
   const [dragged, setDragged] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
   const [fresh, setFresh] = useState<string | null>(null)
@@ -474,7 +487,10 @@ export function SpaceView({
   return (
     <div className={[styles.space, defaults.playful ? styles.playful : ''].join(' ')}>
       <div className={styles.toolbar} role="toolbar" aria-label={`Space of ${name}`}>
-        <Button size="sm" onClick={() => openAdd()}>
+        <Button size="sm" disabled={due === 0} onClick={() => onStudyAll(allDecks.map((d) => d.id))} title="Study the cards due in all decks of this space">
+          <GraduationCap /> Study{due > 0 ? ` (${due})` : ''}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => openAdd()}>
           <Plus /> Add
         </Button>
         {editing && (
@@ -640,6 +656,32 @@ export function SpaceView({
         onClose={() => setAdding(null)}
       />
 
+      <Dialog open={forgetting} onOpenChange={setForgetting}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Forget & relearn “{name}”?</DialogTitle>
+            <DialogDescription>
+              All {cards} cards of its {allDecks.length} decks start again as new cards. Their review history stays; you can undo this right after.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setForgetting(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setForgetting(false)
+                setSettings(false)
+                onForgetAll(allDecks)
+              }}
+            >
+              Forget & relearn
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Sheet open={settings} onOpenChange={setSettings}>
         <SheetContent>
           <SheetHeader>
@@ -656,6 +698,11 @@ export function SpaceView({
             />
             <Button variant="outline" size="sm" onClick={() => onChange({ ...space, color: defaults.color, pattern: defaults.pattern })}>
               Use the defaults
+            </Button>
+            <h3>Start over</h3>
+            <p className="muted small">Makes all {cards} cards of the space’s decks new again, as if never studied.</p>
+            <Button variant="outline" size="sm" disabled={cards === 0} onClick={() => setForgetting(true)}>
+              <RotateCcw /> Forget & relearn…
             </Button>
             <h3>Delete</h3>
             <p className="muted small">Deletes the space with its notes; its decks stay, at the top of the sidebar.</p>

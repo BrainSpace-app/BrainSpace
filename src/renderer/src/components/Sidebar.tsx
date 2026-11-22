@@ -39,6 +39,8 @@ export function Sidebar({
   spaceFolders,
   onDeleteSpace,
   favoriteSpaces = [],
+  onStudyDeck,
+  onStudyFolder,
   spacesOpen = false,
   onSpaces = () => {},
   onNoteMoved,
@@ -77,6 +79,8 @@ export function Sidebar({
   /** The folders that have a space. */
   spaceFolders?: ReadonlySet<string>
   onDeleteSpace?: (path: string) => void
+  onStudyDeck?: (id: number) => void
+  onStudyFolder?: (path: string, deckIds: number[]) => void
   /** The spaces kept at the top. */
   favoriteSpaces?: readonly string[]
   /** Whether the page of all spaces is open. */
@@ -281,6 +285,8 @@ export function Sidebar({
             onOpenFolder={onOpenFolder}
             spaceFolders={spaceFolders}
             onDeleteSpace={onDeleteSpace}
+            onStudyDeck={onStudyDeck}
+            onStudyFolder={onStudyFolder}
             onNoteMoved={onNoteMoved}
             onDeleteDeck={onDeleteDeck}
             onForgetDeck={onForgetDeck}

@@ -428,7 +428,8 @@ export interface BrainSpaceApi {
   /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
   convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }>
 
-  study(deckId: number): Promise<StudySession>
+  /** One deck, or several together (a folder or a space). */
+  study(deckId: number | readonly number[]): Promise<StudySession>
   /** `takenMs`: time from showing the card to answering it. */
   /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
   answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>

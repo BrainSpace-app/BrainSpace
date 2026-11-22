@@ -715,6 +715,9 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .crumb-link { border: 0; background: none; color: var(--muted); font-weight: 500; }
 .crumb-link:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .crumb-current { font-weight: 650; color: var(--text); }
+/* a space in the path: its own icon on an accent tint */
+.crumb-link.crumb-space, .crumb-current.crumb-space { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.crumb-link.crumb-space:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
 .crumb-link > span, .crumb-current > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb svg { width: 1rem; height: 1rem; flex-shrink: 0; }
 .crumb-emoji { font-size: 0.9333rem; line-height: 1; flex-shrink: 0; }
