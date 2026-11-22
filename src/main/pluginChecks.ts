@@ -42,6 +42,7 @@ const EVENT_POINTS = ['cards.changed', 'decks.changed', 'app.ready', 'deck.opene
 
 /** The extension points a script answers; each needs a handler of that name. */
 const BACKEND_POINTS: ExtensionPoint[] = [
+  'study.rating',
   'study.beforeAnswer',
   'study.afterAnswer',
   'study.outcome',

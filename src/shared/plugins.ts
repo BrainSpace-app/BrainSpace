@@ -18,6 +18,7 @@ export const EXTENSION_POINTS = {
   'card.render': 'Changes how a card is shown',
   settings: 'A settings section of its own',
   // the main process: a plug-in's script answers these
+  'study.rating': 'Changes the rating of an answer before it is recorded',
   'study.beforeAnswer': 'Is told before an answer is recorded',
   'study.afterAnswer': 'Is told after an answer was recorded',
   'study.outcome': 'Adjusts what the scheduler decides after an answer',
@@ -336,6 +337,14 @@ export interface AnswerEvent {
   takenMs: number
 }
 
+/** `study.afterAnswer`: the answer as recorded; `originalRating` is what was given, when `study.rating` changed it. */
+export interface AnsweredEvent extends AnswerEvent {
+  originalRating?: number
+  leech: boolean
+  suspended: boolean
+  due: number
+}
+
 /** `cards.changed`: sent once per change, after it happened. `source` is the plug-in that made it; that plug-in is not told. */
 export interface CardsChangedEvent {
   kind: 'added' | 'updated' | 'deleted' | 'moved' | 'suspended' | 'reset' | 'variants'
@@ -374,9 +383,26 @@ export interface AnswerOutcome {
   due: number
   /** Days until due, for cards in review. A plug-in may answer with whole days instead of `due`. */
   intervalDays: number | null
+  /** Set by a plug-in that wants the card suspended after the answer. */
+  suspend?: true
 }
 
-/** A plug-in's import: cards to add. */
+/** A card's learning progress as a plug-in's import gives it; the app turns it into its own schedule. */
+export interface PluginProgress {
+  state: 'new' | 'learning' | 'review'
+  /** Epoch ms. Without it: a learning card is due now, a review card after `intervalDays`. */
+  due?: number
+  /** Without it: 1 for a learning or review card. */
+  reps?: number
+  lapses?: number
+  /** For a review card: the interval it was last scheduled with. */
+  intervalDays?: number
+  /** Epoch ms. */
+  lastReview?: number
+  suspended?: boolean
+}
+
+/** A plug-in's import: cards to add, with the images they show. */
 export interface PluginImport {
   /** The deck to add them to, by path; null: the deck the user chose. */
   deck?: string | null

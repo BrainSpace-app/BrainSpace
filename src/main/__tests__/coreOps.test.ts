@@ -1,12 +1,15 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { AnswerOutcome } from '../../shared/plugins'
+import Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseManifest, type AnswerEvent, type AnswerOutcome } from '../../shared/plugins'
 import { CARD_TYPE_SETTING } from '../../shared/cardTypes'
-import { acceptOutcome, answerCard, exportWithPlugin, importWithPlugin, judgeTypedAnswer, parsePluginImport, suggestVariants } from '../coreOps'
+import { acceptOutcome, acceptRating, answerCard, exportWithPlugin, importWithPlugin, judgeTypedAnswer, parsePluginImport, parsePluginProgress, progressFromPlugin, storePluginImages, suggestVariants } from '../coreOps'
 import { Store } from '../db'
+import { MediaStore } from '../media'
 import { NO_HOOKS, type Hooks } from '../hooks'
+import { ProcessHooks, type HookTarget } from '../pluginHooks'
 import { Service } from '../service'
 
 const NOW = Date.UTC(2026, 10, 13, 12)
@@ -15,11 +18,13 @@ const DAY = 86_400_000
 let dir: string
 let store: Store
 let service: Service
+let media: MediaStore
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-core-ops-'))
   store = new Store(join(dir, 'test.db'))
   service = new Service(store, () => NOW)
+  media = new MediaStore(join(dir, 'media'))
 })
 afterEach(() => {
   store.close()
@@ -41,7 +46,7 @@ describe('answerCard', () => {
     const told: string[] = []
     const hooks = hooksWith({
       notify: (point, payload) => Promise.resolve(void told.push(`${point} ${(payload as { cardId: number }).cardId}`)),
-      filter: (_point, value) => Promise.resolve(acceptOutcome({ due: (value as AnswerOutcome).due + 3 * 3600_000 }, value as AnswerOutcome, NOW) as never)
+      filter: (point, value) => Promise.resolve(point === 'study.outcome' ? (acceptOutcome({ due: (value as AnswerOutcome).due + 3 * 3600_000 }, value as AnswerOutcome, NOW) as never) : value)
     })
     await answerCard(service, hooks, id, 3, 500)
     const other = add('Other')
@@ -60,6 +65,150 @@ describe('answerCard', () => {
   })
 })
 
+describe('study.rating', () => {
+  const answerer = (answers: Record<string, (value: never) => unknown>): Hooks =>
+    hooksWith({
+      filter: (p, value, accept) => {
+        const answer = answers[p]?.(value as never)
+        return Promise.resolve(answer === null || answer === undefined ? value : (accept(answer, value) ?? value))
+      },
+      notify: (p, payload) => Promise.resolve(void answers[`notify ${p}`]?.(payload as never))
+    })
+  const ratings = (id: number): number[] => {
+    const db = new Database(join(dir, 'test.db'), { readonly: true })
+    const rows = db.prepare('SELECT rating FROM revlog WHERE card_id = ? ORDER BY id').all(id) as { rating: number }[]
+    db.close()
+    return rows.map((r) => r.rating)
+  }
+
+  it('records the rating the plug-in chose, and tells before and after with it', async () => {
+    const id = add()
+    const seen: Record<string, unknown> = {}
+    const hooks = answerer({
+      'study.rating': (e: AnswerEvent) => ({ rating: e.rating === 1 ? 3 : null }),
+      'notify study.beforeAnswer': (e) => void (seen.before = e),
+      'notify study.afterAnswer': (e) => void (seen.after = e)
+    })
+    await answerCard(service, hooks, id, 1, 500)
+    expect(ratings(id)).toEqual([3])
+    expect(service.getCard(id).lapses).toBe(0)
+    expect(seen.before).toEqual({ cardId: id, deckId: 1, rating: 3, takenMs: 500 })
+    expect(seen.after).toMatchObject({ cardId: id, rating: 3, originalRating: 1 })
+  })
+
+  it('leaves out originalRating when the rating did not change', async () => {
+    const id = add()
+    let after: unknown
+    await answerCard(service, answerer({ 'study.rating': () => ({ rating: 3 }), 'notify study.afterAnswer': (e) => void (after = e) }), id, 3, 0)
+    expect(after).not.toHaveProperty('originalRating')
+    expect(ratings(id)).toEqual([3])
+  })
+
+  it.each([0, 5, 2.5, '3', {}, null, Number.NaN])('ignores the rating %j', async (rating) => {
+    const id = add()
+    await answerCard(service, answerer({ 'study.rating': () => ({ rating }) }), id, 2, 0)
+    expect(ratings(id)).toEqual([2])
+  })
+
+  it('ignores an answer that is no object', () => {
+    const before: AnswerEvent = { cardId: 1, deckId: 1, rating: 2, takenMs: 0 }
+    expect(acceptRating(3, before)).toBeNull()
+    expect(acceptRating('x', before)).toBeNull()
+    expect(acceptRating({ rating: 4 }, before)).toEqual({ ...before, rating: 4 })
+  })
+
+  it('hands the rating through the plug-ins in order, each seeing the one before', async () => {
+    const seen: string[] = []
+    const plugin = (id: string, answer: (rating: number) => unknown): HookTarget => {
+      const manifest = parseManifest({ id, name: id, version: '1', main: 'main.js', extends: ['study.rating'] })
+      const call = (_point: string, [e]: unknown[]): Promise<unknown> => {
+        const { rating } = e as AnswerEvent
+        seen.push(`${id} ${rating}`)
+        return Promise.resolve(answer(rating))
+      }
+      return { id, name: id, manifest, call }
+    }
+    const hooks = new ProcessHooks(() => [plugin('a', (r) => ({ rating: r + 1 })), plugin('b', () => ({ rating: 9 })), plugin('c', (r) => ({ rating: r * 2 }))], { strict: false })
+    const id = add()
+    await answerCard(service, hooks, id, 1, 0)
+    expect(seen).toEqual(['a 1', 'b 2', 'c 2'])
+    expect(ratings(id)).toEqual([4])
+  })
+})
+
+describe('study.outcome beyond the due date', () => {
+  beforeEach(() => vi.useFakeTimers({ now: NOW, toFake: ['Date'] }))
+  afterEach(() => vi.useRealTimers())
+
+  const outcomeHooks = (answer: (value: AnswerOutcome) => unknown): Hooks =>
+    hooksWith({ filter: (p, value, accept) => Promise.resolve(p === 'study.outcome' ? ((accept(answer(value as AnswerOutcome), value) ?? value) as never) : value) })
+
+  it('sets the due date from days, from now', async () => {
+    const id = add()
+    await answerCard(service, outcomeHooks(() => ({ intervalDays: 12 })), id, 3, 0)
+    expect(service.getCard(id).due).toBe(NOW + 12 * DAY)
+  })
+
+  it('cuts the days to the maximum interval', async () => {
+    const id = add()
+    await answerCard(service, outcomeHooks(() => ({ intervalDays: 1e9 })), id, 3, 0)
+    expect(service.getCard(id).due).toBe(NOW + 36500 * DAY)
+  })
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY, '5', {}, true])('ignores the days %j', async (days) => {
+    const id = add()
+    const other = add('Other')
+    await answerCard(service, NO_HOOKS, other, 3, 0)
+    await answerCard(service, outcomeHooks(() => ({ intervalDays: days })), id, 3, 0)
+    expect(service.getCard(id).due).toBe(service.getCard(other).due)
+  })
+
+  it('lets due win over days', async () => {
+    const id = add()
+    await answerCard(service, outcomeHooks(() => ({ due: NOW + 2 * DAY, intervalDays: 30 })), id, 3, 0)
+    expect(service.getCard(id).due).toBe(NOW + 2 * DAY)
+  })
+
+  it('takes days from the outcome it was given with the due date unchanged', async () => {
+    const id = add()
+    await answerCard(service, outcomeHooks((o) => ({ ...o, intervalDays: 7 })), id, 3, 0)
+    expect(service.getCard(id).due).toBe(NOW + 7 * DAY)
+  })
+
+  it('keeps `{ ...outcome, due }` working', async () => {
+    const id = add()
+    const other = add('Other')
+    await answerCard(service, NO_HOOKS, other, 3, 0)
+    await answerCard(service, outcomeHooks((o) => ({ ...o, due: o.due + 3600_000 })), id, 3, 0)
+    expect(service.getCard(id).due).toBe(service.getCard(other).due + 3600_000)
+  })
+
+  it('suspends the card when the plug-in says true, however it names the date', async () => {
+    const [a, b, c] = [add('A'), add('B'), add('C')]
+    await answerCard(service, outcomeHooks((o) => ({ ...o, suspend: true })), a, 3, 0)
+    await answerCard(service, outcomeHooks(() => ({ intervalDays: 4, suspend: true })), b, 3, 0)
+    await answerCard(service, outcomeHooks(() => ({ suspend: true })), c, 3, 0)
+    expect([a, b, c].map((id) => service.getCard(id).suspended)).toEqual([true, true, true])
+    expect(service.getCard(b).due).toBe(NOW + 4 * DAY)
+    expect(service.study(1).item).toBeNull()
+  })
+
+  it.each([false, 'yes', 1, {}])('does not suspend for suspend %j', async (suspend) => {
+    const id = add()
+    await answerCard(service, outcomeHooks((o) => ({ ...o, intervalDays: 4, suspend })), id, 3, 0)
+    expect(service.getCard(id).suspended).toBe(false)
+    expect(service.getCard(id).due).toBe(NOW + 4 * DAY)
+  })
+
+  it('takes back the due date and the answer with undo, but not the suspension', async () => {
+    const id = add()
+    const first = service.getCard(id).due
+    await answerCard(service, outcomeHooks(() => ({ intervalDays: 9, suspend: true })), id, 3, 0)
+    expect(service.undo()).toBe(true)
+    expect(service.getCard(id)).toMatchObject({ due: first, reps: 0, suspended: true })
+  })
+})
+
 describe('acceptOutcome', () => {
   const before: AnswerOutcome = { cardId: 1, due: NOW + DAY, intervalDays: 1 }
   it('takes a due date inside what makes sense', () => {
@@ -67,6 +216,11 @@ describe('acceptOutcome', () => {
   })
   it.each([null, 'x', {}, { due: 'soon' }, { due: Number.NaN }, { due: NOW - 5 * DAY }, { due: NOW + 40_000 * DAY }])('drops %j', (answer) => {
     expect(acceptOutcome(answer, before, NOW)).toBeNull()
+  })
+  it('takes days and suspension, drops other suspend values', () => {
+    expect(acceptOutcome({ intervalDays: 2.6, suspend: true }, before, NOW)).toEqual({ ...before, due: NOW + 3 * DAY, intervalDays: 3, suspend: true })
+    expect(acceptOutcome({ due: before.due, suspend: 'yes' }, before, NOW)).toEqual(before)
+    expect(acceptOutcome({ suspend: false }, before, NOW)).toBeNull()
   })
 })
 
@@ -125,6 +279,64 @@ describe('import and export by plug-ins', () => {
     expect(second.variants).toEqual([])
     const many = Array.from({ length: 25 }, (_, i) => ({ type: 'trueFalse', statement: `S${i}`, correct: true }))
     expect(parsePluginImport({ cards: [{ front: 'x', back: 'y', variants: many }] }).cards[0].variants).toHaveLength(20)
+  })
+
+  it('takes over the progress of a new card: a review card, a learning card, a suspended card', async () => {
+    const now = Date.now()
+    const due = now + 10 * DAY
+    const { deck, result } = await run({
+      cards: [
+        { front: 'r', back: 'r', progress: { state: 'review', due, reps: 5, lapses: 1, intervalDays: 10 } },
+        { front: 'l', back: 'l', progress: { state: 'learning', due: now + 1000 } },
+        { front: 's', back: 's', progress: { state: 'new', suspended: true } },
+        { front: 'n', back: 'n', progress: { state: 'new' } },
+        { front: 'z', back: 'z', progress: { state: 'review', reps: 'many' } }
+      ]
+    })
+    expect(result.added).toBe(5)
+    const [review, learning, suspended, fresh, dropped] = cardsOf(deck)
+    expect(review).toMatchObject({ kind: 'review', due, reps: 5, suspended: false })
+    expect(learning).toMatchObject({ kind: 'learning', due: now + 1000, reps: 1 })
+    expect(suspended).toMatchObject({ kind: 'new', suspended: true })
+    expect(fresh).toMatchObject({ kind: 'new', reps: 0, suspended: false })
+    expect(dropped).toMatchObject({ kind: 'new', reps: 0 })
+    expect(JSON.parse(JSON.stringify(store.getCard(review.id)!.state))).toMatchObject({ kind: 'review', scheduledDays: 10, lapses: 1 })
+  })
+
+  it('converts progress like an Anki card, with defaults for what is left out', () => {
+    const now = Date.UTC(2026, 10, 13)
+    expect(progressFromPlugin({ state: 'new' }, now)).toBeNull()
+    expect(progressFromPlugin({ state: 'review', intervalDays: 3 }, now)).toMatchObject({ due: now + 3 * DAY, lastReview: now, reps: 1, suspended: false, reviews: [] })
+    expect(progressFromPlugin({ state: 'review', due: now + DAY, intervalDays: 4, lastReview: now - DAY }, now)).toMatchObject({ due: now + DAY, lastReview: now - DAY })
+    expect(progressFromPlugin({ state: 'learning' }, now)).toMatchObject({ state: { kind: 'learning' }, due: now, lastReview: null })
+  })
+
+  it('checks every field of progress, and drops all of it when one is wrong', () => {
+    const now = Date.UTC(2026, 10, 13)
+    const bad = [
+      null, 'review', { state: 'relearning' }, { state: 'review', due: 'soon' }, { state: 'review', due: Number.NaN }, { state: 'review', due: 1.5 },
+      { state: 'review', due: now - 40 * 365 * DAY }, { state: 'review', due: now + 101 * 365 * DAY }, { state: 'review', lastReview: now + 5 * DAY },
+      { state: 'review', reps: -1 }, { state: 'review', reps: 100_001 }, { state: 'review', lapses: 0.5 }, { state: 'review', intervalDays: 36_501 },
+      { state: 'review', intervalDays: Infinity }, { state: 'review', suspended: 'yes' }
+    ]
+    for (const progress of bad) expect(parsePluginProgress(progress, now), JSON.stringify(progress)).toBeNull()
+    expect(parsePluginProgress({ state: 'review', due: now - 30 * DAY, reps: 100_000, lapses: 0, intervalDays: 36_500, lastReview: now, suspended: true, extra: 1, reviews: [{}] }, now)).toEqual({
+      state: 'review', due: now - 30 * DAY, reps: 100_000, lapses: 0, intervalDays: 36_500, lastReview: now, suspended: true
+    })
+    expect(parsePluginProgress({ state: 'learning', due: null, reps: null }, now)).toEqual({ state: 'learning' })
+  })
+
+  it('takes progress only for a card not studied here', async () => {
+    const target = service.createDeck('Into').id
+    const studied = service.addCard({ deckId: target, front: 'studied', back: 'b', tags: '' }).id
+    service.answer(studied, 3, 500)
+    const unstudied = service.addCard({ deckId: target, front: 'unstudied', back: 'b', tags: '' }).id
+    const before = service.getCard(studied)
+    const progress = { state: 'review', due: Date.now() + 5 * DAY, intervalDays: 5, reps: 9 }
+    const { result } = await run({ cards: [{ front: 'studied', back: 'b', progress }, { front: 'unstudied', back: 'b', progress }] }, target)
+    expect(result).toMatchObject({ added: 0, updated: 1, duplicates: 1 })
+    expect(service.getCard(studied)).toMatchObject({ due: before.due, reps: before.reps })
+    expect(service.getCard(unstudied)).toMatchObject({ kind: 'review', reps: 9 })
   })
 
   })

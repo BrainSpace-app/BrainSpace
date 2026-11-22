@@ -62,18 +62,48 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
     return token
   })
 
-  handle('cards:add', (input: CardInput) => service.addCard(input))
-  handle('cards:update', (id: number, input: CardInput) => service.updateCard(id, input))
-  handle('cards:delete', (ids: number[]) => service.deleteCards(ids))
-  handle('cards:suspend', (ids: number[], suspended: boolean) => service.setSuspended(ids, suspended))
-  handle('cards:reset', (ids: number[]) => service.resetCards(ids))
-  handle('cards:move', (ids: number[], deckId: number) => service.moveCards(ids, deckId))
+  handle('cards:add', (input: CardInput) => {
+    const card = service.addCard(input)
+    cardsChanged('added', [card.id], input.deckId)
+    return card
+  })
+  handle('cards:update', (id: number, input: CardInput) => {
+    service.updateCard(id, input)
+    cardsChanged('updated', [id], input.deckId)
+  })
+  handle('cards:delete', (ids: number[]) => {
+    const token = service.deleteCards(ids)
+    cardsChanged('deleted', ids)
+    return token
+  })
+  handle('cards:suspend', (ids: number[], suspended: boolean) => {
+    const token = service.setSuspended(ids, suspended)
+    cardsChanged('suspended', ids)
+    return token
+  })
+  handle('cards:reset', (ids: number[]) => {
+    const token = service.resetCards(ids)
+    cardsChanged('reset', ids)
+    return token
+  })
+  handle('cards:move', (ids: number[], deckId: number) => {
+    const token = service.moveCards(ids, deckId)
+    cardsChanged('moved', ids, deckId)
+    return token
+  })
   handle('cards:print', (deckId: number) => service.printCards(deckId))
   handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))
-  handle('cards:setVariants', (id: number, variants: Variant[]) => service.setCardVariants(id, variants))
-  handle('cards:addVariants', (id: number, variants: Variant[]) => service.addCardVariants(id, variants))
+  handle('cards:setVariants', (id: number, variants: Variant[]) => {
+    service.setCardVariants(id, variants)
+    cardsChanged('variants', [id])
+  })
+  handle('cards:addVariants', (id: number, variants: Variant[]) => {
+    const all = service.addCardVariants(id, variants)
+    if (all) cardsChanged('variants', [id])
+    return all
+  })
   handle('undo:change', (token: number) => service.undoChange(token))
 
   handle('study:session', (deckId: number) => service.study(deckId))
