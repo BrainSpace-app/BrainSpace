@@ -15,7 +15,7 @@ import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { PuzzleIcon } from 'lucide-react'
-import { HomeIcon, GearIcon, NoteIcon, StudyIcon } from './components/Icons'
+import { HomeIcon, NoteIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
@@ -23,7 +23,7 @@ import { UpdateNotice } from './components/UpdateNotice'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
 import { CardGraph } from './views/CardGraph'
-import { Settings } from './views/Settings'
+import { Settings, type SettingsSectionId } from './views/Settings'
 import { Study } from './views/Study'
 import { Plugins } from './views/Plugins'
 import { Help } from './views/Help'
@@ -40,7 +40,6 @@ import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginPageTitle
 type Route =
   | { page: 'deck'; id: number | null }
   | { page: 'study'; id: number }
-  | { page: 'settings' }
   /** The plug-in manager. */
   | { page: 'plugins' }
   /** A page of a plug-in (`register.page`). */
@@ -69,6 +68,12 @@ export function App() {
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance')
+  const openSettings = (section: SettingsSectionId = 'appearance'): void => {
+    setSettingsSection(section)
+    setSettingsOpen(true)
+  }
   /** The plug-in panel beside the page, one at a time. */
   const [panel, setPanel] = useState<OpenPanel | null>(null)
   const panelRequests = useRef(0)
@@ -218,7 +223,7 @@ export function App() {
         else notify('Open the deck to print first')
       },
       backup: () => void run(() => backup(notify)),
-      settings: () => go({ page: 'settings' }),
+      settings: () => openSettings(),
       toggleSidebar,
       allDecks: () => open(null),
       back: () => step(-1),
@@ -324,7 +329,7 @@ export function App() {
     closePage: () => route.page === 'plugin' && leavePluginPage(),
     openPanel: openPluginPanel,
     closePanel: () => setPanel(null),
-    openSettings: () => go({ page: 'settings' }),
+    openSettings: () => openSettings(),
     windowControls: hasOwnTitleBar && panel ? <WindowControls /> : undefined
   }
 
@@ -332,8 +337,7 @@ export function App() {
 
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
-  if (route.page === 'settings') crumbs.push({ label: 'Settings', icon: <GearIcon /> })
-  else if (route.page === 'plugins') crumbs.push({ label: 'Plug-ins', icon: <PuzzleIcon size={16} /> })
+  if (route.page === 'plugins') crumbs.push({ label: 'Plug-ins', icon: <PuzzleIcon size={16} /> })
   else if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'note') {
     const parts = route.path.split('/')
@@ -404,19 +408,8 @@ export function App() {
     )
   } else if (route.page === 'plugins') {
     content = <Plugins notify={notify} />
-  } else if (route.page === 'plugin') {
-    content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={() => open(null)} />
   } else {
-    content = (
-      <Settings
-        decks={decks}
-        appearance={appearance}
-        onChange={setAppearance}
-        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
-        reload={reload}
-        notify={notify}
-      />
-    )
+    content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={() => open(null)} />
   }
 
   return (
@@ -429,7 +422,7 @@ export function App() {
           activeId={'id' in route ? route.id : undefined}
           onOpen={open}
           onOpenCard={setEditingCard}
-          onSettings={() => go({ page: 'settings' })}
+          onSettings={() => openSettings()}
           onDeleteDeck={askDelete}
           onForgetDeck={askForget}
           onPrintDeck={setPrinting}
@@ -439,7 +432,7 @@ export function App() {
           activeNote={route.page === 'note' ? route.path : null}
           onOpenNote={openNote}
           onNoteMoved={noteMoved}
-          settingsOpen={route.page === 'settings'}
+          settingsOpen={settingsOpen}
           pluginsOpen={route.page === 'plugins'}
           onPlugins={() => go({ page: 'plugins' })}
           activePluginPage={route.page === 'plugin' ? { pluginId: route.pluginId, pageId: route.pageId } : null}
@@ -534,12 +527,25 @@ export function App() {
           />
         )}
 
+        {settingsOpen && (
+          <Settings
+            decks={decks}
+            appearance={appearance}
+            onChange={setAppearance}
+            onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+            onClose={() => setSettingsOpen(false)}
+            initialSection={settingsSection}
+            reload={reload}
+            notify={notify}
+          />
+        )}
+
         {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
 
         <ImportProgressOverlay />
 
         {toast && (
-          <div className={`toast ${toast.kind}`} role="status">
+          <div className={`toast ${toast.kind} ${styles.toast}`} role="status">
             {toast.message}
             {toast.undo && (
               <button

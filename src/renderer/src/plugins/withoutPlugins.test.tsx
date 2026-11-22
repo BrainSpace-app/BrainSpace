@@ -158,9 +158,19 @@ describe('without plug-ins', () => {
   })
 
   it('the settings have no voice, assistant, Claude or AI-check settings', async () => {
-    const text = await render(
-      <Settings decks={[deck]} appearance={DEFAULT_APPEARANCE} onChange={vi.fn()} onImportDeckFile={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />
+    await render(
+      <Settings
+        decks={[deck]}
+        appearance={DEFAULT_APPEARANCE}
+        onChange={vi.fn()}
+        onImportDeckFile={vi.fn()}
+        onClose={vi.fn()}
+        initialSection="study"
+        reload={() => Promise.resolve()}
+        notify={vi.fn()}
+      />
     )
+    const text = document.querySelector('[role="dialog"]')?.textContent ?? ''
     expect(text).toContain('Card types')
     expect(text).not.toMatch(/study assistant|Study assistant|Claude Code|Dialog|voice|OpenAI|AI checks|AI model|Automatically add other card types/)
   })
