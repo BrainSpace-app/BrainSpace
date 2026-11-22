@@ -111,7 +111,9 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   `GH_TOKEN`, while that repository is private):
   `BRAINSPACE_SYNC_SERVER=$(node scripts/sync-server.mjs) pnpm test`. The app speaks the server's API version
   `SERVER_API` (`src/sync/server.ts`) and uses an optional ability only when the server lists it in `features`; a
-  change that needs the server goes to its repository first and into a release, then this file gets its version
+  change that needs the server goes to its repository first and into a release, then this file gets its version.
+  `pnpm test:server` runs only the tests against the server; the server's CI runs them too, against the app commit
+  its `app-version.json` names, and opens a pull request there when a newer app commit fails them
 - `src/renderer/src/theme.css` - the look the app shares with the sync server's sign-in pages: colors, type, controls
   and panels (`styles.css` imports it). The server is built with copies of it and of `resources/icon.svg`; after
   changing either, update them there (`scripts/update-assets.sh` in the server's repository). Styles that only the

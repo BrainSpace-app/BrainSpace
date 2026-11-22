@@ -237,7 +237,7 @@ jobs:
           GH_TOKEN: ${{ secrets.SERVER_REPO_TOKEN || github.token }}
         run: |
           server=$(node scripts/sync-server.mjs --to "$RUNNER_TEMP/sync-server")
-          BRAINSPACE_SYNC_SERVER="$server" pnpm vitest run src/sync/__tests__/server.test.ts src/main/__tests__/syncServer.test.ts
+          BRAINSPACE_SYNC_SERVER="$server" pnpm run test:server
 
   check:
     name: Check
