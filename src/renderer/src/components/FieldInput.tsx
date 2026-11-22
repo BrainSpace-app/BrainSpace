@@ -60,6 +60,7 @@ import { normalizeCode } from '../code'
 import { imagesOf, readImage } from '../images'
 import { BACKGROUND_COLORS, cleanStyle, TEXT_COLORS } from '../../../shared/cardHtml'
 import { keys } from '../platform'
+import { PluginEditorTools } from '../plugins/EditorTools'
 
 const IMPORT_TAG = 'field-import'
 
@@ -403,11 +404,13 @@ function ToolMenu({
 }
 
 function Toolbar({
+  notify,
   onAddImage,
   onAddMath,
   onAddCode,
   onShowHtml
 }: {
+  notify: Notify
   onAddImage: () => void
   onAddMath: () => void
   onAddCode: () => void
@@ -597,6 +600,7 @@ function Toolbar({
           )}
         </ToolMenu>
       )}
+      <PluginEditorTools editor={editor} notify={notify} />
       <span className="spacer" />
       <button type="button" className="tool-html" title="Show and edit the field's HTML" onMouseDown={keepFocus} onClick={onShowHtml}>
         HTML
@@ -830,7 +834,7 @@ export function FieldInput({
             </>
           ) : (
             <>
-              <Toolbar onAddImage={() => fileRef.current?.click()} onAddMath={addMath} onAddCode={addCode} onShowHtml={() => setSource(true)} />
+              <Toolbar notify={notify} onAddImage={() => fileRef.current?.click()} onAddMath={addMath} onAddCode={addCode} onShowHtml={() => setSource(true)} />
               <ContentEditable id={id} className="editor-input" autoFocus={autoFocus} />
             </>
           )}

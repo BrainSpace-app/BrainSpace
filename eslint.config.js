@@ -1,6 +1,6 @@
 import { globals, js, reactHooks, tseslint } from '@brainspace/eslint'
 
-// `pnpm lint`. TypeScript is linted with its types (the projects in tsconfig.node.json and tsconfig.web.json),
+// `pnpm lint`. TypeScript is linted with its types (the projects in tsconfig.node.json, tsconfig.web.json and tsconfig.plugins.json),
 // through typescript-eslint's own TypeScript 6 (see tools/eslint/index.js); the scripts in plain JavaScript without.
 export default tseslint.config(
   {
@@ -16,7 +16,7 @@ export default tseslint.config(
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.web.json'],
+        project: ['./tsconfig.node.json', './tsconfig.web.json', './tsconfig.plugins.json'],
         tsconfigRootDir: import.meta.dirname
       }
     },
@@ -37,7 +37,7 @@ export default tseslint.config(
   {
     // the rules of hooks, without the React Compiler's rules (refs read during render, setState in effects, …):
     // the app does not use the compiler, and keeps the latest callbacks in refs on purpose
-    files: ['src/renderer/**/*.{ts,tsx}'],
+    files: ['src/renderer/**/*.{ts,tsx}', 'plugins/*/src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: {
       'react-hooks/rules-of-hooks': 'error',

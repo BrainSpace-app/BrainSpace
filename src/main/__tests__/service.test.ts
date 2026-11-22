@@ -632,16 +632,13 @@ describe('migration', () => {
     raw.close()
 
     store = new Store(join(dir, 'test.db'))
-    const conversation = store.createChatConversation('Biology', now)
-    expect(store.chatConversations()).toMatchObject([{ id: conversation.id, title: 'Biology' }])
-    expect(store.chatMessages(conversation.id, null, 10)).toEqual([])
     expect(new Service(store).searchCards('Keep me', null)).toMatchObject([{ id: card.id }])
     store.close()
 
-    // A second startup is idempotent and keeps both the conversation and schema version.
+    // A second startup is idempotent and keeps the schema version.
     store = new Store(join(dir, 'test.db'))
-    expect(store.chatConversations()).toMatchObject([{ id: conversation.id }])
     const check = new Database(join(dir, 'test.db'))
+    expect(check.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('chat_conversations', 'chat_messages')").get()).toEqual({ n: 2 })
     expect(check.pragma('user_version', { simple: true })).toBe(version)
     check.close()
   })

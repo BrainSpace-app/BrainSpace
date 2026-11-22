@@ -4,7 +4,7 @@
 // - no better-sqlite3 and no other Node addon (.node): only the tests use better-sqlite3, it is `external` in
 //   electrobun.config.ts, and an addon in the package would be a prebuild for whatever system ran pnpm install;
 // - every other executable and library (ELF, Mach-O, PE: the launcher, Electrobun's libraries, the native
-//   helpers) built for it too.
+//   helper) built for it too.
 //
 //   node scripts/check-binaries.mjs <path> [--platform linux|darwin|win32] [--arch x64|arm64]
 //

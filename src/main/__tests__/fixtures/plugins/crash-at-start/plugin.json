@@ -1,0 +1,7 @@
+{
+  "id": "crash-at-start",
+  "name": "Crashes at start",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": []
+}

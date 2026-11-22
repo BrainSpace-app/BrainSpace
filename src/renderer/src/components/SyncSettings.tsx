@@ -4,7 +4,8 @@ import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncStatus } from '../../../s
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
-import { Segmented, SettingRow } from './ui'
+import { SettingRow, SettingsSection } from './SettingsFields'
+import { Segmented } from './ui'
 
 type Kind = 'folder' | 'webdav'
 
@@ -125,8 +126,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
   if (status.target) {
     const { text, look } = summary(status)
     return (
-      <section className="panel settings">
-        <h2>Sync</h2>
+      <SettingsSection title="Sync">
         {recovery}
         {status.locked && (
           <div className={styles.locked}>
@@ -265,7 +265,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             </button>
           )}
         </div>
-      </section>
+      </SettingsSection>
     )
   }
 
@@ -275,8 +275,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
   const needsPassword = found?.encrypted || creating
   const plain = !!found && !needsPassword
   return (
-    <section className="panel settings">
-      <h2>Sync</h2>
+    <SettingsSection title="Sync">
       <p className={`muted small ${styles.intro}`}>
         Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a
         cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …) or a WebDAV server such as Nextcloud.
@@ -416,6 +415,6 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           </div>
         </>
       )}
-    </section>
+    </SettingsSection>
   )
 }

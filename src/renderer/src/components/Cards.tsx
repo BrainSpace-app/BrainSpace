@@ -20,6 +20,7 @@ import { useCardTypeSettings } from './CardTypeSettings'
 import { ChevronRightIcon } from 'lucide-react'
 import typeStyles from '../css/CardTypes.module.css'
 import { DialogButtons, IconButton } from './ui'
+import { usePluginCardMenu } from '../plugins/slots'
 
 const PAGE = 200
 
@@ -31,7 +32,6 @@ export function CardList({
   version,
   onCount,
   onChanged,
-  onAskAi,
   onTag,
   notify
 }: {
@@ -43,14 +43,13 @@ export function CardList({
   /** Reports how many cards are listed, and whether there are more. */
   onCount: (count: number, more: boolean) => void
   onChanged: () => void
-  /** Opens the study assistant about a card. */
-  onAskAi: (card: CardRecord) => void
   /** A tag in the list was clicked. */
   onTag: (tag: string) => void
   notify: Notify
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
   const [cardTypes] = useCardTypeSettings()
+  const pluginCardMenu = usePluginCardMenu(notify)
   /** The card shown in the viewer, while it is open. */
   const [viewing, setViewing] = useState<{ id: number; edit: boolean } | null>(null)
   const closeViewer = useCallback(() => setViewing(null), [])
@@ -174,7 +173,7 @@ export function CardList({
         ? ([
             ['Open', () => setViewing({ id: card.id, edit: false })],
             ['Edit', () => setViewing({ id: card.id, edit: true })],
-            ['Ask AI', () => onAskAi(card)]
+            ...pluginCardMenu(card)
           ] as MenuItem[])
         : []),
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
@@ -343,7 +342,6 @@ export function CardList({
           onClose={closeViewer}
           onChanged={refresh}
           onNeedMore={() => more && setLimit(cards.length + PAGE)}
-          onAskAi={onAskAi}
         />
       )}
       {context.menu}
@@ -379,8 +377,7 @@ export function CardViewer({
   notify,
   onClose,
   onChanged,
-  onNeedMore,
-  onAskAi
+  onNeedMore
 }: {
   cards: CardRecord[]
   startId: number
@@ -394,12 +391,11 @@ export function CardViewer({
   onChanged: () => Promise<void>
   /** Asks for more cards when the last loaded one is shown. */
   onNeedMore?: () => void
-  /** Opens the study assistant about the shown card ("Ask AI" in its menu). */
-  onAskAi?: (card: CardRecord) => void
 }) {
   const [id, setId] = useState(startId)
   const [editing, setEditing] = useState(editOnly || startEditing)
   const [cardTypes] = useCardTypeSettings()
+  const pluginCardMenu = usePluginCardMenu(notify)
   const run = useRun(notify)
   // the card shown; after it was deleted, the one that took its place
   const lastIndex = useRef(0)
@@ -461,7 +457,7 @@ export function CardViewer({
             )}
             <RowMenu
               items={[
-                ...(onAskAi ? [['Ask AI', () => onAskAi(card)] as MenuItem] : []),
+                ...pluginCardMenu(card),
                 suspendItem,
                 ['Delete', () => undoable(() => window.api.deleteCards([card.id]), 'Card deleted'), true]
               ]}
@@ -492,11 +488,11 @@ export function CardViewer({
         <div className="card-preview">
           {(decks.find((d) => d.id === card.deckId)?.showQuestionWithAnswer ?? true) && (
             <>
-              <CardContent content={card.front} side="front" />
+              <CardContent content={card.front} side="front" cardId={card.id} />
               <hr />
             </>
           )}
-          <CardContent content={card.back} side="back" />
+          <CardContent content={card.back} side="back" cardId={card.id} />
           {cardTypes.on && card.variants.length > 0 && <TypePreview key={card.id} card={card} />}
           {!!parseTags(card.tags).length && (
             <div className={tagStyles.cardTags}>{parseTags(card.tags).map((tag) => <TagChip key={tag} tag={tag} />)}</div>

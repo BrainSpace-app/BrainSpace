@@ -1,0 +1,144 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BrainSpaceApi, DeckInfo } from '../../../shared/api'
+import { setPluginInfos } from './info'
+import { PluginBoundary } from './PluginBoundary'
+import { registrationsFor, registry } from './registry'
+import { PluginDashboardBlocks, PluginDeckActions, PluginSettingsSections, renderCardHtml } from './slots'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+let host: HTMLElement
+let root: Root
+let report: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  report = vi.fn(() => Promise.resolve())
+  window.api = { pluginUiReport: report } as unknown as BrainSpaceApi
+  setPluginInfos([])
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+  registry.clear()
+  vi.restoreAllMocks()
+})
+
+const Boom = (): never => {
+  throw new Error('render failed')
+}
+
+describe('an error boundary around plug-in parts', () => {
+  it('leaves the siblings of a throwing part alone and says which plug-in failed', () => {
+    registry.markLoaded('bad', Date.now() - 60_000)
+    act(() =>
+      root.render(
+        <div>
+          <PluginBoundary pluginId="bad">
+            <Boom />
+          </PluginBoundary>
+          <p>sibling</p>
+        </div>
+      )
+    )
+    expect(host.textContent).toContain('sibling')
+    expect(host.textContent).toContain('bad failed')
+  })
+
+  it('shows nothing for a small part', () => {
+    act(() =>
+      root.render(
+        <div>
+          <PluginBoundary pluginId="bad" fallback="none">
+            <Boom />
+          </PluginBoundary>
+          <p>sibling</p>
+        </div>
+      )
+    )
+    expect(host.textContent).toBe('sibling')
+  })
+
+  it('names the plug-in by its name once the list is known', () => {
+    setPluginInfos([{ id: 'bad', name: 'Bad Plug-in' } as never])
+    act(() => root.render(<PluginBoundary pluginId="bad"><Boom /></PluginBoundary>))
+    expect(host.textContent).toBe('Bad Plug-in failed')
+  })
+
+  it('reports an error right after loading once, and not one long after', () => {
+    registry.markLoaded('fresh')
+    registry.markLoaded('old', Date.now() - 60_000)
+    act(() =>
+      root.render(
+        <>
+          <PluginBoundary pluginId="fresh"><Boom /></PluginBoundary>
+          <PluginBoundary pluginId="fresh"><Boom /></PluginBoundary>
+          <PluginBoundary pluginId="old"><Boom /></PluginBoundary>
+        </>
+      )
+    )
+    expect(report).toHaveBeenCalledTimes(1)
+    expect(report).toHaveBeenCalledWith('fresh', false, expect.stringContaining('render failed'))
+  })
+})
+
+describe('the slots', () => {
+  it('shows a plug-in’s dashboard block with its title, and a failing block next to a good one', () => {
+    registry.markLoaded('a', Date.now() - 60_000)
+    registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({ id: 'bad', title: 'Broken', render: Boom })
+    registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({ id: 'ok', title: 'Fine', render: () => <p>works</p> })
+    act(() => root.render(<PluginDashboardBlocks deck={null} />))
+    expect(host.textContent).toContain('Broken')
+    expect(host.textContent).toContain('a failed')
+    expect(host.textContent).toContain('Fine')
+    expect(host.textContent).toContain('works')
+  })
+
+  it('shows settings sections', () => {
+    registrationsFor('a', ['settings'], registry).settings({ id: 's', title: 'Mine', render: () => <p>options</p> })
+    act(() => root.render(<PluginSettingsSections />))
+    expect(host.querySelector('h2')?.textContent).toBe('Mine')
+    expect(host.textContent).toContain('options')
+  })
+
+  it('shows deck actions that are visible, and tells the plug-in what was clicked', () => {
+    const click = vi.fn()
+    const register = registrationsFor('a', ['deck.action'], registry)
+    register.deckAction({ id: 'one', label: 'Talk', onClick: click })
+    register.deckAction({ id: 'two', label: 'Hidden', visible: () => false, onClick: click })
+    register.deckAction({ id: 'three', label: 'Throws', visible: () => { throw new Error('no') }, onClick: click })
+    const deck = { id: 4 } as DeckInfo
+    act(() => root.render(<PluginDeckActions deck={deck} notify={vi.fn()} />))
+    const buttons = [...host.querySelectorAll('button')].map((b) => b.textContent?.trim())
+    expect(buttons).toEqual(['Talk', 'Throws'])
+    act(() => host.querySelector('button')!.click())
+    expect(click).toHaveBeenCalledWith(deck, expect.objectContaining({ openPage: expect.any(Function) as unknown }))
+  })
+
+  it('turns an error of a clicked action into a toast', async () => {
+    const notify = vi.fn()
+    registrationsFor('a', ['deck.action'], registry).deckAction({ id: 'one', label: 'Go', onClick: () => Promise.reject(new Error('nope')) as never })
+    act(() => root.render(<PluginDeckActions deck={null} notify={notify} />))
+    await act(() => Promise.resolve(host.querySelector('button')!.click()))
+    expect(notify).toHaveBeenCalledWith('a: nope', 'error')
+  })
+})
+
+describe('card renderers', () => {
+  it('change the HTML in turn and skip one that throws or returns nothing usable', () => {
+    const register = registrationsFor('a', ['card.render'], registry)
+    register.cardRenderer((html, { side }) => `${html}+${side}`)
+    register.cardRenderer(() => {
+      throw new Error('bad')
+    })
+    register.cardRenderer((() => 42) as never)
+    expect(renderCardHtml('x', { side: 'back', cardId: 1 })).toBe('x+back')
+  })
+})

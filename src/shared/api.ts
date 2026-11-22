@@ -1,9 +1,8 @@
-import type { DialogConfig, DialogExchange, DialogGrade, DialogLanguage, DialogQuestion, DialogStatus, ListenEvent } from './dialog'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
 import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
-import type { ChangePreview, ChatAttachment, ChatEvent, ChatMessage, ChatModel, ChatPage, ClaudeStatus, Conversation } from './chat'
+import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
@@ -15,11 +14,8 @@ export const setMediaBase = (base: string): void => {
   mediaBase = base
 }
 export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURIComponent(name)}`
-/** Files attached to conversations have their own storage, separate from card media. */
-export const chatFileUrl = (name: string): string => `${mediaBase}/chat/${encodeURIComponent(name)}`
 /** An image in the notes folder, by its path there. */
 export const noteFileUrl = (path: string): string => `${mediaBase}/notes/${path.split('/').map(encodeURIComponent).join('/')}`
-export const chatFileUploadUrl = (): string => `${mediaBase}/chat`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
 
@@ -374,7 +370,6 @@ export type MenuCommand =
   | 'forward'
   | 'search'
   | 'study'
-  | 'talk'
   | 'help'
 
 /** The main process's API, as `window.api` in the window (see bridge.ts and handlers.ts). */
@@ -551,67 +546,53 @@ export interface BrainSpaceApi {
   /** Called when a deck file was opened in Finder; `openDeckFile(true)` takes it. Returns the unsubscribe function. */
   onDeckFileOpened(handler: () => void): () => void
 
-  /** The dialog mode's settings; the API key itself stays in the main process. */
-  dialogStatus(): Promise<DialogStatus>
-  dialogConfigure(change: Partial<DialogConfig>): Promise<DialogStatus>
-  /** Stores the OpenAI API key; an empty one removes it. */
-  dialogSetKey(key: string): Promise<DialogStatus>
-  /**
-   * The card's front worded as a spoken question, in the language of `deckId` (the deck being studied);
-   * `history`, the session's cards so far, lets it lead over from the last one.
-   */
-  dialogQuestion(cardId: number, deckId: number, history: DialogExchange[]): Promise<DialogQuestion>
-  /** The deck's own language for the dialog mode; null when it uses its parent's or the default. */
-  dialogDeckLanguage(deckId: number): Promise<DialogLanguage | null>
-  dialogSetDeckLanguage(deckId: number, language: DialogLanguage | null): Promise<void>
-  /** Grades a spoken answer to the card. */
-  dialogGrade(cardId: number, question: string, answer: string): Promise<DialogGrade>
-  /** Listens with macOS speech recognition until the speaker pauses; resolves to what was said. */
-  dialogListen(locale: string): Promise<string>
-  /** Ends `dialogListen` early, with what was understood so far. */
-  dialogStopListening(): Promise<void>
-  /** The text spoken by OpenAI's text to speech, as MP3. */
-  dialogVoice(text: string): Promise<Uint8Array>
-  /** Says the text with the macOS system voice (can be Siri's); resolves when done or stopped. */
-  dialogSay(text: string, rate: number): Promise<void>
-  dialogStopSaying(): Promise<void>
-  /** Partial text while `dialogListen` runs. Returns the unsubscribe function. */
-  onDialogListening(handler: (event: ListenEvent) => void): () => void
-
-  /** The installed Claude Code the study assistant uses. */
-  chatClaudeStatus(): Promise<ClaudeStatus>
-  /** Uses Claude Code at this path; null finds it on PATH again. */
-  chatSetClaudePath(path: string | null): Promise<ClaudeStatus>
-  /** The study assistant's conversations, the latest first. */
-  chatConversations(): Promise<Conversation[]>
-  chatCreate(): Promise<Conversation>
-  chatRename(id: number, title: string): Promise<Conversation>
-  chatDelete(id: number): Promise<void>
-  /** A page of the newest messages before `beforeId`, oldest first; null for the newest. */
-  chatMessages(id: number, beforeId: number | null): Promise<ChatPage>
-  /** Saves the learner's message and starts the answer, which comes through `onChatEvent`. */
-  chatSend(id: number, text: string, attachments: ChatAttachment[]): Promise<ChatMessage>
-  /** Stops the running answer; changes made so far stay. */
-  chatStop(id: number): Promise<void>
-  /** Accepts or declines a change preview. */
-  chatDecide(approvalId: string, allow: boolean): Promise<void>
-  /** Change previews waiting in the conversation. */
-  chatApprovals(id: number): Promise<ChangePreview[]>
-  /** null: Claude Code's default model. */
-  chatSetModel(id: number, model: string | null): Promise<Conversation>
-  /** The models Claude Code offers; empty until a conversation ran. */
-  chatModels(): Promise<ChatModel[]>
-  /** Takes back what a tool row of the conversation changed. */
-  chatUndo(messageId: number, conversationId: number): Promise<ChatMessage>
   /** Replaces a card's variants (shared/cardTypes.ts), leaving the rest of the card as it is. */
   setCardVariants(id: number, variants: Variant[]): Promise<void>
   /** Adds types to the ones the card has now; its types afterwards, or null when the card is gone. */
   addCardVariants(id: number, variants: Variant[]): Promise<Variant[] | null>
-  /** Claude's suggested variants for a card's front and back, of these types (shared/cardTypes.ts). */
+  /** The suggested variants for a card's front and back, of these types (shared/cardTypes.ts), made by a plug-in. */
   suggestVariants(front: string, back: string, types: VariantType[]): Promise<Variant[]>
-  /** Claude's judgement of a typed answer that is not an exact match. */
+  /** A plug-in's judgement of a typed answer that is not an exact match. */
   judgeTypedAnswer(question: string, expected: string, given: string): Promise<TypedJudgement>
-  onChatEvent(handler: (event: ChatEvent) => void): () => void
+
+  /** The installed plug-ins, with where they are in their checks (shared/plugins.ts). */
+  plugins(): Promise<PluginInfo[]>
+  /** What the window loads for each enabled plug-in that passed the script checks. */
+  pluginUiSources(): Promise<PluginUiSource[]>
+  /** The window module of a plug-in loaded and registered (`ok`), or why not; a plug-in that failed is turned off. */
+  pluginUiReport(id: string, ok: boolean, error: string | null): Promise<void>
+  /** Calls a function of the plug-in's script; throws its error. */
+  pluginCall(id: string, name: string, args: unknown[]): Promise<unknown>
+  /** The plug-in's settings, without those whose name starts with "_". */
+  pluginSettings(id: string): Promise<Record<string, unknown>>
+  pluginSetSetting(id: string, key: string, value: unknown): Promise<void>
+  /** The user's switch; turning a plug-in on checks it first. */
+  pluginSetEnabled(id: string, on: boolean): Promise<void>
+  /** Runs the checks again, also for a plug-in that was turned off by them. */
+  /** Reads the plug-in's files again and starts it anew (also done by the app when they change). */
+  pluginReload(id: string): Promise<void>
+  pluginUninstall(id: string, removeData: boolean): Promise<void>
+  /** Unpacks a .bsplugin file, chosen in a native dialog, for the user to look at; nothing of it runs. Null when cancelled. */
+  pluginStage(): Promise<InstallPreview | null>
+  /** The same for a folder. */
+  pluginStageFolder(): Promise<InstallPreview | null>
+  /** Installs or updates with a staged plug-in; it is checked and turned on, or rolled back. */
+  pluginInstall(token: string): Promise<InstallResult>
+  /** Removes a staged plug-in the user did not want. */
+  pluginDiscardStaged(token: string): Promise<void>
+  /** The plug-ins turned off that the user has not been told about yet. */
+  pluginNotices(): Promise<PluginNotice[]>
+  pluginDismissNotice(id: string): Promise<void>
+  /** Imports a file in a plug-in's format into the deck; asks for the file, null when cancelled. */
+  importPlugin(pluginId: string, formatId: string, deckId: number): Promise<ImportResult | null>
+  /** Exports a deck (null: all cards) in a plug-in's format; null when cancelled. */
+  exportPlugin(pluginId: string, formatId: string, deckId: number | null): Promise<ExportResult | null>
+  /** The plug-in list or a plug-in's state changed. Returns the unsubscribe function. */
+  onPluginsChanged(handler: () => void): () => void
+  /** A plug-in was turned off, with why. Returns the unsubscribe function. */
+  onPluginNotice(handler: (notice: PluginNotice) => void): () => void
+  /** What a plug-in's script told the window (`backend.emit`). Returns the unsubscribe function. */
+  onPluginMessage(handler: (message: { id: string; name: string; payload: unknown }) => void): () => void
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void
