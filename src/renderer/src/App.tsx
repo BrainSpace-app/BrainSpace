@@ -189,7 +189,6 @@ export function App() {
   const [newDeckRequest, setNewDeckRequest] = useState(0)
   const [searchRequest, setSearchRequest] = useState(0)
   const run = useRun(notify)
-  // an Anki package chosen at "Import deck file" is imported at once
   const ankiImported = useCallback(
     async (result: ImportResult): Promise<void> => {
       notify(importSummary(result))

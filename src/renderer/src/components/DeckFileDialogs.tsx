@@ -96,10 +96,9 @@ export function ExportDeckFileDialog({
 }
 
 /**
- * Opens a deck file (the one opened in Finder with `fromFinder`) and shows the import dialog for it; nothing changes
- * until the user imports it.
+ * Opens a deck file (the one opened in Finder with `fromFinder`) and shows the import dialog for it, where nothing
+ * changes until the user imports it. An Anki package chosen instead is imported at once, and `imported` is told.
  */
-/** Opens a deck file to show what importing it would do; an Anki package is imported at once and `imported` told. */
 export async function openDeckFile(
   show: (preview: DeckFilePreview) => void,
   imported: (result: ImportResult) => void | Promise<void>,
