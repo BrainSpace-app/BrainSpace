@@ -199,8 +199,8 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const sidebarHidden = drawer ? !drawerOpen : appearance.sidebarHidden
   const toggleSidebar = (): void => (drawer ? setDrawerOpen(!drawerOpen) : setAppearance({ sidebarHidden: !appearance.sidebarHidden }))
-  // and closes when it took the user somewhere
-  useEffect(() => setDrawerOpen(false), [route])
+  // and closes when it took the user somewhere, or docked beside the page
+  useEffect(() => setDrawerOpen(false), [route, docked])
 
   // Android's back button and gesture (the mobile app): close the topmost thing that is open, else go back a page;
   // on the first page, leave the app
@@ -208,8 +208,10 @@ export function App() {
   onBack.current = () => {
     // menus close on a click elsewhere, which leaves the dialog below them open
     if (document.querySelector('.menu, .tool-panel')) document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    // dialogs close on Escape, the topmost first (Modal.tsx)
+    // dialogs close on Escape, the topmost first: a Modal (Modal.tsx) listens on the window; Radix's dialogs (Settings,
+    // Help) listen on the document, and would close too under a Modal opened from them
     else if (document.querySelector('.backdrop')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    else if (document.querySelector('[role="dialog"]')) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     else if (drawerOpen) setDrawerOpen(false)
     else if (history.at > 0) step(-1)
     else void window.api.minimizeWindow()
