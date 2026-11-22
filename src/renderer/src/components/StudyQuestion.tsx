@@ -1,6 +1,6 @@
 import { CheckIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
-import { TYPE_LABELS, clozeGaps, compareTyped, matches, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
+import { TYPE_LABELS, clozeGaps, compareTyped, matches, missedPairs, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
 import styles from '../css/CardTypes.module.css'
 import { CardContent } from './CardContent'
 import { CardTypeIcon } from './CardTypeIcon'
@@ -202,7 +202,7 @@ function Matching({ shown, seed, checked, onCheck, checkRef }: Props<'matching'>
   /** The lines to draw: the learner's, and after checking also the right ones that were missed. */
   const shownPairs = useMemo(() => {
     const given = chosen.flatMap((right, left) => (right === null ? [] : [{ left, right }]))
-    return checked ? [...given, ...chosen.flatMap((right, left) => (matches(shown, left, right) ? [] : [{ left, right: left }]))] : given
+    return checked ? [...given, ...missedPairs(shown, chosen)] : given
   }, [chosen, checked, shown])
 
   // the lines follow the items, also when the window is resized

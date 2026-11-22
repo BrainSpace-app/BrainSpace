@@ -256,6 +256,8 @@ export function parseVariant(value: unknown): Variant {
       })
       // the right side may repeat ("il libro", "il gatto": both "il"); the left side names the pairs
       if (new Set(pairs.map((p) => p.left)).size !== pairs.length) throw new Error('Matching items on the left must differ')
+      // as with ordering: when every right item is the same, any connection would count as right
+      if (new Set(pairs.map((p) => p.right)).size < 2) throw new Error('Matching needs at least two different items on the right')
       return { type: 'matching', prompt: str(v.prompt, 'The matching task', true), pairs }
     }
     case 'cloze': {
@@ -494,6 +496,21 @@ export type GivenAnswer =
 /** Whether the left item `left` is connected rightly to the right item of pair `right`: equal right items count alike. */
 export const matches = (variant: Extract<Variant, { type: 'matching' }>, left: number, right: number | null): boolean =>
   right !== null && variant.pairs[right]?.right === variant.pairs[left].right
+
+/**
+ * For each left item not connected rightly, the right item to show as its pair: one with the right text that neither a
+ * right connection nor another of these lines uses yet, so a repeated item ("il", "il") gets one line each.
+ */
+export function missedPairs(variant: Extract<Variant, { type: 'matching' }>, chosen: readonly (number | null)[]): { left: number; right: number }[] {
+  const used = new Set(chosen.flatMap((right, left) => (right !== null && matches(variant, left, right) ? [right] : [])))
+  return variant.pairs.flatMap((pair, left) => {
+    if (matches(variant, left, chosen[left] ?? null)) return []
+    const free = variant.pairs.findIndex((other, k) => other.right === pair.right && !used.has(k))
+    const right = free === -1 ? left : free
+    used.add(right)
+    return [{ left, right }]
+  })
+}
 
 /**
  * Checks an answer: right, partly right (more than half of the parts), or wrong. A typed answer that is not a clear

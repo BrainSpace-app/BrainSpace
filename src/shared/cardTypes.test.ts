@@ -7,6 +7,7 @@ import {
   clozeGaps,
   fromAnkiCloze,
   printOrder,
+  missedPairs,
   printedAnswer,
   printedVariant,
   listLines,
@@ -181,6 +182,12 @@ describe('checking answers', () => {
     expect(checkAnswer(articles, { type: 'matching', chosen: [1, 0, 2] })).toBe('right')
     expect(checkAnswer(articles, { type: 'matching', chosen: [2, 0, 1] })).toBe('wrong')
     expect(() => parseVariant({ type: 'matching', pairs: [{ left: 'a', right: '1' }, { left: 'a', right: '2' }] })).toThrow(/left must differ/)
+    expect(() => parseVariant({ type: 'matching', pairs: [{ left: 'libro', right: 'il' }, { left: 'gatto', right: 'il' }] })).toThrow(/two different items on the right/)
+    // gatto took the first "il" rightly and libro went wrong: libro's missed line goes to the other "il"
+    expect(missedPairs(articles, [2, 0, null])).toEqual([
+      { left: 0, right: 1 },
+      { left: 2, right: 2 }
+    ])
     const order = printOrder(articles, 'seed')
     const both = order.flatMap((k, at) => (k < 2 ? ['ABC'[at]] : [])).join('/')
     expect(printedAnswer(articles, 'seed').split(', ').slice(0, 2)).toEqual([`1 → ${both}`, `2 → ${both}`])
