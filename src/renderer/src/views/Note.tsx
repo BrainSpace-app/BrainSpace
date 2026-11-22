@@ -1,3 +1,4 @@
+import type { EditorView } from '@codemirror/view'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MarkdownEditor } from '../components/MarkdownEditor'
@@ -5,6 +6,7 @@ import { noteFileUrl } from '../../../shared/api'
 import { allNotes, linkedNote, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
 import { notesChanged, setOpenNote } from '../noteSession'
+import { PluginNoteTools } from '../plugins/NoteTools'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
 
@@ -37,6 +39,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   const [saving, setSaving] = useState<Saving>('saved')
   const [title, setTitle] = useState(name)
   const [dates, setDates] = useState<NoteDates | null>(null)
+  const [editor, setEditor] = useState<EditorView | null>(null)
   const lookAtDates = (): void => void window.api.noteDates(path).then(setDates, () => {})
   const page = useRef<HTMLDivElement>(null)
   /** The window's content area: the word count stays in its corner while the note scrolls. */
@@ -186,10 +189,12 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
         </p>
       )}
 
+      <PluginNoteTools editor={editor} path={path} notify={notify} />
+
       {text !== null && (
         <MarkdownEditor text={text} onChange={change} onBlur={() => void save()} onSave={() => void save()}
           noteNames={notes.filter((n) => n.path !== path).map((n) => n.name)}
-          onOpenNote={(link) => void openLink(link)} imageSrc={imageSrc} onImage={keepImage} line={line} />
+          onOpenNote={(link) => void openLink(link)} imageSrc={imageSrc} onImage={keepImage} line={line} onEditor={setEditor} />
       )}
 
       {backlinks.length > 0 && (

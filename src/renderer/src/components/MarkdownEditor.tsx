@@ -134,7 +134,7 @@ const noteLinks = (names: () => string[]) => (cx: CompletionContext): Completion
   }
 }
 
-export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], onOpenNote = () => {}, imageSrc = safeHref, onImage, line }: {
+export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], onOpenNote = () => {}, imageSrc = safeHref, onImage, line, onEditor }: {
   text: string
   onChange: (text: string) => void
   onBlur: () => void
@@ -148,11 +148,13 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
   onImage?: (file: File) => Promise<string | null>
   /** The line to show and put the caret on (from 1), e.g. a search result's. */
   line?: number | null
+  /** The editor view once it exists, and null when it is gone. */
+  onEditor?: (view: EditorView | null) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
-  const latest = useRef({ text, onChange, onBlur, onSave, noteNames, onOpenNote, imageSrc, onImage })
-  latest.current = { text, onChange, onBlur, onSave, noteNames, onOpenNote, imageSrc, onImage }
+  const latest = useRef({ text, onChange, onBlur, onSave, noteNames, onOpenNote, imageSrc, onImage, onEditor })
+  latest.current = { text, onChange, onBlur, onSave, noteNames, onOpenNote, imageSrc, onImage, onEditor }
 
   const addImages = (editor: EditorView, files: File[], at: number): boolean => {
     const keep = latest.current.onImage
@@ -246,8 +248,12 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
       })
     })
     view.current = editor
+    latest.current.onEditor?.(editor)
     if (!latest.current.text) editor.focus()
-    return () => editor.destroy()
+    return () => {
+      latest.current.onEditor?.(null)
+      editor.destroy()
+    }
   }, [])
 
   // the note was read again from disk: show what it holds now

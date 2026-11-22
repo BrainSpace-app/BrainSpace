@@ -9,6 +9,7 @@ import type {
   PluginEditorTool,
   PluginMenuItemHandler,
   PluginNav,
+  PluginNoteTool,
   PluginPage,
   PluginPanel,
   PluginRegistrations,
@@ -28,6 +29,7 @@ export interface ContributionTypes {
   deckMenu: Bound<PluginDeckMenuItem>
   cardMenu: Bound<PluginCardMenuItem>
   editorTool: Bound<PluginEditorTool>
+  noteTool: Bound<PluginNoteTool>
   cardRenderer: { render: PluginCardRenderer }
   settings: Bound<PluginSettingsSection>
   menuItem: Bound<PluginMenuItemHandler>
@@ -45,6 +47,7 @@ export const POINT_OF: Record<ContributionKind, ExtensionPoint> = {
   deckMenu: 'deck.menu',
   cardMenu: 'card.menu',
   editorTool: 'editor.toolbar',
+  noteTool: 'note.toolbar',
   cardRenderer: 'card.render',
   settings: 'settings',
   menuItem: 'menu.item'
@@ -139,6 +142,7 @@ const SHAPES: Record<ContributionKind, (item: unknown) => string | null> = {
   deckMenu: (m) => need(m, 'a deck menu item', ['id', 'label'], ['onClick']),
   cardMenu: (m) => need(m, 'a card menu item', ['id', 'label'], ['onClick']),
   editorTool: (t) => need(t, 'an editor tool', ['id', 'label'], ['run']),
+  noteTool: (t) => need(t, 'a notes editor tool', ['id', 'label'], ['run']),
   cardRenderer: (r) => need(r, 'a card renderer', [], ['render']),
   settings: (s) => need(s, 'a settings section', ['id', 'title'], ['render']),
   menuItem: (m) => need(m, 'a menu item', ['id'], ['run'])
@@ -181,6 +185,7 @@ export function registrationsFor(
     deckMenu: make('deckMenu'),
     cardMenu: make('cardMenu'),
     editorTool: make('editorTool'),
+    noteTool: make('noteTool'),
     cardRenderer: make('cardRenderer', (render) => ({ render })),
     settings: make('settings'),
     menuItem: make('menuItem')

@@ -16,6 +16,7 @@ export const EXTENSION_POINTS = {
   'deck.menu': 'An item in the menu of a deck',
   'card.menu': 'An item in the menu of a card',
   'editor.toolbar': 'A tool in the card editor’s toolbar',
+  'note.toolbar': 'A tool in the notes editor’s toolbar',
   'card.render': 'Changes how a card is shown',
   settings: 'A settings section of its own',
   'menu.item': 'An item in the app’s Plug-ins menu, with an optional shortcut',

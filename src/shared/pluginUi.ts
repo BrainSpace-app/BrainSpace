@@ -163,6 +163,7 @@ export interface PluginRegistrations {
   deckMenu(item: PluginDeckMenuItem): void
   cardMenu(item: PluginCardMenuItem): void
   editorTool(tool: PluginEditorTool): void
+  noteTool(tool: PluginNoteTool): void
   cardRenderer(render: PluginCardRenderer): void
   settings(section: PluginSettingsSection): void
   /** The handler of an item declared in the manifest's `menuItems`; an id that is not declared fails the load. */

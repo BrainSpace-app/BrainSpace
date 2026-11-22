@@ -119,7 +119,10 @@ export function App() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = window.api.onDataChanged(() => {
       clearTimeout(timer)
-      timer = setTimeout(() => reload().catch(() => {}), 300)
+      timer = setTimeout(() => {
+        reload().catch(() => {})
+        notesChangedElsewhere()
+      }, 300)
     })
     return () => {
       clearTimeout(timer)
@@ -163,6 +166,7 @@ export function App() {
   useEffect(() => {
     if (routeId !== null && decks.length > 0 && !decks.some((d) => d.id === routeId)) go({ page: 'deck', id: null })
   }, [decks, routeId])
+
   const openedDeck = route.page === 'deck' ? route.id : undefined
   useEffect(() => {
     if (openedDeck !== undefined) tellPlugins('deck.opened', { deckId: openedDeck })

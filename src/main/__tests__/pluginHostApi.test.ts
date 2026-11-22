@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hostHandler, PLUGIN_READABLE_SETTINGS, type HostContext, type HostHandler } from '../pluginHostApi'
+import { hostHandler, PLUGIN_NOTE_BYTES, PLUGIN_READABLE_SETTINGS, type HostContext, type HostHandler } from '../pluginHostApi'
 import { PluginSettings } from '../pluginStore'
 import { DEFAULT_CARD_TYPE_SETTINGS } from '../../shared/cardTypes'
+import { Notes } from '../notes'
 
 const cardTypeSettings = { ...DEFAULT_CARD_TYPE_SETTINGS, on: false }
 
@@ -111,3 +112,113 @@ describe('notes channels', () => {
   let root: string
   let notes: Notes
 
+  beforeEach(() => {
+    root = join(dir, 'Notes')
+    notes = new Notes(root)
+    // the same calls as notesHandlers.ts makes, on a real folder (that file imports electrobun)
+    const handlers: Record<string, (...args: never[]) => unknown> = {
+      'notes:tree': () => notes.tree(),
+      'notes:read': (path: string) => notes.read(path),
+      'notes:search': (query: string) => notes.search(query),
+      'notes:backlinks': (path: string) => notes.backlinks(path),
+      'notes:write': (path: string, text: string) => notes.write(path, text),
+      'notes:createNote': (folder: string, name: string) => notes.createNote(folder, name),
+      'notes:createFolder': (parent: string, name: string) => notes.createFolder(parent, name),
+      'notes:delete': () => calls.push('notes:delete'),
+      'notes:rename': () => calls.push('notes:rename'),
+      'notes:move': () => calls.push('notes:move'),
+      'notes:saveImage': () => calls.push('notes:saveImage'),
+      'notes:reveal': () => calls.push('notes:reveal'),
+      'notes:chooseFolder': () => calls.push('notes:chooseFolder'),
+      'notes:dates': () => calls.push('notes:dates'),
+      'notes:folder': () => calls.push('notes:folder')
+    }
+    ctx.handlers = () => handlers
+  })
+
+  it('creates folders and notes, writes them and reads them back, telling the window each time', async () => {
+    expect(await host('invoke', ['notes:createFolder', '', 'Plans'])).toBe('Plans')
+    expect(await host('invoke', ['notes:createNote', 'Plans', 'Week 1'])).toBe('Plans/Week 1.md')
+    await host('invoke', ['notes:write', 'Plans/Week 1.md', '# Week 1\n'])
+    expect(readFileSync(join(root, 'Plans', 'Week 1.md'), 'utf8')).toBe('# Week 1\n')
+    expect(await host('invoke', ['notes:read', 'Plans/Week 1.md'])).toBe('# Week 1\n')
+    expect(ctx.changed).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not tell the window about reads or a write that failed', async () => {
+    mkdirSync(root, { recursive: true })
+    await host('invoke', ['notes:tree'])
+    await expect(host('invoke', ['notes:write', 'Missing.md', 'x'])).rejects.toThrow('moved or deleted')
+    expect(ctx.changed).not.toHaveBeenCalled()
+  })
+
+  it('refuses what would remove or relocate the user’s files, or reach the notes folder itself', async () => {
+    for (const channel of ['notes:delete', 'notes:rename', 'notes:move', 'notes:saveImage', 'notes:reveal', 'notes:chooseFolder', 'notes:dates', 'notes:folder']) {
+      await expect(host('invoke', [channel, 'a.md', 'b'])).rejects.toThrow(`A plug-in may not call ${channel}`)
+    }
+    expect(calls).toEqual([])
+  })
+
+  it('refuses paths that leave the notes folder', async () => {
+    mkdirSync(root, { recursive: true })
+    writeFileSync(join(dir, 'secret.md'), 'secret')
+    for (const path of ['../secret.md', 'a/../../secret.md', '/etc/x.md', 'a\\..\\x.md', join(dir, 'secret.md')]) {
+      await expect(host('invoke', ['notes:write', path, 'x'])).rejects.toThrow()
+      await expect(host('invoke', ['notes:read', path])).rejects.toThrow()
+    }
+    await expect(host('invoke', ['notes:createNote', '..', 'x'])).rejects.toThrow()
+    await expect(host('invoke', ['notes:createFolder', 'a/..', 'x'])).rejects.toThrow()
+    expect(readFileSync(join(dir, 'secret.md'), 'utf8')).toBe('secret')
+    expect(existsSync(join(dir, 'x.md'))).toBe(false)
+  })
+
+  it('writes only .md notes that exist, and never creates or reaches hidden names', async () => {
+    mkdirSync(join(root, '.private'), { recursive: true })
+    writeFileSync(join(root, 'data.txt'), 'plain')
+    writeFileSync(join(root, '.hidden.md'), 'hidden')
+    writeFileSync(join(root, '.private', 'a.md'), 'private')
+    await expect(host('invoke', ['notes:write', 'data.txt', 'x'])).rejects.toThrow('only write .md notes')
+    await expect(host('invoke', ['notes:write', 'NoExtension', 'x'])).rejects.toThrow('only write .md notes')
+    for (const path of ['.hidden.md', '.private/a.md']) {
+      await expect(host('invoke', ['notes:write', path, 'x'])).rejects.toThrow('hidden')
+      await expect(host('invoke', ['notes:read', path])).rejects.toThrow('hidden')
+      await expect(host('invoke', ['notes:backlinks', path])).rejects.toThrow('hidden')
+    }
+    await expect(host('invoke', ['notes:createNote', '.private', 'b'])).rejects.toThrow('hidden')
+    await expect(host('invoke', ['notes:createFolder', '.private', 'b'])).rejects.toThrow('hidden')
+    await expect(host('invoke', ['notes:createNote', '', '.b'])).rejects.toThrow('cannot start with a dot')
+    await expect(host('invoke', ['notes:createFolder', '', '.b'])).rejects.toThrow('cannot start with a dot')
+    expect(readFileSync(join(root, 'data.txt'), 'utf8')).toBe('plain')
+    expect(readFileSync(join(root, '.hidden.md'), 'utf8')).toBe('hidden')
+    expect(existsSync(join(root, '.private', 'b.md'))).toBe(false)
+    expect(ctx.changed).not.toHaveBeenCalled()
+  })
+
+  it('refuses a write over 2 MB of text, counted in bytes', async () => {
+    notes.createNote('', 'Big')
+    await host('invoke', ['notes:write', 'Big.md', 'a'.repeat(PLUGIN_NOTE_BYTES)])
+    await expect(host('invoke', ['notes:write', 'Big.md', 'a'.repeat(PLUGIN_NOTE_BYTES + 1)])).rejects.toThrow('at most 2 MB')
+    await expect(host('invoke', ['notes:write', 'Big.md', 'é'.repeat(PLUGIN_NOTE_BYTES / 2 + 1)])).rejects.toThrow('at most 2 MB')
+    expect(readFileSync(join(root, 'Big.md'), 'utf8')).toHaveLength(PLUGIN_NOTE_BYTES)
+  })
+
+  it('refuses arguments that are not text', async () => {
+    notes.createNote('', 'A')
+    await expect(host('invoke', ['notes:write', 'A.md', { not: 'text' }])).rejects.toThrow('needs the text')
+    await expect(host('invoke', ['notes:write', 7, 'x'])).rejects.toThrow('needs a path')
+    await expect(host('invoke', ['notes:read'])).rejects.toThrow('needs a path')
+  })
+
+  it('keeps the read channels as they were', async () => {
+    notes.createNote('', 'Plan')
+    notes.write('Plan.md', 'find me [[Other]]')
+    notes.createNote('', 'Other')
+    expect(await host('invoke', ['notes:tree'])).toEqual([
+      { kind: 'note', path: 'Other.md', name: 'Other' },
+      { kind: 'note', path: 'Plan.md', name: 'Plan' }
+    ])
+    expect(await host('invoke', ['notes:search', 'find'])).toEqual([{ path: 'Plan.md', name: 'Plan', line: 1, snippet: 'find me [[Other]]' }])
+    expect(await host('invoke', ['notes:backlinks', 'Other.md'])).toEqual([{ path: 'Plan.md', name: 'Plan', line: 'find me [[Other]]' }])
+    expect(ctx.changed).not.toHaveBeenCalled()
+  })
+})

@@ -30,7 +30,7 @@ describe('the plug-in registry', () => {
     const registry = new Registry()
     const register = registrationsFor(
       'a',
-      ['nav', 'dashboard.block', 'deck.action', 'card.menu', 'editor.toolbar', 'card.render', 'settings'],
+      ['nav', 'dashboard.block', 'deck.action', 'card.menu', 'editor.toolbar', 'note.toolbar', 'card.render', 'settings'],
       registry
     )
     register.nav({ id: 'n', label: 'N', pageId: 'main' })
@@ -38,11 +38,23 @@ describe('the plug-in registry', () => {
     register.deckAction({ id: 'd', label: 'D', onClick: () => {} })
     register.cardMenu({ id: 'c', label: 'C', onClick: () => {} })
     register.editorTool({ id: 'e', label: 'E', icon: null, run: () => {} })
+    register.noteTool({ id: 'n', label: 'N', icon: null, run: () => {} })
     register.cardRenderer((html) => html)
     register.settings({ id: 's', title: 'S', render: () => null })
-    for (const kind of ['nav', 'dashboardBlock', 'deckAction', 'cardMenu', 'editorTool', 'cardRenderer', 'settings'] as const) {
+    for (const kind of ['nav', 'dashboardBlock', 'deckAction', 'cardMenu', 'editorTool', 'noteTool', 'cardRenderer', 'settings'] as const) {
       expect(registry.get(kind)).toHaveLength(1)
     }
+  })
+
+  it('registers a notes editor tool only when note.toolbar is declared, and not for editor.toolbar', () => {
+    const registry = new Registry()
+    const tool = { id: 'n', label: 'N', icon: null, run: () => {} }
+    expect(() => registrationsFor('a', ['editor.toolbar'], registry).noteTool(tool)).toThrow(/note\.toolbar/)
+    expect(() => registrationsFor('a', ['note.toolbar'], registry).editorTool(tool)).toThrow(/editor\.toolbar/)
+    expect(() => registrationsFor('a', ['note.toolbar'], registry).noteTool({ id: 'n', label: 'N' } as never)).toThrow(/needs id, label, run/)
+    expect(registry.get('noteTool')).toHaveLength(0)
+  })
+
   it('accepts a menu item only for an id the manifest declares', () => {
     const registry = new Registry()
     const handler = { id: 'talk', run: () => {} }
