@@ -12,7 +12,7 @@ import { account, lookUp, members, ServerClient, serverInfo, serverKeys, ServerT
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
-import { layoutImages } from './deckFile'
+import { layoutImages, renameLayoutImages } from './deckFile'
 import type { MediaStore } from './media'
 import type { Service } from './service'
 import type { SecretStore } from './secrets'
@@ -232,6 +232,8 @@ export class SyncController {
   private keychainFailed = false
   /** The secrets read from the keychain at start. */
   private readonly secretsLoaded: Promise<void>
+  /** Whether `secretsLoaded` is done: until then nothing is known to be missing. */
+  private secretsRead = false
   /** Writes to the keychain, one after the other. */
   private keychainWrites: Promise<void> = Promise.resolve()
 
@@ -245,7 +247,13 @@ export class SyncController {
       this.config[syncPlaceOf(before)] = { target: before, vault: stored.vault ?? null, tokens: stored.tokens ?? null, lastSync: stored.lastSync ?? null, encrypted: stored.encrypted }
     }
     this.keychain = stored?.keychain === true && !!deps.secrets
-    this.secretsLoaded = this.keychain ? this.loadSecrets() : Promise.resolve()
+    this.secretsRead = !this.keychain
+    this.secretsLoaded = this.keychain
+      ? this.loadSecrets().finally(() => {
+          this.secretsRead = true
+          this.tell()
+        })
+      : Promise.resolve()
     if (before || !this.keychain) this.persist()
     this.engine = this.makeEngine()
     // and what the database knows about that target: it is the place that is set up
@@ -257,7 +265,7 @@ export class SyncController {
   }
 
   private makeEngine(): SyncEngine {
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, media: mediaFiles(this.deps.media), layoutImages, clock: this.clock })
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, media: mediaFiles(this.deps.media), layoutImages, renameLayoutImages, clock: this.clock })
   }
 
   /**
@@ -283,6 +291,13 @@ export class SyncController {
     const current = this.config[place]
     this.config = { ...this.config, [place]: change && current ? { ...current, ...change } : (change as StoredPlace | null) }
     this.persist()
+  }
+
+  /** Stores a change that leaves the secrets as they are, without touching the keychain or the target. */
+  private remember(place: SyncPlace, change: Pick<Partial<StoredPlace>, 'lastSync' | 'othersDocs'>): void {
+    const current = this.config[place]
+    if (current) this.config = { ...this.config, [place]: { ...current, ...change } }
+    this.writeSettings()
   }
 
   // --- the secrets ---
@@ -346,7 +361,7 @@ export class SyncController {
   /** What has to be entered before the place can be used: its secrets were not kept, as there is no keychain. */
   private locked(place: SyncPlace): SyncPlaceStatus['locked'] {
     const stored = this.config[place]
-    if (!stored) return null
+    if (!stored || !this.secretsRead) return null
     const syncPassword = !!stored.encrypted && !stored.vault
     const webdavPassword = stored.target.kind === 'webdav' && !stored.target.password
     return syncPassword || webdavPassword ? { syncPassword, webdavPassword } : null
@@ -358,21 +373,23 @@ export class SyncController {
     const stored = this.config[place]
     if (!stored) throw new Error('This place is not set up.')
     let { target, vault, tokens } = stored
+    let renewKept = false
     if (target.kind === 'webdav' && input.webdavPassword) target = { ...target, password: input.webdavPassword }
     if (stored.encrypted && !vault) {
       if (!input.password) throw new Error('Enter the sync password or the recovery key.')
-      const where = stored.local ? keysOnly(stored.local.keys) : target.kind === 'server' ? tokens && serverVault(this.client(target.url, tokens)) : this.files(target)
-      if (!where) throw new Error('This device is signed out of the sync server. Disconnect and sign in again.')
-      const key = await unlockVault(where, input.password)
+      const { key, fromTarget } = await this.openVault(stored, target, input.password)
       vault = base64(key)
+      // sealed with the vault key, which a new sync password keeps
       const opened = stored.local && (await openWithVault(key, stored.local.secrets))
       const kept = opened ? (JSON.parse(opened) as { tokens: Tokens | null }) : null
       tokens ??= kept?.tokens ?? null
+      renewKept = fromTarget
     }
     if (target.kind === 'webdav' && !target.password) throw new Error('Enter the WebDAV password.')
     this.config = { ...this.config, [place]: { ...stored, target, vault, tokens } }
     this.live[place].error = null
     this.persist()
+    if (renewKept && !this.keychain) await this.sealLocally(true)
     return this.now([place])
   }
 
@@ -444,6 +461,28 @@ export class SyncController {
 
   status(): SyncStatus {
     return { cloud: this.placeStatus('cloud'), server: this.placeStatus('server') }
+  }
+
+  /**
+   * The vault key from the keys.json kept here, else from the target's: the sync password may have been changed on
+   * another device, and then only the target's opens with the new one. A sync server is reached only with the tokens
+   * this device has.
+   */
+  private async openVault(stored: StoredPlace, target: SyncTarget, password: string): Promise<{ key: Uint8Array; fromTarget: boolean }> {
+    const onTarget = target.kind === 'server' ? stored.tokens && serverVault(this.client(target.url, stored.tokens)) : this.files(target)
+    if (!stored.local) {
+      if (!onTarget) throw new Error('This device is signed out of the sync server. Disconnect and sign in again.')
+      return { key: await unlockVault(onTarget, password), fromTarget: true }
+    }
+    try {
+      return { key: await unlockVault(keysOnly(stored.local.keys), password), fromTarget: false }
+    } catch (e) {
+      if (!onTarget) throw e
+      const key = await unlockVault(onTarget, password).catch(() => {
+        throw e
+      })
+      return { key, fromTarget: true }
+    }
   }
 
   private tell(): SyncStatus {
@@ -554,9 +593,11 @@ export class SyncController {
       if (!signedIn || signedIn.url !== input.target.url) throw new Error('Sign in to the sync server first.')
       if (!input.password) throw new Error('Enter the sync password: everything on the server is encrypted with it.')
       const store = serverVault(this.client(signedIn.url, signedIn.tokens))
-      if (await store.read()) vault = await unlockVault(store, input.password)
-      else {
-        checkNewPassword(input.password)
+      const exists = !!(await store.read())
+      if (exists) vault = await unlockVault(store, input.password)
+      else checkNewPassword(input.password)
+      await this.backUpBeforeFirstSync()
+      if (!exists) {
         vault = await createVault(store, input.password, undefined, { keyPair: true })
         recovery = recoveryKey(vault)
       }
@@ -573,21 +614,15 @@ export class SyncController {
       if (format?.encryption === 'aes-256-gcm') {
         if (!input.password) throw new Error('This sync target is encrypted: enter its sync password or recovery key.')
         vault = await unlockVault(files, input.password)
-      } else if (!format) {
+      } else if (!format && input.password) checkNewPassword(input.password)
+      await this.backUpBeforeFirstSync()
+      if (!format) {
         if (input.password) {
-          checkNewPassword(input.password)
-          vault = await createVault(files, input.password)
+          vault = await this.newVault(files, input.password)
           recovery = recoveryKey(vault)
         }
         await writeFormat(files, vault ? 'aes-256-gcm' : 'none')
       }
-    }
-    // a copy of the database as it was: the first sync merges it with what the target has
-    if (this.deps.store.connection().prepare(`SELECT 1 FROM cards LIMIT 1`).get()) {
-      mkdirSync(this.deps.backupDir, { recursive: true })
-      const copy = join(this.deps.backupDir, `before-sync-${new Date(this.clock()).toISOString().replace(/[:.]/g, '-')}.db`)
-      await this.deps.store.backup(copy)
-      scrubBackup(copy)
     }
     // nothing is known about the target: it is read from the start and gets everything that is here
     this.engine.drop(place)
@@ -597,6 +632,28 @@ export class SyncController {
     if (place === 'server') this.signedIn = null
     await this.now([place])
     return { status: this.status(), recoveryKey: recovery }
+  }
+
+  /** A copy of the database as it was: the first sync merges it with what the target has. */
+  private async backUpBeforeFirstSync(): Promise<void> {
+    if (!this.deps.store.connection().prepare(`SELECT 1 FROM cards LIMIT 1`).get()) return
+    mkdirSync(this.deps.backupDir, { recursive: true })
+    const copy = join(this.deps.backupDir, `before-sync-${new Date(this.clock()).toISOString().replace(/[:.]/g, '-')}.db`)
+    await this.deps.store.backup(copy)
+    scrubBackup(copy)
+  }
+
+  /**
+   * The vault key of a target without format.json. Its keys.json may be there already: a setup that stopped before
+   * format.json was written, or one whose format.json the cloud client has not brought yet.
+   */
+  private async newVault(files: Files, password: string): Promise<Uint8Array> {
+    if (!(await files.read('keys.json'))) return createVault(files, password)
+    try {
+      return await unlockVault(files, password)
+    } catch {
+      throw new Error('This sync target is being set up with another sync password. Enter that one, or empty the folder and start again.')
+    }
   }
 
   /** Builds the transport for the place's target, once, and listens to the target. */
@@ -672,7 +729,7 @@ export class SyncController {
       live.error = null
       live.failures = 0
       live.nextAt = 0
-      this.save(place, { lastSync: this.clock(), ...(live.transport instanceof ServerTransport && { othersDocs: live.transport.othersDocs() }) })
+      this.remember(place, { lastSync: this.clock(), ...(live.transport instanceof ServerTransport && { othersDocs: live.transport.othersDocs() }) })
       if (result.changed || result.pulled || result.pushed) this.lastActive = this.clock()
       return result.changed
     } catch (e) {

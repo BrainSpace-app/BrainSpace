@@ -6,11 +6,14 @@ and keep a safe copy.
 
 ## Anki packages
 
-You can import decks you exported from Anki as an `.apkg` file. Start the import in one of these places:
+You can import decks you exported from Anki as an `.apkg` file, or your whole Anki collection as a `.colpkg`
+file. Start the import in one of these places:
 
 - **File › Import Anki Package…** or [[⇧⌘I]]
 - The **⋯** menu on the **All decks** page
-- **Settings › Your data › Import Anki package (.apkg)**
+- **Import deck file** in the sidebar or at the bottom of **All decks** ([[⌘O]]), which takes deck files and
+  Anki packages alike
+- **Settings › Your data › Import Anki package (.apkg, .colpkg)**
 
 Choose the file, and BrainSpace does the rest. Large packages show a progress bar while the images and cards
 are read. When it is done, a short message tells you how many cards were added, updated or skipped.

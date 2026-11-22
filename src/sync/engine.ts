@@ -60,6 +60,8 @@ interface Progress {
   suspended: boolean
   /** The uid of the review a reset came after. */
   resetAfter: string | null
+  /** When the card was reset, epoch ms; null also from versions that did not send it. */
+  resetAt: number | null
   /** When this device wrote it, epoch ms. */
   at: number
 }
@@ -112,6 +114,8 @@ export interface EngineOptions {
   media?: SyncMedia
   /** The image names of a deck's dashboard layout (deckFile.ts knows the layout). */
   layoutImages?: (layout: unknown) => string[]
+  /** The layout with its images under their new names. */
+  renameLayoutImages?: (layout: unknown, renamed: ReadonlyMap<string, string>) => unknown
   clock?: () => number
 }
 
@@ -206,6 +210,7 @@ function readProgress(value: unknown, latest: number): Progress | null {
     lastReview: v.lastReview,
     suspended: v.suspended,
     resetAfter: v.resetAfter,
+    resetAt: isFiniteNumber(v.resetAt) && v.resetAt <= latest ? v.resetAt : null,
     at: isFiniteNumber(v.at) && v.at <= latest ? v.at : 0
   }
 }
@@ -216,11 +221,19 @@ const progressOf = (card: CardRow): Omit<Progress, 'at'> => ({
   reps: card.reps,
   lastReview: card.last_review,
   suspended: card.suspended === 1,
-  resetAfter: card.reset_uid
+  resetAfter: card.reset_uid,
+  resetAt: card.reset_at
 })
 
 const sameProgress = (a: Omit<Progress, 'at'>, b: Omit<Progress, 'at'>): boolean =>
-  a.state === b.state && a.due === b.due && a.reps === b.reps && a.lastReview === b.lastReview && a.suspended === b.suspended && a.resetAfter === b.resetAfter
+  a.state === b.state &&
+  a.due === b.due &&
+  a.reps === b.reps &&
+  a.lastReview === b.lastReview &&
+  a.suspended === b.suspended &&
+  a.resetAfter === b.resetAfter &&
+  // a device that does not send the time of the reset does not change it
+  (a.resetAt === b.resetAt || a.resetAt === null || b.resetAt === null)
 
 const str = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : fallback)
 const strOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null)
@@ -287,6 +300,7 @@ export class SyncEngine {
   private readonly clock: () => number
   private readonly media: SyncMedia | undefined
   private readonly layoutImages: (layout: unknown) => string[]
+  private readonly renameLayoutImages: (layout: unknown, renamed: ReadonlyMap<string, string>) => unknown
   private changed: Changed = noChanges()
   /** Entries from other devices that could not be written here, to try again with the next sync. */
   private retry: Changed = noChanges()
@@ -311,6 +325,7 @@ export class SyncEngine {
     this.clock = options.clock ?? Date.now
     this.media = options.media
     this.layoutImages = options.layoutImages ?? (() => [])
+    this.renameLayoutImages = options.renameLayoutImages ?? ((layout) => layout)
   }
 
   // --- the documents ---
@@ -737,7 +752,12 @@ export class SyncEngine {
       })
       for (const uid of inserted) changed.progress.add(uid)
     }
-    for (const uid of changed.reviews) this.entry('reviews', uid, () => this.placeReview(uid, reviews.get(uid)))
+    for (const uid of changed.reviews) {
+      this.entry('reviews', uid, () => this.placeReview(uid, reviews.get(uid)))
+      // a reset that came after this review could not point at it before it was here
+      const card = readReview(reviews.get(uid))?.c
+      if (card) changed.progress.add(card)
+    }
     if (changed.progress.size) {
       const index = this.progressIndex()
       for (const uid of changed.progress) this.entry('progress', uid, () => this.placeProgress(uid, index.get(uid)?.[0]?.value))
@@ -796,7 +816,8 @@ export class SyncEngine {
       reps: newest.reps,
       last_review: newest.lastReview,
       suspended: newest.suspended ? 1 : 0,
-      reset_uid: newest.resetAfter
+      reset_uid: newest.resetAfter,
+      reset_at: newest.resetAt
     })
   }
 
@@ -1007,7 +1028,7 @@ export class SyncEngine {
     return names
   }
 
-  /** Points the document's cards and deck covers here at the images' new names; the triggers note it as an edit. */
+  /** Points the document's cards, deck covers and dashboards here at the images' new names; the triggers note it as an edit. */
   private pointAt(loaded: Loaded, renamed: ReadonlyMap<string, string>): void {
     this.rows.transaction(() => {
       for (const uid of this.entries(loaded, 'cards').keys()) {
@@ -1019,10 +1040,24 @@ export class SyncEngine {
       }
       for (const uid of this.entries(loaded, 'decks').keys()) {
         const deck = this.rows.deck(uid)
-        const cover = deck?.cover && renamed.get(deck.cover)
-        if (deck && cover) this.rows.updateDeck({ ...deck, cover })
+        if (!deck) continue
+        const cover = (deck.cover && renamed.get(deck.cover)) || deck.cover
+        const dashboard = this.renamedLayout(deck.dashboard, renamed)
+        if (cover !== deck.cover || dashboard !== deck.dashboard) this.rows.updateDeck({ ...deck, cover, dashboard })
       }
     })
+  }
+
+  private renamedLayout(dashboard: string | null, renamed: ReadonlyMap<string, string>): string | null {
+    if (!dashboard) return dashboard
+    let layout: unknown
+    try {
+      layout = JSON.parse(dashboard)
+    } catch {
+      return dashboard
+    }
+    const next = JSON.stringify(this.renameLayoutImages(layout, renamed))
+    return next === JSON.stringify(layout) ? dashboard : next
   }
 
   /** Notes in each changed document which image (by its content's hash) its names stand for. */

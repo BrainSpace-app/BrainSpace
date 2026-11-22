@@ -133,6 +133,12 @@ const dashboard = (
     notify={vi.fn()}
   />
 )
+/** Opens a ⋯ menu the way Radix's trigger listens for it: a pointer press, not a click. */
+const openMenu = (button: HTMLElement): void =>
+  act(() => {
+    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))
+  })
+
 const AI_WORDS = /Ask AI|Talk|study assistant|Study assistant|Claude|Dialog|voice|OpenAI/
 
 describe('without plug-ins', () => {
@@ -145,8 +151,8 @@ describe('without plug-ins', () => {
 
   it('the deck menu, and a card’s menu, have no AI entries', async () => {
     await render(dashboard)
-    act(() => host.querySelector<HTMLButtonElement>('.row-actions .row-menu button')!.click())
-    expect(host.querySelector('.menu')?.textContent).not.toMatch(AI_WORDS)
+    openMenu(host.querySelector<HTMLButtonElement>('.row-actions .row-menu button')!)
+    expect(document.querySelector('[role="menu"]')?.textContent).not.toMatch(AI_WORDS)
     const text = await render(
       <CardList decks={[deck]} deckId={1} query="" version={0} onCount={vi.fn()} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />
     )
@@ -203,8 +209,8 @@ describe('with plug-ins', () => {
     register.deckMenu({ id: 'm', label: 'Summarize deck', onClick: click })
     register.cardMenu({ id: 'c', label: 'Explain card', onClick: click })
     expect(await render(dashboard)).toContain('Ask AI')
-    act(() => host.querySelector<HTMLButtonElement>('.row-actions .row-menu button')!.click())
-    expect(host.querySelector('.menu')?.textContent).toContain('Summarize deck')
+    openMenu(host.querySelector<HTMLButtonElement>('.row-actions .row-menu button')!)
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('Summarize deck')
     await render(
       <CardList decks={[deck]} deckId={1} query="" version={0} onCount={vi.fn()} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />
     )

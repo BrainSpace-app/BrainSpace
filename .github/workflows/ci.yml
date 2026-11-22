@@ -142,6 +142,10 @@ jobs:
       - name: Lint
         if: matrix.os == 'linux' && matrix.arch == 'x64'
         run: pnpm lint
+      # the help page of third-party licenses must list what is bundled now (scripts/licenses.mjs)
+      - name: Third-party licenses
+        if: matrix.os == 'linux' && matrix.arch == 'x64'
+        run: node scripts/licenses.mjs --check
 
       - run: pnpm test
 

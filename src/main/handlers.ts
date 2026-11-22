@@ -1,6 +1,6 @@
 import { Updater, Utils } from 'electrobun/main'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -27,6 +27,12 @@ import type { Service } from './service'
 import type { SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
+
+/** Anki's packages: a deck package, and a whole collection (the same zip with all decks). */
+const ANKI_EXTENSIONS = ['apkg', 'colpkg']
+/** The largest Anki package taken: it is read into memory whole, and a whole collection with its media can be larger. */
+const MAX_ANKI_BYTES = 2 * 2 ** 30
+const isAnkiPackage = (path: string): boolean => ANKI_EXTENSIONS.some((ext) => path.toLowerCase().endsWith(`.${ext}`))
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
@@ -251,15 +257,25 @@ export function createHandlers(
     return file ? service.importText(readFileSync(file, 'utf8'), deckId) : null
   })
 
-  handle('data:importApkg', async (): Promise<ImportResult | null> => {
-    const file = await chooseFile(['apkg'])
-    if (!file) return null
+  // one Anki import at a time: ⌘O and ⇧⌘I still work while the window shows the progress of one
+  let importingAnki = false
+  const importAnki = async (file: string): Promise<ImportResult> => {
+    if (importingAnki) throw new Error('An Anki package is being imported already. Wait until it is done.')
+    const size = statSync(file).size
+    if (size > MAX_ANKI_BYTES) throw new Error(`This package is too large to import (${(size / 2 ** 30).toFixed(1)} GB, at most ${MAX_ANKI_BYTES / 2 ** 30} GB). Export the decks you need from Anki as an .apkg instead.`)
+    importingAnki = true
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
       return await importApkgFile(file, store, media, send)
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
+      importingAnki = false
     }
+  }
+
+  handle('data:importApkg', async (): Promise<ImportResult | null> => {
+    const file = await chooseFile(ANKI_EXTENSIONS)
+    return file ? importAnki(file) : null
   })
 
   handle('data:export', async (deckId: number | null): Promise<ExportResult | null> => {
@@ -307,9 +323,11 @@ export function createHandlers(
     return { count: file.cards.length, path }
   })
 
-  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | null> => {
-    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION])
+  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null> => {
+    // the import buttons take Anki packages too, so they are found where people look for them (#75)
+    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION, ...ANKI_EXTENSIONS])
     if (!path) return null
+    if (isAnkiPackage(path)) return { anki: await importAnki(path) }
     const { file, skipped } = readDeckFile(readFileSync(path))
     const top = file.decks[0]
     const cover = top.cover ? file.images.get(top.cover) : undefined

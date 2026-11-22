@@ -165,7 +165,13 @@ export interface DeckSnapshot {
 
 /** Every stored column of a card (`kind` is computed from `state`). */
 const LEGACY_CARD_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
-const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, uid, origin, variants`
+const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, reset_at, uid, origin, variants`
+/**
+ * Whether review `r` of card `c` was made after the card was last reset. By time, not by id: reviews synced from
+ * other devices get later ids than older ones made here. A review made at the very time of the reset is one the reset
+ * came after when its id is not higher than the reset's marker.
+ */
+const SINCE_RESET = `(c.reset_at IS NULL OR r.reviewed_at > c.reset_at OR (r.reviewed_at = c.reset_at AND r.id > c.reset_after_review_id))`
 
 export interface CardsSnapshot {
   cards: CardSnapshot[]
@@ -186,6 +192,8 @@ export interface CardSnapshot {
   last_review: number | null
   created_at: number
   reset_after_review_id: number
+  /** When the card was last reset, epoch ms; null if it never was. */
+  reset_at: number | null
   /** See `DeckSnapshot`. */
   uid: string | null
   origin: string | null
@@ -504,6 +512,13 @@ export class Store {
     }
     // card types (shared/cardTypes.ts): the card's variants as JSON. Checked by column, as above.
     if (missing('cards', 'variants')) this.db.exec(`ALTER TABLE cards ADD COLUMN variants TEXT;`)
+    // when a card was reset, so that reviews synced later are counted by when they were made
+    if (missing('cards', 'reset_at')) {
+      this.db.transaction(() => {
+        this.db.exec(`ALTER TABLE cards ADD COLUMN reset_at INTEGER;
+          UPDATE cards SET reset_at = (SELECT reviewed_at FROM revlog WHERE id = cards.reset_after_review_id) WHERE reset_after_review_id > 0;`)
+      })()
+    }
     this.migrateSync(missing)
   }
 
@@ -586,7 +601,7 @@ export class Store {
         ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
         ${triggers('cards', [
           ['card', 'deck_id, front, back, tags, variants, created_at'],
-          ['progress', 'state, due, reps, last_review, suspended, reset_after_review_id']
+          ['progress', 'state, due, reps, last_review, suspended, reset_after_review_id, reset_at']
         ])}
         ${triggers('revlog', [['review', 'card_id, rating, reviewed_at, state_before, state_after, due']])}
       `)
@@ -838,7 +853,8 @@ export class Store {
           const now = currentDeck.get(row.id) as { deck_id: number } | undefined
           deckId = now && deckExists.get(now.deck_id) ? now.deck_id : (firstDeck.get() as { id: number }).id
         }
-        upsert.run(...columns.map((c) => (c === 'deck_id' ? deckId : row[c])))
+        // snapshots taken before a column existed lack it
+        upsert.run(...columns.map((c) => (c === 'deck_id' ? deckId : (row[c] ?? null))))
       }
       const holder = this.db.prepare(`SELECT card_id, reviewed_at FROM revlog WHERE id = ?`)
       for (const review of snapshot.reviews) {
@@ -901,9 +917,9 @@ export class Store {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
     const state: CardState = { kind: 'new', position: n }
     this.db
-      .prepare(`UPDATE cards SET state = ?, due = ?, reps = 0, last_review = NULL,
-        reset_after_review_id = (SELECT IFNULL(MAX(id), 0) FROM revlog WHERE card_id = cards.id) WHERE id = ?`)
-      .run(JSON.stringify(state), now, id)
+      .prepare(`UPDATE cards SET state = ?, due = ?, reps = 0, last_review = NULL, reset_at = ?,
+        reset_after_review_id = IFNULL((SELECT id FROM revlog WHERE card_id = cards.id ORDER BY reviewed_at DESC, id DESC LIMIT 1), 0) WHERE id = ?`)
+      .run(JSON.stringify(state), now, now, id)
   }
 
   /** Matching cards, newest first (or oldest first, e.g. to go through a deck page by page). */
@@ -1058,7 +1074,7 @@ export class Store {
         `SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind, COUNT(*) AS n
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ? AND r.imported = 0
-           AND r.id > c.reset_after_review_id
+           AND ${SINCE_RESET}
          GROUP BY c.deck_id, kind`
       )
       .all(scope, scope, todayStart) as { deckId: number; kind: CardKind; n: number }[]
@@ -1227,7 +1243,7 @@ export class Store {
       .prepare(
         `SELECT r.card_id AS cardId, r.rating, r.reviewed_at AS at, json_extract(r.state_before, '$.kind') AS kindBefore
          FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE r.id > c.reset_after_review_id AND r.rating BETWEEN 1 AND 4 AND (? IS NULL OR r.card_id = ?)
+         WHERE ${SINCE_RESET} AND r.rating BETWEEN 1 AND 4 AND (? IS NULL OR r.card_id = ?)
          ORDER BY r.card_id, r.reviewed_at, r.id`
       )
       .all(cardId, cardId) as (PastAnswer & { cardId: number })[]
@@ -1245,7 +1261,7 @@ export class Store {
     const row = this.db
       .prepare(
         `SELECT COUNT(*) AS n FROM revlog r JOIN cards c ON c.id = r.card_id
-         WHERE r.id > c.reset_after_review_id AND r.rating BETWEEN 1 AND 4`
+         WHERE ${SINCE_RESET} AND r.rating BETWEEN 1 AND 4`
       )
       .get() as { n: number }
     return row.n

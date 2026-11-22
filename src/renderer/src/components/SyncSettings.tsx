@@ -167,7 +167,10 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           <Alert className={styles.locked}>
             <AlertDescription className={styles.recoveryBody}>
               <p>
-                BrainSpace keeps no passwords on this device, as it has no keychain to use. Enter{' '}
+                {status.asksAfterStart
+                  ? 'BrainSpace keeps no passwords on this device, as it has no keychain to use.'
+                  : 'The keychain did not give BrainSpace the sync’s keys.'}{' '}
+                Enter{' '}
                 {[status.locked.syncPassword && 'the sync password (or the recovery key)', status.locked.webdavPassword && 'the WebDAV password']
                   .filter(Boolean)
                   .join(' and ')}{' '}
@@ -462,7 +465,15 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             />
           </SettingRow>
           <SettingRow label="User">
-            <Input className={styles.input} value={webdav.user} autoComplete="off" onChange={(e) => setWebdav({ ...webdav, user: e.target.value })} />
+            <Input
+              className={styles.input}
+              value={webdav.user}
+              autoComplete="off"
+              onChange={(e) => {
+                setWebdav({ ...webdav, user: e.target.value })
+                reset()
+              }}
+            />
           </SettingRow>
           <SettingRow label="Password">
             <Input
@@ -470,7 +481,10 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
               type="password"
               value={webdav.password}
               placeholder="An app password, if your server offers them"
-              onChange={(e) => setWebdav({ ...webdav, password: e.target.value })}
+              onChange={(e) => {
+                setWebdav({ ...webdav, password: e.target.value })
+                reset()
+              }}
             />
             <Button
               variant="outline"

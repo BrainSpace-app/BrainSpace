@@ -4,7 +4,7 @@ import { acceleratorLabel, MENU_LABELS, SHORTCUTS, shortcutFor } from '../../sha
 // The help pages: Markdown files in docs/help, bundled into the app so that they work offline.
 
 /** The pages in the order of the help's contents. */
-const ORDER = ['getting-started', 'studying', 'decks', 'editor', 'card-types', 'notes', 'card-graph', 'shortcuts', 'data', 'ai', 'plugins', 'troubleshooting']
+const ORDER = ['getting-started', 'studying', 'decks', 'editor', 'card-types', 'notes', 'card-graph', 'shortcuts', 'data', 'ai', 'plugins', 'troubleshooting', 'licenses']
 
 const files = import.meta.glob<string>('../../../docs/help/*.md', { query: '?raw', import: 'default', eager: true })
 
@@ -180,6 +180,8 @@ export function searchHelp(query: string, topics: HelpTopic[] = TOPICS): HelpHit
   if (words.length === 0) return []
   const hits: (HelpHit & { score: number })[] = []
   for (const topic of topics) {
+    // hundreds of license texts would answer almost any search
+    if (topic.id === 'licenses') continue
     const parts = [{ section: undefined, title: topic.title, markdown: topic.intro }, ...topic.sections.map((s) => ({ section: s, title: s.title, markdown: s.markdown }))]
     for (const { section, title, markdown } of parts) {
       // without the section's own heading, which is its title

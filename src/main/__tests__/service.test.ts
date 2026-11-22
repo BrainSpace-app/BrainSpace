@@ -672,6 +672,27 @@ describe('migration', () => {
     expect(service.study(1).item?.card.id).toBe(card.id)
   })
 
+  it('dates the resets of a database from before the reset time by their review', () => {
+    const card = add('a')
+    now += MIN
+    service.answer(card.id, 3)
+    const answeredAt = now
+    now += MIN
+    service.resetCards([card.id])
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    for (const { name } of raw.prepare(`SELECT name FROM sqlite_schema WHERE type = 'trigger'`).all() as { name: string }[]) raw.exec(`DROP TRIGGER ${name}`)
+    raw.exec('ALTER TABLE cards DROP COLUMN reset_at')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    expect(store.connection().prepare('SELECT reset_at FROM cards WHERE id = ?').get(card.id)).toEqual({ reset_at: answeredAt })
+    expect(store.answerCount()).toBe(0)
+    now += MIN
+    service.answer(card.id, 3)
+    expect(store.answerCount()).toBe(1)
+  })
+
   it('adds the deck file columns to a version 12 database that has the reset column', () => {
     const card = add('a')
     store.close()

@@ -1,6 +1,7 @@
+import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { link, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { FileExists, type Files } from './files'
 
 const code = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
@@ -15,6 +16,26 @@ const exists = async (file: string): Promise<boolean> => {
     if (missing(e)) return false
     throw e
   }
+}
+
+/** iCloud Drive keeps a file that it moved off this Mac ("Optimise Mac Storage") as a hidden `.<name>.icloud`. */
+const EVICTED = /^\.(.+)\.icloud$/
+
+/** The names in a folder listing, with each file iCloud Drive moved off this Mac under its own name. */
+function listedNames(names: readonly string[]): string[] {
+  const listed = names.flatMap((name) => {
+    const evicted = EVICTED.exec(name)
+    if (evicted) return [evicted[1]]
+    return name.startsWith('.') ? [] : [name]
+  })
+  return [...new Set(listed)]
+}
+
+const evictedPath = (file: string): string => join(dirname(file), `.${basename(file)}.icloud`)
+
+/** Asks iCloud Drive to bring the file back; it is read with a later sync. */
+function download(file: string): void {
+  if (process.platform === 'darwin') execFile('brctl', ['download', file], () => {})
 }
 
 const TEMPORARY = '.tmp-'
@@ -56,18 +77,20 @@ export function folderFiles(root: string): Files {
   return {
     async list(dir) {
       try {
-        return (await readdir(at(dir))).filter((name) => !name.startsWith('.'))
+        return listedNames(await readdir(at(dir)))
       } catch (e) {
         if (missing(e)) return []
         throw e
       }
     },
     async read(path) {
+      const file = at(path)
       try {
-        return new Uint8Array(await readFile(at(path)))
+        return new Uint8Array(await readFile(file))
       } catch (e) {
-        if (missing(e)) return null
-        throw e
+        if (!missing(e)) throw e
+        if (await exists(evictedPath(file))) download(file)
+        return null
       }
     },
     async write(path, data, options = {}) {

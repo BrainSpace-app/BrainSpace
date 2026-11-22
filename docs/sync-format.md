@@ -23,8 +23,11 @@ its name, which fails when the name is taken; on WebDAV with `If-None-Match: *`;
 know). Two devices therefore never write the same file, and a cloud client never has a conflict to resolve. A device
 whose write finds the file there already shares its id with another installation (a copy of its database): it takes
 a new id and writes everything again under it. Images are named by their content and written once. The exceptions
-are `format.json` and `keys.json`, which changing the sync password rewrites. Temporary files older than an hour are
-removed.
+are `format.json` and `keys.json`, which changing the sync password rewrites. A new encrypted target gets `keys.json`
+before `format.json`: a `keys.json` without `format.json` is a setup that has not finished (or whose `format.json` has
+not arrived yet), and is finished with its sync password. Temporary files older than an hour are removed. iCloud
+Drive leaves a hidden `.<name>.icloud` for a file it moved off a Mac: it counts as the file, which is read once
+iCloud has brought it back.
 
 A device with 50 updates of a document writes a snapshot and removes its own updates the snapshot covers, and its
 older snapshots. Readers remember per device the last update and the last snapshot they read. A file that cannot be
@@ -60,8 +63,11 @@ in any order, any number of times, gives the same document.
   - `reviews`: map of review uid → `{ c: card uid, r: rating, t: reviewed at, b: state before, a: state after, d: due,
     pd: previous due, pl: previous last review, ms: time taken, im: imported, lt: leech tag added, ls: leech
     suspended }`. Reviews are only added, or removed when an answer is undone.
-  - `progress`: map of `<card uid>/<device>` → `{ state, due, reps, lastReview, suspended, resetAfter, at }`. Each
-    device writes its own entry; the entry with the newest `at` (epoch ms) is the card's progress.
+  - `progress`: map of `<card uid>/<device>` → `{ state, due, reps, lastReview, suspended, resetAfter, resetAt, at }`.
+    Each device writes its own entry; the entry with the newest `at` (epoch ms) is the card's progress. `resetAt` is
+    when the card was last reset (null: never), and the reviews made after it, by `t`, count for the card's history;
+    `resetAfter` is the uid of the last review before the reset (null: it had none). Entries from versions without
+    `resetAt` count from the time of the `resetAfter` review.
 
 Times are epoch milliseconds; card states are the JSON the scheduler stores.
 

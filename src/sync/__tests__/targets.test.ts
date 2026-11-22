@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import * as fs from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -138,6 +138,37 @@ describe('a folder', () => {
     expect(fronts(b)).toEqual([])
     expect(b.transport.problems).toEqual([path])
 
+    writeFileSync(join(root, path), whole)
+    await b.sync()
+    expect(fronts(b)).toEqual(['first', 'second'])
+    expect(b.transport.problems).toEqual([])
+  })
+
+  it('waits for a file that iCloud Drive moved off this Mac, and keeps counting it', async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    const a = device('a', files, plainCodec)
+    const b = device('b', files, plainCodec)
+    await a.sync()
+    await b.sync()
+    a.service.addCard({ deckId: 1, front: 'first', back: 'x', tags: '' })
+    await a.sync()
+    a.service.addCard({ deckId: 1, front: 'second', back: 'x', tags: '' })
+    await a.sync()
+
+    const ownFiles = [...tree(root)].filter(([p]) => /^docs\/d-[^/]+\/a\//.test(p)).sort(([x], [y]) => (x < y ? -1 : 1))
+    const [path, whole] = ownFiles.at(-2)!
+    const placeholder = join(root, dirname(path), `.${basename(path)}.icloud`)
+    rmSync(join(root, path))
+    writeFileSync(placeholder, 'evicted')
+    await b.sync()
+    expect(fronts(b)).toEqual([])
+    expect(b.transport.problems).toEqual([path])
+
+    // the device that wrote it still counts it, so it never writes that number again
+    expect(await files.list(dirname(path))).toContain(basename(path))
+
+    rmSync(placeholder)
     writeFileSync(join(root, path), whole)
     await b.sync()
     expect(fronts(b)).toEqual(['first', 'second'])

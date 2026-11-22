@@ -5,7 +5,7 @@ import Database from 'better-sqlite3'
 import * as Y from 'yjs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Store } from '../../main/db'
-import { readDeckFile, writeDeckFile } from '../../main/deckFile'
+import { layoutImages, readDeckFile, renameLayoutImages, writeDeckFile } from '../../main/deckFile'
 import { MediaStore } from '../../main/media'
 import { Service } from '../../main/service'
 import { SyncEngine } from '../engine'
@@ -38,7 +38,7 @@ function device(name: string, file = join(dir, `${name}.db`)): Device {
   const store = new Store(file)
   const service = new Service(store, () => now)
   const media = new Map<string, Uint8Array>()
-  const engine = new SyncEngine({ store, device: name, clock: () => now, media: memoryMedia(media) })
+  const engine = new SyncEngine({ store, device: name, clock: () => now, media: memoryMedia(media), layoutImages, renameLayoutImages })
   const d: Device = { name, file, store, service, engine, media, sync: async () => (await engine.sync(target)).changed }
   devices.push(d)
   return d
@@ -251,6 +251,70 @@ describe('studying', () => {
     expect(a.service.getCard(cardId(a, 'DNA'))).toMatchObject({ suspended: false, kind: 'new', reps: 0 })
     // the history stays
     expect(reviews(a)).toBe(1)
+  })
+
+  it('does not count a review made before a reset that arrives after it', async () => {
+    const [a, b] = await pair()
+    const c = device('c')
+    await settle(a, b, c)
+    now += MIN
+    c.service.answer(cardId(c, 'DNA'), 3)
+    c.engine.flush()
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 3)
+    b.service.resetCards([cardId(b, 'DNA')])
+    await b.sync()
+    await a.sync()
+    await c.sync()
+    await a.sync()
+    expect(reviews(a)).toBe(2)
+    expect(a.store.answerCount()).toBe(0)
+    expect(a.service.getCard(cardId(a, 'DNA'))).toMatchObject({ kind: 'new', reps: 0 })
+  })
+
+  it('does not count a review made before a reset that the resetting device did not know', async () => {
+    const [a, b] = await pair()
+    const c = device('c')
+    await settle(a, b, c)
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 3)
+    await b.sync()
+    now += MIN
+    c.service.answer(cardId(c, 'DNA'), 3)
+    c.engine.flush()
+    now += MIN
+    b.service.resetCards([cardId(b, 'DNA')])
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 4)
+    await b.sync()
+    await c.sync()
+    await settle(a, b, c)
+    for (const d of [a, b, c]) {
+      expect(reviews(d)).toBe(3)
+      expect(d.store.answerCount()).toBe(1)
+    }
+  })
+
+  it('takes the time of a reset from its review when a device does not send it', async () => {
+    const [a, b] = await pair()
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 3)
+    const answeredAt = now
+    now += MIN
+    b.service.resetCards([cardId(b, 'DNA')])
+    b.engine.flush()
+    const progress = b.engine['user'].getMap<Record<string, unknown>>('progress')
+    for (const [key, value] of [...progress.entries()]) {
+      const { resetAt: _, ...older } = value
+      progress.set(key, older)
+    }
+    await b.sync()
+    await a.sync()
+    expect(a.store.answerCount()).toBe(0)
+    expect(a.store.connection().prepare('SELECT reset_at FROM cards').get()).toEqual({ reset_at: answeredAt })
+    now += MIN
+    a.service.answer(cardId(a, 'DNA'), 3)
+    expect(a.store.answerCount()).toBe(1)
   })
 })
 
@@ -502,6 +566,24 @@ describe('images', () => {
       )
     expect(shown(a)).toEqual({ cell, atom })
     expect(shown(b)).toEqual({ cell, atom })
+  })
+  it('keeps a dashboard image apart from another image of the same name', async () => {
+    const [a, b] = await pair()
+    const chart = new Uint8Array([3, 3, 3])
+    const photo = new Uint8Array([4, 4, 4])
+    a.media.set('chart.png', chart)
+    a.service.setDeckDashboard(deckId(a, 'Biology'), [{ id: 'img', kind: 'image', image: 'chart.png' }])
+    b.media.set('chart.png', photo)
+    const chemistry = b.service.createDeck('Chemistry')
+    b.service.addCard({ deckId: chemistry.id, front: '<img src="chart.png">', back: 'photo', tags: '' })
+    for (let round = 0; round < 3; round++) await settle(a, b)
+
+    const dashboardImage = (d: Device): string => (d.service.decks().find((x) => x.path === 'Biology')!.dashboard as { image: string }[])[0].image
+    const cardImage = (d: Device): string => /src="([^"]+)"/.exec(d.service.searchCards('', null, 100).find((c) => c.back === 'photo')!.front)![1]
+    for (const d of [a, b]) {
+      expect(d.media.get(dashboardImage(d))).toEqual(chart)
+      expect(d.media.get(cardImage(d))).toEqual(photo)
+    }
   })
 })
 

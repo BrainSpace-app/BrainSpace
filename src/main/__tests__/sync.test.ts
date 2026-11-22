@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -8,6 +8,8 @@ import { Store } from '../db'
 import { MediaStore } from '../media'
 import { Service } from '../service'
 import { MemorySecrets, type SecretStore } from '../secrets'
+import { createVault } from '../../sync/crypto'
+import { folderFiles } from '../../sync/folder'
 import { scrubBackup, SYNC_SETTING, SyncController } from '../sync'
 
 let dir: string
@@ -119,6 +121,19 @@ describe('sync in the app', () => {
     expect(fronts(d)).toEqual(['secret'])
   })
 
+  it('finishes a setup that stopped after the keys were written, and shows its recovery key', async () => {
+    await createVault(folderFiles(cloud), 'correct horse battery')
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
+    await expect(a.sync.connect({ target: folder(), password: 'another password' })).rejects.toThrow(/set up with another sync password/)
+    const { recoveryKey, status } = await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    expect(status.cloud).toMatchObject({ encrypted: true, error: null })
+    expect(recoveryKey).toMatch(/^([0-9A-Z]{4}-){12}[0-9A-Z]{4}$/)
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: recoveryKey })
+    expect(fronts(b)).toEqual(['secret'])
+  })
+
   it('syncs without encryption only when the user agreed, and asks for a long enough password', async () => {
     const a = device('a')
     await expect(a.sync.connect({ target: folder(), password: null })).rejects.toThrow(/not encrypted/)
@@ -172,6 +187,29 @@ describe('sync in the app', () => {
     expect(fronts(b)).toEqual(['after the restart', 'secret'])
   })
 
+  it('leaves the keychain and the keys on the target alone while it syncs', async () => {
+    const keychain = new MemorySecrets()
+    let writes = 0
+    const counted: SecretStore = { get: (name) => keychain.get(name), set: (name, value) => (writes++, keychain.set(name, value)), delete: (name) => keychain.delete(name) }
+    const a = device('a', counted)
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: 'correct horse battery' })
+    const afterConnect = writes
+    let reads = 0
+    const files = folderFiles(cloud)
+    ;(b.sync as unknown as { files: () => typeof files }).files = () => ({ ...files, read: (path) => (path === 'keys.json' && reads++, files.read(path)) })
+    for (const front of ['one', 'two', 'three']) {
+      a.service.addCard({ deckId: 1, front, back: 'x', tags: '' })
+      await a.sync.now()
+      await b.sync.now()
+    }
+    await a.sync.stop()
+    await b.sync.stop()
+    expect(writes).toBe(afterConnect)
+    expect(reads).toBe(0)
+  })
+
   it('keeps no secret in the database without a keychain, and asks for the sync password after a start', async () => {
     const broken: SecretStore = { get: () => Promise.reject(new Error('no keychain')), set: () => Promise.reject(new Error('no keychain')), delete: () => Promise.resolve() }
     for (const secrets of [undefined, broken]) {
@@ -198,6 +236,55 @@ describe('sync in the app', () => {
       await b.sync.connect({ target: folder(), password: 'correct horse battery' })
       expect(fronts(b)).toEqual(['after the start', 'secret'])
     }
+  })
+
+  it('unlocks after a start without a keychain while the target cannot be reached', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    await a.sync.stop()
+
+    const again = device('a')
+    await again.sync.stop()
+    expect(JSON.stringify(again.service.settings()[SYNC_SETTING])).toContain('"local":{"keys"')
+    const away = `${cloud}-away`
+    renameSync(cloud, away)
+    writeFileSync(cloud, 'not a folder any more')
+    const later = device('a')
+    later.service.addCard({ deckId: 1, front: 'offline', back: 'x', tags: '' })
+    expect((await later.sync.unlock('cloud', { password: 'correct horse battery', webdavPassword: null })).cloud).toMatchObject({ locked: null, state: 'error' })
+    rmSync(cloud)
+    renameSync(away, cloud)
+    expect((await later.sync.now()).cloud.error).toBeNull()
+  })
+
+  it('unlocks without a keychain with a sync password changed on another device', async () => {
+    const a = device('a')
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: 'correct horse battery' })
+    await b.sync.stop()
+    const keptBefore = JSON.stringify((b.service.settings()[SYNC_SETTING] as { cloud: { local: unknown } }).cloud.local)
+    await a.sync.changePassword('cloud', 'a new and longer password')
+
+    const again = device('b')
+    expect((await again.sync.unlock('cloud', { password: 'a new and longer password', webdavPassword: null })).cloud).toMatchObject({ locked: null, error: null })
+    await again.sync.stop()
+    expect(JSON.stringify((again.service.settings()[SYNC_SETTING] as { cloud: { local: unknown } }).cloud.local)).not.toBe(keptBefore)
+  })
+
+  it('asks for nothing while the keychain has not answered yet', async () => {
+    const keychain = new MemorySecrets()
+    const a = device('a', keychain)
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    await a.sync.stop()
+
+    let answer = (): void => {}
+    const slow: SecretStore = { get: (name) => new Promise((resolve) => (answer = () => resolve(keychain.get(name)))), set: (name, value) => keychain.set(name, value), delete: (name) => keychain.delete(name) }
+    const again = device('a', slow)
+    expect(again.sync.status().cloud.locked).toBeNull()
+    answer()
+    expect((await again.sync.now()).cloud.locked).toBeNull()
   })
 
   it('moves secrets that older settings hold into a keychain that appears', async () => {
