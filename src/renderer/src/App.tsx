@@ -580,6 +580,7 @@ export function App() {
             onChange={setAppearance}
             onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
             onClose={() => setSettingsOpen(false)}
+            sidebarDrawer={drawer}
             initialSection={settingsSection}
             reload={reload}
             notify={notify}
