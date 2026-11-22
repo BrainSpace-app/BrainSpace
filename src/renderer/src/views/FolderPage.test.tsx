@@ -245,7 +245,9 @@ it('makes a new folder from Add, and a new deck inside a folder module', async (
     Reflect.set(Object.getPrototypeOf(name) as object, 'value', 'Week 2', name)
     name.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  act(() => name.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  act(() => {
+    name.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
   await settle()
   expect(createNoteFolder).toHaveBeenCalledWith('Spanish', 'Week 2')
   expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.kind))).toEqual(['Spanish/Week 1', 'Spanish/Week 2'])
@@ -262,7 +264,9 @@ it('makes a new folder from Add, and a new deck inside a folder module', async (
     Reflect.set(Object.getPrototypeOf(deckName) as object, 'value', 'Tenses', deckName)
     deckName.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  act(() => deckName.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  act(() => {
+    deckName.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
   await settle()
   expect(createDeck).toHaveBeenCalledWith('Tenses', null)
   expect(moveDeckToFolder).toHaveBeenCalledWith(9, 'Spanish/Week 1')
