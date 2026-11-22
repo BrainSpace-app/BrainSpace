@@ -243,6 +243,8 @@ export interface ImportResult {
   duplicates: number
   skipped: number
   decksCreated: number
+  /** Images of a plug-in's import that were not stored (wrong type, too large, too many, not base64). */
+  imagesSkipped?: number
 }
 
 /** Sent while an Anki package is imported. `done` stops it; the import has then finished or failed. */

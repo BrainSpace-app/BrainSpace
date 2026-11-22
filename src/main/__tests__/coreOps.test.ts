@@ -261,11 +261,13 @@ describe('import and export by plug-ins', () => {
       }
     })
     const target = service.createDeck('Target').id
-    expect(await importWithPlugin(service, hooks, 'p', 'plain', 'f.txt', 'AAAA', target)).toMatchObject({ added: 1 })
+    expect(await importWithPlugin(service, hooks, media, 'p', 'plain', 'f.txt', 'AAAA', target)).toMatchObject({ added: 1 })
     expect(service.searchCards('', target)).toHaveLength(1)
     expect(calls[0]).toEqual(['plain', 'f.txt', 'AAAA'])
-    await importWithPlugin(service, hooks, 'p', 'named', 'f.txt', 'AAAA', target)
+    await importWithPlugin(service, hooks, media, 'p', 'named', 'f.txt', 'AAAA', target)
     expect(service.decks().some((d) => d.path === 'Quiz::Part 1')).toBe(true)
+  })
+
   const importing = (answer: unknown): Hooks => hooksWith({ callPlugin: () => Promise.resolve(answer) })
   const run = (answer: unknown, deck = service.createDeck('Into').id) => importWithPlugin(service, importing(answer), media, 'p', 'f', 'f.txt', 'AAAA', deck).then((result) => ({ result, deck }))
   const cardsOf = (deck: number) => service.searchCards('', deck).map((c) => service.getCard(c.id)).sort((a, b) => a.id - b.id)
@@ -339,6 +341,67 @@ describe('import and export by plug-ins', () => {
     expect(service.getCard(unstudied)).toMatchObject({ kind: 'review', reps: 9 })
   })
 
+  it('stores images and points the cards at the names they were stored under', async () => {
+    media.save('taken.png', Buffer.from('other'))
+    const { result, deck } = await run({
+      cards: [{ front: '<img src="taken.png"> <img src=\'fine.jpg\'>', back: '<img src="gone.png"> and taken.png' }],
+      images: [{ name: 'taken.png', base64: png('mine') }, { name: 'fine.jpg', base64: png('fine') }]
+    })
+    expect(result).toMatchObject({ added: 1, imagesSkipped: 0 })
+    const [card] = cardsOf(deck)
+    const stored = readFileSync(join(media.dir, 'taken.png'), 'utf8')
+    expect(stored).toBe('other')
+    const renamed = card.front.match(/<img src="(taken-[0-9a-f]{8}\.png)">/)?.[1]
+    expect(renamed).toBeDefined()
+    expect(readFileSync(join(media.dir, renamed!), 'utf8')).toBe('mine')
+    expect(card.front).toContain("<img src='fine.jpg'>")
+    expect(readFileSync(join(media.dir, 'fine.jpg'), 'utf8')).toBe('fine')
+    expect(card.back).toBe('<img src="gone.png"> and taken.png')
+  })
+
+  it('skips an image of the wrong type, name or encoding and counts it, and still imports the cards', async () => {
+    const images = [
+      { name: 'ok.png', base64: png('ok') },
+      { name: 'doc.pdf', base64: png('x') },
+      { name: '../escape.png', base64: png('x') },
+      { name: 'dir/inner.png', base64: png('x') },
+      { name: 'bad.png', base64: 'not base64!' },
+      { name: 'empty.png', base64: '' },
+      { name: 'short.png', base64: 'A' },
+      { name: 5, base64: png('x') },
+      { name: 'nobase.png' },
+      null
+    ]
+    const { result } = await run({ cards: [{ front: '<img src="ok.png">', back: 'b' }], images })
+    expect(result).toMatchObject({ added: 1, imagesSkipped: 9 })
+    expect(existsSync(join(media.dir, 'ok.png'))).toBe(true)
+    expect(existsSync(join(dir, 'escape.png'))).toBe(false)
+    expect(existsSync(join(media.dir, 'inner.png'))).toBe(false)
+  })
+
+  it('limits the images: 200, 10 MB each, 100 MB together', () => {
+    const many = Array.from({ length: 205 }, (_, i) => ({ name: `i${i}.png`, base64: png(`${i}`) }))
+    const { skipped } = storePluginImages(media, many)
+    expect(skipped).toBe(5)
+    expect(existsSync(join(media.dir, 'i199.png'))).toBe(true)
+    expect(existsSync(join(media.dir, 'i200.png'))).toBe(false)
+
+    const big = Buffer.alloc(10 * 1024 * 1024 + 1).toString('base64')
+    const exact = Buffer.alloc(10 * 1024 * 1024).toString('base64')
+    expect(storePluginImages(media, [{ name: 'big.png', base64: big }, { name: 'exact.png', base64: exact }]).skipped).toBe(1)
+    expect(existsSync(join(media.dir, 'big.png'))).toBe(false)
+    expect(existsSync(join(media.dir, 'exact.png'))).toBe(true)
+
+    const tenMb = Buffer.alloc(10 * 1024 * 1024)
+    const eleven = Array.from({ length: 11 }, (_, i) => ({ name: `part${i}.png`, base64: Buffer.concat([tenMb, Buffer.from([i])]).subarray(0, tenMb.length).toString('base64') }))
+    expect(storePluginImages(media, eleven).skipped).toBe(1)
+  })
+
+  it('keeps the old format as it was: front, back and tags only', async () => {
+    const { result, deck } = await run({ cards: [{ front: 'a', back: 'b', tags: 'x y' }] })
+    expect(result).toMatchObject({ added: 1, skipped: 0, imagesSkipped: 0 })
+    expect(cardsOf(deck)[0]).toMatchObject({ front: 'a', back: 'b', tags: 'x y', kind: 'new', reps: 0, variants: [] })
+    expect(parsePluginImport({ cards: [{ front: 'a', back: 'b' }], images: 'none' })).toEqual({ deck: null, cards: [{ front: 'a', back: 'b', tags: '' }] })
   })
 
   it('makes the file of an export, as text or base64', async () => {

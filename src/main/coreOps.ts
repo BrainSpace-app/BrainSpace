@@ -5,6 +5,7 @@ import type { ImportResult } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
 import { progressFromAnki, type AnkiCard } from './ankiSchedule'
 import type { Hooks } from './hooks'
+import { renameMediaRefs, safeMediaName, type MediaStore } from './media'
 import type { Service } from './service'
 
 // The core operations that plug-ins can take part in. The handlers (handlers.ts) and the plug-in checks
@@ -18,7 +19,7 @@ export async function answerCard(
   service: Service,
   hooks: Hooks,
   cardId: number,
-  rating: Rating,
+  given: Rating,
   takenMs: number
 ): Promise<{ leech: boolean; suspended: boolean }> {
   const before = service.getCard(cardId)
@@ -172,9 +173,11 @@ export function parsePluginImport(answer: unknown, now = Date.now()): ParsedPlug
   if (!a || !Array.isArray(a.cards)) throw new Error('The plug-in did not answer with cards')
   const cards = a.cards.map((c, i) => {
     if (!c || !text(c.front) || !text(c.back) || !c.front.trim() || !c.back.trim()) throw new Error(`Card ${i + 1} of the plug-in’s import has no front or back`)
-    return { front: c.front, back: c.back, tags: text(c.tags) ? c.tags : '' }
+    const variants = validVariants(c.variants)
+    const progress = parsePluginProgress(c.progress, now)
+    return { front: c.front, back: c.back, tags: text(c.tags) ? c.tags : '', ...(variants.length && { variants }), ...(progress && { progress }) }
   })
-  return { deck: text(a.deck) && a.deck.trim() ? a.deck.trim() : null, cards }
+  return { deck: text(a.deck) && a.deck.trim() ? a.deck.trim() : null, cards, ...(Array.isArray(a.images) && { images: a.images }) }
 }
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
@@ -220,7 +223,13 @@ export async function importWithPlugin(service: Service, hooks: Hooks, media: Me
   const read = parsePluginImport(await hooks.callPlugin(pluginId, 'import.format', format, fileName, base64), now)
   let target = deckId
   if (read.deck) target = (service.decks().find((d) => d.path === read.deck) ?? service.createDeck(read.deck, null)).id
-  return service.importRows(read.cards.map((c) => ({ front: c.front, back: c.back, tags: c.tags ?? '', deck: null })), target)
+  const { renamed, skipped } = storePluginImages(media, read.images ?? [])
+  const rename = (html: string): string => (renamed.size ? renameMediaRefs(html, renamed) : html)
+  const rows = read.cards.map((c): ImportRow => {
+    const progress = c.progress && progressFromPlugin(c.progress, now)
+    return { front: rename(c.front), back: rename(c.back), tags: c.tags, deck: null, ...(c.variants && { variants: c.variants }), ...(progress && { progress }) }
+  })
+  return { ...service.importRows(rows, target), imagesSkipped: skipped }
 }
 
 /** What a plug-in's export format made of the cards. */

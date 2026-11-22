@@ -406,7 +406,17 @@ export interface PluginProgress {
 export interface PluginImport {
   /** The deck to add them to, by path; null: the deck the user chose. */
   deck?: string | null
-  cards: { front: string; back: string; tags?: string }[]
+  cards: {
+    front: string
+    back: string
+    tags?: string
+    /** Other card types of the card (shared/cardTypes.ts); invalid ones are left out. */
+    variants?: unknown[]
+    /** Taken over only by a card that was not studied here; an invalid one is left out. */
+    progress?: PluginProgress
+  }[]
+  /** Files for the media folder; cards refer to them as `<img src="name">`. */
+  images?: { name: string; base64: string }[]
 }
 
 /** A plug-in's export: the file's content. */

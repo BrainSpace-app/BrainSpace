@@ -234,7 +234,7 @@ export function createHandlers(
     if (!format) throw new Error('That import format is not available')
     const file = await chooseFile(format.extensions)
     if (!file) return null
-    return importWithPlugin(service, hooks, pluginId, formatId, basename(file), readFileSync(file).toString('base64'), deckId)
+    return importWithPlugin(service, hooks, media, pluginId, formatId, basename(file), readFileSync(file).toString('base64'), deckId)
   })
 
   handle('data:exportPlugin', async (pluginId: string, formatId: string, deckId: number | null): Promise<ExportResult | null> => {
