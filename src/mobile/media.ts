@@ -95,3 +95,18 @@ export function fromBase64(text: string): Uint8Array {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
   return bytes
 }
+
+/** A HEIC photo (an iPhone's) as JPEG, decoded by the WebView: iOS reads HEIC, most Android phones do not. */
+export async function convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }> {
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(new Blob([data as BlobPart], { type: 'image/heic' }), { imageOrientation: 'from-image' })
+  } catch {
+    throw new Error('This device cannot read HEIC photos. Save the photo as JPEG and add it again.')
+  }
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
+  bitmap.close()
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 })
+  return { name: name.replace(/\.\w+$/, '') + '.jpg', data: new Uint8Array(await blob.arrayBuffer()) }
+}

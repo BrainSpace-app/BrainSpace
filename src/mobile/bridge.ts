@@ -3,7 +3,7 @@ import type { BrainSpaceApi } from '../shared/api'
 import { buildApi, type Call, type On } from '../renderer/src/apiChannels'
 import { unavailable, workerCall } from './dispatch'
 import { fileChannels } from './files'
-import { listMedia, mediaBase, readMedia, saveImage, writeMedia } from './media'
+import { convertHeic, listMedia, mediaBase, readMedia, saveImage, writeMedia } from './media'
 
 // `window.api` in the mobile app, in place of the desktop's bridge.ts (vite.mobile.config.ts swaps them). Decks,
 // cards, studying and settings go to the database worker (worker.ts); images, links, picking and sharing files are
@@ -36,6 +36,7 @@ const local: Record<string, (...args: never[]) => unknown> = {
     window.open(url, '_blank')
   },
   'media:saveImage': saveImage,
+  'media:convertHeic': convertHeic,
   // a phone has no window buttons and no menu bar; back on the start page leaves the app, as Android apps do
   'window:ownTitleBar': () => false,
   'window:isMaximized': () => false,
