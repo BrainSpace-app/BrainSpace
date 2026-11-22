@@ -1053,8 +1053,7 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
   border-right: 1px solid var(--border); border-left: 0; transform: translateX(-100%); visibility: hidden;
   transition: transform 0.2s ease-out, visibility 0.2s;
 }
-:root[data-mobile] .shell.drawer-open .sidebar { transform: none; visibility: visible; box-shadow: 0 0 2rem #0006; }
-.drawer-backdrop { position: fixed; inset: 0; z-index: 39; background: #0005; animation: fade-in 0.2s ease-out; }
+:root[data-mobile] .shell.drawer-open .sidebar { transform: none; visibility: visible; box-shadow: var(--shadow); }
 :root[data-mobile] .sidebar-resizer, :root[data-mobile] .search kbd, :root[data-mobile] .answer kbd { display: none; }
 :root[data-mobile] .tree-row { min-height: 2.75rem; }
 :root[data-mobile] .content { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }

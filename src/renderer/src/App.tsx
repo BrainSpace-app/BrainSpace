@@ -444,7 +444,7 @@ export function App() {
     <HelpContext.Provider value={openHelp}>
       <PluginHostProvider base={pluginHost}>
       <div className={`shell ${drawerOpen ? 'drawer-open' : ''}`}>
-        {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
+        {drawerOpen && <div className={styles.drawerBackdrop} onClick={() => setDrawerOpen(false)} />}
         <Sidebar
           decks={decks}
           activeId={'id' in route ? route.id : undefined}
