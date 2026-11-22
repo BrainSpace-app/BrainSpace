@@ -152,11 +152,11 @@ export function CardStudy({
     >
       {card && (
         <div className={`flashcard ${styles.card}`}>
-          <CardContent content={card.front} side="front" />
+          <CardContent content={card.front} side="front" cardId={card.id} />
           {revealed && (
             <div className="reveal">
               <hr />
-              <CardContent content={card.back} side="back" />
+              <CardContent content={card.back} side="back" cardId={card.id} />
             </div>
           )}
         </div>

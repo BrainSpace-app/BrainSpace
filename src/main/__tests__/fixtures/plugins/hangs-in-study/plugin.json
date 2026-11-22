@@ -1,0 +1,9 @@
+{
+  "id": "hangs-in-study",
+  "name": "Hangs in studying",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": [
+    "study.afterAnswer"
+  ]
+}

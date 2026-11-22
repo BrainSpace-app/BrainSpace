@@ -1,6 +1,6 @@
 import { CheckIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
-import { TYPE_LABELS, clozeGaps, matches, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
+import { TYPE_LABELS, clozeGaps, compareTyped, matches, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
 import styles from '../css/CardTypes.module.css'
 import { CardContent } from './CardContent'
 import { CardTypeIcon } from './CardTypeIcon'
@@ -316,7 +316,8 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
             {i < gaps.length &&
               (checked ? (
                 <span className={styles.gapAnswer}>
-                  {given[i] && given[i] !== gaps[i] && <s>{given[i]}</s>} {gaps[i]}
+                  {/* counted as checkAnswer counts it: "Lo" for "lo" or "l'" for "l’" is right, not struck through */}
+                  {given[i]?.trim() && compareTyped(given[i], gaps[i]) !== 'right' && <s>{given[i]}</s>} {gaps[i]}
                 </span>
               ) : (
                 <input

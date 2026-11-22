@@ -355,6 +355,8 @@ kbd {
 .section-extra input[type='search'] { min-width: 0; width: 16rem; padding: 0.4rem 0.7333rem; }
 .section-head .row-menu .icon-button { width: 2rem; height: 2rem; color: var(--muted); border-color: transparent; background: none; }
 .section-body { padding: 0.2rem var(--pad) var(--pad); display: grid; gap: 1.2rem; min-width: 0; }
+/* a folded block keeps its own height, not the height of the open block next to it */
+.dash-section.collapsed { align-self: start; }
 .dash-section.collapsed .section-head { min-height: 3.2rem; }
 .section-note { margin: 0; }
 .hidden-note { margin: -0.5333rem 0.1333rem 0; }
@@ -1028,7 +1030,6 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 0.45rem 0.75rem; text-align: left; vertical-align: top; }
 .md-table tr:last-child td { border-bottom: 0; }
 .md-table th + th, .md-table td + td { border-left: 1px solid var(--border); }
-.assistant-install .code-view { margin: 0.4rem 0 0.8rem; }
 
 /* Study companion: a quiet, resizable reading surface beside the deck. */
 .content { position: relative; }

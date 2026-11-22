@@ -154,10 +154,9 @@ describe('choosing how a card is shown', () => {
     expect(readCardTypeSettings({ enabled: ['cloze', 'nonsense'], typeAnyCard: true, model: 'sonnet' })).toEqual({
       ...DEFAULT_CARD_TYPE_SETTINGS,
       enabled: ['cloze', 'reversed'],
-      typeAnyCard: true,
-      model: 'sonnet'
+      typeAnyCard: true
     })
-    expect(readCardTypeSettings({ on: false, autoAi: true, model: ' ' })).toMatchObject({ on: false, autoAi: true, model: null })
+    expect(readCardTypeSettings({ on: false, autoAi: true })).toMatchObject({ on: false, autoAi: true })
     expect(readCardTypeSettings('x').enabled).toEqual([...VARIANT_TYPES])
   })
 })
@@ -185,6 +184,13 @@ describe('checking answers', () => {
     const order = printOrder(articles, 'seed')
     const both = order.flatMap((k, at) => (k < 2 ? ['ABC'[at]] : [])).join('/')
     expect(printedAnswer(articles, 'seed').split(', ').slice(0, 2)).toEqual([`1 → ${both}`, `2 → ${both}`])
+  })
+
+  it('counts a cloze gap right apart from case and the kind of apostrophe', () => {
+    const articles = parseVariant({ type: 'cloze', text: '{{lo}} zaino, {{l’}}amica, {{gli}} studenti, {{le}} case' })
+    expect(checkAnswer(articles, { type: 'cloze', gaps: ['Lo', "L'", 'Gli', 'Le'] })).toBe('right')
+    expect(compareTyped('l’amica', "l'amica")).toBe('right')
+    expect(compareTyped('“Ciao”', '"ciao"')).toBe('right')
   })
 
   it('checks matching by the pairs connected right', () => {
@@ -230,7 +236,7 @@ describe('checking answers', () => {
   })
 })
 
-describe('Claude', () => {
+describe('AI plug-ins', () => {
   it('reads a judgement', () => {
     expect(parseJudgement({ verdict: 'partly', feedback: ' Missing ATP. ' })).toEqual({ verdict: 'partly', feedback: 'Missing ATP.' })
     expect(() => parseJudgement({ verdict: 'maybe' })).toThrow()
