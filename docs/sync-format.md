@@ -23,8 +23,9 @@ its name, which fails when the name is taken; on WebDAV with `If-None-Match: *`;
 know). Two devices therefore never write the same file, and a cloud client never has a conflict to resolve. A device
 whose write finds the file there already shares its id with another installation (a copy of its database): it takes
 a new id and writes everything again under it. Images are named by their content and written once. The exceptions
-are `format.json` and `keys.json`, which changing the sync password rewrites. Temporary files older than an hour are
-removed.
+are `format.json` and `keys.json`, which changing the sync password rewrites. A new encrypted target gets `keys.json`
+before `format.json`: a `keys.json` without `format.json` is a setup that has not finished (or whose `format.json` has
+not arrived yet), and is finished with its sync password. Temporary files older than an hour are removed.
 
 A device with 50 updates of a document writes a snapshot and removes its own updates the snapshot covers, and its
 older snapshots. Readers remember per device the last update and the last snapshot they read. A file that cannot be

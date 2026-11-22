@@ -354,26 +354,42 @@ export class SyncController {
     if (format?.encryption === 'aes-256-gcm') {
       if (!input.password) throw new Error('This sync target is encrypted: enter its sync password or recovery key.')
       vault = await unlockVault(files, input.password)
-    } else if (!format) {
+    } else if (!format && input.password) checkNewPassword(input.password)
+    await this.backUpBeforeFirstSync()
+    if (!format) {
       if (input.password) {
-        checkNewPassword(input.password)
-        vault = await createVault(files, input.password)
+        vault = await this.newVault(files, input.password)
         recovery = recoveryKey(vault)
       }
       await writeFormat(files, vault ? 'aes-256-gcm' : 'none')
-    }
-    // a copy of the database as it was: the first sync merges it with what the target has
-    if (this.deps.store.connection().prepare(`SELECT 1 FROM cards LIMIT 1`).get()) {
-      mkdirSync(this.deps.backupDir, { recursive: true })
-      const copy = join(this.deps.backupDir, `before-sync-${new Date(this.clock()).toISOString().replace(/[:.]/g, '-')}.db`)
-      await this.deps.store.backup(copy)
-      scrubBackup(copy)
     }
     if (this.engine.started()) this.engine.retarget()
     this.save({ target, vault: vault ? base64(vault) : null, encrypted: !!vault, lastSync: null, local: null })
     this.open()
     await this.now()
     return { status: this.status(), recoveryKey: recovery }
+  }
+
+  /** A copy of the database as it was: the first sync merges it with what the target has. */
+  private async backUpBeforeFirstSync(): Promise<void> {
+    if (!this.deps.store.connection().prepare(`SELECT 1 FROM cards LIMIT 1`).get()) return
+    mkdirSync(this.deps.backupDir, { recursive: true })
+    const copy = join(this.deps.backupDir, `before-sync-${new Date(this.clock()).toISOString().replace(/[:.]/g, '-')}.db`)
+    await this.deps.store.backup(copy)
+    scrubBackup(copy)
+  }
+
+  /**
+   * The vault key of a target without format.json. Its keys.json may be there already: a setup that stopped before
+   * format.json was written, or one whose format.json the cloud client has not brought yet.
+   */
+  private async newVault(files: Files, password: string): Promise<Uint8Array> {
+    if (!(await files.read('keys.json'))) return createVault(files, password)
+    try {
+      return await unlockVault(files, password)
+    } catch {
+      throw new Error('This sync target is being set up with another sync password. Enter that one, or empty the folder and start again.')
+    }
   }
 
   /** Builds the transport for the configured target and watches the target. */

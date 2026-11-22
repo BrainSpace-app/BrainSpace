@@ -8,6 +8,8 @@ import { Store } from '../db'
 import { MediaStore } from '../media'
 import { Service } from '../service'
 import { MemorySecrets, type SecretStore } from '../secrets'
+import { createVault } from '../../sync/crypto'
+import { folderFiles } from '../../sync/folder'
 import { scrubBackup, SYNC_SETTING, SyncController } from '../sync'
 
 let dir: string
@@ -116,6 +118,19 @@ describe('sync in the app', () => {
     await expect(d.sync.connect({ target: folder(), password: 'correct horse' })).rejects.toThrow(/Wrong sync password/)
     await d.sync.connect({ target: folder(), password: 'new one, much longer' })
     expect(fronts(d)).toEqual(['secret'])
+  })
+
+  it('finishes a setup that stopped after the keys were written, and shows its recovery key', async () => {
+    await createVault(folderFiles(cloud), 'correct horse battery')
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
+    await expect(a.sync.connect({ target: folder(), password: 'another password' })).rejects.toThrow(/set up with another sync password/)
+    const { recoveryKey, status } = await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    expect(status).toMatchObject({ encrypted: true, error: null })
+    expect(recoveryKey).toMatch(/^([0-9A-Z]{4}-){12}[0-9A-Z]{4}$/)
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: recoveryKey })
+    expect(fronts(b)).toEqual(['secret'])
   })
 
   it('syncs without encryption only when the user agreed, and asks for a long enough password', async () => {
