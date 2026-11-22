@@ -5,6 +5,7 @@ import sqlite3InitModule, { type Sqlite3Static } from '@sqlite.org/sqlite-wasm'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { Store } from '../main/db'
 import { Service } from '../main/service'
+import { NO_HOOKS } from '../main/hooks'
 import { serviceHandlers, type Handlers } from '../main/serviceHandlers'
 import type { SqliteDatabase } from '../main/sqlite'
 import { wrapWasmDatabase } from './sqliteWasm'
@@ -120,18 +121,11 @@ describe('the shared service handlers', () => {
     const desktop = new Store(join(dir, 'test.db'))
     const mobile = new Store(wasm())
     try {
-      const expected = await session(serviceHandlers(new Service(desktop, () => now)))
-      const actual = await session(serviceHandlers(new Service(mobile, () => now)))
+      const expected = await session(serviceHandlers(new Service(desktop, () => now), NO_HOOKS))
+      const actual = await session(serviceHandlers(new Service(mobile, () => now), NO_HOOKS))
       expect(actual).toEqual(expected)
     } finally {
       desktop.close()
     }
-  })
-
-  it('leave out private settings', () => {
-    const handlers = serviceHandlers(new Service(new Store(wasm())), ['secret'])
-    ;(handlers['settings:set'] as (k: string, v: unknown) => void)('secret', 'key')
-    ;(handlers['settings:set'] as (k: string, v: unknown) => void)('theme', 'dark')
-    expect((handlers['settings:get'] as () => Record<string, unknown>)()).toEqual({ theme: 'dark' })
   })
 })

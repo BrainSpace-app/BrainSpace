@@ -1,11 +1,11 @@
+import styles from '../css/SettingsFields.module.css'
+import { Button } from './shadcn/button'
 import { useEffect, useState } from 'react'
 import type { FsrsFitStatus } from '../../../shared/api'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
 import { HelpLink } from './HelpLink'
-import { SettingRow } from './ui'
-import { Label } from './shadcn/label'
-import { Switch } from './shadcn/switch'
+import { SettingRow, SettingsSection, SettingsSwitch } from './SettingsFields'
 
 /** What the last fit did, in one line. */
 function describe({ enabled, last }: FsrsFitStatus): string {
@@ -30,21 +30,12 @@ export function SchedulerSettings({ notify }: { notify: Notify }) {
   if (!status) return null
 
   return (
-    <section className="panel settings">
-      <h2>
-        Scheduling <HelpLink to="studying#fitting-fsrs-to-your-answers" label="About fitting FSRS" />
-      </h2>
-      <p className="muted small">
-        FSRS can learn from your answers how fast you forget, and set the intervals from that instead of from the
-        average learner. A deck with its own FSRS parameters keeps them.
-      </p>
-      <SettingRow label="Fit to my answers">
-        <Label>
-          <Switch checked={status.enabled} onCheckedChange={(enabled) => void run(async () => setStatus(await window.api.setFsrsFitEnabled(enabled)))} />
-          {status.enabled ? 'On' : 'Off'}
-        </Label>
+    <SettingsSection title="Personalized intervals" actions={<HelpLink to="studying#fitting-fsrs-to-your-answers" label="About fitting FSRS" />}>
+      <SettingRow label="Fit to my answers" description="Learn from your review history to schedule cards around how you remember. Decks with custom FSRS parameters keep them.">
+        <SettingsSwitch checked={status.enabled}
+          onCheckedChange={(enabled) => void run(async () => setStatus(await window.api.setFsrsFitEnabled(enabled)))} />
         {status.enabled && status.last && (
-          <button
+          <Button variant="outline" size="sm"
             onClick={() =>
               void run(async () => {
                 setStatus(await window.api.resetFsrsFit())
@@ -53,10 +44,11 @@ export function SchedulerSettings({ notify }: { notify: Notify }) {
             }
           >
             Reset
-          </button>
+          </Button>
         )}
       </SettingRow>
-      <p className="muted small">{describe(status)}</p>
-    </section>
+      <p className={styles.statusNote}>{describe(status)}</p>
+      <p className={styles.description}>Decks with their own FSRS parameters keep those settings.</p>
+    </SettingsSection>
   )
 }

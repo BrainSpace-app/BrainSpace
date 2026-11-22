@@ -1,7 +1,5 @@
 import { CARD_TYPE_SETTING, TYPE_LABELS, VARIANT_TYPES, readCardTypeSettings, type CardTypeSettings as Settings } from '../../../shared/cardTypes'
-import { useEffect, useState } from 'react'
-import type { ChatModel } from '../../../shared/chat'
-import { isMobile } from '../platform'
+import { usePluginProvides } from '../plugins/info'
 import { useSetting } from '../settings'
 import styles from '../css/CardTypes.module.css'
 import { SettingRow } from './ui'
@@ -13,18 +11,14 @@ import { Switch } from './shadcn/switch'
 /** The learner's card types settings, shared by Settings, the card editor and studying. */
 export const useCardTypeSettings = (): [Settings, (change: Partial<Settings>) => void] => {
   const [settings, setSettings] = useSetting(CARD_TYPE_SETTING, readCardTypeSettings)
-  // AI (Claude Code) needs the desktop app: in the mobile app, nothing waits for it
-  const shown = isMobile ? { ...settings, autoAi: false, claudeChecks: false } : settings
-  return [shown, (change) => setSettings((s) => ({ ...s, ...change }))]
+  return [settings, (change) => setSettings((s) => ({ ...s, ...change }))]
 }
 
 /** Settings › Card types: the feature on or off, which types come up while studying, and what AI does. */
 export function CardTypeSettings() {
   const [settings, change] = useCardTypeSettings()
-  const [models, setModels] = useState<ChatModel[]>([])
-  useEffect(() => {
-    window.api.chatModels().then(setModels, () => {})
-  }, [])
+  const suggests = usePluginProvides('cards.suggestVariants')
+  const judges = usePluginProvides('study.judgeTypedAnswer')
   const toggle = (type: (typeof VARIANT_TYPES)[number], on: boolean): void =>
     change({ enabled: VARIANT_TYPES.filter((t) => (t === type ? on : settings.enabled.includes(t))) })
 
@@ -43,8 +37,8 @@ export function CardTypeSettings() {
         <>
           <p className="muted small">
             Besides its front and back, a card can have other types: multiple choice, true or false, matching, cloze,
-            ordering and typed answer. Add them in the card editor, by hand or with AI, or through MCP. A card keeps one
-            schedule; while studying it is shown at random as the basic card or as one of its types.
+            ordering and typed answer. Add them in the card editor{suggests ? ', by hand or with the AI plug-in,' : ''} or through MCP. A card
+            keeps one schedule; while studying it is shown at random as the basic card or as one of its types.
           </p>
           <SettingRow label="While studying">
             <div className={styles.typeChecks}>
@@ -57,26 +51,12 @@ export function CardTypeSettings() {
               ))}
             </div>
           </SettingRow>
-          {!isMobile && (
+          {suggests && (
             <SettingRow label="New cards">
               <Label>
                 <Switch checked={settings.autoAi} onCheckedChange={(autoAi) => change({ autoAi })} />
                 Automatically add other card types to every card you add
               </Label>
-            </SettingRow>
-          )}
-          {!isMobile && (
-            <SettingRow label="AI model">
-              <select className={styles.modelSelect} value={settings.model ?? ''} onChange={(e) => change({ model: e.target.value || null })}>
-                <option value="">Claude Code’s default · Haiku for checking</option>
-                {/* a model chosen before stays listed, also when Claude Code no longer offers it */}
-                {settings.model && !models.some((m) => m.value === settings.model) && <option value={settings.model}>{settings.model}</option>}
-                {models.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.displayName}
-                  </option>
-                ))}
-              </select>
             </SettingRow>
           )}
           <SettingRow label="Typed answers">
@@ -89,7 +69,7 @@ export function CardTypeSettings() {
               Also on cards without a typed answer type
             </Label>
           </SettingRow>
-          {!isMobile && (
+          {judges && (
             <SettingRow label="Checking">
               <Label>
                 <Switch checked={settings.claudeChecks} onCheckedChange={(claudeChecks) => change({ claudeChecks })} />
@@ -97,13 +77,10 @@ export function CardTypeSettings() {
               </Label>
             </SettingRow>
           )}
-          {!isMobile && (
-            <p className="muted small">
-              AI here is Claude, through your Claude Code subscription (see Study assistant): the card, and for checking also
-              your answer, are sent to Anthropic. Typed answers that match apart from case, accents or a typo count as right
-              without AI; otherwise AI judges what you meant, or you compare the answers yourself.
-            </p>
-          )}
+          <p className="muted small">
+            Typed answers that match apart from case, accents or a typo count as right on their own
+            {judges ? '; otherwise the AI plug-in judges what you meant (the card and your answer go to its AI service)' : '; otherwise you compare the answers yourself'}.
+          </p>
         </>
       )}
     </section>

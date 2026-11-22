@@ -1,0 +1,4 @@
+/* the question before unsaved input is discarded (useDiscardQuestion), between the form and its buttons */
+.question { margin: 0 1.4667rem 0.6667rem; width: auto; }
+.questionBody { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5333rem; }
+.questionText { flex: 1; font-weight: 600; }

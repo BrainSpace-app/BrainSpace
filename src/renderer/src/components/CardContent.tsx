@@ -4,6 +4,8 @@ import { mediaUrl } from '../../../shared/api'
 import { cleanStyle } from '../../../shared/cardHtml'
 import { loadedHighlighter, loadHighlighter, normalizeCode } from '../code'
 import { loadedMath, loadMath } from './MathView'
+import { useContributions } from '../plugins/registry'
+import { renderCardHtml } from '../plugins/slots'
 
 // Images refer to files in the media folder by name, like in Anki. Remote and data: URLs are dropped.
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -23,19 +25,21 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
 
 const hasMath = (html: string): boolean => /\\\(|\\\[/.test(html)
 
+/** What of a field's HTML is kept: text formatting and images, without active or remote content. */
+export const CARD_HTML = {
+  ALLOWED_TAGS: ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'br', 'p', 'div', 'span',
+    'ul', 'ol', 'li', 'sub', 'sup', 'ruby', 'rt', 'rp', 'pre', 'code', 'blockquote',
+    'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'img',
+    // what the editor makes (cardHtml.ts), plus small text and foldable hints from imports
+    'h1', 'h2', 'h3', 'h4', 'mark', 'small', 'details', 'summary'],
+  // data-language: the language of a code block (see code.ts)
+  ALLOWED_ATTR: ['src', 'alt', 'width', 'height', 'data-language', 'style', 'colspan', 'rowspan'],
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: false
+}
+
 /** Anki fields contain HTML. Keep text formatting and images without active or remote content. */
-const sanitize = (content: string): string =>
-  DOMPurify.sanitize(content, {
-    ALLOWED_TAGS: ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'br', 'p', 'div', 'span',
-      'ul', 'ol', 'li', 'sub', 'sup', 'ruby', 'rt', 'rp', 'pre', 'code', 'blockquote',
-      'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'img',
-      // what the editor makes (cardHtml.ts), plus small text and foldable hints from imports
-      'h1', 'h2', 'h3', 'h4', 'mark', 'small', 'details', 'summary'],
-    // data-language: the language of a code block (see code.ts)
-    ALLOWED_ATTR: ['src', 'alt', 'width', 'height', 'data-language', 'style', 'colspan', 'rowspan'],
-    ALLOW_DATA_ATTR: false,
-    ALLOW_ARIA_ATTR: false
-  })
+const sanitize = (content: string): string => DOMPurify.sanitize(content, CARD_HTML)
 
 /** Highlights code and typesets formulas, if the libraries for what the HTML contains are loaded. */
 function renderNow(html: string, code: boolean, math: boolean): string | null {
@@ -53,8 +57,10 @@ function renderNow(html: string, code: boolean, math: boolean): string | null {
  * typeset with MathJax. Each library loads on first use and the plain HTML shows until then;
  * after that, cards render in one go, so stepping through them does not flicker.
  */
-export function CardContent({ content, side }: { content: string; side: 'front' | 'back' }) {
-  const html = useMemo(() => sanitize(normalizeCode(content)), [content])
+export function CardContent({ content, side, cardId = null }: { content: string; side: 'front' | 'back'; cardId?: number | null }) {
+  // card renderers of plug-ins change the HTML first; what they return is sanitized like any card content
+  const renderers = useContributions('cardRenderer')
+  const html = useMemo(() => sanitize(normalizeCode(renderCardHtml(content, { side, cardId }, renderers))), [content, side, cardId, renderers])
   const code = html.includes('<pre')
   const math = hasMath(html)
   // bumped when a library has finished loading, to render again

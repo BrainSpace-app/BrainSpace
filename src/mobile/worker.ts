@@ -1,6 +1,7 @@
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm'
 import { Store } from '../main/db'
 import { Service } from '../main/service'
+import { NO_HOOKS } from '../main/hooks'
 import { serviceHandlers, type Handlers } from '../main/serviceHandlers'
 import { dispatch, windowHost, type HostRequest, type WorkerEvent, type WorkerRequest, type WorkerResponse } from './dispatch'
 import { fileHandlers, type MediaHost } from './fileHandlers'
@@ -36,7 +37,7 @@ const handlers: Promise<Handlers> = (async () => {
   const store = new Store(wrapWasmDatabase(sqlite3, new pool.OpfsSAHPoolDb(DATABASE)))
   const service = new Service(store)
   return {
-    ...serviceHandlers(service),
+    ...serviceHandlers(service, NO_HOOKS),
     ...fileHandlers({ service, store, host: media, emit: host.emit, openCollection: wasmCollection(sqlite3) })
   }
 })()

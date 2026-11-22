@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest'
-import { cleanStyle, toEditorHtml } from '../../shared/cardHtml'
-import { imagesIn } from '../../shared/dialog'
+import { cleanStyle, imageRefs, toEditorHtml } from '../../shared/cardHtml'
 
 it('keeps what the editor can make and removes the rest', () => {
   expect(toEditorHtml('<h3 style="text-align: left; font-size: 40px">Title</h3>')).toBe('<h3 style="text-align: left">Title</h3>')
@@ -20,16 +19,16 @@ it('leaves formulas and text that only looks like a tag alone', () => {
 })
 
 it('finds the images of a field however their src is written', () => {
-  expect(imagesIn('<img src="a.png">')).toEqual(['a.png'])
+  expect(imageRefs('<img src="a.png">')).toEqual(['a.png'])
   // as imported from Anki: single quotes, no quotes, other attributes around it, upper case, spaces
-  expect(imagesIn("<img src='diagram.png'>")).toEqual(['diagram.png'])
-  expect(imagesIn('<img src=chart.png>')).toEqual(['chart.png'])
-  expect(imagesIn('<img alt="x" width="200" src="b.jpg" class=big>')).toEqual(['b.jpg'])
-  expect(imagesIn('<IMG SRC = \'c.gif\' />')).toEqual(['c.gif'])
+  expect(imageRefs("<img src='diagram.png'>")).toEqual(['diagram.png'])
+  expect(imageRefs('<img src=chart.png>')).toEqual(['chart.png'])
+  expect(imageRefs('<img alt="x" width="200" src="b.jpg" class=big>')).toEqual(['b.jpg'])
+  expect(imageRefs('<IMG SRC = \'c.gif\' />')).toEqual(['c.gif'])
   // names are decoded like the importer does, so they are found in the media folder
-  expect(imagesIn('<img src="a&amp;b.png">')).toEqual(['a&b.png'])
-  expect(imagesIn('<img src="one.png"> text <img src=\'two.png\'><br>')).toEqual(['one.png', 'two.png'])
-  expect(imagesIn('<p>no picture</p> <b src="x.png">')).toEqual([])
+  expect(imageRefs('<img src="a&amp;b.png">')).toEqual(['a&b.png'])
+  expect(imageRefs('<img src="one.png"> text <img src=\'two.png\'><br>')).toEqual(['one.png', 'two.png'])
+  expect(imageRefs('<p>no picture</p> <b src="x.png">')).toEqual([])
 })
 
 it('drops the black text and white background that pasted text brings along, so it shows in the dark theme', () => {

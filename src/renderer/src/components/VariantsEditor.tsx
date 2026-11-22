@@ -3,8 +3,8 @@ import { useState, type ReactNode } from 'react'
 import { TYPE_LABELS, VARIANT_TYPES, listLines, typesToGenerate, pairFromLine, parseVariant, variantSummary, type Variant, type VariantType } from '../../../shared/cardTypes'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/CardTypes.module.css'
-import { isMobile } from '../platform'
 import { useCardTypeSettings } from './CardTypeSettings'
+import { usePluginProvides } from '../plugins/info'
 import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
 
 /** Whether a variant has nothing typed in yet: a new one left like that is simply dropped. */
@@ -51,6 +51,7 @@ export function VariantsEditor({
   notify: Notify
 }) {
   const [settings] = useCardTypeSettings()
+  const canSuggest = usePluginProvides('cards.suggestVariants')
   /**
    * The tile open: one of the card's variants (an index in `variants`, or `variants.length` for a new one), or one of
    * AI's suggestions (an index in `suggested`), to look at, change, and keep or discard.
@@ -156,7 +157,7 @@ export function VariantsEditor({
   return (
     <div className={styles.editor}>
       {variants.length === 0 && suggested.length === 0 && !editing && (
-        <p className={styles.empty}>Ask this card in other ways while studying: let AI suggest card types, or add one yourself.</p>
+        <p className={styles.empty}>Ask this card in other ways while studying: add a card type yourself{canSuggest ? ', or let the AI plug-in suggest some' : ''}.</p>
       )}
 
       <div className={styles.tiles}>
@@ -260,8 +261,7 @@ export function VariantsEditor({
           </button>
         ))}
       </div>
-      {/* AI (Claude Code) needs the desktop app */}
-      {!isMobile && (
+      {canSuggest && (
         <button
           type="button"
           className={styles.aiButton}

@@ -29,6 +29,12 @@ pnpm test
 - Add or change tests for the behavior you change.
 - Describe what you checked, and add before and after screenshots for a UI change.
 
+## Plug-ins
+
+Plug-ins live in `plugins/`. [docs/plugins.md](docs/plugins.md) explains how they work, how to write one and what they
+cannot do yet; the contract is in [specs/plugins.md](specs/plugins.md). A plug-in is a program with the user's
+rights, so describe in your pull request everything it reads, writes, runs and sends.
+
 ## License
 
 By contributing, you agree that your contribution is licensed under [AGPL-3.0-or-later](LICENSE).

@@ -1,0 +1,174 @@
+import { useSyncExternalStore } from 'react'
+import type { ExtensionPoint } from '../../../shared/plugins'
+import type {
+  PluginCardMenuItem,
+  PluginCardRenderer,
+  PluginDashboardBlock,
+  PluginDeckAction,
+  PluginDeckMenuItem,
+  PluginEditorTool,
+  PluginNav,
+  PluginPage,
+  PluginPanel,
+  PluginRegistrations,
+  PluginSettingsSection
+} from '../../../shared/pluginUi'
+
+/** The shared interfaces declare functions as methods; here they are properties, so that they can be passed around. */
+type Bound<T> = { [K in keyof T]: T[K] }
+
+/** What each kind of registration holds. */
+export interface ContributionTypes {
+  page: Bound<PluginPage>
+  nav: Bound<PluginNav>
+  panel: Bound<PluginPanel>
+  dashboardBlock: Bound<PluginDashboardBlock>
+  deckAction: Bound<PluginDeckAction>
+  deckMenu: Bound<PluginDeckMenuItem>
+  cardMenu: Bound<PluginCardMenuItem>
+  editorTool: Bound<PluginEditorTool>
+  cardRenderer: { render: PluginCardRenderer }
+  settings: Bound<PluginSettingsSection>
+}
+
+export type ContributionKind = keyof ContributionTypes
+
+/** The extension point a plug-in must declare to register each kind. */
+export const POINT_OF: Record<ContributionKind, ExtensionPoint> = {
+  page: 'page',
+  nav: 'nav',
+  panel: 'panel',
+  dashboardBlock: 'dashboard.block',
+  deckAction: 'deck.action',
+  deckMenu: 'deck.menu',
+  cardMenu: 'card.menu',
+  editorTool: 'editor.toolbar',
+  cardRenderer: 'card.render',
+  settings: 'settings'
+}
+
+export interface Contribution<K extends ContributionKind> {
+  pluginId: string
+  item: ContributionTypes[K]
+}
+
+const EMPTY: readonly never[] = []
+
+/** What the window's plug-in parts have registered, by kind; each change makes new arrays, for `useSyncExternalStore`. */
+export class Registry {
+  private contributions = new Map<ContributionKind, readonly Contribution<ContributionKind>[]>()
+  private listeners = new Set<() => void>()
+  private loadedAt = new Map<string, number>()
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  private emit(): void {
+    for (const listener of [...this.listeners]) listener()
+  }
+
+  get<K extends ContributionKind>(kind: K): readonly Contribution<K>[] {
+    return (this.contributions.get(kind) ?? EMPTY) as readonly Contribution<K>[]
+  }
+
+  add<K extends ContributionKind>(pluginId: string, kind: K, item: ContributionTypes[K]): void {
+    this.contributions.set(kind, [...this.get(kind), { pluginId, item }] as readonly Contribution<ContributionKind>[])
+    this.emit()
+  }
+
+  has(pluginId: string): boolean {
+    return [...this.contributions.values()].some((list) => list.some((c) => c.pluginId === pluginId))
+  }
+
+  removePlugin(pluginId: string): void {
+    let changed = false
+    for (const [kind, list] of this.contributions) {
+      const kept = list.filter((c) => c.pluginId !== pluginId)
+      if (kept.length === list.length) continue
+      changed = true
+      this.contributions.set(kind, kept)
+    }
+    this.loadedAt.delete(pluginId)
+    if (changed) this.emit()
+  }
+
+  markLoaded(pluginId: string, at = Date.now()): void {
+    this.loadedAt.set(pluginId, at)
+  }
+
+  /** When the plug-in's module finished loading (epoch ms), or undefined. */
+  loaded(pluginId: string): number | undefined {
+    return this.loadedAt.get(pluginId)
+  }
+
+  clear(): void {
+    this.contributions.clear()
+    this.loadedAt.clear()
+    this.emit()
+  }
+}
+
+export const registry = new Registry()
+
+export function useContributions<K extends ContributionKind>(kind: K): readonly Contribution<K>[] {
+  return useSyncExternalStore(registry.subscribe, () => registry.get(kind))
+}
+
+const idOf = (item: object): string | undefined => ('id' in item && typeof item.id === 'string' ? item.id : undefined)
+
+const isText = (value: unknown): boolean => typeof value === 'string' && value.length > 0
+
+/** What a registration of this kind must have; the message names what is missing. */
+const need = (item: unknown, what: string, texts: string[], functions: string[]): string | null => {
+  const fields = (item ?? {}) as Record<string, unknown>
+  const complete = texts.every((key) => isText(fields[key])) && functions.every((key) => typeof fields[key] === 'function')
+  return complete ? null : `${what} needs ${[...texts, ...functions].join(', ')}`
+}
+
+const SHAPES: Record<ContributionKind, (item: unknown) => string | null> = {
+  page: (p) => need(p, 'a page', ['id', 'title'], ['render']),
+  nav: (n) => need(n, 'a sidebar entry', ['id', 'label', 'pageId'], []),
+  panel: (p) => need(p, 'a panel', ['id', 'title'], ['render']),
+  dashboardBlock: (b) => need(b, 'a dashboard block', ['id', 'title'], ['render']),
+  deckAction: (a) => need(a, 'a deck action', ['id', 'label'], ['onClick']),
+  deckMenu: (m) => need(m, 'a deck menu item', ['id', 'label'], ['onClick']),
+  cardMenu: (m) => need(m, 'a card menu item', ['id', 'label'], ['onClick']),
+  editorTool: (t) => need(t, 'an editor tool', ['id', 'label'], ['run']),
+  cardRenderer: (r) => need(r, 'a card renderer', [], ['render']),
+  settings: (s) => need(s, 'a settings section', ['id', 'title'], ['render'])
+}
+
+/**
+ * The `register` object a plug-in's module gets. A registration for a part of the app the manifest does not declare in
+ * `extends`, or a malformed one, throws: the plug-in then fails to load.
+ */
+export function registrationsFor(pluginId: string, declared: readonly ExtensionPoint[], target: Registry = registry): PluginRegistrations {
+  const make =
+    <K extends ContributionKind>(kind: K, wrap: (value: never) => ContributionTypes[K] = (value) => value) =>
+    (value: never): void => {
+      const point = POINT_OF[kind]
+      if (!declared.includes(point)) throw new Error(`The plug-in registers ${point} but does not declare it in "extends" of plugin.json`)
+      const item = wrap(value)
+      const problem = SHAPES[kind](item)
+      if (problem) throw new Error(`Invalid registration: ${problem}`)
+      const id = idOf(item)
+      if (id !== undefined && target.get(kind).some((c) => c.pluginId === pluginId && idOf(c.item) === id)) {
+        throw new Error(`The plug-in registers ${point} “${id}” twice`)
+      }
+      target.add(pluginId, kind, item)
+    }
+  return {
+    page: make('page'),
+    nav: make('nav'),
+    panel: make('panel'),
+    dashboardBlock: make('dashboardBlock'),
+    deckAction: make('deckAction'),
+    deckMenu: make('deckMenu'),
+    cardMenu: make('cardMenu'),
+    editorTool: make('editorTool'),
+    cardRenderer: make('cardRenderer', (render) => ({ render })),
+    settings: make('settings')
+  }
+}

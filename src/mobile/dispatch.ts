@@ -30,7 +30,7 @@ export async function dispatch(handlers: Handlers, { id, channel, args }: Worker
 }
 
 /** Channels that need the desktop app, by prefix or name. */
-const DESKTOP_ONLY = ['chat:', 'dialog:', 'mcp:', 'data:', 'media:convertHeic', 'notes:', 'cardTypes:', 'cards:graph', 'cards:graphMethods', 'app:checkForUpdate']
+const DESKTOP_ONLY = ['plugin:', 'sync:', 'mcp:', 'data:', 'media:convertHeic', 'notes:', 'cardTypes:', 'cards:graph', 'cards:graphMethods', 'app:checkForUpdate']
 /** Deck files and Anki packages, which the mobile app has too. */
 const MOBILE_DATA = ['data:deckFileInfo', 'data:exportDeckFile', 'data:openDeckFile', 'data:importDeckFile', 'data:importApkg']
 

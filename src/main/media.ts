@@ -1,26 +1,17 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { decodeEntities, IMG_SRC, imageRefs } from '../shared/cardHtml'
+import { imageRefs } from '../shared/cardHtml'
 import { hashedName, imageName, safeMediaName } from '../shared/mediaNames'
+
+export { escapeAttr, renameMediaRefs } from '../shared/cardHtml'
 
 export { IMAGE_EXTENSIONS, safeMediaName } from '../shared/mediaNames'
 
 // Card fields reference images like Anki does: <img src="file name.png"> (see IMG_SRC in cardHtml.ts)
 
-export const escapeAttr = (s: string): string =>
-  s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
 /** File names of the images a field refers to. */
 export const mediaRefs = imageRefs
-
-/** Point image references at new file names. */
-export function renameMediaRefs(html: string, renamed: ReadonlyMap<string, string>): string {
-  return html.replace(IMG_SRC, (match, prefix: string, dq?: string, sq?: string, bare?: string) => {
-    const to = renamed.get(decodeEntities(dq ?? sq ?? bare ?? ''))
-    return to === undefined ? match : `${prefix}"${escapeAttr(to)}"`
-  })
-}
 
 /** Image files that cards refer to by name, kept next to the database. */
 /** The image files cards refer to: the desktop's media folder (`MediaStore`) or the mobile app's (src/mobile). */
