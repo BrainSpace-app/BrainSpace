@@ -16,6 +16,8 @@ once there are enough of them (it can be switched off in Settings).
   each one is checked every time it loads, so a faulty plug-in is turned off and never stops the app or its core features
 - Plug-ins that ship in this repository (not part of the app): voice quizzes on macOS using OpenAI (`plugins/dialog`) and card similarity by meaning (`plugins/embeddings`)
 - An optional MCP server for external AI assistants, enabled in Settings
+- Optional sync across devices through a cloud folder (iCloud Drive, Dropbox, …) or WebDAV, end-to-end encrypted with a
+  sync password if you set one ([how it works](docs/usage.md#sync-across-devices))
 
 Not yet supported: filtered decks, preview mode and the load balancer.
 

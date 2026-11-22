@@ -185,7 +185,7 @@ it('includes the Plug-ins manager and plug-in settings inside the Plug-ins secti
   await show()
   const tablist = document.querySelector('[role="tablist"][aria-label="Settings sections"]')!
   expect([...tablist.querySelectorAll('[role="tab"]')].map((element) => element.textContent)).toEqual([
-    'Appearance', 'Study defaults', 'Integrations', 'Plug-ins', 'Data & storage'
+    'Appearance', 'Study defaults', 'Sync', 'Integrations', 'Plug-ins', 'Data & storage'
   ])
 
   const register = registrationsFor('sample', ['settings'], registry)

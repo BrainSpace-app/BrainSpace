@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { DeckFileInfo, DeckFilePreview, DeckFileResult, DeckInfo, ImportProgress } from '../../../shared/api'
+import type { DeckFileInfo, DeckFilePreview, DeckFileResult, DeckInfo, ImportProgress, ImportResult } from '../../../shared/api'
 import { displayPath } from '../decks'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
@@ -96,12 +96,18 @@ export function ExportDeckFileDialog({
 }
 
 /**
- * Opens a deck file (the one opened in Finder with `fromFinder`) and shows the import dialog for it; nothing changes
- * until the user imports it.
+ * Opens a deck file (the one opened in Finder with `fromFinder`) and shows the import dialog for it, where nothing
+ * changes until the user imports it. An Anki package chosen instead is imported at once, and `imported` is told.
  */
-export async function openDeckFile(show: (preview: DeckFilePreview) => void, fromFinder = false): Promise<void> {
-  const preview = await window.api.openDeckFile(fromFinder)
-  if (preview) show(preview)
+export async function openDeckFile(
+  show: (preview: DeckFilePreview) => void,
+  imported: (result: ImportResult) => void | Promise<void>,
+  fromFinder = false
+): Promise<void> {
+  const opened = await window.api.openDeckFile(fromFinder)
+  if (!opened) return
+  if ('anki' in opened) await imported(opened.anki)
+  else show(opened)
 }
 
 /** What an import did, one line each. */

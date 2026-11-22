@@ -116,3 +116,73 @@ Undo (Z) takes back suspending as well as answers.
 Not ported yet: filtered decks, preview mode, the load balancer, and FSRS parameter optimisation.
 Every review is stored in `revlog`, so parameters can be fitted later.
 
+
+## Sync across devices
+
+Sync is off until you set it up in Settings › Sync. It keeps decks, cards, the images they use, your learning progress
+and the review history the same on all your devices. Settings, appearance and assistant conversations are not synced.
+BrainSpace works as before when the sync target cannot be reached; changes wait and are sent later.
+
+Two kinds of target:
+
+- **A folder** that a cloud service keeps in sync on each computer: iCloud Drive, Dropbox, OneDrive, Syncthing, the
+  Nextcloud client. Choose the same folder on every device. If the folder holds other things, BrainSpace makes a
+  `BrainSpace` folder in it. The app looks into the folder every 20 seconds; how fast changes arrive depends on the
+  cloud service.
+- **A WebDAV server** (Nextcloud, ownCloud, many NAS): enter the folder's address (`https://…`), your user name and
+  a password; use an app password if the server offers them. The server is asked every 5 minutes, and half a minute
+  after a change here.
+
+The first device starts the sync and sends everything. Each further device is connected to the same place: what is
+there is merged with what is on the device, and a copy of the device's database is saved first in `backups/` in the
+data folder. A new installation's empty Default deck makes way for the one that arrives.
+
+When two devices changed things while apart:
+
+- Changes to different fields of a card or deck are both kept; of two changes to the same field, one wins.
+- Reviews from both devices are kept. A card's schedule is the one written last; it is not worked out again from
+  the reviews of both devices, so when both studied the same card while apart, the schedule follows only the later
+  answers. A schedule written by a device whose clock is more than five minutes ahead counts as the oldest.
+- A deleted card or deck stays deleted. Cards added to a deck that another device deleted meanwhile are kept in
+  another deck.
+- Two decks with the same name in the same place: the newer one gets a number, e.g. `Biology (2)`.
+- Two different images with the same file name (pasted images are often all `image.png`): the one that arrives is
+  kept under its name with part of its content hash added, e.g. `image-1a2b3c4d.png`, and its cards are pointed at
+  that name. Only when two devices add different images with one name to the same top-level deck before either has
+  synced do the cards of both show one of them.
+- Something another device wrote that cannot be used here (an entry of a newer or faulty BrainSpace, a damaged
+  file) is left out after a few tries, and Settings › Sync lists it; the rest is synced.
+
+**Encryption.** When starting a sync you can set a sync password. Then everything on the target is encrypted on your
+device (AES-256-GCM) before it is written: whoever can see the folder or the server sees neither card texts, deck
+names nor images, only how many files there are, how big they are and when they change. Each device needs the
+password once. When the password is set, BrainSpace shows a recovery key once: keep it somewhere safe. With the
+password and the recovery key both lost, the data on the target cannot be read by anyone; your devices keep their
+data, and you can disconnect and start a new sync in an empty folder. Changing the password (Settings › Sync)
+keeps the recovery key and the other devices working. A sync password needs at least 10 characters. Whoever holds
+the target's files (the cloud provider, too) can try passwords on their own computers; BrainSpace derives the key
+with Argon2id, which makes each try cost memory as well as time, but a short or common password can still be
+found. "Suggest one" fills in a passphrase of random words; you can also choose one you remember more easily.
+
+Encryption is your choice. **Without a sync password the target is not encrypted:** whoever can open the folder or
+the server, the cloud provider included, can read the cards and change or add some. Settings › Sync says so before
+the sync starts, and joining a target that is not encrypted needs a click on "Connect without encryption". A target
+cannot be encrypted later; disconnect and start a new, encrypted sync in an empty folder instead.
+
+Encryption keeps the content secret and unchanged, but not complete: whoever can change the files can hide the
+newest ones or put back older ones, and the devices do not notice. They then lack the changes in those files until
+the files are back.
+
+A copy of the database that keeps syncing (Migration Assistant, a copied virtual machine) uses the same device id as
+the original at first. When one of them finds a file in its device folder that it did not write, it takes a new id
+and sends everything again.
+
+Disconnect stops syncing on this device; its data and the files on the target stay. The sync password itself is not
+stored. The key it opens and a WebDAV password are kept in the system's keychain (the Keychain on macOS, the
+Credential Manager on Windows, the Secret Service of GNOME or KWallet on Linux), so a copy of the database file does
+not open them. BrainSpace keeps them nowhere else: on a device without a keychain (Linux without GNOME Keyring or
+KWallet, for example) Settings › Sync asks for the sync password (or the recovery key) after each start before syncing
+goes on, and for a WebDAV target also for the WebDAV password, which is then not kept at all. The sync's state is
+stored in the database. Both are left out of database backups, so a restored backup sets sync up anew.
+
+The files on the target are described in [sync-format.md](sync-format.md).

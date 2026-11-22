@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { CalendarClock, Database, Palette, Plug, Puzzle, X } from 'lucide-react'
+import { CalendarClock, Database, Palette, Plug, Puzzle, RefreshCw, X } from 'lucide-react'
 import type { DeckInfo } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DeckSelect } from '../components/DeckSelect'
 import { McpSettings } from '../components/McpSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
+import { SyncSettings } from '../components/SyncSettings'
 import { SettingRow as Row, SettingsSection, SettingsSelect } from '../components/SettingsFields'
 import { ThemeGallery } from '../components/ThemeGallery'
 import { UpdateSettings } from '../components/UpdateSettings'
@@ -20,11 +21,12 @@ import { PluginSettingsSections } from '../plugins/slots'
 import type { Notify } from '../util'
 import { Plugins } from './Plugins'
 
-export type SettingsSectionId = 'appearance' | 'study' | 'integrations' | 'plugins' | 'data'
+export type SettingsSectionId = 'appearance' | 'study' | 'sync' | 'integrations' | 'plugins' | 'data'
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'study', label: 'Study defaults', icon: CalendarClock },
+  { id: 'sync', label: 'Sync', icon: RefreshCw },
   { id: 'integrations', label: 'Integrations', icon: Plug },
   { id: 'plugins', label: 'Plug-ins', icon: Puzzle },
   { id: 'data', label: 'Data & storage', icon: Database }
@@ -33,6 +35,7 @@ const SECTIONS = [
 const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: 'Theme and interface preferences.',
   study: 'Shared study preferences. Configure daily limits and retention in each deck’s settings.',
+  sync: 'Keep your collection the same on all your devices.',
   integrations: 'Connect external AI assistants to your collection.',
   plugins: 'Plug-ins add features to BrainSpace. Each one is checked every time it loads, and one that crashes or breaks the app is turned off.',
   data: 'Storage, imports, exports, and backups for your collection.'
@@ -67,6 +70,7 @@ export function Settings({
   const tabRefs = useRef<Record<SettingsSectionId, HTMLButtonElement | null>>({
     appearance: null,
     study: null,
+    sync: null,
     integrations: null,
     plugins: null,
     data: null
@@ -222,6 +226,8 @@ export function Settings({
               </>
             )}
 
+            {section === 'sync' && <SyncSettings notify={notify} />}
+
             {section === 'integrations' && <McpSettings notify={notify} />}
 
             {section === 'plugins' && (
@@ -255,7 +261,7 @@ export function Settings({
                         void run(() => importApkg(notify, reload)).finally(() => setImporting(false))
                       }}
                     >
-                      {importing ? 'Importing…' : 'Import Anki package (.apkg)'}
+                      {importing ? 'Importing…' : 'Import Anki package (.apkg, .colpkg)'}
                     </Button>
                   </Row>
                   <Row label="Export cards" description="Save all cards and their card types as CSV, without scheduling or review history.">

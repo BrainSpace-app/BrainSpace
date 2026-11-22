@@ -21,6 +21,8 @@ import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu } from './menu'
 import { Service } from './service'
+import { systemSecrets } from './secrets'
+import { SyncController } from './sync'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
@@ -98,6 +100,17 @@ const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'
 const mcp = new McpController(service, media, onMcpChange, plugins.tools)
 const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools)
 
+// sync across devices through a folder or a WebDAV server, when set up in Settings
+const sync = new SyncController({
+  store,
+  service,
+  media,
+  backupDir: join(dataDir, 'backups'),
+  secrets: systemSecrets(),
+  emit: (status) => emit('sync:status', status),
+  changed: () => emit('data:changed')
+})
+
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
 // before the window has loaded; the window takes it when told, or when it loads
 let openedFile: string | null = null
@@ -114,7 +127,7 @@ const takeOpenedFile = (): string | null => {
 }
 
 const handlers: Handlers = {
-  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, graphMethods, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile }, emit),
   ...notesHandlers(service, notesFolder),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
@@ -194,8 +207,10 @@ void plugins.start()
 plugins.watch()
 
 if (mcp.config().enabled) await mcp.start()
+if (!smokeTest) sync.start()
 
 Electrobun.events.on('before-quit', () => {
+  void sync.stop()
   plugins.stop()
   graphMethods.stop()
   void mcp.stop()

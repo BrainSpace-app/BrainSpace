@@ -1,0 +1,1052 @@
+import * as Y from 'yjs'
+import type { Store } from '../main/db'
+import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
+import { parseCardState } from '../shared/scheduler'
+import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
+import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
+
+// The sync engine. The database stays what the app reads and writes; next to it are Yjs documents that hold the
+// same decks, cards, progress and reviews in a form that merges:
+//
+// - one document per top-level deck (`d-<the deck's uid>`): the deck, its subdecks and their cards, and the images
+//   they use. It is what is shared with other people later.
+// - one `user` document: the learning progress and the reviews, which stay each user's own.
+//
+// `flush` writes what changed here into the documents (the database's triggers noted it, see Store.migrateSync);
+// `sync` exchanges updates with the target and writes what other devices changed into the database.
+//
+// How changes merge:
+// - a deck's or card's fields are entries of a Y.Map: of two changes to the same field one wins, changes to
+//   different fields are both kept. They are plain values, not Y.Text: merging HTML by character can break it.
+// - reviews are only added, or removed when an answer is undone.
+// - progress: every device writes its own entry per card, with the time; the newest entry is the card's progress.
+//   (Yjs itself would pick by client id, not by time.)
+
+export const USER_DOC = 'user'
+export const deckDocId = (rootUid: string): string => `d-${rootUid}`
+const isDeckDoc = (docId: string): boolean => docId.startsWith('d-')
+
+/** The name an image gets here when another image already has its name, as MediaStore.save names it. */
+export const clashFreeName = (name: string, hash: string): string => {
+  const dot = name.lastIndexOf('.')
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+  return `${stem}-${hash.slice(0, 8)}${ext}`
+}
+
+const LOCAL = 'local'
+const REMOTE = 'remote'
+/** A document's log is folded into its state when it has this many entries. */
+const LOG_LIMIT = 200
+/** How often an entry from another device that cannot be written here is tried before it is set aside. */
+const TRIES = 3
+/** How far ahead of this device's clock another device's progress time may be. */
+const MAX_AHEAD_MS = 5 * 60_000
+
+type Entry = Y.Map<unknown>
+type Fields = Record<string, string | number | null>
+
+/** A card's progress as one device left it. */
+interface Progress {
+  state: string
+  due: number
+  reps: number
+  lastReview: number | null
+  suspended: boolean
+  /** The uid of the review a reset came after. */
+  resetAfter: string | null
+  /** When the card was reset, epoch ms; null also from versions that did not send it. */
+  resetAt: number | null
+  /** When this device wrote it, epoch ms. */
+  at: number
+}
+
+/** A review as the user document holds it; short keys, there are many. */
+interface Review {
+  c: string
+  r: number
+  t: number
+  b: string
+  a: string
+  d: number
+  pd: number | null
+  pl: number | null
+  ms: number
+  im: number
+  lt: number
+  ls: number
+}
+
+interface Loaded {
+  id: string
+  doc: Y.Doc
+  cursor: string | null
+  logged: number
+  lastLog: number
+}
+
+interface Changed {
+  decks: Set<string>
+  cards: Set<string>
+  reviews: Set<string>
+  progress: Set<string>
+}
+
+const noChanges = (): Changed => ({ decks: new Set(), cards: new Set(), reviews: new Set(), progress: new Set() })
+
+const KIND_NAMES: Record<keyof Changed, string> = { decks: 'deck', cards: 'card', reviews: 'review', progress: 'progress of card' }
+
+export interface SyncResult {
+  /** Whether the database changed, so the window should reload. */
+  changed: boolean
+  pulled: number
+  pushed: number
+}
+
+export interface EngineOptions {
+  store: Store
+  /** This installation's id; it names the device's progress entries. */
+  device: string
+  media?: SyncMedia
+  /** The image names of a deck's dashboard layout (deckFile.ts knows the layout). */
+  layoutImages?: (layout: unknown) => string[]
+  /** The layout with its images under their new names. */
+  renameLayoutImages?: (layout: unknown, renamed: ReadonlyMap<string, string>) => unknown
+  clock?: () => number
+}
+
+const deckFields = (row: DeckRow, parentUid: string | null): Fields => ({
+  name: row.name,
+  parent: parentUid,
+  description: row.description,
+  icon: row.icon,
+  cover: row.cover,
+  dashboard: row.dashboard,
+  config: row.config,
+  createdAt: row.created_at
+})
+
+const reviewValue = (r: ReviewRow): Review => ({
+  c: r.card_uid,
+  r: r.rating,
+  t: r.reviewed_at,
+  b: r.state_before,
+  a: r.state_after,
+  d: r.due,
+  pd: r.prev_due,
+  pl: r.prev_last_review,
+  ms: r.taken_ms,
+  im: r.imported,
+  lt: r.leech_tagged,
+  ls: r.leech_suspended
+})
+
+const reviewRow = (uid: string, v: Review): ReviewRow => ({
+  uid,
+  card_uid: v.c,
+  rating: v.r,
+  reviewed_at: v.t,
+  state_before: v.b,
+  state_after: v.a,
+  due: v.d,
+  prev_due: v.pd,
+  prev_last_review: v.pl,
+  taken_ms: v.ms,
+  imported: v.im,
+  leech_tagged: v.lt,
+  leech_suspended: v.ls
+})
+
+const isObjectJson = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+  } catch {
+    return false
+  }
+}
+
+/** A review from another device, or null when it is not one. */
+function readReview(value: unknown): Review | null {
+  if (typeof value !== 'object' || value === null) return null
+  const v = value as Record<string, unknown>
+  if (typeof v.c !== 'string' || ![1, 2, 3, 4].includes(v.r as number) || !isObjectJson(v.b) || !isObjectJson(v.a)) return null
+  if (!isFiniteNumber(v.t) || !isFiniteNumber(v.d)) return null
+  return {
+    c: v.c,
+    r: v.r as number,
+    t: v.t,
+    b: v.b,
+    a: v.a,
+    d: v.d,
+    pd: numOrNull(v.pd),
+    pl: numOrNull(v.pl),
+    ms: num(v.ms, 0),
+    im: flag(v.im),
+    lt: flag(v.lt),
+    ls: flag(v.ls)
+  }
+}
+
+/**
+ * A progress entry from another device, or null when it is not one. A time after `latest` counts as the oldest: a
+ * cap would let a far-future entry beat every later answer again as the clock moves on.
+ */
+function readProgress(value: unknown, latest: number): Progress | null {
+  if (typeof value !== 'object' || value === null) return null
+  const v = value as Record<string, unknown>
+  if (typeof v.state !== 'string' || !parseCardState(v.state) || !isFiniteNumber(v.due) || !isFiniteNumber(v.reps)) return null
+  if (typeof v.suspended !== 'boolean' || (v.lastReview !== null && !isFiniteNumber(v.lastReview))) return null
+  if (v.resetAfter !== null && typeof v.resetAfter !== 'string') return null
+  return {
+    state: v.state,
+    due: v.due,
+    reps: v.reps,
+    lastReview: v.lastReview,
+    suspended: v.suspended,
+    resetAfter: v.resetAfter,
+    resetAt: isFiniteNumber(v.resetAt) && v.resetAt <= latest ? v.resetAt : null,
+    at: isFiniteNumber(v.at) && v.at <= latest ? v.at : 0
+  }
+}
+
+const progressOf = (card: CardRow): Omit<Progress, 'at'> => ({
+  state: card.state,
+  due: card.due,
+  reps: card.reps,
+  lastReview: card.last_review,
+  suspended: card.suspended === 1,
+  resetAfter: card.reset_uid,
+  resetAt: card.reset_at
+})
+
+const sameProgress = (a: Omit<Progress, 'at'>, b: Omit<Progress, 'at'>): boolean =>
+  a.state === b.state &&
+  a.due === b.due &&
+  a.reps === b.reps &&
+  a.lastReview === b.lastReview &&
+  a.suspended === b.suspended &&
+  a.resetAfter === b.resetAfter &&
+  // a device that does not send the time of the reset does not change it
+  (a.resetAt === b.resetAt || a.resetAt === null || b.resetAt === null)
+
+const str = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : fallback)
+const strOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const num = (value: unknown, fallback: number): number => (isFiniteNumber(value) ? value : fallback)
+const numOrNull = (value: unknown): number | null => (isFiniteNumber(value) ? value : null)
+const flag = (value: unknown): number => (value === 1 ? 1 : 0)
+
+/** The decks as a tree, to find the top-level deck (and with it the document) of each. */
+class Tree {
+  private readonly byId = new Map<number, DeckRow>()
+  private readonly byUid = new Map<string, DeckRow>()
+
+  constructor(readonly decks: DeckRow[]) {
+    for (const d of decks) {
+      this.byId.set(d.id, d)
+      this.byUid.set(d.uid, d)
+    }
+  }
+
+  uid(uid: string): DeckRow | undefined {
+    return this.byUid.get(uid)
+  }
+
+  id(id: number | null): DeckRow | undefined {
+    return id === null ? undefined : this.byId.get(id)
+  }
+
+  root(deck: DeckRow): DeckRow {
+    const seen = new Set<number>()
+    let at = deck
+    while (at.parent_id !== null && !seen.has(at.id)) {
+      seen.add(at.id)
+      const parent = this.byId.get(at.parent_id)
+      if (!parent) break
+      at = parent
+    }
+    return at
+  }
+
+  roots(): DeckRow[] {
+    return this.decks.filter((d) => d.parent_id === null)
+  }
+
+  /** The deck's subdecks, at every level. */
+  below(deck: DeckRow): DeckRow[] {
+    const out: DeckRow[] = []
+    const visit = (id: number): void => {
+      for (const d of this.decks) {
+        if (d.parent_id !== id || out.includes(d)) continue
+        out.push(d)
+        visit(d.id)
+      }
+    }
+    visit(deck.id)
+    return out
+  }
+}
+
+export class SyncEngine {
+  private readonly rows: SyncRows
+  private readonly docs = new Map<string, Loaded>()
+  private readonly device: string
+  private readonly clock: () => number
+  private readonly media: SyncMedia | undefined
+  private readonly layoutImages: (layout: unknown) => string[]
+  private readonly renameLayoutImages: (layout: unknown, renamed: ReadonlyMap<string, string>) => unknown
+  private changed: Changed = noChanges()
+  /** Entries from other devices that could not be written here, to try again with the next sync. */
+  private retry: Changed = noChanges()
+  private readonly tries = new Map<string, number>()
+  /** What was left out because it could not be used, described for the user. */
+  private readonly setAside = new Set<string>()
+  /** Deck documents whose images have to be looked at again. */
+  private readonly mediaStale = new Set<string>()
+  /** Images known to be on the target, as `doc/hash`. */
+  private readonly uploaded = new Set<string>()
+  private readonly hashes = new Map<string, string>()
+  /** Whether the documents are in memory. They are large, so they are only loaded when there is something to do. */
+  private live = false
+  /** Images that cards refer to and that neither this device nor the target has yet. */
+  private mediaWaiting = true
+
+  constructor(options: EngineOptions) {
+    this.rows = new SyncRows(options.store)
+    this.device = options.device
+    this.clock = options.clock ?? Date.now
+    this.media = options.media
+    this.layoutImages = options.layoutImages ?? (() => [])
+    this.renameLayoutImages = options.renameLayoutImages ?? ((layout) => layout)
+  }
+
+  // --- the documents ---
+
+  /** Reads the documents from the database; also after an error, when the ones in memory may be ahead of it. */
+  private load(): void {
+    for (const loaded of this.docs.values()) loaded.doc.destroy()
+    this.docs.clear()
+    for (const stored of this.rows.docs()) {
+      const doc = new Y.Doc()
+      Y.applyUpdate(doc, stored.state, REMOTE)
+      for (const entry of stored.log) Y.applyUpdate(doc, entry.data, REMOTE)
+      this.attach({ id: stored.docId, doc, cursor: stored.cursor, logged: stored.log.length, lastLog: stored.log.at(-1)?.id ?? 0 })
+    }
+    for (const id of this.docs.keys()) if (isDeckDoc(id)) this.mediaStale.add(id)
+    this.live = true
+  }
+
+  private open(): void {
+    if (!this.live) this.load()
+  }
+
+  /** Lets the documents go from memory; they are read again when needed. */
+  release(): void {
+    if (!this.live) return
+    for (const loaded of this.docs.values()) loaded.doc.destroy()
+    this.docs.clear()
+    this.live = false
+  }
+
+  private attach(loaded: Loaded): void {
+    const { doc, id } = loaded
+    this.docs.set(id, loaded)
+    doc.on('update', (update: Uint8Array, origin: unknown) => {
+      loaded.lastLog = this.rows.logUpdate(id, update, origin !== REMOTE)
+      loaded.logged++
+    })
+    if (id === USER_DOC) {
+      doc.getMap('reviews').observe((event, tx) => {
+        if (tx.origin === REMOTE) for (const key of event.keys.keys()) this.changed.reviews.add(key)
+      })
+      doc.getMap('progress').observe((event, tx) => {
+        if (tx.origin === REMOTE) for (const key of event.keys.keys()) this.changed.progress.add(key.slice(0, key.lastIndexOf('/')))
+      })
+      return
+    }
+    const watch = (name: 'decks' | 'cards'): void =>
+      doc.getMap(name).observeDeep((events, tx) => {
+        this.mediaStale.add(id)
+        if (tx.origin !== REMOTE) return
+        for (const event of events) {
+          if (event.path.length) this.changed[name].add(String(event.path[0]))
+          else for (const key of event.keys.keys()) this.changed[name].add(key)
+        }
+      })
+    watch('decks')
+    watch('cards')
+    doc.getMap('media').observe(() => this.mediaStale.add(id))
+  }
+
+  private ensure(id: string): Loaded {
+    const existing = this.docs.get(id)
+    if (existing) return existing
+    const doc = new Y.Doc()
+    this.rows.createDoc(id, Y.encodeStateAsUpdate(doc))
+    const loaded: Loaded = { id, doc, cursor: null, logged: 0, lastLog: 0 }
+    this.attach(loaded)
+    return loaded
+  }
+
+  private deckDocs(): Loaded[] {
+    return [...this.docs.values()].filter((d) => isDeckDoc(d.id)).sort((a, b) => (a.id < b.id ? -1 : 1))
+  }
+
+  private get user(): Y.Doc {
+    return this.ensure(USER_DOC).doc
+  }
+
+  private entries(loaded: Loaded, kind: 'decks' | 'cards'): Y.Map<Entry> {
+    return loaded.doc.getMap<Entry>(kind)
+  }
+
+  /** The document that holds the deck or card, and its entry; when several do, the first by id, on every device. */
+  private find(kind: 'decks' | 'cards', uid: string): { loaded: Loaded; entry: Entry } | null {
+    for (const loaded of this.deckDocs()) {
+      const entry = this.entries(loaded, kind).get(uid)
+      if (entry) return { loaded, entry }
+    }
+    return null
+  }
+
+  /** Runs `fn` as one change of every document, so each gets one update however much is written. */
+  private transact(origin: string, fn: () => void): void {
+    const docs = [...this.docs.values()]
+    const open = (i: number): void => {
+      if (i === docs.length) fn()
+      else docs[i].doc.transact(() => open(i + 1), origin)
+    }
+    open(0)
+  }
+
+  /** The card's progress entries by card, newest first; entries that are not progress are left out. */
+  private progressIndex(): Map<string, { key: string; value: Progress }[]> {
+    const index = new Map<string, { key: string; value: Progress }[]>()
+    const latest = this.clock() + MAX_AHEAD_MS
+    this.user.getMap('progress').forEach((raw, key) => {
+      const value = readProgress(raw, latest)
+      if (!value) return
+      const card = key.slice(0, key.lastIndexOf('/'))
+      index.set(card, [...(index.get(card) ?? []), { key, value }])
+    })
+    for (const list of index.values()) list.sort((a, b) => b.value.at - a.value.at || (a.key < b.key ? 1 : -1))
+    return index
+  }
+
+  // --- from the database into the documents ---
+
+  /**
+   * Writes what changed here into the documents; whether there was anything. Does nothing before the first sync.
+   * A card's progress gets its time here, and the newest wins on every device: so this has to run soon after the
+   * change, also while the target cannot be reached, not only with the next sync.
+   */
+  flush(): boolean {
+    if (!this.rows.tracking() || !this.rows.hasDirty()) return false
+    this.open()
+    this.guarded(() => this.rows.transaction(() => this.write(this.rows.takeDirty())))
+    return true
+  }
+
+  /** Whether there is something to send: noted changes, or updates the target has not got. */
+  hasWork(): boolean {
+    return this.rows.tracking() && (this.rows.hasDirty() || this.rows.pending().size > 0)
+  }
+
+  private guarded<R>(fn: () => R): R {
+    try {
+      return fn()
+    } catch (e) {
+      this.load()
+      throw e
+    }
+  }
+
+  private setFields(map: Y.Map<Entry>, uid: string, fields: Fields): void {
+    let entry = map.get(uid)
+    if (!entry) {
+      entry = new Y.Map()
+      map.set(uid, entry)
+    }
+    for (const [key, value] of Object.entries(fields)) if (entry.get(key) !== value) entry.set(key, value)
+  }
+
+  private write(dirty: { kind: DirtyKind; uid: string }[]): void {
+    if (!dirty.length) return
+    const tree = new Tree(this.rows.decks())
+    this.ensure(USER_DOC)
+    for (const root of tree.roots()) this.ensure(deckDocId(root.uid))
+    const of = (kind: DirtyKind): string[] => dirty.filter((d) => d.kind === kind).map((d) => d.uid)
+
+    this.transact(LOCAL, () => {
+      const listed = this.user.getMap('docs')
+      for (const root of tree.roots()) if (!listed.has(deckDocId(root.uid))) listed.set(deckDocId(root.uid), 1)
+      const deckDocs = this.deckDocs()
+      /** Takes the deck or card out of every document but `keep`; whether it was in another one. */
+      const only = (kind: 'decks' | 'cards', uid: string, keep: string | null): boolean => {
+        let moved = false
+        for (const loaded of deckDocs) {
+          const map = this.entries(loaded, kind)
+          if (loaded.id === keep || !map.has(uid)) continue
+          map.delete(uid)
+          moved = true
+        }
+        return moved
+      }
+
+      const decks = of('deck')
+      const cards = new Set(of('card'))
+      const done = new Set<string>()
+      for (let i = 0; i < decks.length; i++) {
+        const uid = decks[i]
+        if (done.has(uid)) continue
+        done.add(uid)
+        const row = tree.uid(uid)
+        if (!row) {
+          only('decks', uid, null)
+          continue
+        }
+        const target = deckDocId(tree.root(row).uid)
+        const moved = only('decks', uid, target)
+        this.setFields(this.entries(this.docs.get(target)!, 'decks'), uid, deckFields(row, tree.id(row.parent_id)?.uid ?? null))
+        if (!moved) continue
+        // it came from another top-level deck: its subdecks and cards come with it
+        const below = tree.below(row)
+        for (const sub of below) {
+          done.delete(sub.uid)
+          decks.push(sub.uid)
+        }
+        for (const card of this.rows.cardUidsIn([row.id, ...below.map((d) => d.id)])) cards.add(card)
+      }
+
+      for (const uid of cards) {
+        const row = this.rows.card(uid)
+        const deck = row && tree.id(row.deck_id)
+        if (!row || !deck) {
+          only('cards', uid, null)
+          continue
+        }
+        const target = deckDocId(tree.root(deck).uid)
+        only('cards', uid, target)
+        this.setFields(this.entries(this.docs.get(target)!, 'cards'), uid, {
+          deck: deck.uid,
+          front: row.front,
+          back: row.back,
+          tags: row.tags,
+          variants: row.variants,
+          createdAt: row.created_at
+        })
+      }
+
+      const reviews = this.user.getMap('reviews')
+      for (const uid of of('review')) {
+        const row = this.rows.review(uid)
+        if (!row) reviews.delete(uid)
+        else if (!reviews.has(uid)) reviews.set(uid, reviewValue(row))
+      }
+
+      const changedProgress = of('progress')
+      if (changedProgress.length) {
+        const progress = this.user.getMap('progress')
+        const index = this.progressIndex()
+        for (const uid of changedProgress) {
+          const row = this.rows.card(uid)
+          const known = index.get(uid) ?? []
+          if (!row) {
+            for (const { key } of known) progress.delete(key)
+            continue
+          }
+          const local = progressOf(row)
+          const newest = known[0]?.value
+          if (newest && sameProgress(newest, local)) continue
+          // newer than what is known, also when this device's clock is behind
+          progress.set(`${uid}/${this.device}`, { ...local, at: Math.max(this.clock(), (newest?.at ?? 0) + 1) })
+        }
+      }
+    })
+  }
+
+  // --- from the documents into the database ---
+
+  /** What other devices wrote that could not be used here and was left out. */
+  skipped(): string[] {
+    return [...this.setAside]
+  }
+
+  /** Writes one entry; when that fails, the entry is tried again with the next syncs, then set aside. */
+  private entry(kind: keyof Changed, uid: string, fn: () => void): void {
+    const key = `${kind}/${uid}`
+    try {
+      this.rows.attempt(fn)
+      this.tries.delete(key)
+    } catch (e) {
+      const tries = (this.tries.get(key) ?? 0) + 1
+      this.tries.set(key, tries)
+      if (tries < TRIES) this.retry[kind].add(uid)
+      else this.setAside.add(`The ${KIND_NAMES[kind]} ${uid}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  private fields(entry: Entry): { name: string; config: string; created_at: number; icon: string | null; cover: string | null; description: string; dashboard: string | null } {
+    return {
+      name: str(entry.get('name'), 'Deck') || 'Deck',
+      config: str(entry.get('config'), '{}'),
+      created_at: num(entry.get('createdAt'), this.clock()),
+      icon: strOrNull(entry.get('icon')),
+      cover: strOrNull(entry.get('cover')),
+      description: str(entry.get('description')),
+      dashboard: strOrNull(entry.get('dashboard'))
+    }
+  }
+
+  private freeName(parentId: number | null, name: string): string {
+    for (let n = 2; ; n++) {
+      const candidate = `${name} (${n})`
+      if (!this.rows.deckNamed(parentId, candidate)) return candidate
+    }
+  }
+
+  /** Whether `deckId` is `ancestorId` or below it. */
+  private within(deckId: number, ancestorId: number): boolean {
+    const seen = new Set<number>()
+    for (let at: number | null = deckId; at !== null && !seen.has(at); at = this.rows.deckById(at)?.parent_id ?? null) {
+      if (at === ancestorId) return true
+      seen.add(at)
+    }
+    return false
+  }
+
+  /**
+   * Writes a deck as the documents have it. What the database cannot hold is repaired, and the repair is noted as a
+   * change made here, so it reaches the other devices: a second deck of the same name in one place gets a number
+   * (an untouched one, like a new installation's Default deck, makes way instead), and a deck that would end up
+   * below itself goes to the top level.
+   */
+  private placeDeck(uid: string, entry: Entry, parent: DeckRow | null, repaired: boolean): void {
+    const local = this.rows.deck(uid)
+    const fields = this.fields(entry)
+    let parentId = parent?.id ?? null
+    if (local && parentId !== null && this.within(parentId, local.id)) {
+      parentId = null
+      repaired = true
+    }
+    const other = this.rows.deckNamed(parentId, fields.name)
+    if (other && other.uid !== uid) {
+      if (this.rows.untouched(other)) {
+        this.rows.deleteDeck(other.id)
+        this.rows.markDirty('deck', other.uid)
+      } else if (other.created_at > fields.created_at || (other.created_at === fields.created_at && other.uid > uid)) {
+        this.rows.updateDeck({ ...other, name: this.freeName(parentId, fields.name) })
+        this.rows.markDirty('deck', other.uid)
+      } else {
+        fields.name = this.freeName(parentId, fields.name)
+        repaired = true
+      }
+    }
+    if (local) this.rows.updateDeck({ ...local, ...fields, parent_id: parentId })
+    else this.rows.insertDeck({ uid, parent_id: parentId, ...fields })
+    if (repaired) this.rows.markDirty('deck', uid)
+  }
+
+  /** Writes what other devices changed into the database; whether anything was written. */
+  private apply(changed: Changed): boolean {
+    const any = changed.decks.size + changed.cards.size + changed.reviews.size + changed.progress.size > 0
+    if (!any) return false
+
+    // decks: parents before their subdecks
+    const gone: DeckRow[] = []
+    let waiting: { uid: string; entry: Entry }[] = []
+    for (const uid of changed.decks) {
+      const found = this.find('decks', uid)
+      const local = this.rows.deck(uid)
+      if (found) waiting.push({ uid, entry: found.entry })
+      else if (local) gone.push(local)
+    }
+    const incoming = new Set(waiting.map((w) => w.uid))
+    while (waiting.length) {
+      const later: typeof waiting = []
+      for (const item of waiting) {
+        const parentUid = strOrNull(item.entry.get('parent'))
+        const parent = parentUid ? this.rows.deck(parentUid) : undefined
+        if (parentUid && !parent && incoming.has(parentUid)) {
+          later.push(item)
+          continue
+        }
+        // a parent that is in no document: the deck goes to the top level
+        this.entry('decks', item.uid, () => this.placeDeck(item.uid, item.entry, parent ?? null, !!parentUid && !parent))
+        incoming.delete(item.uid)
+      }
+      if (later.length === waiting.length) {
+        // new decks that are each other's parents
+        const first = later.shift()!
+        this.entry('decks', first.uid, () => this.placeDeck(first.uid, first.entry, null, true))
+        incoming.delete(first.uid)
+      }
+      waiting = later
+    }
+    const goneIds = new Set(gone.map((d) => d.id))
+    /** Where cards go whose deck is gone: the top deck of their document, else any deck that stays. */
+    const fallback = (docId: string | null): DeckRow | undefined => {
+      const root = docId ? this.rows.deck(docId.slice(2)) : undefined
+      if (root && !goneIds.has(root.id)) return root
+      return this.rows.decks().find((d) => !goneIds.has(d.id))
+    }
+
+    // cards
+    const inserted = new Set<string>()
+    for (const uid of changed.cards) this.entry('cards', uid, () => this.placeCard(uid, inserted, goneIds, fallback))
+
+    // deleted decks, subdecks first; what was put into them here meanwhile stays
+    const depth = (deck: DeckRow): number => {
+      let n = 0
+      const seen = new Set<number>()
+      for (let at = deck.parent_id; at !== null && !seen.has(at); at = this.rows.deckById(at)?.parent_id ?? null) {
+        seen.add(at)
+        n++
+      }
+      return n
+    }
+    for (const deck of gone.map((d) => ({ d, n: depth(d) })).sort((a, b) => b.n - a.n).map((x) => x.d)) {
+      const cards = this.rows.cardsIn(deck.id)
+      const target = cards.length ? fallback(null) : undefined
+      if (cards.length && !target) {
+        // the last deck, and it has cards: it stays, as a deck made here
+        goneIds.delete(deck.id)
+        this.rows.markDirty('deck', deck.uid)
+        for (const card of cards) this.rows.markDirty('card', card.uid)
+        continue
+      }
+      for (const card of cards) {
+        this.rows.moveCard(card.id, target!.id)
+        this.rows.markDirty('card', card.uid)
+      }
+      for (const child of this.rows.childDecks(deck.id)) {
+        const name = this.rows.deckNamed(null, child.name) ? this.freeName(null, child.name) : child.name
+        this.rows.updateDeck({ ...child, parent_id: null, name })
+        this.rows.markDirty('deck', child.uid)
+      }
+      if (this.rows.deckCount() > 1) this.rows.deleteDeck(deck.id)
+      else this.rows.markDirty('deck', deck.uid)
+    }
+
+    // reviews and progress, also those that waited for a card that only arrived now
+    const reviews = this.user.getMap<unknown>('reviews')
+    if (inserted.size) {
+      reviews.forEach((value, uid) => {
+        if (inserted.has(readReview(value)?.c ?? '')) changed.reviews.add(uid)
+      })
+      for (const uid of inserted) changed.progress.add(uid)
+    }
+    for (const uid of changed.reviews) {
+      this.entry('reviews', uid, () => this.placeReview(uid, reviews.get(uid)))
+      // a reset that came after this review could not point at it before it was here
+      const card = readReview(reviews.get(uid))?.c
+      if (card) changed.progress.add(card)
+    }
+    if (changed.progress.size) {
+      const index = this.progressIndex()
+      for (const uid of changed.progress) this.entry('progress', uid, () => this.placeProgress(uid, index.get(uid)?.[0]?.value))
+    }
+    return true
+  }
+
+  private placeCard(uid: string, inserted: Set<string>, goneIds: Set<number>, fallback: (docId: string | null) => DeckRow | undefined): void {
+    const found = this.find('cards', uid)
+    const local = this.rows.card(uid)
+    if (!found) {
+      if (local) this.rows.deleteCard(local.id)
+      return
+    }
+    let deck = this.rows.deck(str(found.entry.get('deck')))
+    let repaired = false
+    if (!deck || goneIds.has(deck.id)) {
+      deck = fallback(found.loaded.id)
+      repaired = true
+    }
+    if (!deck) return
+    const fields = {
+      deck_id: deck.id,
+      front: str(found.entry.get('front')),
+      back: str(found.entry.get('back')),
+      tags: str(found.entry.get('tags')),
+      variants: strOrNull(found.entry.get('variants')),
+      created_at: num(found.entry.get('createdAt'), this.clock())
+    }
+    if (local) this.rows.updateCard(local.id, fields)
+    else {
+      this.rows.insertCard({ uid, ...fields })
+      inserted.add(uid)
+    }
+    if (repaired) this.rows.markDirty('card', uid)
+  }
+
+  private placeReview(uid: string, raw: unknown): void {
+    const local = this.rows.review(uid)
+    if (raw === undefined) {
+      if (local) this.rows.deleteReview(uid)
+      return
+    }
+    const value = readReview(raw)
+    if (local || !value) return
+    const card = this.rows.card(value.c)
+    if (card) this.rows.insertReview(card.id, reviewRow(uid, value))
+  }
+
+  private placeProgress(uid: string, newest: Progress | undefined): void {
+    const card = this.rows.card(uid)
+    if (!card || !newest || sameProgress(newest, progressOf(card))) return
+    this.rows.setProgress(card.id, {
+      state: newest.state,
+      due: newest.due,
+      reps: newest.reps,
+      last_review: newest.lastReview,
+      suspended: newest.suspended ? 1 : 0,
+      reset_uid: newest.resetAfter,
+      reset_at: newest.resetAt
+    })
+  }
+
+  // --- with the target ---
+
+  /**
+   * Exchanges changes with the target. The first time, what the target has is taken over first (cards with a uid
+   * known here are updated, the others added), then everything here is sent.
+   */
+  async sync(transport: SyncTransport): Promise<SyncResult> {
+    const cursors = this.rows.cursors()
+    const ids = new Set([USER_DOC, ...(await transport.listDocs()), ...cursors.keys()])
+    const pulled: ({ id: string } & Pulled)[] = []
+    for (const id of ids) pulled.push({ id, ...(await transport.pull(id, cursors.get(id) ?? null)) })
+
+    // nothing came and nothing is to be sent: the documents need not be loaded for that
+    const nothing = pulled.every((p) => !p.updates.length && p.cursor === (cursors.get(p.id) ?? null))
+    const retrying = Object.values(this.retry).some((uids: Set<string>) => uids.size > 0)
+    if (nothing && !retrying && !this.live && !this.mediaWaiting && this.rows.tracking() && !this.rows.hasDirty() && !this.rows.pending().size) {
+      return { changed: false, pulled: 0, pushed: 0 }
+    }
+    this.open()
+
+    const changed = this.guarded(() =>
+      this.rows.transaction(() => {
+        const first = !this.rows.tracking()
+        // what changed here goes in before what others changed, so the documents merge the two
+        if (!first) this.write(this.rows.takeDirty())
+        this.changed = this.retry
+        this.retry = noChanges()
+        for (const p of pulled) {
+          if (!p.updates.length && !this.docs.has(p.id)) continue
+          const loaded = this.ensure(p.id)
+          p.updates.forEach((update, i) => this.integrate(loaded.doc, update, p.sources?.[i] ?? `an update of ${p.id}`))
+          if (p.cursor !== loaded.cursor) {
+            this.rows.setCursor(p.id, p.cursor)
+            loaded.cursor = p.cursor
+          }
+        }
+        const any = this.rows.applying(() => this.apply(this.changed))
+        if (first) {
+          this.rows.setTracking(true)
+          this.rows.takeDirty()
+          this.write(this.rows.everything())
+        } else this.write(this.rows.takeDirty())
+        return any
+      })
+    )
+
+    await this.registerMedia()
+    let pushed = 0
+    for (const [docId, pending] of this.rows.pending()) {
+      await transport.push(docId, pending.updates.length === 1 ? pending.updates[0] : Y.mergeUpdates(pending.updates))
+      this.rows.pushed(docId, pending.lastId)
+      pushed += pending.updates.length
+    }
+    const fetched = await this.transferMedia(transport)
+    for (const loaded of this.docs.values()) {
+      if (transport.wantsSnapshot?.(loaded.id)) await transport.snapshot?.(loaded.id, Y.encodeStateAsUpdate(loaded.doc))
+    }
+    this.compact(false)
+    return { changed: changed || fetched, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+  }
+
+  /** Merges an update from the target; one that Yjs cannot read is set aside, it would fail every time. */
+  private integrate(doc: Y.Doc, update: Uint8Array, source: string): void {
+    try {
+      Y.applyUpdate(doc, update, REMOTE)
+    } catch (e) {
+      this.setAside.add(`${source}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  /** Folds long logs into the documents' states. */
+  private compact(all: boolean): void {
+    for (const loaded of this.docs.values()) {
+      if (!all && loaded.logged < LOG_LIMIT) continue
+      this.rows.compact(loaded.id, Y.encodeStateAsUpdate(loaded.doc), loaded.lastLog)
+      loaded.logged = 0
+    }
+  }
+
+  /** For another target: it has to be read from the start, and needs everything that is here. */
+  retarget(): void {
+    this.open()
+    this.rows.transaction(() => this.rows.retarget(new Map([...this.docs.values()].map((d) => [d.id, Y.encodeStateAsUpdate(d.doc)]))))
+    this.uploaded.clear()
+    this.load()
+  }
+
+  /** Ends the sync on this device: the documents go, the data stays. */
+  forget(): void {
+    this.rows.transaction(() => this.rows.forget())
+    this.uploaded.clear()
+    this.load()
+  }
+
+  /** Whether this device has synced before. */
+  started(): boolean {
+    return this.rows.tracking()
+  }
+
+  // --- images ---
+
+  private async hash(name: string): Promise<string | null> {
+    const known = this.hashes.get(name)
+    if (known) return known
+    const data = this.media?.read(name)
+    if (!data) return null
+    const hash = await sha256(data)
+    this.hashes.set(name, hash)
+    return hash
+  }
+
+  /** The image names the document's decks and cards refer to. */
+  private referenced(loaded: Loaded): Set<string> {
+    const names = new Set<string>()
+    this.entries(loaded, 'cards').forEach((card) => {
+      for (const field of ['front', 'back']) for (const name of imageRefs(str(card.get(field)))) names.add(name)
+    })
+    this.entries(loaded, 'decks').forEach((deck) => {
+      const cover = strOrNull(deck.get('cover'))
+      if (cover) names.add(cover)
+      const dashboard = strOrNull(deck.get('dashboard'))
+      if (!dashboard) return
+      try {
+        for (const name of this.layoutImages(JSON.parse(dashboard))) names.add(name)
+      } catch {
+        // not a layout: no images
+      }
+    })
+    return names
+  }
+
+  /** Points the document's cards, deck covers and dashboards here at the images' new names; the triggers note it as an edit. */
+  private pointAt(loaded: Loaded, renamed: ReadonlyMap<string, string>): void {
+    this.rows.transaction(() => {
+      for (const uid of this.entries(loaded, 'cards').keys()) {
+        const card = this.rows.card(uid)
+        if (!card) continue
+        const front = renameMediaRefs(card.front, renamed)
+        const back = renameMediaRefs(card.back, renamed)
+        if (front !== card.front || back !== card.back) this.rows.updateCard(card.id, { ...card, front, back })
+      }
+      for (const uid of this.entries(loaded, 'decks').keys()) {
+        const deck = this.rows.deck(uid)
+        if (!deck) continue
+        const cover = (deck.cover && renamed.get(deck.cover)) || deck.cover
+        const dashboard = this.renamedLayout(deck.dashboard, renamed)
+        if (cover !== deck.cover || dashboard !== deck.dashboard) this.rows.updateDeck({ ...deck, cover, dashboard })
+      }
+    })
+  }
+
+  private renamedLayout(dashboard: string | null, renamed: ReadonlyMap<string, string>): string | null {
+    if (!dashboard) return dashboard
+    let layout: unknown
+    try {
+      layout = JSON.parse(dashboard)
+    } catch {
+      return dashboard
+    }
+    const next = JSON.stringify(this.renameLayoutImages(layout, renamed))
+    return next === JSON.stringify(layout) ? dashboard : next
+  }
+
+  /** Notes in each changed document which image (by its content's hash) its names stand for. */
+  private async registerMedia(): Promise<void> {
+    if (!this.media) return
+    for (const id of [...this.mediaStale]) {
+      const loaded = this.docs.get(id)
+      this.mediaStale.delete(id)
+      if (!loaded) continue
+      const known = loaded.doc.getMap('media')
+      const add: [string, string][] = []
+      for (const name of this.referenced(loaded)) {
+        if (known.has(name) || !this.media.has(name)) continue
+        const hash = await this.hash(name)
+        if (hash) add.push([name, hash])
+      }
+      if (add.length) loaded.doc.transact(() => add.forEach(([name, hash]) => known.set(name, hash)), LOCAL)
+      this.mediaStale.delete(id)
+    }
+  }
+
+  /**
+   * Sends the images the target lacks and fetches the ones missing here; whether any arrived. An image whose name
+   * another image has here is kept under a name with its hash, and the document's cards and decks here are pointed
+   * at that name; the change reaches the other devices like an edit.
+   */
+  private async transferMedia(transport: SyncTransport): Promise<boolean> {
+    if (!this.media) {
+      this.mediaWaiting = false
+      return false
+    }
+    let fetched = false
+    let waiting = false
+    for (const loaded of this.deckDocs()) {
+      const known = loaded.doc.getMap<string>('media')
+      const send: [string, string][] = []
+      const fetch: { name: string; as: string; hash: string }[] = []
+      const renamed = new Map<string, string>()
+      const referenced = known.size ? this.referenced(loaded) : new Set<string>()
+      for (const [name, hash] of known.entries()) {
+        if (!referenced.has(name)) continue
+        if (!this.media.has(name)) fetch.push({ name, as: name, hash })
+        else if ((await this.hash(name)) === hash) {
+          if (!this.uploaded.has(`${loaded.id}/${hash}`)) send.push([name, hash])
+        } else {
+          const as = clashFreeName(name, hash)
+          if (this.media.has(as) && (await this.hash(as)) === hash) renamed.set(name, as)
+          else if (!this.media.has(as)) fetch.push({ name, as, hash })
+        }
+      }
+      if (send.length || fetch.length) {
+        const wanted = [...send.map(([, hash]) => hash), ...fetch.map((f) => f.hash)]
+        const there = await transport.hasMedia(loaded.id, wanted)
+        const has = new Map(wanted.map((hash, i) => [hash, there[i]]))
+        for (const [name, hash] of send) {
+          if (!has.get(hash)) {
+            await transport.putMedia(loaded.id, hash, this.media.read(name)!)
+            has.set(hash, true)
+          }
+          this.uploaded.add(`${loaded.id}/${hash}`)
+        }
+        for (const { name, as, hash } of fetch) {
+          const data = has.get(hash) ? await transport.getMedia(loaded.id, hash) : null
+          if (!data || (await sha256(data)) !== hash) {
+            waiting = true
+            continue
+          }
+          this.media.write(as, data)
+          this.hashes.set(as, hash)
+          this.uploaded.add(`${loaded.id}/${hash}`)
+          if (as !== name) renamed.set(name, as)
+          fetched = true
+        }
+      }
+      if (renamed.size) {
+        this.pointAt(loaded, renamed)
+        fetched = true
+      }
+    }
+    this.mediaWaiting = waiting
+    return fetched
+  }
+}

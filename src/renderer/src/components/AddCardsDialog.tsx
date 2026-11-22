@@ -14,7 +14,7 @@ import { useCardTypeSettings } from './CardTypeSettings'
 import { CardTypeIcon } from './CardTypeIcon'
 import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
-import { Modal } from './Modal'
+import { Modal, useDiscardQuestion } from './Modal'
 import { TagInput } from './TagInput'
 
 // loaded when first shown: adding plain cards needs none of it
@@ -78,6 +78,9 @@ export function AddCardsDialog({
   const frontRef = useRef<LexicalEditor | null>(null)
   const run = useRun(notify)
   const ready = front.trim() !== '' && back.trim() !== ''
+  // a card being written; the tags stay from card to card, so they alone are not one
+  const writing = front.trim() !== '' || back.trim() !== '' || variants.length > 0
+  const { close, question } = useDiscardQuestion(writing, onClose, 'this card')
 
   const update = (id: number, change: Partial<Added>): void => setAdded((list) => list.map((a) => (a.id === id ? { ...a, ...change } : a)))
   /**
@@ -134,6 +137,7 @@ export function AddCardsDialog({
           })
         }
         onClose={onClose}
+        writing={writing}
       />
     )
 
@@ -141,12 +145,14 @@ export function AddCardsDialog({
     <Modal
       title="Add cards"
       wide
-      onClose={onClose}
+      onClose={() => close()}
+      keepOpen={writing}
+      notice={question}
       footer={
         <>
           <span className="muted small">{added.length > 0 ? `${plural(added.length, 'card')} added` : `${keys('⌘↵')} adds the card`}</span>
           <span className="spacer" />
-          <button onClick={onClose}>Done</button>
+          <button onClick={() => close()}>Done</button>
           <button type="submit" form={FORM_ID} className="primary" disabled={!ready}>
             Add card
           </button>
@@ -244,15 +250,21 @@ function ReviewTypes({
   notify,
   onBack,
   onSave,
-  onClose
+  onClose,
+  writing
 }: {
   card: Added
   notify: Notify
   onBack: () => void
   onSave: (variants: Variant[]) => void
   onClose: () => void
+  /** The next card is being written behind this view: closing the dialog would lose it too. */
+  writing: boolean
 }) {
   const [variants, setVariants] = useState(card.variants)
+  // changed here, not by AI's types arriving
+  const [changed, setChanged] = useState(false)
+  const { close, question } = useDiscardQuestion(changed || writing, onClose, changed ? 'the changed card types' : 'the card you are writing')
   // AI finished while the review was open: its types join the list, after what was changed here
   useEffect(() => {
     if (card.made) setVariants((now) => [...now, ...card.made!.filter((v) => !now.includes(v))])
@@ -261,10 +273,12 @@ function ReviewTypes({
     <Modal
       title="Card types"
       wide
-      onClose={onClose}
+      onClose={() => close()}
+      keepOpen={changed || writing}
+      notice={question}
       footer={
         <>
-          <button type="button" onClick={onBack}>
+          <button type="button" onClick={() => (changed ? close(onBack) : onBack())}>
             <ArrowLeftIcon size={14} /> Back to adding
           </button>
           <span className="spacer" />
@@ -286,7 +300,16 @@ function ReviewTypes({
         <p className={styles.reviewBack}>{plainText(card.back)}</p>
       </div>
       <Suspense fallback={null}>
-        <VariantsEditor front={card.front} back={card.back} variants={variants} onChange={setVariants} notify={notify} />
+        <VariantsEditor
+          front={card.front}
+          back={card.back}
+          variants={variants}
+          onChange={(next) => {
+            setVariants(next)
+            setChanged(true)
+          }}
+          notify={notify}
+        />
       </Suspense>
     </Modal>
   )
