@@ -140,7 +140,10 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           <Alert className={styles.locked}>
             <AlertDescription className={styles.recoveryBody}>
               <p>
-                BrainSpace keeps no passwords on this device, as it has no keychain to use. Enter{' '}
+                {status.asksAfterStart
+                  ? 'BrainSpace keeps no passwords on this device, as it has no keychain to use.'
+                  : 'The keychain did not give BrainSpace the sync’s keys.'}{' '}
+                Enter{' '}
                 {[status.locked.syncPassword && 'the sync password (or the recovery key)', status.locked.webdavPassword && 'the WebDAV password']
                   .filter(Boolean)
                   .join(' and ')}{' '}

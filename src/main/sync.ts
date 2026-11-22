@@ -155,6 +155,8 @@ export class SyncController {
   private keychainFailed = false
   /** The secrets read from the keychain at start. */
   private readonly secretsLoaded: Promise<void>
+  /** Whether `secretsLoaded` is done: until then nothing is known to be missing. */
+  private secretsRead = false
   /** Writes to the keychain, one after the other. */
   private keychainWrites: Promise<void> = Promise.resolve()
 
@@ -170,7 +172,13 @@ export class SyncController {
       local: stored?.local ?? null
     }
     this.keychain = stored?.keychain === true && !!deps.secrets
-    this.secretsLoaded = this.keychain ? this.loadSecrets() : Promise.resolve()
+    this.secretsRead = !this.keychain
+    this.secretsLoaded = this.keychain
+      ? this.loadSecrets().finally(() => {
+          this.secretsRead = true
+          this.tell()
+        })
+      : Promise.resolve()
     if (!this.keychain) this.persist()
     this.engine = this.makeEngine()
   }
@@ -293,7 +301,7 @@ export class SyncController {
   /** What has to be entered before the target can be used: the secrets were not kept, as there is no keychain. */
   private locked(): SyncStatus['locked'] {
     const { target } = this.config
-    if (!target) return null
+    if (!target || !this.secretsRead) return null
     const syncPassword = !!this.config.encrypted && !this.config.vault
     const webdavPassword = target.kind === 'webdav' && !target.password
     return syncPassword || webdavPassword ? { syncPassword, webdavPassword } : null

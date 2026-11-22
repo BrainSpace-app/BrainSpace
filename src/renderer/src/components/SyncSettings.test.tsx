@@ -111,6 +111,16 @@ describe('the Sync settings', () => {
     expect(host.textContent).toContain('after each start it asks for the sync password')
   })
 
+  it('says so when the keychain did not give the keys', async () => {
+    act(() => root.unmount())
+    api.syncStatus.mockResolvedValue({ ...OFF, target: FOLDER, encrypted: true, state: 'error', lastSync: 1, locked: { syncPassword: true, webdavPassword: false } })
+    root = createRoot(host)
+    act(() => root.render(<SyncSettings notify={() => {}} />))
+    await flush()
+    expect(host.textContent).toContain('The keychain did not give BrainSpace the sync’s keys')
+    expect(host.textContent).not.toContain('no keychain to use')
+  })
+
   it('asks for the password of an encrypted target and sends none for a plain new one', async () => {
     api.syncChooseFolder.mockResolvedValueOnce({ target: FOLDER, exists: true, encrypted: true })
     await click('Choose folder…')

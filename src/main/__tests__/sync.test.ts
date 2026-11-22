@@ -273,6 +273,20 @@ describe('sync in the app', () => {
     expect(JSON.stringify((again.service.settings()[SYNC_SETTING] as { local: unknown }).local)).not.toBe(keptBefore)
   })
 
+  it('asks for nothing while the keychain has not answered yet', async () => {
+    const keychain = new MemorySecrets()
+    const a = device('a', keychain)
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    await a.sync.stop()
+
+    let answer = (): void => {}
+    const slow: SecretStore = { get: (name) => new Promise((resolve) => (answer = () => resolve(keychain.get(name)))), set: (name, value) => keychain.set(name, value), delete: (name) => keychain.delete(name) }
+    const again = device('a', slow)
+    expect(again.sync.status().locked).toBeNull()
+    answer()
+    expect((await again.sync.now()).locked).toBeNull()
+  })
+
   it('moves secrets that older settings hold into a keychain that appears', async () => {
     const a = device('a')
     await a.sync.connect({ target: folder(), password: 'correct horse battery' })
