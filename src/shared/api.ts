@@ -1,6 +1,7 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
+import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -471,10 +472,11 @@ export interface BrainSpaceApi {
   /** Saves the deck with its subdecks (or the chosen cards) as a deck file (.bsdeck). */
   exportDeckFile(deckId: number, options: DeckFileOptions): Promise<ExportResult | null>
   /**
-   * Opens a deck file and shows what importing it would do; nothing changes yet. It asks for the file, or with
-   * `fromFinder` takes the one opened in Finder (null when there is none).
+   * Asks for a file, or with `fromFinder` takes the one opened in Finder (null when there is none). A deck file
+   * comes back as what importing it would do, and nothing changes yet; an Anki package (.apkg, .colpkg) is imported
+   * at once, as with `importApkg`, and its result comes back instead.
    */
-  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | null>
+  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null>
   /** Imports the deck file opened with `openDeckFile`; `onDeckFileProgress` tells how far it is. */
   importDeckFile(token: number, choices: DeckFileChoices): Promise<DeckFileResult>
   /**
@@ -492,6 +494,22 @@ export interface BrainSpaceApi {
   mcpConfigure(change: Partial<McpConfig>): Promise<McpStatus>
   /** Replaces the token; clients need the new one. */
   mcpNewToken(): Promise<McpStatus>
+  syncStatus(): Promise<SyncStatus>
+  /** Asks for the folder to sync through and tells what is in it; null when cancelled. */
+  syncChooseFolder(): Promise<SyncInspect | null>
+  /** Tells what is at a WebDAV address (or in a folder) before connecting. */
+  syncInspect(target: SyncTarget): Promise<SyncInspect>
+  /** Sets sync up and syncs for the first time. */
+  syncConnect(input: SyncConnect): Promise<SyncConnected>
+  syncNow(): Promise<SyncStatus>
+  /** Sets another sync password on an encrypted target; the recovery key and the other devices keep working. */
+  syncChangePassword(password: string): Promise<SyncStatus>
+  /** After a start on a device without a keychain: the sync password (or recovery key), and the WebDAV password where it is asked for. */
+  syncUnlock(input: { password: string | null; webdavPassword: string | null }): Promise<SyncStatus>
+  /** Ends sync on this device; the data here and on the target stays. */
+  syncDisconnect(): Promise<SyncStatus>
+  /** Called when the sync's status changes. Returns the unsubscribe function. */
+  onSyncStatus(handler: (status: SyncStatus) => void): () => void
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */
   windowAction(action: WindowAction): Promise<void>
   /** The folder on disk that holds the Markdown notes. */

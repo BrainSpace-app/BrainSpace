@@ -16,12 +16,14 @@ once there are enough of them (it can be switched off in Settings).
   each one is checked every time it loads, so a faulty plug-in is turned off and never stops the app or its core features
 - Plug-ins that ship in this repository (not part of the app): voice quizzes on macOS using OpenAI (`plugins/dialog`) and card similarity by meaning (`plugins/embeddings`)
 - An optional MCP server for external AI assistants, enabled in Settings
+- Optional sync across devices through a cloud folder (iCloud Drive, Dropbox, …) or WebDAV, end-to-end encrypted with a
+  sync password if you set one ([how it works](docs/usage.md#sync-across-devices))
 
 Not yet supported: filtered decks, preview mode and the load balancer.
 
 ## Plug-ins
 
-Plug-ins are installed from the plug-in manager (sidebar › Plug-ins) from a `.bsplugin` file or a folder; the manager
+Plug-ins are installed from the plug-in manager (Settings › Plug-ins) from a `.bsplugin` file or a folder; the manager
 shows what a plug-in says it does and asks for confirmation before anything is installed or run. A plug-in's script
 runs in its own process, its settings and files are in their own folder, and every time a plug-in loads it is checked,
 so a plug-in that crashes, hangs or breaks studying, cards, the deck list, import/export or the database is turned off

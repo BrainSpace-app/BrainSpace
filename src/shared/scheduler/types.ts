@@ -106,3 +106,45 @@ export function reviewState(fields: Partial<Omit<ReviewState, 'kind'>> = {}): Re
 export function relearnState(learning: LearnState, review: ReviewState): RelearnState {
   return { kind: 'relearning', learning, review }
 }
+
+type Shape = Record<string, unknown>
+
+const isShape = (value: unknown): value is Shape => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const numbers = (value: Shape, keys: string[]): boolean => keys.every((key) => isNumber(value[key]))
+
+const isMemoryState = (value: unknown): boolean => value === null || (isShape(value) && numbers(value, ['stability', 'difficulty']))
+const isLearnState = (value: unknown): value is LearnState =>
+  isShape(value) && value.kind === 'learning' && numbers(value, ['remainingSteps', 'scheduledSecs', 'elapsedSecs']) && isMemoryState(value.memoryState ?? null)
+const isReviewState = (value: unknown): value is ReviewState =>
+  isShape(value) &&
+  value.kind === 'review' &&
+  numbers(value, ['scheduledDays', 'elapsedDays', 'easeFactor', 'lapses']) &&
+  typeof value.leeched === 'boolean' &&
+  isMemoryState(value.memoryState ?? null)
+
+export function isCardState(value: unknown): value is CardState {
+  if (!isShape(value)) return false
+  switch (value.kind) {
+    case 'new':
+      return isNumber(value.position)
+    case 'learning':
+      return isLearnState(value)
+    case 'review':
+      return isReviewState(value)
+    case 'relearning':
+      return isLearnState(value.learning) && isReviewState(value.review)
+    default:
+      return false
+  }
+}
+
+/** The card state stored as JSON, or null when it is not one. */
+export function parseCardState(json: string): CardState | null {
+  try {
+    const value: unknown = JSON.parse(json)
+    return isCardState(value) ? value : null
+  } catch {
+    return null
+  }
+}

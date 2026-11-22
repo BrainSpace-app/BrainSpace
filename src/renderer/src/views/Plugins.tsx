@@ -60,24 +60,18 @@ export function Plugins({ notify }: { notify: Notify }) {
   const message = result && installMessage(result)
 
   return (
-    <div className="page">
-      <header className="page-header">
-        <h1>
-          Plug-ins <HelpLink to="plugins" label="About plug-ins" />
-        </h1>
+    <div className={styles.root}>
+      <div className={styles.toolbar}>
         <div className={styles.headerActions}>
-          <Button variant="outline" disabled={installing} onClick={() => install(false)}>
+          <Button variant="outline" size="sm" disabled={installing} onClick={() => install(false)}>
             <FileUpIcon /> Install from file…
           </Button>
-          <Button variant="outline" disabled={installing} onClick={() => install(true)}>
+          <Button variant="outline" size="sm" disabled={installing} onClick={() => install(true)}>
             <FolderUpIcon /> Install from folder…
           </Button>
         </div>
-      </header>
-      <p className={`muted ${styles.intro}`}>
-        Plug-ins add features to BrainSpace. Each one is checked every time it loads, and one that crashes or breaks
-        the app is turned off, with the reason shown here.
-      </p>
+        <HelpLink to="plugins" label="About plug-ins" />
+      </div>
 
       {result && message && (
         <Alert variant={message.ok ? 'default' : 'destructive'} className={styles.result}>
