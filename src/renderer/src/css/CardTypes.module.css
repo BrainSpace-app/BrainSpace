@@ -176,7 +176,7 @@
 .verdictBox .wrong { color: var(--again); }
 .feedback { color: var(--text); font-weight: 400; }
 .nextButton { padding-inline: 1.3333rem; }
-.otherRating { flex-basis: 100%; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.82rem; cursor: pointer; }
+.otherRating { flex-basis: 100%; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.82rem; }
 .otherRating:hover { color: var(--text); text-decoration: underline; }
 .suggestedRating { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 
@@ -191,7 +191,7 @@ th.colTypes { width: 9.3333rem; }
 .previewButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
 .previewButton {
   display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3333rem 0.8rem; border: 1px solid var(--border); border-radius: 99px;
-  background: var(--surface); color: var(--muted); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+  background: var(--surface); color: var(--muted); font: inherit; font-size: 0.85rem; font-weight: 600;
 }
 .previewButton:hover { color: var(--accent); border-color: var(--accent); }
 .previewOn, .previewOn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
