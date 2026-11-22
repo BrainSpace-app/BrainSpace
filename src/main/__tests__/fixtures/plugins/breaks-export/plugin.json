@@ -1,0 +1,14 @@
+{
+  "id": "breaks-export",
+  "name": "Breaks its export",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": [],
+  "exportFormats": [
+    {
+      "id": "x",
+      "label": "X",
+      "extension": "x"
+    }
+  ]
+}

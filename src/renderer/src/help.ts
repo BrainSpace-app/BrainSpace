@@ -4,7 +4,7 @@ import { acceleratorLabel, MENU_LABELS, SHORTCUTS, shortcutFor } from '../../sha
 // The help pages: Markdown files in docs/help, bundled into the app so that they work offline.
 
 /** The pages in the order of the help's contents. */
-const ORDER = ['getting-started', 'studying', 'decks', 'editor', 'card-types', 'notes', 'card-graph', 'shortcuts', 'data', 'ai', 'troubleshooting']
+const ORDER = ['getting-started', 'studying', 'decks', 'editor', 'card-types', 'notes', 'card-graph', 'shortcuts', 'data', 'ai', 'plugins', 'troubleshooting']
 
 const files = import.meta.glob<string>('../../../docs/help/*.md', { query: '?raw', import: 'default', eager: true })
 
@@ -79,8 +79,8 @@ export function findHelp(to: string): { topic: HelpTopic; section?: HelpSection 
 /** The menu's shortcuts as a Markdown table, from the menu's own definitions. */
 export function menuShortcuts(mac: boolean): string {
   const rows = (Object.keys(SHORTCUTS) as (keyof typeof SHORTCUTS)[])
-    // reloading and the developer tools are only in development builds; the dialog mode is macOS only
-    .filter((action) => action !== 'reload' && action !== 'devTools' && (mac || action !== 'talk'))
+    // reloading and the developer tools are only in development builds
+    .filter((action) => action !== 'reload' && action !== 'devTools')
     .map((action) => `| [[${shortcutFor(action, mac)}]] | ${MENU_LABELS[action].replace('…', '')} |`)
   return ['| Shortcut | What it does |', '| --- | --- |', ...rows].join('\n')
 }

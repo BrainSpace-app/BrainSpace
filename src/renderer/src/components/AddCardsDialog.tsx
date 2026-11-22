@@ -7,6 +7,7 @@ import type { DeckInfo } from '../../../shared/api'
 import { plainText, typesToGenerate, type Variant } from '../../../shared/cardTypes'
 import { useRun } from '../hooks'
 import { keys } from '../platform'
+import { usePluginProvides } from '../plugins/info'
 import { useSetting } from '../settings'
 import { errorMessage, plural, type Notify } from '../util'
 import { useCardTypeSettings } from './CardTypeSettings'
@@ -64,7 +65,8 @@ export function AddCardsDialog({
   const [prefs, setPrefs] = useSetting('addCards', readPrefs)
   const [cardTypes, changeCardTypes] = useCardTypeSettings()
   // the switch in Settings › Card types; off, the dialog shows no card types at all
-  const ai = cardTypes.on && cardTypes.autoAi
+  const canSuggest = usePluginProvides('cards.suggestVariants')
+  const ai = cardTypes.on && cardTypes.autoAi && canSuggest
   const [deckId, setDeckId] = useState(initialDeckId)
   const [front, setFront] = useState('')
   const [back, setBack] = useState('')
@@ -160,8 +162,8 @@ export function AddCardsDialog({
             <SlidersHorizontalIcon size={14} /> Advanced
           </button>
         </div>
-        {cardTypes.on && (
-          <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with your Claude Code subscription">
+        {cardTypes.on && canSuggest && (
+          <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with the AI plug-in">
             <SparklesIcon size={15} />
             Automatically add other card types
             <input type="checkbox" checked={ai} onChange={(e) => changeCardTypes({ autoAi: e.target.checked })} />

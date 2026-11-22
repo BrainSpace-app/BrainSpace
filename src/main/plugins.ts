@@ -2,40 +2,26 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
+import { parseManifest, type PluginManifest } from '../shared/plugins'
+
+export type { EmbeddingMethod, PluginManifest } from '../shared/plugins'
+export { parseManifest }
 
 // Plug-ins: optional parts installed into <data dir>/plugins/<id>/, so that the app itself stays small (see
-// specs/embedding-plugin.md). A plug-in is a process, not code loaded into the app: the app's own runtime (Bun,
-// process.execPath) runs the plug-in's main script, and they talk in JSON lines over stdin and stdout. Native
+// specs/plugins.md and specs/embedding-plugin.md). A plug-in's script is a process, not code loaded into the app: the
+// app's own runtime (Bun, process.execPath) runs it, and they talk in JSON lines over stdin and stdout. Native
 // modules and models stay out of the main process, the window stays responsive while a plug-in computes, and a
 // crash only ends the plug-in. No Electrobun import: the tests run a fake plug-in in Node.
 //
 // Protocol, one JSON object per line:
-//   app → plug-in   { id, op: "status" | "prepare" | "embed", method, texts? }
-//   plug-in → app   { id, progress: { done, total } }   while preparing (downloading a model), any number of times
-//                   { id, result }                        status: { ready }, prepare: {}, embed: { vectors }
-//                   { id, error }                         the request failed; the plug-in keeps running
+//   app → plug-in   { id, op: "call", name, args }          any hook or request of the plug-in (src/shared/pluginBackend.ts)
+//                   { id, op: "status" | "prepare" | "embed", method, texts? }   the embedding methods' requests
+//                   { reply, result } | { reply, error }    the answer to a request of the plug-in
+//   plug-in → app   { id, progress: { done, total } }       while working, any number of times
+//                   { id, result }                           the answer; `{ id, error }` when the request failed
+//                   { id, host, args }                       the plug-in asks the app for something (answered with `reply`)
+//                   { event, payload }                       the plug-in tells the app, and its window module, something
 // `vectors` are base64 strings of little-endian Float32 values, one per text, normalized to length 1.
-
-/** A way to turn cards into vectors that a plug-in offers. */
-export interface EmbeddingMethod {
-  id: string
-  /** For the method picker, e.g. "Meaning (Sentence-BERT)". */
-  label: string
-  /** What it embeds; only text for now. */
-  input: 'text'
-  /** What preparing it downloads, in bytes (0 for nothing), to ask before. */
-  download: number
-}
-
-/** plugin.json */
-export interface PluginManifest {
-  id: string
-  name: string
-  version: string
-  /** The script the runtime runs, relative to the plug-in's folder. */
-  main: string
-  methods: EmbeddingMethod[]
-}
 
 export interface InstalledPlugin {
   manifest: PluginManifest
@@ -47,22 +33,17 @@ export interface Progress {
   total: number
 }
 
-const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
+const KEPT_VARIABLES =
+  /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_.*|TZ|TMPDIR|TMP|TEMP|USERPROFILE|APPDATA|LOCALAPPDATA|SystemRoot|SystemDrive|windir|ComSpec|PATHEXT|USERNAME|COMPUTERNAME|HOMEDRIVE|HOMEPATH|ProgramData|ProgramFiles|OS|XDG_.*|(HTTP|HTTPS|NO)_PROXY|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|DISPLAY|WAYLAND_DISPLAY|BRAINSPACE_.*)$/i
 
-/** The manifest, or an error saying what is wrong with it. */
-export function parseManifest(json: unknown): PluginManifest {
-  const m = json as Partial<PluginManifest> | null
-  if (!m || typeof m !== 'object') throw new Error('plugin.json is not an object')
-  if (!isText(m.id) || !/^[a-z0-9][a-z0-9-]*$/.test(m.id)) throw new Error('plugin.json needs an id of a-z, 0-9 and -')
-  if (!isText(m.name) || !isText(m.version) || !isText(m.main)) throw new Error('plugin.json needs a name, version and main')
-  if (!Array.isArray(m.methods)) throw new Error('plugin.json needs methods')
-  for (const method of m.methods) {
-    if (!isText(method?.id) || !isText(method.label) || method.input !== 'text' || !(method.download >= 0)) {
-      throw new Error('Each method in plugin.json needs an id, a label, input "text" and a download size')
-    }
-  }
-  return { id: m.id, name: m.name, version: m.version, main: m.main, methods: m.methods }
+/** What a plug-in's script gets of the environment: no tokens or keys. Hygiene, not a sandbox: the script is an ordinary program with the user's rights. */
+export function pluginEnvironment(env: Record<string, string | undefined>, extra: Record<string, string> = {}): Record<string, string> {
+  const kept: Record<string, string> = {}
+  for (const [name, value] of Object.entries(env)) if (value !== undefined && KEPT_VARIABLES.test(name)) kept[name] = value
+  return { ...kept, ...extra }
 }
+
+const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 
 /**
  * The plug-ins installed in `dir`: each folder with a valid plugin.json whose main script is inside it. Broken
@@ -77,8 +58,11 @@ export function findPlugins(dir: string): { plugins: InstalledPlugin[]; problems
     const folder = join(dir, entry.name)
     try {
       const manifest = parseManifest(JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8')))
-      const main = resolve(folder, manifest.main)
-      if (!main.startsWith(resolve(folder) + sep) || !existsSync(main)) throw new Error(`main script ${manifest.main} is missing`)
+      for (const [what, file] of [['main script', manifest.main], ['ui module', manifest.ui]] as const) {
+        if (!file) continue
+        const path = resolve(folder, file)
+        if (!path.startsWith(resolve(folder) + sep) || !existsSync(path)) throw new Error(`${what} ${file} is missing`)
+      }
       plugins.push({ manifest, dir: folder })
     } catch (e) {
       problems.push(`${entry.name}: ${e instanceof Error ? e.message : String(e)}`)
@@ -92,6 +76,7 @@ interface Pending {
   reject: (error: Error) => void
   onProgress?: (progress: Progress) => void
   timer: ReturnType<typeof setTimeout>
+  timeoutMs: number
 }
 
 export interface PluginProcessOptions {
@@ -99,8 +84,21 @@ export interface PluginProcessOptions {
   runtime?: string
   /** How long a request may go without an answer or progress. */
   timeoutMs?: number
-  /** A plug-in without requests for this long is stopped; the next request starts it again. */
+  /** A plug-in without requests for this long is stopped; the next request starts it again. 0: never. */
   idleMs?: number
+  /** Added to the environment the plug-in's script runs in. */
+  env?: Record<string, string>
+  /** Answers what the plug-in asks of the app (`host` messages). */
+  onHost?: (name: string, args: unknown[]) => unknown
+  /** What the plug-in tells the app. */
+  onEvent?: (name: string, payload: unknown) => void
+  /** The process ended without being stopped, e.g. crashed; with why. */
+  onEnded?: (reason: string) => void
+}
+
+export interface CallOptions {
+  onProgress?: (progress: Progress) => void
+  timeoutMs?: number
 }
 
 // a plug-in that holds a model takes much memory (the Sentence-BERT one about 800 MB): it stops after a minute
@@ -116,13 +114,24 @@ export class PluginProcess {
   private lastId = 0
   private stderr: string[] = []
   private idleTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly o: Required<PluginProcessOptions>
+  private readonly o: Required<Pick<PluginProcessOptions, 'runtime' | 'timeoutMs' | 'idleMs'>> & PluginProcessOptions
 
   constructor(
     readonly plugin: InstalledPlugin,
     options: PluginProcessOptions = {}
   ) {
-    this.o = { runtime: process.execPath, ...DEFAULTS, ...options }
+    // an option given as undefined (e.g. no runtime chosen) leaves the default
+    const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined))
+    this.o = { runtime: process.execPath, ...DEFAULTS, ...given }
+  }
+
+  get running(): boolean {
+    return this.child !== null
+  }
+
+  /** Runs one of the plug-in's own functions (a hook, or a request of its window module) and gives its result. */
+  call(name: string, args: unknown[] = [], options: CallOptions = {}): Promise<unknown> {
+    return this.request({ op: 'call', name, args }, options.onProgress, options.timeoutMs)
   }
 
   /** Whether the method's model is there, so that using it downloads nothing. */
@@ -147,21 +156,28 @@ export class PluginProcess {
     return vectors.map(decodeVector)
   }
 
+  /** Starts the process if it is not running, e.g. to check that it starts. */
+  ensureStarted(): void {
+    this.start()
+  }
+
   stop(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
-    this.child?.kill()
+    const child = this.child
     this.child = null
+    child?.kill()
     this.failAll(new Error(`${this.plugin.manifest.name} was stopped`))
   }
 
-  private request(message: Record<string, unknown>, onProgress?: (progress: Progress) => void): Promise<unknown> {
+  private request(message: Record<string, unknown>, onProgress?: (progress: Progress) => void, timeoutMs?: number): Promise<unknown> {
     const child = this.start()
     const id = ++this.lastId
     if (this.idleTimer) clearTimeout(this.idleTimer)
     return new Promise((resolve, reject) => {
-      const timer = this.timeout(id)
-      this.pending.set(id, { resolve, reject, onProgress, timer })
+      const ms = timeoutMs ?? this.o.timeoutMs
+      const timer = this.timeout(id, ms)
+      this.pending.set(id, { resolve, reject, onProgress, timer, timeoutMs: ms })
       child.stdin!.write(JSON.stringify({ id, ...message }) + '\n')
     })
   }
@@ -169,11 +185,11 @@ export class PluginProcess {
   private restartTimers(): void {
     for (const [id, pending] of this.pending) {
       clearTimeout(pending.timer)
-      pending.timer = this.timeout(id)
+      pending.timer = this.timeout(id, pending.timeoutMs)
     }
   }
 
-  private timeout(id: number): ReturnType<typeof setTimeout> {
+  private timeout(id: number, ms: number): ReturnType<typeof setTimeout> {
     return setTimeout(() => {
       const p = this.pending.get(id)
       if (!p) return
@@ -181,13 +197,17 @@ export class PluginProcess {
       p.reject(new Error(`${this.plugin.manifest.name} did not answer in time`))
       // it may be stuck: the next request starts it afresh
       this.restartLater()
-    }, this.o.timeoutMs)
+    }, ms)
   }
 
   private start(): ChildProcess {
     if (this.child) return this.child
-    const main = join(this.plugin.dir, this.plugin.manifest.main)
-    const child = spawn(this.o.runtime, [main], { cwd: this.plugin.dir, stdio: ['pipe', 'pipe', 'pipe'] })
+    const main = join(this.plugin.dir, this.plugin.manifest.main ?? '')
+    const child = spawn(this.o.runtime, [main], {
+      cwd: this.plugin.dir,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: pluginEnvironment(process.env, this.o.env)
+    })
     this.child = child
     this.stderr = []
     createInterface({ input: child.stdout }).on('line', (line) => this.receive(line))
@@ -198,7 +218,9 @@ export class PluginProcess {
       if (this.child !== child) return
       this.child = null
       const detail = this.stderr.length ? `: ${this.stderr.join(' / ')}` : ''
-      this.failAll(new Error(`${this.plugin.manifest.name} ${reason}${detail}`))
+      const message = `${this.plugin.manifest.name} ${reason}${detail}`
+      this.failAll(new Error(message))
+      this.o.onEnded?.(message)
     }
     child.on('error', (e) => ended(`could not start (${e.message})`))
     child.on('exit', (code, signal) => ended(`ended (${signal ?? `code ${code}`})`))
@@ -208,13 +230,15 @@ export class PluginProcess {
   }
 
   private receive(line: string): void {
-    let message: { id?: unknown; progress?: Progress; result?: unknown; error?: unknown }
+    let message: { id?: unknown; progress?: Progress; result?: unknown; error?: unknown; host?: unknown; args?: unknown; event?: unknown; payload?: unknown }
     try {
       message = JSON.parse(line) as typeof message
     } catch {
       return // not protocol: e.g. a library's log line
     }
     if (!message || typeof message !== 'object') return
+    if (isText(message.event)) return this.tell(message.event, message.payload)
+    if (isText(message.host) && typeof message.id === 'number') return void this.answerHost(message.id, message.host, Array.isArray(message.args) ? message.args : [])
     const p = typeof message.id === 'number' ? this.pending.get(message.id) : undefined
     if (!p) return
     if (message.progress) {
@@ -230,8 +254,30 @@ export class PluginProcess {
     if (!this.pending.size) this.idleLater()
   }
 
+  /** What the plug-in tells the app must never throw into the process's output stream. */
+  private tell(name: string, payload: unknown): void {
+    try {
+      this.o.onEvent?.(name, payload)
+    } catch (e) {
+      console.error(`${this.plugin.manifest.id}: handling ${name} failed`, e)
+    }
+  }
+
+  private async answerHost(id: number, name: string, args: unknown[]): Promise<void> {
+    let reply: Record<string, unknown>
+    try {
+      if (!this.o.onHost) throw new Error('The app does not answer plug-ins here')
+      reply = { reply: id, result: (await this.o.onHost(name, args)) ?? null }
+    } catch (e) {
+      reply = { reply: id, error: e instanceof Error ? e.message : String(e) }
+    }
+    // the plug-in may have ended while the app was working on its question
+    this.child?.stdin?.write(JSON.stringify(reply) + '\n')
+  }
+
   private idleLater(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer)
+    if (!this.o.idleMs) return
     this.idleTimer = setTimeout(() => this.stop(), this.o.idleMs)
     this.idleTimer.unref?.()
   }

@@ -1,0 +1,351 @@
+// Plug-ins: what a plug-in's manifest (plugin.json) says, which parts of the app it may extend, and what the app tells
+// the user about it. Shared by the main process (which runs and checks plug-ins) and the window (which shows them).
+
+/** The version of the plug-in interface a plug-in is written for. */
+export const PLUGIN_API = 1
+
+/** Where a plug-in can hook in, with what the manager says about it. */
+export const EXTENSION_POINTS = {
+  // the window: a plug-in's module registers these when it loads
+  page: 'A page of its own, for example a new study mode',
+  nav: 'An entry in the sidebar',
+  panel: 'A panel beside the page, opened from the top bar',
+  'dashboard.block': 'A block on the deck dashboard',
+  'deck.action': 'A button on the deck dashboard',
+  'deck.menu': 'An item in the menu of a deck',
+  'card.menu': 'An item in the menu of a card',
+  'editor.toolbar': 'A tool in the card editor’s toolbar',
+  'card.render': 'Changes how a card is shown',
+  settings: 'A settings section of its own',
+  // the main process: a plug-in's script answers these
+  'study.beforeAnswer': 'Is told before an answer is recorded',
+  'study.afterAnswer': 'Is told after an answer was recorded',
+  'study.outcome': 'Adjusts what the scheduler decides after an answer',
+  'study.judgeTypedAnswer': 'Judges typed answers that are not an exact match',
+  'cards.suggestVariants': 'Suggests card types for a card',
+  'import.format': 'Imports cards from a file format',
+  'export.format': 'Exports cards to a file format',
+  'mcp.tool': 'Adds tools to the MCP server',
+  'graph.method': 'Compares cards in the card graph'
+} as const
+
+export type ExtensionPoint = keyof typeof EXTENSION_POINTS
+
+export const isExtensionPoint = (value: unknown): value is ExtensionPoint =>
+  typeof value === 'string' && Object.hasOwn(EXTENSION_POINTS, value)
+
+/** What a plug-in says it does on the machine. These are declarations for the user to read, not limits: BrainSpace does not enforce or check them. */
+export const PERMISSIONS = {
+  cards: 'Says it reads and changes your decks and cards',
+  network: 'Says it connects to the internet',
+  files: 'Says it reads and writes files on this computer',
+  programs: 'Says it runs other programs on this computer'
+} as const
+
+export type Permission = keyof typeof PERMISSIONS
+
+/** A tool a plug-in adds to the MCP server; its arguments are plain values. */
+export interface McpToolSpec {
+  name: string
+  description: string
+  /** Argument name → type; `?` after the type makes it optional, e.g. "number?". */
+  arguments: Record<string, { type: 'string' | 'number' | 'boolean'; description: string; optional?: boolean }>
+}
+
+export interface ImportFormat {
+  id: string
+  label: string
+  /** File extensions without the dot. */
+  extensions: string[]
+}
+
+export interface ExportFormat {
+  id: string
+  label: string
+  extension: string
+}
+
+/** A way to turn cards into vectors for the card graph (the "Meaning" plug-in). */
+export interface EmbeddingMethod {
+  id: string
+  /** For the method picker, e.g. "Meaning (Sentence-BERT)". */
+  label: string
+  /** What it embeds; only text for now. */
+  input: 'text'
+  /** What preparing it downloads, in bytes (0 for nothing), to ask before. */
+  download: number
+}
+
+/** plugin.json */
+export interface PluginManifest {
+  id: string
+  name: string
+  version: string
+  author: string
+  description: string
+  /** The plug-in interface the plug-in is written for. */
+  api: number
+  /** The script run in its own process, relative to the plug-in's folder. */
+  main?: string
+  /** The module the window loads, and its styles. */
+  ui?: string
+  styles?: string
+  /** What the plug-in hooks into. */
+  extends: ExtensionPoint[]
+  permissions: Permission[]
+  mcpTools: McpToolSpec[]
+  importFormats: ImportFormat[]
+  exportFormats: ExportFormat[]
+  methods: EmbeddingMethod[]
+  /** Stays running when idle; else it is stopped after a minute without requests. */
+  keepAlive: boolean
+}
+
+const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const list = (v: unknown, what: string): unknown[] => {
+  if (v === undefined) return []
+  if (!Array.isArray(v)) throw new Error(`plugin.json: ${what} must be a list`)
+  return v
+}
+
+export const PLUGIN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+const NAME = /^[a-z][a-z0-9_]{0,39}$/
+
+/** A relative path that stays inside the plug-in's folder. */
+const relativePath = (value: unknown, what: string): string => {
+  if (!isText(value)) throw new Error(`plugin.json: ${what} must be a file name`)
+  if (value.startsWith('/') || /^[a-z]:/i.test(value) || value.split(/[\\/]/).includes('..')) {
+    throw new Error(`plugin.json: the ${what} script must stay inside the plug-in’s folder`)
+  }
+  return value
+}
+
+/** The manifest, or an error saying what is wrong with it. */
+export function parseManifest(json: unknown): PluginManifest {
+  if (!isObject(json)) throw new Error('plugin.json is not an object')
+  const m = json
+  if (!isText(m.id) || !PLUGIN_ID.test(m.id)) throw new Error('plugin.json needs an id of a-z, 0-9 and - (at most 40 characters)')
+  if (!isText(m.name) || !isText(m.version)) throw new Error('plugin.json needs a name and a version')
+  const api = m.api === undefined ? PLUGIN_API : m.api
+  if (typeof api !== 'number' || !Number.isInteger(api) || api < 1) throw new Error('plugin.json: api must be a whole number')
+  if (api > PLUGIN_API) throw new Error(`This plug-in needs a newer BrainSpace (plug-in interface ${api}, this one has ${PLUGIN_API})`)
+
+  const main = m.main === undefined ? undefined : relativePath(m.main, 'main')
+  const ui = m.ui === undefined ? undefined : relativePath(m.ui, 'ui')
+  const styles = m.styles === undefined ? undefined : relativePath(m.styles, 'styles')
+  if (!main && !ui) throw new Error('plugin.json needs a main script, a ui module, or both')
+
+  const extendsList = list(m.extends, 'extends').map((point) => {
+    if (!isExtensionPoint(point)) throw new Error(`plugin.json: “${String(point)}” is not a part of the app a plug-in can extend`)
+    return point
+  })
+  const permissions = list(m.permissions, 'permissions').map((p) => {
+    if (typeof p !== 'string' || !Object.hasOwn(PERMISSIONS, p)) throw new Error(`plugin.json: unknown permission “${String(p)}”`)
+    return p as Permission
+  })
+
+  const mcpTools = list(m.mcpTools, 'mcpTools').map((raw): McpToolSpec => {
+    if (!isObject(raw) || !isText(raw.name) || !NAME.test(raw.name) || !isText(raw.description)) {
+      throw new Error('plugin.json: each MCP tool needs a name (a-z, 0-9, _) and a description')
+    }
+    const args: McpToolSpec['arguments'] = {}
+    for (const [key, spec] of Object.entries(isObject(raw.arguments) ? raw.arguments : {})) {
+      if (!NAME.test(key) || !isObject(spec) || !['string', 'number', 'boolean'].includes(spec.type as string) || !isText(spec.description)) {
+        throw new Error(`plugin.json: the argument “${key}” of the MCP tool “${raw.name}” needs a type and a description`)
+      }
+      args[key] = { type: spec.type as 'string' | 'number' | 'boolean', description: spec.description, optional: spec.optional === true }
+    }
+    return { name: raw.name, description: raw.description, arguments: args }
+  })
+  const importFormats = list(m.importFormats, 'importFormats').map((raw): ImportFormat => {
+    if (!isObject(raw) || !isText(raw.id) || !isText(raw.label) || !Array.isArray(raw.extensions) || !raw.extensions.every(isText)) {
+      throw new Error('plugin.json: each import format needs an id, a label and extensions')
+    }
+    return { id: raw.id, label: raw.label, extensions: raw.extensions.map((e) => e.replace(/^\./, '').toLowerCase()) }
+  })
+  const exportFormats = list(m.exportFormats, 'exportFormats').map((raw): ExportFormat => {
+    if (!isObject(raw) || !isText(raw.id) || !isText(raw.label) || !isText(raw.extension)) {
+      throw new Error('plugin.json: each export format needs an id, a label and an extension')
+    }
+    return { id: raw.id, label: raw.label, extension: raw.extension.replace(/^\./, '').toLowerCase() }
+  })
+  const methods = list(m.methods, 'methods').map((raw): EmbeddingMethod => {
+    if (!isObject(raw) || !isText(raw.id) || !isText(raw.label) || raw.input !== 'text' || typeof raw.download !== 'number' || !(raw.download >= 0)) {
+      throw new Error('Each method in plugin.json needs an id, a label, input "text" and a download size')
+    }
+    return { id: raw.id, label: raw.label, input: 'text', download: raw.download }
+  })
+
+  // what a plug-in offers implies what it extends, so that the manager always shows the whole of it
+  const implied: ExtensionPoint[] = [
+    ...(mcpTools.length ? (['mcp.tool'] as const) : []),
+    ...(importFormats.length ? (['import.format'] as const) : []),
+    ...(exportFormats.length ? (['export.format'] as const) : []),
+    ...(methods.length ? (['graph.method'] as const) : [])
+  ]
+  if (methods.length && !main) throw new Error('plugin.json: methods need a main script')
+  if (mcpTools.length && !main) throw new Error('plugin.json: MCP tools need a main script')
+
+  return {
+    id: m.id,
+    name: m.name,
+    version: m.version,
+    author: typeof m.author === 'string' ? m.author : '',
+    description: typeof m.description === 'string' ? m.description : '',
+    api,
+    main,
+    ui,
+    styles,
+    extends: [...new Set([...extendsList, ...implied])],
+    permissions: [...new Set(permissions)],
+    mcpTools,
+    importFormats,
+    exportFormats,
+    methods,
+    keepAlive: m.keepAlive === true
+  }
+}
+
+/** One step of the checks a plug-in goes through each time it loads. */
+export type CheckStepName = 'manifest' | 'process' | 'core' | 'window'
+
+export interface CheckStep {
+  name: CheckStepName
+  ok: boolean
+  /** What failed, in words for the user. */
+  error?: string
+  ms: number
+}
+
+export interface PluginCheck {
+  /** When the check ended (epoch ms). */
+  at: number
+  ok: boolean
+  steps: CheckStep[]
+  /** Why the plug-in was turned off, when it was. */
+  error?: string
+}
+
+export const CHECK_STEP_LABELS: Record<CheckStepName, string> = {
+  manifest: 'Plug-in file is valid',
+  process: 'Starts without crashing',
+  core: 'Studying, cards, decks, import/export and the database still work',
+  window: 'The window loads it without crashing'
+}
+
+/** Where a plug-in is: the manager's status column. */
+export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled'
+
+/** What the window knows about an installed plug-in. */
+export interface PluginInfo {
+  id: string
+  name: string
+  version: string
+  author: string
+  description: string
+  extends: ExtensionPoint[]
+  permissions: Permission[]
+  /** The user's switch. */
+  enabled: boolean
+  status: PluginStatus
+  /** The result of the latest check, null before the first. */
+  check: PluginCheck | null
+  /** Errors the plug-in caused while it ran, the latest last. */
+  runtimeErrors: string[]
+  mcpTools: string[]
+  importFormats: ImportFormat[]
+  exportFormats: ExportFormat[]
+  hasUi: boolean
+  hasBackend: boolean
+}
+
+/** What the window loads for a plug-in that passed the checks. */
+export interface PluginUiSource {
+  id: string
+  version: string
+  /** The module's address, served by the app on this computer. */
+  module: string
+  styles: string | null
+  extends: ExtensionPoint[]
+}
+
+/** A plug-in that was turned off, for the note the user gets. */
+export interface PluginNotice {
+  id: string
+  name: string
+  /** Why, in words for the user. */
+  reason: string
+  at: number
+}
+
+/** The ways a window module and the app talk about plug-ins; event names of main → window. */
+export const PLUGIN_EVENTS = {
+  changed: 'plugins:changed',
+  notice: 'plugins:notice',
+  /** { id, name, payload } from a plug-in's script to its window module. */
+  message: 'plugins:message'
+} as const
+
+/** The answers a plug-in's script gives to the hooks of the study flow. */
+export interface AnswerEvent {
+  cardId: number
+  deckId: number
+  rating: number
+  takenMs: number
+}
+
+/** What the scheduler decided after an answer; `study.outcome` may adjust it. */
+export interface AnswerOutcome {
+  cardId: number
+  /** When the card is due next, epoch ms. */
+  due: number
+  /** Days until due, for cards in review. */
+  intervalDays: number | null
+}
+
+/** A plug-in's import: cards to add. */
+export interface PluginImport {
+  /** The deck to add them to, by path; null: the deck the user chose. */
+  deck?: string | null
+  cards: { front: string; back: string; tags?: string }[]
+}
+
+/** A plug-in's export: the file's content. */
+export interface PluginExport {
+  /** UTF-8 text, or base64 when `base64` is set. */
+  content: string
+  base64?: boolean
+}
+
+/** What installing or updating a plug-in came to. */
+export interface InstallResult {
+  id: string
+  name: string
+  version: string
+  /** It replaced an installed version. */
+  updated: boolean
+  previousVersion: string | null
+  /** It passed the checks and is on. When not: it is off (a new plug-in) or the old version is back (an update). */
+  ok: boolean
+  error?: string
+}
+
+/** A plug-in unpacked for the user to look at before it is installed; nothing of it has run. */
+export interface InstallPreview {
+  /** Names the unpacked folder when it is installed or discarded. */
+  token: string
+  id: string
+  name: string
+  version: string
+  author: string
+  description: string
+  permissions: Permission[]
+  extends: ExtensionPoint[]
+  hasBackend: boolean
+  hasUi: boolean
+  /** The installed version this would replace; null for a new plug-in. */
+  installed: { version: string; permissions: Permission[] } | null
+  /** Declared now but not by the installed version; all of them for a new plug-in. */
+  newPermissions: Permission[]
+}

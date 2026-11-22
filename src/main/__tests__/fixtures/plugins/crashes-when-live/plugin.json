@@ -1,0 +1,9 @@
+{
+  "id": "crashes-when-live",
+  "name": "Crashes when live",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": [
+    "study.afterAnswer"
+  ]
+}

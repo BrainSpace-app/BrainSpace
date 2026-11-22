@@ -47,6 +47,19 @@ describe('GraphMethods', () => {
     ])
   })
 
+  it('offers the methods of a plug-in only while the plug-in manager has it on', async () => {
+    install()
+    let on = false
+    methods = new GraphMethods(join(dir, 'plugins'), cache, {}, () => on)
+    expect((await methods.list()).map((m) => m.id)).toEqual([WORDS])
+    add('Hund', 'dog')
+    const off = await methods.graph(service, null, 'fake-embeddings/fake')
+    expect(off.method).toBe(WORDS)
+    expect(off.notice).toContain('not installed')
+    on = true
+    expect((await methods.list()).map((m) => m.id)).toEqual([WORDS, 'fake-embeddings/fake'])
+  })
+
   it('asks a plug-in whether it is ready once, not each time the methods are listed', async () => {
     install()
     const asked = vi.spyOn(PluginProcess.prototype, 'ready')

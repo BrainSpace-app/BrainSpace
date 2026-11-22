@@ -1028,7 +1028,6 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 0.45rem 0.75rem; text-align: left; vertical-align: top; }
 .md-table tr:last-child td { border-bottom: 0; }
 .md-table th + th, .md-table td + td { border-left: 1px solid var(--border); }
-.assistant-install .code-view { margin: 0.4rem 0 0.8rem; }
 
 /* Study companion: a quiet, resizable reading surface beside the deck. */
 .content { position: relative; }

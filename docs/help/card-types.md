@@ -23,16 +23,17 @@ Plain front and back stays best for explanations and long answers. Give a card o
 - **While adding cards:** in **Add cards**, switch to **Advanced**. Under **Card types**, pick a type to fill
   in, or let AI suggest some with the large button at the bottom. Suggestions are shown one by one: keep or
   discard each.
-- **Automatically:** with **Automatically add other card types** switched on in Add cards (or under
-  **New cards** in Settings › Card types), AI adds types to each card you add. The card is saved at once; the
+- **Automatically:** with an AI plug-in installed (see [Plug-ins](help:plugins)) and **Automatically add other
+  card types** switched on in Add cards (or under **New cards** in Settings › Card types), AI adds types to each
+  card you add. The card is saved at once; the
   types follow and can be looked at and changed afterwards.
 - **For an existing card:** open it, click **Edit**, and open **Card types** below its fields.
-- **With an AI assistant:** the study assistant and assistants connected through MCP can add types to many
-  cards at once. See [Working with AI](help:ai).
+- **With an AI assistant:** AI plug-ins and assistants connected through MCP can add types to
+  many cards at once. See [Working with AI](help:ai).
 
 Pasting a list into an option, step or pair fills in several at once.
 
-AI here is Claude, through your Claude Code subscription: the card is sent to Anthropic.
+AI here is a plug-in's: the card is sent to the AI service the plug-in uses. Its description in the plug-in manager says which.
 
 ## Studying with card types
 
@@ -63,11 +64,9 @@ In **Settings › Card types**:
 - **Card types:** the whole feature on or off. Off, every card is studied as front and back, and the editors
   and the PDF quiz hide card types.
 - **While studying:** which types come up. A type that is off is kept on the card but not asked.
-- **New cards:** let AI add types to every card you add.
-- **AI model:** the Claude model for card types. With Claude Code's default, typed answers are checked with
-  Haiku, which is quick.
+- **New cards:** let AI add types to every card you add. Shown with an AI plug-in that suggests card types.
 - **Typed answers:** also ask cards without a typed answer type as one, with the back as the answer.
-- **Checking:** whether AI checks typed answers.
+- **Checking:** whether AI checks typed answers. Shown with an AI plug-in that judges them.
 
 ## Printing a quiz
 
