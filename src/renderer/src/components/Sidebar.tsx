@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CircleHelpIcon, Folder as FolderIcon } from 'lucide-react'
+import { CircleHelpIcon, Folder as FolderIcon, SquareDashedMousePointer, Star } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
-import type { NoteEntry, NoteFolder, NoteMatch } from '../../../shared/notes'
+import { noteName, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import { displayPath, totals } from '../decks'
 import { keys } from '../platform'
 import { PluginNavSection } from '../plugins/slots'
@@ -38,6 +38,9 @@ export function Sidebar({
   onOpenFolder,
   spaceFolders,
   onDeleteSpace,
+  favoriteSpaces = [],
+  spacesOpen = false,
+  onSpaces = () => {},
   onNoteMoved,
   settingsOpen,
   activePluginPage,
@@ -74,6 +77,11 @@ export function Sidebar({
   /** The folders that have a space. */
   spaceFolders?: ReadonlySet<string>
   onDeleteSpace?: (path: string) => void
+  /** The spaces kept at the top. */
+  favoriteSpaces?: readonly string[]
+  /** Whether the page of all spaces is open. */
+  spacesOpen?: boolean
+  onSpaces?: () => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
   settingsOpen: boolean
@@ -241,6 +249,27 @@ export function Sidebar({
             <span className="tree-name">All decks</span>
             <QueueCounts counts={all.counts} />
           </button>
+          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+            <span className="tree-icon">
+              <SquareDashedMousePointer size={16} />
+            </span>
+            <span className="tree-name">Spaces</span>
+          </button>
+          {favoriteSpaces.length > 0 && (
+            <div role="group" aria-label="Favorites">
+              <div className="tree-label">
+                <Star size={12} /> Favorites
+              </div>
+              {favoriteSpaces.map((path) => (
+                <button key={path} className={`tree-row ${activeFolder === path ? 'active' : ''}`} title={path} onClick={() => onOpenFolder(path)}>
+                  <span className="tree-icon">
+                    <SquareDashedMousePointer size={16} />
+                  </span>
+                  <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           <ContentTree
             decks={decks}

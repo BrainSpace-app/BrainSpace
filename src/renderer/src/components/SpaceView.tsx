@@ -18,6 +18,7 @@ import {
   Puzzle,
   Settings2,
   SquareDashedMousePointer,
+  Star,
   Trash2,
   PartyPopper,
   X
@@ -213,6 +214,8 @@ export function SpaceView({
   spaceFolders,
   onChange,
   onDelete,
+  favorite = false,
+  onFavorite = () => {},
   onOpenDeck,
   onStudy,
   onOpenNote,
@@ -232,6 +235,9 @@ export function SpaceView({
   onChange: (space: Space) => void
   /** Asks to delete the space with its folder. */
   onDelete: () => void
+  /** Whether the space is among the favorites, at the top of the sidebar and the start page. */
+  favorite?: boolean
+  onFavorite?: (favorite: boolean) => void
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
@@ -480,6 +486,16 @@ export function SpaceView({
           <Settings2 /> Space settings
         </Button>
         <span className={styles.spacer} />
+        <Button
+          size="sm"
+          variant="outline"
+          aria-pressed={favorite}
+          className={favorite ? styles.starred : ''}
+          title={favorite ? 'Remove from the favorites' : 'Keep at the top of the sidebar and the start page'}
+          onClick={() => onFavorite(!favorite)}
+        >
+          <Star /> {favorite ? 'Favorite' : 'Add to favorites'}
+        </Button>
         {editing ? (
           <Button size="sm" onClick={() => setEditing(false)}>
             <Check /> Done

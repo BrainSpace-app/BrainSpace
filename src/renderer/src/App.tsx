@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { useSetting } from './settings'
+import { SquareDashedMousePointer } from 'lucide-react'
 import { notesChanged } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
@@ -18,6 +19,7 @@ import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
+import { SpacesPage } from './views/SpacesPage'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { HomeIcon, NoteIcon, StudyIcon } from './components/Icons'
@@ -51,6 +53,8 @@ type Route =
   | { page: 'note'; path: string; line?: number }
   /** A folder of notes and decks, with everything in it. */
   | { page: 'folder'; path: string }
+  /** All spaces. */
+  | { page: 'spaces' }
   /** The card graph of a deck, or of all decks. */
   | { page: 'graph'; id: number | null }
 
@@ -72,6 +76,13 @@ export function App() {
   const [spaces, setSpaces] = useSetting('spaces', readSpaces)
   const [spaceDefaults, setSpaceDefaults] = useSetting('spaceDefaults', readSpaceDefaults)
   const spaceFolders = useMemo(() => new Set(Object.keys(spaces)), [spaces])
+  // the spaces kept at the top of the sidebar and the start page
+  const [favorites, setFavorites] = useSetting('favoriteSpaces', (stored: unknown): string[] =>
+    Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
+  )
+  const favorite = (path: string, on: boolean): void =>
+    setFavorites((now) => (on ? [...now.filter((p) => p !== path), path] : now.filter((p) => p !== path)))
+  const shownFavorites = favorites.filter((path) => spaceFolders.has(path))
   const [deletingSpace, setDeletingSpace] = useState<string | null>(null)
   const deleteSpace = (path: string): void =>
     void run(async () => {
@@ -333,6 +344,8 @@ export function App() {
   const openFolder = (path: string): void => go({ page: 'folder', path })
 
   const noteMoved = (from: string, to: string | null): void => {
+    if (favorites.some((path) => isWithin(path, from)))
+      setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
     if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => (m.kind === 'note' || m.kind === 'folder') && isWithin(m.path, from)))))
       setSpaces((now) => relocateSpaces(now, from, to))
     followMove(from, to)
@@ -372,6 +385,7 @@ export function App() {
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
+  else if (route.page === 'spaces') crumbs.push({ label: 'Spaces', icon: <SquareDashedMousePointer size={16} /> })
   else if (route.page === 'note' || route.page === 'folder') {
     const parts = route.path.split('/')
     const last = route.page === 'folder' ? parts.length - 1 : parts.length
@@ -414,6 +428,9 @@ export function App() {
         onShareDeck={setSharing}
         onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
         onOpenNote={openNote}
+        favoriteSpaces={shownFavorites}
+        onOpenSpace={openFolder}
+        onFavorite={favorite}
         reload={reload}
         notify={notify}
       />
@@ -440,6 +457,8 @@ export function App() {
         notify={notify}
       />
     )
+  } else if (route.page === 'spaces') {
+    content = <SpacesPage spaces={Object.keys(spaces)} decks={decks} favorites={favorites} onOpen={openFolder} onFavorite={favorite} />
   } else if (route.page === 'folder') {
     content = (
       <FolderPage
@@ -464,6 +483,8 @@ export function App() {
         notify={notify}
         spaceFolders={spaceFolders}
         onDeleteSpace={() => setDeletingSpace(route.path)}
+        favorite={favorites.includes(route.path)}
+        onFavorite={(on) => favorite(route.path, on)}
       />
     )
   } else if (route.page === 'note') {
@@ -499,6 +520,9 @@ export function App() {
           onOpenFolder={openFolder}
           spaceFolders={spaceFolders}
           onDeleteSpace={setDeletingSpace}
+          favoriteSpaces={shownFavorites}
+          spacesOpen={route.page === 'spaces'}
+          onSpaces={() => go({ page: 'spaces' })}
           onNoteMoved={noteMoved}
           settingsOpen={settingsOpen}
           activePluginPage={route.page === 'plugin' ? { pluginId: route.pluginId, pageId: route.pageId } : null}

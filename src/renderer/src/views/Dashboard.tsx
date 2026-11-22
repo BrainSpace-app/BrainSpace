@@ -21,6 +21,7 @@ import { ImageBlock } from '../components/ImageBlock'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
+import { SpaceTiles } from '../components/SpaceTiles'
 import { Heatmap } from '../components/Heatmap'
 import { NetworkIcon } from 'lucide-react'
 import { EditIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
@@ -51,6 +52,9 @@ export function Dashboard({
   onShareDeck,
   onImportDeckFile,
   onOpenNote,
+  favoriteSpaces = [],
+  onOpenSpace = () => {},
+  onFavorite = () => {},
   reload,
   notify
 }: {
@@ -72,6 +76,10 @@ export function Dashboard({
   /** Asks for a deck file to import. */
   onImportDeckFile: () => void
   onOpenNote: (path: string) => void
+  /** The favorite spaces, shown at the top of All decks. */
+  favoriteSpaces?: readonly string[]
+  onOpenSpace?: (path: string) => void
+  onFavorite?: (path: string, favorite: boolean) => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -199,6 +207,9 @@ export function Dashboard({
       ) : (
         <p className="deck-description">{deck?.description}</p>
       )
+    },
+    favorites: {
+      body: <SpaceTiles paths={favoriteSpaces} decks={decks} favorites={favoriteSpaces} onOpen={onOpenSpace} onFavorite={onFavorite} />
     },
     recent: {
       body:
@@ -455,6 +466,8 @@ export function Dashboard({
             const section = isSection(b.kind) ? content[b.kind] : null
             // an empty description is left out, except while editing
             if (b.kind === 'about' && !deck?.description && !editing) return null
+            // the favorites show once a space is starred
+            if (b.kind === 'favorites' && favoriteSpaces.length === 0 && !editing) return null
             return (
               <DashboardBlock
                 key={b.id}

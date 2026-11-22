@@ -283,3 +283,8 @@
   display: flex;
   gap: 0.2rem;
 }
+
+.starred svg {
+  fill: var(--hard);
+  color: var(--hard);
+}

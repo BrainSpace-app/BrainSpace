@@ -88,3 +88,47 @@ it('finds folders by name or path, and opens their page', async () => {
   act(() => result.click())
   expect(onOpenFolder).toHaveBeenCalledWith('Spanish/Verbs')
 })
+
+it('shows Spaces and the favorite spaces at the top', () => {
+  const onOpenFolder = vi.fn()
+  const onSpaces = vi.fn()
+  act(() =>
+    root.render(
+      <Sidebar
+        decks={[]}
+        activeId={null}
+        onOpen={vi.fn()}
+        onOpenCard={vi.fn()}
+        onSettings={vi.fn()}
+        onHelp={vi.fn()}
+        onDeleteDeck={vi.fn()}
+        onForgetDeck={vi.fn()}
+        onPrintDeck={vi.fn()}
+        onShareDeck={vi.fn()}
+        onImportDeckFile={vi.fn()}
+        activeNote={null}
+        onOpenNote={vi.fn()}
+        activeFolder={null}
+        onOpenFolder={onOpenFolder}
+        onNoteMoved={vi.fn()}
+        settingsOpen={false}
+        activePluginPage={null}
+        onOpenPluginPage={vi.fn()}
+        helpOpen={false}
+        reload={() => Promise.resolve()}
+        notify={vi.fn()}
+        resizer={null}
+        newDeckRequest={0}
+        searchRequest={0}
+        favoriteSpaces={['Languages/Spanish']}
+        onSpaces={onSpaces}
+      />
+    )
+  )
+  const rows = [...host.querySelectorAll<HTMLButtonElement>('button.tree-row')]
+  expect(rows.map((r) => r.textContent?.trim()).slice(0, 3)).toEqual(['All decks000', 'Spaces', 'Spanish'])
+  act(() => rows[1].click())
+  expect(onSpaces).toHaveBeenCalled()
+  act(() => rows[2].click())
+  expect(onOpenFolder).toHaveBeenCalledWith('Languages/Spanish')
+})

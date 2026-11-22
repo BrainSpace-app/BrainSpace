@@ -34,6 +34,8 @@ export function FolderPage({
   spaceDefaults,
   onSpace = () => {},
   onDeleteSpace = () => {},
+  favorite = false,
+  onFavorite = () => {},
   version = 0,
   notify = () => {},
   spaceFolders
@@ -51,6 +53,9 @@ export function FolderPage({
   onSpace?: (space: Space | null) => void
   /** Asks to delete the space with its folder. */
   onDeleteSpace?: () => void
+  /** Whether the space is among the favorites. */
+  favorite?: boolean
+  onFavorite?: (favorite: boolean) => void
   version?: number
   notify?: Notify
   /** The folders that have a space. */
@@ -117,6 +122,8 @@ export function FolderPage({
           spaceFolders={spaceFolders}
           onChange={onSpace}
           onDelete={onDeleteSpace}
+          favorite={favorite}
+          onFavorite={onFavorite}
           onOpenDeck={onOpenDeck}
           onStudy={onStudy}
           onOpenNote={onOpenNote}
