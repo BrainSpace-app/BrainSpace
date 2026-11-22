@@ -24,10 +24,10 @@ function pickFile(): Promise<File | null> {
 }
 
 /** The picked file's bytes, or null when cancelled; throws for a file of another type. */
-async function pickBytes(extension: string, kind: string): Promise<{ name: string; bytes: Uint8Array } | null> {
+async function pickBytes(extensions: string[], kind: string): Promise<{ name: string; bytes: Uint8Array } | null> {
   const file = await pickFile()
   if (!file) return null
-  if (extensionOf(file.name).toLowerCase() !== `.${extension}`) throw new Error(`Choose ${kind} (.${extension})`)
+  if (!extensions.includes(extensionOf(file.name).toLowerCase().slice(1))) throw new Error(`Choose ${kind} (${extensions.map((e) => `.${e}`).join(', ')})`)
   return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }
 }
 
@@ -48,7 +48,7 @@ export function fileChannels(toWorker: ToWorker) {
   return {
     'data:openDeckFile': async (fromFinder?: boolean): Promise<DeckFilePreview | null> => {
       if (fromFinder) return null
-      const picked = await pickBytes('bsdeck', 'a deck file')
+      const picked = await pickBytes(['bsdeck'], 'a deck file')
       return picked ? ((await toWorker('mobile:openDeckFile', [picked.bytes, picked.name])) as DeckFilePreview) : null
     },
 
@@ -67,7 +67,7 @@ export function fileChannels(toWorker: ToWorker) {
     },
 
     'data:importApkg': async (): Promise<ImportResult | null> => {
-      const picked = await pickBytes('apkg', 'an Anki package')
+      const picked = await pickBytes(['apkg', 'colpkg'], 'an Anki package')
       return picked ? ((await toWorker('mobile:importApkg', [picked.bytes])) as ImportResult) : null
     }
   }
