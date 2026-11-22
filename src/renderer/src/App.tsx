@@ -87,6 +87,22 @@ export function App() {
   const favorite = (path: string, on: boolean): void =>
     setFavorites((now) => (on ? [...now.filter((p) => p !== path), path] : now.filter((p) => p !== path)))
   const shownFavorites = favorites.filter((path) => spaceFolders.has(path))
+  // the favorites in the menu bar's Spaces menu
+  const menuSpaces = shownFavorites.join('\n')
+  useEffect(() => {
+    const list = menuSpaces ? menuSpaces.split('\n') : []
+    void window.api.setMenuSpaces(list.map((path) => ({ path, name: noteName(path.split('/').at(-1)!) }))).catch(() => {})
+  }, [menuSpaces])
+  /** Makes a space a plain folder again; what is in it stays. */
+  const unspace = (path: string): void => {
+    setSpaces((now) => {
+      const next = { ...now }
+      delete next[path]
+      return next
+    })
+    setFavorites((now) => now.filter((p) => p !== path))
+    notify(`“${noteName(path.split('/').at(-1)!)}” is a folder again`)
+  }
   const [deletingSpace, setDeletingSpace] = useState<string | null>(null)
   /** Makes all cards of the decks of a space new again; one undo brings them all back. */
   const forgetMany = (path: string, list: DeckInfo[]): void =>
@@ -283,6 +299,7 @@ export function App() {
       settings: () => openSettings(),
       toggleSidebar,
       allDecks: () => open(null),
+      allSpaces: () => go({ page: 'spaces' }),
       back: () => step(-1),
       forward: () => step(1),
       search: () => {
@@ -292,6 +309,8 @@ export function App() {
       study: () => (current === null ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
       help: () => openHelp('getting-started')
     }
+    // a favorite space, from the Spaces menu
+    if (command.startsWith('space:')) return openFolder(command.slice('space:'.length))
     actions[command]()
   }
   useEffect(() => window.api.onMenu((command) => onMenu.current(command)), [])
@@ -551,6 +570,7 @@ export function App() {
         notify={notify}
         spaceFolders={spaceFolders}
         onDeleteSpace={() => setDeletingSpace(route.path)}
+        onUnspace={() => unspace(route.path)}
         favorite={favorites.includes(route.path)}
         onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
         onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
@@ -593,6 +613,7 @@ export function App() {
           onOpenFolder={openFolder}
           spaceFolders={spaceFolders}
           onDeleteSpace={setDeletingSpace}
+          onUnspace={unspace}
           favoriteSpaces={shownFavorites}
           onStudyDeck={(id) => go({ page: 'study', id })}
           onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}

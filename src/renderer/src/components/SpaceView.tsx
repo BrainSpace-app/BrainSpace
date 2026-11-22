@@ -241,6 +241,7 @@ export function SpaceView({
   spaceFolders,
   onChange,
   onDelete,
+  onUnspace = () => {},
   favorite = false,
   onFavorite = () => {},
   onStudyAll = () => {},
@@ -268,6 +269,8 @@ export function SpaceView({
   onChange: (space: Space) => void
   /** Asks to delete the space with its folder. */
   onDelete: () => void
+  /** Makes the space a plain folder again; what is in it stays. */
+  onUnspace?: () => void
   /** Whether the space is among the favorites, at the top of the sidebar and the start page. */
   favorite?: boolean
   onFavorite?: (favorite: boolean) => void
@@ -1064,6 +1067,18 @@ export function SpaceView({
             <p className="muted small">Makes all {cards} cards of the space’s decks new again, as if never studied.</p>
             <Button variant="outline" size="sm" disabled={cards === 0} onClick={() => setForgetting(true)}>
               <RotateCcw /> Forget & relearn…
+            </Button>
+            <h3>Back to a folder</h3>
+            <p className="muted small">Its decks, notes and files stay in the folder; its groups, modules and look are dropped.</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSettings(false)
+                onUnspace()
+              }}
+            >
+              <Folder /> Turn into a folder
             </Button>
             <h3>Delete</h3>
             <p className="muted small">Deletes the space with its notes; its decks stay, at the top of the sidebar.</p>

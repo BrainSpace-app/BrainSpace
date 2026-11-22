@@ -161,6 +161,7 @@ export const api: BrainSpaceApi = {
   onPluginsChanged: on<void>('plugins:changed'),
   onPluginNotice: on<PluginNotice>('plugins:notice'),
   onPluginMessage: on<{ id: string; name: string; payload: unknown }>('plugins:message'),
+  setMenuSpaces: call('app:menuSpaces'),
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
   onExternalChange: on<ExternalChange>('mcp:changed'),

@@ -49,6 +49,7 @@ export function ContentTree({
   activeFolder = null,
   spaceFolders,
   onDeleteSpace,
+  onUnspace,
   onStudyDeck,
   onStudyFolder,
   onOpenDeck,
@@ -76,6 +77,8 @@ export function ContentTree({
   spaceFolders?: ReadonlySet<string>
   /** Asks to delete a space with its folder. */
   onDeleteSpace?: (path: string) => void
+  /** Makes a space a plain folder again. */
+  onUnspace?: (path: string) => void
   /** Studies a deck, from the button next to it. */
   onStudyDeck?: (id: number) => void
   /** Studies the decks of a folder or a space together. */
@@ -339,6 +342,7 @@ export function ContentTree({
       return [
         ['Open', () => onOpenFolder?.(entry.path)],
         ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
+        ...(onUnspace ? [['Turn into a folder', () => onUnspace(entry.path)] satisfies MenuItem] : []),
         ['Delete space…', () => onDeleteSpace?.(entry.path), true]
       ]
     return [

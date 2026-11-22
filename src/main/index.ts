@@ -20,7 +20,7 @@ import type { SubdeckMigrationProgress } from '../shared/api'
 import { startMediaServer } from './mediaServer'
 import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
-import { buildMenu } from './menu'
+import { buildMenu, setMenuSpaces, type MenuSpace } from './menu'
 import { Service } from './service'
 import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
@@ -221,6 +221,7 @@ buildMenu(dev, (action) => {
   else emit('menu', action)
 })
 // the same from the window's own shortcuts, on Linux, which has no application menu
+handlers['app:menuSpaces'] = (list: MenuSpace[]) => setMenuSpaces(Array.isArray(list) ? list : [])
 handlers['window:action'] = (action: WindowAction) => {
   if (allowedWindowAction(action, dev)) windowActions[action]()
 }
