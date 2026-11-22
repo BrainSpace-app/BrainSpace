@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CheckIcon, FileUpIcon, FolderUpIcon, PuzzleIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
+import { CheckIcon, FileUpIcon, FolderUpIcon, PlayIcon, PuzzleIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { CHECK_STEP_LABELS, EXTENSION_POINTS, PERMISSIONS, type InstallPreview, type InstallResult, type PluginInfo, type PluginStatus } from '../../../shared/plugins'
 import { HelpLink } from '../components/HelpLink'
 import { InstallPluginDialog } from '../components/InstallPluginDialog'
@@ -10,6 +10,9 @@ import { Spinner } from '../components/shadcn/spinner'
 import styles from '../css/Plugins.module.css'
 import { useRun } from '../hooks'
 import { refreshPluginInfos, usePlugins } from '../plugins/info'
+import { useRunMenuItem } from '../plugins/menuItems'
+import { isMac } from '../platform'
+import { acceleratorLabel } from '../../../shared/shortcuts'
 import { errorMessage, type Notify } from '../util'
 
 const STATUS: Record<PluginStatus, { label: string; style: string }> = {
@@ -122,6 +125,7 @@ export function Plugins({ notify }: { notify: Notify }) {
 
 function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInfo; plugins: readonly PluginInfo[]; notify: Notify; onUninstall: () => void }) {
   const run = useRun(notify)
+  const runItem = useRunMenuItem()
   const status = STATUS[plugin.status]
   const { check } = plugin
   return (
@@ -194,6 +198,22 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
         </div>
       </div>
 
+      {plugin.menuItems.length > 0 && (
+        <div className={styles.menuItems}>
+          <h3 className={styles.factTitle}>Menu items</h3>
+          <ul className={styles.items}>
+            {plugin.menuItems.map((item) => (
+              <li key={item.id} className={styles.item}>
+                <span>{item.label}</span>
+                {item.shortcut && <kbd>{acceleratorLabel(item.shortcut, isMac)}</kbd>}
+                <Button variant="outline" size="sm" disabled={plugin.status !== 'ok'} onClick={() => runItem(plugin.id, item.id)}>
+                  <PlayIcon /> Run
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className={styles.check}>
         <div className={styles.checkHead}>
@@ -247,7 +267,7 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
   )
 }
 
-function UninstallDialog({ plugin, notify, onClose }: { plugin: PluginInfo; notify: Notify; onClose: () => void }) {
+function UninstallDialog({ plugin, plugins, notify, onClose }: { plugin: PluginInfo; plugins: readonly PluginInfo[]; notify: Notify; onClose: () => void }) {
   const [removeData, setRemoveData] = useState(false)
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)

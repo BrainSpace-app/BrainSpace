@@ -114,6 +114,15 @@ const MAC_ROLE_SHORTCUTS: Record<string, string> = {
 export const roleShortcut = (role: string, platform: string): string | undefined =>
   platform === 'darwin' ? MAC_ROLE_SHORTCUTS[role] : undefined
 
+/** Every shortcut the app or the system takes, on any platform. */
+export const coreAccelerators = (): string[] => [
+  ...Object.values(SHORTCUTS),
+  ...Object.values(MAC_SHORTCUTS),
+  ...Object.values(OFF_MAC_SHORTCUTS.win32),
+  ...Object.values(OFF_MAC_SHORTCUTS.linux),
+  ...Object.values(MAC_ROLE_SHORTCUTS)
+]
+
 export const isWindowAction = (action: string): action is WindowAction =>
   ['reload', 'devTools', 'zoomIn', 'zoomOut', 'resetZoom', 'quit', 'close', 'fullScreen'].includes(action)
 

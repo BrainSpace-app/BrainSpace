@@ -123,7 +123,7 @@ function inLoadOrder(sources: readonly PluginUiSource[]): PluginUiSource[] {
 }
 
 /** The plug-in's window module as `activate` gets it. */
-function createApi(source: PluginUiSource, entry: Entry): PluginUiApi {
+function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['require'], menuItemIds: readonly string[]): PluginUiApi {
   const { id } = source
   const fileBase = async (): Promise<string> => `${await window.api.mediaBase()}/plugin/${encodeURIComponent(id)}`
   return {
@@ -149,7 +149,8 @@ function createApi(source: PluginUiSource, entry: Entry): PluginUiApi {
     },
     fileUrl: async (name) => `${await fileBase()}/files/${encodeURIComponent(name)}`,
     uploadUrl: async () => `${await fileBase()}/upload`,
-    register: registrationsFor(id, source.extends)
+    register: registrationsFor(id, source.extends, registry, menuItemIds),
+    require
   }
 }
 
@@ -163,6 +164,8 @@ export class PluginLoader {
   private queue: Promise<void> = Promise.resolve()
   /** Plug-ins whose current "checking" state was already answered with a reload. */
   private rechecked = new Set<string>()
+  private waiters = new Map<string, Waiter[]>()
+  private infos: readonly PluginInfo[] = []
 
   constructor(private env: LoaderEnv = domEnv) {}
 
@@ -179,11 +182,13 @@ export class PluginLoader {
 
   private async apply(sources: readonly PluginUiSource[], infos: readonly PluginInfo[]): Promise<void> {
     const wanted = new Map(sources.map((s) => [s.id, s]))
+    this.infos = infos
     for (const info of infos) {
       if (info.status !== 'checking') this.rechecked.delete(info.id)
     }
     const checking = new Set(infos.filter((i) => i.status === 'checking').map((i) => i.id))
     for (const [id, entry] of [...this.entries]) {
+      if (this.entries.get(id) !== entry) continue
       const source = wanted.get(id)
       // a plug-in that is checked again reports again; once per check
       const again = checking.has(id) && !this.rechecked.has(id) && entry.reported
@@ -222,6 +227,8 @@ export class PluginLoader {
     this.waiters.delete(id)
   }
 
+  private menuItemIdsOf(pluginId: string): string[] {
+    return this.infos.find((i) => i.id === pluginId)?.menuItems.map((item) => item.id) ?? []
   }
 
   private async load(source: PluginUiSource): Promise<void> {

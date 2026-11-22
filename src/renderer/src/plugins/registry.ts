@@ -7,6 +7,7 @@ import type {
   PluginDeckAction,
   PluginDeckMenuItem,
   PluginEditorTool,
+  PluginMenuItemHandler,
   PluginNav,
   PluginPage,
   PluginPanel,
@@ -29,6 +30,7 @@ export interface ContributionTypes {
   editorTool: Bound<PluginEditorTool>
   cardRenderer: { render: PluginCardRenderer }
   settings: Bound<PluginSettingsSection>
+  menuItem: Bound<PluginMenuItemHandler>
 }
 
 export type ContributionKind = keyof ContributionTypes
@@ -44,7 +46,8 @@ export const POINT_OF: Record<ContributionKind, ExtensionPoint> = {
   cardMenu: 'card.menu',
   editorTool: 'editor.toolbar',
   cardRenderer: 'card.render',
-  settings: 'settings'
+  settings: 'settings',
+  menuItem: 'menu.item'
 }
 
 export interface Contribution<K extends ContributionKind> {
@@ -137,14 +140,21 @@ const SHAPES: Record<ContributionKind, (item: unknown) => string | null> = {
   cardMenu: (m) => need(m, 'a card menu item', ['id', 'label'], ['onClick']),
   editorTool: (t) => need(t, 'an editor tool', ['id', 'label'], ['run']),
   cardRenderer: (r) => need(r, 'a card renderer', [], ['render']),
-  settings: (s) => need(s, 'a settings section', ['id', 'title'], ['render'])
+  settings: (s) => need(s, 'a settings section', ['id', 'title'], ['render']),
+  menuItem: (m) => need(m, 'a menu item', ['id'], ['run'])
 }
 
 /**
  * The `register` object a plug-in's module gets. A registration for a part of the app the manifest does not declare in
- * `extends`, or a malformed one, throws: the plug-in then fails to load.
+ * `extends`, or a malformed one, throws: the plug-in then fails to load. So does a menu item whose id is not in the
+ * manifest's `menuItems` (`menuItemIds`).
  */
-export function registrationsFor(pluginId: string, declared: readonly ExtensionPoint[], target: Registry = registry): PluginRegistrations {
+export function registrationsFor(
+  pluginId: string,
+  declared: readonly ExtensionPoint[],
+  target: Registry = registry,
+  menuItemIds: readonly string[] = []
+): PluginRegistrations {
   const make =
     <K extends ContributionKind>(kind: K, wrap: (value: never) => ContributionTypes[K] = (value) => value) =>
     (value: never): void => {
@@ -154,6 +164,9 @@ export function registrationsFor(pluginId: string, declared: readonly ExtensionP
       const problem = SHAPES[kind](item)
       if (problem) throw new Error(`Invalid registration: ${problem}`)
       const id = idOf(item)
+      if (kind === 'menuItem' && !menuItemIds.includes(id!)) {
+        throw new Error(`The plug-in registers the menu item “${id}” but does not declare it in "menuItems" of plugin.json`)
+      }
       if (id !== undefined && target.get(kind).some((c) => c.pluginId === pluginId && idOf(c.item) === id)) {
         throw new Error(`The plug-in registers ${point} “${id}” twice`)
       }
@@ -169,6 +182,7 @@ export function registrationsFor(pluginId: string, declared: readonly ExtensionP
     cardMenu: make('cardMenu'),
     editorTool: make('editorTool'),
     cardRenderer: make('cardRenderer', (render) => ({ render })),
-    settings: make('settings')
+    settings: make('settings'),
+    menuItem: make('menuItem')
   }
 }

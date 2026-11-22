@@ -132,6 +132,22 @@ describe('loading a plug-in’s window module', () => {
     expect(report).toHaveBeenCalledWith('demo', false, expect.stringContaining('panel'))
   })
 
+  it('registers a menu item the manifest declares and fails the load for one it does not', async () => {
+    const items = [{ id: 'talk', label: 'Talk', shortcut: null }]
+    modules.demo = { activate: (api) => api.register.menuItem({ id: 'talk', run: () => {} }) }
+    await loader.sync([source({ extends: ['menu.item'] })], [info({ extends: ['menu.item'], menuItems: items })])
+    expect(registry.get('menuItem').map((c) => c.item.id)).toEqual(['talk'])
+    expect(report).toHaveBeenLastCalledWith('demo', true, null)
+
+    modules.other = { activate: (api) => api.register.menuItem({ id: 'ghost', run: () => {} }) }
+    await loader.sync(
+      [source({ extends: ['menu.item'] }), source({ id: 'other', extends: ['menu.item'] })],
+      [info({ extends: ['menu.item'], menuItems: items }), info({ id: 'other', extends: ['menu.item'], menuItems: items })]
+    )
+    expect(registry.get('menuItem').map((c) => c.pluginId)).toEqual(['demo'])
+    expect(report).toHaveBeenLastCalledWith('other', false, expect.stringContaining('“ghost”'))
+  })
+
   it('fails a plug-in whose activate throws or rejects', async () => {
     modules.demo = { activate: () => { throw new Error('boom') } }
     await loader.sync([source()], [info()])

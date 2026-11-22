@@ -165,6 +165,8 @@ export interface PluginRegistrations {
   editorTool(tool: PluginEditorTool): void
   cardRenderer(render: PluginCardRenderer): void
   settings(section: PluginSettingsSection): void
+  /** The handler of an item declared in the manifest's `menuItems`; an id that is not declared fails the load. */
+  menuItem(item: PluginMenuItemHandler): void
 }
 
 export interface PluginUiApi {

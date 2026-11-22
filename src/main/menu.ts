@@ -1,5 +1,7 @@
 import { ApplicationMenu, type ApplicationMenuItemConfig } from 'electrobun/main'
 import type { MenuCommand } from '../shared/api'
+import { pluginMenu } from './pluginMenu'
+import type { PluginInfo } from '../shared/plugins'
 import { MENU_LABELS, roleShortcut, shortcutFor, type WindowAction } from '../shared/shortcuts'
 
 const isMac = process.platform === 'darwin'
@@ -19,12 +21,13 @@ const item = (action: MenuCommand | WindowAction): ApplicationMenuItemConfig => 
 })
 
 /**
- * The menu bar. Clicks on items with an action reach `onAction`; the edit items (copy, paste, …) are roles the
- * system handles in the window. Application menus exist on macOS and Windows, not on Linux: there the window
- * catches the shortcuts itself, and everything is reachable in the window as well.
+ * The menu bar, with the Plug-ins menu of the plug-ins that are working; called again when they change. The edit
+ * items (copy, paste, …) are roles the system handles in the window. Application menus exist on macOS and Windows,
+ * not on Linux: there the window catches the shortcuts itself, and everything is reachable in the window as well.
  */
-export function buildMenu(dev: boolean, onAction: (action: string) => void): void {
+export function buildMenu(dev: boolean, plugins: readonly PluginInfo[]): void {
   if (process.platform === 'linux') return
+  const pluginsMenu = pluginMenu(plugins)
   const menu: ApplicationMenuItemConfig[] = [
     ...(isMac
       ? [
@@ -102,6 +105,7 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
         item('study')
       ]
     },
+    ...(pluginsMenu ? [pluginsMenu] : ([] as Item[])),
     {
       label: 'Window',
       submenu: [role('minimize'), role('zoom'), separator, role('bringAllToFront')]
@@ -112,6 +116,11 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
     }
   ]
   ApplicationMenu.setApplicationMenu(menu)
+}
+
+/** Clicks on items with an action reach `onAction`. */
+export function onMenuClick(onAction: (action: string) => void): void {
+  if (process.platform === 'linux') return
   ApplicationMenu.on('application-menu-clicked', (event) => {
     const action = (event as { data?: { action?: string } }).data?.action
     if (action) onAction(action)

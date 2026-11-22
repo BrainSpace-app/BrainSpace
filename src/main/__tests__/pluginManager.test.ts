@@ -403,6 +403,56 @@ describe('hooks while the app runs', () => {
   })
 })
 
+describe('menu items', () => {
+  const second = (): void => {
+    const folder = copyFixture('menu-items', pluginsDir(), 'a-menu')
+    const file = join(folder, 'plugin.json')
+    writeFileSync(file, readFileSync(file, 'utf8').replace('"menu-items"', '"a-menu"').replace('"Menu items"', '"A menu"'))
+  }
+
+  it('lists the items with their accepted shortcuts and extends menu.item', async () => {
+    install('menu-items')
+    await start()
+    expect(info('menu-items')).toMatchObject({ extends: ['menu.item'] })
+    expect(info('menu-items').menuItems).toEqual([
+      { id: 'talk', label: 'Talk', shortcut: 'CommandOrControl+Shift+T' },
+      { id: 'plain', label: 'Plain', shortcut: null },
+      { id: 'taken', label: 'Taken', shortcut: null }
+    ])
+  })
+
+  it('gives a shortcut to the first plug-in by id and refuses it for the other, whatever the install order', async () => {
+    install('menu-items')
+    second()
+    await start()
+    windowLoads()
+    expect(info('a-menu').menuItems[0].shortcut).toBe('CommandOrControl+Shift+T')
+    expect(info('menu-items').menuItems[0].shortcut).toBeNull()
+    expect(info('menu-items').menuItems[0].label).toBe('Talk')
+  })
+
+  it('serves a plug-in that is live before one that is off', async () => {
+    install('menu-items')
+    second()
+    await start()
+    windowLoads()
+    await manager.setEnabled('a-menu', false)
+    expect(info('a-menu')).toMatchObject({ enabled: false })
+    expect(info('menu-items').menuItems[0].shortcut).toBe('CommandOrControl+Shift+T')
+    expect(info('a-menu').menuItems[0].shortcut).toBeNull()
+  })
+})
+
+describe('events', () => {
+  const watcher = (parent = pluginsDir()): string => {
+    const folder = copyFixture('fake-events', parent, 'watcher')
+    const file = join(folder, 'plugin.json')
+    writeFileSync(file, readFileSync(file, 'utf8').replace('"fake-events"', '"watcher"'))
+    return folder
+  }
+  const lines = (id: string): string[] => log(id).split('\n').filter(Boolean)
+  const seen = (id: string, count: number): Promise<void> => vi.waitFor(() => expect(lines(id)).toHaveLength(count))
+
   it('tells a plug-in app.ready once it went live, with the reason: start, reload, turning on, install', async () => {
     install('fake-events')
     await start()

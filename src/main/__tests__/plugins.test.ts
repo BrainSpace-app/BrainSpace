@@ -97,6 +97,48 @@ describe('requires and exports', () => {
   })
 })
 
+describe('menuItems', () => {
+  const base = { id: 'talker', name: 'x', version: '1', ui: 'ui.js' }
+  const item = { id: 'talk', label: 'Talk', shortcut: 'CommandOrControl+Shift+T' }
+
+  it('reads them, defaults to none, and implies menu.item', () => {
+    expect(parseManifest(base)).toMatchObject({ menuItems: [], extends: [] })
+    const manifest = parseManifest({ ...base, menuItems: [item, { id: 'plain', label: 'Plain' }] })
+    expect(manifest.menuItems).toEqual([item, { id: 'plain', label: 'Plain' }])
+    expect(manifest.extends).toEqual(['menu.item'])
+    expect(parseManifest({ ...base, extends: ['menu.item', 'page'], menuItems: [item] }).extends).toEqual(['menu.item', 'page'])
+  })
+
+  it('refuses ids that are not a-z, 0-9 and -, starting with a letter, at most 40 characters', () => {
+    expect(() => parseManifest({ ...base, menuItems: 'x' })).toThrow('menuItems must be a list')
+    for (const bad of ['', '1a', 'A', 'a b', 'a_b', 'x'.repeat(41), 7, null]) {
+      expect(() => parseManifest({ ...base, menuItems: [{ id: bad, label: 'L' }] })).toThrow('needs an id')
+    }
+    expect(() => parseManifest({ ...base, menuItems: ['talk'] })).toThrow('needs an id')
+    expect(parseManifest({ ...base, menuItems: [{ id: 'x'.repeat(40), label: 'L' }] }).menuItems).toHaveLength(1)
+  })
+
+  it('refuses a label that is empty or longer than 60 characters', () => {
+    for (const bad of ['', 7, undefined, 'x'.repeat(61)]) {
+      expect(() => parseManifest({ ...base, menuItems: [{ id: 'a', label: bad }] })).toThrow('needs a label of at most 60')
+    }
+    expect(parseManifest({ ...base, menuItems: [{ id: 'a', label: 'x'.repeat(60) }] }).menuItems).toHaveLength(1)
+  })
+
+  it('refuses a shortcut that is not modifiers and one key with CommandOrControl or Alt', () => {
+    for (const bad of ['', 'T', 'Shift+T', 'CommandOrControl', 'CommandOrControl+Shift+', 'CommandOrControl+TT', 'CommandOrControl+Hyper+T', 'Ctrl+Ctrl+T', 'Cmd+Ctrl+T', 7]) {
+      expect(() => parseManifest({ ...base, menuItems: [{ id: 'a', label: 'L', shortcut: bad }] })).toThrow('shortcut of the menu item')
+    }
+    for (const good of ['ctrl+t', 'Cmd+Option+Shift+7', 'Alt+F5', 'CmdOrCtrl+,', 'Alt+Shift+T']) {
+      expect(parseManifest({ ...base, menuItems: [{ id: 'a', label: 'L', shortcut: good }] }).menuItems[0].shortcut).toBe(good)
+    }
+  })
+
+  it('refuses an id twice and more than twenty items', () => {
+    expect(() => parseManifest({ ...base, menuItems: [item, { ...item, label: 'Other' }] })).toThrow('lists an id twice')
+    const items = Array.from({ length: 21 }, (_, i) => ({ id: `i${i}`, label: `Item ${i}` }))
+    expect(() => parseManifest({ ...base, menuItems: items })).toThrow('at most 20')
+    expect(parseManifest({ ...base, menuItems: items.slice(0, 20) }).menuItems).toHaveLength(20)
   })
 })
 

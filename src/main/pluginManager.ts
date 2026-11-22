@@ -16,6 +16,7 @@ import {
   type PluginStatus,
   type PluginUiSource
 } from '../shared/plugins'
+import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
 import type { Hooks } from './hooks'
 import { announceTo } from './pluginEvents'
 import { runPluginChecks, type CheckOptions } from './pluginChecks'
@@ -178,7 +179,11 @@ export class PluginManager implements Hooks {
   // --- what the window asks ---
 
   list(): PluginInfo[] {
-    return [...this.entries.values()].map((e) => this.info(e)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    const infos = [...this.entries.values()].map((e) => this.info(e))
+    const shortcuts = acceptedShortcuts(infos.map((i) => ({ id: i.id, live: i.status === 'ok', items: i.menuItems })))
+    return infos
+      .map((i) => ({ ...i, menuItems: i.menuItems.map((item) => ({ ...item, shortcut: shortcuts.get(menuItemKey(i.id, item.id)) ?? null })) }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
   }
 
   notices(): PluginNotice[] {
@@ -977,6 +982,7 @@ export class PluginManager implements Hooks {
       mcpTools: m?.mcpTools.map((t) => t.name) ?? [],
       importFormats: m?.importFormats ?? [],
       exportFormats: m?.exportFormats ?? [],
+      menuItems: m?.menuItems.map((item) => ({ id: item.id, label: item.label, shortcut: item.shortcut ?? null })) ?? [],
       hasUi: !!m?.ui,
       hasBackend: !!m?.main,
       requires: m?.requires ?? [],

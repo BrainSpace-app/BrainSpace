@@ -1,5 +1,6 @@
 // Plug-ins: what a plug-in's manifest (plugin.json) says, which parts of the app it may extend, and what the app tells
 // the user about it. Shared by the main process (which runs and checks plug-ins) and the window (which shows them).
+import { normalizeAccelerator } from './pluginShortcuts'
 
 /** The version of the plug-in interface a plug-in is written for. */
 export const PLUGIN_API = 1
@@ -17,6 +18,7 @@ export const EXTENSION_POINTS = {
   'editor.toolbar': 'A tool in the card editor’s toolbar',
   'card.render': 'Changes how a card is shown',
   settings: 'A settings section of its own',
+  'menu.item': 'An item in the app’s Plug-ins menu, with an optional shortcut',
   // the main process: a plug-in's script answers these
   'study.rating': 'Changes the rating of an answer before it is recorded',
   'study.beforeAnswer': 'Is told before an answer is recorded',
@@ -82,6 +84,14 @@ export interface EmbeddingMethod {
   download: number
 }
 
+/** An item in the app's Plug-ins menu; the plug-in's window module registers what it does (`register.menuItem`). */
+export interface MenuItemSpec {
+  id: string
+  label: string
+  /** In the app's accelerator form, e.g. "CommandOrControl+Shift+T"; see shared/pluginShortcuts.ts. */
+  shortcut?: string
+}
+
 /** plugin.json */
 export interface PluginManifest {
   id: string
@@ -103,6 +113,7 @@ export interface PluginManifest {
   importFormats: ImportFormat[]
   exportFormats: ExportFormat[]
   methods: EmbeddingMethod[]
+  menuItems: MenuItemSpec[]
   /** Stays running when idle; else it is stopped after a minute without requests. */
   keepAlive: boolean
   /** Ids of plug-ins that must be on and passed their checks before this one runs. */
@@ -193,6 +204,21 @@ export function parseManifest(json: unknown): PluginManifest {
     return { id: raw.id, label: raw.label, input: 'text', download: raw.download }
   })
 
+  const menuItemList = list(m.menuItems, 'menuItems')
+  if (menuItemList.length > MAX_MENU_ITEMS) throw new Error(`plugin.json: menuItems may list at most ${MAX_MENU_ITEMS} items`)
+  const menuItems = menuItemList.map((raw): MenuItemSpec => {
+    if (!isObject(raw) || typeof raw.id !== 'string' || !MENU_ITEM_ID.test(raw.id)) {
+      throw new Error('plugin.json: each menu item needs an id (a-z, 0-9 and -, starting with a letter, at most 40 characters)')
+    }
+    if (!isText(raw.label) || raw.label.length > MAX_MENU_LABEL) throw new Error(`plugin.json: the menu item “${raw.id}” needs a label of at most ${MAX_MENU_LABEL} characters`)
+    if (raw.shortcut === undefined) return { id: raw.id, label: raw.label }
+    if (typeof raw.shortcut !== 'string' || !normalizeAccelerator(raw.shortcut)) {
+      throw new Error(`plugin.json: the shortcut of the menu item “${raw.id}” must be modifiers and one key, with CommandOrControl or Alt, like CommandOrControl+Shift+T`)
+    }
+    return { id: raw.id, label: raw.label, shortcut: raw.shortcut }
+  })
+  if (new Set(menuItems.map((item) => item.id)).size !== menuItems.length) throw new Error('plugin.json: menuItems lists an id twice')
+
   const requires = list(m.requires, 'requires')
   if (requires.length > MAX_REQUIRES) throw new Error(`plugin.json: requires may list at most ${MAX_REQUIRES} plug-ins`)
   for (const required of requires) {
@@ -211,7 +237,8 @@ export function parseManifest(json: unknown): PluginManifest {
     ...(mcpTools.length ? (['mcp.tool'] as const) : []),
     ...(importFormats.length ? (['import.format'] as const) : []),
     ...(exportFormats.length ? (['export.format'] as const) : []),
-    ...(methods.length ? (['graph.method'] as const) : [])
+    ...(methods.length ? (['graph.method'] as const) : []),
+    ...(menuItems.length ? (['menu.item'] as const) : [])
   ]
   if (methods.length && !main) throw new Error('plugin.json: methods need a main script')
   if (mcpTools.length && !main) throw new Error('plugin.json: MCP tools need a main script')
@@ -288,6 +315,8 @@ export interface PluginInfo {
   mcpTools: string[]
   importFormats: ImportFormat[]
   exportFormats: ExportFormat[]
+  /** `shortcut` is null when the plug-in gave none or it was refused: it equals one of the app's or of another plug-in's item (shared/pluginShortcuts.ts). */
+  menuItems: { id: string; label: string; shortcut: string | null }[]
   hasUi: boolean
   hasBackend: boolean
   requires: string[]
@@ -326,7 +355,9 @@ export const PLUGIN_EVENTS = {
   changed: 'plugins:changed',
   notice: 'plugins:notice',
   /** { id, name, payload } from a plug-in's script to its window module. */
-  message: 'plugins:message'
+  message: 'plugins:message',
+  /** { pluginId, itemId } when one of a plug-in's menu items was chosen in the application menu. */
+  menuItem: 'plugins:menuItem'
 } as const
 
 /** The answers a plug-in's script gives to the hooks of the study flow. */

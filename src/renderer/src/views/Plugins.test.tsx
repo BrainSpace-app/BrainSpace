@@ -205,6 +205,52 @@ describe('the plug-in manager', () => {
     })
   })
 
+  describe('menu items', () => {
+    const talker: PluginInfo = {
+      ...failed,
+      id: 'talker',
+      name: 'Talker',
+      enabled: true,
+      status: 'ok',
+      check: null,
+      runtimeErrors: [],
+      extends: ['menu.item'],
+      menuItems: [
+        { id: 'talk', label: 'Talk to a deck', shortcut: 'CommandOrControl+Shift+T' },
+        { id: 'plain', label: 'Plain', shortcut: null }
+      ]
+    }
+    const runButtons = (): HTMLButtonElement[] => [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('Run'))
+
+    afterEach(() => registry.clear())
+
+    it('lists the items with their shortcut and a Run button that runs the registered handler', async () => {
+      const run = vi.fn()
+      registrationsFor('talker', ['menu.item'], registry, ['talk']).menuItem({ id: 'talk', run })
+      api.plugins.mockResolvedValue([talker])
+      await show()
+      const text = host.textContent ?? ''
+      expect(text).toContain('Talk to a deck')
+      expect(text).toContain('Ctrl+Shift+T')
+      expect(text).toContain('Plain')
+      expect(runButtons()).toHaveLength(2)
+      await act(() => Promise.resolve(runButtons()[0].click()))
+      expect(run).toHaveBeenCalledTimes(1)
+    })
+
+    it('disables Run while the plug-in is not working', async () => {
+      api.plugins.mockResolvedValue([{ ...talker, enabled: false, status: 'disabled' }])
+      await show()
+      expect(runButtons().map((b) => b.disabled)).toEqual([true, true])
+    })
+
+    it('shows nothing for a plug-in without items', async () => {
+      await show()
+      expect(host.textContent).not.toContain('Menu items')
+      expect(runButtons()).toHaveLength(0)
+    })
+  })
+
   it('says that a plug-in without declared permissions is not thereby limited', async () => {
     api.plugins.mockResolvedValue([{ ...failed, permissions: [] }])
     await show()

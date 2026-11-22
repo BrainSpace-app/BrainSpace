@@ -256,11 +256,20 @@ export function App() {
     return window.api.onDeckFileOpened(open)
   }, [run, ankiImported])
 
+  // the menu items of plug-ins: chosen in the application menu (macOS, Windows), by their shortcut (Linux), or in the plug-in manager
+  const pluginShortcuts = useRef<ReturnType<typeof shortcutsOf>>([])
+  pluginShortcuts.current = shortcutsOf(usePlugins())
+  const runPluginItem = useRef<(pluginId: string, itemId: string) => void>(() => {})
+  useEffect(() => window.api.onPluginMenuItem(({ pluginId, itemId }) => runPluginItem.current(pluginId, itemId)), [])
+
   // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
   // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
   useEffect(() => {
     if (platform === 'darwin') return
-    return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
+    return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command), {
+      shortcuts: () => pluginShortcuts.current,
+      run: (pluginId, itemId) => runPluginItem.current(pluginId, itemId)
+    })
   }, [])
 
   // WebKitGTK's threaded scrolling can stop the window drawing on Linux (wheelScroll.ts): there the window scrolls
@@ -342,6 +351,8 @@ export function App() {
     openSettings: () => openSettings(),
     windowControls: hasOwnTitleBar && panel ? <WindowControls /> : undefined
   }
+
+  runPluginItem.current = (pluginId, itemId) => runMenuItem(pluginId, itemId, toPluginHost(pluginHost, pluginId), notify)
 
   const pluginPage = usePluginPageTitle(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 

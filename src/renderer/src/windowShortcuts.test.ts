@@ -58,4 +58,48 @@ describe('listenForShortcuts', () => {
     expect(onWindowAction).not.toHaveBeenCalled()
     expect(onMenu).not.toHaveBeenCalled()
   })
+
+  describe('menu items of plug-ins', () => {
+    const run = vi.fn()
+    const shortcuts = [{ pluginId: 'voice', itemId: 'talk', shortcut: 'CommandOrControl+Shift+T' }]
+    const listen = (platform: string, items = shortcuts): void => {
+      stop = listenForShortcuts(window, platform, onWindowAction, onMenu, { shortcuts: () => items, run })
+    }
+
+    it('runs the item on Linux, also in a dialog, and keeps the key from the page', () => {
+      listen('linux')
+      const e = press(dialogField(), { key: 'T', ctrlKey: true, shiftKey: true })
+      expect(e.defaultPrevented).toBe(true)
+      expect(run.mock.calls).toEqual([['voice', 'talk']])
+      expect(onMenu).not.toHaveBeenCalled()
+    })
+
+    it('does not take a shortcut of the core: the core’s action runs', () => {
+      listen('linux', [{ pluginId: 'voice', itemId: 'talk', shortcut: 'CommandOrControl+N' }])
+      press(document.body, { key: 'n', ctrlKey: true })
+      expect(onMenu.mock.calls).toEqual([['addCards']])
+      expect(run).not.toHaveBeenCalled()
+    })
+
+    it('leaves other keys to the page', () => {
+      listen('linux')
+      expect(press(document.body, { key: 't', ctrlKey: true }).defaultPrevented).toBe(false)
+      expect(press(document.body, { key: 'T', shiftKey: true }).defaultPrevented).toBe(false)
+      expect(run).not.toHaveBeenCalled()
+    })
+
+    it('leaves them to the menu on Windows', () => {
+      listen('win32')
+      expect(press(document.body, { key: 'T', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false)
+      expect(run).not.toHaveBeenCalled()
+    })
+
+    it('reads the list each time, so that a plug-in turned off stops catching its shortcut', () => {
+      let items = shortcuts
+      stop = listenForShortcuts(window, 'linux', onWindowAction, onMenu, { shortcuts: () => items, run })
+      items = []
+      press(document.body, { key: 'T', ctrlKey: true, shiftKey: true })
+      expect(run).not.toHaveBeenCalled()
+    })
+  })
 })

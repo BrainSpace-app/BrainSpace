@@ -43,6 +43,18 @@ describe('the plug-in registry', () => {
     for (const kind of ['nav', 'dashboardBlock', 'deckAction', 'cardMenu', 'editorTool', 'cardRenderer', 'settings'] as const) {
       expect(registry.get(kind)).toHaveLength(1)
     }
+  it('accepts a menu item only for an id the manifest declares', () => {
+    const registry = new Registry()
+    const handler = { id: 'talk', run: () => {} }
+    expect(() => registrationsFor('a', ['page'], registry, ['talk']).menuItem(handler)).toThrow(/menu\.item/)
+    expect(() => registrationsFor('a', ['menu.item'], registry, ['other']).menuItem(handler)).toThrow(/“talk”.*menuItems/)
+    expect(() => registrationsFor('a', ['menu.item'], registry).menuItem(handler)).toThrow(/menuItems/)
+    expect(() => registrationsFor('a', ['menu.item'], registry, ['talk']).menuItem({ id: 'talk' } as never)).toThrow(/needs id, run/)
+    expect(registry.get('menuItem')).toEqual([])
+    const register = registrationsFor('a', ['menu.item'], registry, ['talk'])
+    register.menuItem(handler)
+    expect(registry.get('menuItem').map((c) => [c.pluginId, c.item.id])).toEqual([['a', 'talk']])
+    expect(() => register.menuItem(handler)).toThrow(/twice/)
   })
 
   it('rejects malformed and duplicate registrations', () => {

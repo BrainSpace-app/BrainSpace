@@ -596,6 +596,8 @@ export interface BrainSpaceApi {
   exportPlugin(pluginId: string, formatId: string, deckId: number | null): Promise<ExportResult | null>
   /** The plug-in list or a plug-in's state changed. Returns the unsubscribe function. */
   onPluginsChanged(handler: () => void): () => void
+  /** A menu item of a plug-in was chosen in the application menu. Returns the unsubscribe function. */
+  onPluginMenuItem(handler: (item: { pluginId: string; itemId: string }) => void): () => void
   /** A plug-in was turned off, with why. Returns the unsubscribe function. */
   onPluginNotice(handler: (notice: PluginNotice) => void): () => void
   /** What a plug-in's script told the window (`backend.emit`). Returns the unsubscribe function. */
