@@ -42,16 +42,24 @@ const type = (value: string): void => {
 
 it('closes an empty form at once, by a click next to it', () => {
   const onClose = vi.fn()
-  act(() => root.render(<Form onClose={onClose} />))
-  act(() => backdrop().dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+  act(() => {
+    root.render(<Form onClose={onClose} />)
+  })
+  act(() => {
+    backdrop().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  })
   expect(onClose).toHaveBeenCalledTimes(1)
 })
 
 it('keeps a form with input open on a click next to it, and asks on Escape and Done', () => {
   const onClose = vi.fn()
-  act(() => root.render(<Form onClose={onClose} />))
+  act(() => {
+    root.render(<Form onClose={onClose} />)
+  })
   type('Ciao')
-  act(() => backdrop().dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+  act(() => {
+    backdrop().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  })
   expect(onClose).not.toHaveBeenCalled()
   expect(document.body.textContent).not.toContain('Discard this card?')
 
