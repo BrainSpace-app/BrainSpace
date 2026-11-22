@@ -198,6 +198,12 @@ export class SyncController {
     this.persist()
   }
 
+  /** Stores a change that leaves the secrets as they are, without touching the keychain or the target. */
+  private remember(change: Pick<Partial<Stored>, 'lastSync'>): void {
+    this.config = { ...this.config, ...change }
+    this.writeSettings()
+  }
+
   // --- the secrets ---
 
   /**
@@ -227,10 +233,10 @@ export class SyncController {
     })
   }
 
-  /** Keeps the target's keys.json, which the sync password opens after a start. */
-  private async sealLocally(): Promise<void> {
-    const { target, vault } = this.config
-    if (!target || !vault) return
+  /** Keeps the target's keys.json, which the sync password opens after a start; read again from the target when `fresh`. */
+  private async sealLocally(fresh = false): Promise<void> {
+    const { target, vault, local } = this.config
+    if (!target || !vault || (local && !fresh)) return
     const keys = await this.files(target).read('keys.json')
     if (!keys) return
     this.config = { ...this.config, local: { keys: new TextDecoder().decode(keys) } }
@@ -433,7 +439,7 @@ export class SyncController {
       this.error = null
       this.failures = 0
       this.nextAt = 0
-      this.save({ lastSync: this.clock() })
+      this.remember({ lastSync: this.clock() })
       if (result.changed || result.pulled || result.pushed) this.lastActive = this.clock()
       if (result.changed) this.deps.changed()
     } catch (e) {
@@ -461,7 +467,7 @@ export class SyncController {
     if (!target || !vault) throw new Error('This sync target is not encrypted.')
     checkNewPassword(password)
     await changePassword(this.files(target), new Uint8Array(Buffer.from(vault, 'base64')), password)
-    if (!this.keychain) await this.sealLocally()
+    if (!this.keychain) await this.sealLocally(true)
     return this.status()
   }
 

@@ -187,6 +187,29 @@ describe('sync in the app', () => {
     expect(fronts(b)).toEqual(['after the restart', 'secret'])
   })
 
+  it('leaves the keychain and the keys on the target alone while it syncs', async () => {
+    const keychain = new MemorySecrets()
+    let writes = 0
+    const counted: SecretStore = { get: (name) => keychain.get(name), set: (name, value) => (writes++, keychain.set(name, value)), delete: (name) => keychain.delete(name) }
+    const a = device('a', counted)
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: 'correct horse battery' })
+    const afterConnect = writes
+    let reads = 0
+    const files = folderFiles(cloud)
+    ;(b.sync as unknown as { files: () => typeof files }).files = () => ({ ...files, read: (path) => (path === 'keys.json' && reads++, files.read(path)) })
+    for (const front of ['one', 'two', 'three']) {
+      a.service.addCard({ deckId: 1, front, back: 'x', tags: '' })
+      await a.sync.now()
+      await b.sync.now()
+    }
+    await a.sync.stop()
+    await b.sync.stop()
+    expect(writes).toBe(afterConnect)
+    expect(reads).toBe(0)
+  })
+
   it('keeps no secret in the database without a keychain, and asks for the sync password after a start', async () => {
     const broken: SecretStore = { get: () => Promise.reject(new Error('no keychain')), set: () => Promise.reject(new Error('no keychain')), delete: () => Promise.resolve() }
     for (const secrets of [undefined, broken]) {
