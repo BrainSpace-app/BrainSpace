@@ -23,6 +23,7 @@ import { buildMenu } from './menu'
 import { Service } from './service'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
+import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
 import { maximizedWatcher, windowHandlers } from './windowControls'
 
@@ -90,6 +91,10 @@ const onMcpChange = (change: ExternalChange): void => {
   emit('data:changed')
   emit('mcp:changed', change)
 }
+// the database changed in another connection (a second BrainSpace serving the MCP tools, a script): the window
+// reloads, as its own changes and MCP's tell it themselves
+const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
+
 const mcp = new McpController(service, media, onMcpChange, plugins.tools)
 const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools)
 
@@ -196,5 +201,6 @@ Electrobun.events.on('before-quit', () => {
   void mcp.stop()
   void internalMcp.stop()
   void mediaServer.close()
+  stopWatchingOutside()
   store.close()
 })

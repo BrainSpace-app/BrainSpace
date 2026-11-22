@@ -1441,6 +1441,11 @@ export class Store {
     return this.db.backup(file)
   }
 
+  /** A number that changes when another connection wrote to the database: another program, or another BrainSpace. */
+  dataVersion(): number {
+    return Number(this.db.pragma('data_version', { simple: true }))
+  }
+
   close(): void {
     this.db.close()
   }
