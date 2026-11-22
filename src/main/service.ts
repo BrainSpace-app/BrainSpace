@@ -1,4 +1,5 @@
 import type {
+  SubdeckMigrationProgress,
   CardGraph,
   CardGraphResult,
   CardInput,
@@ -62,6 +63,8 @@ const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
 const UNDO_LIMIT = 50
+/** A deck's name as a folder name: without the characters a file name cannot have, and not starting with a dot. */
+const folderName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').trim() || 'Deck'
 
 const cleanName = (name: string): string => {
   const trimmed = name.trim()
@@ -234,6 +237,102 @@ export class Service {
     const folders = this.deckFolders()
     if (target !== null) folders[id] = target
     this.setSetting('deckFolders', folders)
+  }
+
+  // TODO(remove after v0.4): the move from subdecks to folders below runs once per install; drop it, with
+  // `SubdeckMigrationProgress`, its call in index.ts and the window's overlay, once every install had a release with it.
+
+  /** Whether any deck has subdecks, which `foldersFromSubdecks` turns into folders. */
+  hasSubdecks(): boolean {
+    return this.store.listDecks().some((d) => d.parentId !== null)
+  }
+
+  /**
+   * There are no subdecks any more: each deck with subdecks becomes a folder in the notes folder (inside the folder
+   * it was filed in, else at the top), its subdecks become decks in that folder (a subdeck with subdecks a folder
+   * inside), and its own cards stay in it as the deck "Default (<name>)" there, with their history and options. A
+   * name that is taken gets the old parent's name added, like "Deadlocks (Operating systems)". The folders are made
+   * first, then the decks change in one transaction. Returns how many decks became folders.
+   */
+  async foldersFromSubdecks(
+    notes: { tree(): NoteEntry[]; createFolder(parent: string, name: string): string },
+    progress: (p: SubdeckMigrationProgress) => void = () => {}
+  ): Promise<number> {
+    const decks = this.store.listDecks()
+    const own = this.store.ownCardCounts()
+    const childrenOf = (id: number): DeckRow[] => decks.filter((d) => d.parentId === id)
+    const grouping = (deck: DeckRow): boolean => childrenOf(deck.id).length > 0
+    const tops = decks.filter((d) => d.parentId === null && grouping(d))
+    const total = decks.filter(grouping).length
+    const taken = new Set(decks.filter((d) => d.parentId === null && !grouping(d)).map((d) => d.name.toLowerCase()))
+    const placed = this.deckFolders()
+    const freeName = (name: string, parent: string): string => {
+      let candidate = taken.has(name.toLowerCase()) ? `${name} (${parent})` : name
+      for (let n = 2; taken.has(candidate.toLowerCase()); n++) candidate = `${name} (${parent} ${n})`
+      taken.add(candidate.toLowerCase())
+      return candidate
+    }
+    // the folders by their path in lower case, read once: a name that differs only in case is the same folder
+    const folders = new Map<string, string>()
+    const index = (entries: readonly NoteEntry[]): void => {
+      for (const e of entries) {
+        if (e.kind !== 'folder') continue
+        folders.set(e.path.toLowerCase(), e.path)
+        index(e.children)
+      }
+    }
+    index(notes.tree())
+    const folderFor = (parent: string, deckName: string): string => {
+      const name = folderName(deckName)
+      const existing = folders.get((parent ? `${parent}/${name}` : name).toLowerCase())
+      if (existing) return existing
+      const made = notes.createFolder(parent, name)
+      folders.set(made.toLowerCase(), made)
+      return made
+    }
+
+    const changes: (() => void)[] = []
+    let converted = 0
+    const convert = async (deck: DeckRow, parent: string): Promise<void> => {
+      const folder = folderFor(parent, deck.name)
+      progress({ phase: 'folders', done: ++converted, total })
+      // let the window draw the progress between folders
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      // out of the way first: a subdeck may take this name at the top
+      changes.push(() => this.store.renameDeck(deck.id, `${deck.name} (moving ${deck.id})`))
+      if (own.get(deck.id)) {
+        const name = freeName(`Default (${deck.name})`, deck.name)
+        placed[deck.id] = folder
+        changes.push(() => {
+          this.store.renameDeck(deck.id, name)
+          this.store.moveDeck(deck.id, null)
+        })
+      }
+      for (const child of childrenOf(deck.id)) {
+        if (grouping(child)) {
+          await convert(child, folder)
+          continue
+        }
+        const name = freeName(child.name, deck.name)
+        placed[child.id] = folder
+        changes.push(() => {
+          if (name !== child.name) this.store.renameDeck(child.id, name)
+          this.store.moveDeck(child.id, null)
+        })
+      }
+      if (!own.get(deck.id)) {
+        delete placed[deck.id]
+        changes.push(() => this.store.deleteDeck(deck.id))
+      }
+    }
+    for (const deck of tops) await convert(deck, placed[deck.id] ?? '')
+    progress({ phase: 'decks', done: 0, total: 1 })
+    this.store.transaction(() => {
+      for (const change of changes) change()
+      this.setSetting('deckFolders', placed)
+    })
+    progress({ phase: 'done', done: 1, total: 1 })
+    return converted
   }
 
   /** Keep deck placements attached when a notes folder is moved, renamed or trashed. */

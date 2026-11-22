@@ -248,6 +248,13 @@ export interface ImportResult {
 }
 
 /** Sent while an Anki package is imported. `done` stops it; the import has then finished or failed. */
+/** How far the move from subdecks to folders is: making the folders, then moving the decks. TODO(remove after v0.4) */
+export interface SubdeckMigrationProgress {
+  phase: 'folders' | 'decks' | 'done'
+  done: number
+  total: number
+}
+
 export interface ImportProgress {
   phase: 'reading' | 'images' | 'cards' | 'done'
   done: number
@@ -600,6 +607,9 @@ export interface BrainSpaceApi {
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void
+  /** TODO(remove after v0.4): the move from subdecks to folders, while it runs; null when there is none. */
+  subdeckMigration(): Promise<SubdeckMigrationProgress | null>
+  onSubdeckMigration(handler: (progress: SubdeckMigrationProgress) => void): () => void
   /** Subscribe to progress of `cardGraph` with a plug-in method. Returns the unsubscribe function. */
   onGraphProgress(handler: (progress: GraphProgress) => void): () => void
 

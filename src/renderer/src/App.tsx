@@ -12,6 +12,7 @@ import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
+import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { HomeIcon, NoteIcon, StudyIcon } from './components/Icons'
@@ -560,6 +561,7 @@ export function App() {
         {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
 
         <ImportProgressOverlay />
+        <SubdeckMigrationOverlay />
 
         {toast && (
           <div className={`toast ${toast.kind} ${styles.toast}`} role="status">

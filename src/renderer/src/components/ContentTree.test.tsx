@@ -293,14 +293,14 @@ describe('ContentTree', () => {
     expect(row('Cells').getAttribute('aria-level')).toBe('1')
   })
 
-  it('nests a deck dropped on another deck', async () => {
+  it('does not nest a deck dropped on another deck: there are no subdecks', async () => {
     decks = [...decks, makeDeck(4, 'Genetics')]
     await showTree()
     drag(row('Genetics'), 'dragstart')
     drag(row('Cells'), 'dragover')
     drag(row('Cells'), 'drop')
     await settle()
-    expect(moves).toEqual([[4, 1]])
+    expect(moves).toEqual([])
   })
 
   it('navigates and expands with keyboard arrows', async () => {

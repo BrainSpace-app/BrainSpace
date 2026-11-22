@@ -1,5 +1,5 @@
 import { Electroview, type RPCSchema } from 'electrobun/view'
-import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand } from '../../shared/api'
+import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand, SubdeckMigrationProgress } from '../../shared/api'
 import type { PluginNotice } from '../../shared/plugins'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
 import { fromWire, toWire } from '../../shared/wire'
@@ -164,6 +164,8 @@ export const api: BrainSpaceApi = {
   onDeckFileOpened: on<void>('deckFile:opened'),
   onDeckFileProgress: on<ImportProgress>('deckFile:progress'),
   onImportProgress: on<ImportProgress>('import:progress'),
+  subdeckMigration: call('migration:progress'),
+  onSubdeckMigration: on<SubdeckMigrationProgress>('migration:progress'),
   onGraphProgress: on<GraphProgress>('graph:progress'),
 
   ownTitleBar: call('window:ownTitleBar'),

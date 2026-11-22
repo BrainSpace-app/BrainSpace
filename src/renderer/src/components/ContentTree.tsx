@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type Keyboard
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, type ContentNode } from '../../../shared/folders'
 import { isWithin, movedPath, parentPath, type NoteEntry } from '../../../shared/notes'
-import { displayPath, subtreeIds } from '../decks'
+import { displayPath } from '../decks'
 import { useRequest, useRun } from '../hooks'
 import { onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { useSetting } from '../settings'
@@ -11,7 +11,7 @@ import type { Notify } from '../util'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
-import { DeckIcon, IconButton, NameForm } from './ui'
+import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
 
 const readDecks = (stored: unknown): Set<number> =>
@@ -273,7 +273,6 @@ export function ContentTree({
       const { deck } = node
       return [
         ['Open', () => onOpenDeck(deck.id)],
-        ['New subdeck', () => startDeck(deck.id)],
         ...moveItems(node),
         ['Share…', () => onShareDeck(deck)],
         ['Print as PDF…', () => onPrintDeck(deck)],
@@ -304,7 +303,7 @@ export function ContentTree({
     if (dragged.kind === 'deck') {
       if (target === 'top') return dragged.deck.parentId !== null || !!dragged.deck.folderPath
       if (target.kind === 'folder') return dragged.deck.parentId !== null || dragged.deck.folderPath !== target.entry.path
-      return target.kind === 'deck' && target.deck.id !== dragged.deck.parentId && !subtreeIds(decks, dragged.deck.id).has(target.deck.id)
+      return false
     }
     const folder = target === 'top' ? '' : target.kind === 'folder' ? target.entry.path : null
     if (folder === null || parentPath(dragged.entry.path) === folder) return false
@@ -524,15 +523,6 @@ export function ContentTree({
                   />
                 ) : (
                   <span className={styles.name}>{name}</span>
-                )}
-                {node.kind === 'deck' && (
-                  <IconButton
-                    small
-                    className={styles.rowAdd}
-                    icon={<Plus />}
-                    title={`New deck in “${name}”`}
-                    onClick={() => startDeck(node.deck.id)}
-                  />
                 )}
                 {node.kind === 'folder' && !renaming && (
                   <DropdownMenu>

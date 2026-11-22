@@ -5,6 +5,7 @@ import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ImportedProgress } from '../../shared/csv'
 import { Store } from '../db'
+import { Notes } from '../notes'
 import { Service } from '../service'
 
 const MIN = 60_000
@@ -1328,5 +1329,70 @@ describe('shared content folders', () => {
     service.moveDeck(deck.id, parent.id)
     service.moveDeck(deck.id, null)
     expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+  })
+})
+
+describe('subdecks become folders', () => {
+  const deckIn = (name: string, parentId: number | null): number => service.createDeck(name, parentId).id
+  const card = (deckId: number): void => void service.addCard({ deckId, front: `q${Math.random()}`, back: 'a', tags: '' })
+  const find = (name: string) => service.decks().find((d) => d.name === name)
+
+  it('turns every deck with subdecks into a folder, keeping its own cards in a Default deck there', async () => {
+    const notes = new Notes(join(dir, 'notes'))
+    const term = deckIn('Semester 5', null)
+    const os = deckIn('Operating systems', term)
+    const deadlocks = deckIn('Deadlocks', os)
+    card(deadlocks)
+    card(deckIn('Memory', os))
+    const vision = deckIn('Vision', term)
+    card(vision)
+    card(vision)
+    card(deckIn('Cameras', vision))
+    card(deckIn('Loose', null))
+    const progress: string[] = []
+
+    expect(service.hasSubdecks()).toBe(true)
+    expect(await service.foldersFromSubdecks(notes, (p) => progress.push(`${p.phase} ${p.done}/${p.total}`))).toBe(3)
+
+    expect(service.hasSubdecks()).toBe(false)
+    expect(progress).toEqual(['folders 1/3', 'folders 2/3', 'folders 3/3', 'decks 0/1', 'done 1/1'])
+    expect(notes.tree().map((e) => e.path)).toEqual(['Semester 5'])
+    expect(find('Semester 5')).toBeUndefined()
+    expect(find('Operating systems')).toBeUndefined()
+    expect(find('Deadlocks')).toMatchObject({ id: deadlocks, parentId: null, folderPath: 'Semester 5/Operating systems' })
+    expect(find('Memory')).toMatchObject({ parentId: null, folderPath: 'Semester 5/Operating systems' })
+    // the deck's own cards stay in it, renamed, with the folder named like it was
+    expect(find('Default (Vision)')).toMatchObject({ id: vision, parentId: null, folderPath: 'Semester 5/Vision', total: 2 })
+    expect(find('Cameras')).toMatchObject({ parentId: null, folderPath: 'Semester 5/Vision' })
+    expect(find('Loose')).toMatchObject({ parentId: null, folderPath: null })
+    expect(service.decks().reduce((n, d) => n + d.total, 0)).toBe(6)
+  })
+
+  it('adds the old parent to a name that is taken at the top, even its own', async () => {
+    const notes = new Notes(join(dir, 'notes'))
+    card(deckIn('Intro', null))
+    const term = deckIn('Term', null)
+    const intro = deckIn('Intro', term)
+    card(intro)
+    const again = deckIn('Term', term)
+    card(again)
+    await service.foldersFromSubdecks(notes)
+    expect(service.decks().find((d) => d.id === intro)).toMatchObject({ name: 'Intro (Term)', parentId: null, folderPath: 'Term' })
+    expect(service.decks().find((d) => d.id === again)).toMatchObject({ name: 'Term', parentId: null, folderPath: 'Term' })
+  })
+
+  it('reuses a folder of the same name, puts the folder where the deck was filed, and leaves decks without subdecks', async () => {
+    const notes = new Notes(join(dir, 'notes'))
+    notes.createFolder('', 'Study')
+    notes.createFolder('Study', 'term')
+    const term = deckIn('Term', null)
+    card(deckIn('Algebra', term))
+    service.moveDeckToFolder(term, 'Study', notes.tree())
+    const empty = deckIn('Empty', null)
+    await service.foldersFromSubdecks(notes)
+    expect(find('Algebra')).toMatchObject({ parentId: null, folderPath: 'Study/term' })
+    expect(find('Empty')?.id).toBe(empty)
+    const [study] = notes.tree()
+    expect(study.kind === 'folder' && study.children.map((e) => e.path)).toEqual(['Study/term'])
   })
 })
