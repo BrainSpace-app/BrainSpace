@@ -19,9 +19,8 @@
   background: transparent;
   color: var(--muted);
   font-size: 0.85rem;
-  cursor: pointer;
 }
 .item:hover { color: var(--text); }
-.item[data-state='on'] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px #0001; }
+.item[data-state='on'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .item:disabled { opacity: 0.5; cursor: not-allowed; }
