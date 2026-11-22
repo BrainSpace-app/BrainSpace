@@ -239,15 +239,6 @@ jobs:
           fi
           gh release upload "$TAG" dist/release/* --clobber
 
-      # a manual run's packages, to try them out; a pull request's are built and checked but not kept
-      - uses: actions/upload-artifact@v7
-        if: github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v')
-        with:
-          name: packages-${{ matrix.os }}-${{ matrix.arch }}
-          path: dist/release/*
-          if-no-files-found: error
-          retention-days: 1
-
   check:
     name: Check
     needs: [changes, build]

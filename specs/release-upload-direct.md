@@ -12,8 +12,8 @@ no AppImage or .deb because `actions/upload-artifact` failed with "Artifact stor
       a re-run replaces them.
 - [ ] The `release` job publishes the draft only after every build job succeeded; a release that is published already
       stays as it is.
-- [ ] A tag or a release uploads no workflow artifacts; a manual run on a branch still keeps its packages as artifacts
-      for one day, a pull request keeps none.
+- [ ] No run uploads workflow artifacts. Packages of a build without a tag are checked and dropped; a prerelease tag
+      such as `v0.3.0-rc.1` gives every system's packages for testing.
 - [ ] The build job's checkout keeps no credentials, so the write token reaches only the upload step.
 
 ## Out of scope
