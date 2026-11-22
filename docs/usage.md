@@ -66,8 +66,8 @@ The model sees the session's last cards (questions, answers, grades), so each qu
 Say "repeat" or "stop", or type the answer instead. Images on the front show while it asks, and the card with its
 images shows after each answer. When the back has an image, the question asks you to describe it; the model only sees
 images if "Card images" is on in Settings, otherwise you grade yourself (say again, hard, good or easy, or click). Each deck can have its own language, chosen in the dialog; its
-subdecks use it too. The API key is entered in Settings › Dialog mode, stored in plain text in the plug-in's own settings (under a name the window never
-receives), and only used by the plug-in's script (`plugins/dialog/src/controller.ts`). The speech recognition is a small Swift
+subdecks use it too. The API key is entered in Settings › Dialog mode, kept in the system's keychain (as the sync's keys below), or on a device without one unencrypted in the plug-in's own settings file, which only your user account can read on macOS and Linux. It has a name the window never
+receives, and is only used by the plug-in's script (`plugins/dialog/src/controller.ts`). The speech recognition is a small Swift
 program (`plugins/dialog/native/speech/`), compiled by the plug-in's build on macOS (Xcode command line tools) and
 shipped inside the plug-in. macOS asks once for the microphone and speech recognition, for "BrainSpace Speech".
 

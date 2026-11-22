@@ -161,9 +161,17 @@ trust. These are the facts behind that sentence.
   1.3). A plug-in can recognize the scratch copy.
 - **A plug-in can change its own files and other plug-ins' files**, since all of them are ordinary files in the data
   folder, and the app reloads a plug-in when its files change.
-- **Plug-in settings are stored in plain text** in `<data dir>/plugin-data/<id>/settings.json`, an API key included.
-  Settings whose name starts with `_` are only kept from the window module (it never receives them); they are not
-  encrypted. The plug-in's script reads them as it likes.
+- **Plug-in settings are stored as plain JSON** in `<data dir>/plugin-data/<id>/settings.json`. On macOS and Linux only
+  the user can read the file (mode 0600, folder 0700; an older, more open file is tightened the next time the app reads
+  or writes it). On Windows the file relies on the permissions of the user's profile folder. Settings whose name starts
+  with `_` are secrets, an API key for example. Where the system has a keychain (the Keychain on macOS, the Credential
+  Manager on Windows, the Secret Service on Linux), they are kept there instead (service `BrainSpace plug-ins`, name
+  `<id>/<key>`) and the file only lists their names under `$keychain`. Without a keychain, or when it does not answer,
+  they stay in the file, unencrypted. An existing value is moved the next time the plug-in reads or writes its
+  settings, after reading it back; an older app version does not find a moved secret. The window module never receives
+  `_` settings. The keychain protects copies of the data folder and backups, not against a plug-in or any program
+  running as the same user: the app gives a plug-in its own secrets when it asks. Uninstalling a plug-in with its data
+  removes its secrets from the keychain; without, they stay.
 - **`backend.host('mcp')` hands out the internal MCP server** with its whole tool set: the address and token let a
   plug-in (or a program it starts) read, change and delete cards, as the tools allow.
 - **The window's content security policy allows scripts and styles from `http://127.0.0.1:*`**, any local port, so
@@ -374,7 +382,7 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`. Other channels (files, windows,
     other plug-ins) are refused. This is a limit on what the plug-in can ask the app, not a sandbox (section 2).
   - `settings.all()` and `settings.set(key, value)`: the plug-in's own settings (null removes a key). **Keys starting
-    with `_` are never given to the window.** They are still stored in plain text (section 2).
+    with `_` are never given to the window.** They are kept in the system's keychain where there is one, otherwise in the user-only settings file (section 2). The plug-in always gets its own secrets back.
   - `paths()`: `{ data, media }`, the plug-in's own data folder and the folder of the card images.
   - `mcp()`: address and token of the internal MCP server (loopback, random token) for a plug-in that lets an AI use
     BrainSpace's tools; null if unavailable. It gives access to the whole tool set.
@@ -468,7 +476,7 @@ To test your own plug-in:
 - Every point you register or handle is in `extends`; every script-side point in `extends` has a handler.
 - Nothing writes to stdout in the script.
 - Secrets are stored under keys starting with `_`, so the window never sees them, and the plug-in's settings UI shows
-  only what it needs (for example "key ends in …1234"). They are still in plain text on disk: tell the user where.
+  only what it needs (for example "key ends in …1234"). They are in the keychain or, without one, unencrypted in the settings file; either way programs running as the user can read them: tell the user where.
 - Permissions in the manifest say what the plug-in really does (network, programs, files, cards). Users decide on
   them, but nothing enforces them.
 - The version is raised for every release, so that the manager shows an update and the window loads the new module

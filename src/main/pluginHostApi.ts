@@ -47,9 +47,9 @@ export function hostHandler(id: string, ctx: HostContext): HostHandler {
         return channel === 'settings:get' ? readableSettings(result as Record<string, unknown>) : result
       }
       case 'settings.all':
-        return ctx.settings.all(id)
+        return ctx.settings.allWithSecrets(id)
       case 'settings.set':
-        ctx.settings.set(id, String(args[0]), args[1])
+        await ctx.settings.setWithSecrets(id, String(args[0]), args[1])
         return null
       case 'paths':
         return { data: ctx.settings.dir(id), media: ctx.mediaDir }

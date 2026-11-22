@@ -80,7 +80,8 @@ const plugins = new PluginManager({
   handlers: () => handlers,
   emit,
   mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
-  runtime: process.execPath
+  runtime: process.execPath,
+  secrets: systemSecrets('BrainSpace plug-ins')
 })
 const mediaServer = await startMediaServer(media, (path) => currentNotes(service, notesFolder).absolute(path), plugins)
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on

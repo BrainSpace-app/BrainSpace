@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostHandler, PLUGIN_READABLE_SETTINGS, type HostContext, type HostHandler } from '../pluginHostApi'
 import { PluginSettings } from '../pluginStore'
+import { MemorySecrets } from '../secrets'
 import { DEFAULT_CARD_TYPE_SETTINGS } from '../../shared/cardTypes'
 
 const cardTypeSettings = { ...DEFAULT_CARD_TYPE_SETTINGS, on: false }
@@ -12,10 +13,12 @@ let dir: string
 let calls: string[]
 let ctx: HostContext
 let host: HostHandler
+let keychain: MemorySecrets
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-host-api-'))
   calls = []
+  keychain = new MemorySecrets()
   const answer = (name: string, value: unknown) => (): unknown => {
     calls.push(name)
     return value
@@ -37,7 +40,7 @@ beforeEach(() => {
       'settings:set': answer('settings:set', null),
       'files:open': answer('files:open', null)
     }),
-    settings: new PluginSettings(join(dir, 'plugin-data')),
+    settings: new PluginSettings(join(dir, 'plugin-data'), keychain),
     mediaDir: join(dir, 'media'),
     mcp: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'internal' }),
     changed: vi.fn()
@@ -85,6 +88,25 @@ describe('hostHandler', () => {
     expect(ctx.settings.all('other')).toEqual({})
     await host('settings.set', ['shown', null])
     expect(await host('settings.all', [])).toEqual({ _secret: 'x' })
+  })
+
+  it("keeps a plug-in's secrets in the keychain and gives them back to the plug-in only", async () => {
+    await host('settings.set', ['_openaiKey', 'sk-secret'])
+    await host('settings.set', ['language', 'de'])
+    expect(keychain.values.get('demo/_openaiKey')).toBe('"sk-secret"')
+    expect(readFileSync(join(dir, 'plugin-data', 'demo', 'settings.json'), 'utf8')).not.toContain('sk-secret')
+    expect(await host('settings.all', [])).toEqual({ _openaiKey: 'sk-secret', language: 'de' })
+    expect(ctx.settings.visible('demo')).toEqual({ language: 'de' })
+    await host('settings.set', ['_openaiKey', null])
+    expect(await host('settings.all', [])).toEqual({ language: 'de' })
+    expect(keychain.values.size).toBe(0)
+  })
+
+  it('moves a secret from an older settings file when the plug-in reads its settings', async () => {
+    ctx.settings.set('demo', '_openaiKey', 'sk-secret')
+    expect(await host('settings.all', [])).toEqual({ _openaiKey: 'sk-secret' })
+    expect(keychain.values.get('demo/_openaiKey')).toBe('"sk-secret"')
+    expect(ctx.settings.all('demo')).toEqual({})
   })
 
   it('refuses setting keys that are not plain names', async () => {

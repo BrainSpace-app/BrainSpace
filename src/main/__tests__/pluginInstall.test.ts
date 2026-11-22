@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
 import { PluginManager } from '../pluginManager'
+import { PluginSettings } from '../pluginStore'
+import { MemorySecrets, type SecretStore } from '../secrets'
 import { packFolder, readManifest, stageArchive } from '../pluginInstall'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
@@ -19,19 +21,23 @@ let manager: PluginManager
 const dataDir = (): string => join(root, 'data')
 const pluginsDir = (): string => join(dataDir(), 'plugins')
 
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'brainspace-plugin-install-'))
-  store = new Store(join(root, 'test.db'))
-  service = new Service(store)
-  manager = new PluginManager({
+const create = (secrets?: SecretStore): PluginManager =>
+  new PluginManager({
     pluginsDir: pluginsDir(),
     dataDir: dataDir(),
     mediaDir: join(root, 'media'),
     handlers: () => serviceHandlers(service, manager),
     emit: () => {},
     mcpEndpoint: () => null,
+    secrets,
     timing: { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 }, hooks: { notify: 600, filter: 600 }, windowMs: 400, requestMs: 3000 }
   })
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'brainspace-plugin-install-'))
+  store = new Store(join(root, 'test.db'))
+  service = new Service(store)
+  manager = create()
 })
 afterEach(() => {
   manager.stop()
@@ -168,6 +174,36 @@ describe('uninstall', () => {
     expect(manager.pluginSettings('fake-hooks')).toEqual({ language: 'de' })
     await manager.uninstall('fake-hooks', true)
     expect(existsSync(join(dataDir(), 'plugin-data', 'fake-hooks'))).toBe(false)
+  })
+
+  describe('with a keychain', () => {
+    let keychain: MemorySecrets
+
+    beforeEach(async () => {
+      manager.stop()
+      keychain = new MemorySecrets()
+      manager = create(keychain)
+      await manager.install(source('fake-hooks'))
+      await new PluginSettings(join(dataDir(), 'plugin-data'), keychain).setWithSecrets('fake-hooks', '_apiKey', 'secret')
+    })
+
+    it('deletes the plug-in\'s secrets with its data', async () => {
+      await manager.uninstall('fake-hooks', true)
+      expect(keychain.values.size).toBe(0)
+      expect(existsSync(join(dataDir(), 'plugin-data', 'fake-hooks'))).toBe(false)
+    })
+
+    it('keeps them with the data', async () => {
+      await manager.uninstall('fake-hooks', false)
+      expect([...keychain.values.keys()]).toEqual(['fake-hooks/_apiKey'])
+    })
+
+    it('goes on when the keychain cannot delete them', async () => {
+      keychain.delete = () => Promise.reject(new Error('locked'))
+      await manager.uninstall('fake-hooks', true)
+      expect(info('fake-hooks')).toBeUndefined()
+      expect(existsSync(join(dataDir(), 'plugin-data', 'fake-hooks'))).toBe(false)
+    })
   })
 
   it('rejects an unknown plug-in and a path that leads out', async () => {

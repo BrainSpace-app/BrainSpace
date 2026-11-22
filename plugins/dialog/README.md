@@ -9,9 +9,10 @@ that grade. Images on the front are shown; with "Card images" on they are also s
 
 ## What it needs
 
-- An **OpenAI API key** of your own (Settings › Dialog mode). It is kept **in plain text** in the plug-in's settings folder
-  on this computer (`<data dir>/plugin-data/dialog/settings.json`) under `_openaiKey`: the window never receives it, but the
-  file is not encrypted. The cards' text goes to OpenAI; your voice stays on the Mac.
+- An **OpenAI API key** of your own (Settings › Dialog mode). It is kept in the system's **keychain** under `_openaiKey`
+  (service `BrainSpace plug-ins`, name `dialog/_openaiKey`): the window never receives it. Where there is no keychain, it stays
+  unencrypted in `<data dir>/plugin-data/dialog/settings.json`, which on macOS and Linux only your user account can read (mode 0600).
+  Any program running as you can still get it. The cards' text goes to OpenAI; your voice stays on the Mac.
 - **macOS** for speech recognition (and for the "System voice" and "macOS voices"). Talk is only offered on a Mac. The helper
   (`native/speech`, Swift) is compiled by the plug-in's build with `swiftc` (Xcode command line tools) and ends up in the
   plug-in as `native/speech/brainspace-speech`; built elsewhere, the plug-in works but reports speech recognition as missing.

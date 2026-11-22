@@ -1,10 +1,23 @@
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runPluginChecks } from '../pluginChecks'
 import { readManifest } from '../pluginInstall'
 import { copyFixture } from './pluginFixtures'
+
+const settingsMade = vi.hoisted(() => ({ keychains: [] as unknown[] }))
+
+vi.mock('../pluginStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../pluginStore')>()
+  class RecordingSettings extends actual.PluginSettings {
+    constructor(...args: ConstructorParameters<typeof actual.PluginSettings>) {
+      super(...args)
+      settingsMade.keychains.push(args[1] ?? null)
+    }
+  }
+  return { ...actual, PluginSettings: RecordingSettings }
+})
 
 let dir: string
 
@@ -24,6 +37,12 @@ describe('runPluginChecks', () => {
     expect(result).toMatchObject({ ok: true })
     expect(result.steps.map((s) => [s.name, s.ok])).toEqual([['manifest', true], ['process', true], ['core', true]])
     expect(result.error).toBeUndefined()
+  })
+
+  it('keeps the settings of the scratch run out of the keychain', async () => {
+    settingsMade.keychains.length = 0
+    await check('fake-hooks')
+    expect(settingsMade.keychains).toEqual([null])
   })
 
   it('leaves no scratch folder behind', async () => {
