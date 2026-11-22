@@ -49,6 +49,7 @@ import { PluginBlock, usePluginBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
 import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
+import { CardList } from './Cards'
 import { QueueCounts } from './CountChips'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
@@ -120,6 +121,23 @@ export function SpaceLookFields({
         ))}
       </ToggleGroup>
     </>
+  )
+}
+
+/** A deck's cards in a module: searched, scrolled through and edited without leaving the space. */
+function DeckCards({ deck, decks, version, notify, onChanged }: { deck: DeckInfo; decks: DeckInfo[]; version: number; notify: Notify; onChanged: () => void }) {
+  const [query, setQuery] = useState('')
+  const [count, setCount] = useState({ count: deck.total, more: false })
+  return (
+    <div className={styles.deckCards}>
+      <div className={styles.deckCardsHead}>
+        <Input type="search" value={query} placeholder="Filter front, back or tags" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
+        <span className="muted small">{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
+      </div>
+      <div className={styles.deckCardsList}>
+        <CardList decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
+      </div>
+    </div>
   )
 }
 
@@ -224,6 +242,7 @@ export function SpaceView({
   onForgetAll = () => {},
   onStudyDeck = () => {},
   onStudyFolder = () => {},
+  onCardsChanged = () => {},
   onOpenDeck,
   onStudy,
   onOpenNote,
@@ -253,6 +272,8 @@ export function SpaceView({
   onStudyDeck?: (id: number) => void
   /** Studies the decks of a folder inside the space. */
   onStudyFolder?: (path: string, deckIds: number[]) => void
+  /** Cards were changed in a module; the decks' numbers are read again. */
+  onCardsChanged?: () => void
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
@@ -261,6 +282,14 @@ export function SpaceView({
   const [editing, setEditing] = useState(false)
   const [settings, setSettings] = useState(false)
   const [forgetting, setForgetting] = useState(false)
+  /** The decks of folder modules folded open to show their cards. */
+  const [openDecks, setOpenDecks] = useState<ReadonlySet<number>>(new Set())
+  const toggleDeck = (id: number): void =>
+    setOpenDecks((now) => {
+      const next = new Set(now)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
   const allDecks = decksBelow(nodes)
   const due = allDecks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
   const cards = allDecks.reduce((n, d) => n + d.total, 0)
@@ -473,6 +502,20 @@ export function SpaceView({
               {inner.children.map((n) =>
                 n.kind === 'note' ? null : (
                   <li key={n.kind === 'deck' ? `d${n.deck.id}` : n.entry.path}>
+                    <div className={styles.folderRow}>
+                    {n.kind === 'deck' ? (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-expanded={openDecks.has(n.deck.id)}
+                        aria-label={openDecks.has(n.deck.id) ? `Hide the cards of ${n.deck.name}` : `Show the cards of ${n.deck.name}`}
+                        onClick={() => toggleDeck(n.deck.id)}
+                      >
+                        <ChevronRight className={openDecks.has(n.deck.id) ? styles.open : ''} />
+                      </Button>
+                    ) : (
+                      <span />
+                    )}
                     <Button
                       variant="ghost"
                       size="sm"
@@ -485,6 +528,10 @@ export function SpaceView({
                     </Button>
                     {studyButton(n)}
                     <QueueCounts counts={n.kind === 'deck' ? n.deck.counts : folderStats(n.children).counts} />
+                    </div>
+                    {n.kind === 'deck' && openDecks.has(n.deck.id) && (
+                      <DeckCards deck={n.deck} decks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
+                    )}
                   </li>
                 )
               )}

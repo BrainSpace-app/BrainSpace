@@ -117,13 +117,13 @@ const settle = (): Promise<void> =>
   })
 
 /** Shows the folder page with its space kept in a variable, as App keeps it in the settings. */
-async function withSpace(start: Space | null) {
+async function withSpace(start: Space | null, all = decks) {
   let space = start
   const render = (): void =>
     act(() =>
       root.render(
         <FolderPage
-          decks={decks}
+          decks={all}
           path="Spanish"
           onOpenDeck={vi.fn()}
           onOpenNote={vi.fn()}
@@ -200,4 +200,33 @@ it('shows the files of the folder to sort in, and copies new slides into the fol
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Slides and files'))!.click())
   await settle()
   expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'file', path: 'Spanish/Week 2.pptx' }])
+})
+
+it('folds a deck of a folder module open to search and scroll through its cards', async () => {
+  const searchCards = vi.fn((query: string) =>
+    Promise.resolve(
+      [
+        { id: 1, deckId: 3, deckName: 'Verbs', front: 'essere', back: 'to be', tags: '', variants: [], suspended: false, kind: 'new', due: 0, reps: 0, lapses: 0 },
+        { id: 2, deckId: 3, deckName: 'Verbs', front: 'avere', back: 'to have', tags: '', variants: [], suspended: false, kind: 'new', due: 0, reps: 0, lapses: 0 }
+      ].filter((c) => c.front.includes(query))
+    )
+  )
+  Object.assign((window as unknown as { api: object }).api, { searchCards })
+  const verbs = { ...decks[0], id: 3, name: 'Verbs', folderPath: 'Spanish/Week 1', total: 2 }
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] }, [...decks, verbs])
+  act(() => button('Show the cards of Verbs').click())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(searchCards).toHaveBeenCalledWith('', 3, expect.any(Number))
+  expect(host.textContent).toContain('essere')
+  const search = host.querySelector<HTMLInputElement>('input[aria-label="Search the cards of Verbs"]')!
+  act(() => {
+    Reflect.set(Object.getPrototypeOf(search) as object, 'value', 'av', search)
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(searchCards).toHaveBeenLastCalledWith('av', 3, expect.any(Number))
 })

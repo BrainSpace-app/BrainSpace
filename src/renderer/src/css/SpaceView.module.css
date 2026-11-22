@@ -321,3 +321,35 @@
 .backdrop :global(.topbar) {
   background: color-mix(in srgb, var(--bg) 55%, transparent);
 }
+
+.folderDecks li {
+  display: block;
+}
+
+.folderRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.deckCards {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.2rem 0 0.6rem 1.6rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface-2);
+}
+
+.deckCardsHead {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.deckCardsList {
+  max-height: 24rem;
+  overflow: auto;
+}

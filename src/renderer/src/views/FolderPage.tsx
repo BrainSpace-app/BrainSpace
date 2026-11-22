@@ -38,6 +38,7 @@ export function FolderPage({
   onFavorite = () => {},
   onStudyAll = () => {},
   onStudyFolder = () => {},
+  reloadDecks = () => Promise.resolve(),
   onForgetAll = () => {},
   version = 0,
   notify = () => {},
@@ -63,6 +64,8 @@ export function FolderPage({
   onStudyAll?: (deckIds: number[]) => void
   /** Studies the decks of a folder inside the space. */
   onStudyFolder?: (path: string, deckIds: number[]) => void
+  /** Reads the decks again, after cards changed. */
+  reloadDecks?: () => Promise<void>
   /** Makes all cards of these decks new again (asked first). */
   onForgetAll?: (decks: DeckInfo[]) => void
   version?: number
@@ -136,6 +139,7 @@ export function FolderPage({
           onStudyAll={onStudyAll}
           onStudyDeck={onStudy}
           onStudyFolder={onStudyFolder}
+          onCardsChanged={() => void reloadDecks()}
           onForgetAll={onForgetAll}
           onOpenDeck={onOpenDeck}
           onStudy={onStudy}
