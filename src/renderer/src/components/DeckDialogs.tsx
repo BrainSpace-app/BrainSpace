@@ -9,6 +9,7 @@ import { DeckSelect } from './DeckSelect'
 import { Modal } from './Modal'
 import { DialogButtons } from './ui'
 import { isMac } from '../platform'
+import { HelpLink } from './HelpLink'
 
 /** Icons to pick from; any other emoji can be typed. */
 export const ICONS = [
@@ -181,6 +182,7 @@ export function DeckOptionsModal({
   return (
     <Modal
       title="Deck options"
+      actions={<HelpLink to="studying#deck-options" label="About the deck options" />}
       onClose={onClose}
       footer={
         <>

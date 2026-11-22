@@ -1,0 +1,15 @@
+{
+  "id": "fake-hooks",
+  "name": "Fake hooks",
+  "version": "1.0.0",
+  "author": "Tests",
+  "description": "Hooks into studying, imports and exports, and the MCP server.",
+  "main": "main.mjs",
+  "ui": "ui/module.js",
+  "styles": "ui/style.css",
+  "extends": ["page", "study.beforeAnswer", "study.afterAnswer", "study.outcome"],
+  "permissions": ["cards"],
+  "importFormats": [{ "id": "lines", "label": "Lines", "extensions": ["lines"] }],
+  "exportFormats": [{ "id": "lines", "label": "Lines", "extension": "lines" }],
+  "mcpTools": [{ "name": "echo", "description": "Repeats the text.", "arguments": { "text": { "type": "string", "description": "What to repeat" }, "times": { "type": "number", "description": "How often", "optional": true } } }]
+}

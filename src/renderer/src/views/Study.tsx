@@ -1,10 +1,19 @@
 import { CardContent } from '../components/CardContent'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
+import { CardTypeIcon } from '../components/CardTypeIcon'
+import { useCardTypeSettings } from '../components/CardTypeSettings'
+import type { CheckResult } from '../components/StudyQuestion'
+import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJudgement } from '../../../shared/cardTypes'
+import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
+import { usePluginProvides } from '../plugins/info'
 import { errorMessage, formatIn, type Notify } from '../util'
+
+// loaded with the first card that is asked as one of its other types
+const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
 
 const BUTTONS: { rating: Rating; label: string }[] = [
   { rating: 1, label: 'Again' },
@@ -29,13 +38,35 @@ export function Study({
 }) {
   const [session, setSession] = useState<StudySession | null>(null)
   const [revealed, setRevealed] = useState(false)
+  /** A card asked as a variant: what checking the answer said; null before checking, or while AI judges. */
+  const [result, setResult] = useState<CheckResult | null>(null)
+  const [judging, setJudging] = useState(false)
+  /** Counts the cards shown, so a card asked again right away gets a fresh question. */
+  const [attempt, setAttempt] = useState(0)
+  /** Checks the variant's answer, for Enter. */
+  const checkRef = useRef<(() => void) | null>(null)
+  /** Counts the judgements asked of the AI plug-in, so only the latest one is shown. */
+  const judgement = useRef(0)
+  /** The AI judgements of typed answers, asked while the learner still types, by card and answer. */
+  const early = useRef(new Map<string, Promise<TypedJudgement>>())
+  const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [cardTypes] = useCardTypeSettings()
+  // a plug-in that judges typed answers is needed, and the learner's switch on
+  const aiChecks = usePluginProvides('study.judgeTypedAnswer') && cardTypes.claudeChecks
   const busy = useRef(false)
   /** Answers given in this session, for the progress bar. */
   const answered = useRef(0)
 
   const load = useCallback(async () => {
     setSession(await window.api.study(deckId))
+    // a new attempt, also when the same card comes again the same way: its question starts empty
+    setAttempt((n) => n + 1)
     setRevealed(false)
+    setResult(null)
+    setJudging(false)
+    judgement.current++
+    early.current.clear()
+    clearTimeout(draftTimer.current)
   }, [deckId])
 
   useEffect(() => {
@@ -68,6 +99,63 @@ export function Study({
   )
 
   const item = session?.item ?? null
+  // reversed is studied like the basic card, front and back swapped; the other types are questions to answer
+  const reversed = item?.presentation.type === 'reversed'
+  const shown = item && item.presentation.type !== 'basic' && item.presentation.type !== 'reversed' ? item.presentation : null
+  const question = item ? (reversed ? item.card.back : item.card.front) : ''
+  const solution = item ? (reversed ? item.card.front : item.card.back) : ''
+  /** The rating checking suggests; Enter or space picks it. */
+  const suggested = result?.verdict ? SUGGESTED_RATING[result.verdict] : null
+  /** The card whose four ratings were asked for, instead of the one suggested. */
+  const [allRatingsFor, setAllRatingsFor] = useState<number | null>(null)
+
+  /** Asks the AI plug-in to judge a typed answer, once per card and answer. */
+  const judge = (text: string): Promise<TypedJudgement> | null => {
+    if (!item || shown?.type !== 'typed') return null
+    const key = `${item.card.id}\n${text.trim()}`
+    let asked = early.current.get(key)
+    if (!asked) {
+      asked = window.api.judgeTypedAnswer(shown.question || plainText(item.card.front), shown.answer, text)
+      asked.catch(() => early.current.delete(key))
+      early.current.set(key, asked)
+    }
+    return asked
+  }
+
+  /** While a typed answer is written: after a short pause, the AI starts judging it, so checking is quick. */
+  const draft = (text: string): void => {
+    clearTimeout(draftTimer.current)
+    if (!aiChecks || shown?.type !== 'typed' || !text.trim()) return
+    if (checkAnswer(shown, { type: 'typed', text }) !== null) return
+    draftTimer.current = setTimeout(() => void judge(text)?.catch(() => {}), 700)
+  }
+
+  /** Checks a variant's answer; a typed answer that is not a clear match goes to the AI plug-in, when the learner wants that. */
+  const check = (given: GivenAnswer): void => {
+    if (!item || !shown || revealed) return
+    const verdict = checkAnswer(shown, given)
+    setRevealed(true)
+    if (verdict !== null || given.type !== 'typed' || shown.type !== 'typed' || !aiChecks) {
+      setResult({ verdict, feedback: null })
+      return
+    }
+    // a later card is not judged by this answer
+    const asked = ++judgement.current
+    const done = (r: CheckResult): void => {
+      if (asked !== judgement.current) return
+      setResult(r)
+      setJudging(false)
+    }
+    setJudging(true)
+    clearTimeout(draftTimer.current)
+    ;(judge(given.text) ?? Promise.reject(new Error('Nothing to check'))).then(
+      (j) => done({ verdict: j.verdict, feedback: j.feedback }),
+      (e) => {
+        notify(`${errorMessage(e)} Compare the answers yourself.`, 'error')
+        done({ verdict: null, feedback: null })
+      }
+    )
+  }
   // answer time, from showing the question to answering
   const shownAt = useRef(Date.now())
   useEffect(() => {
@@ -127,14 +215,20 @@ export function Study({
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      // a button reached with the keyboard (an option, a pair, a step's arrows, a rating) is pressed with Enter or
+      // space as usual; one only clicked keeps the shortcuts, so Enter after picking an option still checks
+      if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) return
       if (e.key === 'Escape') return onDone()
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
       // handled, also for WebKit: it would scroll, or beep when there is nothing to scroll
       if (e.key === ' ' || e.key === 'Enter') e.preventDefault()
-      if (!revealed && (e.key === ' ' || e.key === 'Enter')) setRevealed(true)
-      else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
-      else if (revealed && (e.key === ' ' || e.key === 'Enter')) answer(3)
+      if (judging) return
+      if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
+        if (shown) checkRef.current?.()
+        else setRevealed(true)
+      } else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
+      else if (revealed && (e.key === ' ' || e.key === 'Enter')) answer(suggested ?? 3)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -174,28 +268,80 @@ export function Study({
       {item ? (
         <>
           <div className="flashcard">
-            {/* with "only the answer", the question goes away once the answer shows */}
-            {(!revealed || session.showQuestionWithAnswer) && (
-              <CardContent content={item.card.front} side="front" />
-            )}
-            {revealed && (
-              <div className="reveal">
-                {session.showQuestionWithAnswer && <hr />}
-                <CardContent content={item.card.back} side="back" />
-              </div>
+            {shown ? (
+              <>
+                <Suspense fallback={null}>
+                  <StudyQuestion
+                    key={`${attempt}:${item.card.id}:${shown.type}:${shown.index}`}
+                    shown={shown}
+                    front={item.card.front}
+                    seed={`${item.card.id}:${item.intervals.join()}`}
+                    // while AI checks a typed answer, the answer stays hidden
+                    checked={revealed && !judging}
+                    checking={judging}
+                    onDraft={draft}
+                    onCheck={check}
+                    checkRef={checkRef}
+                  />
+                </Suspense>
+                {revealed && !judging && (
+                  <div className={`reveal ${styles.verdictBox}`}>
+                    <p className={result?.verdict ? styles[result.verdict] : 'muted'}>
+                      {result?.verdict === 'right' ? 'Right' : result?.verdict === 'partly' ? 'Partly right' : result?.verdict === 'wrong' ? 'Not right' : 'Compare with the answer and rate yourself'}
+                      {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
+                    </p>
+                    <hr />
+                    <CardContent content={item.card.back} side="back" cardId={item.card.id} />
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                {/* with "only the answer", the question goes away once the answer shows */}
+                {(!revealed || session.showQuestionWithAnswer) && <CardContent content={question} side="front" cardId={item.card.id} />}
+                {revealed && (
+                  <div className="reveal">
+                    {session.showQuestionWithAnswer && <hr />}
+                    <CardContent content={solution} side="back" cardId={item.card.id} />
+                  </div>
+                )}
+                {reversed && (
+                  <span className={styles.cornerType} title="Reversed: the back is asked, the front is the answer" aria-label="Reversed">
+                    <CardTypeIcon type="reversed" size={14} />
+                  </span>
+                )}
+              </>
             )}
           </div>
-          {revealed ? (
+          {revealed && judging ? null : revealed && suggested !== null && allRatingsFor !== item.card.id ? (
+            // checking said how it went: one button rates it that way and goes on
+            <div className="answer-buttons">
+              <button className={`answer big r${suggested} ${styles.nextButton}`} onClick={() => answer(suggested)}>
+                <small>{item.intervals[suggested - 1]}</small>
+                <span>Rate {BUTTONS[suggested - 1].label} · Next</span>
+                <kbd>↵</kbd>
+              </button>
+              <button className={styles.otherRating} onClick={() => setAllRatingsFor(item.card.id)}>
+                Other rating
+              </button>
+            </div>
+          ) : revealed ? (
             <div className="answer-buttons">
               {BUTTONS.map(({ rating, label }) => (
-                <button key={rating} className={`answer r${rating}`} onClick={() => answer(rating)}>
+                <button
+                  key={rating}
+                  className={`answer r${rating} ${suggested === rating ? styles.suggestedRating : ''}`}
+                  disabled={judging}
+                  title={suggested === rating ? 'Suggested by checking your answer (Enter)' : undefined}
+                  onClick={() => answer(rating)}
+                >
                   <small>{item.intervals[rating - 1]}</small>
                   <span>{label}</span>
                   <kbd>{rating}</kbd>
                 </button>
               ))}
             </div>
-          ) : (
+          ) : shown ? null : (
             <div className="answer-buttons">
               <button className="primary big" onClick={() => setRevealed(true)}>
                 Show answer <kbd>space</kbd>

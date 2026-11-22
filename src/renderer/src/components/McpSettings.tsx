@@ -3,6 +3,7 @@ import { MCP_TOOLS, type McpStatus } from '../../../shared/mcpTools'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
 import { Segmented, SettingRow } from './ui'
+import { HelpLink } from './HelpLink'
 
 type Client = 'claude-code' | 'claude-desktop' | 'other'
 
@@ -58,7 +59,9 @@ export function McpSettings({ notify }: { notify: Notify }) {
 
   return (
     <section className="panel settings">
-      <h2>MCP server</h2>
+      <h2>
+        MCP server <HelpLink to="ai#mcp-server" label="About the MCP server" />
+      </h2>
       <p className="muted small mcp-intro">
         Lets AI assistants such as Claude use BrainSpace through the Model Context Protocol: create cards from your
         notes, look things up, or quiz you. It only listens on this computer, while BrainSpace is open, and every

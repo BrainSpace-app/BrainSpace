@@ -358,6 +358,8 @@ kbd {
 .section-extra input[type='search'] { min-width: 0; width: 16rem; padding: 0.4rem 0.7333rem; }
 .section-head .row-menu .icon-button { width: 2rem; height: 2rem; color: var(--muted); border-color: transparent; background: none; }
 .section-body { padding: 0.2rem var(--pad) var(--pad); display: grid; gap: 1.2rem; min-width: 0; }
+/* a folded block keeps its own height, not the height of the open block next to it */
+.dash-section.collapsed { align-self: start; }
 .dash-section.collapsed .section-head { min-height: 3.2rem; }
 .section-note { margin: 0; }
 .hidden-note { margin: -0.5333rem 0.1333rem 0; }
@@ -558,7 +560,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .flashcard {
   background: var(--surface); border: 1px solid var(--border); border-radius: 1.3333rem;
   padding: 2rem 2.6667rem 2.5333rem; min-height: 17.3333rem; display: grid; align-content: center; gap: 0.9333rem; min-width: 0;
-  text-align: center; box-shadow: var(--shadow);
+  text-align: center; box-shadow: var(--shadow); position: relative;
 }
 .flashcard hr { width: 100%; border: 0; border-top: 1px dashed var(--border); margin: 0.4rem 0 0.8rem; }
 .reveal { display: grid; gap: 0.9333rem; animation: fade-in 0.18s ease-out; }
@@ -603,7 +605,7 @@ table.cards tbody tr { transition: background 0.1s; }
 table.cards tbody tr:hover { background: var(--accent-soft); }
 table.cards tr.suspended td { opacity: 0.5; }
 table.cards th.col-deck { width: 8rem; }
-table.cards th.col-status { width: 12.6667rem; }
+table.cards th.col-status { width: 10.6667rem; }
 table.cards th.col-tags { width: 11rem; }
 table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
 table.cards .col-check { width: 2.6667rem; padding-right: 0; }
@@ -1031,7 +1033,6 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 0.45rem 0.75rem; text-align: left; vertical-align: top; }
 .md-table tr:last-child td { border-bottom: 0; }
 .md-table th + th, .md-table td + td { border-left: 1px solid var(--border); }
-.assistant-install .code-view { margin: 0.4rem 0 0.8rem; }
 
 /* Study companion: a quiet, resizable reading surface beside the deck. */
 .content { position: relative; }

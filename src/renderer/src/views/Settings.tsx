@@ -1,22 +1,27 @@
 import { useEffect, useState } from 'react'
 import { ACCENTS, BACKGROUNDS, DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
-import { AssistantSettings } from '../components/AssistantSettings'
-import { DialogSettings } from '../components/DialogSettings'
+import { CardTypeSettings } from '../components/CardTypeSettings'
+import { DeckSelect } from '../components/DeckSelect'
 import { McpSettings } from '../components/McpSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
+import { UpdateSettings } from '../components/UpdateSettings'
 import { Segmented, SettingRow as Row, Swatches } from '../components/ui'
-import { backup, exportCsv, importApkg } from '../data'
+import { backup, exportCsv, exportPluginFormat, importApkg, importPluginFormat } from '../data'
 import { useRun } from '../hooks'
+import type { DeckInfo } from '../../../shared/api'
 import type { Notify } from '../util'
-import { isMac } from '../platform'
+import { usePluginFormats } from '../plugins/info'
+import { PluginSettingsSections } from '../plugins/slots'
 
 export function Settings({
+  decks,
   appearance,
   onChange,
   onImportDeckFile,
   reload,
   notify
 }: {
+  decks: DeckInfo[]
   appearance: Appearance
   onChange: (change: Partial<Appearance>) => void
   /** Asks for a deck file (.bsdeck) to import. */
@@ -25,6 +30,9 @@ export function Settings({
   notify: Notify
 }) {
   const [importing, setImporting] = useState(false)
+  const formats = usePluginFormats()
+  const [importDeck, setImportDeck] = useState<number | null>(null)
+  const intoDeck = importDeck ?? decks[0]?.id ?? null
 
   const run = useRun(notify)
 
@@ -115,14 +123,15 @@ export function Settings({
 
       <SchedulerSettings notify={notify} />
 
-      {/* the dialog mode listens with macOS's speech recognition */}
-      {isMac && <DialogSettings notify={notify} />}
-
-      <AssistantSettings notify={notify} />
+      <CardTypeSettings />
 
       <McpSettings notify={notify} />
 
       <NotesSettings notify={notify} />
+
+      <UpdateSettings />
+
+      <PluginSettingsSections />
 
       <section className="panel">
         <h2>Your data</h2>
@@ -146,10 +155,30 @@ export function Settings({
           <button onClick={() => run(() => exportCsv(null, notify))}>Export all cards (CSV)</button>
           <button onClick={() => run(() => backup(notify))}>Back up database</button>
         </div>
+        {(formats.imports.length > 0 || formats.exports.length > 0) && (
+          <div className="row-actions left">
+            {formats.imports.length > 0 && intoDeck !== null && (
+              <>
+                <span className="muted small">Import into</span>
+                <DeckSelect decks={decks} value={intoDeck} onChange={(id) => setImportDeck(id)} />
+                {formats.imports.map(({ pluginId, format }) => (
+                  <button key={`${pluginId}/${format.id}`} onClick={() => run(() => importPluginFormat(pluginId, format, intoDeck, notify, reload))}>
+                    Import {format.label}…
+                  </button>
+                ))}
+              </>
+            )}
+            {formats.exports.map(({ pluginId, format }) => (
+              <button key={`${pluginId}/${format.id}`} onClick={() => run(() => exportPluginFormat(pluginId, format, null, notify))}>
+                Export all cards as {format.label}…
+              </button>
+            ))}
+          </div>
+        )}
         <p className="muted small">
-          The Anki import keeps note fields, images and the deck hierarchy; templates, cloze rendering and review history
-          are not imported. CSV export contains the cards only; a database backup also keeps scheduling and review
-          history.
+          The Anki import keeps note fields, images and the deck hierarchy, and turns cloze notes into cards with a cloze
+          type; templates are not imported. CSV export contains the cards and their card types; a database backup also
+          keeps scheduling and review history.
         </p>
       </section>
     </div>

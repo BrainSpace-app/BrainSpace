@@ -23,7 +23,7 @@ Data: `pnpm dev` keeps the database and images in `data/` (not in Git), the pack
 
 ## Packages and CI
 
-`pnpm dist` builds with Electrobun for the system and architecture it runs on. `pnpm dist:packages` then makes
+`pnpm dist` builds with Electrobun for the system and architecture it runs on. Both builds run Electrobun through `scripts/build.mjs`, which leaves out the plists actool prints for the macOS icon and hdiutil's deprecation warning. `pnpm dist:packages` then makes
 the release packages in `dist/release/`:
 
 | System  | Packages |
@@ -40,6 +40,17 @@ PATH; `pnpm dist:packages --no-appimage` skips it). The Linux packages use the s
 (`libwebkit2gtk-4.1-0`, `libgtk-3-0t64`, `libsoup-3.0-0`, `libayatana-appindicator3-1`), which the .deb depends on.
 Electrobun's own Linux installer (`*-Setup.tar.gz`) and the update files are not released: the app has no
 `release.baseUrl`, so it does not update itself.
+
+At startup the app compares its version with the tag of the latest GitHub release (`src/main/updateCheck.ts`, rules in
+`src/shared/version.ts`) and shows a notice when it is a major version behind (before 1.0: a newer minor version), or when
+the release's notes carry the line `Security: yes`, which the maintainers add by hand when they publish a release that
+fixes a security problem (the notes are made from PR titles, so the word alone would raise the notice for everyone).
+Newer patch and minor versions are left alone. Prereleases are not looked at, and without network or a readable release nothing is shown.
+The check runs at most once a day: the answer and its ETag are kept in the `updateCheckCache` setting, and after a day the
+request carries `If-None-Match`, so that an unchanged release is a 304, which does not count against GitHub's limit of 60
+requests an hour per address. Settings › Updates › Check for updates (`checkForUpdates`, on by default) switches it off.
+"Not now" hides the notice for that release; a notice about a security fix comes back three days later
+(`src/shared/updateNotice.ts`).
 
 The .deb's version is the SemVer version in Debian's order (`scripts/lib/debian.mjs`): `0.1.0-beta.1` becomes
 `0.1.0~beta.1`, which apt treats as older than `0.1.0`. Only versions that keep their SemVer order in dpkg are
@@ -75,27 +86,50 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `study.ts` - deck options, study-day handling, fuzz seed, and due dates (the glue Anki keeps in `scheduler/answering/`)
   - `db.ts` - SQLite storage (through `sqlite.ts`: Bun's built-in SQLite in the app, better-sqlite3 in the tests) (`decks`, `cards`, and `revlog` for every answer), with schema migrations
   - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electrobun dependency
-  - `handlers.ts` - what the UI can call, by channel, plus the native file dialogs
+  - `serviceHandlers.ts` - the channels that need only the service (decks, cards, studying, stats, settings); `handlers.ts` adds what needs the system (files, dialogs, plug-ins)
   - `menu.ts` - the application menu (macOS and Windows; Linux has none), with the shortcuts from `src/shared/shortcuts.ts`
   - `nativeUi.ts` - right-click menus and confirmations as the system's own menus and alerts (macOS and Windows; on Linux the window draws them)
   - `windowState.ts` - the window's size and position, saved in `window.json` in the data folder and restored at startup
-  - `chat.ts`, `chatFiles.ts` - the study assistant and its saved image/PDF attachments
   - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
   - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token
   - `apkg.ts` - Anki package import (note fields and their images)
   - `stats.ts` - statistics
+  - `cardGraph.ts` - the card graph: similar cards by their words (TF-IDF) or by embeddings, links and topics, no Electrobun dependency; `similarity.ts` compares embeddings, in worker threads for many cards; `leiden.ts` finds its topics and groups; `graphMemory.ts` keeps topic ids and places between openings
+  - `plugins.ts` - the plug-in process: JSON lines over stdin and stdout; `embeddings.ts` caches the embeddings of the plug-ins that have embedding methods, `graphMethods.ts` offers them to the card graph
+  - `pluginManager.ts` and the files around it, see [Plug-ins](#plug-ins)
+- `plugins/dialog/` - the dialog mode (a voice quiz with OpenAI), a plug-in, not part of the app; see its README
+- `plugins/embeddings/` - the optional "Meaning" plug-in (Sentence-BERT), not part of the app; see its README
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/shared/rpc.ts`, `wire.ts` - the messages between the main process and the window (bytes as base64)
 - `src/renderer/` - React UI; `bridge.ts` makes `window.api` from the RPC
-  - `views/` - the pages: deck dashboards, Study, Settings
+  - `views/` - the pages: deck dashboards, Study, Settings, Help
+  - `help.ts` - the help: the pages in `docs/help/` (Markdown, bundled into the app), their search, and the list of the menu's shortcuts; `components/HelpLink.tsx` is the "?" that shows a section
   - `components/` - dialogs (add cards, edit card, deck options), the sidebar, dashboard sections, and
     `ui.tsx` with small shared controls (icon button, segmented control, color swatches, name field, dialog buttons)
   - `hooks.ts` (`useRun` shows errors as a toast, `useLoad` fetches data), `data.ts` (import, export, backup),
-    `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`
+    `settings.ts` (settings stored in the database), `decks.ts` (deck tree helpers), `images.ts`,
+    `graphLayout.ts` and `edgeBundles.ts` (the card graph's layout in levels and its bundled links)
 - `eslint.config.js` - the linter: typescript-eslint with type information, and the rules of hooks for the UI.
   Its plugins are in the workspace package `tools/eslint/` with their own TypeScript 6: typescript-eslint needs
   TypeScript's JavaScript API, which TypeScript 7 (the project's `tsc`) no longer has
 - `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, native helpers, Info.plist and the About window's `resources/Credits.html`), and the packages, start check and binary check (see Packages and CI)
 - `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode, `icon-256.png` for Windows (its .ico takes at most 256 px)
+- `docs/help/` - the in-app help, one Markdown page per topic. Keys are written `[[⇧⌘N]]` and shown in the form of each system, links to other pages `[text](help:studying#deck-options)`, screenshots `![Alt text](screenshots/home.webp)` from `docs/help/screenshots/`, each also as `<name>.dark.webp` for the dark theme (only those are bundled); `<!-- menu-shortcuts -->` becomes the table of the menu's shortcuts
 - `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 
+## Plug-ins
+
+How plug-ins work, how to write one, what the checks do and what is not protected (a plug-in is a program with the user's rights, not a sandbox) is in [plugins.md](plugins.md). The contract is in `specs/plugins.md`; the manifest is parsed by `src/shared/plugins.ts`, what a window module may register is typed in `src/shared/pluginUi.ts`, and the functions a script offers are served with `src/shared/pluginBackend.ts`. A plug-in is installed into `<data dir>/plugins/<id>/`; its settings and files are in `<data dir>/plugin-data/<id>/`, apart from its code, and `<data dir>/plugins.json` keeps the user's switch, the latest check and the crash marker. The plug-ins in this repository are `plugins/dialog` and `plugins/embeddings`.
+
+The main process files (none imports Electrobun except `handlers.ts` and `index.ts`, so the tests can use the rest):
+
+- `pluginManager.ts` - `PluginManager`: finds, checks, runs and turns off plug-ins, installs, updates (with rollback) and removes them, and is the app's `Hooks`. Installing is two steps: `stage` / `stageFolder` unpack a file or folder into a staging folder and hand the window what it shows in the confirmation (nothing of the plug-in runs), and `install(token)` moves it in, checks and starts it; `discardStaged(token)` drops it. `start()` is never waited for and never throws. `watch()` looks every 1.5 s at the size and time of change of each plug-in's `plugin.json`, script, module and styles; a change that holds still for two looks (so a build still writing is not loaded half done) reloads the plug-in (`reload`: read the files again, stop the old process, check, start), a removed folder drops it, and a folder copied in is taken in. A rebuilt plug-in's window module gets a new address (`?v=<version>-<hash of the files>`), so the window loads the new one.
+- `plugins.ts` - one plug-in's process: JSON lines over stdin and stdout. The script gets an allowlisted environment (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TZ`, temp folders, Windows system variables, `XDG_*`, proxy and SSL certificate variables, `DISPLAY`/Wayland, and `BRAINSPACE_*`), not the app's whole one, so API keys and tokens of the app's environment are not passed on.
+- `pluginChecks.ts` - what every plug-in goes through each time it loads: its files, its script (`$hello`, a handler for each extension point it declares) and the core on a scratch database with the plug-in's hooks active (decks, cards, studying through `answerCard`, undo, CSV and deck file round trips, its export formats, backup, integrity, its MCP tools). The window's step is reported later (`plugin:uiReport`). These checks find plug-ins that crash or break the app, not harmful ones.
+- `pluginHooks.ts` - the hooks over plug-in processes: forgiving in the app (a failing or slow plug-in is skipped, five strikes turn it off), strict in the checks.
+- `hooks.ts`, `coreOps.ts`, `serviceHandlers.ts` - the app asks plug-ins through `Hooks`; the handlers and the checks run the same `answerCard`, `importWithPlugin`, `exportWithPlugin` and so on.
+- `pluginHostApi.ts` - what a script may ask of the app with `backend.host(...)`: an allowlist of the app's channels (`settings:get` returns only the settings on `PLUGIN_READABLE_SETTINGS`, today `cardTypes`; every other setting is hidden, and a new one stays hidden until it is added to that list on purpose), its own settings and folders, and the internal MCP server. It limits what a script can ask the app, it is not a sandbox.
+- `pluginInstall.ts` - unpacking a `.bsplugin` (a zip with `plugin.json` at its top) or a folder into a staging folder, refusing files outside it and archives with too many or too large files before unpacking; `packFolder` makes the archive.
+- `pluginStore.ts`, `pluginTools.ts` - the state file and settings (plain text in `plugin-data/<id>/settings.json`); the plug-ins' MCP tools as zod shapes. `mcp.ts` registers them on the external MCP server and on a second, internal one that starts when a plug-in asks for it. `mediaServer.ts` serves a plug-in's window module and files.
+
+The tests: `src/main/__tests__/plugin*.test.ts` run the plug-ins in `src/main/__tests__/fixtures/plugins/` (a working one and broken ones that crash, never answer, throw or hang in studying, answer the scheduler with nonsense, and so on) with Node; `pluginFixtures.ts` copies one and adds `backend.mjs`, made from `src/shared/pluginBackend.ts`.

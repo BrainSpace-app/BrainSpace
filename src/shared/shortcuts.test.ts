@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allowedWindowAction, isShortcut, roleShortcut, SHORTCUTS, windowShortcut } from './shortcuts'
+import { acceleratorLabel, allowedWindowAction, isShortcut, roleShortcut, SHORTCUTS, shortcutFor, windowShortcut } from './shortcuts'
 
 const press = (key: string, mods: Partial<{ ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }> = {}) => ({
   key,
@@ -78,10 +78,6 @@ describe('windowShortcut', () => {
     expect(windowShortcut(press('F11'), 'darwin')).toBe(null)
     expect(windowShortcut(press('n', { ctrlKey: true }), 'darwin')).toBe(null)
   })
-
-  it('leaves out the dialog mode, which is macOS only', () => {
-    expect(linux(press('D', { ctrlKey: true, shiftKey: true }))).toBe(null)
-  })
 })
 
 describe('allowedWindowAction', () => {
@@ -127,5 +123,20 @@ describe('roleShortcut', () => {
     const items = Object.values(SHORTCUTS).map((accelerator) => accelerator.replace('CommandOrControl', 'Command'))
     for (const role of ['quit', 'hide', 'hideOthers', 'close', 'minimize', 'toggleFullScreen', 'undo', 'redo', 'cut', 'copy', 'paste', 'pasteAndMatchStyle', 'selectAll'])
       expect(items).not.toContain(roleShortcut(role, 'darwin'))
+  })
+})
+
+describe('shortcut labels', () => {
+  it('writes keys as the system does', () => {
+    expect(acceleratorLabel('CommandOrControl+Shift+N', true)).toBe('⇧⌘N')
+    expect(acceleratorLabel('CommandOrControl+Shift+N', false)).toBe('Ctrl+Shift+N')
+    expect(acceleratorLabel('CommandOrControl+Option+I', false)).toBe('Ctrl+Alt+I')
+    expect(acceleratorLabel('F1', false)).toBe('F1')
+  })
+
+  it('opens the help with ⌘? on the Mac and F1 elsewhere', () => {
+    expect(acceleratorLabel(shortcutFor('help', true)!, true)).toBe('⌘?')
+    expect(shortcutFor('help', false)).toBe('F1')
+    expect(windowShortcut(press('F1'), 'linux')).toBe('help')
   })
 })

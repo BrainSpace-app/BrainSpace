@@ -1,0 +1,17 @@
+.keyInput {
+  width: 17.3333rem;
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.value {
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.warning {
+  color: var(--again);
+}
+
+.select {
+  width: auto;
+  min-width: 11rem;
+}

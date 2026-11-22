@@ -5,6 +5,8 @@ import { displayPath, hasChildren, subtreeIds, totals } from '../decks'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
+import { CircleHelpIcon, PuzzleIcon } from 'lucide-react'
+import { PluginNavSection } from '../plugins/slots'
 import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { NotesTree } from './NotesTree'
@@ -28,6 +30,7 @@ export function Sidebar({
   onOpen,
   onOpenCard,
   onSettings,
+  onHelp,
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
@@ -37,6 +40,11 @@ export function Sidebar({
   onOpenNote,
   onNoteMoved,
   settingsOpen,
+  pluginsOpen,
+  onPlugins,
+  activePluginPage,
+  onOpenPluginPage,
+  helpOpen,
   reload,
   notify,
   resizer,
@@ -49,6 +57,7 @@ export function Sidebar({
   onOpen: (id: number | null) => void
   onOpenCard: (card: CardRecord) => void
   onSettings: () => void
+  onHelp: () => void
   /** Asks to delete a deck, with its subdecks and cards. */
   onDeleteDeck: (deck: DeckInfo) => void
   /** Asks to make all cards of a deck new again. */
@@ -64,6 +73,13 @@ export function Sidebar({
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
   settingsOpen: boolean
+  pluginsOpen: boolean
+  /** Opens the plug-in manager. */
+  onPlugins: () => void
+  /** The plug-in page that is open, to mark its entry. */
+  activePluginPage: { pluginId: string; pageId: string } | null
+  onOpenPluginPage: (pluginId: string, pageId: string, params?: Record<string, unknown>) => void
+  helpOpen: boolean
   reload: () => Promise<void>
   notify: Notify
   /** The handle on the sidebar's edge to change its width. */
@@ -399,6 +415,8 @@ export function Sidebar({
 
       {context.menu}
 
+      <PluginNavSection active={activePluginPage} onOpen={onOpenPluginPage} />
+
       <div className="sidebar-foot">
         <button className="tree-row" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
           <span className="tree-icon">
@@ -411,6 +429,18 @@ export function Sidebar({
             <GearIcon />
           </span>
           <span className="tree-name">Settings</span>
+        </button>
+        <button className={`tree-row ${pluginsOpen ? 'active' : ''}`} onClick={onPlugins}>
+          <span className="tree-icon">
+            <PuzzleIcon size={16} />
+          </span>
+          <span className="tree-name">Plug-ins</span>
+        </button>
+        <button className={`tree-row ${helpOpen ? 'active' : ''}`} onClick={onHelp}>
+          <span className="tree-icon">
+            <CircleHelpIcon size={16} />
+          </span>
+          <span className="tree-name">Help</span>
         </button>
       </div>
     </aside>

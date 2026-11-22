@@ -1,0 +1,86 @@
+# Plug-ins
+
+Plug-ins add features to BrainSpace: a new way to study, buttons on a deck, tools in the card editor, import and
+export formats, settings of their own, or tools for AI assistants connected through MCP. Features that need an
+account or a program outside BrainSpace, such as the voice quiz, come as plug-ins too:
+without them, nothing of them shows in the app.
+
+> **Only install plug-ins from people you trust.** A plug-in is a program. Once it is installed, it can do anything
+> you can do on this computer: read and change your files, use the internet and start other programs. BrainSpace's
+> checks find plug-ins that crash or break the app, not plug-ins that are harmful. More on this in
+> [Install only from people you trust](help:plugins#install-only-from-people-you-trust).
+
+## Installing, updating and removing
+
+Open **Plug-ins** in the sidebar. This is the plug-in manager.
+
+- **Install from file…** takes a `.bsplugin` file.
+- **Install from folder…** takes a plug-in's folder.
+- After you choose the file or folder, the manager shows a **confirmation** first. Nothing is installed or run until
+  you click **Install**. It shows the plug-in's name, version, author and description, what it hooks into, what it says it
+  does, and that BrainSpace has not checked it. Read it, and install the plug-in only if you trust where it comes
+  from.
+- Installing a plug-in that is installed already **updates** it. The confirmation then also shows what the new
+  version says it does that the old one did not. If the new version fails its checks, the old version is put back
+  and the manager says so.
+- **Uninstall…** removes a plug-in. Tick **Also delete its data** to remove its settings and files too; without it
+  they are kept in case you install the plug-in again. Your decks and cards are never removed with a plug-in.
+
+## Install only from people you trust
+
+A plug-in's script is an ordinary program, started by BrainSpace with your rights. These things are worth knowing:
+
+- **What a plug-in "says it does" is its own claim.** The manager shows it (reading and changing your cards,
+  connecting to the internet, reading and writing files, running other programs) so that you can decide. BrainSpace
+  does not enforce it: a plug-in can do more than it says.
+- **The checks do not protect you from a harmful plug-in.** They find plug-ins that crash, hang or break features of
+  BrainSpace. A plug-in made to do harm can pass them.
+- **A plug-in's parts in the window run inside BrainSpace's own window**, with the same access to your decks and
+  cards as the app has.
+- **A plug-in can change files**, including its own and other plug-ins'.
+- **Settings of a plug-in, such as an API key, are stored as plain text** in the plug-in's folder
+  (`plugin-data` next to your database). Anyone who can read your files can read them.
+- BrainSpace cannot tell who made a plug-in file. There is no signature and no list of approved authors.
+
+If you are unsure about a plug-in, do not install it.
+
+## The plug-in manager
+
+Each plug-in is listed with its name, version, author and description, and with:
+
+- **Hooks into**: the parts of the app it extends, for example a page, a button on the deck dashboard or an import
+  format.
+- **What it says it does**: what the plug-in says it does on your computer. This is its own statement, not something
+  BrainSpace checks or enforces.
+- **The switch**: turns it on or off. Turning a plug-in on checks it first.
+- **Last check**: each step of its latest check with its result and time, and the error if a step failed.
+- **Errors while it ran**: problems it caused after it was turned on.
+- **Reload** (reads the plug-in's files again, restarts it and checks it; this also happens by itself when its files change) and **Uninstall…**.
+
+## Checks
+
+Every time a plug-in loads, BrainSpace checks that it
+
+1. has a valid plug-in file,
+2. starts without crashing,
+3. does not break the core: adding and editing cards, studying, CSV and deck file import and export and the
+   database still work with it, tried on a scratch copy and never on your decks, and
+4. loads in the window without an error.
+
+These checks protect against plug-ins that crash or break features. They do not tell whether a plug-in is safe or
+harmful: the scratch copy keeps your decks out of the test, but it is no protection against a plug-in that wants to
+do harm.
+
+## When a plug-in fails
+
+A plug-in that fails a check, crashes, or makes a part of the window fail is **turned off**, and a notice at the
+top of the window says which plug-in and why. The rest of BrainSpace carries on as before: one faulty plug-in never
+stops the app. Open the manager for the details of the failed step. After the plug-in's author fixed it, install
+the update, or click **Reload** and turn it back on.
+
+If BrainSpace was closed while a plug-in was still loading, that plug-in is turned off at the next start.
+
+## Import and export formats
+
+A plug-in can bring its own file formats. They appear in the **⋯** menu of a deck as **Import …** and
+**Export as …**, and in **Settings › Your data**, next to the built-in ones.

@@ -1,0 +1,4 @@
+.notices { display: grid; gap: 0.5333rem; margin: 0.6667rem 1.0667rem 0; }
+.notice { width: auto; border-color: var(--again); }
+.text { color: var(--text); }
+.actions { display: flex; gap: 0.5333rem; }

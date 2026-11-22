@@ -1,7 +1,9 @@
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
+import type { Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
+import type { GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
 import { DEFAULT_CONFIG, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
 
@@ -16,27 +18,9 @@ interface CardRow {
   due: number
   reps: number
   last_review: number | null
+  /** JSON array of the card's variants (shared/cardTypes.ts), or null. */
+  variants: string | null
   deck_name?: string
-}
-
-export interface ChatConversationRow {
-  id: number
-  title: string
-  session_id: string | null
-  model: string | null
-  created_at: number
-  updated_at: number
-}
-
-export interface ChatMessageRow {
-  id: number
-  conversation_id: number
-  role: string
-  text: string
-  status: string
-  /** JSON: the message's tool, attachments or error. */
-  data: string | null
-  created_at: number
 }
 
 export interface StoredCard extends ScheduledCard {
@@ -47,6 +31,8 @@ export interface StoredCard extends ScheduledCard {
   tags: string
   suspended: boolean
   due: number
+  /** Other ways to ask the card (shared/cardTypes.ts). */
+  variants: Variant[]
 }
 
 /** A card in a study queue: only what choosing it needs. */
@@ -108,6 +94,21 @@ export interface CardFields {
   front: string
   back: string
   tags: string
+  /** Checked by the service. Left out: a new card has none, an updated card keeps its own. */
+  variants?: Variant[]
+}
+
+/** Stored as JSON, or NULL for none. */
+const variantsColumn = (variants: Variant[] | undefined): string | null => (variants?.length ? JSON.stringify(variants) : null)
+
+function readVariants(json: string | null): Variant[] {
+  if (!json) return []
+  try {
+    const parsed = JSON.parse(json) as unknown
+    return Array.isArray(parsed) ? (parsed as Variant[]) : []
+  } catch {
+    return []
+  }
 }
 
 const toCard = (row: CardRow): StoredCard => ({
@@ -121,7 +122,8 @@ const toCard = (row: CardRow): StoredCard => ({
   state: JSON.parse(row.state) as CardState,
   due: row.due,
   reps: row.reps,
-  lastReview: row.last_review
+  lastReview: row.last_review,
+  variants: readVariants(row.variants)
 })
 
 export const lapsesOf = (card: StoredCard): number => reviewStateOf(card.state)?.lapses ?? 0
@@ -163,7 +165,7 @@ export interface DeckSnapshot {
 
 /** Every stored column of a card (`kind` is computed from `state`). */
 const LEGACY_CARD_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
-const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, uid, origin`
+const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, uid, origin, variants`
 
 export interface CardsSnapshot {
   cards: CardSnapshot[]
@@ -187,6 +189,7 @@ export interface CardSnapshot {
   /** See `DeckSnapshot`. */
   uid: string | null
   origin: string | null
+  variants: string | null
 }
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 
@@ -470,6 +473,8 @@ export class Store {
       `)
       this.db.pragma(`user_version = ${Math.max(version, 12)}`)
     })()
+    // what the card graph remembers between openings (graphMemory.ts), as JSON, by deck and method
+    this.db.exec(`CREATE TABLE IF NOT EXISTS graph_memory (key TEXT PRIMARY KEY, data TEXT NOT NULL)`)
     const cardColumns = this.db.pragma('table_info(cards)') as { name: string }[]
     if (!cardColumns.some((column) => column.name === 'reset_after_review_id')) {
       this.db.transaction(() => {
@@ -491,6 +496,8 @@ export class Store {
         this.db.pragma(`user_version = ${Math.max(version, 13)}`)
       })()
     }
+    // card types (shared/cardTypes.ts): the card's variants as JSON. Checked by column, as above.
+    if (missing('cards', 'variants')) this.db.exec(`ALTER TABLE cards ADD COLUMN variants TEXT;`)
   }
 
   /** JSON array of the deck's id and all its subdecks' ids, for `IN_SCOPE`. */
@@ -660,9 +667,9 @@ export class Store {
     const state: CardState = { kind: 'new', position: n }
     const { lastInsertRowid } = this.db
       .prepare(
-        `INSERT INTO cards (deck_id, front, back, tags, state, due, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO cards (deck_id, front, back, tags, state, due, created_at, variants) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(fields.deckId, fields.front, fields.back, fields.tags, JSON.stringify(state), now, now)
+      .run(fields.deckId, fields.front, fields.back, fields.tags, JSON.stringify(state), now, now, variantsColumn(fields.variants))
     return this.getCard(Number(lastInsertRowid))!
   }
 
@@ -675,6 +682,7 @@ export class Store {
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, id)
+    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
   }
 
   /**
@@ -840,7 +848,7 @@ export class Store {
           } else duplicates++
           continue
         }
-        const card = this.addCard({ deckId: target, front: row.front, back: row.back, tags: row.tags }, now)
+        const card = this.addCard({ deckId: target, front: row.front, back: row.back, tags: row.tags, variants: row.variants }, now)
         if (row.progress) this.applyProgress(card.id, row.progress)
         added++
       }
@@ -1130,9 +1138,12 @@ export class Store {
     return row.n
   }
 
-  /** The deck of every card that was studied, by card id. */
+  /**
+   * The deck of every card that was answered, by card id: also of a card that is new again but keeps its answers, e.g.
+   * one imported from Anki with its review history after it was reset there.
+   */
   studiedCardDecks(): Map<number, number> {
-    const rows = this.db.prepare(`SELECT id, deck_id AS deckId FROM cards WHERE kind != 'new'`).all() as {
+    const rows = this.db.prepare(`SELECT id, deck_id AS deckId FROM cards WHERE id IN (SELECT card_id FROM revlog)`).all() as {
       id: number
       deckId: number
     }[]
@@ -1155,6 +1166,23 @@ export class Store {
     this.db.transaction(() => {
       for (const { id, state } of cards) update.run(JSON.stringify(state), id)
     })()
+  }
+
+  /** Moves a card's due date, and the one its latest answer recorded, e.g. when a plug-in adjusts the outcome. */
+  adjustDue(cardId: number, due: number): void {
+    this.db.transaction(() => {
+      this.db.prepare(`UPDATE cards SET due = ? WHERE id = ?`).run(due, cardId)
+      this.db
+        .prepare(`UPDATE revlog SET due = ? WHERE id = (SELECT MAX(id) FROM revlog WHERE card_id = ? AND imported = 0)`)
+        .run(due, cardId)
+    })()
+  }
+
+  /** SQLite's own check of the database file: "ok", or what is wrong. */
+  integrity(): string {
+    const result = this.db.pragma('integrity_check', { simple: true })
+    const broken = this.db.pragma('foreign_key_check') as unknown[]
+    return result === 'ok' && broken.length === 0 ? 'ok' : `${String(result)}${broken.length ? `; ${broken.length} broken references` : ''}`
   }
 
   /** Revert the most recent answer. Returns the card it belonged to, or null if there is none. */
@@ -1221,57 +1249,30 @@ export class Store {
       .all(deckId, this.scopeOrNull(deckId)) as HeatmapRow[]
   }
 
-  // --- the study assistant's conversations ---
+  // --- the card graph's memory ---
 
-  chatConversations(): ChatConversationRow[] {
-    return this.db.prepare(`SELECT * FROM chat_conversations ORDER BY updated_at DESC, id DESC`).all() as ChatConversationRow[]
+  graphMemory(key: string): GraphMemory | null {
+    const row = this.db.prepare(`SELECT data FROM graph_memory WHERE key = ?`).get(key) as { data: string } | undefined
+    return row ? (JSON.parse(row.data) as GraphMemory) : null
   }
 
-  chatConversation(id: number): ChatConversationRow | null {
-    return (this.db.prepare(`SELECT * FROM chat_conversations WHERE id = ?`).get(id) as ChatConversationRow | undefined) ?? null
+  /** Forgets what the card graph remembers of decks that are gone (keys start with the deck id, or "all"). */
+  pruneGraphMemory(): number {
+    const { changes } = this.db
+      .prepare(`DELETE FROM graph_memory WHERE substr(key, 1, instr(key, ':') - 1) NOT IN (SELECT CAST(id AS TEXT) FROM decks UNION SELECT 'all')`)
+      .run()
+    return Number(changes)
   }
 
-  createChatConversation(title: string, now: number): ChatConversationRow {
-    const { lastInsertRowid } = this.db
-      .prepare(`INSERT INTO chat_conversations (title, created_at, updated_at) VALUES (?, ?, ?)`)
-      .run(title, now, now)
-    return this.chatConversation(Number(lastInsertRowid))!
+  /** The ids of all cards. */
+  allCardIds(): number[] {
+    return (this.db.prepare(`SELECT id FROM cards`).all() as { id: number }[]).map((r) => r.id)
   }
 
-  /** Changes what is given; `session_id` and `model` take null to clear them. */
-  updateChatConversation(id: number, change: Partial<Pick<ChatConversationRow, 'title' | 'session_id' | 'model' | 'updated_at'>>): void {
-    const keys = Object.keys(change) as (keyof typeof change)[]
+  setGraphMemory(key: string, memory: GraphMemory): void {
     this.db
-      .prepare(`UPDATE chat_conversations SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
-      .run(...keys.map((k) => change[k]), id)
-  }
-
-  deleteChatConversation(id: number): void {
-    this.db.prepare(`DELETE FROM chat_conversations WHERE id = ?`).run(id)
-  }
-
-  addChatMessage(m: Omit<ChatMessageRow, 'id'>): ChatMessageRow {
-    const { lastInsertRowid } = this.db
-      .prepare(`INSERT INTO chat_messages (conversation_id, role, text, status, data, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(m.conversation_id, m.role, m.text, m.status, m.data, m.created_at)
-    return { ...m, id: Number(lastInsertRowid) }
-  }
-
-  updateChatMessage(id: number, { text, status, data }: Pick<ChatMessageRow, 'text' | 'status' | 'data'>): void {
-    this.db.prepare(`UPDATE chat_messages SET text = ?, status = ?, data = ? WHERE id = ?`).run(text, status, data, id)
-  }
-
-  /** The newest `limit` messages before `beforeId` (all when null), oldest first. */
-  chatMessages(conversationId: number, beforeId: number | null, limit: number): ChatMessageRow[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM chat_messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?`)
-      .all(conversationId, beforeId ?? Number.MAX_SAFE_INTEGER, limit) as ChatMessageRow[]
-    return rows.reverse()
-  }
-
-  /** After a restart: turns that were running when the app ended were interrupted. */
-  interruptRunningChats(): void {
-    this.db.prepare(`UPDATE chat_messages SET status = 'interrupted' WHERE status = 'running'`).run()
+      .prepare(`INSERT INTO graph_memory (key, data) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data`)
+      .run(key, JSON.stringify(memory))
   }
 
   // --- settings ---
@@ -1392,6 +1393,7 @@ export class Store {
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, origin = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, origin, id)
+    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
   }
 
   setCardOrigin(id: number, origin: string): void {

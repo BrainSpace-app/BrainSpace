@@ -1,0 +1,9 @@
+{
+  "id": "garbage-outcome",
+  "name": "Garbage outcome",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": [
+    "study.outcome"
+  ]
+}

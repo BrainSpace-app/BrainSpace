@@ -1,7 +1,6 @@
 import { Electroview, type RPCSchema } from 'electrobun/view'
-import type { BrainSpaceApi, ContextMenuPick, ImportProgress, MenuCommand } from '../../shared/api'
-import type { ListenEvent } from '../../shared/dialog'
-import type { ChatEvent } from '../../shared/chat'
+import type { BrainSpaceApi, ContextMenuPick, ExternalChange, GraphProgress, ImportProgress, MenuCommand } from '../../shared/api'
+import type { PluginNotice } from '../../shared/plugins'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
 import { fromWire, toWire } from '../../shared/wire'
 
@@ -51,6 +50,7 @@ export const api: BrainSpaceApi = {
   mediaBase: call('app:mediaBase'),
   copyText: call('app:copyText'),
   openExternal: call('app:openExternal'),
+  checkForUpdate: call('app:checkForUpdate'),
 
   decks: call('decks:list'),
   recentDecks: call('decks:recent'),
@@ -84,6 +84,11 @@ export const api: BrainSpaceApi = {
   fsrsFit: call('fsrs:fit'),
   setFsrsFitEnabled: call('fsrs:setFitEnabled'),
   resetFsrsFit: call('fsrs:resetFit'),
+  cardGraph: call('cards:graph'),
+  cardGraphMethods: call('cards:graphMethods'),
+  saveGraphPositions: call('cards:graphPositions'),
+  getCard: call('cards:get'),
+  cardIntervals: call('cards:intervals'),
   settings: call('settings:get'),
   setSetting: call('settings:set'),
 
@@ -102,32 +107,28 @@ export const api: BrainSpaceApi = {
   mcpStatus: call('mcp:status'),
   mcpConfigure: call('mcp:configure'),
   mcpNewToken: call('mcp:newToken'),
-  dialogStatus: call('dialog:status'),
-  dialogConfigure: call('dialog:configure'),
-  dialogSetKey: call('dialog:setKey'),
-  dialogQuestion: call('dialog:question'),
-  dialogDeckLanguage: call('dialog:deckLanguage'),
-  dialogSetDeckLanguage: call('dialog:setDeckLanguage'),
-  dialogGrade: call('dialog:grade'),
-  dialogListen: call('dialog:listen'),
-  dialogStopListening: call('dialog:stopListening'),
-  dialogVoice: call('dialog:voice'),
-  dialogSay: call('dialog:say'),
-  dialogStopSaying: call('dialog:stopSaying'),
-  chatClaudeStatus: call('chat:claudeStatus'),
-  chatSetClaudePath: call('chat:setClaudePath'),
-  chatConversations: call('chat:conversations'),
-  chatCreate: call('chat:create'),
-  chatRename: call('chat:rename'),
-  chatDelete: call('chat:delete'),
-  chatMessages: call('chat:messages'),
-  chatSend: call('chat:send'),
-  chatStop: call('chat:stop'),
-  chatDecide: call('chat:decide'),
-  chatApprovals: call('chat:approvals'),
-  chatSetModel: call('chat:setModel'),
-  chatModels: call('chat:models'),
-  chatUndo: call('chat:undo'),
+  setCardVariants: call('cards:setVariants'),
+  addCardVariants: call('cards:addVariants'),
+  suggestVariants: call('cardTypes:suggest'),
+  judgeTypedAnswer: call('cardTypes:judge'),
+
+  plugins: call('plugin:list'),
+  pluginUiSources: call('plugin:uiSources'),
+  pluginUiReport: call('plugin:uiReport'),
+  pluginCall: call('plugin:call'),
+  pluginSettings: call('plugin:settings'),
+  pluginSetSetting: call('plugin:setSetting'),
+  pluginSetEnabled: call('plugin:setEnabled'),
+  pluginReload: call('plugin:reload'),
+  pluginUninstall: call('plugin:uninstall'),
+  pluginStage: call('plugin:stage'),
+  pluginStageFolder: call('plugin:stageFolder'),
+  pluginInstall: call('plugin:install'),
+  pluginDiscardStaged: call('plugin:discardStaged'),
+  pluginNotices: call('plugin:notices'),
+  pluginDismissNotice: call('plugin:dismissNotice'),
+  importPlugin: call('data:importPlugin'),
+  exportPlugin: call('data:exportPlugin'),
 
   notesFolder: call('notes:folder'),
   chooseNotesFolder: call('notes:chooseFolder'),
@@ -144,13 +145,16 @@ export const api: BrainSpaceApi = {
   deleteNote: call('notes:delete'),
   revealNote: call('notes:reveal'),
 
-  onChatEvent: on<ChatEvent>('chat:event'),
-  onDialogListening: on<ListenEvent>('dialog:listening'),
+  onPluginsChanged: on<void>('plugins:changed'),
+  onPluginNotice: on<PluginNotice>('plugins:notice'),
+  onPluginMessage: on<{ id: string; name: string; payload: unknown }>('plugins:message'),
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
+  onExternalChange: on<ExternalChange>('mcp:changed'),
   onDeckFileOpened: on<void>('deckFile:opened'),
   onDeckFileProgress: on<ImportProgress>('deckFile:progress'),
   onImportProgress: on<ImportProgress>('import:progress'),
+  onGraphProgress: on<GraphProgress>('graph:progress'),
 
   ownTitleBar: call('window:ownTitleBar'),
   minimizeWindow: call('window:minimize'),

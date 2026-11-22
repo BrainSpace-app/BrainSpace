@@ -54,11 +54,13 @@ import { $createMathNode, $isMathNode, MathNode, OPEN_MATH_COMMAND, registerMath
 import { canCrop, CropDialog, type PendingImage } from './CropDialog'
 import { MathDialog } from './MathDialog'
 import { CodeDialog } from './CodeDialog'
+import { HelpLink } from './HelpLink'
 import { $createCodeNode, $isCodeNode, CodeNode, OPEN_CODE_COMMAND } from '../editor/CodeNode'
 import { normalizeCode } from '../code'
 import { imagesOf, readImage } from '../images'
 import { BACKGROUND_COLORS, cleanStyle, TEXT_COLORS } from '../../../shared/cardHtml'
 import { keys } from '../platform'
+import { PluginEditorTools } from '../plugins/EditorTools'
 
 const IMPORT_TAG = 'field-import'
 
@@ -402,11 +404,13 @@ function ToolMenu({
 }
 
 function Toolbar({
+  notify,
   onAddImage,
   onAddMath,
   onAddCode,
   onShowHtml
 }: {
+  notify: Notify
   onAddImage: () => void
   onAddMath: () => void
   onAddCode: () => void
@@ -596,6 +600,7 @@ function Toolbar({
           )}
         </ToolMenu>
       )}
+      <PluginEditorTools editor={editor} notify={notify} />
       <span className="spacer" />
       <button type="button" className="tool-html" title="Show and edit the field's HTML" onMouseDown={keepFocus} onClick={onShowHtml}>
         HTML
@@ -812,6 +817,7 @@ export function FieldInput({
             <>
               <div className="editor-toolbar">
                 <span className="muted small tool-note">HTML of the field. The editor shows what its toolbar can make.</span>
+                <HelpLink to="editor#html-view" label="About the HTML view" />
                 <span className="spacer" />
                 <button type="button" onClick={() => setSource(false)}>
                   Editor
@@ -828,7 +834,7 @@ export function FieldInput({
             </>
           ) : (
             <>
-              <Toolbar onAddImage={() => fileRef.current?.click()} onAddMath={addMath} onAddCode={addCode} onShowHtml={() => setSource(true)} />
+              <Toolbar notify={notify} onAddImage={() => fileRef.current?.click()} onAddMath={addMath} onAddCode={addCode} onShowHtml={() => setSource(true)} />
               <ContentEditable id={id} className="editor-input" autoFocus={autoFocus} />
             </>
           )}

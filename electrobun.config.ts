@@ -39,8 +39,7 @@ export default {
     },
     copy: {
       'out/renderer': 'views/mainview',
-      // the native helpers (macOS): speech recognition for the dialog mode, and PDFs; see native/build.mjs
-      'build/speech': 'speech',
+      // the native helper (macOS) that prints PDFs; see native/build.mjs
       'build/pdf': 'pdf'
     },
     buildFolder: 'out/app',

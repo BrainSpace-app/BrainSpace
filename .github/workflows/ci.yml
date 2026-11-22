@@ -1,7 +1,7 @@
 # Typecheck, tests, the release build, its packages and a start check of the packaged app: on pull requests for Linux
-# x64, Windows x64 and macOS arm64, on a tag v* or a manual run for every system and architecture Electrobun supports.
-# A tag additionally collects the packages into a GitHub release. A pull request that only changes documentation skips
-# the build. Branch protection requires the job Check, as its name is the same on every event.
+# x64, on a tag v*, a published release or a manual run for every system and architecture Electrobun supports.
+# A tag or a release additionally collects the packages into its GitHub release. A pull request that only changes
+# documentation skips the build. Branch protection requires the job Check, as its name is the same on every event.
 name: CI
 
 on:
@@ -9,6 +9,8 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
+  release:
+    types: [published]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -20,7 +22,8 @@ permissions:
 
 jobs:
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
+    container: node:24-trixie
     timeout-minutes: 5
     outputs:
       code: ${{ steps.detect.outputs.code }}
@@ -37,9 +40,13 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: |
+          # the container runs as root, the checkout belongs to the runner's user
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           code=true
           if [ "$EVENT" = pull_request ] && paths=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$paths" ]; then
-            printf '%s\n' "$paths" | grep -qvE '^(specs/|site/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' || code=false
+            # the help pages in docs/help are part of the app
+            printf '%s\n' "$paths" | grep -qvE '^(specs/|site/|\.github/ISSUE_TEMPLATE/|LICENSE$)|\.md$' ||
+              printf '%s\n' "$paths" | grep -q '^docs/help/' || code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
@@ -48,19 +55,23 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     name: ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    # Linux x64 on the self-hosted runner, in a container; no container (an empty image) on the hosted runners
+    container:
+      image: ${{ matrix.container || '' }}
+      # an init process as PID 1 reaps the processes the start check and its tests kill
+      options: --init
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        # os and arch as Electrobun names them in dist/ (stable-<os>-<arch>-…). A pull request runs one per system, as
-        # the repository is private and macOS costs ten times as much as Linux; a tag or a manual run takes them all.
+        # os and arch as Electrobun names them in dist/ (stable-<os>-<arch>-…). Linux x64 runs on the self-hosted
+        # runner, the other systems and architectures on GitHub's runners, which the private repository pays for: a pull
+        # request runs Linux x64 alone, a tag, a release or a manual run takes them all.
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request' && '[
-          {"runner":"ubuntu-24.04","os":"linux","arch":"x64"},
-          {"runner":"windows-latest","os":"win","arch":"x64"},
-          {"runner":"macos-latest","os":"macos","arch":"arm64"}
+          {"runner":["self-hosted","Linux","X64"],"container":"node:24-trixie","os":"linux","arch":"x64"}
           ]' || '[
-          {"runner":"ubuntu-24.04","os":"linux","arch":"x64"},
+          {"runner":["self-hosted","Linux","X64"],"container":"node:24-trixie","os":"linux","arch":"x64"},
           {"runner":"ubuntu-24.04-arm","os":"linux","arch":"arm64"},
           {"runner":"windows-latest","os":"win","arch":"x64"},
           {"runner":"windows-11-arm","os":"win","arch":"arm64"},
@@ -101,13 +112,14 @@ jobs:
           restore-keys: hutch-${{ runner.os }}-${{ matrix.arch }}-
 
       # what Electrobun's libNativeWrapper.so links against (the system webview, GTK, the tray), and xvfb for the
-      # start check
+      # start check; in the container as root, without sudo
       - name: Install Linux packages
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-0 libgtk-3-0t64 libsoup-3.0-0 libayatana-appindicator3-1 xvfb
+          sudo=$(command -v sudo || true)
+          $sudo apt-get update
+          $sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-0 libgtk-3-0t64 libsoup-3.0-0 libayatana-appindicator3-1 xvfb xauth
 
       # pinned; AppImage's own tool, an AppImage itself (run without FUSE through APPIMAGE_EXTRACT_AND_RUN)
       - name: Install appimagetool
@@ -148,7 +160,11 @@ jobs:
         env:
           # WebKitGTK under xvfb has no GPU
           LIBGL_ALWAYS_SOFTWARE: '1'
+          CONTAINER: ${{ matrix.container }}
         run: |
+          # WebKit's web process sandbox (bubblewrap) needs user namespaces, which Docker's default seccomp profile
+          # forbids; WebKit checks only whether the variable is set
+          [ -z "$CONTAINER" ] || export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
           shopt -s nullglob
           case "${{ matrix.os }}" in
             linux) apps=(dist/release/*.deb dist/release/*.AppImage) ;;
@@ -174,7 +190,9 @@ jobs:
               --platform ${{ matrix.os == 'macos' && 'darwin' || matrix.os == 'win' && 'win32' || 'linux' }} --arch ${{ matrix.arch }}
           done
 
+      # a pull request's packages are built and checked but not kept, as they would count against the artifact storage
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
         with:
           name: packages-${{ matrix.os }}-${{ matrix.arch }}
           path: dist/release/*
@@ -187,7 +205,8 @@ jobs:
     needs: [changes, build]
     # also after a failure or a cancellation, which would otherwise skip this job and count as passed
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     timeout-minutes: 5
     steps:
       - env:
@@ -202,11 +221,15 @@ jobs:
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
+      - name: Install the GitHub CLI
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates gh
+
       - uses: actions/download-artifact@v8
         with:
           pattern: packages-*
