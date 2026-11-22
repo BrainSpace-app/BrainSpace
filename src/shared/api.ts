@@ -469,9 +469,10 @@ export interface BrainSpaceApi {
   exportDeckFile(deckId: number, options: DeckFileOptions): Promise<ExportResult | null>
   /**
    * Opens a deck file and shows what importing it would do; nothing changes yet. It asks for the file, or with
-   * `fromFinder` takes the one opened in Finder (null when there is none).
+   * `fromFinder` takes the one opened in Finder (null when there is none). An Anki package chosen there (.apkg,
+   * .colpkg) is imported at once, as with `importApkg`, and its result comes back instead.
    */
-  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | null>
+  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null>
   /** Imports the deck file opened with `openDeckFile`; `onDeckFileProgress` tells how far it is. */
   importDeckFile(token: number, choices: DeckFileChoices): Promise<DeckFileResult>
   /**

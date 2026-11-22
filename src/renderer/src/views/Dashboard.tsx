@@ -494,7 +494,7 @@ export function Dashboard({
           {!editing && <PluginDashboardBlocks deck={deck ?? null} />}
         </div>
         <footer className="dash-foot">
-          <button className="with-icon" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
+          <button className="with-icon" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you, or an Anki package (.apkg, .colpkg) (⌘O)">
             <ImportIcon /> Import deck file…
           </button>
         </footer>

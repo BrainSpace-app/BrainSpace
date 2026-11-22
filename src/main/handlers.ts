@@ -26,6 +26,10 @@ import { serviceHandlers, type Handlers } from './serviceHandlers'
 import type { Service } from './service'
 import { checkForUpdateIfOn } from './updateCheck'
 
+/** Anki's packages: a deck package, and a whole collection (the same zip with all decks). */
+const ANKI_EXTENSIONS = ['apkg', 'colpkg']
+const isAnkiPackage = (path: string): boolean => ANKI_EXTENSIONS.some((ext) => path.toLowerCase().endsWith(`.${ext}`))
+
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
 /** Sends an event to the window, e.g. import progress. */
@@ -214,15 +218,18 @@ export function createHandlers(
     return file ? service.importText(readFileSync(file, 'utf8'), deckId) : null
   })
 
-  handle('data:importApkg', async (): Promise<ImportResult | null> => {
-    const file = await chooseFile(['apkg'])
-    if (!file) return null
+  const importAnki = async (file: string): Promise<ImportResult> => {
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
       return await importApkgFile(file, store, media, send)
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
     }
+  }
+
+  handle('data:importApkg', async (): Promise<ImportResult | null> => {
+    const file = await chooseFile(ANKI_EXTENSIONS)
+    return file ? importAnki(file) : null
   })
 
   handle('data:export', async (deckId: number | null): Promise<ExportResult | null> => {
@@ -268,9 +275,11 @@ export function createHandlers(
     return { count: file.cards.length, path }
   })
 
-  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | null> => {
-    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION])
+  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null> => {
+    // the import buttons take Anki packages too, so they are found where people look for them (#75)
+    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION, ...ANKI_EXTENSIONS])
     if (!path) return null
+    if (isAnkiPackage(path)) return { anki: await importAnki(path) }
     const { file, skipped } = readDeckFile(readFileSync(path))
     const top = file.decks[0]
     const cover = top.cover ? file.images.get(top.cover) : undefined
