@@ -345,6 +345,44 @@ export function SpaceView({
       return next
     })
 
+  /** A deck, folder or note being named, to be made inside a folder of the space. */
+  const [creating, setCreating] = useState<{ folder: string; kind: 'deck' | 'folder' | 'note'; name: string } | null>(null)
+  const createIn = async ({ folder: inFolder, kind, name }: { folder: string; kind: 'deck' | 'folder' | 'note'; name: string }): Promise<void> => {
+    if (!name.trim()) return
+    try {
+      if (kind === 'deck') {
+        const deck = await window.api.createDeck(name.trim(), null)
+        await window.api.moveDeckToFolder(deck.id, inFolder)
+        onCardsChanged()
+      } else {
+        if (kind === 'folder') await window.api.createNoteFolder(inFolder, name.trim())
+        else await window.api.createNote(inFolder, name.trim())
+        notesChanged()
+      }
+      setCreating(null)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+
+  /** Makes a folder or a deck in the space's folder, and a module for it. */
+  const make = async (kind: 'folder' | 'deck', name: string, group?: string): Promise<void> => {
+    try {
+      if (kind === 'folder') {
+        const path = await window.api.createNoteFolder(folder, name)
+        notesChanged()
+        add({ kind: 'folder', path }, group)
+      } else {
+        const deck = await window.api.createDeck(name, null)
+        await window.api.moveDeckToFolder(deck.id, folder)
+        onCardsChanged()
+        add({ kind: 'deck', deckId: deck.id }, group)
+      }
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+
   const newNote = async (group?: string): Promise<void> => {
     try {
       const taken = new Set(nodes.filter((n) => n.kind === 'note').map((n) => n.entry.name.toLowerCase()))
@@ -494,13 +532,66 @@ export function SpaceView({
                   .filter(Boolean)
                   .join(' · ') || 'Empty'}
               </span>
-              <Button variant="outline" size="xs" onClick={() => onOpenFolder(m.path)}>
-                {spaceFolders?.has(m.path) ? <SquareDashedMousePointer /> : <Folder />} Open
-              </Button>
+              <span className={styles.folderActions}>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="xs" aria-label={`New in ${inner.entry.name}`}>
+                      <Plus /> New
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: m.path, kind: 'deck', name: '' })}>
+                      <Layers /> New deck
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: m.path, kind: 'folder', name: '' })}>
+                      <Folder /> New folder
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: m.path, kind: 'note', name: '' })}>
+                      <FileText /> New note
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <Button variant="outline" size="xs" onClick={() => onOpenFolder(m.path)}>
+                  {spaceFolders?.has(m.path) ? <SquareDashedMousePointer /> : <Folder />} Open
+                </Button>
+              </span>
             </div>
+            {creating?.folder === m.path && (
+              <form
+                className={styles.creating}
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void createIn(creating)
+                }}
+              >
+                <Input
+                  autoFocus
+                  value={creating.name}
+                  placeholder={`Name of the ${creating.kind}`}
+                  aria-label={`Name of the new ${creating.kind}`}
+                  onChange={(e) => setCreating({ ...creating, name: e.target.value })}
+                  onKeyDown={(e) => e.key === 'Escape' && setCreating(null)}
+                />
+                <Button type="submit" size="sm" disabled={!creating.name.trim()}>
+                  Create
+                </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setCreating(null)}>
+                  Cancel
+                </Button>
+              </form>
+            )}
             <ul className={styles.folderDecks}>
               {inner.children.map((n) =>
-                n.kind === 'note' ? null : (
+                n.kind === 'note' ? (
+                  <li key={n.entry.path}>
+                    <div className={styles.folderRow}>
+                      <span />
+                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={n.entry.path} onClick={() => onOpenNote(n.entry.path)}>
+                        <FileText /> <span>{n.entry.name}</span>
+                      </Button>
+                    </div>
+                  </li>
+                ) : (
                   <li key={n.kind === 'deck' ? `d${n.deck.id}` : n.entry.path}>
                     <div className={styles.folderRow}>
                     {n.kind === 'deck' ? (
@@ -771,10 +862,11 @@ export function SpaceView({
           add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id }
         }))}
         onGroup={(group) => setAdding({ group })}
-        onAdd={(element) => {
+        onAdd={(element, name) => {
           const group = adding?.group || undefined
           setAdding(null)
-          if (element.add === 'note') void newNote(group)
+          if (element.add === 'folder' || element.add === 'deck') void make(element.add, name ?? '', group)
+          else if (element.add === 'note') void newNote(group)
           else if (element.add === 'files') void addFiles(group)
           else add(element.add, group)
         }}

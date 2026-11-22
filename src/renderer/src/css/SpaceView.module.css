@@ -353,3 +353,19 @@
   max-height: 24rem;
   overflow: auto;
 }
+
+.folderActions {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.creating {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.creating input {
+  flex: 1;
+  min-width: 10rem;
+}

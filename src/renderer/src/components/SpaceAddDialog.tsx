@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import type { SpaceGroup, SpaceModuleKind } from '../../../shared/spaces'
 import styles from '../css/SpaceAddDialog.module.css'
 import { Button } from './shadcn/button'
+import { Input } from './shadcn/input'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from './shadcn/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './shadcn/select'
 
@@ -12,7 +13,8 @@ export interface SpaceElement {
   icon: LucideIcon
   title: string
   description: string
-  add: SpaceModuleKind | 'note' | 'files'
+  /** A module to add, or something to make first: a note, files, or (after asking its name) a folder or a deck. */
+  add: SpaceModuleKind | 'note' | 'files' | 'folder' | 'deck'
 }
 
 const CATEGORIES = [
@@ -27,7 +29,9 @@ type Category = (typeof CATEGORIES)[number]['id']
 export const BUILT_IN: Record<'material' | 'modules', SpaceElement[]> = {
   material: [
     { key: 'files', icon: Paperclip, title: 'Slides and files', description: 'Lecture slides, PDFs, sheets: copied into the space’s folder.', add: 'files' },
-    { key: 'note', icon: FileText, title: 'New note', description: 'A Markdown note in the space’s folder.', add: 'note' }
+    { key: 'note', icon: FileText, title: 'New note', description: 'A Markdown note in the space’s folder.', add: 'note' },
+    { key: 'folder', icon: Folder, title: 'New folder', description: 'A folder in the space, for decks, notes and files that belong together.', add: 'folder' },
+    { key: 'deck', icon: Layers, title: 'New deck', description: 'An empty deck in the space, to add cards to.', add: 'deck' }
   ],
   modules: [
     { key: 'text', icon: Type, title: 'Text', description: 'Formatted text, as on a dashboard.', add: { kind: 'text', html: '' } },
@@ -60,10 +64,14 @@ export function SpaceAddDialog({
   fromSpace: SpaceElement[]
   plugins: SpaceElement[]
   onGroup: (group: string) => void
-  onAdd: (element: SpaceElement) => void
+  /** `name`: what a new folder or deck is called. */
+  onAdd: (element: SpaceElement, name?: string) => void
   onClose: () => void
 }) {
   const [category, setCategory] = useState<Category>('material')
+  /** A folder or deck being named before it is made. */
+  const [naming, setNaming] = useState<SpaceElement | null>(null)
+  const [name, setName] = useState('')
   const elements: Record<Category, SpaceElement[]> = { ...BUILT_IN, folder: fromSpace, plugins }
   const empty: Record<Category, ReactNode> = {
     material: null,
@@ -112,12 +120,41 @@ export function SpaceAddDialog({
                 </Select>
               </label>
             )}
+            {naming && (
+              <form
+                className={styles.naming}
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!name.trim()) return
+                  onAdd(naming, name.trim())
+                  setNaming(null)
+                }}
+              >
+                <Input autoFocus value={name} placeholder={naming.add === 'deck' ? 'Name of the deck' : 'Name of the folder'} aria-label={naming.title} onChange={(e) => setName(e.target.value)} />
+                <Button type="submit" disabled={!name.trim()}>
+                  Create
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setNaming(null)}>
+                  Cancel
+                </Button>
+              </form>
+            )}
             {elements[category].length === 0 ? (
               <p className="muted">{empty[category]}</p>
             ) : (
               <div className={styles.tiles}>
                 {elements[category].map((element) => (
-                  <Button key={element.key} variant="outline" className={styles.tile} onClick={() => onAdd(element)}>
+                  <Button
+                    key={element.key}
+                    variant="outline"
+                    className={styles.tile}
+                    onClick={() => {
+                      if (element.add === 'folder' || element.add === 'deck') {
+                        setNaming(element)
+                        setName('')
+                      } else onAdd(element)
+                    }}
+                  >
                     <element.icon className={styles.tileIcon} />
                     <span className={styles.tileTitle}>{element.title}</span>
                     <span className={styles.tileText}>{element.description}</span>

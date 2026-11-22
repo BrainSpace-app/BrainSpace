@@ -230,3 +230,40 @@ it('folds a deck of a folder module open to search and scroll through its cards'
   })
   expect(searchCards).toHaveBeenLastCalledWith('av', 3, expect.any(Number))
 })
+
+it('makes a new folder from Add, and a new deck inside a folder module', async () => {
+  const createNoteFolder = vi.fn((parent: string, name: string) => Promise.resolve(`${parent}/${name}`))
+  const createDeck = vi.fn(() => Promise.resolve({ ...decks[0], id: 9, name: 'Tenses', folderPath: null }))
+  const moveDeckToFolder = vi.fn(() => Promise.resolve())
+  Object.assign((window as unknown as { api: object }).api, { createNoteFolder, createDeck, moveDeckToFolder })
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] })
+  act(() => button('Add').click())
+  await settle()
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('New folder'))!.click())
+  const name = document.querySelector<HTMLInputElement>('[role="dialog"] input[aria-label="New folder"]')!
+  act(() => {
+    Reflect.set(Object.getPrototypeOf(name) as object, 'value', 'Week 2', name)
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  act(() => name.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await settle()
+  expect(createNoteFolder).toHaveBeenCalledWith('Spanish', 'Week 2')
+  expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.kind))).toEqual(['Spanish/Week 1', 'Spanish/Week 2'])
+
+  const newIn = button('New in Week 1')
+  act(() => {
+    newIn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  })
+  await settle()
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes('New deck'))!.click())
+  await settle()
+  const deckName = host.querySelector<HTMLInputElement>('input[aria-label="Name of the new deck"]')!
+  act(() => {
+    Reflect.set(Object.getPrototypeOf(deckName) as object, 'value', 'Tenses', deckName)
+    deckName.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  act(() => deckName.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await settle()
+  expect(createDeck).toHaveBeenCalledWith('Tenses', null)
+  expect(moveDeckToFolder).toHaveBeenCalledWith(9, 'Spanish/Week 1')
+})
