@@ -4,23 +4,27 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
+import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphRequest, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
 import type { Store } from './db'
-import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
+import { deckFilePreview, EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
 import { dialogFileTypes } from './fileDialog'
+import { topicResolution } from './cardGraph'
+import { WORDS, type GraphMethods } from './graphMethods'
 import { heicToJpeg } from './heic'
 import type { MediaStore } from './media'
 import { helperPath } from './native'
-import { chromiumCandidates, chromiumPdfArgs, pageFooterCss } from './studySheet'
+import { chromiumCandidates, chromiumPdfArgs, pageFooterCss, withoutPageMarks } from './studySheet'
 import { newToken, type McpController } from './mcp'
 import { PRIVATE_SETTINGS, type DialogController } from './dialog'
 import type { DialogConfig, DialogExchange, DialogLanguage } from '../shared/dialog'
 import type { McpConfig } from '../shared/mcpTools'
 import type { ChatAttachment } from '../shared/chat'
 import type { ChatController } from './chat'
+import { CARD_TYPE_SETTING, JUDGEMENT_SCHEMA, JUDGE_MODEL, SUGGESTION_SCHEMA, VARIANT_TYPES, readCardTypeSettings, judgementPrompt, parseJudgement, parseSuggestions, suggestionPrompt, type VariantType } from '../shared/cardTypes'
 import type { Service } from './service'
 import { serviceHandlers, type Handlers } from './serviceHandlers'
+import { checkForUpdateIfOn } from './updateCheck'
 
 const stamp = (): string => new Date().toISOString().slice(0, 10)
 
@@ -103,13 +107,15 @@ async function chooseFile(extensions: string[]): Promise<string | null> {
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, voice, chat, mediaBase, takeOpenedFile }: {
+  { service, store, media, mcp, voice, chat, graphMethods, mediaBase, takeOpenedFile }: {
     service: Service
     store: Store
     media: MediaStore
     mcp: McpController
     voice: DialogController
     chat: ChatController
+    /** The ways to compare cards in the card graph, with the installed plug-ins. */
+    graphMethods: GraphMethods
     mediaBase: string
     /** The deck file opened in Finder that the window has not taken yet, if any; taking it clears it. */
     takeOpenedFile: () => string | null
@@ -130,10 +136,23 @@ export function createHandlers(
     Utils.openExternal(url)
   })
 
+  handle('app:checkForUpdate', async () => {
+    const current = await appVersion()
+    return current ? checkForUpdateIfOn(current, service) : null
+  })
 
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
 
+  handle('cards:graph', (deckId: number | null, method: string = WORDS, request: GraphRequest = {}) =>
+    graphMethods
+      .graph(service, deckId, method, (progress) => emit('graph:progress', progress), {
+        resolution: topicResolution(request.topicSize),
+        ignoredWords: Array.isArray(request.ignoredWords) ? request.ignoredWords.filter((w) => typeof w === 'string') : []
+      })
+      .then((graph) => service.rememberGraph(deckId, graph))
+  )
+  handle('cards:graphMethods', () => graphMethods.list())
   handle('dialog:status', () => voice.status())
   handle('dialog:configure', (change: Partial<DialogConfig>) => voice.configure(change))
   handle('dialog:setKey', (key: string) => voice.setKey(key))
@@ -165,6 +184,25 @@ export function createHandlers(
   handle('chat:models', () => chat.availableModels())
   handle('chat:undo', (messageId: number, conversationId: number) => chat.undo(messageId, conversationId))
 
+  // card types (shared/cardTypes.ts), with the learner's own Claude Code
+  /** The learner's card type settings: whether the feature is on, and the Claude model it uses. */
+  const cardTypes = () => readCardTypeSettings(service.settings()[CARD_TYPE_SETTING])
+  const cardTypesOn = (): void => {
+    if (!cardTypes().on) throw new Error('Card types are switched off in Settings')
+  }
+  handle('cardTypes:suggest', async (front: string, back: string, types: VariantType[]) => {
+    cardTypesOn()
+    const asked = VARIANT_TYPES.filter((t) => types.includes(t))
+    if (!asked.length) throw new Error('Choose at least one card type')
+    const variants = parseSuggestions(await chat.complete(suggestionPrompt(front, back, asked), SUGGESTION_SCHEMA, { model: cardTypes().model }), asked)
+    if (!variants.length) throw new Error('Claude found no variant that suits this card')
+    return variants
+  })
+  handle('cardTypes:judge', async (question: string, expected: string, given: string) => {
+    cardTypesOn()
+    return parseJudgement(await chat.complete(judgementPrompt(question, expected, given), JUDGEMENT_SCHEMA, { timeoutMs: 60_000, model: cardTypes().model ?? JUDGE_MODEL }))
+  })
+
   handle('data:import', async (deckId: number): Promise<ImportResult | null> => {
     const file = await chooseFile(['csv', 'tsv', 'txt'])
     return file ? service.importText(readFileSync(file, 'utf8'), deckId) : null
@@ -175,7 +213,7 @@ export function createHandlers(
     if (!file) return null
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
-      return await importApkgFile(file, store, media, send)
+      return await importApkgFile(readFileSync(file), store, media, send)
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
     }
@@ -228,25 +266,8 @@ export function createHandlers(
     const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION])
     if (!path) return null
     const { file, skipped } = readDeckFile(readFileSync(path))
-    const top = file.decks[0]
-    const cover = top.cover ? file.images.get(top.cover) : undefined
     opened = { token: ++lastToken, file }
-    const m = file.manifest
-    return {
-      token: opened.token,
-      fileName: basename(path),
-      name: m.name,
-      icon: m.icon,
-      description: m.description,
-      author: m.author,
-      exportedAt: m.exportedAt,
-      decks: file.decks.length,
-      cards: file.cards.length,
-      progress: m.progress,
-      cover: cover && top.cover ? { name: top.cover, data: cover } : null,
-      skipped,
-      plan: planImport(store, media, file)
-    }
+    return deckFilePreview(opened.token, basename(path), file, skipped, planImport(store, media, file))
   })
 
   handle('data:importDeckFile', async (token: number, choices: DeckFileChoices): Promise<DeckFileResult> => {
@@ -267,7 +288,7 @@ export function createHandlers(
     mkdirSync(folder, { recursive: true })
     const page = join(folder, `${basename(safeFileName(name))}.html`)
     // for browsers: the footer from the @page rule (the macOS helper draws its own)
-    const withFooter = html.replace('</head>', `<style>${pageFooterCss(footer)}</style></head>`)
+    const withFooter = withoutPageMarks(html).replace('</head>', `<style>${pageFooterCss(footer)}</style></head>`)
     const maker = pdfMaker()
     if ('browser' in target || !maker) {
       writeFileSync(page, withFooter, 'utf8')

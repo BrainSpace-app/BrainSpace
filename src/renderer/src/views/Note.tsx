@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { MarkdownEditor } from '../components/MarkdownEditor'
+import { noteFileUrl } from '../../../shared/api'
+import { allNotes, linkedNote, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteFile } from '../../../shared/notes'
+import { safeHref } from '../markdown'
+import { notesChanged, setOpenNote } from '../noteSession'
+import { errorMessage, type Notify } from '../util'
+import styles from '../css/Note.module.css'
+
+const SAVE_DELAY = 600
+
+type Saving = 'saved' | 'unsaved' | 'failed'
+const SAVING: Record<Saving, string> = { saved: 'Saved', unsaved: 'Saving…', failed: 'Not saved' }
+
+const base64 = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? (reader.result.split(',')[1] ?? '') : '')
+    reader.onerror = () => reject(reader.error ?? new Error('The image could not be read'))
+    reader.readAsDataURL(file)
+  })
+
+export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = () => {} }: {
+  path: string
+  name: string
+  /** The line to show first (from 1), e.g. a search result's. */
+  line?: number | null
+  notify: Notify
+  onOpenNote: (path: string) => void
+  /** The note got a new name, typed into its title. */
+  onRenamed?: (from: string, to: string) => void
+}) {
+  const [text, setText] = useState<string | null>(null)
+  const [notes, setNotes] = useState<NoteFile[]>([])
+  const [backlinks, setBacklinks] = useState<NoteBacklink[]>([])
+  const [saving, setSaving] = useState<Saving>('saved')
+  const [title, setTitle] = useState(name)
+  const page = useRef<HTMLDivElement>(null)
+  /** The window's content area: the word count stays in its corner while the note scrolls. */
+  const [corner, setCorner] = useState<Element | null>(null)
+  useEffect(() => setCorner(page.current?.closest('.content') ?? null), [])
+  const saved = useRef('')
+  const latest = useRef<string | null>(null)
+  latest.current = text
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  const save = async (quiet = false): Promise<void> => {
+    clearTimeout(timer.current)
+    const value = latest.current
+    if (value === null || value === saved.current) return
+    try {
+      await window.api.writeNote(path, value)
+      saved.current = value
+      if (latest.current === value) setSaving('saved')
+    } catch (e) {
+      setSaving('failed')
+      if (!quiet) notify(errorMessage(e), 'error')
+    }
+  }
+
+  const load = async (): Promise<void> => {
+    const value = await window.api.readNote(path)
+    saved.current = value
+    setText(value)
+  }
+
+  useEffect(() => {
+    load().catch((e) => notify(errorMessage(e), 'error'))
+    const look = (): void => {
+      void window.api.noteTree().then((tree) => setNotes(allNotes(tree)), () => {})
+      void window.api.noteBacklinks(path).then(setBacklinks, () => {})
+    }
+    look()
+    // the file may have been edited elsewhere: read it again when the window comes back, unless typing is unsaved
+    const reread = async (): Promise<void> => {
+      if (latest.current !== saved.current) return
+      const value = await window.api.readNote(path).catch(() => null)
+      if (value === null || latest.current !== saved.current) return
+      saved.current = value
+      setText(value)
+    }
+    const onFocus = (): void => { void reread(); look() }
+    const onHide = (): void => void save(true)
+    window.addEventListener('focus', onFocus)
+    window.addEventListener('pagehide', onHide)
+    const close = setOpenNote({ save: () => save(true), reread: async () => { await reread(); look() } })
+    return () => {
+      close()
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('pagehide', onHide)
+      void save(true)
+    }
+  }, [path])
+
+  const change = (value: string): void => {
+    setText(value)
+    setSaving('unsaved')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => void save(), SAVE_DELAY)
+  }
+
+  /** A link to a note that is not there yet makes it, beside this note unless the link names a folder. */
+  const openLink = async (link: string): Promise<void> => {
+    const note = linkedNote(notes, link)
+    if (note) return onOpenNote(note.path)
+    const target = noteName(link.trim())
+    try {
+      const created = await window.api.createNote(target.includes('/') ? parentPath(target) : parentPath(path), target.split('/').at(-1)!)
+      notify(`Created the note “${noteName(created.split('/').at(-1)!)}”`)
+      onOpenNote(created)
+    } catch (e) {
+      notify(errorMessage(e), 'error')
+    }
+  }
+
+  const imageSrc = (address: string): string => {
+    const web = safeHref(address)
+    if (web) return web
+    let local = address.replace(/^<|>$/g, '')
+    if (!local || /^[a-z][a-z0-9+.-]*:|^[/\\]/i.test(local)) return ''
+    try {
+      local = decodeURI(local)
+    } catch {
+      // a % that is no escape: the address as written
+    }
+    const inFolder = resolveNotePath(path, local)
+    return inFolder ? noteFileUrl(inFolder) : ''
+  }
+
+  const keepImage = async (file: File): Promise<string | null> => {
+    try {
+      return await window.api.saveNoteImage(path, file.type, await base64(file))
+    } catch (e) {
+      notify(errorMessage(e), 'error')
+      return null
+    }
+  }
+
+  /** The title is the file's name: a new one renames the file, and the links to the note follow. */
+  const rename = async (): Promise<void> => {
+    const next = title.trim()
+    if (!next || next === name) return setTitle(name)
+    try {
+      await save(true)
+      const to = await window.api.renameNote(path, next)
+      notesChanged()
+      if (to !== path) onRenamed(path, to)
+    } catch (e) {
+      setTitle(name)
+      notify(errorMessage(e), 'error')
+    }
+  }
+
+  const words = wordCount(text ?? '')
+  const status = text !== null && (
+    <p className={`${styles.status} ${saving === 'failed' ? styles.failed : ''}`} role="status">
+      {words} {words === 1 ? 'word' : 'words'} · {SAVING[saving]}
+    </p>
+  )
+
+  return (
+    <div ref={page} className={`page ${styles.note} ${backlinks.length ? styles.linked : ''}`}>
+      <h1 className={styles.heading}>
+        <input className={styles.title} aria-label="Note name" value={title} spellCheck={false}
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={() => void rename()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Escape') {
+              setTitle(name)
+              const input = e.currentTarget
+              setTimeout(() => input.blur())
+            }
+          }} />
+      </h1>
+
+      {text !== null && (
+        <MarkdownEditor text={text} onChange={change} onBlur={() => void save()} onSave={() => void save()}
+          noteNames={notes.filter((n) => n.path !== path).map((n) => n.name)}
+          onOpenNote={(link) => void openLink(link)} imageSrc={imageSrc} onImage={keepImage} line={line} />
+      )}
+
+      {backlinks.length > 0 && (
+        <section className={styles.backlinks} aria-label="Linked from">
+          <h2>Linked from</h2>
+          {backlinks.map((link) => (
+            <button key={link.path} className={styles.backlink} title={link.path} onClick={() => onOpenNote(link.path)}>
+              <span className={styles.backlinkName}>{link.name}</span>
+              <span className="muted small">{link.line}</span>
+            </button>
+          ))}
+        </section>
+      )}
+
+      {status && (corner ? createPortal(status, corner) : status)}
+    </div>
+  )
+}

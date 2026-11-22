@@ -351,6 +351,144 @@ function dayStartOf(ms: number): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 4).getTime()
 }
 
+describe('cards studied without FSRS', () => {
+  const known = (days: number, reviews: ImportedProgress['reviews'] = []): ImportedProgress => ({
+    state: { kind: 'review', scheduledDays: days, elapsedDays: 0, easeFactor: 2.5, lapses: 0, leeched: false, memoryState: null },
+    due: now,
+    reps: 8,
+    lastReview: now - days * DAY,
+    suspended: false,
+    reviews
+  })
+  const dueInDays = (front: string) => Math.round((service.searchCards(front, null)[0].due - now) / DAY)
+
+  it('keeps a long interval taken over from Anki growing, instead of starting over', () => {
+    store.importCards([{ front: 'Katze', back: 'cat', tags: '', deck: 'Tiere', progress: known(200) }], 1, now)
+    const { id } = service.searchCards('Katze', null)[0]
+    service.answer(id, 3)
+    expect(dueInDays('Katze')).toBeGreaterThan(200)
+  })
+
+  it('works the memory out from the answers when the whole history came along', () => {
+    const reviews: ImportedProgress['reviews'] = [
+      { reviewedAt: now - 90 * DAY, rating: 3, takenMs: 0, kindBefore: 'new', due: 0 },
+      { reviewedAt: now - 88 * DAY, rating: 3, takenMs: 0, kindBefore: 'review', due: 0 },
+      { reviewedAt: now - 80 * DAY, rating: 3, takenMs: 0, kindBefore: 'review', due: 0 },
+      { reviewedAt: now - 55 * DAY, rating: 3, takenMs: 0, kindBefore: 'review', due: 0 }
+    ]
+    // the same card with and without its answers: the answers say it is known better than the interval alone
+    store.importCards(
+      [
+        { front: 'Hund', back: 'dog', tags: '', deck: 'Tiere', progress: known(55, reviews) },
+        { front: 'Maus', back: 'mouse', tags: '', deck: 'Tiere', progress: known(55) }
+      ],
+      1,
+      now
+    )
+    for (const front of ['Hund', 'Maus']) service.answer(service.searchCards(front, null)[0].id, 3)
+    expect(dueInDays('Maus')).toBeGreaterThan(55)
+    expect(dueInDays('Hund')).not.toBe(dueInDays('Maus'))
+  })
+
+  it('carries on from the last interval when a deck switches from SM-2 to FSRS', () => {
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), fsrs: false })
+    const { id } = add('Vogel')
+    for (const days of [0, 0, 1, 3, 8, 20]) {
+      now += days * DAY
+      service.answer(id, 3)
+    }
+    const before = dueInDays('Vogel')
+    expect(before).toBeGreaterThan(30)
+    now += before * DAY
+    service.setDeckOptions(1, { ...service.getDeckOptions(1), fsrs: true })
+    service.answer(id, 3)
+    expect(dueInDays('Vogel')).toBeGreaterThan(before)
+  })
+})
+
+describe('fitting FSRS to the user', () => {
+  /** A repeatable random number in [0, 1). */
+  const random = (seed: number) => () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648
+  /** Days until a new card answered "Good" twice comes back. */
+  const firstInterval = (front: string) => {
+    const { id } = add(front)
+    service.answer(id, 3)
+    service.answer(id, 3)
+    return Math.round((service.searchCards(front, null)[0].due - now) / DAY)
+  }
+
+  it('does nothing before there are enough answers', async () => {
+    const { id } = add('Baum')
+    service.answer(id, 3)
+    expect(await service.personalize()).toBe(false)
+    expect(service.settings().fsrsFit).toBeUndefined()
+  })
+
+  it('shortens the intervals of someone who forgets faster than most, and leaves due dates alone', async () => {
+    expect(firstInterval('before')).toBe(2)
+    const next = random(7)
+    const ids = Array.from({ length: 150 }, (_, i) => add(`card ${i}`).id)
+    for (const id of ids) for (let i = 0; i < 2; i++) service.answer(id, 3)
+    for (let round = 0; round < 4; round++) {
+      now += 3 * DAY
+      // half of what should be known is forgotten
+      for (const id of ids) service.answer(id, next() < 0.5 ? 1 : 3)
+    }
+    const due = service.searchCards('card 0', null)[0].due
+
+    expect(await service.personalize()).toBe(true)
+    expect(service.settings().fsrsFit).toMatchObject({ answers: 902 })
+    expect(firstInterval('after')).toBe(1)
+    expect(service.searchCards('card 0', null)[0].due).toBe(due)
+    // no new fit until a quarter more answers came in
+    expect(await service.personalize()).toBe(false)
+  })
+
+  /** Answers that FSRS can fit to: 150 cards, of which half of what should be known is forgotten. */
+  const forgetful = () => {
+    const next = random(7)
+    const ids = Array.from({ length: 150 }, (_, i) => add(`card ${i}`).id)
+    for (const id of ids) for (let i = 0; i < 2; i++) service.answer(id, 3)
+    for (let round = 0; round < 4; round++) {
+      now += 3 * DAY
+      for (const id of ids) service.answer(id, next() < 0.5 ? 1 : 3)
+    }
+  }
+
+  it('says what the fit did, and goes back to the defaults when switched off', async () => {
+    expect(service.fsrsFit()).toEqual({ enabled: true, last: null })
+    forgetful()
+    await service.personalize()
+    expect(service.fsrsFit()).toEqual({ enabled: true, last: { answers: 900, fittedAt: now, used: true } })
+
+    expect(service.setFsrsFitEnabled(false)).toMatchObject({ enabled: false })
+    expect(firstInterval('off')).toBe(2)
+    // and no fit runs while it is off
+    service.resetFsrsFit()
+    expect(await service.personalize()).toBe(false)
+
+    service.setFsrsFitEnabled(true)
+    expect(await service.personalize()).toBe(true)
+    expect(firstInterval('on')).toBe(1)
+  })
+
+  it('fits also with cards that are new again but keep their answers, as imported from Anki', async () => {
+    forgetful()
+    // as an Anki package can bring them: answers in the review log, the card new (reset in Anki)
+    const db = (store as unknown as { db: { prepare(sql: string): { run(...params: unknown[]): unknown } } }).db
+    db.prepare(`UPDATE cards SET state = json_set(state, '$.kind', 'new') WHERE front IN ('card 0', 'card 1')`).run()
+    expect(await service.personalize()).toBe(true)
+  })
+
+  it('forgets the fit on reset, until the next one', async () => {
+    forgetful()
+    await service.personalize()
+    expect(service.resetFsrsFit()).toEqual({ enabled: true, last: null })
+    expect(firstInterval('reset')).toBe(2)
+    expect(await service.personalize()).toBe(true)
+  })
+})
+
 describe('stats', () => {
   it('summarises cards, history, retention and forecast', () => {
     const a = add('a')
@@ -921,5 +1059,203 @@ describe('review findings of PR #8', () => {
     const card = add('x')
     const token = service.setSuspended([card.id], true)
     expect(service.undoChange(token).relocated).toBe(0)
+  })
+})
+
+describe('card graph', () => {
+  it('builds the graph of a deck with its subdecks, or of all decks', () => {
+    const gpu = service.createDeck('GPU')
+    const cuda = service.createDeck('CUDA', gpu.id)
+    const a = add('How are CUDA threads grouped into blocks?', 'In blocks of CUDA threads', cuda.id)
+    const b = add('What do CUDA threads in a block share?', 'Shared memory of the block', cuda.id)
+    const other = add('Capital of France?', 'Paris')
+
+    const deck = service.cardGraph(gpu.id)
+    expect(deck.nodes.map((n) => n.id)).toEqual([a.id, b.id])
+    expect(deck.edges.map((e) => [e.source, e.target])).toEqual([[a.id, b.id]])
+    expect(deck.topics).toHaveLength(1)
+
+    expect(service.cardGraph(null).nodes.map((n) => n.id)).toEqual([a.id, b.id, other.id])
+  })
+
+  it('remembers the topics and the places of their discs between openings', () => {
+    const a = add('How are CUDA threads grouped into blocks?', 'In blocks of CUDA threads')
+    const b = add('What do CUDA threads in a block share?', 'Shared memory of the block')
+    const made = { ...service.cardGraph(null), method: 'tfidf', notice: null }
+    const first = service.rememberGraph(null, made)
+    expect(first.positions).toEqual({})
+    const topic = first.nodes.find((n) => n.id === a.id)!.topic!
+    service.saveGraphPositions(null, 'tfidf', { [topic]: [12, 34] })
+
+    // the same cards in another order of topics: the same ids, and the place
+    const again = service.rememberGraph(null, { ...made, topics: made.topics.map((t) => ({ ...t, id: t.id + 7 })), nodes: made.nodes.map((n) => ({ ...n, topic: n.topic === null ? null : n.topic + 7 })) })
+    expect(again.nodes.find((n) => n.id === b.id)!.topic).toBe(topic)
+    expect(again.positions).toEqual({ [topic]: [12, 34] })
+    // another deck or method is remembered apart
+    expect(service.rememberGraph(null, { ...made, method: 'other/method' }).positions).toEqual({})
+  })
+
+  it('forgets what it remembers of a deck once the deck is gone', () => {
+    const deck = service.createDeck('Gone soon')
+    add('How are CUDA threads grouped into blocks?', 'In blocks of CUDA threads', deck.id)
+    add('What do CUDA threads in a block share?', 'Shared memory of the block', deck.id)
+    const made = { ...service.cardGraph(deck.id), method: 'tfidf', notice: null }
+    const topic = service.rememberGraph(deck.id, made).topics[0].id
+    service.saveGraphPositions(deck.id, 'tfidf', { [topic]: [1, 2] })
+    expect(service.rememberGraph(deck.id, made).positions).toEqual({ [topic]: [1, 2] })
+    service.deleteDeck(deck.id)
+    // any graph prunes it; the deck's own key is gone with it
+    service.rememberGraph(null, { ...service.cardGraph(null), method: 'tfidf', notice: null })
+    expect(store.graphMemory(`${deck.id}:tfidf`)).toBeNull()
+    expect(store.graphMemory('all:tfidf')).not.toBeNull()
+  })
+
+  it('shows a card\'s intervals as studying it would, also when it is not due', () => {
+    const deck = service.createDeck('Steps')
+    service.setDeckOptions(deck.id, { ...service.getDeckOptions(deck.id), learnSteps: [60, 120] })
+    const card = add('q', 'a', deck.id)
+    expect(service.cardIntervals(card.id)).toEqual(service.study(deck.id).item!.intervals)
+    // after Good it is in learning and not due for 2 hours; practising it from the graph can still answer it
+    service.answer(card.id, 3)
+    expect(service.study(deck.id).item).toBeNull()
+    const [again] = service.cardIntervals(card.id)
+    expect(again).toBe('1h')
+    expect(() => service.cardIntervals(9999)).toThrow('not found')
+  })
+})
+
+describe('card types', () => {
+  const quiz = {
+    type: 'choice' as const,
+    question: 'Which organelle makes ATP?',
+    options: [
+      { text: 'Mitochondrion', correct: true },
+      { text: 'Nucleus', correct: false }
+    ]
+  }
+
+  it('keeps a card’s variants through editing and undo, checked when saved', () => {
+    const card = service.addCard({ deckId: 1, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    expect(service.getCard(card.id).variants).toEqual([quiz])
+    // an edit without variants keeps them
+    service.updateCard(card.id, { deckId: 1, front: 'What makes ATP in a cell?', back: 'Mitochondria', tags: '' })
+    expect(service.getCard(card.id).variants).toEqual([quiz])
+    expect(() => service.updateCard(card.id, { deckId: 1, front: 'x', back: 'y', tags: '', variants: [{ ...quiz, options: [] }] })).toThrow(
+      /at least 2/
+    )
+    const token = service.deleteCards([card.id])
+    service.undoChange(token)
+    expect(service.getCard(card.id).variants).toEqual([quiz])
+    service.updateCard(card.id, { deckId: 1, front: 'x', back: 'y', tags: 'cell', variants: [] })
+    expect(service.getCard(card.id).variants).toEqual([])
+    // setting only the variants keeps the rest of the card
+    service.setCardVariants(card.id, [quiz])
+    expect(service.getCard(card.id)).toMatchObject({ front: 'x', back: 'y', tags: 'cell', variants: [quiz] })
+    expect(() => service.setCardVariants(card.id, [{ type: 'typed', question: '', answer: '' }])).toThrow(/empty/)
+  })
+
+  it("adds AI's types to the ones a card has by then, keeping changes made meanwhile", () => {
+    const card = service.addCard({ deckId: 1, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    // meanwhile, in the card editor: the quiz removed, a cloze added
+    const cloze = { type: 'cloze' as const, text: 'The {{mitochondrion}} makes ATP.' }
+    service.setCardVariants(card.id, [cloze])
+    const typed = { type: 'typed' as const, question: '', answer: 'Mitochondria' }
+    expect(service.addCardVariants(card.id, [typed, cloze])).toEqual([cloze, typed])
+    expect(service.getCard(card.id).variants).toEqual([cloze, typed])
+    service.deleteCards([card.id])
+    expect(service.addCardVariants(card.id, [typed])).toBeNull()
+  })
+
+  it('changes many cards at once: saves the ones that are fine, lists the others, undoes all together', () => {
+    const a = service.addCard({ deckId: 1, front: 'A', back: 'a', tags: '' })
+    const b = service.addCard({ deckId: 1, front: 'B', back: 'b', tags: 'keep' })
+    const cloze = { type: 'cloze' as const, text: 'The {{answer}}.' }
+    const result = service.updateCards([
+      { id: a.id, variants: [cloze] },
+      { id: b.id, back: 'bee' },
+      { id: 99999, front: 'gone' },
+      { id: a.id, front: 'twice' },
+      { id: b.id + 1000, variants: [{ type: 'cloze', text: 'no gap' }] }
+    ])
+    expect(result.updated).toEqual([a.id, b.id])
+    expect(result.failed.map((f) => f.id)).toEqual([99999, a.id, b.id + 1000])
+    expect(result.failed[1].error).toMatch(/twice/)
+    expect(service.getCard(a.id)).toMatchObject({ front: 'A', variants: [cloze] })
+    expect(service.getCard(b.id)).toMatchObject({ back: 'bee', tags: 'keep' })
+    service.undoChange(result.token!)
+    expect(service.getCard(a.id).variants).toEqual([])
+    expect(service.getCard(b.id).back).toBe('b')
+    // a card that does not pass keeps the rest from failing; with none saved there is nothing to undo
+    expect(service.updateCards([{ id: a.id, variants: [{ type: 'cloze', text: 'no gap' }] }])).toMatchObject({ updated: [], token: null })
+  })
+
+  it('adds and removes tags on many cards, keeping the others, as one undoable change', () => {
+    const a = service.addCard({ deckId: 1, front: 'A', back: 'a', tags: 'bio exam' })
+    const b = service.addCard({ deckId: 1, front: 'B', back: 'b', tags: 'Exam' })
+    const result = service.tagCards([a.id, b.id], ['week1', 'bio'], ['exam'])
+    expect(result.changed).toBe(2)
+    expect(service.getCard(a.id).tags).toBe('bio week1')
+    expect(service.getCard(b.id).tags).toBe('week1 bio')
+    expect(service.tagCards([a.id], ['bio'], [])).toEqual({ changed: 0, token: null })
+    service.undoChange(result.token!)
+    expect(service.getCard(a.id).tags).toBe('bio exam')
+    expect(() => service.tagCards([99999], ['x'], [])).toThrow(/no card/)
+  })
+
+  it('lists the cards forgotten most, and a card\'s answers over time', () => {
+    const easy = service.addCard({ deckId: 1, front: 'Easy', back: 'e', tags: '' })
+    const hard = service.addCard({ deckId: 1, front: 'Hard', back: 'h', tags: '' })
+    service.answer(easy.id, 3)
+    // learned until it is reviewed, then forgotten: a lapse
+    for (let i = 0; i < 4; i++) {
+      service.answer(hard.id, 3)
+      now += 20 * DAY
+    }
+    service.answer(hard.id, 1)
+    expect(service.getCard(hard.id).lapses).toBe(1)
+    expect(service.problemCards(null).map((c) => c.front)).toEqual(['Hard'])
+    expect(service.cardHistory(hard.id).map((a) => a.rating)).toEqual([3, 3, 3, 3, 1])
+    expect(service.cardHistory(easy.id)).toHaveLength(1)
+  })
+
+  it('exports card types to CSV only when there are some, and imports them back', () => {
+    add('Plain')
+    expect(service.exportText(null).text.split('\n')[0]).toBe('front,back,tags,deck')
+    service.addCard({ deckId: 1, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    const { text } = service.exportText(null)
+    expect(text.split('\n')[0]).toBe('front,back,tags,deck,types')
+    const other = new Store(join(dir, 'other.db'))
+    try {
+      new Service(other, () => now).importText(text, 1)
+      expect(other.getCard(2)?.variants).toEqual([quiz])
+      expect(other.getCard(1)?.variants).toEqual([])
+    } finally {
+      other.close()
+    }
+  })
+
+  it('adds cards with variants in a batch', () => {
+    service.addCards('Biology', [{ front: 'What makes ATP?', back: 'Mitochondria', variants: [quiz] }])
+    expect(service.searchCards('ATP', null)[0].variants).toEqual([quiz])
+    expect(() => service.addCards('Biology', [{ front: 'a', back: 'b', variants: [{ type: 'cloze', text: 'no gaps' }] }])).toThrow(/gap/)
+  })
+
+  it('studies a card in one of its types, as Settings allow, with one schedule', () => {
+    for (let i = 0; i < 30; i++) service.addCard({ deckId: 1, front: `Q${i}`, back: `A${i}`, tags: '', variants: [quiz] })
+    const types = new Set<string>()
+    for (let i = 0; i < 30; i++) {
+      const item = service.study(1).item!
+      types.add(item.presentation.type)
+      service.answer(item.card.id, 3)
+    }
+    expect([...types].sort()).toEqual(['basic', 'choice'])
+
+    service.setSetting('cardTypes', { enabled: [], typeAnyCard: false, claudeChecks: false })
+    now += 30 * DAY
+    for (let i = 0; i < 10; i++) {
+      const item = service.study(1).item!
+      expect(item.presentation).toEqual({ type: 'basic' })
+      service.answer(item.card.id, 3)
+    }
   })
 })

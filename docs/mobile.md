@@ -28,8 +28,8 @@ pnpm mobile:android   # opens the Android project in Android Studio
 pnpm mobile:ios       # opens the iOS project in Xcode
 ```
 
-CI builds the debug APK too: every run of the CI workflow (pull requests and manual runs) has it as the artifact
-`apk-android`, kept for 7 days. Each run signs it with a new debug key, so uninstall the app before you install an
+CI builds the debug APK too. A pull request only checks that it builds; a manual run or a release keeps it as the
+artifact `apk-android` for 7 days. Each run signs it with a new debug key, so uninstall the app before you install an
 APK from another run (this deletes its data).
 
 The app icon and the splash screens are made from `resources/icon.svg` by `scripts/mobile-icons.mjs`, which draws

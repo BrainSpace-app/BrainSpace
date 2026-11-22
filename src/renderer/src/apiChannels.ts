@@ -1,4 +1,4 @@
-import type { BrainSpaceApi, ImportProgress, MenuCommand } from '../../shared/api'
+import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand } from '../../shared/api'
 import type { ListenEvent } from '../../shared/dialog'
 import type { ChatEvent } from '../../shared/chat'
 
@@ -15,6 +15,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     mediaBase: call('app:mediaBase'),
     copyText: call('app:copyText'),
     openExternal: call('app:openExternal'),
+    checkForUpdate: call('app:checkForUpdate'),
 
     decks: call('decks:list'),
     recentDecks: call('decks:recent'),
@@ -45,6 +46,11 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     undo: call('study:undo'),
     stats: call('stats:get'),
     heatmap: call('stats:heatmap'),
+    cardGraph: call('cards:graph'),
+    cardGraphMethods: call('cards:graphMethods'),
+    saveGraphPositions: call('cards:graphPositions'),
+    getCard: call('cards:get'),
+    cardIntervals: call('cards:intervals'),
     settings: call('settings:get'),
     setSetting: call('settings:set'),
 
@@ -97,6 +103,8 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     onDeckFileOpened: on<void>('deckFile:opened'),
     onDeckFileProgress: on<ImportProgress>('deckFile:progress'),
     onImportProgress: on<ImportProgress>('import:progress'),
+    onExternalChange: on<ExternalChange>('mcp:changed'),
+    onGraphProgress: on<GraphProgress>('graph:progress'),
 
     ownTitleBar: call('window:ownTitleBar'),
     minimizeWindow: call('window:minimize'),
@@ -104,6 +112,29 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     isWindowMaximized: call('window:isMaximized'),
     closeWindow: call('window:close'),
     onWindowMaximized: on<boolean>('window:maximized'),
-    onBack: on<void>('app:back')
+    onBack: on<void>('app:back'),
+
+    // added on the desktop since: card types, FSRS fitting and notes
+    addCardVariants: call('cards:addVariants'),
+    chooseNotesFolder: call('notes:chooseFolder'),
+    createNote: call('notes:createNote'),
+    createNoteFolder: call('notes:createFolder'),
+    deleteNote: call('notes:delete'),
+    fsrsFit: call('fsrs:fit'),
+    judgeTypedAnswer: call('cardTypes:judge'),
+    moveNote: call('notes:move'),
+    noteBacklinks: call('notes:backlinks'),
+    noteTree: call('notes:tree'),
+    notesFolder: call('notes:folder'),
+    readNote: call('notes:read'),
+    renameNote: call('notes:rename'),
+    resetFsrsFit: call('fsrs:resetFit'),
+    revealNote: call('notes:reveal'),
+    saveNoteImage: call('notes:saveImage'),
+    searchNotes: call('notes:search'),
+    setCardVariants: call('cards:setVariants'),
+    setFsrsFitEnabled: call('fsrs:setFitEnabled'),
+    suggestVariants: call('cardTypes:suggest'),
+    writeNote: call('notes:write')
   }
 }

@@ -1,0 +1,15 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatControls.composed {
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5333rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  &:has(> [data-disabled]) { cursor: not-allowed; opacity: 0.5; }
+}
+}

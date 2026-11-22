@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { extname } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
-import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePlan, DeckFileResult, ImportProgress } from '../shared/api'
+import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePlan, DeckFilePreview, DeckFileResult, ImportProgress } from '../shared/api'
 import { imageRefs } from '../shared/cardHtml'
+import { parseVariants, type Variant } from '../shared/cardTypes'
 import type { CardState, Rating } from '../shared/scheduler'
 import type { CardSnapshot, CardsSnapshot, DeckSnapshot, Store, StoredProgress } from './db'
-import { IMAGE_EXTENSIONS, renameMediaRefs, type MediaStore } from './media'
+import { IMAGE_EXTENSIONS, renameMediaRefs, type MediaFiles } from './media'
 import { DEFAULT_CONFIG } from './study'
 
 // Deck files (.bsdeck): one deck with its subdecks, its cards and their images, to share or move to another device.
@@ -71,6 +71,8 @@ export interface FileCard {
   front: string
   back: string
   tags: string
+  /** The card's other types (shared/cardTypes.ts); left out when it has none. */
+  variants?: Variant[]
 }
 
 export interface FileReview {
@@ -110,8 +112,19 @@ const sha = (data: Uint8Array | string, length: number): string => createHash('s
 /** The name an image has in a deck file: its content hash and its type. */
 export const imageName = (name: string, data: Uint8Array): string => `${sha(data, 32)}${extname(name).toLowerCase()}`
 
-/** What a card's content is, to tell whether it changed. */
-export const cardHash = (c: Pick<FileCard, 'front' | 'back' | 'tags'>): string => sha(JSON.stringify([c.front, c.back, c.tags]), 16)
+/** What a card's content is, to tell whether it changed. Its types count only when it has some, so the hashes of
+ * cards without them are the same as before card types existed. */
+export const cardHash = (c: Pick<FileCard, 'front' | 'back' | 'tags' | 'variants'>): string =>
+  sha(JSON.stringify(c.variants?.length ? [c.front, c.back, c.tags, c.variants] : [c.front, c.back, c.tags]), 16)
+
+/** A card's types as stored (JSON or null), or as a deck file has them; what cannot be read is left out. */
+function readVariants(value: unknown): Variant[] {
+  try {
+    return parseVariants(typeof value === 'string' ? JSON.parse(value) : value)
+  } catch {
+    return []
+  }
+}
 
 export const deckHash = (d: Omit<FileDeck, 'uid' | 'parent'>): string =>
   sha(JSON.stringify([d.name, d.description, d.icon, d.cover, d.dashboard, sortedKeys(d.options)]), 16)
@@ -148,21 +161,17 @@ class ImageNames {
   readonly files = new Map<string, Uint8Array>()
   private readonly names = new Map<string, string>()
 
-  constructor(private readonly media: MediaStore) {}
+  constructor(private readonly media: MediaFiles) {}
 
   of(local: string): string {
     const known = this.names.get(local)
     if (known !== undefined) return known
     let name = local
-    const path = this.media.path(local)
-    if (path && IMAGE_EXTENSIONS.includes(extname(local).slice(1).toLowerCase())) {
-      try {
-        const data = readFileSync(path)
-        name = imageName(local, data)
-        this.files.set(name, data)
-      } catch {
-        // missing: the card keeps showing a broken image, as it does here
-      }
+    // missing: the card keeps showing a broken image, as it does here
+    const data = IMAGE_EXTENSIONS.includes(extname(local).slice(1).toLowerCase()) ? this.media.read(local) : null
+    if (data) {
+      name = imageName(local, data)
+      this.files.set(name, data)
     }
     this.names.set(local, name)
     return name
@@ -191,7 +200,15 @@ function fileDeck(row: DeckSnapshot, parent: string | null, images: ImageNames):
 
 function fileCard(row: CardSnapshot, deck: string, images: ImageNames): FileCard {
   const renamed = images.renaming([...imageRefs(row.front), ...imageRefs(row.back)])
-  return { uid: row.uid!, deck, front: renameMediaRefs(row.front, renamed), back: renameMediaRefs(row.back, renamed), tags: row.tags }
+  const variants = readVariants(row.variants)
+  return {
+    uid: row.uid!,
+    deck,
+    front: renameMediaRefs(row.front, renamed),
+    back: renameMediaRefs(row.back, renamed),
+    tags: row.tags,
+    ...(variants.length && { variants })
+  }
 }
 
 function fileProgress(card: CardSnapshot, reviews: Record<string, unknown>[]): FileProgress {
@@ -217,7 +234,7 @@ function fileProgress(card: CardSnapshot, reviews: Record<string, unknown>[]): F
 // --- export ---
 
 /** The deck with its subdecks (or only `cardIds` of the deck) as a deck file. */
-export function packDeck(store: Store, media: MediaStore, deckId: number, options: DeckFileOptions, app: string, now: number): DeckFile {
+export function packDeck(store: Store, media: MediaFiles, deckId: number, options: DeckFileOptions, app: string, now: number): DeckFile {
   const single = !!options.cardIds?.length
   // single cards go into one deck, wherever they are
   const ids = single ? [deckId] : store.subtree(deckId)
@@ -292,7 +309,7 @@ export const fileInfo = (file: DeckFile, bytes: number): DeckFileInfo => ({
 const KNOWN = {
   manifest: ['format', 'version', 'compatible', 'app', 'exportedAt', 'author', 'name', 'icon', 'description', 'decks', 'cards', 'progress', 'partial'],
   deck: ['uid', 'parent', 'name', 'description', 'icon', 'cover', 'dashboard', 'options'],
-  card: ['uid', 'deck', 'front', 'back', 'tags'],
+  card: ['uid', 'deck', 'front', 'back', 'tags', 'variants'],
   progress: ['state', 'due', 'reps', 'lastReview', 'suspended', 'reviews'],
   files: ['manifest.json', 'deck.json', 'progress.json']
 }
@@ -398,7 +415,15 @@ export function readDeckFile(bytes: Uint8Array): { file: DeckFile; skipped: stri
     if (!front || !back) continue
     note('card', c, KNOWN.card)
     cardUids.add(c.uid)
-    cards.push({ uid: c.uid, deck: typeof c.deck === 'string' && uids.has(c.deck) ? c.deck : top.uid, front, back, tags: str(c.tags) })
+    const variants = readVariants(c.variants)
+    cards.push({
+      uid: c.uid,
+      deck: typeof c.deck === 'string' && uids.has(c.deck) ? c.deck : top.uid,
+      front,
+      back,
+      tags: str(c.tags),
+      ...(variants.length && { variants })
+    })
   }
 
   let progress: Record<string, FileProgress> | null = null
@@ -499,7 +524,7 @@ interface Analysis {
   removed: CardSnapshot[]
 }
 
-function analyse(store: Store, media: MediaStore, file: DeckFile): Analysis {
+function analyse(store: Store, media: MediaFiles, file: DeckFile): Analysis {
   const images = new ImageNames(media)
   const localDecks = store.decksByUid(file.decks.map((d) => d.uid))
   const localCards = store.cardsByUid(file.cards.map((c) => c.uid))
@@ -554,8 +579,30 @@ function analyse(store: Store, media: MediaStore, file: DeckFile): Analysis {
   }
 }
 
+/** What the import dialog shows of an opened file; `token` names it for the import. */
+export function deckFilePreview(token: number, fileName: string, file: DeckFile, skipped: string[], plan: DeckFilePlan): DeckFilePreview {
+  const top = file.decks[0]
+  const cover = top.cover ? file.images.get(top.cover) : undefined
+  const m = file.manifest
+  return {
+    token,
+    fileName,
+    name: m.name,
+    icon: m.icon,
+    description: m.description,
+    author: m.author,
+    exportedAt: m.exportedAt,
+    decks: file.decks.length,
+    cards: file.cards.length,
+    progress: m.progress,
+    cover: cover && top.cover ? { name: top.cover, data: cover } : null,
+    skipped,
+    plan
+  }
+}
+
 /** What importing the file would do, for the user to confirm and choose. */
-export function planImport(store: Store, media: MediaStore, file: DeckFile): DeckFilePlan {
+export function planImport(store: Store, media: MediaFiles, file: DeckFile): DeckFilePlan {
   return analyse(store, media, file).plan
 }
 
@@ -589,7 +636,7 @@ const pause = (): Promise<void> => new Promise((resolve) => setImmediate(resolve
  */
 export async function applyImport(
   store: Store,
-  media: MediaStore,
+  media: MediaFiles,
   file: DeckFile,
   choices: DeckFileChoices,
   now: number,
@@ -683,7 +730,7 @@ export async function applyImport(
     const matched = matchedCards.get(c.uid)
     // a file with only some cards puts them all in one deck: a card that is here already stays in its deck
     const deckId = file.manifest.partial && matched ? matched.row.deck_id : deckIds.get(c.deck)!
-    const fields = { deckId, front: html(c.front), back: html(c.back), tags: c.tags }
+    const fields = { deckId, front: html(c.front), back: html(c.back), tags: c.tags, variants: c.variants ?? [] }
     const progress = progressOf(c.uid)
     if (!matched) {
       const id = store.insertCard(fields, c.uid, hash, now)

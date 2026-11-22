@@ -15,7 +15,9 @@ installs or updates it, has no sign-in of its own and stores no credentials. `AN
 - Claude gets only BrainSpace's tools, from an MCP server inside the app (no port, no token): no shell, files, web,
   plugins or settings, in an empty folder of its own (`assistant/` in the data folder). Reading decks and cards and
   adding cards run right away; editing, moving, pausing or deleting cards or decks, changing deck options and
-  recording study ratings show a preview first and only happen when you accept it.
+  recording study ratings show a preview first and only happen when you accept it. Changes to many cards come as one
+  step (`update_cards`): one preview to accept, one "Updated 82 cards" with the cards to unfold, the ones it could not
+  change listed with why, and one Undo for all of them.
 - Conversations are stored in the database (`chat_conversations`, `chat_messages`); delete one from its ⋯ menu in
   the Assistant.
 
@@ -26,6 +28,22 @@ Decks with per-deck options (daily limits, learning steps, FSRS or SM-2, desired
 keyboard shortcuts (space, 1-4, Z to undo), add/edit/delete/suspend/reset cards, tags, search, statistics,
 CSV/TSV import and export (there is no save dialog in Electrobun: exports ask for a folder, save there under a
 free name and show the file), Anki `.apkg` import (including images, the learning progress and the review history; large packages show a progress bar), and database backup.
+
+Card types (`src/shared/cardTypes.ts`): besides its front and back, a card can have variants: multiple choice,
+true/false, matching, cloze (gaps written `{{answer}}`), ordering, typed answer and reversed (the back is asked, the front is the answer). They are edited in the card
+editor and in Add cards (Advanced), by hand or with "Suggest with AI"; with "Automatically add other card types" switched on in Add
+cards, AI makes them for each card added, to review afterwards if you like. Through MCP, `add_cards` and
+`update_card` and `update_cards` take `variants`. The MCP server's instructions and the study assistant explain to the AI why card types
+help, which type suits which knowledge, how to add them through the tools, and whether the learner has them switched
+on. A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
+variants, among the types enabled in Settings › Card types. There the whole feature can be switched off (cards are
+then studied as front and back, and the editors and the PDF quiz hide card types), AI can make card types for every
+card added, and the Claude model it uses can be chosen (with Claude Code's default, typed answers are checked with Haiku, which is quick). BrainSpace checks the answer and suggests a rating, which
+Enter accepts: one button rates the card that way and goes on (the keys 1–4, or "Other rating", pick another). Typed answers that match apart from case, accents or a typo count as right; otherwise Claude judges
+them when "Claude checks typed answers" is on. Deck files carry the card types, CSV exports them as JSON in a
+`types` column (only when there are some), and the Anki import turns cloze notes into cards with a cloze type. The
+PDF study sheet prints question and answer by default; "Quiz to tick" prints cards with other types as tasks to tick,
+match, number or fill in, with the answers below or at the end. The voice dialog mode keeps using front and back.
 
 "Print as PDF…" (in a deck's ⋯ menu, its right-click menu, or File › ⌘P) saves the deck with its subdecks as a
 study sheet: a cover page with the topics, then every card with its answer below it or, to test yourself, the
@@ -78,7 +96,14 @@ colors, tables, foldable hints, formulas, code) and can shape whole decks (`crea
 background and study options, `move_cards`) and put images on cards: `add_image` stores a picture from a web
 address, a file on the Mac or base64, and returns the `<img>` to use. It is off until switched on in Settings, listens only on
 `127.0.0.1` while the app runs, and needs a bearer token; Settings shows the setup for Claude Code, Claude
-Desktop and other clients. Changes made through it show in the window right away. See `src/main/mcp.ts`.
+Desktop and other clients. Changes made through it show in the window right away, with a note at the bottom that
+says what changed ("Through MCP: Changed 12 cards") and an Undo where it can be undone; a burst of changes makes one
+note. Many cards are changed in one call with `update_cards`, and their tags with `tag_cards`. To improve decks,
+`similar_cards` finds related cards (in other decks too) by their words, `find_duplicates` cards that say almost the
+same, `problem_cards` the ones forgotten most and `card_history` a card's answers; `get_card` reads one card. Results
+come as text and as structured content. For clients that use them, the decks are also resources
+(`brainspace://decks`, `brainspace://deck/{id}` with the cards), and there are prompts to improve a deck, to be
+quizzed on one and to make cards from a text. See `src/main/mcp.ts` and `src/main/similar.ts`.
 
 Card fields use a [Lexical](https://lexical.dev/) rich text editor. Its toolbar groups the formatting in menus:
 paragraph style (text, heading, subheading, quote), bold, italic and underline, more (strikethrough, highlight,

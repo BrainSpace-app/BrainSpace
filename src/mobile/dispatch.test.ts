@@ -3,7 +3,8 @@ import { buildApi } from '../renderer/src/apiChannels'
 import type { Handlers } from '../main/serviceHandlers'
 import { serviceHandlers } from '../main/serviceHandlers'
 import type { Service } from '../main/service'
-import { dispatch, unavailable, workerCall, type WorkerRequest, type WorkerResponse } from './dispatch'
+import { dispatch, unavailable, windowHost, workerCall, type FromWorker, type HostResponse, type WorkerRequest, type WorkerResponse } from './dispatch'
+import { fileHandlers } from './fileHandlers'
 
 /** A worker that answers through `dispatch`, as worker.ts does. */
 function fakeWorker(handlers: Handlers) {
@@ -37,10 +38,31 @@ describe('requests to the database worker', () => {
     await expect(send('nope', [])).rejects.toThrow('Unknown request nope')
   })
 
+  it("passes the worker's events on and answers its requests to the window", async () => {
+    const toWindow = new Set<(e: MessageEvent<FromWorker>) => void>()
+    let toWorker: (message: HostResponse) => void = () => {}
+    const host = windowHost((message) => queueMicrotask(() => toWindow.forEach((l) => l({ data: message } as MessageEvent<FromWorker>))))
+    toWorker = (message) => queueMicrotask(() => expect(host.receive(message)).toBe(true))
+    const events: [string, unknown][] = []
+    workerCall(
+      {
+        addEventListener: (_type: string, l: (e: MessageEvent<FromWorker>) => void) => toWindow.add(l),
+        postMessage: (message: HostResponse) => toWorker(message)
+      } as unknown as Worker,
+      { host: { 'media:list': () => new Map([['a.png', 1]]) }, onEvent: (name, payload) => events.push([name, payload]) }
+    )
+    host.emit('import:progress', { phase: 'cards' })
+    expect(await host.call('media:list', [])).toEqual(new Map([['a.png', 1]]))
+    await expect(host.call('media:nope', [])).rejects.toThrow('Unknown request media:nope')
+    expect(events).toEqual([['import:progress', { phase: 'cards' }]])
+    expect(host.receive({ id: 1, channel: 'decks:list', args: [] })).toBe(false)
+  })
+
   it('knows which channels need the desktop app', () => {
-    for (const channel of ['chat:send', 'dialog:listen', 'mcp:status', 'data:importApkg', 'media:convertHeic'])
+    for (const channel of ['chat:send', 'dialog:listen', 'mcp:status', 'data:import', 'data:backup', 'media:convertHeic'])
       expect(unavailable(channel)).toBe(true)
-    for (const channel of ['decks:list', 'study:answer', 'media:saveImage', 'settings:get']) expect(unavailable(channel)).toBe(false)
+    for (const channel of ['decks:list', 'study:answer', 'media:saveImage', 'settings:get', 'data:importApkg', 'data:openDeckFile'])
+      expect(unavailable(channel)).toBe(false)
   })
 
   it('has an answer for every channel of window.api', () => {
@@ -53,8 +75,8 @@ describe('requests to the database worker', () => {
       () => () => () => {}
     )
     // what the mobile bridge answers itself (src/mobile/bridge.ts)
-    const local = ['app:mediaBase', 'app:copyText', 'app:openExternal', 'media:saveImage']
-    const worker = Object.keys(serviceHandlers({} as Service))
+    const local = ['app:mediaBase', 'app:copyText', 'app:openExternal', 'media:saveImage', 'data:openDeckFile', 'data:exportDeckFile', 'data:importApkg']
+    const worker = [...Object.keys(serviceHandlers({} as Service)), ...Object.keys(fileHandlers({} as Parameters<typeof fileHandlers>[0]))]
     const missing = channels.filter((c) => !unavailable(c) && !local.includes(c) && !c.startsWith('window:') && !worker.includes(c))
     expect(missing).toEqual([])
   })

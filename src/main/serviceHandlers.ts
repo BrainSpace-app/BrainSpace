@@ -1,4 +1,5 @@
-import type { CardInput, DeckLook, DeckOptions } from '../shared/api'
+import type { CardInput, DeckLook, DeckOptions, GraphPositions } from '../shared/api'
+import type { Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import type { Service } from './service'
 
@@ -28,6 +29,8 @@ export function serviceHandlers(service: Service, privateSettings: readonly stri
 
   handle('cards:add', (input: CardInput) => service.addCard(input))
   handle('cards:update', (id: number, input: CardInput) => service.updateCard(id, input))
+  handle('cards:setVariants', (id: number, variants: Variant[]) => service.setCardVariants(id, variants))
+  handle('cards:addVariants', (id: number, variants: Variant[]) => service.addCardVariants(id, variants))
   handle('cards:delete', (ids: number[]) => service.deleteCards(ids))
   handle('cards:suspend', (ids: number[], suspended: boolean) => service.setSuspended(ids, suspended))
   handle('cards:reset', (ids: number[]) => service.resetCards(ids))
@@ -35,6 +38,11 @@ export function serviceHandlers(service: Service, privateSettings: readonly stri
   handle('decks:forget', (deckId: number) => service.forgetDeck(deckId))
   handle('undo:change', (token: number) => service.undoChange(token))
   handle('cards:print', (deckId: number) => service.printCards(deckId))
+  handle('cards:get', (id: number) => service.getCard(id))
+  handle('cards:intervals', (id: number) => service.cardIntervals(id))
+  handle('cards:graphPositions', (deckId: number | null, method: string, positions: GraphPositions) =>
+    service.saveGraphPositions(deckId, method, positions)
+  )
   handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
 
   handle('study:session', (deckId: number) => service.study(deckId))
@@ -42,6 +50,9 @@ export function serviceHandlers(service: Service, privateSettings: readonly stri
   handle('study:undo', () => service.undo())
   handle('stats:get', (deckId: number | null) => service.stats(deckId))
   handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
+  handle('fsrs:fit', () => service.fsrsFit())
+  handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
+  handle('fsrs:resetFit', () => service.resetFsrsFit())
   handle('settings:get', () => {
     const settings = service.settings()
     for (const key of privateSettings) delete settings[key]

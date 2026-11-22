@@ -6,6 +6,8 @@
 
 <!-- How this fixes the problem. Split independent fixes into their own pull requests. -->
 
+- [ ] A change to a feature updates its page in `docs/help/` (the in-app help).
+
 ## Verification
 
 <!-- The checks you ran for the changed behavior and what you saw. "Tests pass" alone is not enough. State anything

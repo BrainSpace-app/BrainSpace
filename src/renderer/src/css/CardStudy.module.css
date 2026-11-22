@@ -1,0 +1,38 @@
+/* Practising cards from the card graph, one after the other. */
+
+.card {
+  min-height: 10rem;
+}
+
+/* the buttons in the middle, the position below them */
+.foot {
+  /* the modal's footer is a flex row: take all of it */
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.foot > :nth-child(2) {
+  justify-content: center;
+}
+
+.position {
+  order: 1;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.note {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}

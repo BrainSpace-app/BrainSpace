@@ -45,7 +45,7 @@ export default defineConfig({
     alias: [
       { find: '@', replacement: path('./src/renderer/src') },
       // the desktop-only parts of the modules the database worker shares with the desktop (src/mobile/node.ts)
-      { find: /^node:(crypto|fs|module|path)$/, replacement: path('./src/mobile/node.ts') }
+      { find: /^node:(crypto|fs|module|os|path)$/, replacement: path('./src/mobile/node.ts') }
     ]
   },
   worker: { format: 'es' },

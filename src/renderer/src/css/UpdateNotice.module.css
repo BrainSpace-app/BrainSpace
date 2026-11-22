@@ -1,0 +1,3 @@
+.notice { width: auto; margin: 0.6667rem 1.0667rem 0; border-color: var(--accent); }
+.description { color: var(--text); }
+.actions { display: flex; gap: 0.5333rem; }

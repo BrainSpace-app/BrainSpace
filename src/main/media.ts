@@ -23,7 +23,17 @@ export function renameMediaRefs(html: string, renamed: ReadonlyMap<string, strin
 }
 
 /** Image files that cards refer to by name, kept next to the database. */
-export class MediaStore {
+/** The image files cards refer to: the desktop's media folder (`MediaStore`) or the mobile app's (src/mobile). */
+export interface MediaFiles {
+  /** The file's content, or null when there is none. */
+  read(name: string): Uint8Array | null
+  /** Stores the file and returns the name to refer to it by. */
+  save(name: string, data: Uint8Array): string
+  /** `save` for an image added to a card, with the size in its name (shared/mediaNames.ts). */
+  saveImage(name: string, data: Uint8Array): string
+}
+
+export class MediaStore implements MediaFiles {
   constructor(readonly dir: string) {
     mkdirSync(dir, { recursive: true })
   }
@@ -31,6 +41,16 @@ export class MediaStore {
   path(name: string): string | null {
     const clean = safeMediaName(name)
     return clean ? join(this.dir, clean) : null
+  }
+
+  read(name: string): Uint8Array | null {
+    const path = this.path(name)
+    if (!path) return null
+    try {
+      return readFileSync(path)
+    } catch {
+      return null
+    }
   }
 
   /**

@@ -14,6 +14,9 @@ import { loadVoices, speak } from '../speech'
 import type { Notify } from '../util'
 import { Segmented, SettingRow } from './ui'
 import '../dialog.css'
+import { HelpLink } from './HelpLink'
+import { Label } from './shadcn/label'
+import { Switch } from './shadcn/switch'
 
 const OTHER = '__other'
 
@@ -53,7 +56,9 @@ export function DialogSettings({ notify }: { notify: Notify }) {
 
   return (
     <section className="panel settings">
-      <h2>Dialog mode</h2>
+      <h2>
+        Dialog mode <HelpLink to="ai#dialog-mode" label="About the dialog mode" />
+      </h2>
       <p className="muted small mcp-intro">
         Study by talking: BrainSpace reads each card aloud as a question, listens to your answer with macOS speech
         recognition, and an OpenAI model checks it and tells you what was missing. Start it with “Talk” on a deck. The
@@ -137,11 +142,10 @@ export function DialogSettings({ notify }: { notify: Notify }) {
         )}
       </SettingRow>
       <SettingRow label="Card images">
-        <label className="switch">
-          <input type="checkbox" checked={status.sendImages} onChange={(e) => change({ sendImages: e.target.checked })} />
-          <span className="switch-track" />
+        <Label>
+          <Switch checked={status.sendImages} onCheckedChange={(sendImages) => change({ sendImages })} />
           {status.sendImages ? 'Sent to OpenAI' : 'Not sent'}
-        </label>
+        </Label>
       </SettingRow>
       <p className="muted small">
         {status.sendImages

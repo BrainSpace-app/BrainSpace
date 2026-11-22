@@ -1,4 +1,5 @@
 import type { Database, PreparedStatement, Sqlite3Static, SqlValue } from '@sqlite.org/sqlite-wasm'
+import type { OpenCollection } from '../main/apkg'
 import type { SqliteDatabase, Statement } from '../main/sqlite'
 
 // The mobile app's SQLite: SQLite compiled to WebAssembly (@sqlite.org/sqlite-wasm), in the mobile app's database
@@ -84,5 +85,23 @@ export function wrapWasmDatabase(sqlite3: Sqlite3Static, db: Database): SqliteDa
     close: () => {
       db.close()
     }
+  }
+}
+
+/** Opens an Anki collection (main/apkg.ts) from its bytes in memory, read-only. */
+export function wasmCollection(sqlite3: Sqlite3Static): OpenCollection {
+  return (bytes) => {
+    const copy = new Uint8Array(bytes)
+    // a database in WAL mode (header bytes 18 and 19) cannot be opened from memory; as a rollback journal it can
+    if (copy.length > 19 && copy[18] === 2) copy[18] = copy[19] = 1
+    const db = new sqlite3.oo1.DB(':memory:')
+    const { capi, wasm } = sqlite3
+    const pointer = wasm.allocFromTypedArray(copy)
+    const rc = capi.sqlite3_deserialize(db.pointer!, 'main', pointer, copy.length, copy.length, capi.SQLITE_DESERIALIZE_FREEONCLOSE | capi.SQLITE_DESERIALIZE_READONLY)
+    if (rc !== capi.SQLITE_OK) {
+      db.close()
+      throw new Error('Could not read the Anki collection')
+    }
+    return { db: wrapWasmDatabase(sqlite3, db), close: () => db.close() }
   }
 }

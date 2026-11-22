@@ -60,3 +60,38 @@ export async function saveImage(name: string, data: Uint8Array): Promise<string>
   }
   return (await store(clean)) ?? (await store(hashedName(clean, await sha1(data))))!
 }
+
+/** The files in the media folder, name -> size in bytes, for the database worker (memoryMedia.ts). */
+export async function listMedia(): Promise<Map<string, number>> {
+  await mediaBase()
+  const { files } = await Filesystem.readdir({ path: FOLDER, directory: Directory.Data })
+  return new Map(files.filter((f) => f.type === 'file').map((f) => [f.name, f.size]))
+}
+
+/** The content of these files; a file that cannot be read is left out. */
+export async function readMedia(names: string[]): Promise<Map<string, Uint8Array>> {
+  const files = new Map<string, Uint8Array>()
+  for (const name of names) {
+    const clean = safeMediaName(name)
+    const content = clean && (await readFile(`${FOLDER}/${clean}`))
+    if (content) files.set(clean, fromBase64(content))
+  }
+  return files
+}
+
+/** Writes the files the database worker saved (memoryMedia.ts). */
+export async function writeMedia(files: Map<string, Uint8Array>): Promise<void> {
+  await mediaBase()
+  for (const [name, data] of files) {
+    const clean = safeMediaName(name)
+    if (!clean) throw new Error(`Invalid file name: ${name}`)
+    await Filesystem.writeFile({ path: `${FOLDER}/${clean}`, data: toBase64(data), directory: Directory.Data })
+  }
+}
+
+export function fromBase64(text: string): Uint8Array {
+  const binary = atob(text)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
