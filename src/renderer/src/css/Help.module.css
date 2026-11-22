@@ -76,11 +76,11 @@ button.activeTopic:hover:not(:disabled) {
   scrollbar-gutter: stable;
 }
 
-.results { display: grid; gap: 0.5333rem; max-width: 46rem; }
+.results { display: grid; gap: 0.5333rem; }
 .hit { display: grid; gap: 0.2667rem; text-align: left; padding: 0.8rem 1.0667rem; }
 .hit .snippet { font-weight: 400; }
 
-.text { line-height: 1.6; max-width: 46rem; }
+.text { line-height: 1.6; }
 .text h1 { margin-top: 0; }
 .text h2 { margin-top: 2rem; font-size: 1.3rem; scroll-margin-top: 1.0667rem; }
 .text h3 { margin-top: 1.4rem; font-size: 1.05rem; }
