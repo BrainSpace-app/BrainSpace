@@ -7,19 +7,34 @@ import { hashedName, imageName, safeMediaName } from '../shared/mediaNames'
  * deck files and Anki packages read and save images synchronously (main/deckFile.ts, main/importApkg.ts), so the
  * worker works on what the window gave it: the names and sizes of the files there, and the content of some of them.
  * Reading a file that is there but was not loaded returns null and adds it to `wanted`, for the window to load and
- * the step to run again. Saved files are collected in `written`, for the window to write.
+ * the step to run again. Saving under the name of a file that was not loaded keeps that file and saves under the
+ * content hash, as nothing tells the two apart; `load` them first to compare. Saved files are collected in
+ * `written`, for the window to write.
  */
 export class MemoryMedia implements MediaFiles {
   readonly written = new Map<string, Uint8Array>()
   readonly wanted = new Set<string>()
   private readonly existing: Map<string, number>
+  private readonly loaded: Map<string, Uint8Array>
 
   constructor(
     /** The files in the folder: name -> size in bytes. */
     existing: ReadonlyMap<string, number>,
-    private readonly loaded: ReadonlyMap<string, Uint8Array> = new Map()
+    loaded: ReadonlyMap<string, Uint8Array> = new Map()
   ) {
     this.existing = new Map(existing)
+    this.loaded = new Map(loaded)
+  }
+
+  /** Of these names, the ones of files in the folder that were not loaded. */
+  unloaded(names: Iterable<string>): string[] {
+    return [...new Set(names)].filter((name) => this.existing.has(name) && !this.loaded.has(name) && !this.written.has(name))
+  }
+
+  /** Files the window read from the folder, in place of the ones loaded before (a large import loads in batches). */
+  load(files: ReadonlyMap<string, Uint8Array>): void {
+    this.loaded.clear()
+    for (const [name, data] of files) this.loaded.set(name, data)
   }
 
   /** The files saved since the last time, for the window to write; from now on they count as in the folder. */
@@ -58,10 +73,7 @@ export class MemoryMedia implements MediaFiles {
   private holds(name: string, data: Uint8Array): boolean {
     const known = this.written.get(name) ?? this.loaded.get(name)
     if (known) return sameBytes(known, data)
-    const size = this.existing.get(name)
-    // a file of the same name and size counts as the same, so that importing a package again does not need every
-    // image loaded to compare it
-    if (size !== undefined) return size === data.length
+    if (this.existing.has(name)) return false
     this.written.set(name, data)
     return true
   }

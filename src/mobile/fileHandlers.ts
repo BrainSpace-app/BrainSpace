@@ -85,10 +85,14 @@ export function fileHandlers(
     'mobile:importApkg': async (bytes: Uint8Array): Promise<ImportResult> => {
       const send = (progress: ImportProgress): void => emit('import:progress', progress)
       const media = new MemoryMedia(await host.list())
+      const beforeImages = async (names: string[]): Promise<void> => {
+        const unloaded = media.unloaded(names)
+        if (unloaded.length) media.load(await host.read(unloaded))
+      }
       // each batch of images is written before the next is read, so a large package is not held in memory twice
       const afterImages = (): Promise<void> => host.write(media.takeWritten())
       try {
-        return await importApkgFile(bytes, store, media, send, { open: openCollection, afterImages })
+        return await importApkgFile(bytes, store, media, send, { open: openCollection, beforeImages, afterImages })
       } finally {
         send({ phase: 'done', done: 1, total: 1 })
       }

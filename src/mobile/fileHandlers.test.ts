@@ -158,4 +158,18 @@ describe('Anki packages in the mobile app', () => {
     expect(name).toMatch(/^chat-[0-9a-f]{8}\.png$/)
     expect(phone.service.searchCards('Cat', null)[0].front).toBe(`<img src="${name}">`)
   })
+
+  it('keeps a different image of the same name and size', async () => {
+    phone.host.files.set('chat.png', PNG.map((b) => b ^ 1))
+    await call('mobile:importApkg', ankiPackage())
+    expect(phone.host.reads).toEqual(['chat.png'])
+    const [name] = [...phone.host.files.keys()].filter((n) => n !== 'chat.png')
+    expect(phone.service.searchCards('Cat', null)[0].front).toBe(`<img src="${name}">`)
+  })
+
+  it('takes the same image of the same name for the one there', async () => {
+    phone.host.files.set('chat.png', PNG)
+    await call('mobile:importApkg', ankiPackage())
+    expect([...phone.host.files.keys()]).toEqual(['chat.png'])
+  })
 })

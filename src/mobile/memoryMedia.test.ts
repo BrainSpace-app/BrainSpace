@@ -20,12 +20,24 @@ describe('the media folder in the database worker', () => {
     expect(media.save('new.png', bytes(1))).toBe('new.png')
     expect(media.save('new.png', bytes(1))).toBe('new.png')
     expect(media.save('loaded.png', bytes(9))).toBe('loaded.png')
-    // a file of the same name and size counts as the same; another size makes it a different file
-    expect(media.save('same.png', bytes(5, 6))).toBe('same.png')
+    // a file there that was not loaded may differ, even with the same size: kept, and the new one saved beside it
+    expect(media.save('same.png', bytes(5, 6))).toMatch(/^same-[0-9a-f]{8}\.png$/)
     expect(media.save('taken.png', bytes(1))).toMatch(/^taken-[0-9a-f]{8}\.png$/)
     expect(media.save('loaded.png', bytes(8))).toMatch(/^loaded-[0-9a-f]{8}\.png$/)
     expect(() => media.save('a/b.png', bytes(1))).toThrow('Invalid file name')
-    expect([...media.written.keys()]).toEqual(['new.png', expect.stringMatching(/^taken-/), expect.stringMatching(/^loaded-/)])
+    expect([...media.written.keys()]).toEqual(['new.png', expect.stringMatching(/^same-/), expect.stringMatching(/^taken-/), expect.stringMatching(/^loaded-/)])
+  })
+
+  it('compares with the files loaded for a batch', () => {
+    const media = new MemoryMedia(new Map([['a.png', 2], ['b.png', 2]]))
+    expect(media.unloaded(['a.png', 'b.png', 'new.png', 'a.png'])).toEqual(['a.png', 'b.png'])
+    media.load(new Map([['a.png', bytes(1, 2)], ['b.png', bytes(3, 4)]]))
+    expect(media.unloaded(['a.png'])).toEqual([])
+    expect(media.save('a.png', bytes(1, 2))).toBe('a.png')
+    expect(media.save('b.png', bytes(5, 6))).toMatch(/^b-[0-9a-f]{8}\.png$/)
+    // the next batch: the files before are let go
+    media.load(new Map())
+    expect(media.unloaded(['a.png'])).toEqual(['a.png'])
   })
 
   it('hands the saved files over once', () => {
