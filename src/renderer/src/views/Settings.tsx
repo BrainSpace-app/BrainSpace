@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { CalendarClock, Database, Palette, Plug, Puzzle, X } from 'lucide-react'
 import type { DeckInfo } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
@@ -64,7 +64,30 @@ export function Settings({
   const [importDeck, setImportDeck] = useState<number | null>(null)
   const intoDeck = importDeck ?? decks[0]?.id ?? null
   const opener = useRef(document.activeElement as HTMLElement | null)
+  const tabRefs = useRef<Record<SettingsSectionId, HTMLButtonElement | null>>({
+    appearance: null,
+    study: null,
+    integrations: null,
+    plugins: null,
+    data: null
+  })
+  const idPrefix = useId()
+  const tabId = (id: SettingsSectionId): string => `${idPrefix}-tab-${id}`
+  const panelId = (id: SettingsSectionId): string => `${idPrefix}-panel-${id}`
   const run = useRun(notify)
+
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
+    let next: number | null = null
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (index + 1) % SECTIONS.length
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (index - 1 + SECTIONS.length) % SECTIONS.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = SECTIONS.length - 1
+    if (next === null) return
+    event.preventDefault()
+    const nextId = SECTIONS[next].id
+    setSection(nextId)
+    tabRefs.current[nextId]?.focus()
+  }
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
@@ -103,22 +126,30 @@ export function Settings({
           </div>
         </header>
         <div className={styles.layout}>
-          <nav className={styles.sidebar} aria-label="Settings sections">
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
-              <Button
-                variant="ghost"
-                key={id}
-                className={section === id ? styles.activeSection : styles.section}
-                aria-current={section === id ? 'page' : undefined}
-                onClick={() => setSection(id)}
-              >
-                <Icon size={18} aria-hidden="true" />
-                {label}
-              </Button>
-            ))}
+          <div className={styles.sidebar}>
+            <div className={styles.sectionList} role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+              {SECTIONS.map(({ id, label, icon: Icon }, index) => (
+                <Button
+                  ref={(element) => { tabRefs.current[id] = element }}
+                  variant="ghost"
+                  key={id}
+                  id={tabId(id)}
+                  role="tab"
+                  aria-selected={section === id}
+                  aria-controls={panelId(id)}
+                  tabIndex={section === id ? 0 : -1}
+                  className={section === id ? styles.activeSection : styles.section}
+                  onClick={() => setSection(id)}
+                  onKeyDown={(event) => onTabKeyDown(event, index)}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  {label}
+                </Button>
+              ))}
+            </div>
             <p className={styles.savedNote}>Changes save automatically</p>
-          </nav>
-          <div className={styles.content} key={section}>
+          </div>
+          <div className={styles.content} key={section} role="tabpanel" id={panelId(section)} aria-labelledby={tabId(section)}>
             <div className={styles.pageHeading}>
               <h2>{SECTIONS.find(({ id }) => id === section)?.label}</h2>
               <p>{SECTION_DESCRIPTIONS[section]}</p>

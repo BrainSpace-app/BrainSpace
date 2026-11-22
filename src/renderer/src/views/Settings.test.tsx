@@ -82,7 +82,7 @@ it('opens an accessible overlay, switches sections, and keeps the existing actio
   expect(onChange).toHaveBeenCalledWith(DEFAULT_APPEARANCE)
   await act(() => { button('Data & storage').click(); return Promise.resolve() })
   expect(dialog.textContent).not.toContain('Accent color')
-  expect(button('Data & storage').getAttribute('aria-current')).toBe('page')
+  expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
   expect(dialog.textContent).toContain('Notes storage')
   await act(() => { button('Export all cards (CSV)').click(); return Promise.resolve() })
   expect(exportAll).toHaveBeenCalledWith(null)
@@ -183,8 +183,8 @@ it('keeps existing custom colors and can return to the default palette', async (
 
 it('includes the Plug-ins manager and plug-in settings inside the Plug-ins section', async () => {
   await show()
-  const navigation = document.querySelector('nav[aria-label="Settings sections"]')!
-  expect([...navigation.querySelectorAll('button')].map((element) => element.textContent)).toEqual([
+  const tablist = document.querySelector('[role="tablist"][aria-label="Settings sections"]')!
+  expect([...tablist.querySelectorAll('[role="tab"]')].map((element) => element.textContent)).toEqual([
     'Appearance', 'Study defaults', 'Integrations', 'Plug-ins', 'Data & storage'
   ])
 
@@ -200,6 +200,30 @@ it('includes the Plug-ins manager and plug-in settings inside the Plug-ins secti
 
 it('opens directly in the requested settings section', async () => {
   await show(false, DEFAULT_APPEARANCE, 'data')
-  expect(button('Data & storage').getAttribute('aria-current')).toBe('page')
+  expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
   expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Notes storage')
+})
+
+it('navigates settings tabs with arrow, Home, and End keys', async () => {
+  await show()
+  const appearance = button('Appearance')
+  appearance.focus()
+  act(() => { appearance.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+  expect(document.activeElement).toBe(button('Study defaults'))
+  expect(button('Study defaults').getAttribute('aria-selected')).toBe('true')
+
+  act(() => { button('Study defaults').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })) })
+  expect(document.activeElement).toBe(button('Data & storage'))
+  expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
+
+  act(() => { button('Data & storage').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true })) })
+  expect(document.activeElement).toBe(appearance)
+  expect(appearance.getAttribute('aria-selected')).toBe('true')
+})
+
+it('dismisses on Escape even when focus is on document.body', async () => {
+  await show()
+  document.body.focus()
+  act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(onClose).toHaveBeenCalledTimes(1)
 })
