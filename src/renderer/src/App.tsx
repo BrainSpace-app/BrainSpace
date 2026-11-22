@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, MenuCommand } from '../../shared/api'
+import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
-import { backup, exportCsv, importApkg, importCsv } from './data'
+import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
 import { listenForShortcuts } from './windowShortcuts'
@@ -189,6 +189,13 @@ export function App() {
   const [newDeckRequest, setNewDeckRequest] = useState(0)
   const [searchRequest, setSearchRequest] = useState(0)
   const run = useRun(notify)
+  const ankiImported = useCallback(
+    async (result: ImportResult): Promise<void> => {
+      notify(importSummary(result))
+      await reload()
+    },
+    [notify, reload]
+  )
   const onMenu = useRef<(command: MenuCommand) => void>(() => {})
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
@@ -207,7 +214,7 @@ export function App() {
         current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
       exportDeck: () => void run(() => exportCsv(current, notify)),
       exportAll: () => void run(() => exportCsv(null, notify)),
-      importDeckFile: () => void run(() => openDeckFile(setDeckFile)),
+      importDeckFile: () => void run(() => openDeckFile(setDeckFile, ankiImported)),
       exportDeckFile: () => {
         const deck = current === null ? undefined : deckOf(current)
         if (deck) setSharing(deck)
@@ -237,10 +244,10 @@ export function App() {
 
   // a deck file opened in Finder, now or before the window loaded
   useEffect(() => {
-    const open = (): void => void run(() => openDeckFile(setDeckFile, true))
+    const open = (): void => void run(() => openDeckFile(setDeckFile, ankiImported, true))
     open()
     return window.api.onDeckFileOpened(open)
-  }, [run])
+  }, [run, ankiImported])
 
   // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
   // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
@@ -367,7 +374,7 @@ export function App() {
         onForgetDeck={askForget}
         onPrintDeck={setPrinting}
         onShareDeck={setSharing}
-        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
         onOpenNote={openNote}
         reload={reload}
         notify={notify}
@@ -420,7 +427,7 @@ export function App() {
           onForgetDeck={askForget}
           onPrintDeck={setPrinting}
           onShareDeck={setSharing}
-          onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+          onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
           onHelp={() => openHelp('getting-started')}
           activeNote={route.page === 'note' ? route.path : null}
           onOpenNote={openNote}
@@ -523,7 +530,7 @@ export function App() {
             decks={decks}
             appearance={appearance}
             onChange={setAppearance}
-            onImportDeckFile={() => void run(() => openDeckFile(setDeckFile))}
+            onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
             onClose={() => setSettingsOpen(false)}
             initialSection={settingsSection}
             reload={reload}
