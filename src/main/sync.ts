@@ -8,7 +8,7 @@ import { folderFiles } from '../sync/folder'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import type { Store } from './db'
-import { layoutImages } from './deckFile'
+import { layoutImages, renameLayoutImages } from './deckFile'
 import type { MediaStore } from './media'
 import type { Service } from './service'
 import type { SecretStore } from './secrets'
@@ -184,7 +184,7 @@ export class SyncController {
   }
 
   private makeEngine(): SyncEngine {
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, media: mediaFiles(this.deps.media), layoutImages, clock: this.clock })
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, media: mediaFiles(this.deps.media), layoutImages, renameLayoutImages, clock: this.clock })
   }
 
   /**

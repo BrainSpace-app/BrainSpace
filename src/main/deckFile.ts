@@ -143,7 +143,7 @@ export function layoutImages(layout: unknown): string[] {
   ])
 }
 
-function renameLayoutImages(layout: unknown, renamed: ReadonlyMap<string, string>): unknown {
+export function renameLayoutImages(layout: unknown, renamed: ReadonlyMap<string, string>): unknown {
   if (!Array.isArray(layout)) return layout
   return layout.map((b: Record<string, unknown>) => {
     if (!b || typeof b !== 'object') return b

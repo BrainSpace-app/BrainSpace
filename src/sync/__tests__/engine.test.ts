@@ -5,7 +5,7 @@ import Database from 'better-sqlite3'
 import * as Y from 'yjs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Store } from '../../main/db'
-import { readDeckFile, writeDeckFile } from '../../main/deckFile'
+import { layoutImages, readDeckFile, renameLayoutImages, writeDeckFile } from '../../main/deckFile'
 import { MediaStore } from '../../main/media'
 import { Service } from '../../main/service'
 import { SyncEngine } from '../engine'
@@ -38,7 +38,7 @@ function device(name: string, file = join(dir, `${name}.db`)): Device {
   const store = new Store(file)
   const service = new Service(store, () => now)
   const media = new Map<string, Uint8Array>()
-  const engine = new SyncEngine({ store, device: name, clock: () => now, media: memoryMedia(media) })
+  const engine = new SyncEngine({ store, device: name, clock: () => now, media: memoryMedia(media), layoutImages, renameLayoutImages })
   const d: Device = { name, file, store, service, engine, media, sync: async () => (await engine.sync(target)).changed }
   devices.push(d)
   return d
@@ -502,6 +502,24 @@ describe('images', () => {
       )
     expect(shown(a)).toEqual({ cell, atom })
     expect(shown(b)).toEqual({ cell, atom })
+  })
+  it('keeps a dashboard image apart from another image of the same name', async () => {
+    const [a, b] = await pair()
+    const chart = new Uint8Array([3, 3, 3])
+    const photo = new Uint8Array([4, 4, 4])
+    a.media.set('chart.png', chart)
+    a.service.setDeckDashboard(deckId(a, 'Biology'), [{ id: 'img', kind: 'image', image: 'chart.png' }])
+    b.media.set('chart.png', photo)
+    const chemistry = b.service.createDeck('Chemistry')
+    b.service.addCard({ deckId: chemistry.id, front: '<img src="chart.png">', back: 'photo', tags: '' })
+    for (let round = 0; round < 3; round++) await settle(a, b)
+
+    const dashboardImage = (d: Device): string => (d.service.decks().find((x) => x.path === 'Biology')!.dashboard as { image: string }[])[0].image
+    const cardImage = (d: Device): string => /src="([^"]+)"/.exec(d.service.searchCards('', null, 100).find((c) => c.back === 'photo')!.front)![1]
+    for (const d of [a, b]) {
+      expect(d.media.get(dashboardImage(d))).toEqual(chart)
+      expect(d.media.get(cardImage(d))).toEqual(photo)
+    }
   })
 })
 
