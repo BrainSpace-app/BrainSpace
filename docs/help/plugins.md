@@ -12,7 +12,7 @@ without them, nothing of them shows in the app.
 
 ## Installing, updating and removing
 
-Open **Plug-ins** in the sidebar. This is the plug-in manager.
+Open **Settings** in the sidebar and choose **Plug-ins**. This is the plug-in manager.
 
 - **Install from file…** takes a `.bsplugin` file.
 - **Install from folder…** takes a plug-in's folder.
