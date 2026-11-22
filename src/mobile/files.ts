@@ -9,9 +9,11 @@ import { toBase64 } from './media'
 // Deck files and Anki packages in the mobile app's window: picking a file to import and sharing a deck file. The
 // database work runs in the worker (fileHandlers.ts), which gets the files' bytes.
 
-type ToWorker = (channel: string, args: unknown[]) => Promise<unknown>
+type ToWorker = (channel: string, args: unknown[], transfer?: Transferable[]) => Promise<unknown>
 
 const ANKI_EXTENSIONS = ['apkg', 'colpkg']
+/** As on the desktop (main/handlers.ts). */
+const MAX_ANKI_BYTES = 2 * 2 ** 30
 
 /** A file the user picks with the system's file picker, or null when cancelled. */
 function pickFile(): Promise<File | null> {
@@ -31,6 +33,9 @@ async function pickBytes(extensions: string[], kind: string): Promise<{ name: st
   if (!file) return null
   const extension = extensionOf(file.name).toLowerCase().slice(1)
   if (!extensions.includes(extension)) throw new Error(`Choose ${kind} (${extensions.map((e) => `.${e}`).join(', ')})`)
+  if (ANKI_EXTENSIONS.includes(extension) && file.size > MAX_ANKI_BYTES) {
+    throw new Error(`This package is too large to import (${(file.size / 2 ** 30).toFixed(1)} GB, at most ${MAX_ANKI_BYTES / 2 ** 30} GB). Export the decks you need from Anki as an .apkg instead.`)
+  }
   return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }
 }
 
@@ -50,7 +55,8 @@ const isCancel = (e: unknown): boolean => e instanceof Error && /cancel/i.test(e
 
 /** The `data:` channels the window answers itself. */
 export function fileChannels(toWorker: ToWorker) {
-  const importApkg = (bytes: Uint8Array): Promise<ImportResult> => toWorker('mobile:importApkg', [bytes]) as Promise<ImportResult>
+  // handed over, not copied: a large package is not held in memory twice
+  const importApkg = (bytes: Uint8Array): Promise<ImportResult> => toWorker('mobile:importApkg', [bytes], [bytes.buffer]) as Promise<ImportResult>
 
   return {
     'data:openDeckFile': async (fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null> => {
@@ -59,7 +65,7 @@ export function fileChannels(toWorker: ToWorker) {
       const picked = await pickBytes(['bsdeck', ...ANKI_EXTENSIONS], 'a deck file')
       if (!picked) return null
       if (isAnkiPackage(picked.name)) return { anki: await importApkg(picked.bytes) }
-      return (await toWorker('mobile:openDeckFile', [picked.bytes, picked.name])) as DeckFilePreview
+      return (await toWorker('mobile:openDeckFile', [picked.bytes, picked.name], [picked.bytes.buffer])) as DeckFilePreview
     },
 
     'data:exportDeckFile': async (deckId: number, options: DeckFileOptions): Promise<ExportResult | null> => {

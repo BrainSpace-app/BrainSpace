@@ -38,15 +38,16 @@ export const unavailable = (channel: string): boolean =>
   !MOBILE_DATA.includes(channel) && DESKTOP_ONLY.some((p) => channel === p || (p.endsWith(':') && channel.startsWith(p)))
 
 /** Requests by id, waiting for their answers. */
-function requests(send: (request: WorkerRequest) => void) {
+function requests(send: (request: WorkerRequest, transfer: Transferable[]) => void) {
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
   let lastId = 0
   return {
-    call: (channel: string, args: unknown[]): Promise<unknown> =>
+    /** `transfer`: buffers among `args` that are handed over, not copied, and unusable here afterwards. */
+    call: (channel: string, args: unknown[], transfer: Transferable[] = []): Promise<unknown> =>
       new Promise((resolve, reject) => {
         const id = ++lastId
         pending.set(id, { resolve, reject })
-        send({ id, channel, args })
+        send({ id, channel, args }, transfer)
       }),
     answer: (response: WorkerResponse): void => {
       const request = pending.get(response.id)
@@ -65,8 +66,8 @@ function requests(send: (request: WorkerRequest) => void) {
 export function workerCall(
   worker: Pick<Worker, 'postMessage' | 'addEventListener'>,
   { host = {}, onEvent = () => {} }: { host?: Handlers; onEvent?: (name: string, payload: unknown) => void } = {}
-): (channel: string, args: unknown[]) => Promise<unknown> {
-  const { call, answer } = requests((request) => worker.postMessage(request))
+): (channel: string, args: unknown[], transfer?: Transferable[]) => Promise<unknown> {
+  const { call, answer } = requests((request, transfer) => worker.postMessage(request, transfer))
   worker.addEventListener('message', (e: MessageEvent<FromWorker>) => {
     const message = e.data
     if ('event' in message) onEvent(message.event, message.payload)
