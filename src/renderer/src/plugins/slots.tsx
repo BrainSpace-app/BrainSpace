@@ -8,7 +8,7 @@ import { errorMessage, type Notify } from '../util'
 import { useHostFor } from './host'
 import { PluginNode, PluginView } from './PluginBoundary'
 import { registry, useContributions, type Contribution } from './registry'
-import { pluginName } from './report'
+import { pluginName, reportPartError } from './report'
 
 /** Runs what a plug-in's menu item or button does; an error becomes a toast instead of an unhandled rejection. */
 export function attempt(pluginId: string, notify: Notify, action: () => unknown): void {
@@ -211,20 +211,77 @@ export function PluginPanelHost({ open, onClose }: { open: OpenPanel; onClose: (
   )
 }
 
+export const CARD_RENDERER_TIMEOUT_MS = 3000
+
+type RendererResult = ReturnType<PluginCardRenderer> | undefined
+type CardContext = Parameters<PluginCardRenderer>[1]
+
+const isPromise = (value: unknown): value is Promise<string> => typeof (value as { then?: unknown } | null)?.then === 'function'
+
+function callRenderer({ pluginId, item }: Contribution<'cardRenderer'>, html: string, context: CardContext): RendererResult {
+  try {
+    const result = item.render(html, context)
+    if (isPromise(result)) {
+      result.catch(() => {})
+      return result
+    }
+    return typeof result === 'string' ? result : undefined
+  } catch (e) {
+    console.error(`Plug-in ${pluginId}: its card renderer threw`, e)
+    return undefined
+  }
+}
+
+async function settle(pluginId: string, result: Promise<string>): Promise<string | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`its card renderer took longer than ${CARD_RENDERER_TIMEOUT_MS / 1000} s`)), CARD_RENDERER_TIMEOUT_MS)
+  })
+  try {
+    const html = await Promise.race([result, timeout])
+    if (typeof html === 'string') return html
+    reportPartError(pluginId, new Error('its card renderer returned something other than a string'))
+  } catch (e) {
+    reportPartError(pluginId, e)
+  } finally {
+    clearTimeout(timer)
+  }
+  return undefined
+}
+
+export interface CardRender {
+  /** The result of the synchronous renderers; an asynchronous one is skipped. */
+  html: string
+  /** Runs the chain again with the asynchronous renderers' results (never rejects); null if none is asynchronous. */
+  finish: (() => Promise<string>) | null
+}
+
 /** Runs the plug-ins' card renderers over a card side's HTML; one that throws is skipped. */
 export function renderCardHtml(
   html: string,
-  context: Parameters<PluginCardRenderer>[1],
+  context: CardContext,
   renderers: readonly Contribution<'cardRenderer'>[] = registry.get('cardRenderer')
-): string {
+): CardRender {
+  const first: { input: string; result: RendererResult }[] = []
   let out = html
-  for (const { pluginId, item } of renderers) {
-    try {
-      const next = item.render(out, context)
-      if (typeof next === 'string') out = next
-    } catch (e) {
-      console.error(`Plug-in ${pluginId}: its card renderer threw`, e)
-    }
+  let hasAsync = false
+  for (const renderer of renderers) {
+    const result = callRenderer(renderer, out, context)
+    first.push({ input: out, result })
+    if (typeof result === 'string') out = result
+    else if (result) hasAsync = true
   }
-  return out
+  if (!hasAsync) return { html: out, finish: null }
+
+  let done: Promise<string> | undefined
+  const finish = async (): Promise<string> => {
+    let current = html
+    for (const [i, renderer] of renderers.entries()) {
+      const result = first[i].input === current ? first[i].result : callRenderer(renderer, current, context)
+      const next = isPromise(result) ? await settle(renderer.pluginId, result) : result
+      if (next !== undefined) current = next
+    }
+    return current
+  }
+  return { html: out, finish: () => (done ??= finish()) }
 }

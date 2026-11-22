@@ -117,8 +117,36 @@ export interface PluginEditorTool {
   run(editor: EditorHandle, host: PluginHost): void | Promise<void>
 }
 
-/** Changes how a card's side is shown; returns HTML (sanitized afterwards). Must be fast and must not throw. */
-export type PluginCardRenderer = (html: string, context: { side: 'front' | 'back'; cardId: number | null }) => string
+/** The open note's text, as a notes toolbar tool sees it. The text is the note's Markdown source; changes can be undone and are saved like typing. */
+export interface NoteEditorHandle {
+  /** The note's path in the notes folder, e.g. `Biology/Cells.md`. */
+  path: string
+  text(): string
+  selectedText(): string
+  replaceSelection(text: string): void
+  /** Inserts at the cursor, leaving the cursor after it. */
+  insertText(text: string): void
+}
+
+export interface PluginNoteTool {
+  id: string
+  label: string
+  icon: ReactNode
+  run(editor: NoteEditorHandle, host: PluginHost): void | Promise<void>
+}
+
+/**
+ * Changes how a card's side is shown; returns HTML (sanitized afterwards). Must be fast and must not throw.
+ * A renderer that has to load something first may return a promise: the card shows at once without its
+ * result and is replaced when it arrives (after 3 seconds, or on an error, the renderer is skipped).
+ */
+export type PluginCardRenderer = (html: string, context: { side: 'front' | 'back'; cardId: number | null }) => string | Promise<string>
+
+/** What a declared menu item (manifest `menuItems`) does when it is chosen in the Plug-ins menu, with its shortcut, or from the plug-in manager. */
+export interface PluginMenuItemHandler {
+  id: string
+  run(host: PluginHost): void | Promise<void>
+}
 
 export interface PluginSettingsSection {
   id: string

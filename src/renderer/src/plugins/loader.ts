@@ -247,6 +247,8 @@ export class PluginLoader {
       failure = errorMessage(e)
     }
     if (failure !== null) {
+      entry.failed = true
+      this.settle(id, { error: new Error(`The plug-in ${id} failed to load: ${failure}`) })
       for (const dispose of entry.dispose) dispose()
       entry.dispose = []
       registry.removePlugin(id)

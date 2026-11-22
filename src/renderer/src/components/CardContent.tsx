@@ -60,7 +60,20 @@ function renderNow(html: string, code: boolean, math: boolean): string | null {
 export function CardContent({ content, side, cardId = null }: { content: string; side: 'front' | 'back'; cardId?: number | null }) {
   // card renderers of plug-ins change the HTML first; what they return is sanitized like any card content
   const renderers = useContributions('cardRenderer')
-  const html = useMemo(() => sanitize(normalizeCode(renderCardHtml(content, { side, cardId }, renderers))), [content, side, cardId, renderers])
+  const render = useMemo(() => renderCardHtml(content, { side, cardId }, renderers), [content, side, cardId, renderers])
+  // the result of the asynchronous renderers replaces the first one, if it still belongs to this render
+  const [finished, setFinished] = useState<{ render: typeof render; html: string } | null>(null)
+  useEffect(() => {
+    if (!render.finish) return
+    let live = true
+    void render.finish().then((out) => {
+      if (live && out !== render.html) setFinished({ render, html: out })
+    })
+    return () => {
+      live = false
+    }
+  }, [render])
+  const html = useMemo(() => sanitize(normalizeCode(finished?.render === render ? finished.html : render.html)), [render, finished])
   const code = html.includes('<pre')
   const math = hasMath(html)
   // bumped when a library has finished loading, to render again
