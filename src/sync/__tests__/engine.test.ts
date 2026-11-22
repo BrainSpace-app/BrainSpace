@@ -572,7 +572,8 @@ describe('images', () => {
     const chart = new Uint8Array([3, 3, 3])
     const photo = new Uint8Array([4, 4, 4])
     a.media.set('chart.png', chart)
-    a.service.setDeckDashboard(deckId(a, 'Biology'), [{ id: 'img', kind: 'image', image: 'chart.png' }])
+    // a layout of the old deck dashboards, which still syncs
+    a.store.setDeckDashboard(deckId(a, 'Biology'), JSON.stringify([{ id: 'img', kind: 'image', image: 'chart.png' }]))
     b.media.set('chart.png', photo)
     const chemistry = b.service.createDeck('Chemistry')
     b.service.addCard({ deckId: chemistry.id, front: '<img src="chart.png">', back: 'photo', tags: '' })

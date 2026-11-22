@@ -59,7 +59,6 @@ export const api: BrainSpaceApi = {
   moveDeck: call('decks:move'),
   moveDeckToFolder: call('decks:moveToFolder'),
   setDeckLook: call('decks:setLook'),
-  setDeckDashboard: call('decks:setDashboard'),
   deleteDeck: call('decks:delete'),
   getDeckOptions: call('decks:getOptions'),
   setDeckOptions: call('decks:setOptions'),

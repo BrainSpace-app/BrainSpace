@@ -401,8 +401,6 @@ export interface BrainSpaceApi {
   moveDeckToFolder(id: number, folder: string | null): Promise<void>
   /** Icon and dashboard background image (a file name from `saveImage`). */
   setDeckLook(id: number, look: DeckLook): Promise<void>
-  /** Stores the deck's own dashboard layout; null goes back to the default one. */
-  setDeckDashboard(id: number, layout: unknown): Promise<void>
   /** Deletes the deck with its subdecks and cards. Returns a token for `undoChange`. */
   deleteDeck(id: number): Promise<number>
   getDeckOptions(id: number): Promise<DeckOptions>

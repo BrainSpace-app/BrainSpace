@@ -202,13 +202,6 @@ export class Service {
     this.store.setDeckLook(id, icon, look.cover || null, description)
   }
 
-  /** The deck's own dashboard layout; null goes back to the default one. */
-  setDeckDashboard(id: number, layout: unknown): void {
-    const json = layout === null || layout === undefined ? null : JSON.stringify(layout)
-    if (json && json.length > 1_000_000) throw new Error('The dashboard layout is too large')
-    this.store.setDeckDashboard(id, json)
-  }
-
   /** Moves a deck with everything in it below another deck, or to the top level. */
   moveDeck(id: number, parentId: number | null): void {
     this.guardDuplicate(() => this.store.moveDeck(id, parentId))

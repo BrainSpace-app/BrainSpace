@@ -20,6 +20,7 @@ import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './comp
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { SpacesPage } from './views/SpacesPage'
+import { DeckPage } from './views/DeckPage'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { HomeIcon, NoteIcon, StudyIcon } from './components/Icons'
@@ -410,11 +411,29 @@ export function App() {
   }
 
   let content: ReactNode
-  if (route.page === 'deck') {
+  const openDeck = route.page === 'deck' && route.id !== null ? deckOf(route.id) : undefined
+  if (route.page === 'deck' && route.id !== null) {
+    content = openDeck ? (
+      <DeckPage
+        key={openDeck.id}
+        deck={openDeck}
+        decks={decks}
+        version={version}
+        onStudy={(id) => go({ page: 'study', id })}
+        onGraph={(id) => go({ page: 'graph', id })}
+        onAdd={setAddingTo}
+        onDeleteDeck={askDelete}
+        onForgetDeck={askForget}
+        onPrintDeck={setPrinting}
+        onShareDeck={setSharing}
+        reload={reload}
+        notify={notify}
+      />
+    ) : null
+  } else if (route.page === 'deck') {
     content = (
       <Dashboard
         decks={decks}
-        deckId={route.id}
         version={version}
         layout={appearance.subdecks}
         onOpen={open}
@@ -424,8 +443,6 @@ export function App() {
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
-        onPrintDeck={setPrinting}
-        onShareDeck={setSharing}
         onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
         onOpenNote={openNote}
         favoriteSpaces={shownFavorites}
