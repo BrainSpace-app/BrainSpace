@@ -1,7 +1,10 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import Database from 'better-sqlite3'
 import { zipSync, strToU8 } from 'fflate'
-import { readApkg } from '../apkg'
+import { readApkg, withoutWal } from '../apkg'
 
 /** The parts of an Anki collection the importer reads (a new card unless the columns are set). */
 const ANKI_SCHEMA = `
@@ -95,4 +98,28 @@ test('takes over each note\'s first card with its schedule and answers', () => {
       ]
     })
   } finally { db.close() }
+})
+
+test('reads a collection that Anki saved in WAL mode (#74)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-wal-'))
+  try {
+    const file = join(dir, 'collection.anki21')
+    const db = new Database(file)
+    db.pragma('journal_mode = WAL')
+    db.exec(ANKI_SCHEMA)
+    db.prepare('INSERT INTO col (decks) VALUES (?)').run(JSON.stringify({ 42: { name: 'Italiano' } }))
+    db.prepare('INSERT INTO notes VALUES (1, ?, ?)').run('ciao\x1fhello', '')
+    db.exec('INSERT INTO cards (id, nid, did) VALUES (10, 1, 42)')
+    db.pragma('wal_checkpoint(TRUNCATE)')
+    db.close()
+    const bytes = new Uint8Array(readFileSync(file))
+    expect([bytes[18], bytes[19]]).toEqual([2, 2])
+    // the app's SQLite (Bun's) refuses this read-only; the copy it opens is a rollback-journal database
+    const plain = withoutWal(bytes)
+    expect([plain[18], plain[19]]).toEqual([1, 1])
+    expect(bytes[18]).toBe(2)
+    expect(readApkg(zipSync({ 'collection.anki21': bytes })).rows).toEqual([{ front: 'ciao', back: 'hello', tags: '', deck: 'Italiano' }])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
