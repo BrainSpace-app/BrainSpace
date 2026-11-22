@@ -271,3 +271,51 @@ it('makes a new folder from Add, and a new deck inside a folder module', async (
   expect(createDeck).toHaveBeenCalledWith('Tenses', null)
   expect(moveDeckToFolder).toHaveBeenCalledWith(9, 'Spanish/Week 1')
 })
+
+it('puts a dragged note into a folder, and a note dropped on a deck into a new folder with it', async () => {
+  const notesWithWeek: NoteEntry[] = [
+    {
+      kind: 'folder',
+      path: 'Spanish',
+      name: 'Spanish',
+      children: [
+        { kind: 'folder', path: 'Spanish/Week 1', name: 'Week 1', children: [{ kind: 'folder', path: 'Spanish/Week 1/Extra', name: 'Extra', children: [] }] },
+        { kind: 'note', path: 'Spanish/Nouns.md', name: 'Nouns' }
+      ]
+    }
+  ]
+  const moveNote = vi.fn((path: string, folder: string) => Promise.resolve(`${folder}/${path.split('/').at(-1)}`))
+  const moveDeckToFolder = vi.fn(() => Promise.resolve())
+  const createNoteFolder = vi.fn((parent: string, name: string) => Promise.resolve(`${parent}/${name}`))
+  Object.assign((window as unknown as { api: object }).api, { noteTree: () => Promise.resolve(notesWithWeek), moveNote, moveDeckToFolder, createNoteFolder })
+  const verbs = { ...decks[0], id: 3, name: 'Verbs', folderPath: 'Spanish/Week 1', total: 2 }
+  await withSpace(
+    {
+      color: 'sky',
+      pattern: 'dots',
+      groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }]
+    },
+    [...decks, verbs]
+  )
+  const carried = JSON.stringify({ kind: 'note', path: 'Spanish/Nouns.md' })
+  const drop = async (target: Element): Promise<void> => {
+    for (const type of ['dragover', 'drop']) {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.assign(event, { dataTransfer: { types: ['application/x-brainspace-item'], getData: () => carried, dropEffect: '' } })
+      act(() => {
+        target.dispatchEvent(event)
+      })
+    }
+    await settle()
+  }
+  // the innermost draggable with the name: its row, not the module around it
+  const rowOf = (name: string): Element => [...host.querySelectorAll('[draggable="true"]')].filter((el) => el.textContent?.includes(name)).at(-1)!
+
+  await drop(rowOf('Extra'))
+  expect(moveNote).toHaveBeenLastCalledWith('Spanish/Nouns.md', 'Spanish/Week 1/Extra')
+
+  await drop(rowOf('Verbs'))
+  expect(createNoteFolder).toHaveBeenCalledWith('Spanish/Week 1', 'New folder')
+  expect(moveDeckToFolder).toHaveBeenCalledWith(3, 'Spanish/Week 1/New folder')
+  expect(moveNote).toHaveBeenLastCalledWith('Spanish/Nouns.md', 'Spanish/Week 1/New folder')
+})

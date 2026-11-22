@@ -29,6 +29,8 @@ import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { countContent, decksBelow, folderStats, type ContentNode } from '../../../shared/folders'
 import { notesChanged } from '../noteSession'
+import { isWithin, parentPath } from '../../../shared/notes'
+import { useContextMenu, type MenuItem } from './RowMenu'
 import {
   moveModule,
   newGroup,
@@ -84,6 +86,9 @@ const fileIcon = (path: string): ReactNode => {
   if (['pdf', 'doc', 'docx', 'pages', 'odt', 'txt', 'rtf'].includes(ext)) return <FileText />
   return <File />
 }
+
+/** Something dragged around a space. */
+type Carried = { kind: 'deck'; id: number } | { kind: 'note' | 'file' | 'folder'; path: string }
 
 /** The group that shows what is in the folder but in no group yet; it is not stored. */
 const UNSORTED = 'unsorted'
@@ -243,6 +248,7 @@ export function SpaceView({
   onStudyDeck = () => {},
   onStudyFolder = () => {},
   onCardsChanged = () => {},
+  onMoved = () => {},
   onOpenDeck,
   onStudy,
   onOpenNote,
@@ -274,6 +280,8 @@ export function SpaceView({
   onStudyFolder?: (path: string, deckIds: number[]) => void
   /** Cards were changed in a module; the decks' numbers are read again. */
   onCardsChanged?: () => void
+  /** A note, file or folder got a new path. */
+  onMoved?: (from: string, to: string) => void
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
@@ -344,6 +352,85 @@ export function SpaceView({
       ;[next[at], next[to]] = [next[to], next[at]]
       return next
     })
+
+  // --- moving what is in the space: drag a deck, note, file or folder onto a folder to put it there, or onto
+  // another deck, note or file to put both into a new folder, as apps on a phone
+
+  const CARRY = 'application/x-brainspace-item'
+  const [over, setOver] = useState<string | null>(null)
+  const carrying = (e: DragEvent): boolean => [...e.dataTransfer.types].includes(CARRY)
+  const carry = (item: Carried) => ({
+    draggable: true,
+    onDragStart: (e: DragEvent<HTMLElement>): void => {
+      e.stopPropagation()
+      e.dataTransfer.effectAllowed = 'move'
+      e.dataTransfer.setData(CARRY, JSON.stringify(item))
+    }
+  })
+  const landing = (key: string, land: (item: Carried) => Promise<void>) => ({
+    onDragOver: (e: DragEvent<HTMLElement>): void => {
+      if (!carrying(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer.dropEffect = 'move'
+      if (over !== key) setOver(key)
+    },
+    onDragLeave: (e: DragEvent<HTMLElement>): void => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver((now) => (now === key ? null : now))
+    },
+    onDrop: (e: DragEvent<HTMLElement>): void => {
+      if (!carrying(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      setOver(null)
+      void land(JSON.parse(e.dataTransfer.getData(CARRY)) as Carried)
+    }
+  })
+  const moved = (): void => {
+    notesChanged()
+    onCardsChanged()
+    setFilesVersion((v) => v + 1)
+  }
+  /** Puts a deck, note, file or folder into a folder. */
+  const moveInto = async (item: Carried, into: string): Promise<void> => {
+    try {
+      if (item.kind === 'deck') await window.api.moveDeckToFolder(item.id, into)
+      else {
+        if (item.path === into || isWithin(into, item.path) || parentPath(item.path) === into) return
+        onMoved(item.path, await window.api.moveNote(item.path, into))
+      }
+      moved()
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+  /** Puts two things into a new folder next to the one they were dropped on. */
+  const combine = async (item: Carried, target: Carried, where: string): Promise<void> => {
+    if (item.kind === target.kind && (item.kind === 'deck' ? item.id === (target as { id: number }).id : item.path === (target as { path: string }).path)) return
+    try {
+      let made: string | null = null
+      for (let n = 1; made === null && n < 50; n++) {
+        try {
+          made = await window.api.createNoteFolder(where, n === 1 ? 'New folder' : `New folder ${n}`)
+        } catch (e) {
+          if (!(e instanceof Error) || !e.message.includes('already exists')) throw e
+        }
+      }
+      if (made === null) return
+      await moveInto(target, made)
+      await moveInto(item, made)
+      notify(`Put both into “${made.split('/').at(-1)}”; rename it in the sidebar`)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+  const context = useContextMenu()
+  const rowKey = (n: ContentNode): string => (n.kind === 'deck' ? `on:d${n.deck.id}` : `in:${n.entry.path}`)
+  const newMenu = (where: string): MenuItem[] => [
+    ['New deck', () => setCreating({ folder: where, kind: 'deck', name: '' })],
+    ['New folder', () => setCreating({ folder: where, kind: 'folder', name: '' })],
+    ['New note', () => setCreating({ folder: where, kind: 'note', name: '' })]
+  ]
 
   /** A deck, folder or note being named, to be made inside a folder of the space. */
   const [creating, setCreating] = useState<{ folder: string; kind: 'deck' | 'folder' | 'note'; name: string } | null>(null)
@@ -486,6 +573,20 @@ export function SpaceView({
     setDrop(null)
   }
 
+  /** What a module of a deck, note, file or folder can do with things dragged around the space. */
+  const moduleMoves = (m: SpaceModule) => {
+    if (m.kind === 'deck') {
+      const where = decks.find((d) => d.id === m.deckId)?.folderPath ?? folder
+      return { className: over === `on:d${m.deckId}` ? styles.over : '', ...carry({ kind: 'deck', id: m.deckId }), ...landing(`on:d${m.deckId}`, (item) => combine(item, { kind: 'deck', id: m.deckId }, where)) }
+    }
+    if (m.kind === 'note' || m.kind === 'file') {
+      const target: Carried = { kind: m.kind, path: m.path }
+      return { className: over === `on:${m.path}` ? styles.over : '', ...carry(target), ...landing(`on:${m.path}`, (item) => combine(item, target, parentPath(m.path))) }
+    }
+    if (m.kind === 'folder') return carry({ kind: 'folder', path: m.path })
+    return {}
+  }
+
   const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
   const titleOf = (m: SpaceModule): string => {
     switch (m.kind) {
@@ -525,7 +626,11 @@ export function SpaceView({
         if (!inner) return <p className="muted small">This folder was moved or deleted.</p>
         const counts = countContent(inner.children)
               return (
-          <div className={styles.folder}>
+          <div
+            className={`${styles.folder} ${over === `in:${m.path}` ? styles.over : ''}`}
+            {...landing(`in:${m.path}`, (item) => moveInto(item, m.path))}
+            onContextMenu={(e) => context.show(e, newMenu(m.path))}
+          >
             <div className={styles.folderHead}>
               <span className="muted small">
                 {[counts.decks && plural(counts.decks, 'deck'), counts.notes && plural(counts.notes, 'note'), counts.folders && plural(counts.folders, 'folder')]
@@ -584,7 +689,11 @@ export function SpaceView({
               {inner.children.map((n) =>
                 n.kind === 'note' ? (
                   <li key={n.entry.path}>
-                    <div className={styles.folderRow}>
+                    <div
+                      className={`${styles.folderRow} ${over === `on:${n.entry.path}` ? styles.over : ''}`}
+                      {...carry({ kind: 'note', path: n.entry.path })}
+                      {...landing(`on:${n.entry.path}`, (item) => combine(item, { kind: 'note', path: n.entry.path }, m.path))}
+                    >
                       <span />
                       <Button variant="ghost" size="sm" className={styles.folderDeck} title={n.entry.path} onClick={() => onOpenNote(n.entry.path)}>
                         <FileText /> <span>{n.entry.name}</span>
@@ -593,7 +702,13 @@ export function SpaceView({
                   </li>
                 ) : (
                   <li key={n.kind === 'deck' ? `d${n.deck.id}` : n.entry.path}>
-                    <div className={styles.folderRow}>
+                    <div
+                      className={`${styles.folderRow} ${over === rowKey(n) ? styles.over : ''}`}
+                      {...carry(n.kind === 'deck' ? { kind: 'deck', id: n.deck.id } : { kind: 'folder', path: n.entry.path })}
+                      {...(n.kind === 'deck'
+                        ? landing(rowKey(n), (item) => combine(item, { kind: 'deck', id: n.deck.id }, m.path))
+                        : landing(rowKey(n), (item) => moveInto(item, n.entry.path)))}
+                    >
                     {n.kind === 'deck' ? (
                       <Button
                         variant="ghost"
@@ -683,6 +798,9 @@ export function SpaceView({
   return (
     <div
       className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
+      onContextMenu={(e) => {
+        if (!editing && !(e.target as HTMLElement).closest('input, textarea, [contenteditable]')) context.show(e, newMenu(folder))
+      }}
       onDragOver={(e) => {
         if (!carriesFiles(e)) return
         e.preventDefault()
@@ -701,6 +819,7 @@ export function SpaceView({
       }}
     >
       {dropping && <p className={styles.dropHint}>Drop to put it into this space</p>}
+      {context.menu}
       <div className={styles.toolbar} role="toolbar" aria-label={`Space of ${name}`}>
         <Button size="sm" disabled={due === 0} onClick={() => onStudyAll(allDecks.map((d) => d.id))} title="Study the cards due in all decks of this space">
           <GraduationCap /> Study{due > 0 ? ` (${due})` : ''}
@@ -737,6 +856,31 @@ export function SpaceView({
           </Button>
         )}
       </div>
+
+      {creating?.folder === folder && (
+        <form
+          className={styles.creating}
+          onSubmit={(e) => {
+            e.preventDefault()
+            void createIn(creating)
+          }}
+        >
+          <Input
+            autoFocus
+            value={creating.name}
+            placeholder={`Name of the ${creating.kind}`}
+            aria-label={`Name of the new ${creating.kind}`}
+            onChange={(e) => setCreating({ ...creating, name: e.target.value })}
+            onKeyDown={(e) => e.key === 'Escape' && setCreating(null)}
+          />
+          <Button type="submit" size="sm" disabled={!creating.name.trim()}>
+            Create
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setCreating(null)}>
+            Cancel
+          </Button>
+        </form>
+      )}
 
       {groups.length === 0 && <p className={styles.empty}>An empty space. Choose “Edit space” to add groups and modules.</p>}
 
@@ -832,7 +976,7 @@ export function SpaceView({
                         onDragEnd={endDrag}
                         dropProps={dropProps(m, group.id)}
                       >
-                        {body(m)}
+                        {editing ? body(m) : <div {...moduleMoves(m)}>{body(m)}</div>}
                       </DashboardBlock>
                     </div>
                   )

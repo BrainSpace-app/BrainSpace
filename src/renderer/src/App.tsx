@@ -555,6 +555,7 @@ export function App() {
         onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
         onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
         reloadDecks={reload}
+        onMoved={noteMoved}
         onForgetAll={(list) => forgetMany(route.path, list)}
         onFavorite={(on) => favorite(route.path, on)}
       />

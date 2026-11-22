@@ -39,6 +39,7 @@ export function FolderPage({
   onStudyAll = () => {},
   onStudyFolder = () => {},
   reloadDecks = () => Promise.resolve(),
+  onMoved = () => {},
   onForgetAll = () => {},
   version = 0,
   notify = () => {},
@@ -66,6 +67,8 @@ export function FolderPage({
   onStudyFolder?: (path: string, deckIds: number[]) => void
   /** Reads the decks again, after cards changed. */
   reloadDecks?: () => Promise<void>
+  /** A note, file or folder got a new path. */
+  onMoved?: (from: string, to: string) => void
   /** Makes all cards of these decks new again (asked first). */
   onForgetAll?: (decks: DeckInfo[]) => void
   version?: number
@@ -140,6 +143,7 @@ export function FolderPage({
           onStudyDeck={onStudy}
           onStudyFolder={onStudyFolder}
           onCardsChanged={() => void reloadDecks()}
+          onMoved={onMoved}
           onForgetAll={onForgetAll}
           onOpenDeck={onOpenDeck}
           onStudy={onStudy}
