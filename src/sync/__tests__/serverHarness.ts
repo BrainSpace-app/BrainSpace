@@ -4,9 +4,10 @@ import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// The real sync server (github.com/BrainSpace-app/BrainSpace-Server, the version in server-version.json) for tests.
-// They need its binary: BRAINSPACE_SYNC_SERVER names one (as the CI job does), else it is built with Go from a
-// checkout of the server's repository that BRAINSPACE_SERVER_SRC names, else the tests are skipped.
+// The real sync server (github.com/BrainSpace-app/BrainSpace-Server, the release in server-version.json) for tests.
+// They need its binary: BRAINSPACE_SYNC_SERVER names one (the CI job downloads it with scripts/sync-server.mjs), else
+// it is built with Go from a checkout of the server's repository that BRAINSPACE_SERVER_SRC names, else the tests are
+// skipped.
 
 const source = process.env.BRAINSPACE_SERVER_SRC
 const go = [process.env.GO, 'go', join(homedir(), 'sdk/go/bin/go')].find((candidate) => {

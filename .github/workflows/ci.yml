@@ -204,38 +204,22 @@ jobs:
           # counts against the account's storage; the release job has copied a tag's packages by then
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 3 || 1 }}
 
-  # the app against the real sync server, in the version server-version.json names (its own repository, where its
+  # the app against the real sync server, in the release server-version.json names (its own repository, where its
   # tests, licenses and Docker image are checked)
   server:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     name: sync server
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
+    container: node:24-trixie
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - name: Server version
-        id: server
-        run: |
-          echo "repository=$(jq -r .repository server-version.json)" >> "$GITHUB_OUTPUT"
-          echo "ref=$(jq -r .ref server-version.json)" >> "$GITHUB_OUTPUT"
-
-      # the server's repository is private for now: SERVER_REPO_TOKEN may read it
-      - uses: actions/checkout@v7
-        with:
-          repository: ${{ steps.server.outputs.repository }}
-          ref: ${{ steps.server.outputs.ref }}
-          token: ${{ secrets.SERVER_REPO_TOKEN || github.token }}
-          path: sync-server
-          persist-credentials: false
-
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: sync-server/go.mod
-          cache-dependency-path: sync-server/go.sum
 
       - uses: pnpm/action-setup@v6
 
@@ -248,9 +232,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: The app against the server
+        env:
+          # the server's repository is private for now: SERVER_REPO_TOKEN may read it
+          GH_TOKEN: ${{ secrets.SERVER_REPO_TOKEN || github.token }}
         run: |
-          (cd sync-server && go build -o "$RUNNER_TEMP/brainspace-sync" ./cmd/brainspace-sync)
-          BRAINSPACE_SYNC_SERVER="$RUNNER_TEMP/brainspace-sync" pnpm vitest run src/sync/__tests__/server.test.ts src/main/__tests__/syncServer.test.ts
+          server=$(node scripts/sync-server.mjs --to "$RUNNER_TEMP/sync-server")
+          BRAINSPACE_SYNC_SERVER="$server" pnpm vitest run src/sync/__tests__/server.test.ts src/main/__tests__/syncServer.test.ts
 
   check:
     name: Check

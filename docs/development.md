@@ -72,6 +72,7 @@ architecture, and no better-sqlite3 or other Node addon (only the tests use bett
 check and the binary check on Linux x64, Windows x64 and macOS arm64. A tag `v<version>` or a manual run does the same on
 Linux, Windows and macOS, each on x64 and arm64. A tag (it must match `version` in package.json, which
 electrobun.config.ts uses too) also creates a GitHub release with the packages.
+The job `sync server` runs the app's server tests against the sync server release `server-version.json` names.
 A pull request that only changes documentation skips the build, and the job `Check` reports the result in every case.
 pnpm's version is pinned by `packageManager` in package.json; Bun comes with Electrobun (in `~/.hutch`).
 
@@ -103,12 +104,14 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `transport.ts` - what a sync target must do; `files.ts` - a target made of files; `folder.ts`, `webdav.ts` - where
     the files are; `server.ts` - BrainSpace's sync server as a target, and sharing; `crypto.ts` - end-to-end
     encryption with WebCrypto
-- `server-version.json` - the version of the sync server ([BrainSpace-Server](https://github.com/BrainSpace-app/BrainSpace-Server), its own repository) the app
+- `server-version.json` - the release of the sync server ([BrainSpace-Server](https://github.com/BrainSpace-app/BrainSpace-Server), its own repository) the app
   is tested against. `pnpm test` runs the app against the real server when `BRAINSPACE_SYNC_SERVER` names its binary,
   or `BRAINSPACE_SERVER_SRC` a checkout of that repository and Go is installed (`src/sync/__tests__/serverHarness.ts`).
-  The app speaks the server's API version `SERVER_API` (`src/sync/server.ts`) and uses an optional ability only when
-  the server lists it in `features`; a change that needs the server goes to its repository first, then this file
-  gets its version
+  `node scripts/sync-server.mjs` downloads the release's Linux binary and prints its path (with `gh` signed in, or
+  `GH_TOKEN`, while that repository is private):
+  `BRAINSPACE_SYNC_SERVER=$(node scripts/sync-server.mjs) pnpm test`. The app speaks the server's API version
+  `SERVER_API` (`src/sync/server.ts`) and uses an optional ability only when the server lists it in `features`; a
+  change that needs the server goes to its repository first and into a release, then this file gets its version
 - `src/renderer/src/theme.css` - the look the app shares with the sync server's sign-in pages: colors, type, controls
   and panels (`styles.css` imports it). The server is built with copies of it and of `resources/icon.svg`; after
   changing either, update them there (`scripts/update-assets.sh` in the server's repository). Styles that only the
