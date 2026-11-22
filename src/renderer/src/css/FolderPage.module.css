@@ -67,3 +67,18 @@
 .folder {
   font-weight: 600;
 }
+
+.stats {
+  display: grid;
+  gap: 1rem;
+  padding: 1.2rem 1.4rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--surface);
+}
+
+.stats h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}

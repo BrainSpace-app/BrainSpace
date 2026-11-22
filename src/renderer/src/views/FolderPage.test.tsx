@@ -67,7 +67,7 @@ it('lists everything in the folder as one tree, and says how much there is', asy
   await show('Spanish')
   expect(host.querySelector('h1')?.textContent).toContain('Spanish')
   expect(host.textContent).toContain('2 decks · 2 notes · 1 folder')
-  expect(lines()).toEqual(['Week 1', 'Verbs', 'Nouns', 'Grammar', 'Tenses'])
+  expect(lines()).toEqual(['Grammar', 'Tenses', 'Week 1', 'Verbs', 'Nouns'])
 })
 
 it('opens a deck, a note or a folder from its line', async () => {
@@ -84,4 +84,21 @@ it('opens a deck, a note or a folder from its line', async () => {
 it('says so when the folder is gone', async () => {
   await show('Gone')
   expect(host.textContent).toContain('This folder does not exist any more.')
+})
+
+it('shows the numbers of all the decks in it', async () => {
+  await show('Spanish')
+  const stats = host.querySelector('[aria-label="Statistics"]')!
+  const tiles = [...stats.querySelectorAll('.tile')].map((t) => [t.querySelector('.tile-label')?.textContent, t.querySelector('.tile-value')?.textContent])
+  expect(tiles).toEqual([
+    ['Decks', '2'],
+    ['Cards', '0'],
+    ['Due today', '4'],
+    ['Known', '0%']
+  ])
+})
+
+it('shows no statistics for a folder without decks', async () => {
+  await show('Spanish/Week 1')
+  expect(host.querySelector('[aria-label="Statistics"]')).toBeNull()
 })

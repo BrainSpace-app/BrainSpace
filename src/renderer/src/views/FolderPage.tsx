@@ -1,9 +1,10 @@
 import { FileText, Folder } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { contentTree, countContent, findFolderNode, type ContentNode } from '../../../shared/folders'
+import { contentTree, countContent, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
 import { noteName, type NoteEntry } from '../../../shared/notes'
-import { QueueCounts, QueueCountsHeader } from '../components/CountChips'
+import { Tile, ProgressBar, knownShare } from '../components/Charts'
+import { CountChips, QueueCounts, QueueCountsHeader } from '../components/CountChips'
 import { DeckIcon } from '../components/ui'
 import { onNotesChanged } from '../noteSession'
 import { plural } from '../util'
@@ -62,6 +63,7 @@ export function FolderPage({
     counts.folders ? plural(counts.folders, 'folder') : ''
   ].filter(Boolean)
   const lines = flatten(folder.children)
+  const stats = folderStats(folder.children)
 
   return (
     <div className="page wide">
@@ -73,6 +75,19 @@ export function FolderPage({
           <p className="muted">{summary.length ? summary.join(' · ') : 'Empty'}</p>
         </div>
       </header>
+      {counts.decks > 0 && (
+        <section className={styles.stats} aria-label="Statistics">
+          <h2>Statistics</h2>
+          <div className="tiles">
+            <Tile label="Decks" value={counts.decks} />
+            <Tile label="Cards" value={stats.cards} />
+            <Tile label="Due today" value={stats.counts.new + stats.counts.learning + stats.counts.review} hint="new, learning and due cards together" />
+            <Tile label="Known" value={`${knownShare(stats.progress)}%`} tone="review" hint="share of cards that are young or mature" />
+          </div>
+          <CountChips counts={stats.counts} />
+          <ProgressBar progress={stats.progress} legend />
+        </section>
+      )}
       {lines.length === 0 ? (
         <p className="muted">Nothing in this folder yet. Drag decks and notes into it in the sidebar, or use the buttons at its foot.</p>
       ) : (

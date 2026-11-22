@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
-import { contentTree, countContent, findFolder, findFolderNode, type ContentNode } from './folders'
+import { contentTree, countContent, findFolder, findFolderNode, folderStats, type ContentNode } from './folders'
 import type { NoteEntry } from './notes'
 
 const deck = (id: number, name: string, parentId: number | null = null, folderPath: string | null = null): DeckInfo => ({
@@ -65,7 +65,7 @@ describe('folders', () => {
     const tree = contentTree(filed, notes)
     expect(findFolderNode(tree, 'Missing')).toBeUndefined()
     const week = findFolderNode(tree, 'Chemistry/Week 1')!
-    expect(shape(week.children)).toEqual(['note Atoms', ['deck Reactions', [['deck Substitution', [['deck SN2', []]]]]]])
+    expect(shape(week.children)).toEqual([['deck Reactions', [['deck Substitution', [['deck SN2', []]]]]], 'note Atoms'])
     expect(countContent(week.children)).toEqual({ decks: 3, notes: 1, folders: 0 })
     expect(countContent(findFolderNode(tree, 'Chemistry')!.children)).toEqual({ decks: 3, notes: 2, folders: 1 })
   })
@@ -86,13 +86,49 @@ describe('folders', () => {
       [
         'folder Chemistry',
         [
-          ['folder Week 1', ['note Atoms', ['deck Reactions', [['deck Substitution', [['deck SN2', []]]]]]]],
+          ['folder Week 1', [['deck Reactions', [['deck Substitution', [['deck SN2', []]]]]], 'note Atoms']],
           'note Cheat sheet'
         ]
       ],
       'note Inbox'
     ])
     expect(notes[0].kind === 'folder' && notes[0].children[0].kind === 'folder' && notes[0].children[0].children).toHaveLength(1)
+  })
+
+  it('adds up the numbers of the decks below a folder, subdecks counted once through their deck', () => {
+    const counted = decks.map((d) => ({
+      ...d,
+      folderPath: d.id <= 2 ? 'Chemistry' : null,
+      total: d.id * 10,
+      counts: { new: d.id, learning: 1, review: 2 },
+      progress: { new: d.id, learning: 0, young: 1, mature: 0, suspended: 0 }
+    }))
+    const folder = findFolderNode(contentTree(counted, notes), 'Chemistry')!
+    expect(folderStats(folder.children)).toEqual({
+      cards: 30,
+      counts: { new: 3, learning: 2, review: 4 },
+      progress: { new: 3, learning: 0, young: 2, mature: 0, suspended: 0 }
+    })
+  })
+
+  it('lists decks, folders and notes in groups, each alphabetically, at every level', () => {
+    const many: DeckInfo[] = [deck(1, 'zebra'), deck(2, 'Apple'), deck(3, 'deck 10'), deck(4, 'deck 2'), deck(5, 'sub b', 2), deck(6, 'Sub a', 2)]
+    const mixed: NoteEntry[] = [
+      { kind: 'note', path: 'b.md', name: 'b' },
+      { kind: 'folder', path: 'Y', name: 'Y', children: [{ kind: 'note', path: 'Y/z.md', name: 'z' }, { kind: 'note', path: 'Y/A.md', name: 'A' }] },
+      { kind: 'note', path: 'A.md', name: 'A' },
+      { kind: 'folder', path: 'x', name: 'x', children: [] }
+    ]
+    expect(shape(contentTree(many, mixed))).toEqual([
+      ['deck Apple', [['deck Sub a', []], ['deck sub b', []]]],
+      ['deck deck 2', []],
+      ['deck deck 10', []],
+      ['deck zebra', []],
+      ['folder x', []],
+      ['folder Y', ['note A', 'note z']],
+      'note A',
+      'note b'
+    ])
   })
 
   it('keeps decks visible at the top when their folder is missing', () => {
