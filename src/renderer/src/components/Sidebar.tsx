@@ -7,6 +7,7 @@ import { keys } from '../platform'
 import { PluginNavSection } from '../plugins/slots'
 import { errorMessage, previewText, type Notify } from '../util'
 import { ContentTree } from './ContentTree'
+import { CreateButtons } from './CreateButtons'
 import { QueueCounts } from './CountChips'
 import { GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, SearchIcon } from './Icons'
 import { DeckIcon } from './ui'
@@ -79,6 +80,9 @@ export function Sidebar({
   const [cards, setCards] = useState<CardRecord[]>([])
   const [notes, setNotes] = useState<NoteMatch[]>([])
   const searchInput = useRef<HTMLInputElement>(null)
+  const [deckClicks, setDeckClicks] = useState(0)
+  const [noteClicks, setNoteClicks] = useState(0)
+  const [folderClicks, setFolderClicks] = useState(0)
 
   useEffect(() => {
     if (!searchRequest) return
@@ -213,12 +217,22 @@ export function Sidebar({
             onShareDeck={onShareDeck}
             reload={reload}
             notify={notify}
-            newDeckRequest={newDeckRequest}
+            newDeckRequest={newDeckRequest + deckClicks}
+            newNoteRequest={noteClicks}
+            newFolderRequest={folderClicks}
           />
         </nav>
       )}
 
       <PluginNavSection active={activePluginPage} onOpen={onOpenPluginPage} />
+
+      {!q && (
+        <CreateButtons
+          onDeck={() => setDeckClicks((n) => n + 1)}
+          onNote={() => setNoteClicks((n) => n + 1)}
+          onFolder={() => setFolderClicks((n) => n + 1)}
+        />
+      )}
 
       <div className="sidebar-foot">
         <button className="tree-row" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">

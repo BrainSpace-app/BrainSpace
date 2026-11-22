@@ -51,7 +51,9 @@ export function ContentTree({
   onShareDeck,
   reload,
   notify,
-  newDeckRequest
+  newDeckRequest,
+  newNoteRequest = 0,
+  newFolderRequest = 0
 }: {
   decks: DeckInfo[]
   activeDeckId: number | null | undefined
@@ -68,6 +70,10 @@ export function ContentTree({
   notify: Notify
   /** Bumped by the menu's New Deck… */
   newDeckRequest: number
+  /** Bumped by the sidebar's New note button. */
+  newNoteRequest?: number
+  /** Bumped by the sidebar's New folder button. */
+  newFolderRequest?: number
 }) {
   const [notes, setNotes] = useState<NoteEntry[]>([])
   const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
@@ -96,6 +102,10 @@ export function ContentTree({
 
   const openTopDeckForm = useCallback(() => setEditing({ kind: 'deck', parentId: null }), [])
   useRequest(newDeckRequest, openTopDeckForm)
+  const openTopNoteForm = useCallback(() => setEditing({ kind: 'note', folder: '' }), [])
+  useRequest(newNoteRequest, openTopNoteForm)
+  const openTopFolderForm = useCallback(() => setEditing({ kind: 'folder', folder: '' }), [])
+  useRequest(newFolderRequest, openTopFolderForm)
 
   const toggleDecks = useCallback(
     (ids: number[], open: boolean): void =>
@@ -427,26 +437,6 @@ export function ContentTree({
       <div className={`${styles.label} ${dropTarget === 'top' ? styles.dropTop : ''}`} onDragEnd={endDrag} {...dropProps('top')}>
         <span>Contents</span>
         <span className={styles.labelActions}>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className={styles.add}>
-                <Plus /> Add
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              onCloseAutoFocus={(e) => {
-                if (!picked.current) return
-                e.preventDefault()
-                picked.current()
-                picked.current = null
-              }}
-            >
-              <DropdownMenuItem onSelect={() => (picked.current = () => startDeck(null))}>New deck</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => (picked.current = () => startNote('note', ''))}>New note</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => (picked.current = () => startNote('folder', ''))}>New folder</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
           <QueueCountsHeader />
         </span>
       </div>

@@ -159,7 +159,13 @@ const drag = (target: Element, type: 'dragstart' | 'dragover' | 'drop'): void =>
 }
 
 async function showTree(
-  opts: { activeDeckId?: number | null; activeNote?: string | null; newDeckRequest?: number } = {}
+  opts: {
+    activeDeckId?: number | null
+    activeNote?: string | null
+    newDeckRequest?: number
+    newNoteRequest?: number
+    newFolderRequest?: number
+  } = {}
 ) {
   const onOpenDeck = vi.fn()
   const onOpenNote = vi.fn()
@@ -184,6 +190,8 @@ async function showTree(
           }}
           notify={vi.fn()}
           newDeckRequest={opts.newDeckRequest ?? 0}
+          newNoteRequest={opts.newNoteRequest ?? 0}
+          newFolderRequest={opts.newFolderRequest ?? 0}
         />
       )
     })
@@ -213,6 +221,16 @@ async function submitName(name: string): Promise<void> {
 }
 
 describe('ContentTree', () => {
+  it.each(['newDeckRequest', 'newNoteRequest', 'newFolderRequest'] as const)('opens a name field at the top when %s goes up', async (request) => {
+    const opts: { newDeckRequest?: number; newNoteRequest?: number; newFolderRequest?: number } = { [request]: 0 }
+    const { rerender } = await showTree(opts)
+    expect(host.querySelector('form input')).toBeNull()
+    opts[request] = 1
+    rerender()
+    await settle()
+    expect(host.querySelector('form input')).not.toBeNull()
+  })
+
   it('shows unfiled decks, folders and notes in one tree', async () => {
     await showTree()
     expect(rows()).toEqual(['Cells', 'Neuroscience', 'Spanish', 'Inbox'])
