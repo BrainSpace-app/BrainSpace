@@ -78,10 +78,6 @@ describe('windowShortcut', () => {
     expect(windowShortcut(press('F11'), 'darwin')).toBe(null)
     expect(windowShortcut(press('n', { ctrlKey: true }), 'darwin')).toBe(null)
   })
-
-  it('leaves out the dialog mode, which is macOS only', () => {
-    expect(linux(press('D', { ctrlKey: true, shiftKey: true }))).toBe(null)
-  })
 })
 
 describe('allowedWindowAction', () => {

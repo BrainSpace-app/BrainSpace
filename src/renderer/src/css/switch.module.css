@@ -1,35 +1,27 @@
-@layer chatBase, chatControls, chatElements, chatViews;
-@layer chatControls.base, chatControls.composed;
-
-@layer chatControls.base {
-.switch {
+.switchRoot {
   display: inline-flex;
-  flex-shrink: 0;
   align-items: center;
-  width: 2rem;
-  height: 1.15rem;
-  appearance: none;
-  padding: 0;
+  flex-shrink: 0;
+  width: 2.3rem;
+  height: 1.3rem;
+  padding: 2px;
   border: 1px solid transparent;
-  border-radius: 66.6rem;
-  background-color: color-mix(in srgb, var(--muted) 45%, var(--border));
-  cursor: pointer;
-  outline: none;
-  transition: background-color .15s, box-shadow .15s;
-  &[data-state=checked] { background-color: var(--accent); }
-  &:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }
-  &:disabled { cursor: not-allowed; opacity: 0.5; }
+  border-radius: 999px;
+  background: var(--border);
+  transition: background 120ms;
 }
-
+.switchRoot[data-state='checked'] { background: var(--accent); }
+.switchRoot:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.switchRoot:disabled { opacity: 0.5; cursor: not-allowed; }
 .thumb {
-  display: block;
-  width: 1rem;
-  height: 1rem;
-  border-radius: 66.6rem;
-  background-color: var(--surface);
-  pointer-events: none;
-  transition: transform .15s;
-  &[data-state=checked] { transform: translateX(calc(100% - 2px)); }
-  &[data-state=unchecked] { transform: translateX(0); }
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: var(--light-surface);
+  box-shadow: var(--shadow);
+  transition: transform 120ms;
 }
+.thumb[data-state='checked'] { transform: translateX(1rem); }
+@media (prefers-reduced-motion: reduce) {
+  .switchRoot, .thumb { transition: none; }
 }

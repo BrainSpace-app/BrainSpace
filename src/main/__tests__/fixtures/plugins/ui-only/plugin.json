@@ -1,0 +1,1 @@
+{ "id": "ui-only", "name": "UI only", "version": "1.0.0", "ui": "ui/module.js", "extends": ["nav"] }

@@ -1,0 +1,165 @@
+import type { ReactNode } from 'react'
+import type { BrainSpaceApi } from './api'
+import type { CardRecord, DeckInfo } from './api'
+
+// What a plug-in's window module (manifest `ui`) gets and can register. The module is built as one script (an IIFE that sets
+// the global `BrainSpacePlugin`, with React taken from the app: `react`, `react/jsx-runtime` and `react-dom` are globals
+// of `window.__brainspaceHost`). The app loads the scripts one after the other, reads `BrainSpacePlugin.activate`,
+// and calls it with a `PluginUiApi`. Everything it registers must be declared in the manifest's `extends`; the app
+// shows each registered part inside an error boundary, so a part that throws is left out and reported, and the window
+// carries on. Types only: no code of the app is imported by a plug-in through this file.
+
+export type Notify = (message: string, kind?: 'ok' | 'error', undo?: () => Promise<void>) => void
+
+/** The app, as the plug-in's parts see it. */
+export interface PluginHost {
+  decks: DeckInfo[]
+  /** The deck that is open, or null (all decks, a note, settings). */
+  deck: DeckInfo | null
+  notify: Notify
+  /** Reloads the decks and what shows them. */
+  reload(): Promise<void>
+  openDeck(id: number | null): void
+  /** Opens the app's own study page for a deck. */
+  study(id: number): void
+  /** Opens one of the plug-in's pages (registered with `register.page`). */
+  openPage(pageId: string, params?: Record<string, unknown>): void
+  /** Leaves a plug-in's page: back to the deck. */
+  closePage(): void
+  /** Opens one of the plug-in's panels, giving it a request (e.g. "ask about this deck"). */
+  openPanel(panelId: string, request?: unknown): void
+  closePanel(): void
+  openSettings(): void
+  /** The window buttons (Linux, where the app draws its own title bar) for a panel that covers the top bar; else undefined. */
+  windowControls: ReactNode | undefined
+}
+
+export interface PageProps {
+  host: PluginHost
+  params: Record<string, unknown>
+}
+
+export interface PanelProps {
+  host: PluginHost
+  /** The latest request from `openPanel`, null when opened without one; `requestId` changes with each. */
+  request: unknown
+  requestId: number
+  close(): void
+}
+
+export interface PluginPage {
+  id: string
+  title: string
+  icon?: ReactNode
+  render(props: PageProps): ReactNode
+}
+
+/** An entry in the sidebar that opens one of the plug-in's pages. */
+export interface PluginNav {
+  id: string
+  label: string
+  icon?: ReactNode
+  pageId: string
+  params?: Record<string, unknown>
+}
+
+export interface PluginPanel {
+  id: string
+  title: string
+  /** The icon of the button in the top bar that opens it. */
+  icon: ReactNode
+  render(props: PanelProps): ReactNode
+}
+
+export interface PluginDashboardBlock {
+  id: string
+  title: string
+  render(props: { host: PluginHost; deck: DeckInfo | null }): ReactNode
+}
+
+/** A button among the deck dashboard's actions (like Study). */
+export interface PluginDeckAction {
+  id: string
+  label: string
+  icon?: ReactNode
+  title?: string
+  /** Shown for this deck (null: all decks); default: always. */
+  visible?(deck: DeckInfo | null): boolean
+  disabled?(deck: DeckInfo | null): boolean
+  onClick(deck: DeckInfo | null, host: PluginHost): void
+}
+
+export interface PluginDeckMenuItem {
+  id: string
+  label: string
+  visible?(deck: DeckInfo): boolean
+  onClick(deck: DeckInfo, host: PluginHost): void
+}
+
+export interface PluginCardMenuItem {
+  id: string
+  label: string
+  onClick(card: CardRecord, host: PluginHost): void
+}
+
+/** The card editor's text, as a toolbar tool sees it. */
+export interface EditorHandle {
+  selectedText(): string
+  replaceSelection(text: string): void
+  /** Inserts HTML (sanitized by the editor like any card content) at the cursor. */
+  insertHtml(html: string): void
+}
+
+export interface PluginEditorTool {
+  id: string
+  label: string
+  icon: ReactNode
+  run(editor: EditorHandle, host: PluginHost): void | Promise<void>
+}
+
+/** Changes how a card's side is shown; returns HTML (sanitized afterwards). Must be fast and must not throw. */
+export type PluginCardRenderer = (html: string, context: { side: 'front' | 'back'; cardId: number | null }) => string
+
+export interface PluginSettingsSection {
+  id: string
+  title: string
+  render(props: { host: PluginHost }): ReactNode
+}
+
+export interface PluginRegistrations {
+  page(page: PluginPage): void
+  nav(nav: PluginNav): void
+  panel(panel: PluginPanel): void
+  dashboardBlock(block: PluginDashboardBlock): void
+  deckAction(action: PluginDeckAction): void
+  deckMenu(item: PluginDeckMenuItem): void
+  cardMenu(item: PluginCardMenuItem): void
+  editorTool(tool: PluginEditorTool): void
+  cardRenderer(render: PluginCardRenderer): void
+  settings(section: PluginSettingsSection): void
+}
+
+export interface PluginUiApi {
+  id: string
+  version: string
+  /** Calls a function of the plug-in's script; rejects with its error. */
+  call<T = unknown>(name: string, ...args: unknown[]): Promise<T>
+  /** What the plug-in's script tells the window (`backend.emit`). */
+  on(event: string, handler: (payload: unknown) => void): () => void
+  /** The app's own API (`window.api`). */
+  app: BrainSpaceApi
+  /** The plug-in's settings, without those whose name starts with "_" (kept by the script only). */
+  settings: {
+    all(): Promise<Record<string, unknown>>
+    set(key: string, value: unknown): Promise<void>
+  }
+  /** The base of the addresses of the plug-in's uploaded files and what it serves, see src/main/mediaServer.ts. */
+  fileUrl(name: string): Promise<string>
+  uploadUrl(): Promise<string>
+  register: PluginRegistrations
+}
+
+/** What a plug-in's script exports to the app as `BrainSpacePlugin`. */
+export interface PluginModule {
+  activate(api: PluginUiApi): void | Promise<void>
+}

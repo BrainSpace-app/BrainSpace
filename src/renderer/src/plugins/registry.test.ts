@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from 'vitest'
+import { Registry, registrationsFor } from './registry'
+
+const page = { id: 'main', title: 'Main', render: () => null }
+
+describe('the plug-in registry', () => {
+  it('keeps what each plug-in registered and removes one plug-in’s parts only', () => {
+    const registry = new Registry()
+    registrationsFor('a', ['page', 'deck.menu'], registry).page(page)
+    registrationsFor('a', ['page', 'deck.menu'], registry).deckMenu({ id: 'm', label: 'Do', onClick: () => {} })
+    registrationsFor('b', ['page'], registry).page(page)
+    expect(registry.get('page').map((c) => c.pluginId)).toEqual(['a', 'b'])
+    expect(registry.has('a')).toBe(true)
+
+    registry.removePlugin('a')
+    expect(registry.get('page').map((c) => c.pluginId)).toEqual(['b'])
+    expect(registry.get('deckMenu')).toEqual([])
+    expect(registry.has('a')).toBe(false)
+  })
+
+  it('rejects a part of the app the plug-in did not declare', () => {
+    const registry = new Registry()
+    const register = registrationsFor('a', ['page'], registry)
+    expect(() => register.panel({ id: 'p', title: 'P', icon: null, render: () => null })).toThrow(/panel/)
+    expect(() => register.cardRenderer((html) => html)).toThrow(/card\.render/)
+    expect(registry.get('panel')).toEqual([])
+  })
+
+  it('maps each registration to its extension point', () => {
+    const registry = new Registry()
+    const register = registrationsFor(
+      'a',
+      ['nav', 'dashboard.block', 'deck.action', 'card.menu', 'editor.toolbar', 'card.render', 'settings'],
+      registry
+    )
+    register.nav({ id: 'n', label: 'N', pageId: 'main' })
+    register.dashboardBlock({ id: 'b', title: 'B', render: () => null })
+    register.deckAction({ id: 'd', label: 'D', onClick: () => {} })
+    register.cardMenu({ id: 'c', label: 'C', onClick: () => {} })
+    register.editorTool({ id: 'e', label: 'E', icon: null, run: () => {} })
+    register.cardRenderer((html) => html)
+    register.settings({ id: 's', title: 'S', render: () => null })
+    for (const kind of ['nav', 'dashboardBlock', 'deckAction', 'cardMenu', 'editorTool', 'cardRenderer', 'settings'] as const) {
+      expect(registry.get(kind)).toHaveLength(1)
+    }
+  })
+
+  it('rejects malformed and duplicate registrations', () => {
+    const registry = new Registry()
+    const register = registrationsFor('a', ['page'], registry)
+    expect(() => register.page({ id: 'x' } as never)).toThrow(/needs id/)
+    register.page(page)
+    expect(() => register.page(page)).toThrow(/twice/)
+  })
+
+  it('tells listeners about changes, with a new list each time', () => {
+    const registry = new Registry()
+    const listener = vi.fn()
+    registry.subscribe(listener)
+    const before = registry.get('page')
+    registrationsFor('a', ['page'], registry).page(page)
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(registry.get('page')).not.toBe(before)
+    expect(before).toEqual([])
+    registry.removePlugin('a')
+    expect(listener).toHaveBeenCalledTimes(2)
+    registry.removePlugin('a')
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
+})

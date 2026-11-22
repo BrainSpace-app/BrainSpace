@@ -1,14 +1,13 @@
 import { randomBytes } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { basename, extname, join } from 'node:path'
-import { CHAT_FILE_BYTES } from '../shared/chat'
-import { removePendingFile, storePendingFile } from './chatFiles'
-import { safeMediaName, type MediaStore } from './media'
+import { extname } from 'node:path'
+import type { MediaStore } from './media'
 
 // Card images are files in the media folder. The window loads them from this small server on 127.0.0.1,
 // at http://127.0.0.1:<port>/<token>/<file name>. The token is new on every start, so other programs on the
-// computer, and web pages in a browser, cannot guess the addresses.
+// computer, and web pages in a browser, cannot guess the addresses. Plug-ins' window modules and files are served
+// here too, under /plugin/<id>/ (specs/plugins.md).
 
 const TYPES: Record<string, string> = {
   '.png': 'image/png',
@@ -21,57 +20,120 @@ const TYPES: Record<string, string> = {
   '.bmp': 'image/bmp'
 }
 
+const PLUGIN_TYPES: Record<string, string> = {
+  ...TYPES,
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.map': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
+  '.pdf': 'application/pdf',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.webm': 'audio/webm',
+  '.mp4': 'video/mp4'
+}
+
+/** The biggest file a plug-in takes in one upload. */
+export const PLUGIN_UPLOAD_BYTES = 100 * 1024 * 1024
+
+/** What the plug-in manager offers the server (an interface, so that the server needs no manager). */
+export interface PluginRoutes {
+  /** A file of a plug-in's window module (its script or styles), when the plug-in is on. */
+  uiFile(id: string, file: string): string | null
+  /** The plug-in's script takes a file; its answer goes back to the window. */
+  upload(id: string, body: Uint8Array): Promise<unknown>
+  removeUpload(id: string, name: string): Promise<void>
+  /** A file in the plug-in's folder of files. */
+  dataFile(id: string, name: string): string | null
+}
+
 export interface MediaServer {
   /** Where the files are served, without a trailing slash; see `mediaUrl`. */
   base: string
   close(): Promise<void>
 }
 
-/** Drains an oversized body rather than dropping the socket, so the window can read the error. */
-async function uploadChatFile(req: IncomingMessage, res: ServerResponse, dir: string): Promise<void> {
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/** The body, or null when it is bigger than the cap; an oversized body is drained so that the window can read the error. */
+async function readBody(req: IncomingMessage, cap: number): Promise<Buffer | null> {
   const chunks: Buffer[] = []
   let size = 0
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length
+    if (size <= cap) chunks.push(chunk)
+  }
+  return size > cap ? null : Buffer.concat(chunks)
+}
+
+async function uploadToPlugin(req: IncomingMessage, res: ServerResponse, plugins: PluginRoutes, id: string): Promise<void> {
   try {
-    for await (const chunk of req as AsyncIterable<Buffer>) {
-      size += chunk.length
-      if (size <= CHAT_FILE_BYTES.pdf.max) chunks.push(chunk)
-    }
-    if (size > CHAT_FILE_BYTES.pdf.max) return void res.writeHead(413).end(CHAT_FILE_BYTES.pdf.tooLarge)
-    const stored = await storePendingFile(dir, Buffer.concat(chunks))
-    res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify(stored))
+    const body = await readBody(req, PLUGIN_UPLOAD_BYTES)
+    if (!body) return void res.writeHead(413).end('The file is larger than 100 MB.')
+    const answer = await plugins.upload(id, body)
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer ?? null))
   } catch (e) {
-    res.writeHead(400).end(e instanceof Error ? e.message : 'The file could not be stored.')
+    res.writeHead(400).end(errorText(e))
   }
 }
 
+function sendFile(res: ServerResponse, file: string | null, types: Record<string, string>, cache: string): void {
+  if (!file || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end()
+  res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache })
+  createReadStream(file).pipe(res)
+}
+
+/** The plug-in routes after the token: plugin/<id>/ui/<file…>, plugin/<id>/upload, plugin/<id>/files/<name>. */
+function pluginRoute(req: IncomingMessage, res: ServerResponse, rest: string[], plugins: PluginRoutes | undefined): void {
+  if (!plugins) return void res.writeHead(404).end()
+  let parts: string[]
+  try {
+    parts = rest.slice(1).map(decodeURIComponent)
+  } catch {
+    return void res.writeHead(404).end()
+  }
+  const [id, kind, ...path] = parts
+  if (req.method === 'OPTIONS') {
+    return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, DELETE', 'Access-Control-Allow-Headers': 'Content-Type' }).end()
+  }
+  try {
+    if (kind === 'ui' && req.method === 'GET' && path.length) return sendFile(res, plugins.uiFile(id, path.join('/')), PLUGIN_TYPES, 'no-cache')
+    if (kind === 'upload' && req.method === 'POST' && !path.length) return void uploadToPlugin(req, res, plugins, id)
+    if (kind === 'files' && path.length === 1) {
+      if (req.method === 'GET') return sendFile(res, plugins.dataFile(id, path[0]), PLUGIN_TYPES, 'private, max-age=3600')
+      if (req.method === 'DELETE') {
+        return void plugins.removeUpload(id, path[0]).then(
+          () => res.writeHead(204).end(),
+          (e: unknown) => res.writeHead(400).end(errorText(e))
+        )
+      }
+    }
+  } catch (e) {
+    return void res.writeHead(400).end(errorText(e))
+  }
+  res.writeHead(404).end()
+}
+
 /** `noteFile` gives where a path in the notes folder is on disk (it throws for a path outside it). */
-export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string): Promise<MediaServer> {
-  const chatFiles = join(media.dir, 'chat-files')
+export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes): Promise<MediaServer> {
   const token = randomBytes(18).toString('base64url')
   const server: Server = createServer((req, res) => {
     // readable by the window's own scripts too, e.g. to scale images down for the study sheet
     res.setHeader('Access-Control-Allow-Origin', '*')
     const [, first, ...rest] = (req.url ?? '').split('?')[0].split('/')
-    if (first === token && rest[0] === 'chat') {
-      if (req.method === 'OPTIONS') return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST, DELETE', 'Access-Control-Allow-Headers': 'Content-Type' }).end()
-      if (req.method === 'POST' && rest.length === 1) return void uploadChatFile(req, res, chatFiles)
-    }
+    if (first === token && rest[0] === 'plugin' && rest.length >= 3) return pluginRoute(req, res, rest, plugins)
     let file: string | null = null
     try {
       if (first === token && rest.length === 1) file = media.path(decodeURIComponent(rest[0]))
-      if (first === token && rest.length === 2 && rest[0] === 'chat') {
-        const name = safeMediaName(decodeURIComponent(rest[1]))
-        if (name) file = join(chatFiles, name)
-      }
       // only the images of the notes folder, never the notes themselves
       if (first === token && rest.length >= 2 && rest[0] === 'notes' && noteFile && TYPES[extname(rest.at(-1)!).toLowerCase()])
         file = noteFile(rest.slice(1).map(decodeURIComponent).join('/'))
     } catch {
       // malformed escape sequence, or a path outside the notes folder
-    }
-    if (req.method === 'DELETE' && file && rest[0] === 'chat' && rest.length === 2) {
-      removePendingFile(chatFiles, basename(file))
-      return void res.writeHead(204).end()
     }
     if (req.method !== 'GET' || !file || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end()
     res.writeHead(200, {

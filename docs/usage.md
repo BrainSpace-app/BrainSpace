@@ -1,26 +1,5 @@
 # Using BrainSpace
 
-## Study assistant
-
-The assistant runs [Claude Code](https://code.claude.com/docs/en/setup) through the Claude Agent SDK
-(`@anthropic-ai/claude-agent-sdk`). Install Claude Code yourself and run `claude` once in a terminal to sign in with
-your Claude subscription; BrainSpace finds it on `PATH` (or at the path set in Settings › Study assistant), never
-installs or updates it, has no sign-in of its own and stores no credentials. `ANTHROPIC_API_KEY` and
-`ANTHROPIC_AUTH_TOKEN`, provider routing overrides, and parent Claude Code session variables are removed from the child environment so it uses the subscription.
-
-- Type `@` in the message box (or use its @ button) to search and attach decks and cards. Choose a result with the arrow keys and Enter; Escape closes the picker. References appear as removable chips.
-- Attach images and PDFs with the + button, by pasting, or by dragging them onto the composer. PNG, JPEG, GIF, WebP, and PDF are supported: up to 5 files per message, 5 MiB per image, 20 MiB per PDF, and 20 MiB total. A conversation holds at most 100 PDF pages, and password-protected PDFs are refused. You can send a file with or without a question. Files stay with the saved conversation and are removed when you delete it; files in an unsent draft are removed after 24 hours; originals stay untouched.
-- Your messages, attached files, and the decks and cards Claude reads to answer them are sent to Anthropic; your subscription's
-  usage limits apply.
-- Claude gets only BrainSpace's tools, from an MCP server inside the app (no port, no token): no shell, files, web,
-  plugins or settings, in an empty folder of its own (`assistant/` in the data folder). Reading decks and cards and
-  adding cards run right away; editing, moving, pausing or deleting cards or decks, changing deck options and
-  recording study ratings show a preview first and only happen when you accept it. Changes to many cards come as one
-  step (`update_cards`): one preview to accept, one "Updated 82 cards" with the cards to unfold, the ones it could not
-  change listed with why, and one Undo for all of them.
-- Conversations are stored in the database (`chat_conversations`, `chat_messages`); delete one from its ⋯ menu in
-  the Assistant.
-
 
 ## Studying and editing
 
@@ -33,14 +12,14 @@ Card types (`src/shared/cardTypes.ts`): besides its front and back, a card can h
 true/false, matching, cloze (gaps written `{{answer}}`), ordering, typed answer and reversed (the back is asked, the front is the answer). They are edited in the card
 editor and in Add cards (Advanced), by hand or with "Suggest with AI"; with "Automatically add other card types" switched on in Add
 cards, AI makes them for each card added, to review afterwards if you like. Through MCP, `add_cards` and
-`update_card` and `update_cards` take `variants`. The MCP server's instructions and the study assistant explain to the AI why card types
+`update_card` and `update_cards` take `variants`. The MCP server's instructions explain to the AI why card types
 help, which type suits which knowledge, how to add them through the tools, and whether the learner has them switched
 on. A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
 variants, among the types enabled in Settings › Card types. There the whole feature can be switched off (cards are
 then studied as front and back, and the editors and the PDF quiz hide card types), AI can make card types for every
-card added, and the Claude model it uses can be chosen (with Claude Code's default, typed answers are checked with Haiku, which is quick). BrainSpace checks the answer and suggests a rating, which
-Enter accepts: one button rates the card that way and goes on (the keys 1–4, or "Other rating", pick another). Typed answers that match apart from case, accents or a typo count as right; otherwise Claude judges
-them when "Claude checks typed answers" is on. Deck files carry the card types, CSV exports them as JSON in a
+card added, and an AI plug-in, when one is installed, makes them. BrainSpace checks the answer and suggests a rating, which
+Enter accepts: one button rates the card that way and goes on (the keys 1–4, or "Other rating", pick another). Typed answers that match apart from case, accents or a typo count as right; otherwise an AI plug-in judges
+them when "AI checks typed answers" is on. Deck files carry the card types, CSV exports them as JSON in a
 `types` column (only when there are some), and the Anki import turns cloze notes into cards with a cloze type. The
 PDF study sheet prints question and answer by default; "Quiz to tick" prints cards with other types as tasks to tick,
 match, number or fill in, with the answers below or at the end. The voice dialog mode keeps using front and back.
@@ -76,7 +55,10 @@ includes its subdecks. As in Anki, a full deck name is written `Parent::Child`: 
 use it, and typing `Semester 1::Math` as a new deck name creates both levels. Databases from before subdecks
 existed are upgraded: deck names containing `::` (from earlier Anki imports) become real subdecks.
 
-The dialog mode ("Talk" on a deck, ⇧⌘D) quizzes you by voice: an OpenAI model (default `gpt-5.4-nano`) words
+The dialog mode is a plug-in (`plugins/dialog/`, see its README, `docs/plugins.md` and `specs/plugins.md`); without it nothing of it
+appears in the app. Build it with `pnpm plugins:build` (→ `build/plugins/dialog.bsplugin`) and install it in the plug-in
+manager, or put the folder from `node plugins/dialog/build.mjs data/plugins/dialog` into `pnpm dev`'s data folder.
+With it, "Talk" on a deck quizzes you by voice: an OpenAI model (default `gpt-5.4-nano`) words
 each due card as a spoken question, a voice reads it (OpenAI's `gpt-4o-mini-tts` by default; or the macOS system
 voice through `say`, which can be a Siri voice; or the plain macOS voices), macOS speech recognition listens to your answer, and
 the model grades it, says what was missing, and the card is scheduled with that grade (which the buttons can change).
@@ -84,10 +66,10 @@ The model sees the session's last cards (questions, answers, grades), so each qu
 Say "repeat" or "stop", or type the answer instead. Images on the front show while it asks, and the card with its
 images shows after each answer. When the back has an image, the question asks you to describe it; the model only sees
 images if "Card images" is on in Settings, otherwise you grade yourself (say again, hard, good or easy, or click). Each deck can have its own language, chosen in the dialog; its
-subdecks use it too. The API key is entered in Settings › Dialog mode, stored in the local database, and only used in
-the main process (`src/main/dialog.ts`). The speech recognition is a small Swift program (`native/speech/`), built
-into `build/speech/` by `pnpm native` (with the PDF helper; also run by `pnpm dev` and `pnpm build`; needs the Xcode command line tools).
-macOS asks once for the microphone and speech recognition, for "BrainSpace Speech".
+subdecks use it too. The API key is entered in Settings › Dialog mode, stored in plain text in the plug-in's own settings (under a name the window never
+receives), and only used by the plug-in's script (`plugins/dialog/src/controller.ts`). The speech recognition is a small Swift
+program (`plugins/dialog/native/speech/`), compiled by the plug-in's build on macOS (Xcode command line tools) and
+shipped inside the plug-in. macOS asks once for the microphone and speech recognition, for "BrainSpace Speech".
 
 An MCP server ([Model Context Protocol](https://modelcontextprotocol.io)) lets AI assistants such as Claude
 work with your cards: list decks, search, add and edit cards, suspend or delete them (with undo), read

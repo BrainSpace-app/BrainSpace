@@ -6,6 +6,7 @@ import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { errorMessage, previewText, type Notify } from '../util'
 import { CircleHelpIcon } from 'lucide-react'
+import { PluginNavSection } from '../plugins/slots'
 import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { NotesTree } from './NotesTree'
@@ -40,6 +41,8 @@ export function Sidebar({
   onOpenNote,
   onNoteMoved,
   settingsOpen,
+  activePluginPage,
+  onOpenPluginPage,
   helpOpen,
   reload,
   notify,
@@ -72,6 +75,9 @@ export function Sidebar({
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
   settingsOpen: boolean
+  /** The plug-in page that is open, to mark its entry. */
+  activePluginPage: { pluginId: string; pageId: string } | null
+  onOpenPluginPage: (pluginId: string, pageId: string, params?: Record<string, unknown>) => void
   helpOpen: boolean
   reload: () => Promise<void>
   notify: Notify
@@ -408,6 +414,8 @@ export function Sidebar({
       )}
 
       {context.menu}
+
+      <PluginNavSection active={activePluginPage} onOpen={onOpenPluginPage} />
 
       <div className="sidebar-foot">
         <button className="tree-row" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">

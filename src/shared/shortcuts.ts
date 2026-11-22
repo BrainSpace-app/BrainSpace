@@ -29,7 +29,6 @@ export const SHORTCUTS: Partial<Record<MenuCommand | WindowAction, string>> = {
   forward: 'CommandOrControl+]',
   search: 'CommandOrControl+K',
   study: 'CommandOrControl+Shift+S',
-  talk: 'CommandOrControl+Shift+D',
   help: 'F1'
 }
 
@@ -65,7 +64,6 @@ export const MENU_LABELS: Record<MenuCommand | WindowAction, string> = {
   forward: 'Forward',
   search: 'Search Decks & Cards',
   study: 'Study Current Deck',
-  talk: 'Study Current Deck by Voice',
   help: 'BrainSpace Help',
   quit: 'Quit BrainSpace',
   close: 'Close Window',
@@ -155,11 +153,11 @@ export function isShortcut(accelerator: string, e: KeyPress): boolean {
 /**
  * The menu item or window action a key press stands for, on a system where the window catches shortcuts: on Linux
  * all of the menu's (it has no menu) and its own, on Windows only its own (the menu handles the rest), on macOS
- * none. The dialog mode is macOS only, so it has none either.
+ * none.
  */
 export function windowShortcut(e: KeyPress, platform: string): MenuCommand | WindowAction | null {
   if (platform !== 'win32' && platform !== 'linux') return null
   const shortcuts = { ...(platform === 'linux' ? SHORTCUTS : {}), ...OFF_MAC_SHORTCUTS[platform] }
-  const hit = Object.entries(shortcuts).find(([action, accelerator]) => action !== 'talk' && isShortcut(accelerator, e))
+  const hit = Object.entries(shortcuts).find(([, accelerator]) => isShortcut(accelerator, e))
   return hit ? (hit[0] as MenuCommand | WindowAction) : null
 }

@@ -17,7 +17,9 @@ Most things in BrainSpace can be done from the keyboard; here are the shortcuts 
 | [[Z]] or [[U]] | Undo the last answer, or suspending the last card |
 | [[Esc]] | End the session and go back to the deck |
 
-### In the dialog mode
+### In the dialog mode plug-in
+
+These keys work once the voice dialog plug-in is installed (see [Plug-ins](help:plugins)).
 
 | Shortcut | What it does |
 | -------- | ------------ |

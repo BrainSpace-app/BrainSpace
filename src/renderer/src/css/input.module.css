@@ -3,23 +3,20 @@
 
 @layer chatControls.base {
 .input {
-  height: 2.25rem;
   width: 100%;
   min-width: 0;
-  border-radius: .6rem;
+  height: 2.6667rem;
+  padding: 0 0.8rem;
   border: 1px solid var(--border);
+  border-radius: 0.5333rem;
   background-color: var(--surface);
-  padding-inline: 0.75rem;
-  padding-block: 0.25rem;
   color: var(--text);
-  font-family: inherit;
-  font-size: .875rem;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 5%, transparent);
+  font: inherit;
+  font-size: 1rem;
   outline: none;
-  transition: color .15s, border-color .15s, box-shadow .15s;
+  transition: border-color .15s, box-shadow .15s;
   &::placeholder { color: var(--muted); }
-  &:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--border)); }
-  &:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }
+  &:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
   &:disabled { pointer-events: none; opacity: 0.5; }
   &[aria-invalid=true] { border-color: var(--again); }
 }

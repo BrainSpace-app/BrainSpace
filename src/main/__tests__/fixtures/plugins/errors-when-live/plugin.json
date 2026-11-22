@@ -1,0 +1,9 @@
+{
+  "id": "errors-when-live",
+  "name": "Errors when live",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": [
+    "study.afterAnswer"
+  ]
+}

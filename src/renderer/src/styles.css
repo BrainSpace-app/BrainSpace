@@ -230,6 +230,8 @@ kbd {
 .section-extra input[type='search'] { min-width: 0; width: 16rem; padding: 0.4rem 0.7333rem; }
 .section-head .row-menu .icon-button { width: 2rem; height: 2rem; color: var(--muted); border-color: transparent; background: none; }
 .section-body { padding: 0.2rem var(--pad) var(--pad); display: grid; gap: 1.2rem; min-width: 0; }
+/* a folded block keeps its own height, not the height of the open block next to it */
+.dash-section.collapsed { align-self: start; }
 .dash-section.collapsed .section-head { min-height: 3.2rem; }
 .section-note { margin: 0; }
 .hidden-note { margin: -0.5333rem 0.1333rem 0; }
@@ -499,7 +501,7 @@ table.cards tr.selected td { background: var(--accent-soft); }
 
 /* modal */
 /* no backdrop blur: with the blurred top bar and dashboard header behind it, Chromium redrew it while a modal scrolled, and it flickered */
-.backdrop { position: fixed; inset: 0; background: #0a0c10a8; display: grid; place-items: center; padding: 1.6rem; z-index: 10; animation: fade-in 0.12s ease-out; }
+.backdrop { position: fixed; inset: 0; background: #0a0c10a8; display: grid; place-items: center; padding: 1.6rem; z-index: 45; animation: fade-in 0.12s ease-out; }
 .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 1.2rem; width: min(37.3333rem, 100%); max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 1.6rem 5.3333rem #0006; isolation: isolate; }
 .modal.wide { width: max(75%, min(45rem, 100%)); }
 .modal h2 { padding: 0; margin: 0; font-size: 1.15rem; }
@@ -903,7 +905,6 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 0.45rem 0.75rem; text-align: left; vertical-align: top; }
 .md-table tr:last-child td { border-bottom: 0; }
 .md-table th + th, .md-table td + td { border-left: 1px solid var(--border); }
-.assistant-install .code-view { margin: 0.4rem 0 0.8rem; }
 
 /* Study companion: a quiet, resizable reading surface beside the deck. */
 .content { position: relative; }

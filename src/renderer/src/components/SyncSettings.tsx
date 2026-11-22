@@ -10,7 +10,7 @@ import { Input } from './shadcn/input'
 import { Spinner } from './shadcn/spinner'
 import { Switch } from './shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
-import { SettingRow } from './ui'
+import { SettingRow, SettingsSection } from './SettingsFields'
 
 type Kind = 'folder' | 'webdav'
 
@@ -161,8 +161,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
   if (status.target) {
     const { text, look } = summary(status)
     return (
-      <section className="panel settings">
-        <h2>{title}</h2>
+      <SettingsSection title={title}>
         {recovery}
         {status.locked && (
           <Alert className={styles.locked}>
@@ -325,7 +324,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             </Button>
           )}
         </div>
-      </section>
+      </SettingsSection>
     )
   }
 
@@ -347,8 +346,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
     })
   }
   return (
-    <section className="panel settings">
-      <h2>{title}</h2>
+    <SettingsSection title={title}>
       <p className={`muted small ${styles.intro}`}>
         {place === 'server'
           ? `A BrainSpace sync server keeps your decks, cards, images and learning progress the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
@@ -554,6 +552,6 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           </div>
         </>
       )}
-    </section>
+    </SettingsSection>
   )
 }
