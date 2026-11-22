@@ -21,8 +21,8 @@ const click = async (label: string): Promise<void> => {
   act(() => button(label).click())
   await flush()
 }
-const type = async (placeholder: string, value: string): Promise<void> => {
-  const input = host.querySelector<HTMLInputElement>(`input[placeholder="${placeholder}"]`)!
+const type = (placeholder: string, value: string): Promise<void> => typeInto(host.querySelector<HTMLInputElement>(`input[placeholder="${placeholder}"]`)!, value)
+const typeInto = async (input: HTMLInputElement, value: string): Promise<void> => {
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -119,6 +119,23 @@ describe('the Sync settings', () => {
     await flush()
     expect(host.textContent).toContain('The keychain did not give BrainSpace the sync’s keys')
     expect(host.textContent).not.toContain('no keychain to use')
+  })
+
+  it('connects to WebDAV as the user that was checked last', async () => {
+    const URL = 'https://cloud.example.org/dav'
+    api.syncInspect = vi.fn((target: { url: string; user: string }) => Promise.resolve({ target: { kind: 'webdav', url: target.url, user: target.user, password: '' }, exists: false, encrypted: false }))
+    await click('WebDAV')
+    await type('https://cloud.example.org/remote.php/dav/files/you/BrainSpace', URL)
+    const user = host.querySelector<HTMLInputElement>('input[autocomplete="off"]')!
+    await typeInto(user, 'wrong')
+    await type('An app password, if your server offers them', 'app password')
+    await click('Check')
+    expect(button('Start syncing without encryption')).toBeTruthy()
+    await typeInto(user, 'ada')
+    expect(button('Start syncing without encryption')).toBeUndefined()
+    await click('Check')
+    await click('Start syncing without encryption')
+    expect(api.syncConnect).toHaveBeenLastCalledWith({ target: { kind: 'webdav', url: URL, user: 'ada', password: 'app password' }, password: null, unencrypted: true })
   })
 
   it('asks for the password of an encrypted target and sends none for a plain new one', async () => {

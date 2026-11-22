@@ -354,7 +354,15 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             />
           </SettingRow>
           <SettingRow label="User">
-            <Input className={styles.input} value={webdav.user} autoComplete="off" onChange={(e) => setWebdav({ ...webdav, user: e.target.value })} />
+            <Input
+              className={styles.input}
+              value={webdav.user}
+              autoComplete="off"
+              onChange={(e) => {
+                setWebdav({ ...webdav, user: e.target.value })
+                reset()
+              }}
+            />
           </SettingRow>
           <SettingRow label="Password">
             <Input
@@ -362,7 +370,10 @@ export function SyncSettings({ notify }: { notify: Notify }) {
               type="password"
               value={webdav.password}
               placeholder="An app password, if your server offers them"
-              onChange={(e) => setWebdav({ ...webdav, password: e.target.value })}
+              onChange={(e) => {
+                setWebdav({ ...webdav, password: e.target.value })
+                reset()
+              }}
             />
             <Button
               variant="outline"
