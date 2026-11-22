@@ -174,6 +174,13 @@ describe('checking answers', () => {
     expect(checkAnswer(v, { type: 'trueFalse', value: true })).toBe('wrong')
   })
 
+  it('counts a cloze gap right apart from case and the kind of apostrophe', () => {
+    const articles = parseVariant({ type: 'cloze', text: '{{lo}} zaino, {{l’}}amica, {{gli}} studenti, {{le}} case' })
+    expect(checkAnswer(articles, { type: 'cloze', gaps: ['Lo', "L'", 'Gli', 'Le'] })).toBe('right')
+    expect(compareTyped('l’amica', "l'amica")).toBe('right')
+    expect(compareTyped('“Ciao”', '"ciao"')).toBe('right')
+  })
+
   it('checks matching by the pairs connected right', () => {
     expect(checkAnswer(matching, { type: 'matching', chosen: [0, 1, 2] })).toBe('right')
     expect(checkAnswer(matching, { type: 'matching', chosen: [0, 1, null] })).toBe('partly')
