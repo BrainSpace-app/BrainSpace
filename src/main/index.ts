@@ -93,7 +93,7 @@ const onMcpChange = (change: ExternalChange): void => {
 }
 // the database changed in another connection (a second BrainSpace serving the MCP tools, a script): the window
 // reloads, as its own changes and MCP's tell it themselves
-watchOutsideChanges(store, () => emit('data:changed'))
+const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
 
 const mcp = new McpController(service, media, onMcpChange, plugins.tools)
 const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools)
@@ -201,5 +201,6 @@ Electrobun.events.on('before-quit', () => {
   void mcp.stop()
   void internalMcp.stop()
   void mediaServer.close()
+  stopWatchingOutside()
   store.close()
 })

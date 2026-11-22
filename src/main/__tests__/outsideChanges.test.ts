@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Store } from '../db'
 import { watchOutsideChanges } from '../outsideChanges'
 import { Service } from '../service'
@@ -27,12 +27,14 @@ it('tells when another connection deleted a deck, and not for the app’s own ch
   const deck = new Service(app).createDeck('Traps')
   let told = 0
   const stop = watchOutsideChanges(app, () => told++, 10)
-  new Service(app).createDeck('Own')
-  await settle()
-  expect(told).toBe(0)
-  new Service(other).deleteDeck(deck.id)
-  await settle()
-  expect(told).toBe(1)
-  expect(new Service(app).decks().map((d) => d.name)).not.toContain('Traps')
-  stop()
+  try {
+    new Service(app).createDeck('Own')
+    await settle()
+    expect(told).toBe(0)
+    new Service(other).deleteDeck(deck.id)
+    await vi.waitFor(() => expect(told).toBe(1))
+    expect(new Service(app).decks().map((d) => d.name)).not.toContain('Traps')
+  } finally {
+    stop()
+  }
 })
