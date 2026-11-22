@@ -8,7 +8,9 @@ export function Modal({
   footer,
   wide,
   actions,
-  className = ''
+  className = '',
+  keepOpen = false,
+  notice
 }: {
   title: string
   className?: string
@@ -19,6 +21,10 @@ export function Modal({
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  /** Unsaved input: a click next to the dialog does not close it (Escape still calls `onClose`, which can ask). */
+  keepOpen?: boolean
+  /** Shown above the footer, e.g. the question from `useDiscardQuestion`. */
+  notice?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -37,7 +43,7 @@ export function Modal({
       ref={ref}
       className="backdrop"
       onKeyDown={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onMouseDown={(e) => e.target === e.currentTarget && !keepOpen && onClose()}
     >
       <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-label={title}>
         <div className="modal-head">
@@ -45,6 +51,7 @@ export function Modal({
           {actions && <div className="modal-actions">{actions}</div>}
         </div>
         <div className="modal-body">{children}</div>
+        {notice}
         {footer && <div className="modal-footer">{footer}</div>}
       </div>
     </div>,
@@ -65,4 +72,30 @@ export function DangerButton({ label, onConfirm }: { label: string; onConfirm: (
       {armed ? 'Click again to confirm' : label}
     </button>
   )
+}
+
+/**
+ * Closing a form with unsaved input asks first (#90): `close` shows the question instead of closing, and closes at
+ * once when nothing is unsaved; `question` goes into the modal's `notice`. Escape while it asks goes back to editing.
+ */
+export function useDiscardQuestion(dirty: boolean, onClose: () => void, what = 'your changes'): { close: () => void; question: ReactNode } {
+  const [asking, setAsking] = useState(false)
+  const close = (): void => {
+    if (!dirty) onClose()
+    else setAsking((now) => !now)
+  }
+  const question =
+    asking && dirty ? (
+      <div className="modal-question" role="alert">
+        <span>Discard {what}?</span>
+        <span className="spacer" />
+        <button type="button" autoFocus onClick={() => setAsking(false)}>
+          Keep editing
+        </button>
+        <button type="button" className="danger" onClick={onClose}>
+          Discard
+        </button>
+      </div>
+    ) : null
+  return { close, question }
 }

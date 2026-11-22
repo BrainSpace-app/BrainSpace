@@ -9,7 +9,7 @@ import { KIND_LABEL, errorMessage, formatDue, plural, previewText, type Notify }
 import { ExportDeckFileDialog } from './DeckFileDialogs'
 import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
-import { Modal } from './Modal'
+import { Modal, useDiscardQuestion } from './Modal'
 import { CardContent } from './CardContent'
 import { ChevronIcon, EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
@@ -394,6 +394,7 @@ export function CardViewer({
 }) {
   const [id, setId] = useState(startId)
   const [editing, setEditing] = useState(editOnly || startEditing)
+  const [formDirty, setFormDirty] = useState(false)
   const [cardTypes] = useCardTypeSettings()
   const pluginCardMenu = usePluginCardMenu(notify)
   const run = useRun(notify)
@@ -429,6 +430,9 @@ export function CardViewer({
   useEffect(() => {
     if (!card) onClose()
   }, [card, onClose])
+  // the card is being changed: a click next to the dialog keeps it, Escape and Cancel ask first (#90)
+  const unsaved = editing && formDirty
+  const { close, question } = useDiscardQuestion(unsaved, onClose, 'your changes to this card')
   if (!card) return null
 
   /** Changes the toast can undo; deleting moves on to the next card. */
@@ -445,7 +449,9 @@ export function CardViewer({
       title={editing ? (editOnly ? 'Edit card' : `Edit · ${position}`) : position}
       wide
       className={editOnly ? '' : 'viewer'}
-      onClose={onClose}
+      onClose={close}
+      keepOpen={unsaved}
+      notice={question}
       actions={
         !editing && (
           <>
@@ -475,13 +481,14 @@ export function CardViewer({
           card={card}
           decks={decks}
           notify={notify}
-          onCancel={() => (editOnly ? onClose() : setEditing(false))}
+          onCancel={() => (editOnly ? close() : setEditing(false))}
           onSaved={async () => {
             await onChanged()
             if (editOnly) onClose()
             else setEditing(false)
           }}
           onUndoable={undoable}
+          onDirty={setFormDirty}
         />
       ) : (
         // the card as it looks when studying: question, a line, answer
@@ -510,7 +517,8 @@ function CardForm({
   notify,
   onCancel,
   onSaved,
-  onUndoable
+  onUndoable,
+  onDirty
 }: {
   card: CardRecord
   decks: DeckInfo[]
@@ -518,6 +526,8 @@ function CardForm({
   onCancel: () => void
   onSaved: () => Promise<void>
   onUndoable: (change: () => Promise<number>, message: string) => Promise<void>
+  /** Whether anything differs from the saved card. */
+  onDirty: (dirty: boolean) => void
 }) {
   const [front, setFront] = useState(card.front)
   const [back, setBack] = useState(card.back)
@@ -526,6 +536,9 @@ function CardForm({
   const [variants, setVariants] = useState(card.variants)
   const [cardTypes] = useCardTypeSettings()
   const run = useRun(notify)
+  const dirty =
+    front !== card.front || back !== card.back || tags !== card.tags || deckId !== card.deckId || JSON.stringify(variants) !== JSON.stringify(card.variants)
+  useEffect(() => onDirty(dirty), [dirty, onDirty])
   const save = (): Promise<void> =>
     run(async () => {
       await window.api.updateCard(card.id, { deckId, front, back, tags, variants })
