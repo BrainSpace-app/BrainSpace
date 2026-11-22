@@ -1,6 +1,8 @@
 import type { BrowserView } from 'electrobun/main'
 import { existsSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import type { PluginInfo } from '../shared/plugins'
 import { SMOKE_CHECK_FUNCTION, SMOKE_MODE_FLAG, type SmokeReport } from '../shared/smoke'
 
 /**
@@ -27,10 +29,16 @@ const TIMEOUT_MS = 60_000
 const SETTLE_MS = 2_000
 // the window answers right away; longer means its bridge or the check did not load
 const ANSWER_MS = 10_000
+// the plug-in that scripts/smoke.mjs installed is checked first and loaded by the window after that
+const PLUGIN_MS = 20_000
+
+const smokePlugin = process.env.BRAINSPACE_SMOKE_PLUGIN
 
 const errors: string[] = []
 let finished = false
 let databasePath = ''
+let listPlugins: () => PluginInfo[] = () => []
+let answerTimer: ReturnType<typeof setTimeout> | undefined
 
 function finish(): void {
   if (finished) return
@@ -60,15 +68,16 @@ if (smokeTest) {
 }
 
 /** Watches the window and asks it for its report once it has loaded. */
-export function watchSmokeTest(webview: BrowserView, database: string): void {
+export function watchSmokeTest(webview: BrowserView, database: string, plugins: () => PluginInfo[]): void {
   databasePath = database
+  listPlugins = plugins
   let asked = false
   webview.on('dom-ready', () => {
     if (asked) return
     asked = true
     setTimeout(() => {
       webview.executeJavascript(`window.${SMOKE_CHECK_FUNCTION}?.()`)
-      setTimeout(() => {
+      answerTimer = setTimeout(() => {
         errors.push(`the window did not answer within ${ANSWER_MS / 1000} s (its scripts did not load)`)
         finish()
       }, ANSWER_MS)
@@ -76,10 +85,21 @@ export function watchSmokeTest(webview: BrowserView, database: string): void {
   })
 }
 
+/** The window loaded the plug-in's module and styles (they come through the window's content security policy). */
+async function waitForSmokePlugin(id: string): Promise<void> {
+  const find = (): PluginInfo | undefined => listPlugins().find((p) => p.id === id)
+  const loaded = (): boolean => find()?.status === 'ok' && !!find()?.check?.steps.some((s) => s.name === 'window' && s.ok)
+  for (let waited = 0; waited < PLUGIN_MS && !loaded() && find()?.status !== 'failed'; waited += 200) await sleep(200)
+  if (loaded()) return
+  const info = find()
+  errors.push(`the plug-in ${id} did not load in the window: ${info ? `${info.status}${info.check?.error ? `, ${info.check.error}` : ''}` : 'not found'}`)
+}
+
 /** The window's answer (the RPC channel SMOKE_REPORT_CHANNEL). */
 export function smokeReport(report: SmokeReport): void {
+  clearTimeout(answerTimer)
   if (!report.api) errors.push('window.api is missing')
   if (!report.rendered) errors.push('the UI did not render into #root')
   for (const e of report.errors) errors.push(`window: ${e}`)
-  finish()
+  void (smokePlugin ? waitForSmokePlugin(smokePlugin) : Promise.resolve()).then(finish)
 }

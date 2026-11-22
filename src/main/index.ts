@@ -166,7 +166,7 @@ win = new BrowserWindow({
   preload: smokeTest ? smokePreload : null,
   rpc
 })
-if (smokeTest) watchSmokeTest(win.webview, databasePath)
+if (smokeTest) watchSmokeTest(win.webview, databasePath, () => plugins.list())
 // only the app's own window buttons (Linux) show the maximized state
 if (ownTitleBar(process.platform)) win.on('resize', maximizedWatcher(() => win, emit))
 

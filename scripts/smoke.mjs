@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Starts the packaged app in its start-check mode (BRAINSPACE_SMOKE_TEST=1, see src/main/smoke.ts) with an empty
-// data folder and waits for it to quit. Exit code 0 if the app reported success, otherwise 1 (2 on wrong usage).
+// Starts the packaged app in its start-check mode (BRAINSPACE_SMOKE_TEST=1, see src/main/smoke.ts) with a data folder
+// that holds one tiny plug-in with a window module (scripts/fixtures/smoke-plugin, which the window must load under
+// its content security policy) and waits for it to quit. Exit code 0 if the app reported success, otherwise 1 (2 on wrong usage).
 //
 //   node scripts/smoke.mjs <app> [--timeout <seconds>]
 //
@@ -12,7 +13,7 @@
 // Success needs both exit code 0 and the app's smoke-result.json saying ok: the app runs in a worker of
 // Electrobun's launcher, which quits with 0 even when that worker died while loading.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -75,7 +76,9 @@ if (statSync(app).isDirectory()) {
 }
 
 const dataDir = tempDir('brainspace-smoke-data-')
-const env = { ...process.env, BRAINSPACE_SMOKE_TEST: '1', BRAINSPACE_DATA_DIR: dataDir }
+const SMOKE_PLUGIN = 'smoke-plugin'
+cpSync(join(import.meta.dirname, 'fixtures', SMOKE_PLUGIN), join(dataDir, 'plugins', SMOKE_PLUGIN), { recursive: true })
+const env = { ...process.env, BRAINSPACE_SMOKE_TEST: '1', BRAINSPACE_DATA_DIR: dataDir, BRAINSPACE_SMOKE_PLUGIN: SMOKE_PLUGIN }
 
 let cmd = app
 let args = []
