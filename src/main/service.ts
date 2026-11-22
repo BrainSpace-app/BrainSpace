@@ -18,6 +18,8 @@ import type {
   StudySession
 } from '../shared/api'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
+import { findFolder } from '../shared/folders'
+import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
@@ -139,6 +141,7 @@ export class Service {
   /** Every deck in tree order: each deck is followed by its subdecks, siblings sorted by name. */
   decks(): DeckInfo[] {
     const now = this.clock()
+    const folders = this.deckFolders()
     const children = new Map<number | null, DeckRow[]>()
     for (const deck of this.store.listDecks()) {
       children.set(deck.parentId, [...(children.get(deck.parentId) ?? []), deck])
@@ -158,6 +161,7 @@ export class Service {
           id,
           name,
           parentId,
+          folderPath: parentId === null ? (folders[id] ?? null) : null,
           path,
           depth,
           showQuestionWithAnswer: config.showQuestionWithAnswer,
@@ -205,6 +209,42 @@ export class Service {
   /** Moves a deck with everything in it below another deck, or to the top level. */
   moveDeck(id: number, parentId: number | null): void {
     this.guardDuplicate(() => this.store.moveDeck(id, parentId))
+    this.clearDeckFolder(id)
+  }
+
+  private deckFolders(): Record<string, string> {
+    const stored = this.settings().deckFolders
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+    return Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+  }
+
+  private clearDeckFolder(id: number): void {
+    const folders = this.deckFolders()
+    delete folders[id]
+    this.setSetting('deckFolders', folders)
+  }
+
+  /** Put a deck and its subdecks in a shared notes folder, or back at the top level. */
+  moveDeckToFolder(id: number, folder: string | null, notes: readonly NoteEntry[]): void {
+    const deck = this.decks().find((d) => d.id === id)
+    if (!deck) throw new Error('That deck does not exist')
+    const target = folder?.trim() ? folder : null
+    if (target !== null && !findFolder(notes, target)) throw new Error('Choose a folder')
+    this.moveDeck(id, null)
+    const folders = this.deckFolders()
+    if (target !== null) folders[id] = target
+    this.setSetting('deckFolders', folders)
+  }
+
+  /** Keep deck placements attached when a notes folder is moved, renamed or trashed. */
+  relocateDeckFolders(from: string, to: string | null): void {
+    const folders = this.deckFolders()
+    for (const [id, path] of Object.entries(folders)) {
+      if (!isWithin(path, from)) continue
+      if (to === null) delete folders[id]
+      else folders[id] = movedPath(path, from, to)
+    }
+    this.setSetting('deckFolders', folders)
   }
 
   /** Deletes the deck with its subdecks and cards; returns a token for `undoChange`. */

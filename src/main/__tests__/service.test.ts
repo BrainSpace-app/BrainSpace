@@ -1256,3 +1256,54 @@ describe('card types', () => {
     }
   })
 })
+
+describe('shared content folders', () => {
+  const folders = [
+    {
+      kind: 'folder' as const,
+      path: 'Chemistry',
+      name: 'Chemistry',
+      children: [{ kind: 'folder' as const, path: 'Chemistry/Basics', name: 'Basics', children: [] }]
+    }
+  ]
+
+  it('persists folder placement and keeps study subdecks together', () => {
+    const deck = service.createDeck('Bonding', null)
+    const child = service.createDeck('Ions', deck.id)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    const reopened = new Service(store, () => now)
+    expect(reopened.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Basics')
+    expect(reopened.decks().find((d) => d.id === child.id)?.parentId).toBe(deck.id)
+    service.moveDeckToFolder(child.id, 'Chemistry/Basics', folders)
+    expect(service.decks().find((d) => d.id === child.id)).toMatchObject({ parentId: null, folderPath: 'Chemistry/Basics' })
+    service.moveDeckToFolder(deck.id, null, folders)
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+  })
+
+  it('rejects invalid destinations without changing the deck', () => {
+    const deck = service.createDeck('Bonding', null)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    for (const path of ['Chemistry/Missing', 'Other/Basics', 'ChemistryElsewhere'])
+      expect(() => service.moveDeckToFolder(deck.id, path, folders)).toThrow('Choose a folder')
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Basics')
+  })
+
+  it('tracks folder renames and moves, and returns decks to top level after trashing a folder', () => {
+    const deck = service.createDeck('Bonding', null)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    service.relocateDeckFolders('Chemistry/Basics', 'Chemistry/Week 1/Basics')
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Week 1/Basics')
+    service.relocateDeckFolders('Chemistry/Week 1', null)
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+    expect(service.decks().find((d) => d.id === deck.id)).toBeDefined()
+  })
+
+  it('clears old folder placement when moving into another deck', () => {
+    const deck = service.createDeck('Bonding', null)
+    const parent = service.createDeck('Parent', null)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    service.moveDeck(deck.id, parent.id)
+    service.moveDeck(deck.id, null)
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+  })
+})

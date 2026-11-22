@@ -31,8 +31,17 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
     'notes:write': (path: string, text: string) => notes().write(path, text),
     'notes:createNote': (folder: string, name: string) => notes().createNote(folder, name),
     'notes:createFolder': (parent: string, name: string) => notes().createFolder(parent, name),
-    'notes:rename': (path: string, name: string) => notes().rename(path, name),
-    'notes:move': (path: string, folder: string) => notes().move(path, folder),
+    'decks:moveToFolder': (id: number, folder: string | null) => service.moveDeckToFolder(id, folder, notes().tree()),
+    'notes:rename': (path: string, name: string) => {
+      const to = notes().rename(path, name)
+      service.relocateDeckFolders(path, to)
+      return to
+    },
+    'notes:move': (path: string, folder: string) => {
+      const to = notes().move(path, folder)
+      service.relocateDeckFolders(path, to)
+      return to
+    },
     'notes:backlinks': (path: string) => notes().backlinks(path),
     'notes:search': (query: string) => notes().search(query),
     'notes:saveImage': (path: string, mediaType: string, base64: string) =>
@@ -40,6 +49,7 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
     'notes:delete': (path: string) => {
       if (!path) throw new Error('The notes folder itself cannot be deleted')
       if (!Utils.moveToTrash(notes().absolute(path))) throw new Error('Could not move it to the Trash')
+      service.relocateDeckFolders(path, null)
     },
     'notes:reveal': (path: string) => Utils.showItemInFolder(notes().absolute(path))
   }
