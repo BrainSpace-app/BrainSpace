@@ -40,7 +40,7 @@ Documents (`src/sync/`):
 - [ ] One Yjs document per top-level deck holds that deck, its subdecks and their cards: name, parent, description,
       icon, cover, dashboard, options; front, back, tags, variants, deck. It also lists the images they use (name → SHA-256).
 - [ ] One `user` document holds the list of deck documents, each card's progress by card uid (state, due, reps, last
-      review, suspended, reset marker) and the reviews by uid.
+      review, suspended, reset marker and time) and the reviews by uid.
 - [ ] Chat conversations and settings are not synced.
 
 Merging:

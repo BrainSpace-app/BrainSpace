@@ -271,6 +271,51 @@ describe('studying', () => {
     expect(a.store.answerCount()).toBe(0)
     expect(a.service.getCard(cardId(a, 'DNA'))).toMatchObject({ kind: 'new', reps: 0 })
   })
+
+  it('does not count a review made before a reset that the resetting device did not know', async () => {
+    const [a, b] = await pair()
+    const c = device('c')
+    await settle(a, b, c)
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 3)
+    await b.sync()
+    now += MIN
+    c.service.answer(cardId(c, 'DNA'), 3)
+    c.engine.flush()
+    now += MIN
+    b.service.resetCards([cardId(b, 'DNA')])
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 4)
+    await b.sync()
+    await c.sync()
+    await settle(a, b, c)
+    for (const d of [a, b, c]) {
+      expect(reviews(d)).toBe(3)
+      expect(d.store.answerCount()).toBe(1)
+    }
+  })
+
+  it('takes the time of a reset from its review when a device does not send it', async () => {
+    const [a, b] = await pair()
+    now += MIN
+    b.service.answer(cardId(b, 'DNA'), 3)
+    const answeredAt = now
+    now += MIN
+    b.service.resetCards([cardId(b, 'DNA')])
+    b.engine.flush()
+    const progress = b.engine['user'].getMap<Record<string, unknown>>('progress')
+    for (const [key, value] of [...progress.entries()]) {
+      const { resetAt: _, ...older } = value
+      progress.set(key, older)
+    }
+    await b.sync()
+    await a.sync()
+    expect(a.store.answerCount()).toBe(0)
+    expect(a.store.connection().prepare('SELECT reset_at FROM cards').get()).toEqual({ reset_at: answeredAt })
+    now += MIN
+    a.service.answer(cardId(a, 'DNA'), 3)
+    expect(a.store.answerCount()).toBe(1)
+  })
 })
 
 describe('progress changed on two devices', () => {

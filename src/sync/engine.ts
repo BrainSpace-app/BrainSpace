@@ -54,6 +54,8 @@ interface Progress {
   suspended: boolean
   /** The uid of the review a reset came after. */
   resetAfter: string | null
+  /** When the card was reset, epoch ms; null also from versions that did not send it. */
+  resetAt: number | null
   /** When this device wrote it, epoch ms. */
   at: number
 }
@@ -203,6 +205,7 @@ function readProgress(value: unknown, latest: number): Progress | null {
     lastReview: v.lastReview,
     suspended: v.suspended,
     resetAfter: v.resetAfter,
+    resetAt: isFiniteNumber(v.resetAt) && v.resetAt <= latest ? v.resetAt : null,
     at: isFiniteNumber(v.at) && v.at <= latest ? v.at : 0
   }
 }
@@ -213,11 +216,19 @@ const progressOf = (card: CardRow): Omit<Progress, 'at'> => ({
   reps: card.reps,
   lastReview: card.last_review,
   suspended: card.suspended === 1,
-  resetAfter: card.reset_uid
+  resetAfter: card.reset_uid,
+  resetAt: card.reset_at
 })
 
 const sameProgress = (a: Omit<Progress, 'at'>, b: Omit<Progress, 'at'>): boolean =>
-  a.state === b.state && a.due === b.due && a.reps === b.reps && a.lastReview === b.lastReview && a.suspended === b.suspended && a.resetAfter === b.resetAfter
+  a.state === b.state &&
+  a.due === b.due &&
+  a.reps === b.reps &&
+  a.lastReview === b.lastReview &&
+  a.suspended === b.suspended &&
+  a.resetAfter === b.resetAfter &&
+  // a device that does not send the time of the reset does not change it
+  (a.resetAt === b.resetAt || a.resetAt === null || b.resetAt === null)
 
 const str = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : fallback)
 const strOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null)
@@ -790,7 +801,8 @@ export class SyncEngine {
       reps: newest.reps,
       last_review: newest.lastReview,
       suspended: newest.suspended ? 1 : 0,
-      reset_uid: newest.resetAfter
+      reset_uid: newest.resetAfter,
+      reset_at: newest.resetAt
     })
   }
 
