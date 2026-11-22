@@ -24,6 +24,8 @@ import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
 import { serviceHandlers, type Handlers } from './serviceHandlers'
 import type { Service } from './service'
+import type { SyncConnect, SyncTarget } from '../shared/sync'
+import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
 
 /** Anki's packages: a deck package, and a whole collection (the same zip with all decks). */
@@ -113,7 +115,7 @@ async function chooseFile(extensions: string[]): Promise<string | null> {
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, hooks, plugins, graphMethods, mediaBase, takeOpenedFile }: {
+  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile }: {
     service: Service
     store: Store
     media: MediaStore
@@ -121,6 +123,7 @@ export function createHandlers(
     /** The plug-ins' part in studying and the card types: the plug-in manager, or NO_HOOKS. */
     hooks: Hooks
     plugins: PluginManager
+    sync: SyncController
     /** The ways to compare cards in the card graph, with the installed plug-ins. */
     graphMethods: GraphMethods
     mediaBase: string
@@ -165,9 +168,36 @@ export function createHandlers(
   handle('fsrs:fit', () => service.fsrsFit())
   handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
   handle('fsrs:resetFit', () => service.resetFsrsFit())
+  handle('settings:get', () => {
+    const settings = service.settings()
+    delete settings[SYNC_SETTING]
+    return settings
+  })
   handle('mcp:status', () => mcp.status())
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
+  handle('settings:set', (key: string, value: unknown) => {
+    // the sync's settings hold its secrets and are only changed through the sync channels
+    if (key === SYNC_SETTING) throw new Error('This setting cannot be changed from the window')
+    service.setSetting(key, value)
+  })
+
+  handle('sync:status', () => sync.status())
+  handle('sync:chooseFolder', async () => {
+    const [folder] = await Utils.openFileDialog({
+      startingFolder: Utils.paths.documents,
+      canChooseFiles: false,
+      canChooseDirectory: true,
+      allowsMultipleSelection: false
+    })
+    return folder ? sync.inspect({ kind: 'folder', path: folder }) : null
+  })
+  handle('sync:inspect', (target: SyncTarget) => sync.inspect(target))
+  handle('sync:connect', (input: SyncConnect) => sync.connect(input))
+  handle('sync:now', () => sync.now())
+  handle('sync:changePassword', (password: string) => sync.changePassword(password))
+  handle('sync:unlock', (input: { password: string | null; webdavPassword: string | null }) => sync.unlock(input))
+  handle('sync:disconnect', () => sync.disconnect())
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:uiSources', () => plugins.uiSources())
@@ -255,6 +285,8 @@ export function createHandlers(
     const path = await chooseSavePath(`brainspace-backup-${stamp()}.db`)
     if (!path) return null
     await store.backup(path)
+    // without the sync's secrets and state: a restored copy sets sync up anew
+    scrubBackup(path)
     Utils.showItemInFolder(path)
     return path
   })

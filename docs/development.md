@@ -89,6 +89,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `serviceHandlers.ts` - the channels that need only the service (decks, cards, studying, stats, settings); `handlers.ts` adds what needs the system (files, dialogs, plug-ins)
   - `menu.ts` - the application menu (macOS and Windows; Linux has none), with the shortcuts from `src/shared/shortcuts.ts`
   - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
+  - `sync.ts` - sync in the app: the target and its secrets, and when the engine runs
   - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token
   - `apkg.ts` - Anki package import (note fields and their images)
   - `stats.ts` - statistics
@@ -96,6 +97,11 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `plugins.ts` - the plug-in process: JSON lines over stdin and stdout; `embeddings.ts` caches the embeddings of the plug-ins that have embedding methods, `graphMethods.ts` offers them to the card graph
   - `pluginManager.ts` and the files around it, see [Plug-ins](#plug-ins)
 - `plugins/dialog/` - the dialog mode (a voice quiz with OpenAI), a plug-in, not part of the app; see its README
+- `src/sync/` - sync across devices, without Electrobun (see [sync-format.md](sync-format.md))
+  - `engine.ts` - the Yjs documents next to the database: writes local changes into them and remote changes back
+  - `rows.ts` - the engine's SQL; the tables and the triggers that note changes are made in `db.ts` (`migrateSync`)
+  - `transport.ts` - what a sync target must do; `files.ts` - a target made of files; `folder.ts`, `webdav.ts` - where
+    the files are; `crypto.ts` - end-to-end encryption with WebCrypto
 - `plugins/embeddings/` - the optional "Meaning" plug-in (Sentence-BERT), not part of the app; see its README
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/shared/rpc.ts`, `wire.ts` - the messages between the main process and the window (bytes as base64)
