@@ -220,3 +220,27 @@ button.chevron:hover {
   flex: none;
   color: var(--accent);
 }
+
+/* an open space: its row and what is in it, framed together */
+.inSpace {
+  margin-inline: 0.1333rem;
+  border-inline: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.spaceTop {
+  margin-top: 0.2667rem;
+  border-top: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 0.6667rem 0.6667rem 0 0;
+}
+
+.spaceEnd {
+  margin-bottom: 0.2667rem;
+  padding-bottom: 0.1333rem;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 0 0 0.6667rem 0.6667rem;
+}
+
+.spaceTop.spaceEnd {
+  border-radius: 0.6667rem;
+}

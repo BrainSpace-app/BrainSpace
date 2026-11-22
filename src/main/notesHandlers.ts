@@ -6,6 +6,8 @@ import type { Handlers } from './handlers'
 import type { Service } from './service'
 
 const FOLDER_SETTING = 'notesFolder'
+/** A dropped file comes through the window as text: 200 MB of it at most. */
+const MAX_DROPPED_BASE64 = Math.ceil((200 * 2 ** 20) / 3) * 4
 
 /** The notes folder as it is now: the one chosen in the notes view, else the default. */
 export const currentNotes = (service: Service, defaultFolder: string): Notes => {
@@ -64,6 +66,10 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       })
       const files = chosen.filter((file) => file && statSync(file).isFile())
       return files.length ? notes().addFiles(folder, files) : []
+    },
+    'notes:saveFile': (folder: string, name: string, base64: string) => {
+      if (base64.length > MAX_DROPPED_BASE64) throw new Error('This file is too large to drop in; use “Slides and files…” instead')
+      return notes().saveFile(folder, name, Buffer.from(base64, 'base64'))
     },
     // the system's app for the file opens it: slides in Keynote or PowerPoint, a PDF in Preview
     'notes:openFile': (path: string) => Utils.openExternal(pathToFileURL(notes().absolute(path)).href)

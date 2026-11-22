@@ -539,6 +539,7 @@ export function App() {
         onDeleteSpace={() => setDeletingSpace(route.path)}
         favorite={favorites.includes(route.path)}
         onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
+        onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onForgetAll={(list) => forgetMany(route.path, list)}
         onFavorite={(on) => favorite(route.path, on)}
       />

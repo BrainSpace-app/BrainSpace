@@ -205,3 +205,11 @@ describe('files in the notes folder', () => {
     expect(notes.files('Missing')).toEqual([])
   })
 })
+
+describe('dropped files', () => {
+  it('writes a dropped file into a folder under its own name, numbering a taken one', () => {
+    expect(notes.saveFile('Slides', 'Week 1.pdf', new Uint8Array([1, 2]))).toBe('Slides/Week 1.pdf')
+    expect(notes.saveFile('Slides', '../Week 1.pdf', new Uint8Array([3]))).toBe('Slides/Week 1 2.pdf')
+    expect(readFileSync(join(root, 'Slides/Week 1 2.pdf'))).toEqual(Buffer.from([3]))
+  })
+})

@@ -77,18 +77,25 @@ export class Notes {
 
   /** Copies files into a folder; a name that is taken gets a number. Returns their paths. */
   addFiles(folder: string, sources: readonly string[]): string[] {
+    return sources.map((source) => this.place(folder, basename(source), (file) => copyFileSync(source, file, constants.COPYFILE_EXCL)))
+  }
+
+  /** Writes a file dropped into the app into a folder; a name that is taken gets a number. Returns its path. */
+  saveFile(folder: string, name: string, data: Uint8Array): string {
+    return this.place(folder, checkName(basename(name)), (file) => writeFileSync(file, data, { flag: 'wx' }))
+  }
+
+  private place(folder: string, fileName: string, make: (file: string) => void): string {
     mkdirSync(this.absolute(folder), { recursive: true })
-    return sources.map((source) => {
-      const ext = extname(source)
-      const stem = basename(source, ext)
-      for (let n = 1; ; n++) {
-        const name = n === 1 ? `${stem}${ext}` : `${stem} ${n}${ext}`
-        const path = folder ? `${folder}/${name}` : name
-        if (existsSync(this.absolute(path))) continue
-        copyFileSync(source, this.absolute(path), constants.COPYFILE_EXCL)
-        return path
-      }
-    })
+    const ext = extname(fileName)
+    const stem = basename(fileName, ext)
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? `${stem}${ext}` : `${stem} ${n}${ext}`
+      const path = folder ? `${folder}/${name}` : name
+      if (existsSync(this.absolute(path))) continue
+      make(this.absolute(path))
+      return path
+    }
   }
 
   read(path: string): string {

@@ -37,6 +37,7 @@ export function FolderPage({
   favorite = false,
   onFavorite = () => {},
   onStudyAll = () => {},
+  onStudyFolder = () => {},
   onForgetAll = () => {},
   version = 0,
   notify = () => {},
@@ -60,6 +61,8 @@ export function FolderPage({
   onFavorite?: (favorite: boolean) => void
   /** Studies these decks together. */
   onStudyAll?: (deckIds: number[]) => void
+  /** Studies the decks of a folder inside the space. */
+  onStudyFolder?: (path: string, deckIds: number[]) => void
   /** Makes all cards of these decks new again (asked first). */
   onForgetAll?: (decks: DeckInfo[]) => void
   version?: number
@@ -131,6 +134,8 @@ export function FolderPage({
           favorite={favorite}
           onFavorite={onFavorite}
           onStudyAll={onStudyAll}
+          onStudyDeck={onStudy}
+          onStudyFolder={onStudyFolder}
           onForgetAll={onForgetAll}
           onOpenDeck={onOpenDeck}
           onStudy={onStudy}

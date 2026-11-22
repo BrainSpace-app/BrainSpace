@@ -28,6 +28,7 @@ import {
 import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { countContent, decksBelow, folderStats, type ContentNode } from '../../../shared/folders'
+import { notesChanged } from '../noteSession'
 import {
   moveModule,
   newGroup,
@@ -221,6 +222,8 @@ export function SpaceView({
   onFavorite = () => {},
   onStudyAll = () => {},
   onForgetAll = () => {},
+  onStudyDeck = () => {},
+  onStudyFolder = () => {},
   onOpenDeck,
   onStudy,
   onOpenNote,
@@ -247,6 +250,9 @@ export function SpaceView({
   onStudyAll?: (deckIds: number[]) => void
   /** Makes all cards of the space's decks new again. */
   onForgetAll?: (decks: DeckInfo[]) => void
+  onStudyDeck?: (id: number) => void
+  /** Studies the decks of a folder inside the space. */
+  onStudyFolder?: (path: string, deckIds: number[]) => void
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
@@ -336,6 +342,52 @@ export function SpaceView({
     }
   }
 
+  /** A button to study a deck or a folder's decks, when something is due. */
+  const studyButton = (n: ContentNode): ReactNode => {
+    if (n.kind === 'note') return <span />
+    const list = n.kind === 'deck' ? [n.deck] : decksBelow(n.children)
+    const due = list.reduce((sum, d) => sum + d.counts.new + d.counts.learning + d.counts.review, 0)
+    if (!due) return <span />
+    const label = `Study ${n.kind === 'deck' ? n.deck.name : n.entry.name} (${due})`
+    return (
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className={styles.study}
+        aria-label={label}
+        title={label}
+        onClick={() => (n.kind === 'deck' ? onStudyDeck(n.deck.id) : onStudyFolder(n.entry.path, list.map((d) => d.id)))}
+      >
+        <GraduationCap />
+      </Button>
+    )
+  }
+
+  /** Files dragged in from the computer: written into the space's folder, each a module of the group it landed on. */
+  const [dropping, setDropping] = useState(false)
+  const carriesFiles = (e: DragEvent): boolean => !dragged && [...e.dataTransfer.types].includes('Files')
+  const dropFiles = async (files: File[], group?: string): Promise<void> => {
+    const paths: string[] = []
+    for (const file of files) {
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        let binary = ''
+        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+        paths.push(await window.api.saveNoteFile(folder, file.name, btoa(binary)))
+      } catch (e) {
+        notify(`${file.name}: ${e instanceof Error ? e.message : String(e)}`, 'error')
+      }
+    }
+    if (!paths.length) return
+    setFilesVersion((v) => v + 1)
+    setFiles((now) => [...now, ...paths.filter((p) => !p.toLowerCase().endsWith('.md'))])
+    if (paths.some((p) => p.toLowerCase().endsWith('.md'))) notesChanged()
+    const target = group ? { space, id: group } : firstGroup()
+    const modules = paths.map((path) => newModule(path.toLowerCase().endsWith('.md') ? { kind: 'note', path } : { kind: 'file', path }))
+    onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: [...g.modules, ...modules] } : g)) })
+    notify(paths.length === 1 ? `Added “${paths[0].split('/').at(-1)}” to the space` : `Added ${paths.length} files to the space`)
+  }
+
   const dropProps = (target: SpaceModule, group: string) => ({
     onDragOver: (e: DragEvent<HTMLElement>): void => {
       if (!dragged || dragged === target.id || group === UNSORTED) return
@@ -405,8 +457,7 @@ export function SpaceView({
         const inner = nodes.find((n): n is Extract<ContentNode, { kind: 'folder' }> => n.kind === 'folder' && n.entry.path === m.path)
         if (!inner) return <p className="muted small">This folder was moved or deleted.</p>
         const counts = countContent(inner.children)
-        const innerDecks = inner.children.filter((n): n is Extract<ContentNode, { kind: 'deck' }> => n.kind === 'deck')
-        return (
+              return (
           <div className={styles.folder}>
             <div className={styles.folderHead}>
               <span className="muted small">
@@ -418,19 +469,26 @@ export function SpaceView({
                 {spaceFolders?.has(m.path) ? <SquareDashedMousePointer /> : <Folder />} Open
               </Button>
             </div>
-            {innerDecks.length > 0 && (
-              <ul className={styles.folderDecks}>
-                {innerDecks.map((n) => (
-                  <li key={n.deck.id}>
-                    <Button variant="ghost" size="sm" className={styles.folderDeck} title={n.deck.name} onClick={() => onOpenDeck(n.deck.id)}>
-                      <Layers /> <span>{n.deck.name}</span>
+            <ul className={styles.folderDecks}>
+              {inner.children.map((n) =>
+                n.kind === 'note' ? null : (
+                  <li key={n.kind === 'deck' ? `d${n.deck.id}` : n.entry.path}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className={styles.folderDeck}
+                      title={n.kind === 'deck' ? n.deck.name : n.entry.path}
+                      onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : onOpenFolder(n.entry.path))}
+                    >
+                      {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SquareDashedMousePointer /> : <Folder />}
+                      <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
                     </Button>
-                    <QueueCounts counts={n.deck.counts} />
+                    {studyButton(n)}
+                    <QueueCounts counts={n.kind === 'deck' ? n.deck.counts : folderStats(n.children).counts} />
                   </li>
-                ))}
-              </ul>
-            )}
-            {counts.decks > innerDecks.length && <QueueCounts counts={folderStats(inner.children).counts} />}
+                )
+              )}
+            </ul>
           </div>
         )
       }
@@ -485,7 +543,26 @@ export function SpaceView({
   }
 
   return (
-    <div className={[styles.space, defaults.playful ? styles.playful : ''].join(' ')}>
+    <div
+      className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
+      onDragOver={(e) => {
+        if (!carriesFiles(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setDropping(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false)
+      }}
+      onDrop={(e) => {
+        if (!carriesFiles(e)) return
+        e.preventDefault()
+        setDropping(false)
+        const group = (e.target as HTMLElement).closest<HTMLElement>('[data-group]')?.dataset.group
+        void dropFiles([...e.dataTransfer.files], group && group !== UNSORTED ? group : undefined)
+      }}
+    >
+      {dropping && <p className={styles.dropHint}>Drop to put it into this space</p>}
       <div className={styles.toolbar} role="toolbar" aria-label={`Space of ${name}`}>
         <Button size="sm" disabled={due === 0} onClick={() => onStudyAll(allDecks.map((d) => d.id))} title="Study the cards due in all decks of this space">
           <GraduationCap /> Study{due > 0 ? ` (${due})` : ''}
@@ -533,6 +610,7 @@ export function SpaceView({
             open={!group.collapsed || editing}
             onOpenChange={(open) => stored && changeGroup(group.id, { collapsed: !open })}
             className={styles.group}
+            data-group={group.id}
           >
             <div className={styles.groupHead}>
               <CollapsibleTrigger asChild>

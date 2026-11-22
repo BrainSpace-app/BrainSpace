@@ -526,6 +526,8 @@ export interface BrainSpaceApi {
   noteFiles(folder: string): Promise<{ path: string; name: string; bytes: number }[]>
   /** Asks for files and copies them into a notes folder; returns their paths. */
   addNoteFiles(folder: string): Promise<string[]>
+  /** Writes a file dropped into the window into a notes folder; returns its path. */
+  saveNoteFile(folder: string, name: string, base64: string): Promise<string>
   /** Opens a file of the notes folder in the system's app for it. */
   openNoteFile(path: string): Promise<void>
   /** The notes folder's folders and `.md` files. */

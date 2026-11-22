@@ -34,6 +34,8 @@ interface Row {
   node: ContentNode
   depth: number
   parent: string | null
+  /** The open space this row is in (the outermost one), framed together in the tree. */
+  space: string | null
 }
 
 const indent = (depth: number): number => 6 + depth * 14
@@ -211,14 +213,15 @@ export function ContentTree({
 
   const nodes = contentTree(decks, notes)
   const rows: Row[] = []
-  const flatten = (list: ContentNode[], depth: number, parent: string | null): void => {
+  const flatten = (list: ContentNode[], depth: number, parent: string | null, space: string | null): void => {
     for (const node of list) {
       const key = keyOf(node)
-      rows.push({ node, depth, parent })
-      if (node.kind !== 'note' && !isSpace(node) && isOpen(node)) flatten(node.children, depth + 1, key)
+      const opensSpace = space === null && isSpace(node) && node.kind === 'folder' && isOpen(node) && node.children.length > 0
+      rows.push({ node, depth, parent, space: opensSpace && node.kind === 'folder' ? node.entry.path : space })
+      if (node.kind !== 'note' && isOpen(node)) flatten(node.children, depth + 1, key, opensSpace && node.kind === 'folder' ? node.entry.path : space)
     }
   }
-  flatten(nodes, 0, null)
+  flatten(nodes, 0, null, null)
 
   // --- creating, renaming, moving ---
 
@@ -435,7 +438,7 @@ export function ContentTree({
   const onRowKey = (e: KeyboardEvent, row: Row, index: number): void => {
     if (e.target !== e.currentTarget) return
     const { node } = row
-    const hasChildren = node.kind !== 'note' && !isSpace(node) && node.children.length > 0
+    const hasChildren = node.kind !== 'note' && node.children.length > 0
     if (e.key === 'ArrowDown' && index + 1 < rows.length) {
       e.preventDefault()
       focusRow(keyOf(rows[index + 1].node))
@@ -502,7 +505,7 @@ export function ContentTree({
         {rows.map((row, index) => {
           const { node, depth } = row
           const key = keyOf(node)
-          const hasChildren = (node.kind === 'folder' && !isSpace(node)) || (node.kind === 'deck' && node.children.length > 0)
+          const hasChildren = node.kind === 'folder' || (node.kind === 'deck' && node.children.length > 0)
           const open = hasChildren && isOpen(node)
           const active =
             (node.kind === 'deck' && activeDeckId === node.deck.id) ||
@@ -513,7 +516,19 @@ export function ContentTree({
           const title = node.kind === 'deck' ? displayPath(node.deck.path) : node.entry.path
 
           return (
-            <div key={key} role="none">
+            <div
+              key={key}
+              role="none"
+              className={
+                row.space === null
+                  ? ''
+                  : [
+                      styles.inSpace,
+                      isSpace(node) && node.kind === 'folder' && node.entry.path === row.space ? styles.spaceTop : '',
+                      rows[index + 1]?.space !== row.space ? styles.spaceEnd : ''
+                    ].join(' ')
+              }
+            >
               <div
                 role="treeitem"
                 tabIndex={0}

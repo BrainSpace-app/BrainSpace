@@ -288,3 +288,30 @@
   fill: var(--hard);
   color: var(--hard);
 }
+
+.study {
+  color: var(--accent);
+}
+
+.folderDecks li {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: 0.6rem;
+  border-radius: 1rem;
+}
+
+.dropHint {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 5;
+  justify-self: center;
+  margin: 0;
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
