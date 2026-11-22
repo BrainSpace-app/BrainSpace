@@ -1,10 +1,14 @@
-import { FileText, Folder } from 'lucide-react'
+import { FileText, Folder, Sparkles, SquareDashedMousePointer } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { contentTree, countContent, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
+import { contentTree, countContent, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { noteName, type NoteEntry } from '../../../shared/notes'
-import { Tile, ProgressBar, knownShare } from '../components/Charts'
-import { CountChips, QueueCounts, QueueCountsHeader } from '../components/CountChips'
+import { QueueCounts, QueueCountsHeader } from '../components/CountChips'
+import { FolderStats } from '../components/FolderStats'
+import { SpaceView } from '../components/SpaceView'
+import { Button } from '../components/shadcn/button'
+import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
+import type { Notify } from '../util'
 import { DeckIcon } from '../components/ui'
 import { onNotesChanged } from '../noteSession'
 import { plural } from '../util'
@@ -24,13 +28,33 @@ export function FolderPage({
   path,
   onOpenDeck,
   onOpenNote,
-  onOpenFolder
+  onOpenFolder,
+  onStudy = () => {},
+  space = null,
+  spaceDefaults,
+  onSpace = () => {},
+  onDeleteSpace = () => {},
+  version = 0,
+  notify = () => {},
+  spaceFolders
 }: {
   decks: DeckInfo[]
   path: string
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
   onOpenFolder: (path: string) => void
+  onStudy?: (id: number) => void
+  /** The folder's space, if it has one. */
+  space?: Space | null
+  spaceDefaults?: SpaceDefaults
+  /** Saves the folder's space; null removes it. */
+  onSpace?: (space: Space | null) => void
+  /** Asks to delete the space with its folder. */
+  onDeleteSpace?: () => void
+  version?: number
+  notify?: Notify
+  /** The folders that have a space. */
+  spaceFolders?: ReadonlySet<string>
 }) {
   const [notes, setNotes] = useState<NoteEntry[] | null>(null)
   const reload = useCallback(() => void window.api.noteTree().then(setNotes, () => setNotes([])), [])
@@ -63,32 +87,44 @@ export function FolderPage({
     counts.folders ? plural(counts.folders, 'folder') : ''
   ].filter(Boolean)
   const lines = flatten(folder.children)
-  const stats = folderStats(folder.children)
 
+  const showSpace = space !== null
   return (
     <div className="page wide">
       <header className="dash-header">
         <div className="dash-title">
           <h1>
-            <Folder size={28} /> {name}
+            {showSpace ? <SquareDashedMousePointer size={28} /> : <Folder size={28} />} {name}
           </h1>
           <p className="muted">{summary.length ? summary.join(' · ') : 'Empty'}</p>
         </div>
+        {!showSpace && spaceDefaults && (
+          <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
+            <Sparkles /> Make it a space
+          </Button>
+        )}
       </header>
-      {counts.decks > 0 && (
-        <section className={styles.stats} aria-label="Statistics">
-          <h2>Statistics</h2>
-          <div className="tiles">
-            <Tile label="Decks" value={counts.decks} />
-            <Tile label="Cards" value={stats.cards} />
-            <Tile label="Due today" value={stats.counts.new + stats.counts.learning + stats.counts.review} hint="new, learning and due cards together" />
-            <Tile label="Known" value={`${knownShare(stats.progress)}%`} tone="review" hint="share of cards that are young or mature" />
-          </div>
-          <CountChips counts={stats.counts} />
-          <ProgressBar progress={stats.progress} legend />
-        </section>
+      {showSpace && spaceDefaults && (
+        <SpaceView
+          folder={path}
+          name={name}
+          nodes={folder.children}
+          decks={decks}
+          space={space}
+          defaults={spaceDefaults}
+          version={version}
+          notify={notify}
+          spaceFolders={spaceFolders}
+          onChange={onSpace}
+          onDelete={onDeleteSpace}
+          onOpenDeck={onOpenDeck}
+          onStudy={onStudy}
+          onOpenNote={onOpenNote}
+          onOpenFolder={onOpenFolder}
+        />
       )}
-      {lines.length === 0 ? (
+      {!showSpace && counts.decks > 0 && <FolderStats nodes={folder.children} />}
+      {showSpace ? null : lines.length === 0 ? (
         <p className="muted">Nothing in this folder yet. Drag decks and notes into it in the sidebar, or use the buttons at its foot.</p>
       ) : (
         <div className={styles.tree} role="tree" aria-label={`Contents of ${name}`}>

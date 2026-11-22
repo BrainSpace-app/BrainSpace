@@ -36,6 +36,8 @@ export function Sidebar({
   onOpenNote,
   activeFolder,
   onOpenFolder,
+  spaceFolders,
+  onDeleteSpace,
   onNoteMoved,
   settingsOpen,
   activePluginPage,
@@ -69,6 +71,9 @@ export function Sidebar({
   /** The folder whose page is open. */
   activeFolder: string | null
   onOpenFolder: (path: string) => void
+  /** The folders that have a space. */
+  spaceFolders?: ReadonlySet<string>
+  onDeleteSpace?: (path: string) => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
   settingsOpen: boolean
@@ -245,6 +250,8 @@ export function Sidebar({
             onOpenNote={onOpenNote}
             activeFolder={activeFolder}
             onOpenFolder={onOpenFolder}
+            spaceFolders={spaceFolders}
+            onDeleteSpace={onDeleteSpace}
             onNoteMoved={onNoteMoved}
             onDeleteDeck={onDeleteDeck}
             onForgetDeck={onForgetDeck}

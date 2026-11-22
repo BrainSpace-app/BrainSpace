@@ -1,0 +1,611 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  BarChart3,
+  CalendarDays,
+  Check,
+  ChevronRight,
+  FileText,
+  Folder,
+  Image,
+  Layers,
+  ListTodo,
+  Pencil,
+  Plus,
+  Puzzle,
+  Settings2,
+  SquareDashedMousePointer,
+  Trash2,
+  Type,
+  PartyPopper,
+  X
+} from 'lucide-react'
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import type { DeckInfo } from '../../../shared/api'
+import { countContent, folderStats, type ContentNode } from '../../../shared/folders'
+import {
+  moveModule,
+  newGroup,
+  newId,
+  newModule,
+  SPACE_COLORS,
+  SPACE_PATTERNS,
+  unsorted,
+  type Space,
+  type SpaceColor,
+  type SpaceDefaults,
+  type SpaceGroup,
+  type SpaceModule,
+  type SpaceModuleKind,
+  type SpacePattern
+} from '../../../shared/spaces'
+import { PluginBlock, usePluginBlocks } from '../plugins/slots'
+import { plural, type Notify } from '../util'
+import styles from '../css/SpaceView.module.css'
+import { CardContent as CardHtml } from './CardContent'
+import { QueueCounts } from './CountChips'
+import { DashboardBlock, type Block } from './DashboardSection'
+import { DeckTile } from './DeckTiles'
+import { FieldInput } from './FieldInput'
+import { FolderStats } from './FolderStats'
+import { Heatmap } from './Heatmap'
+import { ImageBlock } from './ImageBlock'
+import { Markdown } from './Markdown'
+import { Button } from './shadcn/button'
+import { Checkbox } from './shadcn/checkbox'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from './shadcn/dropdown-menu'
+import { Input } from './shadcn/input'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './shadcn/sheet'
+import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
+
+const COLOR_NAMES: Record<SpaceColor, string> = { plain: 'Plain', sky: 'Sky', mint: 'Mint', sun: 'Sun', peach: 'Peach', lilac: 'Lilac' }
+const PATTERN_NAMES: Record<SpacePattern, string> = { none: 'None', dots: 'Dots', grid: 'Grid', lines: 'Lines' }
+/** The group that shows what is in the folder but in no group yet; it is not stored. */
+const UNSORTED = 'unsorted'
+
+/** The background swatches and patterns, as a toggle group each; also used in the settings for every space. */
+export function SpaceLookFields({
+  color,
+  pattern,
+  onColor,
+  onPattern
+}: {
+  color: SpaceColor
+  pattern: SpacePattern
+  onColor: (color: SpaceColor) => void
+  onPattern: (pattern: SpacePattern) => void
+}) {
+  return (
+    <>
+      <ToggleGroup type="single" value={color} onValueChange={(v) => v && onColor(v as SpaceColor)} aria-label="Background color">
+        {SPACE_COLORS.map((c) => (
+          <ToggleGroupItem key={c} value={c} aria-label={COLOR_NAMES[c]} title={COLOR_NAMES[c]}>
+            <span className={`${styles.swatch} ${styles[`color-${c}`]}`} />
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <ToggleGroup type="single" value={pattern} onValueChange={(v) => v && onPattern(v as SpacePattern)} aria-label="Pattern">
+        {SPACE_PATTERNS.map((p) => (
+          <ToggleGroupItem key={p} value={p}>
+            {PATTERN_NAMES[p]}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </>
+  )
+}
+
+function NotePreview({ path }: { path: string }) {
+  const [text, setText] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    window.api.readNote(path).then(
+      (t) => live && setText(t.slice(0, 1500)),
+      () => live && setText(null)
+    )
+    return () => {
+      live = false
+    }
+  }, [path])
+  if (text === null) return <p className="muted small">This note is gone.</p>
+  return text.trim() ? <Markdown text={text} /> : <p className="muted small">Empty note. Open it to write.</p>
+}
+
+/** A to-do list: tick items off, add them with Enter, take them out. */
+function TodoList({
+  module,
+  editing,
+  playful,
+  onChange
+}: {
+  module: Extract<SpaceModule, { kind: 'todo' }>
+  editing: boolean
+  playful: boolean
+  onChange: (patch: Partial<Extract<SpaceModule, { kind: 'todo' }>>) => void
+}) {
+  const [draft, setDraft] = useState('')
+  const done = module.items.filter((i) => i.done).length
+  const add = (): void => {
+    const text = draft.trim()
+    if (!text) return
+    onChange({ items: [...module.items, { id: newId(), text, done: false }] })
+    setDraft('')
+  }
+  return (
+    <div className={styles.todo}>
+      {editing && <Input value={module.title} placeholder="Title of the list" aria-label="Title of the list" onChange={(e) => onChange({ title: e.target.value })} />}
+      <ul className={styles.todoItems}>
+        {module.items.map((item) => (
+          <li key={item.id} className={item.done ? styles.done : ''}>
+            <label>
+              <Checkbox
+                checked={item.done}
+                onCheckedChange={(checked) => onChange({ items: module.items.map((i) => (i.id === item.id ? { ...i, done: checked === true } : i)) })}
+              />
+              <span>{item.text}</span>
+            </label>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Remove “${item.text}”`}
+              onClick={() => onChange({ items: module.items.filter((i) => i.id !== item.id) })}
+            >
+              <X />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {playful && module.items.length > 0 && done === module.items.length && (
+        <p className={styles.cheer}>
+          <PartyPopper size={16} /> All done!
+        </p>
+      )}
+      <Input
+        value={draft}
+        placeholder="Add a to-do and press Enter"
+        aria-label="New to-do"
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') add()
+        }}
+      />
+    </div>
+  )
+}
+
+/**
+ * The space of a folder: groups with a heading that fold, each with modules on a grid of four columns. In the edit
+ * mode the modules are dragged between places and groups, sized and taken out, and groups are named and ordered.
+ * What is in the folder but in no group yet shows at the end, to be sorted in.
+ */
+export function SpaceView({
+  folder,
+  name,
+  nodes,
+  decks,
+  space,
+  defaults,
+  version,
+  notify,
+  spaceFolders,
+  onChange,
+  onDelete,
+  onOpenDeck,
+  onStudy,
+  onOpenNote,
+  onOpenFolder
+}: {
+  folder: string
+  name: string
+  /** What is in the folder. */
+  nodes: readonly ContentNode[]
+  decks: DeckInfo[]
+  space: Space
+  defaults: SpaceDefaults
+  version: number
+  notify: Notify
+  /** The folders that are spaces. */
+  spaceFolders?: ReadonlySet<string>
+  onChange: (space: Space) => void
+  /** Asks to delete the space with its folder. */
+  onDelete: () => void
+  onOpenDeck: (id: number) => void
+  onStudy: (id: number) => void
+  onOpenNote: (path: string) => void
+  onOpenFolder: (path: string) => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [settings, setSettings] = useState(false)
+  const [dragged, setDragged] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
+  const [fresh, setFresh] = useState<string | null>(null)
+  const pluginBlocks = usePluginBlocks()
+
+  const loose = unsorted(space, nodes).map((kind, i) => ({ ...newModule(kind), id: `${UNSORTED}-${i}` }))
+  const groups: SpaceGroup[] = [...space.groups, ...(loose.length ? [{ id: UNSORTED, title: 'New in this space', collapsed: false, modules: loose }] : [])]
+
+  const setGroups = (update: (groups: SpaceGroup[]) => SpaceGroup[]): void => onChange({ ...space, groups: update(space.groups) })
+  const changeGroup = (id: string, patch: Partial<SpaceGroup>): void => setGroups((all) => all.map((g) => (g.id === id ? { ...g, ...patch } : g)))
+  const changeModule = (id: string, patch: Partial<SpaceModule>): void =>
+    setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === id ? ({ ...m, ...patch } as SpaceModule) : m)) })))
+  const removeModule = (id: string): void => setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== id) })))
+  const firstGroup = (): { space: Space; id: string } => {
+    if (space.groups.length) return { space, id: space.groups[0].id }
+    const group = newGroup('Things')
+    return { space: { ...space, groups: [group] }, id: group.id }
+  }
+  /** Adds a module to a group (the first one by default) and lets it pop in. */
+  const add = (kind: SpaceModuleKind, group?: string): void => {
+    const target = group ? { space, id: group } : firstGroup()
+    const module = newModule(kind)
+    onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: [...g.modules, module] } : g)) })
+    setFresh(module.id)
+    setTimeout(() => setFresh((now) => (now === module.id ? null : now)), 700)
+  }
+  /** A module of the unsorted group, kept in a group. */
+  const keep = (module: SpaceModule, group: string): void => add(module, group)
+  const moveGroup = (id: string, by: -1 | 1): void =>
+    setGroups((all) => {
+      const at = all.findIndex((g) => g.id === id)
+      const to = at + by
+      if (to < 0 || to >= all.length) return all
+      const next = [...all]
+      ;[next[at], next[to]] = [next[to], next[at]]
+      return next
+    })
+
+  const newNote = async (): Promise<void> => {
+    try {
+      const taken = new Set(nodes.filter((n) => n.kind === 'note').map((n) => n.entry.name.toLowerCase()))
+      let title = 'New note'
+      for (let n = 2; taken.has(title.toLowerCase()); n++) title = `New note ${n}`
+      add({ kind: 'note', path: await window.api.createNote(folder, title) })
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+
+  const dropProps = (target: SpaceModule, group: string) => ({
+    onDragOver: (e: DragEvent<HTMLElement>): void => {
+      if (!dragged || dragged === target.id || group === UNSORTED) return
+      e.preventDefault()
+      const box = e.currentTarget.getBoundingClientRect()
+      const after = target.w < 4 ? e.clientX > box.left + box.width / 2 : e.clientY > box.top + box.height / 2
+      if (drop?.id !== target.id || drop.after !== after) setDrop({ id: target.id, after })
+    },
+    onDrop: (e: DragEvent): void => {
+      e.preventDefault()
+      if (dragged && drop) onChange(moveModule(space, dragged, { group, [drop.after ? 'after' : 'before']: drop.id }))
+      endDrag()
+    }
+  })
+  const groupDropProps = (group: string) => ({
+    onDragOver: (e: DragEvent<HTMLElement>): void => {
+      if (!dragged || group === UNSORTED || e.target !== e.currentTarget) return
+      e.preventDefault()
+    },
+    onDrop: (e: DragEvent): void => {
+      if (!dragged || e.target !== e.currentTarget) return
+      e.preventDefault()
+      onChange(moveModule(space, dragged, { group }))
+      endDrag()
+    }
+  })
+  const endDrag = (): void => {
+    setDragged(null)
+    setDrop(null)
+  }
+
+  const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
+  const titleOf = (m: SpaceModule): string => {
+    switch (m.kind) {
+      case 'deck':
+        return decks.find((d) => d.id === m.deckId)?.name ?? 'Deck'
+      case 'folder':
+      case 'note':
+        return nameOf(m.path)
+      case 'text':
+        return 'Text'
+      case 'image':
+        return 'Image'
+      case 'todo':
+        return m.title || 'To-do list'
+      case 'stats':
+        return 'Statistics'
+      case 'heatmap':
+        return 'Activity'
+      case 'plugin':
+        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in block'
+    }
+  }
+
+  const body = (m: SpaceModule): ReactNode => {
+    switch (m.kind) {
+      case 'deck': {
+        const deck = decks.find((d) => d.id === m.deckId)
+        return deck ? (
+          <DeckTile deck={deck} decks={decks} onOpen={onOpenDeck} onStudy={onStudy} onContextMenu={() => {}} />
+        ) : (
+          <p className="muted small">This deck was deleted.</p>
+        )
+      }
+      case 'folder': {
+        const inner = nodes.find((n): n is Extract<ContentNode, { kind: 'folder' }> => n.kind === 'folder' && n.entry.path === m.path)
+        if (!inner) return <p className="muted small">This folder was moved or deleted.</p>
+        const counts = countContent(inner.children)
+        const innerDecks = inner.children.filter((n): n is Extract<ContentNode, { kind: 'deck' }> => n.kind === 'deck')
+        return (
+          <div className={styles.folder}>
+            <Button variant="ghost" className={styles.folderOpen} onClick={() => onOpenFolder(m.path)}>
+              {spaceFolders?.has(m.path) ? <SquareDashedMousePointer /> : <Folder />} {inner.entry.name}
+              <ChevronRight />
+            </Button>
+            <span className="muted small">
+              {[counts.decks && plural(counts.decks, 'deck'), counts.notes && plural(counts.notes, 'note'), counts.folders && plural(counts.folders, 'folder')]
+                .filter(Boolean)
+                .join(' · ') || 'Empty'}
+            </span>
+            {innerDecks.length > 0 && (
+              <ul className={styles.folderDecks}>
+                {innerDecks.map((n) => (
+                  <li key={n.deck.id}>
+                    <Button variant="ghost" size="sm" className={styles.folderDeck} onClick={() => onOpenDeck(n.deck.id)}>
+                      <Layers /> <span>{n.deck.name}</span>
+                    </Button>
+                    <QueueCounts counts={n.deck.counts} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {counts.decks > innerDecks.length && <QueueCounts counts={folderStats(inner.children).counts} />}
+          </div>
+        )
+      }
+      case 'note':
+        return (
+          <div className={styles.note} role="button" tabIndex={0} onClick={() => onOpenNote(m.path)} onKeyDown={(e) => e.key === 'Enter' && onOpenNote(m.path)}>
+            <NotePreview path={m.path} />
+          </div>
+        )
+      case 'text':
+        return editing ? (
+          <FieldInput label="Text" value={m.html} onChange={(html) => changeModule(m.id, { html })} notify={notify} />
+        ) : (
+          <div className="block-text">
+            <CardHtml content={m.html} side="back" />
+          </div>
+        )
+      case 'image':
+        return <ImageBlock image={m.image} size={m.size} editing={editing} notify={notify} onChange={(patch) => changeModule(m.id, patch)} />
+      case 'todo':
+        return <TodoList module={m} editing={editing} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
+      case 'stats':
+        return <FolderStats nodes={nodes} celebrate={defaults.playful} />
+      case 'heatmap':
+        return <Heatmap deckId={null} version={version} notify={notify} />
+      case 'plugin':
+        return pluginBlocks.some((b) => b.pluginId === m.pluginId && b.id === m.blockId) ? (
+          <PluginBlock pluginId={m.pluginId} blockId={m.blockId} deck={null} />
+        ) : (
+          <p className="muted small">Its plug-in is off. The block comes back when it is on.</p>
+        )
+    }
+  }
+
+  const addMenu = (group?: string): ReactNode => (
+    <DropdownMenuContent align="start">
+      <DropdownMenuLabel>Modules</DropdownMenuLabel>
+      <DropdownMenuItem onSelect={() => add({ kind: 'text', html: '' }, group)}>
+        <Type /> Text
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => add({ kind: 'image', image: null, size: 'medium' }, group)}>
+        <Image /> Image
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => add({ kind: 'todo', title: '', items: [] }, group)}>
+        <ListTodo /> To-do list
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => void newNote()}>
+        <FileText /> New note
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => add({ kind: 'stats' }, group)}>
+        <BarChart3 /> Statistics
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => add({ kind: 'heatmap' }, group)}>
+        <CalendarDays /> Activity
+      </DropdownMenuItem>
+      {pluginBlocks.length > 0 && <DropdownMenuSeparator />}
+      {pluginBlocks.length > 0 && <DropdownMenuLabel>From plug-ins</DropdownMenuLabel>}
+      {pluginBlocks.map((b) => (
+        <DropdownMenuItem key={`${b.pluginId}/${b.id}`} onSelect={() => add({ kind: 'plugin', pluginId: b.pluginId, blockId: b.id }, group)}>
+          <Puzzle /> {b.title}
+        </DropdownMenuItem>
+      ))}
+    </DropdownMenuContent>
+  )
+
+  return (
+    <div className={[styles.space, styles[`color-${space.color}`], styles[`pattern-${space.pattern}`], defaults.playful ? styles.playful : ''].join(' ')}>
+      <div className={styles.toolbar} role="toolbar" aria-label={`Space of ${name}`}>
+        {editing ? (
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm">
+                  <Plus /> Add module
+                </Button>
+              </DropdownMenuTrigger>
+              {addMenu()}
+            </DropdownMenu>
+            <Button size="sm" variant="outline" onClick={() => setGroups((all) => [...all, newGroup('New group')])}>
+              <Plus /> Group
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setSettings(true)}>
+              <Settings2 /> Space settings
+            </Button>
+            <span className={styles.spacer} />
+            <Button size="sm" onClick={() => setEditing(false)}>
+              <Check /> Done
+            </Button>
+          </>
+        ) : (
+          <>
+            <span className={styles.spacer} />
+            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+              <Pencil /> Edit space
+            </Button>
+          </>
+        )}
+      </div>
+
+      {groups.length === 0 && <p className={styles.empty}>An empty space. Choose “Edit space” to add groups and modules.</p>}
+
+      {groups.map((group, index) => {
+        const stored = group.id !== UNSORTED
+        return (
+          <Collapsible
+            key={group.id}
+            open={!group.collapsed || editing}
+            onOpenChange={(open) => stored && changeGroup(group.id, { collapsed: !open })}
+            className={styles.group}
+          >
+            <div className={styles.groupHead}>
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label={group.collapsed && !editing ? `Expand ${group.title}` : `Collapse ${group.title}`}>
+                  <ChevronRight className={!group.collapsed || editing ? styles.open : ''} />
+                </Button>
+              </CollapsibleTrigger>
+              {editing && stored ? (
+                <Input className={styles.groupTitle} value={group.title} aria-label="Group heading" onChange={(e) => changeGroup(group.id, { title: e.target.value })} />
+              ) : (
+                <h2 className={styles.groupName}>{group.title || 'Untitled group'}</h2>
+              )}
+              <span className="muted small">{group.modules.length || ''}</span>
+              <span className={styles.spacer} />
+              {editing && stored && (
+                <>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Add a module to ${group.title}`}>
+                        <Plus />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    {addMenu(group.id)}
+                  </DropdownMenu>
+                  <Button variant="ghost" size="icon-sm" aria-label={`Move ${group.title} up`} disabled={index === 0} onClick={() => moveGroup(group.id, -1)}>
+                    <ArrowUp />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Move ${group.title} down`}
+                    disabled={index === space.groups.length - 1}
+                    onClick={() => moveGroup(group.id, 1)}
+                  >
+                    <ArrowDown />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Delete the group ${group.title}`}
+                    title="Delete the group; its decks, folders and notes stay in the space"
+                    onClick={() => setGroups((all) => all.filter((g) => g.id !== group.id))}
+                  >
+                    <Trash2 />
+                  </Button>
+                </>
+              )}
+            </div>
+            <CollapsibleContent>
+              <div className={`dash-grid ${editing ? 'editing' : ''} ${styles.grid}`} {...(editing && stored ? groupDropProps(group.id) : {})}>
+                {group.modules.length === 0 && editing && <p className={styles.dropHere}>Drag modules here, or add one with +.</p>}
+                {group.modules.map((m) => {
+                  const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.collapsed, hidden: false }
+                  return (
+                    <div key={m.id} className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : ''].join(' ')}>
+                      <DashboardBlock
+                        block={block}
+                        title={titleOf(m)}
+                        extra={
+                          !stored && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="outline" size="xs">
+                                  Sort into…
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                {space.groups.map((g) => (
+                                  <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>
+                                    {g.title || 'Untitled group'}
+                                  </DropdownMenuItem>
+                                ))}
+                                <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )
+                        }
+                        headless={stored && m.kind === 'text'}
+                        bare={stored && (m.kind === 'image' || m.kind === 'deck')}
+                        editing={editing && stored}
+                        dragging={dragged === m.id}
+                        drop={drop?.id === m.id ? (drop.after ? 'after' : 'before') : null}
+                        onChange={(patch) => changeModule(m.id, patch as Partial<SpaceModule>)}
+                        onRemove={() => removeModule(m.id)}
+                        onDragStart={() => setDragged(m.id)}
+                        onDragEnd={endDrag}
+                        dropProps={dropProps(m, group.id)}
+                      >
+                        {body(m)}
+                      </DashboardBlock>
+                    </div>
+                  )
+                })}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        )
+      })}
+
+      <Sheet open={settings} onOpenChange={setSettings}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>Space settings</SheetTitle>
+            <SheetDescription>The look of “{name}”. New spaces start with what is set in Settings › Spaces.</SheetDescription>
+          </SheetHeader>
+          <div className={styles.sheetBody}>
+            <h3>Background</h3>
+            <SpaceLookFields
+              color={space.color}
+              pattern={space.pattern}
+              onColor={(color) => onChange({ ...space, color })}
+              onPattern={(pattern) => onChange({ ...space, pattern })}
+            />
+            <Button variant="outline" size="sm" onClick={() => onChange({ ...space, color: defaults.color, pattern: defaults.pattern })}>
+              Use the defaults
+            </Button>
+            <h3>Delete</h3>
+            <p className="muted small">Deletes the space with its notes; its decks stay, at the top of the sidebar.</p>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                setSettings(false)
+                onDelete()
+              }}
+            >
+              <Trash2 /> Delete space…
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </div>
+  )
+}

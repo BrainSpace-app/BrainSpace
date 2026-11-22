@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { FolderPage } from './FolderPage'
@@ -41,7 +42,11 @@ let host: HTMLElement
 
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  ;(window as unknown as { api: object }).api = { noteTree: () => Promise.resolve(notes) }
+  ;(window as unknown as { api: object }).api = {
+    noteTree: () => Promise.resolve(notes),
+    readNote: () => Promise.resolve('# Nouns'),
+    createNote: (folder: string, name: string) => Promise.resolve(`${folder}/${name}.md`)
+  }
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -101,4 +106,88 @@ it('shows the numbers of all the decks in it', async () => {
 it('shows no statistics for a folder without decks', async () => {
   await show('Spanish/Week 1')
   expect(host.querySelector('[aria-label="Statistics"]')).toBeNull()
+})
+
+const settle = (): Promise<void> =>
+  act(async () => {
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+
+/** Shows the folder page with its space kept in a variable, as App keeps it in the settings. */
+async function withSpace(start: Space | null) {
+  let space = start
+  const render = (): void =>
+    act(() =>
+      root.render(
+        <FolderPage
+          decks={decks}
+          path="Spanish"
+          onOpenDeck={vi.fn()}
+          onOpenNote={vi.fn()}
+          onOpenFolder={vi.fn()}
+          space={space}
+          spaceDefaults={DEFAULT_SPACE_DEFAULTS}
+          onSpace={(next) => {
+            space = next
+            render()
+          }}
+        />
+      )
+    )
+  render()
+  await settle()
+  return { get: () => space }
+}
+
+const button = (label: string): HTMLButtonElement =>
+  [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label)!
+
+it('makes the folder a space with its decks, folders and notes in groups', async () => {
+  const space = await withSpace(null)
+  act(() => button('Make it a space').click())
+  await settle()
+  expect(space.get()?.groups.map((g) => g.title)).toEqual(['Overview', 'Decks', 'Folders', 'Notes'])
+  expect(host.querySelector('[aria-label="Space of Spanish"]')).not.toBeNull()
+  expect(host.textContent).toContain('Grammar')
+})
+
+it('adds a to-do list in the edit mode, ticks it off and folds a group', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
+  act(() => button('Edit space').click())
+  const add = button('Add a module to Week 1')
+  act(() => {
+    add.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  })
+  await settle()
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes('To-do list'))!.click())
+  await settle()
+  const todo = space.get()!.groups[0].modules[0]
+  expect(todo.kind).toBe('todo')
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="New to-do"]')!
+  act(() => {
+    Reflect.set(Object.getPrototypeOf(input) as object, 'value', 'Read chapter 1', input)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  expect(space.get()!.groups[0].modules[0]).toMatchObject({ items: [{ text: 'Read chapter 1', done: false }] })
+  act(() => host.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click())
+  expect(space.get()!.groups[0].modules[0]).toMatchObject({ items: [{ done: true }] })
+  act(() => button('Done').click())
+  act(() => button('Collapse Week 1').click())
+  expect(space.get()!.groups[0].collapsed).toBe(true)
+})
+
+it('shows what is in the folder but in no group, to sort it in', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
+  expect(host.textContent).toContain('New in this space')
+  const sort = button('Sort into…')
+  act(() => {
+    sort.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  })
+  await settle()
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === 'Week 1')!.click())
+  expect(space.get()!.groups[0].modules.map((m) => m.kind)).toEqual(['deck'])
 })

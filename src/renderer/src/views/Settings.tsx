@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { CalendarClock, Database, Palette, Plug, Puzzle, RefreshCw, X } from 'lucide-react'
+import { CalendarClock, Database, Palette, Plug, Puzzle, RefreshCw, SquareDashedMousePointer, X } from 'lucide-react'
 import type { DeckInfo } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { CardTypeSettings } from '../components/CardTypeSettings'
@@ -7,7 +7,9 @@ import { DeckSelect } from '../components/DeckSelect'
 import { McpSettings } from '../components/McpSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
 import { SyncSettings } from '../components/SyncSettings'
-import { SettingRow as Row, SettingsSection, SettingsSelect } from '../components/SettingsFields'
+import { SettingRow as Row, SettingsSection, SettingsSelect, SettingsSwitch } from '../components/SettingsFields'
+import { SpaceLookFields } from '../components/SpaceView'
+import { DEFAULT_SPACE_DEFAULTS, type SpaceDefaults } from '../../../shared/spaces'
 import { ThemeGallery } from '../components/ThemeGallery'
 import { UpdateSettings } from '../components/UpdateSettings'
 import { Button } from '../components/shadcn/button'
@@ -21,11 +23,12 @@ import { PluginSettingsSections } from '../plugins/slots'
 import type { Notify } from '../util'
 import { Plugins } from './Plugins'
 
-export type SettingsSectionId = 'appearance' | 'study' | 'sync' | 'integrations' | 'plugins' | 'data'
+export type SettingsSectionId = 'appearance' | 'study' | 'spaces' | 'sync' | 'integrations' | 'plugins' | 'data'
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'study', label: 'Study defaults', icon: CalendarClock },
+  { id: 'spaces', label: 'Spaces', icon: SquareDashedMousePointer },
   { id: 'sync', label: 'Sync', icon: RefreshCw },
   { id: 'integrations', label: 'Integrations', icon: Plug },
   { id: 'plugins', label: 'Plug-ins', icon: Puzzle },
@@ -35,6 +38,7 @@ const SECTIONS = [
 const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: 'Theme and interface preferences.',
   study: 'Shared study preferences. Configure daily limits and retention in each deck’s settings.',
+  spaces: 'What every folder’s space starts with, and how things move in a space.',
   sync: 'Keep your collection the same on all your devices.',
   integrations: 'Connect external AI assistants to your collection.',
   plugins: 'Plug-ins add features to BrainSpace. Each one is checked every time it loads, and one that crashes or breaks the app is turned off.',
@@ -48,6 +52,8 @@ export function Settings({
   onImportDeckFile,
   onClose,
   initialSection = 'appearance',
+  spaceDefaults = DEFAULT_SPACE_DEFAULTS,
+  onSpaceDefaults = () => {},
   reload,
   notify
 }: {
@@ -56,6 +62,8 @@ export function Settings({
   onChange: (change: Partial<Appearance>) => void
   /** Asks for a deck file (.bsdeck) to import. */
   onImportDeckFile: () => void
+  spaceDefaults?: SpaceDefaults
+  onSpaceDefaults?: (defaults: SpaceDefaults) => void
   onClose: () => void
   initialSection?: SettingsSectionId
   reload: () => Promise<void>
@@ -70,6 +78,7 @@ export function Settings({
   const tabRefs = useRef<Record<SettingsSectionId, HTMLButtonElement | null>>({
     appearance: null,
     study: null,
+    spaces: null,
     sync: null,
     integrations: null,
     plugins: null,
@@ -219,6 +228,23 @@ export function Settings({
               </>
             )}
 
+            {section === 'spaces' && (
+              <SettingsSection title="Every space">
+                <Row label="Background" description="A new space starts with this color and pattern; each space can change its own.">
+                  <div className={styles.spaceLook}>
+                    <SpaceLookFields
+                      color={spaceDefaults.color}
+                      pattern={spaceDefaults.pattern}
+                      onColor={(color) => onSpaceDefaults({ ...spaceDefaults, color })}
+                      onPattern={(pattern) => onSpaceDefaults({ ...spaceDefaults, pattern })}
+                    />
+                  </div>
+                </Row>
+                <Row label="Playful" description="New modules pop in, and a space cheers when nothing is due or a to-do list is done.">
+                  <SettingsSwitch checked={spaceDefaults.playful} onCheckedChange={(playful) => onSpaceDefaults({ ...spaceDefaults, playful })} />
+                </Row>
+              </SettingsSection>
+            )}
             {section === 'study' && (
               <>
                 <SchedulerSettings notify={notify} />

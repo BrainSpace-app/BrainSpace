@@ -21,6 +21,13 @@
   --easy: #2563eb;
   --shadow: 0 1px 0.1333rem #1b1f2a0d, 0 0.5333rem 1.8667rem #1b1f2a12;
   --radius: 0.9333rem;
+  --space-plain: var(--bg);
+  --space-sky: #e6f0ff;
+  --space-mint: #e3f6ec;
+  --space-sun: #fff6d6;
+  --space-peach: #ffe9dc;
+  --space-lilac: #efe8ff;
+  --space-ink: #1b1f2a1f;
   font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   /* 15px of the browser's 16px; every rem below is relative to it */
   font-size: 93.75%;
@@ -62,6 +69,13 @@
     --good: #4ade80;
     --easy: #60a5fa;
     --shadow: 0 1px 0.1333rem #0006, 0 0.6667rem 2rem #0005;
+    --space-plain: var(--bg);
+    --space-sky: #15233a;
+    --space-mint: #142a20;
+    --space-sun: #2e2914;
+    --space-peach: #2f1f17;
+    --space-lilac: #241d38;
+    --space-ink: #ffffff1a;
   }
 }
 :root[data-theme='dark'] {
@@ -81,6 +95,13 @@
   --good: #4ade80;
   --easy: #60a5fa;
   --shadow: 0 1px 0.1333rem #0006, 0 0.6667rem 2rem #0005;
+  --space-plain: var(--bg);
+  --space-sky: #15233a;
+  --space-mint: #142a20;
+  --space-sun: #2e2914;
+  --space-peach: #2f1f17;
+  --space-lilac: #241d38;
+  --space-ink: #ffffff1a;
 }
 /* after the dark theme, which uses dark text on its light accent */
 html:root[data-custom-accent] { --accent-text: #ffffff; }

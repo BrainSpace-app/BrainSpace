@@ -1,4 +1,4 @@
-import { ChevronRight, FileText, Folder, MoreHorizontal, Plus } from 'lucide-react'
+import { ChevronRight, FileText, Folder, MoreHorizontal, Plus, SquareDashedMousePointer } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, type ContentNode } from '../../../shared/folders'
@@ -43,6 +43,8 @@ export function ContentTree({
   activeDeckId,
   activeNote,
   activeFolder = null,
+  spaceFolders,
+  onDeleteSpace,
   onOpenDeck,
   onOpenNote,
   onOpenFolder,
@@ -62,6 +64,10 @@ export function ContentTree({
   activeNote: string | null
   /** The folder whose page is open. */
   activeFolder?: string | null
+  /** The folders that have a space, marked with their own icon. */
+  spaceFolders?: ReadonlySet<string>
+  /** Asks to delete a space with its folder. */
+  onDeleteSpace?: (path: string) => void
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
   /** Opens the page that lists everything in a folder. */
@@ -92,6 +98,8 @@ export function ContentTree({
   const context = useContextMenu()
   const run = useRun(notify)
   const picked = useRef<(() => void) | null>(null)
+
+  const isSpace = (node: ContentNode): boolean => node.kind === 'folder' && !!spaceFolders?.has(node.entry.path)
 
   const reloadNotes = useCallback(async () => setNotes(await window.api.noteTree()), [])
 
@@ -175,7 +183,7 @@ export function ContentTree({
     for (const node of list) {
       const key = keyOf(node)
       rows.push({ node, depth, parent })
-      if (node.kind !== 'note' && isOpen(node)) flatten(node.children, depth + 1, key)
+      if (node.kind !== 'note' && !isSpace(node) && isOpen(node)) flatten(node.children, depth + 1, key)
     }
   }
   flatten(nodes, 0, null)
@@ -281,6 +289,13 @@ export function ContentTree({
       ]
     }
     const { entry } = node
+    // a space is no longer a folder: it is opened, or deleted with what is in it
+    if (isSpace(node))
+      return [
+        ['Open', () => onOpenFolder?.(entry.path)],
+        ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
+        ['Delete space…', () => onDeleteSpace?.(entry.path), true]
+      ]
     return [
       ...(entry.kind === 'folder'
         ? [
@@ -380,7 +395,7 @@ export function ContentTree({
     if (node.kind === 'deck') onOpenDeck(node.deck.id)
     else if (node.kind === 'note') onOpenNote(node.entry.path)
     else {
-      setOpen(node, !isOpen(node))
+      if (!isSpace(node)) setOpen(node, !isOpen(node))
       onOpenFolder?.(node.entry.path)
     }
   }
@@ -388,7 +403,7 @@ export function ContentTree({
   const onRowKey = (e: KeyboardEvent, row: Row, index: number): void => {
     if (e.target !== e.currentTarget) return
     const { node } = row
-    const hasChildren = node.kind !== 'note' && node.children.length > 0
+    const hasChildren = node.kind !== 'note' && !isSpace(node) && node.children.length > 0
     if (e.key === 'ArrowDown' && index + 1 < rows.length) {
       e.preventDefault()
       focusRow(keyOf(rows[index + 1].node))
@@ -455,7 +470,7 @@ export function ContentTree({
         {rows.map((row, index) => {
           const { node, depth } = row
           const key = keyOf(node)
-          const hasChildren = node.kind === 'folder' || (node.kind === 'deck' && node.children.length > 0)
+          const hasChildren = (node.kind === 'folder' && !isSpace(node)) || (node.kind === 'deck' && node.children.length > 0)
           const open = hasChildren && isOpen(node)
           const active =
             (node.kind === 'deck' && activeDeckId === node.deck.id) ||
@@ -513,7 +528,15 @@ export function ContentTree({
                 {node.kind === 'deck' ? (
                   <DeckIcon deck={node.deck} className={styles.icon} />
                 ) : (
-                  <span className={styles.icon}>{node.kind === 'folder' ? <Folder /> : <FileText />}</span>
+                  <span className={styles.icon}>
+                    {node.kind === 'note' ? (
+                      <FileText />
+                    ) : spaceFolders?.has(node.entry.path) ? (
+                      <SquareDashedMousePointer aria-label="Has a space" />
+                    ) : (
+                      <Folder />
+                    )}
+                  </span>
                 )}
                 {renaming ? (
                   <RenameField

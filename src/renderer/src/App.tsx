@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
+import { useSetting } from './settings'
+import { notesChanged } from './noteSession'
+import { Button } from './components/shadcn/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
+import { readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
@@ -63,6 +68,20 @@ const mainKey = (route: Route): string =>
 
 export function App() {
   const [appearance, setAppearance] = useAppearance()
+  // the folders' spaces by folder path, and what a new space starts with
+  const [spaces, setSpaces] = useSetting('spaces', readSpaces)
+  const [spaceDefaults, setSpaceDefaults] = useSetting('spaceDefaults', readSpaceDefaults)
+  const spaceFolders = useMemo(() => new Set(Object.keys(spaces)), [spaces])
+  const [deletingSpace, setDeletingSpace] = useState<string | null>(null)
+  const deleteSpace = (path: string): void =>
+    void run(async () => {
+      await window.api.deleteNote(path)
+      noteMoved(path, null)
+      setSpaces((now) => relocateSpaces(now, path, null))
+      await reload()
+      notesChanged()
+      notify(`Deleted the space “${noteName(path.split('/').at(-1)!)}”; its notes are in the Trash`)
+    })
   // pages visited, for back and forward
   const [history, setHistory] = useState<{ stack: Route[]; at: number }>({ stack: [{ page: 'deck', id: null }], at: 0 })
   const route = history.stack[history.at]
@@ -313,7 +332,12 @@ export function App() {
   const openNote = (path: string, line?: number): void => go(line ? { page: 'note', path, line } : { page: 'note', path })
   const openFolder = (path: string): void => go({ page: 'folder', path })
 
-  const noteMoved = (from: string, to: string | null): void =>
+  const noteMoved = (from: string, to: string | null): void => {
+    if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => (m.kind === 'note' || m.kind === 'folder') && isWithin(m.path, from)))))
+      setSpaces((now) => relocateSpaces(now, from, to))
+    followMove(from, to)
+  }
+  const followMove = (from: string, to: string | null): void =>
     setHistory(({ stack, at }) => ({
       at,
       stack: stack.map((r): Route => {
@@ -418,7 +442,29 @@ export function App() {
     )
   } else if (route.page === 'folder') {
     content = (
-      <FolderPage key={route.path} decks={decks} path={route.path} onOpenDeck={open} onOpenNote={openNote} onOpenFolder={openFolder} />
+      <FolderPage
+        key={route.path}
+        decks={decks}
+        path={route.path}
+        onOpenDeck={open}
+        onOpenNote={openNote}
+        onOpenFolder={openFolder}
+        onStudy={(id) => go({ page: 'study', id })}
+        space={spaces[route.path] ?? null}
+        spaceDefaults={spaceDefaults}
+        onSpace={(space: Space | null) =>
+          setSpaces((now) => {
+            const next = { ...now }
+            if (space) next[route.path] = space
+            else delete next[route.path]
+            return next
+          })
+        }
+        version={version}
+        notify={notify}
+        spaceFolders={spaceFolders}
+        onDeleteSpace={() => setDeletingSpace(route.path)}
+      />
     )
   } else if (route.page === 'note') {
     const { path } = route
@@ -451,6 +497,8 @@ export function App() {
           activeFolder={route.page === 'folder' ? route.path : null}
           onOpenNote={openNote}
           onOpenFolder={openFolder}
+          spaceFolders={spaceFolders}
+          onDeleteSpace={setDeletingSpace}
           onNoteMoved={noteMoved}
           settingsOpen={settingsOpen}
           activePluginPage={route.page === 'plugin' ? { pluginId: route.pluginId, pageId: route.pageId } : null}
@@ -553,12 +601,39 @@ export function App() {
             onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
             onClose={() => setSettingsOpen(false)}
             initialSection={settingsSection}
+            spaceDefaults={spaceDefaults}
+            onSpaceDefaults={setSpaceDefaults}
             reload={reload}
             notify={notify}
           />
         )}
 
         {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
+
+        <Dialog open={deletingSpace !== null} onOpenChange={(open) => !open && setDeletingSpace(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete the space “{deletingSpace ? noteName(deletingSpace.split('/').at(-1)!) : ''}”?</DialogTitle>
+              <DialogDescription>
+                Its notes, files and folders go to the Trash. Its decks stay, with their cards, at the top of the sidebar.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setDeletingSpace(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  if (deletingSpace) deleteSpace(deletingSpace)
+                  setDeletingSpace(null)
+                }}
+              >
+                Delete space
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <ImportProgressOverlay />
         <SubdeckMigrationOverlay />
