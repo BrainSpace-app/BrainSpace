@@ -4,7 +4,8 @@
   min-width: 0;
 }
 
-/* the whole page behind a space, filled with its color and pattern */
+/* the whole view of a space (the bar on top too), filled with its color and pattern; its color is the
+   background the bar and the pages inside mix with */
 .backdrop {
   min-height: 100%;
   background-color: var(--space-plain);
@@ -13,11 +14,11 @@
 }
 
 .color-plain { background-color: var(--space-plain); }
-.color-sky { background-color: var(--space-sky); }
-.color-mint { background-color: var(--space-mint); }
-.color-sun { background-color: var(--space-sun); }
-.color-peach { background-color: var(--space-peach); }
-.color-lilac { background-color: var(--space-lilac); }
+.color-sky { background-color: var(--space-sky); --bg: var(--space-sky); }
+.color-mint { background-color: var(--space-mint); --bg: var(--space-mint); }
+.color-sun { background-color: var(--space-sun); --bg: var(--space-sun); }
+.color-peach { background-color: var(--space-peach); --bg: var(--space-peach); }
+.color-lilac { background-color: var(--space-lilac); --bg: var(--space-lilac); }
 
 .pattern-dots {
   background-image: radial-gradient(var(--space-ink) 1.5px, transparent 1.6px);
@@ -314,4 +315,9 @@
   background: var(--accent);
   color: var(--accent-text);
   font-weight: 600;
+}
+
+/* in a space the bar on top lets its color and pattern through */
+.backdrop :global(.topbar) {
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
 }

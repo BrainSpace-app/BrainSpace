@@ -5,7 +5,7 @@ import { contentTree, countContent, findFolderNode, type ContentNode } from '../
 import { noteName, type NoteEntry } from '../../../shared/notes'
 import { QueueCounts, QueueCountsHeader } from '../components/CountChips'
 import { FolderStats } from '../components/FolderStats'
-import { spaceBackdrop, SpaceView } from '../components/SpaceView'
+import { SpaceView } from '../components/SpaceView'
 import { Button } from '../components/shadcn/button'
 import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import type { Notify } from '../util'
@@ -103,7 +103,7 @@ export function FolderPage({
   const lines = flatten(folder.children)
 
   const showSpace = space !== null
-  const page = (
+  return (
     <div className="page wide">
       <header className="dash-header">
         <div className="dash-title">
@@ -173,5 +173,4 @@ export function FolderPage({
       )}
     </div>
   )
-  return showSpace ? <div className={spaceBackdrop(space)}>{page}</div> : page
 }

@@ -20,6 +20,7 @@ import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './comp
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { SpacesPage } from './views/SpacesPage'
+import { spaceBackdrop } from './components/SpaceView'
 import { DeckPage } from './views/DeckPage'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
@@ -435,6 +436,19 @@ export function App() {
     if (route.page === 'graph') crumbs.push({ label: 'Card graph' })
   }
 
+  // the space the page is in (a folder, a note, a deck or what is studied there): the whole view takes its look
+  const spaceOf = (path: string | null | undefined): string | null => {
+    const parts = path ? path.split('/') : []
+    for (let i = 1; i <= parts.length; i++) {
+      const folder = parts.slice(0, i).join('/')
+      if (spaceFolders.has(folder)) return folder
+    }
+    return null
+  }
+  const pageSpace = spaceOf(
+    'path' in route ? route.path : (route.page === 'deck' || route.page === 'study' || route.page === 'graph') && route.id !== null ? deckOf(route.id)?.folderPath : null
+  )
+
   let content: ReactNode
   const openDeck = route.page === 'deck' && route.id !== null ? deckOf(route.id) : undefined
   if (route.page === 'deck' && route.id !== null) {
@@ -601,7 +615,7 @@ export function App() {
         />
 
         <div className="study-workspace">
-          <div className="content">
+          <div className={`content ${pageSpace ? spaceBackdrop(spaces[pageSpace]) : ''}`}>
             <TopBar
               crumbs={crumbs}
               canBack={history.at > 0}
