@@ -87,7 +87,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `db.ts` - SQLite storage (through `sqlite.ts`: Bun's built-in SQLite in the app, better-sqlite3 in the tests) (`decks`, `cards`, and `revlog` for every answer), with schema migrations
   - `service.ts` - the app's operations (decks, cards, studying, undo, stats, import/export), no Electrobun dependency
   - `serviceHandlers.ts` - the channels that need only the service (decks, cards, studying, stats, settings); `handlers.ts` adds what needs the system (files, dialogs, plug-ins)
-  - `menu.ts` - the application menu (macOS and Windows; Linux has none), with the shortcuts from `src/shared/shortcuts.ts`
+  - `menu.ts` - the application menu (macOS and Windows; Linux has none), with the shortcuts from `src/shared/shortcuts.ts` and a Plug-ins menu that `pluginMenu.ts` describes
   - `mcp.ts` - the MCP server for AI assistants (tools in `src/shared/mcpTools.ts`)
   - `sync.ts` - sync in the app: the target and its secrets, and when the engine runs
   - `media.ts` - the image folder, which `mediaServer.ts` serves to the UI on `127.0.0.1` with a secret token

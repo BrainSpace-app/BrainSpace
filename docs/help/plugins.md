@@ -74,6 +74,25 @@ it builds on shows **Needed by: …**.
   themselves when it works again. **Uninstall…** tells you which ones will stop.
 - Plug-ins that need each other cannot work. They are all turned off, and a notice says so.
 
+## The Plug-ins menu and shortcuts
+
+A plug-in can add items to a **Plug-ins** menu, some with a keyboard shortcut. On macOS and Windows the menu is in the
+menu bar, after **Go**, and lists the plug-ins that are on and working. Linux has no menu bar: the shortcuts work in
+the window. On every system, the manager lists a plug-in's items with a **Run** button.
+
+BrainSpace's own shortcuts always come first. If a plug-in asks for a shortcut that BrainSpace or another plug-in
+already uses, it does not get it: the item still works from the menu and with **Run**.
+
+## Plug-ins and your notes
+
+A plug-in can create notes and folders and change the text of your notes. It cannot delete, rename or move them. A
+change replaces the whole text of a note, and BrainSpace does not keep the old text, so keep backups of notes that
+matter. If you have a note open and have typed in it since it was last saved, your typing is kept and saved
+over what the plug-in wrote. A plug-in can also add buttons above the notes editor that change the text of the open
+note; undo works for those changes ([[⌘Z]]).
+
+## What plug-ins are told
+
 A plug-in can be told when cards or decks are added, changed or deleted, when BrainSpace has started it, when you open a deck
 and when you finish studying, so that it can react. These messages name the card or deck; they do not contain what is
 written on your cards. Like everything a plug-in does, this is up to the plug-in: see

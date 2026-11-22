@@ -241,6 +241,30 @@ export async function activate(api: PluginUiApi) {
 }
 ```
 
+### 1.10 Menu items and shortcuts
+
+A plug-in lists menu items in its manifest and registers what each one does in its window module.
+
+- **Declare:** `menuItems: [{ "id": "…", "label": "…", "shortcut": "…" }]` (1.2 and 4.2). Declaring any adds the point
+  `menu.item`.
+- **Act:** `api.register.menuItem({ id, run(host) })` for each declared id; an id that is not declared fails the load.
+  A declared item without a handler shows the message "<name> has no action for this item" when chosen. An error
+  thrown by `run` shows as a message with the plug-in's name.
+- **Where it appears:** on macOS and Windows the application menu gets a **Plug-ins** menu after **Go**, with one group
+  per plug-in under its name; only plug-ins that are on and working are listed, and the menu changes when they do.
+  Choosing an item makes the main process send `plugins:menuItem` (`{ pluginId, itemId }`) to the window, which runs
+  the handler. Linux has no application menu: the window catches the accepted shortcuts itself, after the app's own.
+  On every system the manager lists the items with a **Run** button.
+- **Shortcut syntax:** modifiers joined by `+`, then one key. Modifiers are `CommandOrControl` (also `CmdOrCtrl`,
+  `Command`, `Cmd`, `Control`, `Ctrl`: ⌘ on a Mac, Ctrl elsewhere), `Shift` and `Alt` (or `Option`), each at most once,
+  with `CommandOrControl` or `Alt` among them. The key is a letter, a digit, F1 to F12 or one of `, . / ; [ ] \ = -`.
+  A shortcut that does not fit makes the manifest invalid. Case does not matter; the app keeps the form
+  `CommandOrControl+Shift+Option+T`.
+- **Conflicts:** the app's own shortcuts, and the ones the system takes (copy, paste, quit and so on, on any system),
+  always win. Between plug-ins, working plug-ins come first, then the lower id, then the order in the manifest. A
+  shortcut that is refused is not shown and does not work, but the item stays usable from the menu and the manager.
+- **Example use:** a plug-in such as a voice mode can bring its menu item and shortcut back this way.
+
 ## 2. Security and trust
 
 **A plug-in is a program, and installing one means trusting its author.** Install plug-ins only from people you
@@ -320,8 +344,8 @@ This section uses what exists in the repository: the contract in `specs/plugins.
 
 | It needs… | It has… | Example |
 | --- | --- | --- |
-| to react to studying, answer AI questions, read or write files, talk to a service, add MCP tools, import or export formats | a **script** (`main`) | `study.afterAnswer`, `import.format` |
-| to show something in the window: a page, button, menu item, panel, block, editor tool, card rendering, settings | a **window module** (`ui`) | `deck.action`, `settings` |
+| to react to studying or to changes in the app, answer AI questions, read or write files, talk to a service, add MCP tools, import or export formats | a **script** (`main`) | `study.afterAnswer`, `import.format` |
+| to show something in the window: a page, button, menu item, panel, block, editor tool, card rendering, settings, an item in the Plug-ins menu | a **window module** (`ui`) | `deck.action`, `settings` |
 | both | both; the window module calls the script with `api.call(name, ...)` | the dialog plug-in |
 
 At least one of `main` and `ui` is required. A plug-in that only has a `ui` has no process and cannot hook into the
@@ -348,8 +372,8 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `exports` | no | names of script handlers that the plug-ins which require this one may call with `plugin.call` (at most 50; letters, digits, `_`, `.`, `-`, starting with a letter, at most 64 characters); each must be answered by the script |
 | `menuItems` | no | `{ id, label, shortcut? }`, at most 20: `id` is `a-z`, `0-9` and `-`, starts with a letter, at most 40 characters and unique; `label` at most 60 characters; `shortcut` as in 1.10. The window module registers what each one does |
 
-Paths must stay inside the folder; the files named must exist. Declaring `mcpTools`, `importFormats` or `exportFormats`
-also adds `mcp.tool`, `import.format` or `export.format` to `extends`.
+Paths must stay inside the folder; the files named must exist. Declaring `mcpTools`, `importFormats`, `exportFormats` or
+`menuItems` also adds `mcp.tool`, `import.format`, `export.format` or `menu.item` to `extends`.
 
 The interface number `api: 1` covers only the manifest and the extension points (what you register in the window and
 the handlers a script offers). It does **not** cover `api.app`: that is the app's own internal interface
@@ -372,6 +396,7 @@ when the app changes; keep such use small and in one place.
 | `editor.toolbar` | `register.editorTool` | `{ id, label, icon, run(editor, host) }` with `editor.selectedText()`, `replaceSelection(text)`, `insertHtml(html)` |
 | `card.render` | `register.cardRenderer` | `(html, { side, cardId }) => html`; synchronous and fast; the result is sanitized afterwards |
 | `settings` | `register.settings` | `{ id, title, render({ host }) }`; the app draws the titled panel around it, so render only the content |
+| `menu.item` | `register.menuItem` | `{ id, run(host) }` for an item declared in the manifest's `menuItems` (1.10) |
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
@@ -613,7 +638,15 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   the CSS variables, and check both themes.
 - Every part you register is wrapped in an error boundary. If a part throws, a small error box replaces it and the
   rest of the window carries on; a throw in the first seconds after loading turns the plug-in off. `card.render` runs
-  in a try/catch and falls back to the original HTML.
+  in a try/catch and falls back to the original HTML. A renderer may return a promise (see "Card renderers that wait"
+  in 4.3).
+- `register.menuItem({ id, run(host) })` gives a declared menu item its action (1.10); an id that is not in the
+  manifest's `menuItems` fails the load.
+- `register.noteTool({ id, label, icon, run(editor, host) })` adds an icon button in a row above the notes editor (the
+  row is not there when no plug-in registered a tool). `editor.text()` is the Markdown source of the open note and
+  `editor.path` its path. `replaceSelection` and `insertText` are changes of the editor, so the user can undo them, and
+  they are saved like typing; each `insertText` is one undo step. An error is shown as a message with the plug-in's
+  name.
 - A window module that throws in `activate`, loads slowly (20 seconds) or registers a point it did not declare fails
   the window check and the plug-in is turned off with that message.
 
