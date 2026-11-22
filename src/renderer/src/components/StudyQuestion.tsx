@@ -1,6 +1,6 @@
 import { CheckIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
-import { TYPE_LABELS, clozeGaps, compareTyped, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
+import { TYPE_LABELS, clozeGaps, compareTyped, matches, missedPairs, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
 import styles from '../css/CardTypes.module.css'
 import { CardContent } from './CardContent'
 import { CardTypeIcon } from './CardTypeIcon'
@@ -202,8 +202,8 @@ function Matching({ shown, seed, checked, onCheck, checkRef }: Props<'matching'>
   /** The lines to draw: the learner's, and after checking also the right ones that were missed. */
   const shownPairs = useMemo(() => {
     const given = chosen.flatMap((right, left) => (right === null ? [] : [{ left, right }]))
-    return checked ? [...given, ...chosen.flatMap((right, left) => (right === left ? [] : [{ left, right: left }]))] : given
-  }, [chosen, checked])
+    return checked ? [...given, ...missedPairs(shown, chosen)] : given
+  }, [chosen, checked, shown])
 
   // the lines follow the items, also when the window is resized
   useEffect(() => {
@@ -232,15 +232,15 @@ function Matching({ shown, seed, checked, onCheck, checkRef }: Props<'matching'>
   /** How a line looks: chosen, or after checking right, wrong, or the missed right one. */
   const lineClass = (left: number, right: number): string => {
     if (!checked) return styles.line
-    if (right === left) return `${styles.line} ${chosen[left] === left ? styles.lineRight : styles.lineMissed}`
-    return `${styles.line} ${styles.lineWrong}`
+    if (chosen[left] !== right) return `${styles.line} ${styles.lineMissed}`
+    return `${styles.line} ${matches(shown, left, right) ? styles.lineRight : styles.lineWrong}`
   }
   const itemClass = (side: 'left' | 'right', index: number, connected: boolean): string =>
     [
       styles.matchItem,
       connected ? styles.connected : '',
       selected?.side === side && selected.index === index ? styles.selectedItem : '',
-      checked && side === 'left' ? (chosen[index] === index ? styles.right : styles.wrong) : ''
+      checked && side === 'left' ? (matches(shown, index, chosen[index]) ? styles.right : styles.wrong) : ''
     ].join(' ')
 
   return (
