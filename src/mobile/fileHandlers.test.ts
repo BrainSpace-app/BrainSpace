@@ -110,6 +110,14 @@ describe('deck files in the mobile app', () => {
     await call('mobile:openDeckFile', bytes, 'b.bsdeck')
     await expect(call('data:importDeckFile', token, NONE)).rejects.toThrow('Open the deck file again')
   })
+
+  it('takes the import back when its images cannot be saved', async () => {
+    const bytes = writeDeckFile(desktop.service.packDeck(desktop.media, desktopDeck(), { progress: false }, ''))
+    phone.host.write = () => Promise.reject(new Error('No space left'))
+    const { token } = await call<DeckFilePreview>('mobile:openDeckFile', bytes, 'Biology.bsdeck')
+    await expect(call('data:importDeckFile', token, NONE)).rejects.toThrow('No space left')
+    expect(phone.service.searchCards('cell', null)).toEqual([])
+  })
 })
 
 /** An Anki package with one note that shows an image, as apkg.test.ts builds them. */

@@ -77,7 +77,13 @@ export function fileHandlers(
       const { file, images } = opened
       const media = new MemoryMedia(await host.list(), await host.read(images))
       const result = await service.importDeckFile(media, file, choices, (progress) => emit('deckFile:progress', progress))
-      await host.write(media.takeWritten())
+      try {
+        await host.write(media.takeWritten())
+      } catch (e) {
+        // the cards would show missing images
+        service.undoChange(result.undoToken)
+        throw new Error(`The deck was not imported: its images could not be saved (${e instanceof Error ? e.message : String(e)})`, { cause: e })
+      }
       if (opened?.token === token) opened = null
       return result
     },
