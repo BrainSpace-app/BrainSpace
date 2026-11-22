@@ -257,7 +257,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             </ul>
           </details>
         )}
-        <div className={styles.actions}>
+        <div className={`${styles.actions} ${styles.footer}`}>
           {leaving ? (
             <>
               <span className="muted small">This device stops syncing. Your data here and on the sync target stays.</span>

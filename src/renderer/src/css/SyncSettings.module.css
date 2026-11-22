@@ -1,5 +1,5 @@
 /* The Sync section of the Settings page. */
-.intro { margin: -0.4rem 0 0; line-height: 1.5; }
+.intro { margin: 0; padding: 1rem 0; line-height: 1.5; }
 .note { margin: 0; line-height: 1.5; }
 .path { font: 0.82rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0.2667rem 0.5333rem; border-radius: 0.4rem; background: var(--surface-2); overflow-wrap: anywhere; }
 .input { flex: 1; min-width: 12rem; max-width: 26rem; }
@@ -18,6 +18,7 @@
 .toggle { display: inline-flex; align-items: center; gap: 0.5333rem; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
 .key { font: 0.95rem ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; padding: 0.5333rem 0.6667rem; border-radius: 0.4rem; background: var(--surface); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.6667rem; align-items: center; }
+.footer { padding: 1rem 0; }
 .skipped { margin: 0.4rem 0 0; padding-left: 1.2rem; font: 0.78rem ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .warning { margin: 0; line-height: 1.5; padding: 0.6rem 0.8rem; border-radius: 0.5rem; border: 1px solid color-mix(in srgb, var(--hard) 50%, var(--border)); background: color-mix(in srgb, var(--hard) 12%, var(--surface)); }
 .locked { display: grid; gap: 0.6667rem; padding: 0.9333rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 0.6rem; background: var(--accent-soft); }
