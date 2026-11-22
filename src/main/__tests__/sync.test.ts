@@ -258,6 +258,21 @@ describe('sync in the app', () => {
     expect((await later.sync.now()).error).toBeNull()
   })
 
+  it('unlocks without a keychain with a sync password changed on another device', async () => {
+    const a = device('a')
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: 'correct horse battery' })
+    await b.sync.stop()
+    const keptBefore = JSON.stringify((b.service.settings()[SYNC_SETTING] as { local: unknown }).local)
+    await a.sync.changePassword('a new and longer password')
+
+    const again = device('b')
+    expect(await again.sync.unlock({ password: 'a new and longer password', webdavPassword: null })).toMatchObject({ locked: null, error: null })
+    await again.sync.stop()
+    expect(JSON.stringify((again.service.settings()[SYNC_SETTING] as { local: unknown }).local)).not.toBe(keptBefore)
+  })
+
   it('moves secrets that older settings hold into a keychain that appears', async () => {
     const a = device('a')
     await a.sync.connect({ target: folder(), password: 'correct horse battery' })

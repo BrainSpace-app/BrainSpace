@@ -307,17 +307,34 @@ export class SyncController {
     if (!target) throw new Error('Sync is not set up.')
     if (target.kind === 'webdav' && input.webdavPassword) target = { ...target, password: input.webdavPassword }
     let vault = this.config.vault
+    let kept = local
     if (encrypted && !vault) {
       if (!input.password) throw new Error('Enter the sync password or the recovery key.')
-      const key = await unlockVault(local ? keysOnly(local.keys) : this.files(target), input.password)
-      vault = base64(key)
+      const opened = await this.openVault(target, local, input.password)
+      vault = base64(opened.key)
+      if (opened.fromTarget) kept = null
     }
     if (target.kind === 'webdav' && !target.password) throw new Error('Enter the WebDAV password.')
-    const config = { ...this.config, target, vault }
-    this.config = config
+    this.config = { ...this.config, target, vault, local: kept }
     this.error = null
     this.persist()
     return this.now()
+  }
+
+  /**
+   * The vault key from the keys.json kept here, else from the target's: the sync password may have been changed on
+   * another device, and then only the target's opens with the new one.
+   */
+  private async openVault(target: SyncTarget, local: Stored['local'], password: string): Promise<{ key: Uint8Array; fromTarget: boolean }> {
+    if (!local) return { key: await unlockVault(this.files(target), password), fromTarget: true }
+    try {
+      return { key: await unlockVault(keysOnly(local.keys), password), fromTarget: false }
+    } catch (e) {
+      const key = await unlockVault(this.files(target), password).catch(() => {
+        throw e
+      })
+      return { key, fromTarget: true }
+    }
   }
 
   private tell(): SyncStatus {
