@@ -441,9 +441,12 @@ export type Verdict = 'right' | 'partly' | 'wrong'
 
 export const SUGGESTED_RATING: Record<Verdict, Rating> = { right: 3, partly: 2, wrong: 1 }
 
-/** Lower case, accents and punctuation at the ends dropped, spaces simplified. */
+/** Lower case, accents and punctuation at the ends dropped, spaces simplified, typographic quotes as plain ones. */
 export const normalizeAnswer = (s: string): string =>
   s
+    // a keyboard types l'amica, a card often says l’amica
+    .replace(/[‘’‚‛ʼ´`]/g, "'")
+    .replace(/[“”„‟«»]/g, '"')
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
