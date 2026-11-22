@@ -14,7 +14,6 @@ import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './comp
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
-import { PuzzleIcon } from 'lucide-react'
 import { HomeIcon, NoteIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
@@ -25,7 +24,6 @@ import { Dashboard } from './views/Dashboard'
 import { CardGraph } from './views/CardGraph'
 import { Settings, type SettingsSectionId } from './views/Settings'
 import { Study } from './views/Study'
-import { Plugins } from './views/Plugins'
 import { Help } from './views/Help'
 import { Note } from './views/Note'
 import { isWithin, movedPath, noteName } from '../../shared/notes'
@@ -40,8 +38,6 @@ import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginPageTitle
 type Route =
   | { page: 'deck'; id: number | null }
   | { page: 'study'; id: number }
-  /** The plug-in manager. */
-  | { page: 'plugins' }
   /** A page of a plug-in (`register.page`). */
   | { page: 'plugin'; pluginId: string; pageId: string; params: Record<string, unknown> }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
@@ -337,8 +333,7 @@ export function App() {
 
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
-  if (route.page === 'plugins') crumbs.push({ label: 'Plug-ins', icon: <PuzzleIcon size={16} /> })
-  else if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
+  if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'note') {
     const parts = route.path.split('/')
     crumbs.push({ label: 'Notes', icon: <NoteIcon /> }, ...parts.map((part) => ({ label: noteName(part) })))
@@ -406,8 +401,6 @@ export function App() {
       <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={route.line} notify={notify} onOpenNote={openNote}
         onRenamed={noteMoved} />
     )
-  } else if (route.page === 'plugins') {
-    content = <Plugins notify={notify} />
   } else {
     content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={() => open(null)} />
   }
@@ -433,8 +426,6 @@ export function App() {
           onOpenNote={openNote}
           onNoteMoved={noteMoved}
           settingsOpen={settingsOpen}
-          pluginsOpen={route.page === 'plugins'}
-          onPlugins={() => go({ page: 'plugins' })}
           activePluginPage={route.page === 'plugin' ? { pluginId: route.pluginId, pageId: route.pageId } : null}
           onOpenPluginPage={(pluginId, pageId, params) => go({ page: 'plugin', pluginId, pageId, params: params ?? {} })}
           helpOpen={helpAt !== null}
@@ -471,7 +462,7 @@ export function App() {
               }
             />
             <UpdateNotice />
-            <PluginNotices onOpenManager={() => go({ page: 'plugins' })} />
+            <PluginNotices onOpenManager={() => openSettings('plugins')} />
             <main key={mainKey(route)}>{content}</main>
           </div>
 

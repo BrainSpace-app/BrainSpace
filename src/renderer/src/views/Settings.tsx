@@ -16,13 +16,13 @@ import fieldStyles from '../css/SettingsFields.module.css'
 import { backup, exportCsv, exportPluginFormat, importApkg, importPluginFormat } from '../data'
 import { useRun } from '../hooks'
 import { usePluginFormats } from '../plugins/info'
-import { useContributions } from '../plugins/registry'
 import { PluginSettingsSections } from '../plugins/slots'
 import type { Notify } from '../util'
+import { Plugins } from './Plugins'
 
 export type SettingsSectionId = 'appearance' | 'study' | 'integrations' | 'plugins' | 'data'
 
-const BASE_SECTIONS = [
+const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'study', label: 'Study defaults', icon: CalendarClock },
   { id: 'integrations', label: 'Integrations', icon: Plug },
@@ -34,7 +34,7 @@ const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: 'Theme and interface preferences.',
   study: 'Shared study preferences. Configure daily limits and retention in each deck’s settings.',
   integrations: 'Connect external AI assistants to your collection.',
-  plugins: 'Settings added by installed plug-ins.',
+  plugins: 'Plug-ins add features to BrainSpace. Each one is checked every time it loads, and one that crashes or breaks the app is turned off.',
   data: 'Storage, imports, exports, and backups for your collection.'
 }
 
@@ -58,11 +58,7 @@ export function Settings({
   reload: () => Promise<void>
   notify: Notify
 }) {
-  const pluginSections = useContributions('settings')
-  const sections = pluginSections.length > 0 ? BASE_SECTIONS : BASE_SECTIONS.filter((s) => s.id !== 'plugins')
-  const [section, setSection] = useState<SettingsSectionId>(
-    initialSection === 'plugins' && pluginSections.length === 0 ? 'appearance' : initialSection
-  )
+  const [section, setSection] = useState<SettingsSectionId>(initialSection)
   const [importing, setImporting] = useState(false)
   const formats = usePluginFormats()
   const [importDeck, setImportDeck] = useState<number | null>(null)
@@ -70,14 +66,18 @@ export function Settings({
   const opener = useRef(document.activeElement as HTMLElement | null)
   const run = useRun(notify)
 
-  const activeSection = section === 'plugins' && pluginSections.length === 0 ? 'appearance' : section
-
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent
         className={styles.dialog}
         aria-modal="true"
         onKeyDown={(event) => event.stopPropagation()}
+        onInteractOutside={(event) => {
+          if (document.querySelector('.backdrop')) event.preventDefault()
+        }}
+        onEscapeKeyDown={(event) => {
+          if (document.querySelector('.backdrop')) event.preventDefault()
+        }}
         onCloseAutoFocus={(event) => {
           // This dialog is opened from application actions rather than a DialogTrigger.
           event.preventDefault()
@@ -90,7 +90,7 @@ export function Settings({
             <DialogDescription className={styles.scope}>Preferences for BrainSpace</DialogDescription>
           </div>
           <div className={styles.actions}>
-            {activeSection === 'appearance' && (
+            {section === 'appearance' && (
               <Button variant="outline" size="sm" onClick={() => onChange(DEFAULT_APPEARANCE)}>
                 Reset appearance
               </Button>
@@ -104,12 +104,12 @@ export function Settings({
         </header>
         <div className={styles.layout}>
           <nav className={styles.sidebar} aria-label="Settings sections">
-            {sections.map(({ id, label, icon: Icon }) => (
+            {SECTIONS.map(({ id, label, icon: Icon }) => (
               <Button
                 variant="ghost"
                 key={id}
-                className={activeSection === id ? styles.activeSection : styles.section}
-                aria-current={activeSection === id ? 'page' : undefined}
+                className={section === id ? styles.activeSection : styles.section}
+                aria-current={section === id ? 'page' : undefined}
                 onClick={() => setSection(id)}
               >
                 <Icon size={18} aria-hidden="true" />
@@ -118,12 +118,12 @@ export function Settings({
             ))}
             <p className={styles.savedNote}>Changes save automatically</p>
           </nav>
-          <div className={styles.content} key={activeSection}>
+          <div className={styles.content} key={section}>
             <div className={styles.pageHeading}>
-              <h2>{sections.find(({ id }) => id === activeSection)?.label}</h2>
-              <p>{SECTION_DESCRIPTIONS[activeSection]}</p>
+              <h2>{SECTIONS.find(({ id }) => id === section)?.label}</h2>
+              <p>{SECTION_DESCRIPTIONS[section]}</p>
             </div>
-            {activeSection === 'appearance' && (
+            {section === 'appearance' && (
               <>
                 <ThemeGallery appearance={appearance} onChange={onChange} />
 
@@ -184,18 +184,23 @@ export function Settings({
               </>
             )}
 
-            {activeSection === 'study' && (
+            {section === 'study' && (
               <>
                 <SchedulerSettings notify={notify} />
                 <CardTypeSettings />
               </>
             )}
 
-            {activeSection === 'integrations' && <McpSettings notify={notify} />}
+            {section === 'integrations' && <McpSettings notify={notify} />}
 
-            {activeSection === 'plugins' && <PluginSettingsSections />}
+            {section === 'plugins' && (
+              <>
+                <Plugins notify={notify} />
+                <PluginSettingsSections />
+              </>
+            )}
 
-            {activeSection === 'data' && (
+            {section === 'data' && (
               <>
                 <NotesSettings notify={notify} />
                 <UpdateSettings />

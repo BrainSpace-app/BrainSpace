@@ -22,7 +22,9 @@ beforeEach(() => {
   registry.clear()
   window.api = {
     notesFolder: () => Promise.resolve('/Notes'),
-    exportCsv: exportAll
+    exportCsv: exportAll,
+    plugins: () => Promise.resolve([]),
+    onPluginsChanged: () => () => {}
   } as Partial<BrainSpaceApi> as BrainSpaceApi
   opener = document.createElement('button')
   document.body.append(opener)
@@ -179,22 +181,21 @@ it('keeps existing custom colors and can return to the default palette', async (
   expect(onChange).toHaveBeenLastCalledWith({ background: null, accent: null })
 })
 
-it('shows the Plug-ins section only when a plug-in registers settings', async () => {
+it('includes the Plug-ins manager and plug-in settings inside the Plug-ins section', async () => {
   await show()
-  const navigation = () => document.querySelector('nav[aria-label="Settings sections"]')!
-  expect([...navigation().querySelectorAll('button')].map((element) => element.textContent)).toEqual([
-    'Appearance', 'Study defaults', 'Integrations', 'Data & storage'
+  const navigation = document.querySelector('nav[aria-label="Settings sections"]')!
+  expect([...navigation.querySelectorAll('button')].map((element) => element.textContent)).toEqual([
+    'Appearance', 'Study defaults', 'Integrations', 'Plug-ins', 'Data & storage'
   ])
 
   const register = registrationsFor('sample', ['settings'], registry)
   act(() => {
     register.settings({ id: 'main', title: 'Sample settings', render: () => 'Plugin body' })
   })
-  expect([...navigation().querySelectorAll('button')].map((element) => element.textContent)).toEqual([
-    'Appearance', 'Study defaults', 'Integrations', 'Plug-ins', 'Data & storage'
-  ])
   await act(() => { button('Plug-ins').click(); return Promise.resolve() })
-  expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Sample settings')
+  const dialog = document.querySelector('[role="dialog"]')!
+  expect(dialog.textContent).toContain('No plug-ins installed')
+  expect(dialog.textContent).toContain('Sample settings')
 })
 
 it('opens directly in the requested settings section', async () => {
