@@ -16,6 +16,10 @@ const emit = (name: string, payload: unknown): void => {
   for (const handler of listeners.get(name) ?? []) handler(payload)
 }
 
+// the database is in the origin's storage (OPFS, worker.ts), which the system may clear when space runs low unless it
+// is marked persistent; the images are in Capacitor's Directory.Data, which stays
+void navigator.storage?.persist?.().catch(() => false)
+
 const toWorker = workerCall(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), {
   // the worker reads and writes the media folder through the window (fileHandlers.ts)
   host: { 'media:list': listMedia, 'media:read': readMedia, 'media:write': writeMedia },
