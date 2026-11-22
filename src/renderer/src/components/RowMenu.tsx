@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { MoreIcon } from './Icons'
 
 export type MenuItem = [label: string, action: () => void, danger?: boolean]
 
-/** Closes a menu on a click outside `ref`, on Escape, and when the window loses focus. */
-function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void): void {
+/** Closes a menu on a click outside `refs`, on Escape, and when the window loses focus. */
+function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void, also?: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     if (!open) return
     const onMouseDown = (e: Event): void => {
-      if (!ref.current?.contains(e.target as Node)) close()
+      const target = e.target as Node
+      if (!ref.current?.contains(target) && !also?.current?.contains(target)) close()
     }
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') close()
@@ -22,7 +23,32 @@ function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: ()
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('blur', close)
     }
-  }, [open, ref, close])
+  }, [open, ref, close, also])
+}
+
+interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+const GAP = 4
+const MARGIN = 8
+
+/**
+ * Where a dropdown goes (#76): below its button and ending at its right edge, or starting at its left edge when that
+ * would reach past `bounds` on the left (e.g. into the sidebar); above the button when there is no room below; and
+ * always inside the window.
+ */
+export function menuPosition(button: Box, menu: { width: number; height: number }, bounds: Box, window: { width: number; height: number }): { left: number; top: number } {
+  const endAtRight = button.right - menu.width
+  let left = endAtRight >= bounds.left ? endAtRight : button.left
+  left = Math.max(MARGIN, Math.min(left, window.width - menu.width - MARGIN))
+  const below = button.bottom + GAP
+  const above = button.top - GAP - menu.height
+  const top = below + menu.height <= window.height - MARGIN || above < MARGIN ? below : above
+  return { left, top: Math.max(MARGIN, top) }
 }
 
 function MenuList({ items, onPick }: { items: MenuItem[]; onPick: () => void }) {
@@ -49,8 +75,36 @@ function MenuList({ items, onPick }: { items: MenuItem[]; onPick: () => void }) 
 export function RowMenu({ items, label }: { items: MenuItem[]; label?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [place, setPlace] = useState<CSSProperties>({ visibility: 'hidden' })
   const close = useRef(() => setOpen(false)).current
-  useDismiss(open, ref, close)
+  useDismiss(open, ref, close, menuRef)
+
+  // on the body, placed next to the button: inside the page's sections it was clipped, and it could reach under the
+  // sidebar (#76)
+  useLayoutEffect(() => {
+    if (!open) return setPlace({ visibility: 'hidden' })
+    const button = ref.current?.getBoundingClientRect()
+    const menu = menuRef.current?.getBoundingClientRect()
+    if (!button || !menu) return
+    const main = ref.current?.closest('main')?.getBoundingClientRect()
+    const bounds = main ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+    setPlace(menuPosition(button, menu, bounds, { width: window.innerWidth, height: window.innerHeight }))
+  }, [open])
+
+  // the page moved under it
+  useEffect(() => {
+    if (!open) return
+    const onScroll = (e: Event): void => {
+      if (!menuRef.current?.contains(e.target as Node)) close()
+    }
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [open, close])
   return (
     <div className="row-menu" ref={ref}>
       <button
@@ -62,11 +116,14 @@ export function RowMenu({ items, label }: { items: MenuItem[]; label?: ReactNode
       >
         {label ?? <MoreIcon />}
       </button>
-      {open && (
-        <div className="menu" role="menu">
-          <MenuList items={items} onPick={close} />
-        </div>
-      )}
+      {open &&
+        createPortal(
+          // React passes a portal's clicks on to the component that rendered it; keep them from reaching e.g. a row
+          <div ref={menuRef} className="menu context-menu" role="menu" style={place} onClick={(e) => e.stopPropagation()}>
+            <MenuList items={items} onPick={close} />
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

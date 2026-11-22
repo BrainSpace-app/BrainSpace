@@ -145,7 +145,7 @@ describe('without plug-ins', () => {
   it('the deck menu, and a card’s menu, have no AI entries', async () => {
     await render(dashboard)
     act(() => host.querySelector<HTMLButtonElement>('.row-actions .row-menu button')!.click())
-    expect(host.querySelector('.menu')?.textContent).not.toMatch(AI_WORDS)
+    expect(document.querySelector('.menu')?.textContent).not.toMatch(AI_WORDS)
     const text = await render(
       <CardList decks={[deck]} deckId={1} query="" version={0} onCount={vi.fn()} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />
     )
@@ -203,7 +203,7 @@ describe('with plug-ins', () => {
     register.cardMenu({ id: 'c', label: 'Explain card', onClick: click })
     expect(await render(dashboard)).toContain('Ask AI')
     act(() => host.querySelector<HTMLButtonElement>('.row-actions .row-menu button')!.click())
-    expect(host.querySelector('.menu')?.textContent).toContain('Summarize deck')
+    expect(document.querySelector('.menu')?.textContent).toContain('Summarize deck')
     await render(
       <CardList decks={[deck]} deckId={1} query="" version={0} onCount={vi.fn()} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />
     )
