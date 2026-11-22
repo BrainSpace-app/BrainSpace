@@ -261,7 +261,7 @@ export function Settings({
                         void run(() => importApkg(notify, reload)).finally(() => setImporting(false))
                       }}
                     >
-                      {importing ? 'Importing…' : 'Import Anki package (.apkg)'}
+                      {importing ? 'Importing…' : 'Import Anki package (.apkg, .colpkg)'}
                     </Button>
                   </Row>
                   <Row label="Export cards" description="Save all cards and their card types as CSV, without scheduling or review history.">

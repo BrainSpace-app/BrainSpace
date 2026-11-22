@@ -118,6 +118,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   TypeScript's JavaScript API, which TypeScript 7 (the project's `tsc`) no longer has
 - `electrobun.config.ts`, `vite.config.ts` - the app's build; `scripts/` - the dev server and build hooks (app icon, native helpers, Info.plist and the About window's `resources/Credits.html`), and the packages, start check and binary check (see Packages and CI)
 - `resources/BrainSpace.icon` - the macOS icon (Icon Composer), with its own colors for the dark icon style; `icon.png` and `icon.svg` for the other systems and builds without Xcode, `icon-256.png` for Windows (its .ico takes at most 256 px)
+- `docs/help/licenses.md` - the help page of third-party licenses, written by `pnpm licenses` (`scripts/licenses.mjs`) from the packages the window's bundle uses and the app's production dependencies; CI fails when it is behind (`--check`), so run it after changing dependencies
 - `docs/help/` - the in-app help, one Markdown page per topic. Keys are written `[[⇧⌘N]]` and shown in the form of each system, links to other pages `[text](help:studying#deck-options)`, screenshots `![Alt text](screenshots/home.webp)` from `docs/help/screenshots/`, each also as `<name>.dark.webp` for the dark theme (only those are bundled); `<!-- menu-shortcuts -->` becomes the table of the menu's shortcuts
 - `native/` - the macOS helpers in Swift: speech recognition and PDF printing, built by `native/build.mjs`
 
