@@ -17,7 +17,8 @@
     "dist:packages": "node scripts/package.mjs",
     "smoke": "node scripts/smoke.mjs",
     "check:binaries": "node scripts/check-binaries.mjs",
-    "lint": "electrobun prepare && eslint ."
+    "lint": "electrobun prepare && eslint .",
+    "licenses": "node scripts/licenses.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
