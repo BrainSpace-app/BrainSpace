@@ -13,6 +13,7 @@ import {
   parentPath,
   relink,
   type NoteBacklink,
+  type NoteDates,
   type NoteEntry,
   type NoteMatch
 } from '../shared/notes'
@@ -59,6 +60,12 @@ export class Notes {
 
   read(path: string): string {
     return readFileSync(this.absolute(path), 'utf8')
+  }
+
+  /** When the note's file was made and last changed, epoch ms; `created` is null where the system does not keep it. */
+  dates(path: string): NoteDates {
+    const { birthtimeMs, mtimeMs } = statSync(this.absolute(path))
+    return { created: birthtimeMs > 0 ? birthtimeMs : null, modified: mtimeMs }
   }
 
   /** Saves an existing note; a note that was renamed or deleted meanwhile is not created again. */

@@ -1,6 +1,6 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
-import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
+import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
 import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
@@ -516,6 +516,8 @@ export interface BrainSpaceApi {
   /** The notes folder's folders and `.md` files. */
   noteTree(): Promise<NoteEntry[]>
   readNote(path: string): Promise<string>
+  /** When the note was made and last changed. */
+  noteDates(path: string): Promise<NoteDates>
   /** Saves an existing note; fails when it was moved or deleted meanwhile. */
   writeNote(path: string, text: string): Promise<void>
   /** Creates an empty note named `name`.md in `folder` ('' for the top level). Returns its path. */
