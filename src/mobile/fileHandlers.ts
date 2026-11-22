@@ -50,6 +50,7 @@ export function fileHandlers(
 
   let opened: { token: number; file: DeckFile; images: string[] } | null = null
   let lastToken = 0
+  let importingAnki = false
 
   return {
     'data:deckFileInfo': async (deckId: number, options: DeckFileOptions) => {
@@ -89,17 +90,20 @@ export function fileHandlers(
     },
 
     'mobile:importApkg': async (bytes: Uint8Array): Promise<ImportResult> => {
+      if (importingAnki) throw new Error('An Anki package is being imported already. Wait until it is done.')
+      importingAnki = true
       const send = (progress: ImportProgress): void => emit('import:progress', progress)
-      const media = new MemoryMedia(await host.list())
-      const beforeImages = async (names: string[]): Promise<void> => {
-        const unloaded = media.unloaded(names)
-        if (unloaded.length) media.load(await host.read(unloaded))
-      }
-      // each batch of images is written before the next is read, so a large package is not held in memory twice
-      const afterImages = (): Promise<void> => host.write(media.takeWritten())
       try {
+        const media = new MemoryMedia(await host.list())
+        const beforeImages = async (names: string[]): Promise<void> => {
+          const unloaded = media.unloaded(names)
+          if (unloaded.length) media.load(await host.read(unloaded))
+        }
+        // each batch of images is written before the next is read, so a large package is not held in memory twice
+        const afterImages = (): Promise<void> => host.write(media.takeWritten())
         return await importApkgFile(bytes, store, media, send, { open: openCollection, beforeImages, afterImages })
       } finally {
+        importingAnki = false
         send({ phase: 'done', done: 1, total: 1 })
       }
     }

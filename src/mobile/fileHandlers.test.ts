@@ -180,4 +180,10 @@ describe('Anki packages in the mobile app', () => {
     await call('mobile:importApkg', ankiPackage())
     expect([...phone.host.files.keys()]).toEqual(['chat.png'])
   })
+
+  it('imports one package at a time', async () => {
+    const first = call('mobile:importApkg', ankiPackage())
+    await expect(call('mobile:importApkg', ankiPackage())).rejects.toThrow('being imported already')
+    await first
+  })
 })
