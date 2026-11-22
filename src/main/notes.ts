@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { basename, extname } from 'node:path'
 import { join } from 'node:path'
 import {
   allNotes,
@@ -25,6 +26,13 @@ function checkName(name: string): string {
   if (/[/\\:*?"<>|]/.test(trimmed)) throw new Error('A name cannot contain / \\ : * ? " < > |')
   if (trimmed.startsWith('.')) throw new Error('A name cannot start with a dot')
   return trimmed
+}
+
+/** A file in the notes folder that is not a note. */
+export interface NoteFile {
+  path: string
+  name: string
+  bytes: number
 }
 
 export class Notes {
@@ -55,6 +63,32 @@ export class Notes {
     }
     const byName = (a: NoteEntry, b: NoteEntry): number => collator.compare(a.name, b.name)
     return [...folders.sort(byName), ...notes.sort(byName)]
+  }
+
+  /** The files in a folder that are not notes, like slides or PDFs, by name. */
+  files(folder: string): NoteFile[] {
+    const dir = this.absolute(folder)
+    if (!existsSync(dir)) return []
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((item) => item.isFile() && !item.name.startsWith('.') && !item.name.toLowerCase().endsWith(NOTE_EXTENSION))
+      .map((item) => ({ path: folder ? `${folder}/${item.name}` : item.name, name: item.name, bytes: statSync(`${dir}/${item.name}`).size }))
+      .sort((a, b) => collator.compare(a.name, b.name))
+  }
+
+  /** Copies files into a folder; a name that is taken gets a number. Returns their paths. */
+  addFiles(folder: string, sources: readonly string[]): string[] {
+    mkdirSync(this.absolute(folder), { recursive: true })
+    return sources.map((source) => {
+      const ext = extname(source)
+      const stem = basename(source, ext)
+      for (let n = 1; ; n++) {
+        const name = n === 1 ? `${stem}${ext}` : `${stem} ${n}${ext}`
+        const path = folder ? `${folder}/${name}` : name
+        if (existsSync(this.absolute(path))) continue
+        copyFileSync(source, this.absolute(path), constants.COPYFILE_EXCL)
+        return path
+      }
+    })
   }
 
   read(path: string): string {

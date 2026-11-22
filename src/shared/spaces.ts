@@ -21,6 +21,8 @@ export type SpaceModuleKind =
   | { kind: 'deck'; deckId: number }
   | { kind: 'folder'; path: string }
   | { kind: 'note'; path: string }
+  /** A file of the folder that is not a note: slides, a PDF, a sheet. */
+  | { kind: 'file'; path: string }
   | { kind: 'text'; html: string }
   | { kind: 'image'; image: string | null; size: 'small' | 'medium' | 'large' }
   | { kind: 'todo'; title: string; items: TodoItem[] }
@@ -60,6 +62,7 @@ const WIDTHS: Record<SpaceModuleKind['kind'], number> = {
   deck: 1,
   folder: 1,
   note: 2,
+  file: 1,
   text: 2,
   image: 2,
   todo: 1,
@@ -94,6 +97,7 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
       return typeof r.deckId === 'number' ? { kind: 'deck', deckId: r.deckId } : null
     case 'folder':
     case 'note':
+    case 'file':
       return typeof r.path === 'string' ? { kind: r.kind, path: r.path } : null
     case 'text':
       return { kind: 'text', html: text(r.html) }
@@ -163,22 +167,23 @@ export function relocateSpaces(spaces: Record<string, Space>, from: string, to: 
   for (const [path, space] of Object.entries(spaces)) {
     if (isWithin(path, from) && to === null) continue
     const moved = mapModules(space, (m) =>
-      (m.kind === 'note' || m.kind === 'folder') && isWithin(m.path, from) && to !== null ? { ...m, path: movedPath(m.path, from, to) } : m
+      'path' in m && isWithin(m.path, from) && to !== null ? { ...m, path: movedPath(m.path, from, to) } : m
     )
     out[isWithin(path, from) && to !== null ? movedPath(path, from, to) : path] = moved
   }
   return out
 }
 
-/** The decks, folders and notes of the folder that no module of the space shows yet. */
-export function unsorted(space: Space, children: readonly ContentNode[]): SpaceModuleKind[] {
+/** The decks, folders, notes and files of the folder that no module of the space shows yet. */
+export function unsorted(space: Space, children: readonly ContentNode[], files: readonly string[] = []): SpaceModuleKind[] {
   const shown = space.groups.flatMap((g) => g.modules)
   const has = (test: (m: SpaceModule) => boolean): boolean => shown.some(test)
-  return children.flatMap((n): SpaceModuleKind[] => {
+  const showsPath = (path: string): boolean => has((m) => 'path' in m && m.path === path)
+  const content = children.flatMap((n): SpaceModuleKind[] => {
     if (n.kind === 'deck') return has((m) => m.kind === 'deck' && m.deckId === n.deck.id) ? [] : [{ kind: 'deck', deckId: n.deck.id }]
-    const path = n.entry.path
-    return has((m) => (m.kind === 'note' || m.kind === 'folder') && m.path === path) ? [] : [{ kind: n.kind, path }]
+    return showsPath(n.entry.path) ? [] : [{ kind: n.kind, path: n.entry.path }]
   })
+  return [...content, ...files.filter((path) => !showsPath(path)).map((path): SpaceModuleKind => ({ kind: 'file', path }))]
 }
 
 /** A first space for a folder: an overview with its statistics, then its decks, folders and notes, each in a group. */

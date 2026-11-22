@@ -5,6 +5,12 @@ import {
   CalendarDays,
   Check,
   ChevronRight,
+  ExternalLink,
+  File,
+  FolderOpen,
+  Paperclip,
+  Presentation,
+  Sheet as SheetIcon,
   FileText,
   Folder,
   Image,
@@ -68,6 +74,16 @@ import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 
 const COLOR_NAMES: Record<SpaceColor, string> = { plain: 'Plain', sky: 'Sky', mint: 'Mint', sun: 'Sun', peach: 'Peach', lilac: 'Lilac' }
 const PATTERN_NAMES: Record<SpacePattern, string> = { none: 'None', dots: 'Dots', grid: 'Grid', lines: 'Lines' }
+/** An icon for a file by its extension: slides, documents, sheets, pictures. */
+const fileIcon = (path: string): ReactNode => {
+  const ext = path.split('.').at(-1)?.toLowerCase() ?? ''
+  if (['ppt', 'pptx', 'key', 'odp'].includes(ext)) return <Presentation />
+  if (['xls', 'xlsx', 'csv', 'numbers', 'ods'].includes(ext)) return <SheetIcon />
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'svg'].includes(ext)) return <Image />
+  if (['pdf', 'doc', 'docx', 'pages', 'odt', 'txt', 'rtf'].includes(ext)) return <FileText />
+  return <File />
+}
+
 /** The group that shows what is in the folder but in no group yet; it is not stored. */
 const UNSORTED = 'unsorted'
 
@@ -229,7 +245,19 @@ export function SpaceView({
   const [fresh, setFresh] = useState<string | null>(null)
   const pluginBlocks = usePluginBlocks()
 
-  const loose = unsorted(space, nodes).map((kind, i) => ({ ...newModule(kind), id: `${UNSORTED}-${i}` }))
+  const [files, setFiles] = useState<string[]>([])
+  const [filesVersion, setFilesVersion] = useState(0)
+  useEffect(() => {
+    let live = true
+    window.api.noteFiles(folder).then(
+      (list) => live && setFiles(list.map((f) => f.path)),
+      () => live && setFiles([])
+    )
+    return () => {
+      live = false
+    }
+  }, [folder, filesVersion])
+  const loose = unsorted(space, nodes, files).map((kind, i) => ({ ...newModule(kind), id: `${UNSORTED}-${i}` }))
   const groups: SpaceGroup[] = [...space.groups, ...(loose.length ? [{ id: UNSORTED, title: 'New in this space', collapsed: false, modules: loose }] : [])]
 
   const setGroups = (update: (groups: SpaceGroup[]) => SpaceGroup[]): void => onChange({ ...space, groups: update(space.groups) })
@@ -273,6 +301,21 @@ export function SpaceView({
     }
   }
 
+  /** Copies chosen files (slides, PDFs, …) into the space's folder and adds a module for each. */
+  const addFiles = async (group?: string): Promise<void> => {
+    try {
+      const paths = await window.api.addNoteFiles(folder)
+      if (!paths.length) return
+      setFilesVersion((v) => v + 1)
+      const target = group ? { space, id: group } : firstGroup()
+      const modules = paths.map((path) => newModule({ kind: 'file', path }))
+      onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: [...g.modules, ...modules] } : g)) })
+      setFiles((now) => [...now, ...paths])
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+
   const dropProps = (target: SpaceModule, group: string) => ({
     onDragOver: (e: DragEvent<HTMLElement>): void => {
       if (!dragged || dragged === target.id || group === UNSORTED) return
@@ -311,6 +354,7 @@ export function SpaceView({
         return decks.find((d) => d.id === m.deckId)?.name ?? 'Deck'
       case 'folder':
       case 'note':
+      case 'file':
         return nameOf(m.path)
       case 'text':
         return 'Text'
@@ -369,6 +413,25 @@ export function SpaceView({
           </div>
         )
       }
+      case 'file':
+        return files.includes(m.path) ? (
+          <div className={styles.file}>
+            <span className={styles.fileIcon}>{fileIcon(m.path)}</span>
+            <span className={styles.fileName} title={m.path.split('/').at(-1)}>
+              {m.path.split('/').at(-1)}
+            </span>
+            <span className={styles.fileActions}>
+              <Button size="sm" variant="outline" onClick={() => void window.api.openNoteFile(m.path).catch((e: unknown) => notify(String(e), 'error'))}>
+                <ExternalLink /> Open
+              </Button>
+              <Button size="icon-sm" variant="ghost" aria-label="Show in folder" title="Show in folder" onClick={() => void window.api.revealNote(m.path)}>
+                <FolderOpen />
+              </Button>
+            </span>
+          </div>
+        ) : (
+          <p className="muted small">This file was moved or deleted.</p>
+        )
       case 'note':
         return (
           <div className={styles.note} role="button" tabIndex={0} onClick={() => onOpenNote(m.path)} onKeyDown={(e) => e.key === 'Enter' && onOpenNote(m.path)}>
@@ -414,6 +477,9 @@ export function SpaceView({
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={() => void newNote()}>
         <FileText /> New note
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => void addFiles(group)}>
+        <Paperclip /> Slides and files…
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={() => add({ kind: 'stats' }, group)}>
         <BarChart3 /> Statistics

@@ -18,6 +18,7 @@ import styles from '../css/Settings.module.css'
 import fieldStyles from '../css/SettingsFields.module.css'
 import { backup, exportCsv, exportPluginFormat, importApkg, importPluginFormat } from '../data'
 import { useRun } from '../hooks'
+import { notesChanged } from '../noteSession'
 import { usePluginFormats } from '../plugins/info'
 import { PluginSettingsSections } from '../plugins/slots'
 import type { Notify } from '../util'
@@ -245,6 +246,7 @@ export function Settings({
                 </Row>
               </SettingsSection>
             )}
+            {section === 'spaces' && <NotesSettings notify={notify} />}
             {section === 'study' && (
               <>
                 <SchedulerSettings notify={notify} />
@@ -347,9 +349,10 @@ function NotesSettings({ notify }: { notify: Notify }) {
     window.api.notesFolder().then(setFolder, () => {})
   }, [])
   return (
-    <SettingsSection title="Notes storage">
+    <SettingsSection title="Where notes, files and spaces are kept">
       <p className={fieldStyles.description}>
-        Notes are Markdown (.md) files in a folder on this computer, with its subfolders as the folders in the sidebar.
+        Notes are Markdown (.md) files in a folder on this computer, with its subfolders as the folders and spaces in the
+        sidebar. Slides and other files put into a space are copied into the space’s folder there.
       </p>
       <Row label="Folder" description="Files added or changed here appear when you return to BrainSpace.">
         <code className={fieldStyles.value}>{folder ?? 'Loading…'}</code>
@@ -364,7 +367,9 @@ function NotesSettings({ notify }: { notify: Notify }) {
           onClick={() =>
             run(async () => {
               const chosen = await window.api.chooseNotesFolder()
-              if (chosen) setFolder(chosen)
+              if (!chosen) return
+              setFolder(chosen)
+              notesChanged()
             })
           }
         >

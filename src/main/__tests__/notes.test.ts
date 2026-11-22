@@ -189,3 +189,19 @@ describe('note paths', () => {
     ).toBe(2)
   })
 })
+
+describe('files in the notes folder', () => {
+  it('copies files into a folder, numbering a taken name, and lists the ones that are not notes', () => {
+    notes.createFolder('', 'Spanish')
+    notes.createNote('Spanish', 'Verbs')
+    const outside = join(root, '..', 'outside')
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(join(outside, 'Week 1.pdf'), 'pdf')
+    expect(notes.addFiles('Spanish', [join(outside, 'Week 1.pdf'), join(outside, 'Week 1.pdf')])).toEqual(['Spanish/Week 1.pdf', 'Spanish/Week 1 2.pdf'])
+    expect(notes.files('Spanish')).toEqual([
+      { path: 'Spanish/Week 1 2.pdf', name: 'Week 1 2.pdf', bytes: 3 },
+      { path: 'Spanish/Week 1.pdf', name: 'Week 1.pdf', bytes: 3 }
+    ])
+    expect(notes.files('Missing')).toEqual([])
+  })
+})

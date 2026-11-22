@@ -83,7 +83,7 @@ it('opens an accessible overlay, switches sections, and keeps the existing actio
   await act(() => { button('Data & storage').click(); return Promise.resolve() })
   expect(dialog.textContent).not.toContain('Accent color')
   expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
-  expect(dialog.textContent).toContain('Notes storage')
+  expect(dialog.textContent).toContain('Where notes, files and spaces are kept')
   await act(() => { button('Export all cards (CSV)').click(); return Promise.resolve() })
   expect(exportAll).toHaveBeenCalledWith(null)
   act(() => button('Close settings').click())
@@ -201,7 +201,7 @@ it('includes the Plug-ins manager and plug-in settings inside the Plug-ins secti
 it('opens directly in the requested settings section', async () => {
   await show(false, DEFAULT_APPEARANCE, 'data')
   expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
-  expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Notes storage')
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Where notes, files and spaces are kept')
 })
 
 it('navigates settings tabs with arrow, Home, and End keys', async () => {

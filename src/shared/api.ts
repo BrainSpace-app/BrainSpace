@@ -523,6 +523,12 @@ export interface BrainSpaceApi {
   notesFolder(): Promise<string>
   /** Asks for another notes folder and uses it from now on; null when cancelled. */
   chooseNotesFolder(): Promise<string | null>
+  /** The files in a notes folder that are not notes, like slides or PDFs. */
+  noteFiles(folder: string): Promise<{ path: string; name: string; bytes: number }[]>
+  /** Asks for files and copies them into a notes folder; returns their paths. */
+  addNoteFiles(folder: string): Promise<string[]>
+  /** Opens a file of the notes folder in the system's app for it. */
+  openNoteFile(path: string): Promise<void>
   /** The notes folder's folders and `.md` files. */
   noteTree(): Promise<NoteEntry[]>
   readNote(path: string): Promise<string>

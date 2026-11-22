@@ -45,7 +45,9 @@ beforeEach(() => {
   ;(window as unknown as { api: object }).api = {
     noteTree: () => Promise.resolve(notes),
     readNote: () => Promise.resolve('# Nouns'),
-    createNote: (folder: string, name: string) => Promise.resolve(`${folder}/${name}.md`)
+    createNote: (folder: string, name: string) => Promise.resolve(`${folder}/${name}.md`),
+    noteFiles: () => Promise.resolve([{ path: 'Spanish/Slides 1.pdf', name: 'Slides 1.pdf', bytes: 10 }]),
+    addNoteFiles: () => Promise.resolve(['Spanish/Week 2.pptx'])
   }
   host = document.createElement('div')
   document.body.append(host)
@@ -190,4 +192,18 @@ it('shows what is in the folder but in no group, to sort it in', async () => {
   await settle()
   act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === 'Week 1')!.click())
   expect(space.get()!.groups[0].modules.map((m) => m.kind)).toEqual(['deck'])
+})
+
+it('shows the files of the folder to sort in, and copies new slides into the folder', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Slides', collapsed: false, modules: [] }] })
+  expect(host.textContent).toContain('Slides 1.pdf')
+  act(() => button('Edit space').click())
+  const add = button('Add a module to Slides')
+  act(() => {
+    add.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  })
+  await settle()
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes('Slides and files'))!.click())
+  await settle()
+  expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'file', path: 'Spanish/Week 2.pptx' }])
 })

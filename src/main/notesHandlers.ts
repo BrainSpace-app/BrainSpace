@@ -1,3 +1,5 @@
+import { statSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
 import { Notes } from './notes'
 import type { Handlers } from './handlers'
@@ -51,6 +53,19 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       if (!Utils.moveToTrash(notes().absolute(path))) throw new Error('Could not move it to the Trash')
       service.relocateDeckFolders(path, null)
     },
-    'notes:reveal': (path: string) => Utils.showItemInFolder(notes().absolute(path))
+    'notes:reveal': (path: string) => Utils.showItemInFolder(notes().absolute(path)),
+    'notes:files': (folder: string) => notes().files(folder),
+    'notes:addFiles': async (folder: string): Promise<string[]> => {
+      const chosen = await Utils.openFileDialog({
+        startingFolder: Utils.paths.downloads,
+        canChooseFiles: true,
+        canChooseDirectory: false,
+        allowsMultipleSelection: true
+      })
+      const files = chosen.filter((file) => file && statSync(file).isFile())
+      return files.length ? notes().addFiles(folder, files) : []
+    },
+    // the system's app for the file opens it: slides in Keynote or PowerPoint, a PDF in Preview
+    'notes:openFile': (path: string) => Utils.openExternal(pathToFileURL(notes().absolute(path)).href)
   }
 }

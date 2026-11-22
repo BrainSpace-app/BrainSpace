@@ -250,3 +250,35 @@
     padding: 0.8rem;
   }
 }
+
+.file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.fileIcon {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.fileIcon svg {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+.fileName {
+  flex: 1;
+  min-width: 6rem;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileActions {
+  display: flex;
+  gap: 0.2rem;
+}
