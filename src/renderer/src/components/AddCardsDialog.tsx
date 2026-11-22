@@ -144,14 +144,14 @@ export function AddCardsDialog({
     <Modal
       title="Add cards"
       wide
-      onClose={close}
+      onClose={() => close()}
       keepOpen={writing}
       notice={question}
       footer={
         <>
           <span className="muted small">{added.length > 0 ? `${plural(added.length, 'card')} added` : `${keys('⌘↵')} adds the card`}</span>
           <span className="spacer" />
-          <button onClick={close}>Done</button>
+          <button onClick={() => close()}>Done</button>
           <button type="submit" form={FORM_ID} className="primary" disabled={!ready}>
             Add card
           </button>
@@ -269,7 +269,7 @@ function ReviewTypes({
     <Modal
       title="Card types"
       wide
-      onClose={close}
+      onClose={() => close()}
       keepOpen={changed}
       notice={question}
       footer={

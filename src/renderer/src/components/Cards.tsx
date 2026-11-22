@@ -449,7 +449,7 @@ export function CardViewer({
       title={editing ? (editOnly ? 'Edit card' : `Edit · ${position}`) : position}
       wide
       className={editOnly ? '' : 'viewer'}
-      onClose={close}
+      onClose={() => close()}
       keepOpen={unsaved}
       notice={question}
       actions={
@@ -481,7 +481,7 @@ export function CardViewer({
           card={card}
           decks={decks}
           notify={notify}
-          onCancel={() => (editOnly ? close() : setEditing(false))}
+          onCancel={() => (editOnly ? close() : close(() => setEditing(false)))}
           onSaved={async () => {
             await onChanged()
             if (editOnly) onClose()

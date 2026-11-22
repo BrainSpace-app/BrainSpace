@@ -23,7 +23,7 @@ function Form({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState('')
   const { close, question } = useDiscardQuestion(text !== '', onClose, 'this card')
   return (
-    <Modal title="Add cards" onClose={close} keepOpen={text !== ''} notice={question} footer={<button onClick={close}>Done</button>}>
+    <Modal title="Add cards" onClose={() => close()} keepOpen={text !== ''} notice={question} footer={<button onClick={() => close()}>Done</button>}>
       <input aria-label="Front" value={text} onChange={(e) => setText(e.target.value)} />
     </Modal>
   )
@@ -72,4 +72,27 @@ it('keeps a form with input open on a click next to it, and asks on Escape and D
   act(() => button('Done').click())
   act(() => button('Discard').click())
   expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('asks before leaving the editor without closing the dialog, and does that on Discard', () => {
+  const onClose = vi.fn()
+  const left = vi.fn()
+  function Editor() {
+    const [text, setText] = useState('changed')
+    const { close, question } = useDiscardQuestion(text !== '', onClose)
+    return (
+      <Modal title="Edit" onClose={() => close()} keepOpen notice={question} footer={<button onClick={() => close(() => { setText(''); left() })}>Cancel</button>}>
+        <p>{text}</p>
+      </Modal>
+    )
+  }
+  act(() => {
+    root.render(<Editor />)
+  })
+  act(() => button('Cancel').click())
+  expect(left).not.toHaveBeenCalled()
+  act(() => button('Discard').click())
+  expect(left).toHaveBeenCalledTimes(1)
+  expect(onClose).not.toHaveBeenCalled()
+  expect(document.body.textContent).not.toContain('Discard your changes?')
 })

@@ -76,23 +76,33 @@ export function DangerButton({ label, onConfirm }: { label: string; onConfirm: (
 
 /**
  * Closing a form with unsaved input asks first (#90): `close` shows the question instead of closing, and closes at
- * once when nothing is unsaved; `question` goes into the modal's `notice`. Escape while it asks goes back to editing.
+ * once when nothing is unsaved; `question` goes into the modal's `notice`. `close(then)` asks the same before `then`
+ * (e.g. leaving the editor without closing the dialog). Escape while it asks goes back to editing.
  */
-export function useDiscardQuestion(dirty: boolean, onClose: () => void, what = 'your changes'): { close: () => void; question: ReactNode } {
-  const [asking, setAsking] = useState(false)
-  const close = (): void => {
-    if (!dirty) onClose()
-    else setAsking((now) => !now)
+export function useDiscardQuestion(
+  dirty: boolean,
+  onClose: () => void,
+  what = 'your changes'
+): { close: (then?: () => void) => void; question: ReactNode } {
+  const [pending, setPending] = useState<(() => void) | null>(null)
+  const close = (then: () => void = onClose): void => {
+    if (!dirty) then()
+    else setPending((now) => (now ? null : then))
+  }
+  const discard = (): void => {
+    const then = pending
+    setPending(null)
+    then?.()
   }
   const question =
-    asking && dirty ? (
+    pending && dirty ? (
       <div className="modal-question" role="alert">
         <span>Discard {what}?</span>
         <span className="spacer" />
-        <button type="button" autoFocus onClick={() => setAsking(false)}>
+        <button type="button" autoFocus onClick={() => setPending(null)}>
           Keep editing
         </button>
-        <button type="button" className="danger" onClick={onClose}>
+        <button type="button" className="danger" onClick={discard}>
           Discard
         </button>
       </div>
