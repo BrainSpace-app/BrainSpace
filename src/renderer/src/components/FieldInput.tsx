@@ -470,7 +470,7 @@ function Toolbar({
       {label}
     </button>
   )
-  const currentAlign = ALIGNMENTS.find(([a]) => a === (align || 'center'))!
+  const currentAlign = ALIGNMENTS.find(([a]) => a === (align || 'center')) ?? ALIGNMENTS[0]
 
   return (
     <div className="editor-toolbar">
