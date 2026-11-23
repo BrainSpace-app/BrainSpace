@@ -582,6 +582,7 @@ export function App() {
         onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
         reloadDecks={reload}
         onMoved={noteMoved}
+        onDeleteDeck={askDelete}
         onForgetAll={(list) => forgetMany(route.path, list)}
         onFavorite={(on) => favorite(route.path, on)}
       />

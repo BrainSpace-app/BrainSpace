@@ -213,3 +213,11 @@ describe('dropped files', () => {
     expect(readFileSync(join(root, 'Slides/Week 1 2.pdf'))).toEqual(Buffer.from([3]))
   })
 })
+
+describe('files in folders inside a folder', () => {
+  it('lists the files of the folders inside too, by path', () => {
+    notes.saveFile('Spanish', 'a.pdf', new Uint8Array([1]))
+    notes.saveFile('Spanish/Week 1', 'b.pdf', new Uint8Array([1]))
+    expect(notes.files('Spanish').map((f) => f.path)).toEqual(['Spanish/a.pdf', 'Spanish/Week 1/b.pdf'])
+  })
+})

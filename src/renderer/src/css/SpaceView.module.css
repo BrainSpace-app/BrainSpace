@@ -407,3 +407,8 @@
   align-items: center;
   gap: 0.1rem;
 }
+
+.rowFileIcon {
+  display: inline-flex;
+  color: var(--accent);
+}

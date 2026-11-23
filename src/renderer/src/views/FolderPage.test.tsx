@@ -364,3 +364,44 @@ it('deletes a file only after asking, and takes it out of the space', async () =
   expect(deleteNote).toHaveBeenCalledWith('Spanish/Slides 1.pdf')
   expect(space.get()!.groups[0].modules).toEqual([])
 })
+
+it('takes a text out of the space from its right-click menu, asked first', async () => {
+  const space = await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Notes', collapsed: false, modules: [{ id: 't', kind: 'text', html: '<p>Hello</p>', w: 2, collapsed: false }] }]
+  })
+  const text = [...host.querySelectorAll<HTMLElement>('.block-text')].find((el) => el.textContent?.includes('Hello'))!
+  act(() => {
+    text.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
+  })
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent?.startsWith('Remove “Text”'))!.click())
+  expect(space.get()!.groups[0].modules).toHaveLength(1)
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Remove')!.click())
+  expect(space.get()!.groups[0].modules).toEqual([])
+})
+
+it('leaves out modules of what is gone, and shows the files inside a folder module', async () => {
+  Object.assign((window as unknown as { api: object }).api, {
+    noteFiles: () => Promise.resolve([{ path: 'Spanish/Week 1/Slides 2.pdf', name: 'Slides 2.pdf', bytes: 1 }])
+  })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      {
+        id: 'g',
+        title: 'Things',
+        collapsed: false,
+        modules: [
+          { id: 'gone', kind: 'file', path: 'Spanish/Old.pdf', w: 1, collapsed: false },
+          { id: 'deck', kind: 'deck', deckId: 99, w: 1, collapsed: false },
+          { id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }
+        ]
+      }
+    ]
+  })
+  expect(host.textContent).not.toContain('Old.pdf')
+  expect(host.textContent).not.toMatch(/deleted|gone/)
+  expect(host.textContent).toContain('Slides 2.pdf')
+})

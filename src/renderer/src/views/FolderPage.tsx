@@ -42,6 +42,7 @@ export function FolderPage({
   onGraph = () => {},
   reloadDecks = () => Promise.resolve(),
   onMoved = () => {},
+  onDeleteDeck = () => {},
   onForgetAll = () => {},
   version = 0,
   notify = () => {},
@@ -75,6 +76,8 @@ export function FolderPage({
   reloadDecks?: () => Promise<void>
   /** A note, file or folder got a new path. */
   onMoved?: (from: string, to: string | null) => void
+  /** Asks to delete a deck, with its cards. */
+  onDeleteDeck?: (deck: DeckInfo) => void
   /** Makes all cards of these decks new again (asked first). */
   onForgetAll?: (decks: DeckInfo[]) => void
   version?: number
@@ -152,6 +155,7 @@ export function FolderPage({
           onGraph={onGraph}
           onCardsChanged={() => void reloadDecks()}
           onMoved={onMoved}
+          onDeleteDeck={onDeleteDeck}
           onForgetAll={onForgetAll}
           onOpenDeck={onOpenDeck}
           onStudy={onStudy}

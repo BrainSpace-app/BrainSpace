@@ -25,7 +25,7 @@ import {
   PartyPopper,
   X
 } from 'lucide-react'
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { countContent, decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
 import { notesChanged } from '../noteSession'
@@ -252,6 +252,7 @@ export function SpaceView({
   onStudyFolder = () => {},
   onGraph = () => {},
   onCardsChanged = () => {},
+  onDeleteDeck = () => {},
   onMoved = () => {},
   onOpenDeck,
   onStudy,
@@ -288,6 +289,8 @@ export function SpaceView({
   onGraph?: (deckIds: number[]) => void
   /** Cards were changed in a module; the decks' numbers are read again. */
   onCardsChanged?: () => void
+  /** Asks to delete a deck, with its cards. */
+  onDeleteDeck?: (deck: DeckInfo) => void
   /** A note, file or folder got a new path. */
   onMoved?: (from: string, to: string | null) => void
   onOpenDeck: (id: number) => void
@@ -299,7 +302,7 @@ export function SpaceView({
   const [settings, setSettings] = useState(false)
   const [forgetting, setForgetting] = useState(false)
   /** A note, file or folder asked about before it goes to the Trash. */
-  const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | null>(null)
+  const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module'; id: string; title: string } | null>(null)
   /** The decks of folder modules folded open to show their cards. */
   const [openDecks, setOpenDecks] = useState<ReadonlySet<number>>(new Set())
   const toggleDeck = (id: number): void =>
@@ -318,7 +321,9 @@ export function SpaceView({
   const [adding, setAdding] = useState<{ group: string } | null>(null)
   const openAdd = (group?: string): void => setAdding({ group: group ?? space.groups[0]?.id ?? '' })
 
-  const [files, setFiles] = useState<string[]>([])
+  /** The files in the space's folder and the folders inside it; null until they are read. */
+  const [read, setFiles] = useState<string[] | null>(null)
+  const files = read ?? []
   const [filesVersion, setFilesVersion] = useState(0)
   useEffect(() => {
     let live = true
@@ -330,7 +335,17 @@ export function SpaceView({
       live = false
     }
   }, [folder, filesVersion])
-  const loose = unsorted(space, nodes, files).map((kind, i) => ({ ...newModule(kind), id: `${UNSORTED}-${i}` }))
+  const hasNote = (list: readonly ContentNode[], path: string): boolean =>
+    list.some((n) => (n.kind === 'note' && n.entry.path === path) || (n.kind === 'folder' && isWithin(path, n.entry.path) && hasNote(n.children, path)))
+  /** Whether what a module shows is still there; a module of something deleted or moved away is left out. */
+  const present = (m: SpaceModule): boolean => {
+    if (m.kind === 'deck') return decks.some((d) => d.id === m.deckId)
+    if (m.kind === 'folder') return !!findFolderNode(nodes, m.path)
+    if (m.kind === 'note') return hasNote(nodes, m.path)
+    if (m.kind === 'file') return read === null || files.includes(m.path)
+    return true
+  }
+  const loose = unsorted(space, nodes, files.filter((path) => parentPath(path) === folder)).map((kind, i) => ({ ...newModule(kind), id: `${UNSORTED}-${i}` }))
   const groups: SpaceGroup[] = [...space.groups, ...(loose.length ? [{ id: UNSORTED, title: 'New in this space', collapsed: false, modules: loose }] : [])]
 
   const setGroups = (update: (groups: SpaceGroup[]) => SpaceGroup[]): void => onChange({ ...space, groups: update(space.groups) })
@@ -507,7 +522,7 @@ export function SpaceView({
       const target = group ? { space, id: group } : firstGroup()
       const modules = paths.map((path) => newModule({ kind: 'file', path }))
       onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: [...g.modules, ...modules] } : g)) })
-      setFiles((now) => [...now, ...paths])
+      setFiles((now) => [...(now ?? []), ...paths])
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'error')
     }
@@ -636,7 +651,8 @@ export function SpaceView({
       return { className: over === `on:${m.path}` ? styles.over : '', ...carry(target), ...landing(`on:${m.path}`, (item) => combine(item, target, parentPath(m.path))) }
     }
     if (m.kind === 'folder') return carry({ kind: 'folder', path: m.path })
-    return {}
+    // a text, picture, list or block: taken out of the space
+    return { onContextMenu: (e: ReactMouseEvent<HTMLElement>): void => context.show(e, [[`Remove “${titleOf(m)}” from the space…`, () => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) }), true]]) }
   }
 
   /** The folder each folder module shows now, when clicked through to one inside its own. */
@@ -688,16 +704,29 @@ export function SpaceView({
       case 'deck': {
         const deck = decks.find((d) => d.id === m.deckId)
         return deck ? (
-          <DeckTile deck={deck} decks={decks} onOpen={onOpenDeck} onStudy={onStudy} onContextMenu={() => {}} />
+          <DeckTile
+            deck={deck}
+            decks={decks}
+            onOpen={onOpenDeck}
+            onStudy={onStudy}
+            onContextMenu={(e) =>
+              context.show(e, [
+                ['Open', () => onOpenDeck(deck.id)],
+                ['Study', () => onStudy(deck.id)],
+                ['Remove from the space', () => removeModule(m.id)],
+                ['Delete deck…', () => onDeleteDeck(deck), true]
+              ])
+            }
+          />
         ) : (
-          <p className="muted small">This deck was deleted.</p>
+          null
         )
       }
       case 'folder': {
         // the folder the module shows now: its own, or one inside it that was clicked through to
         const here = browsing[m.id] && isWithin(browsing[m.id], m.path) ? browsing[m.id] : m.path
         const inner = findFolderNode(nodes, here) ?? findFolderNode(nodes, m.path)
-        if (!inner) return <p className="muted small">This folder was moved or deleted.</p>
+        if (!inner) return null
         const trail = here === m.path ? [] : here.slice(m.path.length + 1).split('/')
         const counts = countContent(inner.children)
               return (
@@ -814,6 +843,25 @@ export function SpaceView({
                   </li>
                 )
               )}
+              {files
+                .filter((path) => parentPath(path) === here)
+                .map((path) => (
+                  <li key={path}>
+                    <div
+                      className={`${styles.folderRow} ${over === `on:${path}` ? styles.over : ''}`}
+                      {...carry({ kind: 'file', path })}
+                      {...landing(`on:${path}`, (item) => combine(item, { kind: 'file', path }, here))}
+                      onContextMenu={(e) =>
+                        context.show(e, [['Open', () => openFile(path)], ['Show in folder', () => void window.api.revealNote(path)], trashItem(path, 'file')])
+                      }
+                    >
+                      <span />
+                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={`${nameOf(path)}: double-click to open`} onDoubleClick={() => openFile(path)}>
+                        <span className={styles.rowFileIcon}>{fileIcon(path)}</span> <span>{path.split('/').at(-1)}</span>
+                      </Button>
+                    </div>
+                  </li>
+                ))}
             </ul>
           </div>
         )
@@ -838,9 +886,7 @@ export function SpaceView({
             <span className={styles.fileIcon}>{fileIcon(m.path)}</span>
             <span className={styles.fileName}>{m.path.split('/').at(-1)}</span>
           </div>
-        ) : (
-          <p className="muted small">This file was moved or deleted.</p>
-        )
+        ) : null
       case 'note':
         return (
           <div
@@ -1010,7 +1056,7 @@ export function SpaceView({
             <CollapsibleContent>
               <div className={`dash-grid ${editing ? 'editing' : ''} ${styles.grid}`} {...(editing && stored ? groupDropProps(group.id) : {})}>
                 {group.modules.length === 0 && editing && <p className={styles.dropHere}>Drag modules here, or add one with +.</p>}
-                {group.modules.map((m) => {
+                {group.modules.filter(present).map((m) => {
                   const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.collapsed, hidden: false }
                   return (
                     <div key={m.id} className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : ''].join(' ')}>
@@ -1122,11 +1168,17 @@ export function SpaceView({
       <Dialog open={trashing !== null} onOpenChange={(open) => !open && setTrashing(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete the {trashing?.kind} “{trashing ? trashing.path.split('/').at(-1) : ''}”?</DialogTitle>
+            <DialogTitle>
+              {trashing?.kind === 'module'
+                ? `Remove “${trashing.title}” from the space?`
+                : `Delete the ${trashing?.kind ?? 'file'} “${trashing ? trashing.path.split('/').at(-1) : ''}”?`}
+            </DialogTitle>
             <DialogDescription>
-              {trashing?.kind === 'folder'
-                ? 'The folder goes to the Trash with its notes and files. Its decks stay, with their cards, at the top of the sidebar.'
-                : `The ${trashing?.kind ?? 'file'} goes to the Trash, where you can get it back.`}
+              {trashing?.kind === 'module'
+                ? 'It is taken out of this space; what it shows stays where it is.'
+                : trashing?.kind === 'folder'
+                  ? 'The folder goes to the Trash with its notes and files. Its decks stay, with their cards, at the top of the sidebar.'
+                  : `The ${trashing?.kind ?? 'file'} goes to the Trash, where you can get it back.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1136,11 +1188,12 @@ export function SpaceView({
             <Button
               variant="destructive"
               onClick={() => {
-                if (trashing) void trash(trashing.path)
+                if (trashing?.kind === 'module') removeModule(trashing.id)
+                else if (trashing) void trash(trashing.path)
                 setTrashing(null)
               }}
             >
-              Delete
+              {trashing?.kind === 'module' ? 'Remove' : 'Delete'}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -65,14 +65,18 @@ export class Notes {
     return [...folders.sort(byName), ...notes.sort(byName)]
   }
 
-  /** The files in a folder that are not notes, like slides or PDFs, by name. */
+  /** The files in a folder and the folders inside it that are not notes, like slides or PDFs, by name. */
   files(folder: string): NoteFile[] {
     const dir = this.absolute(folder)
     if (!existsSync(dir)) return []
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((item) => item.isFile() && !item.name.startsWith('.') && !item.name.toLowerCase().endsWith(NOTE_EXTENSION))
-      .map((item) => ({ path: folder ? `${folder}/${item.name}` : item.name, name: item.name, bytes: statSync(`${dir}/${item.name}`).size }))
-      .sort((a, b) => collator.compare(a.name, b.name))
+    const found: NoteFile[] = []
+    for (const item of readdirSync(dir, { withFileTypes: true })) {
+      if (item.name.startsWith('.')) continue
+      const path = folder ? `${folder}/${item.name}` : item.name
+      if (item.isDirectory()) found.push(...this.files(path))
+      else if (item.isFile() && !item.name.toLowerCase().endsWith(NOTE_EXTENSION)) found.push({ path, name: item.name, bytes: statSync(`${dir}/${item.name}`).size })
+    }
+    return found.sort((a, b) => collator.compare(a.path, b.path))
   }
 
   /** Copies files into a folder; a name that is taken gets a number. Returns their paths. */
