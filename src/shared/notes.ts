@@ -12,7 +12,7 @@ export interface NoteFile {
   path: string
   name: string
   /** When the file last changed, epoch ms. */
-  modified: number
+  modified?: number
 }
 
 /** When a note's file was made and last changed, epoch ms; `created` is null where the system does not keep it. */

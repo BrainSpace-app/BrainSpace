@@ -182,7 +182,7 @@ scheduled with the algorithm you chose.
 
 ## Fitting FSRS to your answers
 
-By default, FSRS uses parameters fitted to many learners. With **App settings › Study defaults › Fit to my answers**
+By default, FSRS uses parameters fitted to many learners. With **Settings › Scheduling › Fit to my answers**
 switched on, BrainSpace learns from your own answers how fast you forget, once you have given a few hundred of
 them, and refits now and then. If the default parameters predict your answers as well, it keeps them. Below the
 switch you see when it last fitted and to how many answers. **Reset** goes back to the default parameters until

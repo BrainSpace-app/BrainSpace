@@ -3,7 +3,7 @@ import type { DeckInfo, SpaceInfo } from '../../../shared/api'
 import { isWithin, movedPath, parentPath, type NoteEntry } from '../../../shared/notes'
 import { dueCount, spaceTree, type SpaceNode } from '../../../shared/spaces'
 import { subtreeIds } from '../decks'
-import { useRequest, useRun } from '../hooks'
+import { useRun } from '../hooks'
 import { rereadOpenNote, saveOpenNote } from '../noteSession'
 import { useSetting } from '../settings'
 import type { Notify } from '../util'
@@ -95,7 +95,12 @@ export function SpaceTree({
   /** What was picked in "+ Add": it starts once the menu has closed and given focus back, so the new name field keeps it. */
   const picked = useRef<(() => void) | null>(null)
 
-  useRequest(newDeckRequest, () => setEditing({ kind: 'deck', parentId: null }))
+  const seenNewDeck = useRef(newDeckRequest)
+  useEffect(() => {
+    if (newDeckRequest === seenNewDeck.current) return
+    seenNewDeck.current = newDeckRequest
+    setEditing({ kind: 'deck', parentId: null })
+  }, [newDeckRequest])
 
   const toggleDecks = (ids: number[], open: boolean): void =>
     setOpenDecks((prev) => {

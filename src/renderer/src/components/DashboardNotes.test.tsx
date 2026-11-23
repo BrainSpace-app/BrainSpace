@@ -14,9 +14,9 @@ const TREE: NoteEntry[] = [
     kind: 'folder',
     path: 'Neuro',
     name: 'Neuro',
-    children: [{ kind: 'folder', path: 'Neuro/Week 1', name: 'Week 1', children: [{ kind: 'note', path: 'Neuro/Week 1/Synapses.md', name: 'Synapses', modified: 0 }] }]
+    children: [{ kind: 'folder', path: 'Neuro/Week 1', name: 'Week 1', children: [{ kind: 'note', path: 'Neuro/Week 1/Synapses.md', name: 'Synapses' }] }]
   },
-  { kind: 'note', path: 'Ideas.md', name: 'Ideas', modified: 0 }
+  { kind: 'note', path: 'Ideas.md', name: 'Ideas' }
 ]
 
 let root: Root

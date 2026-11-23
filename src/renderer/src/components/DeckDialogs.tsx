@@ -181,7 +181,7 @@ export function DeckOptionsModal({
 
   return (
     <Modal
-      title={`Deck settings · ${deck.name}`}
+      title="Deck options"
       actions={<HelpLink to="studying#deck-options" label="About the deck options" />}
       onClose={onClose}
       footer={

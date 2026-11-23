@@ -151,7 +151,7 @@ describe('without plug-ins', () => {
 
   it('the deck menu, and a card’s menu, have no AI entries', async () => {
     await render(dashboard)
-    openMenu([...host.querySelectorAll<HTMLButtonElement>('.row-actions button')].find((b) => b.textContent?.includes('Tools'))!)
+    openMenu(host.querySelector<HTMLButtonElement>('.row-actions .row-menu button')!)
     expect(document.querySelector('[role="menu"]')?.textContent).not.toMatch(AI_WORDS)
     const text = await render(
       <CardList decks={[deck]} deckId={1} query="" version={0} onCount={vi.fn()} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />
@@ -209,7 +209,7 @@ describe('with plug-ins', () => {
     register.deckMenu({ id: 'm', label: 'Summarize deck', onClick: click })
     register.cardMenu({ id: 'c', label: 'Explain card', onClick: click })
     expect(await render(dashboard)).toContain('Ask AI')
-    openMenu([...host.querySelectorAll<HTMLButtonElement>('.row-actions button')].find((b) => b.textContent?.includes('Tools'))!)
+    openMenu(host.querySelector<HTMLButtonElement>('.row-actions .row-menu button')!)
     expect(document.querySelector('[role="menu"]')?.textContent).toContain('Summarize deck')
     await render(
       <CardList decks={[deck]} deckId={1} query="" version={0} onCount={vi.fn()} onChanged={vi.fn()} onTag={vi.fn()} notify={vi.fn()} />

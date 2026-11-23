@@ -6,7 +6,8 @@ same subject.
 
 ## Opening the card graph
 
-Click **Graph** on a deck's dashboard to see that deck and its subdecks. The deck's **⋯** menu also has a **Card graph** action. To see cards across every space, use **Card graph** in the **All spaces** toolbar.
+Click **Graph** on a deck's dashboard for that deck with its subdecks, or on All decks for all your cards. It is
+also in a deck's ⋯ menu.
 
 ## Reading the map
 

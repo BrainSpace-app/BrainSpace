@@ -22,13 +22,10 @@ import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { Heatmap } from '../components/Heatmap'
-import { ChevronDown } from 'lucide-react'
-import { Button } from '../components/shadcn/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/shadcn/dropdown-menu'
-import styles from '../css/Dashboard.module.css'
-import { PlusIcon, ResetIcon, StudyIcon } from '../components/Icons'
+import { NetworkIcon } from 'lucide-react'
+import { EditIcon, PlusIcon, ResetIcon, ShareIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
-import { DeckIcon } from '../components/ui'
+import { DeckIcon, IconButton } from '../components/ui'
 import { exportCsv, importApkg, importCsv } from '../data'
 import { dueOf, summaryOf, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
@@ -168,10 +165,9 @@ export function Dashboard({
 
   const pageItems: MenuItem[] = deck
     ? [
-        ['Share deck…', () => onShareDeck(deck)],
         ['New subdeck', openSubdeckForm],
         ['Icon & background…', () => setDialog('look')],
-        ['Deck settings…', () => setDialog('options')],
+        ['Options…', () => setDialog('options')],
         ['Import CSV…', () => run(() => importCsv(deck.id, notify, reload))],
         ['Export CSV…', () => run(() => exportCsv(deck.id, notify))],
         ...pluginFormats.imports,
@@ -181,7 +177,7 @@ export function Dashboard({
         ['Print as PDF…', () => onPrintDeck(deck)],
         ['Forget & relearn…', () => onForgetDeck(deck)],
         ['Delete deck…', () => onDeleteDeck(deck), true]
-      ]
+    ]
     : [
         ['New deck', openSubdeckForm],
         ['Import deck file…', onImportDeckFile],
@@ -189,7 +185,7 @@ export function Dashboard({
         ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))],
         ...pluginFormats.exports,
         ['Card graph', () => onGraph(null)]
-      ]
+    ]
   const menu: MenuItem[] = [['Edit dashboard', () => setEditing(true)], ...pageItems]
 
   const recentDecks = (recent ?? []).map((id) => decks.find((d) => d.id === id)).filter((d): d is DeckInfo => !!d)
@@ -385,9 +381,8 @@ export function Dashboard({
     <div className={`dashboard ${deck?.cover ? 'has-cover' : ''}`}>
       {deck?.cover && <Cover key={deck.cover} file={deck.cover} />}
       <div className="page wide">
-        <header className={`dash-header ${styles.header}`}>
+        <header className="dash-header">
           <div className="dash-title">
-            <span className={styles.scope}>{deck ? 'Deck dashboard' : 'Library dashboard'}</span>
             <h1>
               {deck ? (
                 <button className="big-icon" title="Change icon & background" onClick={() => setDialog('look')}>
@@ -402,22 +397,27 @@ export function Dashboard({
             </span>
           </div>
           <div className="row-actions dash-actions">
-            {deck && due > 0 && (
-              <Button onClick={() => onStudy(deck.id)}><StudyIcon /> Study {plural(due, 'card')}</Button>
+            {deck && (
+              <button className="primary with-icon" disabled={due === 0} onClick={() => onStudy(deck.id)}>
+                <StudyIcon /> Study{due > 0 ? ` (${due})` : ''}
+              </button>
             )}
-            {deck && due === 0 && <span className={styles.status}>No cards due</span>}
-            <Button variant={deck && due > 0 ? 'outline' : 'default'} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
+            <button className={`with-icon ${deck ? '' : 'primary'}`} onClick={() => onAdd(deckId)} disabled={decks.length === 0}>
               <PlusIcon /> Add cards
-            </Button>
+            </button>
             <PluginDeckActions deck={deck ?? null} notify={notify} />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="outline">Tools <ChevronDown /></Button></DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {menu.map(([label, action, danger]) => (
-                  <DropdownMenuItem key={label} variant={danger ? 'destructive' : 'default'} onSelect={action}>{label}</DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {total > 1 && (
+              <button className="with-icon" onClick={() => onGraph(deck?.id ?? null)} title="See which cards are alike, grouped into topics">
+                <NetworkIcon size={15} /> Graph
+              </button>
+            )}
+            {deck && (
+              <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
+                <ShareIcon /> Share
+              </button>
+            )}
+            <IconButton icon={<EditIcon />} title="Edit the dashboard: arrange blocks, add text and images" className={editing ? 'active' : ''} onClick={() => setEditing(!editing)} />
+            <RowMenu items={menu} />
           </div>
         </header>
 

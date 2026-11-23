@@ -7,10 +7,12 @@ and keep a safe copy.
 ## Anki packages
 
 You can import decks you exported from Anki as an `.apkg` file, or your whole Anki collection as a `.colpkg`
-file. Open the space where the decks should go, then start the import in one of these places:
+file. Start the import in one of these places:
 
 - **File › Import Anki Package…** or [[⇧⌘I]]
-- **Import deck file** in the space's **+ Add** menu ([[⌘O]]), which takes deck files and Anki packages alike
+- The **⋯** menu on the **All decks** page
+- **Import deck file** in the sidebar or at the bottom of **All decks** ([[⌘O]]), which takes deck files and
+  Anki packages alike
 - **Settings › Your data › Import Anki package (.apkg, .colpkg)**
 
 Choose the file, and BrainSpace does the rest. Large packages show a progress bar while the images and cards
@@ -72,7 +74,7 @@ Imported cards are new cards. A CSV file has no learning progress.
 
 - To export one deck with its subdecks: **Export CSV…** in the deck's **⋯** menu, or **File › Export
   Current Deck as CSV…** ([[⌘E]]).
-- To export every card: **File › Export All Cards as CSV…** ([[⇧⌘E]]), or **App settings › Data & storage ›
+- To export every card: **File › Export All Cards as CSV…** ([[⇧⌘E]]), or **Settings › Your data ›
   Export all cards (CSV)**.
 
 BrainSpace asks for a folder and saves the file there under a name like `brainspace-cards-2026-11-07.csv`.
@@ -104,8 +106,10 @@ You can add your name, which is optional, and choose **Include my learning progr
 
 Start the import in one of these places:
 
-- **Contents › Add › Import deck…** in a space
+- **Import deck file** at the bottom of the sidebar
 - **File › Import Deck File…** or [[⌘O]]
+- The **⋯** menu on the **All decks** page
+- **Settings › Your data › Import deck file (.bsdeck)**
 - On macOS, double-click the file
 
 BrainSpace first shows what is in the file and what importing it would change. Nothing changes until you click

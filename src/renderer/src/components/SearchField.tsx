@@ -1,5 +1,4 @@
-import { useRef } from 'react'
-import { useRequest } from '../hooks'
+import { useEffect, useRef } from 'react'
 import { keys } from '../platform'
 import { SearchIcon } from './Icons'
 import styles from '../css/SearchField.module.css'
@@ -22,10 +21,13 @@ export function SearchField({
   className?: string
 }) {
   const input = useRef<HTMLInputElement>(null)
-  useRequest(focusRequest, () => {
+  const seen = useRef(focusRequest)
+  useEffect(() => {
+    if (focusRequest === seen.current) return
+    seen.current = focusRequest
     input.current?.focus()
     input.current?.select()
-  })
+  }, [focusRequest])
   return (
     <label className={`${styles.field} ${className}`}>
       <SearchIcon />

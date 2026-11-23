@@ -11,11 +11,11 @@ Each note is a Markdown file (`.md`) in a folder on your computer, and its subfo
 sidebar. You can open and change the files with any other editor too: what you add or change there shows up
 when you come back to BrainSpace.
 
-**App settings › Data & storage › Notes storage** shows the folder. **Show in folder** opens it, and **Choose another folder…** picks another one.
+**Settings › Notes** shows the folder. **Show in folder** opens it, and **Choose another folder…** picks another one.
 
 ## Writing notes
 
-- **A new note or folder:** open **Add** next to **Contents** in the sidebar and choose **New note** or **New folder**, type a name, and press
+- **A new note or folder:** use the **+** buttons next to **Notes** in the sidebar, type a name, and press
   [[↵]]. Drag notes and folders to move them.
 - **Saving:** a note is saved by itself as you type. Below it, you see its word count and whether it is saved.
 - **Dates:** under the title, when the note was created and when it was last changed, also in another program.
@@ -31,5 +31,6 @@ Write `[[Note name]]` to link to another note, `[[Note name#Heading]]` to link t
 
 ## Finding and using notes
 
-- **Search:** search in the space’s sidebar or across spaces from **All spaces**.
-- **Overview:** Open **Continue reading** in a space to return to the last note you opened there.
+- **Search:** the search at the top of the sidebar finds notes as well as decks and cards.
+- **Dashboard:** All decks can show a **Notes** block with your notes. See
+  [Decks and dashboards](help:decks).

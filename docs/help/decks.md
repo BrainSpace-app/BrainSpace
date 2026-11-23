@@ -1,6 +1,6 @@
 # Decks and dashboards
 
-Every deck has its own page, the dashboard. It shows what is due today, your progress, the deck's subdecks and its cards. Open **Overview** in a space’s sidebar to see its study progress and pick up where you left off.
+Every deck has its own page, the dashboard. It shows what is due today, your progress, the deck's subdecks and its cards. **All decks** at the top of the sidebar is the dashboard for everything together.
 
 ## Nesting and moving decks
 
@@ -17,11 +17,12 @@ Type the name and press Enter, or press Escape to cancel. A name with two colons
 To move a deck, drag it in the sidebar:
 
 - Drop it onto another deck to put it inside that deck.
-- Drop it onto **Contents** to move it to the top of the space, or onto a folder to file it there.
+- Drop it onto **All decks** to move it back to the top level.
+- Hold it over a closed deck for a moment, and that deck opens, so you can drop it deeper inside.
 
 A deck cannot be dropped into one of its own subdecks. After a move, a short message says where the deck went.
 
-You can also move a deck from its sidebar menu. A top-level deck can move to another space with **Move to space**.
+You can also move a deck in **⋯** › **Options…**: choose its new place under **Inside**. The same dialog renames the deck.
 
 In the sidebar, the arrow next to a deck opens and closes it. The app remembers which decks are open. With a deck selected, the right and left arrow keys open and close it, Enter opens its dashboard, and Delete asks whether to delete it.
 
@@ -48,7 +49,7 @@ The dashboard is made of blocks on a grid of four columns. In edit mode, each bl
 - Choose its width: **¼**, **½**, **¾** or **Full**. Narrow blocks sit next to each other.
 - Click **×** to take it off the dashboard.
 
-The built-in sections are **Today**, **Progress**, **Subdecks**, **Activity**, **Statistics** and **Cards**. A section you took off is not lost: add it back with **+ Section** in the edit bar.
+The built-in sections are **Today**, **Progress**, **Subdecks** (called **Decks** on All decks), **Activity**, **Statistics** and **Cards**. **Recently studied** only appears on All decks, and **About** only on a deck. A section you took off is not lost: add it back with **+ Section** in the edit bar.
 
 You can also add your own blocks with the buttons in the edit bar:
 
@@ -67,10 +68,13 @@ Outside edit mode, you can fold a section by clicking its title, and unfold it t
 
 ## A deck's own layout
 
-Decks start with the default layout. Edit a deck’s dashboard to customize it.
+All decks share one layout at first: the default layout. You set it up by editing the dashboard of **All decks**.
 
 As soon as you change the layout on a deck's dashboard, that deck gets its own layout. The edit bar reminds you of this. Folding a section on a deck's dashboard counts as a change too. Other decks keep using the default layout, and later changes to the default layout no longer affect this deck.
 
-**Reset** in the edit bar restores the deck’s default layout.
+**Reset** in the edit bar works like this:
+
+- On a deck, it removes the deck's own layout, and the deck uses the default layout again.
+- On All decks, it puts the default layout back to how it was when you started.
 
 Text and image blocks you added belong to the layout they were added to. A text block on one deck does not show on the others.

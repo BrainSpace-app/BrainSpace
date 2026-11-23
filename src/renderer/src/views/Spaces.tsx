@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { CollectionInfo, DeckInfo, SpaceInfo } from '../../../shared/api'
 import { allNotes, type NoteEntry } from '../../../shared/notes'
 import { busiestDeck, busiestSpace, dueCount, learnedShare, outsideSpaces, studyMinutes } from '../../../shared/spaces'
@@ -14,7 +14,7 @@ import { Input } from '../components/shadcn/input'
 import { Progress } from '../components/shadcn/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/shadcn/select'
 import { DeckIcon } from '../components/ui'
-import { useRequest, useRun } from '../hooks'
+import { useRun } from '../hooks'
 import { examText, plural, type Notify } from '../util'
 import styles from '../css/Spaces.module.css'
 
@@ -60,7 +60,13 @@ export function Spaces({
     setNewIn(NO_COLLECTION)
     setAdding(true)
   }
-  useRequest(newSpaceRequest, openNewSpace)
+  const seenNewSpace = useRef(newSpaceRequest)
+  useEffect(() => {
+    if (newSpaceRequest === seenNewSpace.current) return
+    seenNewSpace.current = newSpaceRequest
+    setNewIn(NO_COLLECTION)
+    setAdding(true)
+  }, [newSpaceRequest])
 
   const create = (name: string): void =>
     void run(async () => {

@@ -11,7 +11,6 @@ import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
 import { usePluginProvides } from '../plugins/info'
 import { errorMessage, formatIn, type Notify } from '../util'
-import layout from '../css/Study.module.css'
 
 // loaded with the first card that is asked as one of its other types
 const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
@@ -243,7 +242,7 @@ export function Study({
   // come back (each counts once in "left", however many steps it still has)
   const progress = left === 0 ? 1 : answered.current / (answered.current + left)
   return (
-    <div className={`page study ${layout.page}`}>
+    <div className="page study">
       <header className="study-header">
         <div>
           <h1>{deckName}</h1>
@@ -268,7 +267,7 @@ export function Study({
 
       {item ? (
         <>
-          <div className={`flashcard ${layout.card}`}>
+          <div className="flashcard">
             {shown ? (
               <>
                 <Suspense fallback={null}>
@@ -316,7 +315,7 @@ export function Study({
           </div>
           {revealed && judging ? null : revealed && suggested !== null && allRatingsFor !== item.card.id ? (
             // checking said how it went: one button rates it that way and goes on
-            <div className={layout.suggested}>
+            <div className="answer-buttons">
               <button className={`answer big r${suggested} ${styles.nextButton}`} onClick={() => answer(suggested)}>
                 <small>{item.intervals[suggested - 1]}</small>
                 <span>Rate {BUTTONS[suggested - 1].label} · Next</span>
@@ -327,11 +326,11 @@ export function Study({
               </button>
             </div>
           ) : revealed ? (
-            <div className={layout.buttons}>
+            <div className="answer-buttons">
               {BUTTONS.map(({ rating, label }) => (
                 <button
                   key={rating}
-                  className={`answer r${rating} ${layout.answer} ${suggested === rating ? styles.suggestedRating : ''}`}
+                  className={`answer r${rating} ${suggested === rating ? styles.suggestedRating : ''}`}
                   disabled={judging}
                   title={suggested === rating ? 'Suggested by checking your answer (Enter)' : undefined}
                   onClick={() => answer(rating)}
@@ -343,8 +342,8 @@ export function Study({
               ))}
             </div>
           ) : shown ? null : (
-            <div className={layout.buttons}>
-              <button className={`primary big ${layout.show}`} onClick={() => setRevealed(true)}>
+            <div className="answer-buttons">
+              <button className="primary big" onClick={() => setRevealed(true)}>
                 Show answer <kbd>space</kbd>
               </button>
             </div>

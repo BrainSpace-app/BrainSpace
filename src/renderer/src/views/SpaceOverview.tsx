@@ -44,7 +44,7 @@ export function SpaceOverview({
 
   const topics = decks.filter((d) => space.deckIds.includes(d.id))
   const spaceNotes = allNotes(findFolder(notes, space.notesFolder)?.children ?? [])
-  const recent = [...spaceNotes].sort((a, b) => b.modified - a.modified).slice(0, RECENT_NOTES)
+  const recent = [...spaceNotes].sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0)).slice(0, RECENT_NOTES)
   const reading = spaceNotes.find((n) => n.path === lastNote) ?? recent[0]
   const due = dueCount(space.counts)
   const next = busiestDeck(space, decks)
@@ -127,7 +127,7 @@ export function SpaceOverview({
               </span>
               <span className={styles.name}>{n.name}</span>
               <span className={styles.muted}>
-                {where(n)} · {timeAgo(n.modified)}
+                {where(n)} · {timeAgo(n.modified ?? 0)}
               </span>
             </button>
           </div>
@@ -209,7 +209,7 @@ export function SpaceOverview({
             </CardHeader>
             <CardContent className={styles.stack}>
               <p className={styles.muted}>
-                Note in {where(reading)}. Edited {timeAgo(reading.modified)}.
+                Note in {where(reading)}. Edited {timeAgo(reading.modified ?? 0)}.
               </p>
               <Button variant="outline" size="lg" className={styles.start} onClick={() => onOpenNote(reading.path)}>
                 Open note

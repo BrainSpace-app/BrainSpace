@@ -2,13 +2,15 @@
 
 BrainSpace helps you remember things with flashcards. You put cards into decks, and the app shows each card again just before you would forget it. Here are the first steps.
 
-The app opens on **All spaces**. Open a space to see its decks, notes, and folders in the sidebar. Use **New space** to make a place for a subject or project.
+![The All decks page: the decks are listed in the sidebar on the left with their counts, and next to them the recently studied decks.](screenshots/home.webp)
+
+This is **All decks**, the page you start on, with a few example decks. Your own decks appear in the sidebar on the left.
 
 ## Create a deck
 
 A deck holds the cards for one topic, for example a subject or a language.
 
-1. In a space, open **Add** next to **Contents** and choose **New deck**. You can also press [[⇧⌘N]].
+1. In the sidebar, click **+** next to **Decks**. You can also press [[⇧⌘N]].
 2. Type a name and press Enter. Press Escape to cancel.
 
 The new deck opens right away. Its page is called the dashboard: it shows the deck's cards, its progress and what is due today.
@@ -43,7 +45,7 @@ Read more about the buttons in [Answer buttons](help:studying#answer-buttons).
 
 If you already have cards in Anki, you can bring them over as an Anki package (a file ending in .apkg, or .colpkg for your whole collection).
 
-1. Open the space you want to import into, then choose **File › Import Anki Package…** or press [[⇧⌘I]]. You can also use **Import deck file** in the space's **+ Add** menu, or the button in **Settings** under **Your data**.
+1. Go to **All decks** and open the **⋯** menu. Choose **Import Anki package…**. You can also press [[⇧⌘I]], use **Import deck file** in the sidebar, or the button in **Settings** under **Your data**.
 2. Pick the file.
 
 The import keeps the cards, their images, the deck structure and the study progress from Anki. Large packages show a progress bar. When it is done, a short message tells you how many cards and decks were added.
