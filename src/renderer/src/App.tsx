@@ -7,11 +7,13 @@ import { notesChanged } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
+import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
-import { listenForShortcuts } from './windowShortcuts'
-import { hasOwnTitleBar, platform } from './platform'
+import { listenForShortcuts, listenForUndo } from './windowShortcuts'
+import { latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
+import { hasOwnTitleBar, isMac, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
@@ -69,8 +71,10 @@ interface Toast {
   id: number
   message: string
   kind: 'ok' | 'error'
-  undo?: () => Promise<void>
+  undo?: Undoable
 }
+
+const readShortcut = (stored: unknown): string => (typeof stored === 'string' && stored ? stored : DEFAULT_UNDO_SHORTCUT)
 
 const mainKey = (route: Route): string =>
   route.page === 'plugin'
@@ -168,7 +172,7 @@ export function App() {
     // also where the start check (smoke.ts) sees errors that are handled by showing them
     if (kind === 'error') console.error(message)
     const id = ++toastId.current
-    setToast({ id, message, kind, undo })
+    setToast({ id, message, kind, undo: undo && pushUndo({ label: message, undo }) })
     // leave time to reach the Undo button
     setTimeout(() => setToast((t) => (t?.id === id ? null : t)), undo ? 7000 : 3500)
   }, [])
@@ -331,6 +335,20 @@ export function App() {
     if (platform === 'darwin') return
     return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
   }, [])
+
+  // the undo shortcut, set in the settings, takes back the newest change outside text fields (see undo.ts)
+  const [undoShortcut] = useSetting('undoShortcut', readShortcut)
+  const undoKeys = useRef(undoShortcut)
+  undoKeys.current = undoShortcut
+  useEffect(
+    () =>
+      listenForUndo(window, () => undoKeys.current, isMac, () => {
+        if (!latestUndo()) return false
+        void undoLatest(notify)
+        return true
+      }),
+    [notify]
+  )
 
   // WebKitGTK's threaded scrolling can stop the window drawing on Linux (wheelScroll.ts): there the window scrolls
   // itself. The main process says whether this is Linux (the window with its own title bar, shared/windowChrome.ts),
@@ -573,6 +591,8 @@ export function App() {
             return next
           })
         }
+        onReviseSpace={(update) => setSpaces((now) => (now[route.path] ? { ...now, [route.path]: update(now[route.path]) } : now))}
+        undoShortcut={undoShortcut}
         version={version}
         notify={notify}
         spaceFolders={spaceFolders}
@@ -782,9 +802,9 @@ export function App() {
               <button
                 className="toast-undo"
                 onClick={() => {
-                  const undo = toast.undo!
+                  const undo = toast.undo
                   setToast(null)
-                  undo().catch((e) => notify(errorMessage(e), 'error'))
+                  runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
                 }}
               >
                 Undo

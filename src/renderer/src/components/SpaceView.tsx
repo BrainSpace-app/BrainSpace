@@ -21,6 +21,7 @@ import {
   SquareDashedMousePointer,
   Star,
   Trash2,
+  Undo2,
   PartyPopper,
   X
 } from 'lucide-react'
@@ -32,6 +33,11 @@ import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { base64Of, countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
+import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
+import { DEFAULT_UNDO_SHORTCUT, acceleratorLabel } from '../../../shared/shortcuts'
+import { latestUndo, pushUndo, undoLatest, useLatestUndo, type Undoable } from '../undo'
+import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '../undoFiles'
+import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
 import { FILE_MANAGER, useOpener } from '../openWith'
 import { isWithin, parentPath } from '../../../shared/notes'
@@ -109,6 +115,9 @@ const UNSORTED = 'unsorted'
 
 /** What a module of the unsorted group shows, which names it while its id is not stored. */
 const looseKey = (kind: SpaceModuleKind): string => (kind.kind === 'deck' ? `deck:${kind.deckId}` : 'path' in kind ? `${kind.kind}:${kind.path}` : kind.kind)
+
+/** Key presses this close together in one text or heading are undone together. */
+const TYPING_MS = 1500
 
 const readStrings = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((s): s is string => typeof s === 'string') : [])
 
@@ -259,6 +268,8 @@ export function SpaceView({
   notify,
   spaceFolders,
   onChange,
+  onRevise = () => {},
+  undoShortcut = DEFAULT_UNDO_SHORTCUT,
   onDelete,
   onUnspace = () => {},
   favorite = false,
@@ -289,6 +300,10 @@ export function SpaceView({
   /** The folders that are spaces. */
   spaceFolders?: ReadonlySet<string>
   onChange: (space: Space) => void
+  /** Changes the space as it is stored now, also once this view is gone: how a change made here is undone. */
+  onRevise?: (update: (space: Space) => Space) => void
+  /** The shortcut that undoes, as the settings have it. */
+  undoShortcut?: string
   /** Asks to delete the space with its folder. */
   onDelete: () => void
   /** Makes the space a plain folder again; what is in it stays. */
@@ -378,7 +393,74 @@ export function SpaceView({
     ...(loose.length ? [{ id: UNSORTED, title: 'New in this space', collapsed: folded.has(looseGroupKey), modules: loose }] : [])
   ]
 
-  const setGroups = (update: (groups: SpaceGroup[]) => SpaceGroup[]): void => onChange({ ...space, groups: update(space.groups) })
+  /** The space as it is now: as shown, or as last changed here while that is not shown yet. */
+  const known = useRef(space)
+  const shown = useRef(space)
+  if (shown.current !== space) {
+    shown.current = space
+    known.current = space
+  }
+
+  // the undo history (undo.ts): every change of the layout is a step of its own, a run of typing in one text or
+  // heading a single one, and a change of files together with the space's a single one too
+  type Step = () => Promise<void> | void
+  const batch = useRef<Step[] | null>(null)
+  const typed = useRef<{ key: string; at: number; entry: Undoable; span: { before: Space; after: Space } } | null>(null)
+  const record = (before: Space, after: Space): void => {
+    if (!changesLayout(before, after)) return
+    if (batch.current) {
+      batch.current.push(() => onRevise((now) => revert(now, before, after)))
+      return
+    }
+    const key = typingKey(before, after)
+    const last = typed.current
+    if (key && last && last.key === key && Date.now() - last.at < TYPING_MS && latestUndo() === last.entry) {
+      last.span.after = after
+      last.at = Date.now()
+      return
+    }
+    const span = { before, after }
+    const entry = pushUndo({ label: describeChange(before, after, titleOf), undo: () => onRevise((now) => revert(now, span.before, span.after)) })
+    typed.current = key ? { key, at: Date.now(), entry, span } : null
+  }
+  /** Saves a change of the space; one that cannot be taken back (what it showed went to the Trash) stays out of the history. */
+  const change = (next: Space, undoable = true): void => {
+    const before = known.current
+    known.current = next
+    onChange(next)
+    if (undoable) record(before, next)
+  }
+  /**
+   * Runs a change of files and of the space as one step of the history, named by `label` from its result (null:
+   * nothing happened). `also` adds how a change of files is taken back. Inside another such change it is part of it.
+   */
+  const asOneStep = async <T,>(label: (result: T) => string | null, work: (also: (step: Step) => void) => Promise<T> | T): Promise<T> => {
+    const outer = batch.current
+    const steps: Step[] = outer ?? []
+    if (!outer) batch.current = steps
+    let named: string | null = 'Changed the space'
+    try {
+      const result = await work((step) => steps.push(step))
+      named = label(result)
+      return result
+    } finally {
+      if (!outer) {
+        batch.current = null
+        if (steps.length && named !== null)
+          pushUndo({
+            label: named,
+            undo: async () => {
+              const failed: unknown[] = []
+              for (const step of [...steps].reverse()) await Promise.resolve(step()).catch((e: unknown) => failed.push(e))
+              if (failed.length) throw failed[0]
+            }
+          })
+      }
+    }
+  }
+  const latestChange = useLatestUndo()
+
+  const setGroups = (update: (groups: SpaceGroup[]) => SpaceGroup[]): void => change({ ...known.current, groups: update(known.current.groups) })
   const changeGroup = (id: string, patch: Partial<SpaceGroup>): void => setGroups((all) => all.map((g) => (g.id === id ? { ...g, ...patch } : g)))
   const changeModule = (id: string, patch: Partial<SpaceModule>): void =>
     setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === id ? ({ ...m, ...patch } as SpaceModule) : m)) })))
@@ -388,24 +470,21 @@ export function SpaceView({
     const group = newGroup('Things')
     return { space: { ...of, groups: [group] }, id: group.id }
   }
-  /** The space as it is now, for what is added after a copy that took a while and the space changed meanwhile. */
-  const latest = useRef(space)
-  latest.current = space
   /** Puts modules into a group before a module of it, else at its end; into the first group when it is gone. */
   const insertModules = (modules: SpaceModule[], place: { group?: string; before?: string }): void => {
-    const now = latest.current
+    const now = known.current
     const target = place.group && now.groups.some((g) => g.id === place.group) ? { space: now, id: place.group } : firstGroup(now)
     const insert = (list: SpaceModule[]): SpaceModule[] => {
       const at = place.before ? list.findIndex((m) => m.id === place.before) : -1
       return at < 0 ? [...list, ...modules] : [...list.slice(0, at), ...modules, ...list.slice(at)]
     }
-    onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: insert(g.modules) } : g)) })
+    change({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: insert(g.modules) } : g)) })
   }
   /** Adds a module to a group (the first one by default) and lets it pop in. */
   const add = (kind: SpaceModuleKind, group?: string): void => {
-    const target = group ? { space, id: group } : firstGroup()
+    const target = group ? { space: known.current, id: group } : firstGroup(known.current)
     const module = newModule(kind)
-    onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: [...g.modules, module] } : g)) })
+    change({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: [...g.modules, module] } : g)) })
     setFresh(module.id)
     setTimeout(() => setFresh((now) => (now === module.id ? null : now)), 700)
   }
@@ -472,101 +551,132 @@ export function SpaceView({
     onCardsChanged()
     setFilesVersion((v) => v + 1)
   }
+  /** Moves a copied or made file or folder to the Trash again, for undo. */
+  const unmade = async (take: () => Promise<void>): Promise<void> => {
+    await take()
+    moved()
+  }
+  const carriedName = (item: Carried): string =>
+    item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'the deck') : item.kind === 'image' ? 'the picture' : nameOf(item.path)
   /** Puts a deck, note, file or folder into a folder. */
-  const moveInto = async (item: Carried, into: string): Promise<Carried | null> => {
-    // what goes into a folder is shown in that folder's module from now on: its own module in the space goes
-    const own = (m: SpaceModule): boolean => showsItem(m, item)
-    const before = space
-    const hadModule = into !== folder && before.groups.some((g) => g.modules.some(own))
-    if (hadModule) onChange({ ...before, groups: before.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !own(m)) })) })
-    const undo = (): void => {
-      if (hadModule) onChange(before)
-    }
-    try {
-      if (item.kind === 'image') {
-        // a picture of the space becomes a file in the folder
-        if (into === folder) return item
-        const bytes = new Uint8Array(await (await fetch(mediaUrl(item.image))).arrayBuffer())
-        const path = await writeBytes(into, decodeURIComponent(item.image.split('/').at(-1) ?? 'image'), bytes)
-        moved()
-        return { kind: 'file', path }
-      }
-      if (item.kind === 'deck') await window.api.moveDeckToFolder(item.id, into)
-      else {
-        if (item.path === into || isWithin(into, item.path)) {
+  const moveInto = (item: Carried, into: string): Promise<Carried | null> =>
+    asOneStep(
+      (done) => (done && (into !== folder || done !== item) ? `Moved “${carriedName(item)}” into “${nameOf(into)}”` : null),
+      async (also): Promise<Carried | null> => {
+        // what goes into a folder is shown in that folder's module from now on: its own module in the space goes
+        const own = (m: SpaceModule): boolean => showsItem(m, item)
+        const before = known.current
+        const hadModule = into !== folder && before.groups.some((g) => g.modules.some(own))
+        if (hadModule) change({ ...before, groups: before.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !own(m)) })) })
+        const undo = (): void => {
+          if (hadModule) change(before)
+        }
+        try {
+          if (item.kind === 'image') {
+            // a picture of the space becomes a file in the folder
+            if (into === folder) return item
+            const bytes = new Uint8Array(await (await fetch(mediaUrl(item.image))).arrayBuffer())
+            const path = await writeBytes(into, decodeURIComponent(item.image.split('/').at(-1) ?? 'image'), bytes)
+            also(() => unmade(() => removeCopies([path])))
+            moved()
+            return { kind: 'file', path }
+          }
+          if (item.kind === 'deck') {
+            const from = decks.find((d) => d.id === item.id)?.folderPath ?? null
+            await window.api.moveDeckToFolder(item.id, into)
+            also(async () => {
+              await window.api.moveDeckToFolder(item.id, from)
+              moved()
+            })
+          } else {
+            if (item.path === into || isWithin(into, item.path)) {
+              undo()
+              return null
+            }
+            if (parentPath(item.path) === into) {
+              undo()
+              return item
+            }
+            const to = await window.api.moveNote(item.path, into)
+            also(async () => {
+              const back = await window.api.moveNote(to, parentPath(item.path))
+              onMoved(to, back)
+              moved()
+            })
+            onMoved(item.path, to)
+            moved()
+            return { ...item, path: to }
+          }
+          moved()
+          return item
+        } catch (e) {
           undo()
+          notify(e instanceof Error ? e.message : String(e), 'error')
           return null
         }
-        if (parentPath(item.path) === into) {
-          undo()
-          return item
-        }
-        const to = await window.api.moveNote(item.path, into)
-        onMoved(item.path, to)
-        moved()
-        return { ...item, path: to }
       }
-      moved()
-      return item
-    } catch (e) {
-      undo()
-      notify(e instanceof Error ? e.message : String(e), 'error')
-      return null
-    }
-  }
+    )
   /**
    * Something dragged out of a folder onto the space: it moves into the space's own folder and gets a module where
    * it was dropped; one that has a module in the space already is only moved there.
    */
   const placeInSpace = async (item: Carried, place: { group?: string; before?: string }): Promise<void> => {
-    const existing = space.groups.flatMap((g) => g.modules).find((m) => showsItem(m, item))
+    const existing = known.current.groups.flatMap((g) => g.modules).find((m) => showsItem(m, item))
     if (existing && place.group) {
-      onChange(moveModule(space, existing.id, { group: place.group, before: place.before }))
+      change(moveModule(known.current, existing.id, { group: place.group, before: place.before }))
       return
     }
-    const here = await moveInto(item, folder)
-    if (!here || here.kind === 'image' || !place.group) return
-    const module = newModule(here.kind === 'deck' ? { kind: 'deck', deckId: here.id } : { kind: here.kind, path: here.path })
-    onChange({
-      ...space,
-      groups: space.groups.map((g) => {
-        if (g.id !== place.group) return g
-        const at = place.before ? g.modules.findIndex((m) => m.id === place.before) : -1
-        return { ...g, modules: at < 0 ? [...g.modules, module] : [...g.modules.slice(0, at), module, ...g.modules.slice(at)] }
-      })
-    })
+    await asOneStep(
+      (done) => (done ? `Moved “${carriedName(item)}” into the space` : null),
+      async () => {
+        const here = await moveInto(item, folder)
+        if (!here || here.kind === 'image' || !place.group) return here !== null
+        const module = newModule(here.kind === 'deck' ? { kind: 'deck', deckId: here.id } : { kind: here.kind, path: here.path })
+        insertModules([module], place)
+        return true
+      }
+    )
   }
   /** Puts two things into a new folder next to the one they were dropped on. */
   const combine = async (item: Carried, target: Carried, where: string): Promise<void> => {
     if (sameItem(item, target)) return
-    try {
-      let made: string | null = null
-      for (let n = 1; made === null && n < 50; n++) {
+    await asOneStep<string | null>(
+      (made) => made && `Put “${carriedName(target)}” and “${carriedName(item)}” into “${nameOf(made)}”`,
+      async (also): Promise<string | null> => {
         try {
-          made = await window.api.createNoteFolder(where, n === 1 ? 'New folder' : `New folder ${n}`)
+          let made: string | null = null
+          for (let n = 1; made === null && n < 50; n++) {
+            try {
+              made = await window.api.createNoteFolder(where, n === 1 ? 'New folder' : `New folder ${n}`)
+            } catch (e) {
+              if (!(e instanceof Error) || !e.message.includes('already exists')) throw e
+            }
+          }
+          if (made === null) return null
+          const folderPath = made
+          also(() => unmade(() => removeMadeFolder(folderPath)))
+          await moveInto(target, made)
+          await moveInto(item, made)
+          // in the space the new folder stands where the one dropped on was; the other one is in it now
+          const targetModule = space.groups.flatMap((g) => g.modules).find((m) => showsItem(m, target))
+          if (targetModule) {
+            const folderModule = { ...newModule({ kind: 'folder', path: made }), w: Math.max(targetModule.w, 2) }
+            change({
+              ...space,
+              groups: space.groups.map((g) => ({
+                ...g,
+                modules: g.modules.flatMap((m) => (m.id === targetModule.id ? [folderModule] : showsItem(m, item) ? [] : [m]))
+              }))
+            })
+          }
+          notify(`Put both into “${made.split('/').at(-1)}”; rename it in the sidebar`)
+          return made
         } catch (e) {
-          if (!(e instanceof Error) || !e.message.includes('already exists')) throw e
+          notify(e instanceof Error ? e.message : String(e), 'error')
+          return null
         }
       }
-      if (made === null) return
-      await moveInto(target, made)
-      await moveInto(item, made)
-      // in the space the new folder stands where the one dropped on was; the other one is in it now
-      const targetModule = space.groups.flatMap((g) => g.modules).find((m) => showsItem(m, target))
-      if (targetModule) {
-        const folderModule = { ...newModule({ kind: 'folder', path: made }), w: Math.max(targetModule.w, 2) }
-        onChange({
-          ...space,
-          groups: space.groups.map((g) => ({
-            ...g,
-            modules: g.modules.flatMap((m) => (m.id === targetModule.id ? [folderModule] : showsItem(m, item) ? [] : [m]))
-          }))
-        })
-      }
-      notify(`Put both into “${made.split('/').at(-1)}”; rename it in the sidebar`)
-    } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
-    }
+    )
   }
   const context = useContextMenu()
   const rowKey = (n: ContentNode): string => (n.kind === 'deck' ? `on:d${n.deck.id}` : `in:${n.entry.path}`)
@@ -585,51 +695,58 @@ export function SpaceView({
   }
   const setCreating = (next: { folder: string; kind: 'deck' | 'folder' | 'note'; name: string } | null): void =>
     setCreatingState(next && { ...next, ...point.current })
+  /** Makes a deck, folder or note in `inFolder`; undoing it takes it away again while nothing was put into it. */
+  const makeThing = async (kind: 'deck' | 'folder' | 'note', name: string, inFolder: string, also: (step: () => Promise<void>) => void): Promise<SpaceModuleKind> => {
+    if (kind === 'deck') {
+      const deck = await window.api.createDeck(name, null)
+      also(() => unmade(() => removeMadeDeck(deck.id)))
+      await window.api.moveDeckToFolder(deck.id, inFolder)
+      onCardsChanged()
+      return { kind: 'deck', deckId: deck.id }
+    }
+    const path = kind === 'folder' ? await window.api.createNoteFolder(inFolder, name) : await window.api.createNote(inFolder, name)
+    also(() => unmade(() => (kind === 'folder' ? removeMadeFolder(path) : removeMadeNote(path))))
+    notesChanged()
+    return { kind, path }
+  }
   const createIn = async ({ folder: inFolder, kind, name }: { folder: string; kind: 'deck' | 'folder' | 'note'; name: string }): Promise<void> => {
     if (!name.trim()) return
-    try {
-      if (kind === 'deck') {
-        const deck = await window.api.createDeck(name.trim(), null)
-        await window.api.moveDeckToFolder(deck.id, inFolder)
-        onCardsChanged()
-      } else {
-        if (kind === 'folder') await window.api.createNoteFolder(inFolder, name.trim())
-        else await window.api.createNote(inFolder, name.trim())
-        notesChanged()
+    await asOneStep(
+      (made) => (made ? `Made the ${kind} “${name.trim()}”` : null),
+      async (also) => {
+        try {
+          await makeThing(kind, name.trim(), inFolder, also)
+          setCreating(null)
+          return true
+        } catch (e) {
+          notify(e instanceof Error ? e.message : String(e), 'error')
+          return false
+        }
       }
-      setCreating(null)
-    } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
-    }
+    )
   }
 
-  /** Makes a folder or a deck in the space's folder, and a module for it. */
-  const make = async (kind: 'folder' | 'deck', name: string, group?: string): Promise<void> => {
-    try {
-      if (kind === 'folder') {
-        const path = await window.api.createNoteFolder(folder, name)
-        notesChanged()
-        add({ kind: 'folder', path }, group)
-      } else {
-        const deck = await window.api.createDeck(name, null)
-        await window.api.moveDeckToFolder(deck.id, folder)
-        onCardsChanged()
-        add({ kind: 'deck', deckId: deck.id }, group)
+  /** Makes a folder, a deck or a note in the space's folder, and a module for it. */
+  const make = async (kind: 'folder' | 'deck' | 'note', name: string, group?: string): Promise<void> => {
+    await asOneStep(
+      (made) => (made ? `Made the ${kind} “${name}”` : null),
+      async (also) => {
+        try {
+          add(await makeThing(kind, name, folder, also), group)
+          return true
+        } catch (e) {
+          notify(e instanceof Error ? e.message : String(e), 'error')
+          return false
+        }
       }
-    } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
-    }
+    )
   }
 
   const newNote = async (group?: string): Promise<void> => {
-    try {
-      const taken = new Set(nodes.filter((n) => n.kind === 'note').map((n) => n.entry.name.toLowerCase()))
-      let title = 'New note'
-      for (let n = 2; taken.has(title.toLowerCase()); n++) title = `New note ${n}`
-      add({ kind: 'note', path: await window.api.createNote(folder, title) }, group)
-    } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
-    }
+    const taken = new Set(nodes.filter((n) => n.kind === 'note').map((n) => n.entry.name.toLowerCase()))
+    let title = 'New note'
+    for (let n = 2; taken.has(title.toLowerCase()); n++) title = `New note ${n}`
+    await make('note', title, group)
   }
 
   /** Copies chosen files (slides, PDFs, …) into the space's folder and adds a module for each. */
@@ -638,9 +755,15 @@ export function SpaceView({
       const paths = await window.api.addNoteFiles(folder)
       if (!paths.length) return
       setFilesVersion((v) => v + 1)
-      insertModules(
-        paths.map((path) => newModule({ kind: 'file', path })),
-        { group }
+      await asOneStep(
+        () => (paths.length === 1 ? `Added “${nameOf(paths[0])}”` : `Added ${paths.length} files`),
+        (also) => {
+          also(() => unmade(() => removeCopies(paths)))
+          insertModules(
+            paths.map((path) => newModule({ kind: 'file', path })),
+            { group }
+          )
+        }
       )
       setFiles((now) => [...(now ?? []), ...paths])
     } catch (e) {
@@ -739,16 +862,25 @@ export function SpaceView({
     try {
       // dropped on a folder: everything goes into it, pictures too, and shows there
       if (place.into !== undefined) {
-        let added = 0
-        for (const item of items) if ((await writeDropped(item, place.into, writer, copy.step, failed)) !== null) added++
+        const made: string[] = []
+        for (const item of items) {
+          const path = await writeDropped(item, place.into, writer, copy.step, failed)
+          if (path !== null) made.push(path)
+        }
         reportFailed(failed)
+        const added = made.length
         if (!added) return
+        await asOneStep(
+          () => `Put ${added === 1 ? `“${nameOf(made[0])}”` : `${added} things`} into “${nameOf(place.into!)}”`,
+          (also) => also(() => unmade(() => removeCopies(made)))
+        )
         setFilesVersion((v) => v + 1)
         notesChanged()
         if (!failed.length) notify(`Put ${added === 1 ? 'it' : `${added} things`} into “${nameOf(place.into)}”`)
         return
       }
       const modules: SpaceModule[] = []
+      const copied: string[] = []
       for (const item of items) {
         if (item.kind === 'file' && item.file.type.startsWith('image/')) {
           try {
@@ -762,6 +894,7 @@ export function SpaceView({
         }
         const path = await writeDropped(item, folder, writer, copy.step, failed)
         if (path === null) continue
+        copied.push(path)
         const kind = item.kind === 'folder' ? 'folder' : path.toLowerCase().endsWith('.md') ? 'note' : 'file'
         modules.push(newModule({ kind, path }))
       }
@@ -769,7 +902,13 @@ export function SpaceView({
       if (!modules.length) return
       setFilesVersion((v) => v + 1)
       notesChanged()
-      insertModules(modules, place)
+      await asOneStep(
+        () => (items.length === 1 ? `Added “${items[0].name}”` : `Added ${items.length} things`),
+        (also) => {
+          if (copied.length) also(() => unmade(() => removeCopies(copied)))
+          insertModules(modules, place)
+        }
+      )
       if (!failed.length) notify(modules.length === 1 ? `Added it to the space` : `Added ${modules.length} things to the space`)
     } finally {
       copy.end()
@@ -786,7 +925,7 @@ export function SpaceView({
     },
     onDrop: (e: DragEvent): void => {
       e.preventDefault()
-      if (dragged && drop) onChange(moveModule(space, dragged, { group, [drop.after ? 'after' : 'before']: drop.id }))
+      if (dragged && drop) change(moveModule(known.current, dragged, { group, [drop.after ? 'after' : 'before']: drop.id }))
       endDrag()
     }
   })
@@ -798,7 +937,7 @@ export function SpaceView({
     onDrop: (e: DragEvent): void => {
       if (!dragged || e.target !== e.currentTarget) return
       e.preventDefault()
-      onChange(moveModule(space, dragged, { group }))
+      change(moveModule(known.current, dragged, { group }))
       endDrag()
     }
   })
@@ -979,7 +1118,8 @@ export function SpaceView({
   const trash = async (path: string): Promise<void> => {
     try {
       await window.api.deleteNote(path)
-      onChange({ ...space, groups: space.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !('path' in m) || !isWithin(m.path, path)) })) })
+      const now = known.current
+      change({ ...now, groups: now.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !('path' in m) || !isWithin(m.path, path)) })) }, false)
       onMoved(path, null)
       moved()
       notify(`Moved “${path.split('/').at(-1)}” to the Trash`)
@@ -1225,6 +1365,15 @@ export function SpaceView({
         )}
         <Button size="sm" variant="outline" onClick={() => setSettings(true)}>
           <Settings2 /> Space settings
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!latestChange}
+          title={latestChange ? `Undo: ${latestChange.label} (${acceleratorLabel(undoShortcut, isMac)})` : 'Nothing to undo'}
+          onClick={() => void undoLatest(notify)}
+        >
+          <Undo2 /> Undo
         </Button>
         <span className={styles.spacer} />
         {cards > 1 && (
@@ -1544,7 +1693,7 @@ export function SpaceView({
         cards={cards}
         due={due}
         favorite={favorite}
-        onChange={onChange}
+        onChange={change}
         onFavorite={onFavorite}
         onStudy={() => onStudyAll(allDecks.map((d) => d.id))}
         onGraph={() => onGraph(allDecks.map((d) => d.id))}

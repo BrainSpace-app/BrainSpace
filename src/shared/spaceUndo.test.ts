@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest'
+import { changesLayout, describeChange, revert, typingKey } from './spaceUndo'
+import { moveModule, type Space, type SpaceGroup, type SpaceModule } from './spaces'
+
+const text = (id: string, html = id): SpaceModule => ({ id, kind: 'text', html, w: 2, collapsed: false })
+const group = (id: string, modules: SpaceModule[], title = id): SpaceGroup => ({ id, title, collapsed: false, modules })
+const space = (...groups: SpaceGroup[]): Space => ({ color: 'sky', pattern: 'dots', groups })
+const layout = (s: Space): string[][] => s.groups.map((g) => [g.id, ...g.modules.map((m) => m.id)])
+const title = (m: SpaceModule): string => m.id
+
+describe('revert', () => {
+  it('takes back adding, removing and moving modules', () => {
+    const before = space(group('g', [text('a'), text('b'), text('c')]), group('h', [text('d')]))
+    const added = { ...before, groups: [group('g', [text('a'), text('x'), text('b'), text('c')]), before.groups[1]] }
+    expect(layout(revert(added, before, added))).toEqual(layout(before))
+    const removed = { ...before, groups: [group('g', [text('a'), text('c')]), before.groups[1]] }
+    expect(layout(revert(removed, before, removed))).toEqual(layout(before))
+    const moved = moveModule(before, 'a', { group: 'h', after: 'd' })
+    expect(layout(revert(moved, before, moved))).toEqual(layout(before))
+  })
+
+  it('keeps what changed since: folds, other modules, and paths that followed a rename', () => {
+    const before = space(group('g', [text('a'), { id: 'n', kind: 'note', path: 'Course/Old/n.md', w: 2, collapsed: false }]), group('h', []))
+    const after = moveModule(before, 'a', { group: 'h' })
+    const since: Space = {
+      ...after,
+      groups: [
+        { ...after.groups[0], collapsed: true, modules: [{ ...after.groups[0].modules[0], path: 'Course/New/n.md' } as SpaceModule, text('later')] },
+        after.groups[1]
+      ]
+    }
+    const undone = revert(since, before, after)
+    expect(layout(undone)).toEqual([
+      ['g', 'a', 'n', 'later'],
+      ['h']
+    ])
+    expect(undone.groups[0].collapsed).toBe(true)
+    expect(undone.groups[0].modules[1]).toMatchObject({ path: 'Course/New/n.md' })
+  })
+
+  it('gives a module its old text, width or title, and leaves the space as it is now alone', () => {
+    const before = space(group('g', [text('a', '<p>Hi</p>')], 'Week 1'))
+    const after = space(group('g', [{ ...text('a', '<p>Hello</p>'), w: 4 }], 'Week one'))
+    const now = { ...after, groups: [{ ...after.groups[0], modules: [{ ...after.groups[0].modules[0], collapsed: true }] }] }
+    const frozen = JSON.stringify(now)
+    const undone = revert(now, before, after)
+    expect(undone.groups[0]).toMatchObject({ title: 'Week 1', modules: [{ html: '<p>Hi</p>', w: 2, collapsed: true }] })
+    expect(JSON.stringify(now)).toBe(frozen)
+  })
+
+  it('brings a deleted group back with its modules, and takes an added one away', () => {
+    const before = space(group('g', [text('a')]), group('h', [text('b'), text('c')]), group('i', []))
+    const deleted = space(group('g', [text('a')]), group('i', []))
+    expect(layout(revert(deleted, before, deleted))).toEqual(layout(before))
+    const added = space(...before.groups, group('new', []))
+    expect(layout(revert(added, before, added))).toEqual(layout(before))
+    const filledSince = space(...before.groups, group('new', [text('z')]))
+    expect(layout(revert(filledSince, before, added)).map(([id]) => id)).toContain('new')
+  })
+
+  it('puts groups back in their order, and the look', () => {
+    const before = space(group('g', []), group('h', []), group('i', []))
+    const after = { ...space(group('h', []), group('g', []), group('i', [])), color: 'mint' as const }
+    const undone = revert(after, before, after)
+    expect(undone.groups.map((g) => g.id)).toEqual(['g', 'h', 'i'])
+    expect(undone.color).toBe('sky')
+  })
+
+  it('does not bring back a module that was removed since, nor a group into an empty space', () => {
+    const before = space(group('g', [text('a'), text('b')]))
+    const after = space(group('g', [text('b'), text('a')]))
+    const since = space(group('g', [text('a')]))
+    expect(layout(revert(since, before, after))).toEqual([['g', 'a']])
+  })
+})
+
+it('tells a change of the layout from folding', () => {
+  const before = space(group('g', [text('a')]))
+  expect(changesLayout(before, { ...before, groups: [{ ...before.groups[0], collapsed: true }] })).toBe(false)
+  expect(changesLayout(before, space(group('g', [{ ...text('a'), collapsed: true }])))).toBe(false)
+  expect(changesLayout(before, space(group('g', [text('a', 'other')])))).toBe(true)
+})
+
+it('keeps typing in one text or heading together', () => {
+  const before = space(group('g', [text('a', '<p>H</p>'), text('b')]))
+  expect(typingKey(before, space(group('g', [text('a', '<p>Hi</p>'), text('b')])))).toBe('module:a:html')
+  expect(typingKey(before, space(group('g', [text('a', '<p>H</p>'), text('b')], 'Week')))).toBe('group:g')
+  expect(typingKey(before, space(group('g', [{ ...text('a', '<p>H</p>'), w: 4 }, text('b')])))).toBeNull()
+  expect(typingKey(before, space(group('g', [text('b'), text('a', '<p>H</p>')])))).toBeNull()
+})
+
+it('describes a change in a few words', () => {
+  const before = space(group('g', [text('a'), text('b')], 'Week 1'), group('h', []))
+  expect(describeChange(before, space(group('g', [text('a'), text('b'), text('c')], 'Week 1'), group('h', [])), title)).toBe('Added “c”')
+  expect(describeChange(before, space(group('g', [text('b')], 'Week 1'), group('h', [])), title)).toBe('Removed “a” from the space')
+  expect(describeChange(before, moveModule(before, 'a', { group: 'h' }), title)).toBe('Moved “a”')
+  expect(describeChange(before, space(group('h', [])), title)).toBe('Deleted the group “Week 1”')
+  expect(describeChange(before, space(group('g', [{ ...text('a'), w: 4 }, text('b')], 'Week 1'), group('h', [])), title)).toBe('Resized “a”')
+  expect(describeChange(before, { ...before, pattern: 'grid' }, title)).toBe('Changed the look of the space')
+})

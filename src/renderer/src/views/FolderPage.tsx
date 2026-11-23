@@ -8,6 +8,7 @@ import { FolderStats } from '../components/FolderStats'
 import { SpaceView } from '../components/SpaceView'
 import { Button } from '../components/shadcn/button'
 import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
+import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import type { Notify } from '../util'
 import { DeckIcon } from '../components/ui'
 import { onNotesChanged } from '../noteSession'
@@ -33,6 +34,8 @@ export function FolderPage({
   space = null,
   spaceDefaults,
   onSpace = () => {},
+  onReviseSpace = () => {},
+  undoShortcut = DEFAULT_UNDO_SHORTCUT,
   onDeleteSpace = () => {},
   onUnspace = () => {},
   favorite = false,
@@ -60,6 +63,10 @@ export function FolderPage({
   spaceDefaults?: SpaceDefaults
   /** Saves the folder's space; null removes it. */
   onSpace?: (space: Space | null) => void
+  /** Changes the folder's space as it is stored now, for undoing a change made earlier. */
+  onReviseSpace?: (update: (space: Space) => Space) => void
+  /** The shortcut that undoes, as the settings have it. */
+  undoShortcut?: string
   /** Asks to delete the space with its folder. */
   onDeleteSpace?: () => void
   /** Makes the space a plain folder again. */
@@ -147,6 +154,8 @@ export function FolderPage({
           notify={notify}
           spaceFolders={spaceFolders}
           onChange={onSpace}
+          onRevise={onReviseSpace}
+          undoShortcut={undoShortcut}
           onDelete={onDeleteSpace}
           onUnspace={onUnspace}
           favorite={favorite}

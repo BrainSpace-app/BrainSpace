@@ -6,6 +6,7 @@ import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { FolderPage } from './FolderPage'
+import { clearUndo } from '../undo'
 
 const deck = (id: number, name: string, parentId: number | null, folderPath: string | null): DeckInfo => ({
   id,
@@ -41,6 +42,7 @@ let root: Root
 let host: HTMLElement
 
 beforeEach(() => {
+  clearUndo()
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
     noteTree: () => Promise.resolve(notes),
@@ -133,6 +135,11 @@ async function withSpace(start: Space | null, all = decks) {
           spaceDefaults={DEFAULT_SPACE_DEFAULTS}
           onSpace={(next) => {
             space = next
+            render()
+          }}
+          onReviseSpace={(update) => {
+            if (!space) return
+            space = update(space)
             render()
           }}
         />
@@ -752,4 +759,113 @@ it('drags a picture of the space into a folder, where it becomes a file', async 
   await settle()
   expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['week'])
   vi.unstubAllGlobals()
+})
+
+describe('undo', () => {
+  const undoButton = (): HTMLButtonElement => button('Undo')
+  const undo = async (): Promise<void> => {
+    act(() => undoButton().click())
+    await settle()
+    await settle()
+  }
+
+  it('takes back changes of the layout one by one, the newest first, typing in one heading as one', async () => {
+    const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
+    expect(undoButton().disabled).toBe(true)
+    act(() => button('Edit space').click())
+    act(() => button('Add to Week 1').click())
+    await settle()
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.includes('Modules'))!.click())
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Statistics'))!.click())
+    await settle()
+    const heading = host.querySelector<HTMLInputElement>('input[aria-label="Group heading"]')!
+    for (const title of ['Week 1!', 'Week 1!!']) {
+      act(() => {
+        Reflect.set(Object.getPrototypeOf(heading) as object, 'value', title, heading)
+        heading.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    act(() => button('Collapse Week 1!!').click())
+    expect(space.get()!.groups[0]).toMatchObject({ title: 'Week 1!!', collapsed: true })
+    expect(undoButton().title).toContain('Renamed the group “Week 1”')
+
+    await undo()
+    expect(space.get()!.groups[0]).toMatchObject({ title: 'Week 1', collapsed: true })
+    expect(space.get()!.groups[0].modules.map((m) => m.kind)).toEqual(['stats'])
+    await undo()
+    expect(space.get()!.groups[0].modules).toEqual([])
+    expect(undoButton().disabled).toBe(true)
+  })
+
+  it('moves a note back out of the folder it was dragged into, and its module comes back', async () => {
+    const moveNote = vi.fn((path: string, folder: string) => Promise.resolve(`${folder}/${path.split('/').at(-1)}`))
+    Object.assign((window as unknown as { api: object }).api, { moveNote })
+    const space = await withSpace({
+      color: 'sky',
+      pattern: 'dots',
+      groups: [
+        {
+          id: 'g',
+          title: 'Things',
+          collapsed: false,
+          modules: [
+            { id: 'week', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false },
+            { id: 'nouns', kind: 'note', path: 'Spanish/Nouns.md', w: 2, collapsed: false }
+          ]
+        }
+      ]
+    })
+    const carried = JSON.stringify({ kind: 'note', path: 'Spanish/Nouns.md' })
+    for (const type of ['dragover', 'drop']) {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.assign(event, { dataTransfer: { types: ['application/x-brainspace-item'], getData: () => carried, dropEffect: '' } })
+      act(() => {
+        host.querySelector('[data-module="week"]')!.dispatchEvent(event)
+      })
+    }
+    await settle()
+    await settle()
+    expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['week'])
+    expect(undoButton().title).toContain('Moved “Nouns” into “Week 1”')
+
+    await undo()
+    expect(moveNote).toHaveBeenLastCalledWith('Spanish/Week 1/Nouns.md', 'Spanish')
+    expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['week', 'nouns'])
+  })
+
+  it('takes a new deck away again only while it has no cards', async () => {
+    let cards = 0
+    const deleteDeck = vi.fn(() => Promise.resolve(1))
+    Object.assign((window as unknown as { api: object }).api, {
+      createDeck: (name: string) => Promise.resolve({ ...decks[0], id: 9, name }),
+      moveDeckToFolder: () => Promise.resolve(),
+      decks: () => Promise.resolve([{ ...decks[0], id: 9, name: 'Irregular', total: cards }]),
+      deleteDeck
+    })
+    const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Decks', collapsed: false, modules: [] }] })
+    const makeDeck = async (): Promise<void> => {
+      act(() => button('Add').click())
+      await settle()
+      act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('New deck'))!.click())
+      const name = document.querySelector<HTMLInputElement>('[role="dialog"] input')!
+      act(() => {
+        Reflect.set(Object.getPrototypeOf(name) as object, 'value', 'Irregular', name)
+        name.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      act(() => name.form!.requestSubmit())
+      await settle()
+      await settle()
+    }
+    await makeDeck()
+    expect(space.get()!.groups[0].modules).toMatchObject([{ kind: 'deck', deckId: 9 }])
+    expect(undoButton().title).toContain('Made the deck “Irregular”')
+    await undo()
+    expect(deleteDeck).toHaveBeenCalledWith(9)
+    expect(space.get()!.groups[0].modules).toEqual([])
+
+    await makeDeck()
+    cards = 3
+    await undo()
+    expect(deleteDeck).toHaveBeenCalledTimes(1)
+  })
 })
