@@ -94,6 +94,37 @@ describe('requires and exports', () => {
 
   it('lists an export once', () => {
     expect(parseManifest({ ...base, exports: ['a', 'a'] }).exports).toEqual(['a'])
+describe('cardTypes', () => {
+  const base = { id: 'quiz', name: 'x', version: '1', ui: 'ui.js' }
+  const type = { id: 'spell', label: 'Spelling' }
+
+  it('reads them, defaults to none, and implies card.type', () => {
+    expect(parseManifest(base)).toMatchObject({ cardTypes: [], extends: [] })
+    const manifest = parseManifest({ ...base, cardTypes: [type, { id: 'draw-2', label: 'Drawing' }] })
+    expect(manifest.cardTypes).toEqual([type, { id: 'draw-2', label: 'Drawing' }])
+    expect(manifest.extends).toEqual(['card.type'])
+  })
+
+  it('refuses ids that are not a-z, 0-9 and -, starting with a letter, at most 40 characters', () => {
+    expect(() => parseManifest({ ...base, cardTypes: 'x' })).toThrow('cardTypes must be a list')
+    for (const bad of ['', '1a', 'A', 'a b', 'a_b', 'x'.repeat(41), 7, null]) {
+      expect(() => parseManifest({ ...base, cardTypes: [{ id: bad, label: 'L' }] })).toThrow('needs an id')
+    }
+    expect(parseManifest({ ...base, cardTypes: [{ id: 'x'.repeat(40), label: 'L' }] }).cardTypes).toHaveLength(1)
+  })
+
+  it('refuses a label that is empty or longer than 60 characters', () => {
+    for (const bad of ['', 7, undefined, 'x'.repeat(61)]) {
+      expect(() => parseManifest({ ...base, cardTypes: [{ id: 'a', label: bad }] })).toThrow('needs a label of at most 60')
+    }
+  })
+
+  it('refuses an id twice, more than ten types, and types without a window module', () => {
+    expect(() => parseManifest({ ...base, cardTypes: [type, type] })).toThrow('lists an id twice')
+    const many = Array.from({ length: 11 }, (_, i) => ({ id: `t${i}`, label: `Type ${i}` }))
+    expect(() => parseManifest({ ...base, cardTypes: many })).toThrow('at most 10')
+    expect(parseManifest({ ...base, cardTypes: many.slice(0, 10) }).cardTypes).toHaveLength(10)
+    expect(() => parseManifest({ id: 'quiz', name: 'x', version: '1', main: 'main.js', cardTypes: [type] })).toThrow('need a ui module')
   })
 })
 
@@ -301,3 +332,4 @@ describe('vectors', () => {
     expect(() => decodeVector('AAA')).toThrow('broken vector')
   })
 })
+

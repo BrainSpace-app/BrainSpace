@@ -90,6 +90,7 @@ const plugins = new PluginManager({
   mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
   runtime: process.execPath
 })
+service.offeredCardTypes = () => plugins.liveCardTypes()
 const mediaServer = await startMediaServer(media, (path) => currentNotes(service, notesFolder).absolute(path), plugins)
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
 const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id))

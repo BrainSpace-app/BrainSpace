@@ -1260,6 +1260,40 @@ describe('card types', () => {
     expect(() => service.addCards('Biology', [{ front: 'a', back: 'b', variants: [{ type: 'cloze', text: 'no gaps' }] }])).toThrow(/gap/)
   })
 
+  it('keeps a plug-in card type through CSV and asks it only while the plug-in offers it', () => {
+    const spell = { type: 'plugin' as const, plugin: 'spell-quiz', kind: 'spell', data: { word: 'Straße' } }
+    for (let i = 0; i < 30; i++) service.addCard({ deckId: 1, front: `Q${i}`, back: `A${i}`, tags: '', variants: [spell] })
+    expect(() => service.addCard({ deckId: 1, front: 'a', back: 'b', tags: '', variants: [{ ...spell, data: 'x'.repeat(20_000) }] })).toThrow(/too big/)
+
+    const { text } = service.exportText(null)
+    const other = new Store(join(dir, 'plugin-types.db'))
+    try {
+      new Service(other, () => now).importText(text, 1)
+      expect(other.getCard(1)?.variants).toEqual([spell])
+    } finally {
+      other.close()
+    }
+
+    const asked = (): Set<string> => {
+      const types = new Set<string>()
+      for (let i = 0; i < 30; i++) {
+        const item = service.study(1).item
+        if (!item) break
+        types.add(item.presentation.type)
+        service.answer(item.card.id, 3)
+      }
+      return types
+    }
+    expect([...asked()]).toEqual(['basic'])
+    now += 30 * DAY
+    service.offeredCardTypes = () => new Set(['spell-quiz/spell'])
+    expect([...asked()].sort()).toEqual(['basic', 'plugin'])
+    now += 30 * DAY
+    service.setSetting('cardTypes', { pluginTypes: false })
+    expect([...asked()]).toEqual(['basic'])
+    expect(service.getCard(1)?.variants).toEqual([spell])
+  })
+
   it('studies a card in one of its types, as Settings allow, with one schedule', () => {
     for (let i = 0; i < 30; i++) service.addCard({ deckId: 1, front: `Q${i}`, back: `A${i}`, tags: '', variants: [quiz] })
     const types = new Set<string>()

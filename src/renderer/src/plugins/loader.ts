@@ -123,7 +123,7 @@ function inLoadOrder(sources: readonly PluginUiSource[]): PluginUiSource[] {
 }
 
 /** The plug-in's window module as `activate` gets it. */
-function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['require'], menuItemIds: readonly string[]): PluginUiApi {
+function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['require'], declared: { menuItemIds: readonly string[]; cardTypeIds: readonly string[]; statsBlockIds: readonly string[]; graphViewIds: readonly string[] }): PluginUiApi {
   const { id } = source
   const fileBase = async (): Promise<string> => `${await window.api.mediaBase()}/plugin/${encodeURIComponent(id)}`
   return {
@@ -149,7 +149,7 @@ function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['r
     },
     fileUrl: async (name) => `${await fileBase()}/files/${encodeURIComponent(name)}`,
     uploadUrl: async () => `${await fileBase()}/upload`,
-    register: registrationsFor(id, source.extends, registry, menuItemIds),
+    register: registrationsFor(id, source.extends, registry, declared.menuItemIds, declared.cardTypeIds, declared.statsBlockIds, declared.graphViewIds),
     require
   }
 }
@@ -227,8 +227,14 @@ export class PluginLoader {
     this.waiters.delete(id)
   }
 
-  private menuItemIdsOf(pluginId: string): string[] {
-    return this.infos.find((i) => i.id === pluginId)?.menuItems.map((item) => item.id) ?? []
+  private declaredIdsOf(pluginId: string): { menuItemIds: string[]; cardTypeIds: string[]; statsBlockIds: string[]; graphViewIds: string[] } {
+    const info = this.infos.find((i) => i.id === pluginId)
+    return {
+      menuItemIds: info?.menuItems.map((item) => item.id) ?? [],
+      cardTypeIds: info?.cardTypes.map((type) => type.id) ?? [],
+      statsBlockIds: info?.statsBlocks.map((block) => block.id) ?? [],
+      graphViewIds: info?.graphViews.map((view) => view.id) ?? []
+    }
   }
 
   private async load(source: PluginUiSource): Promise<void> {
@@ -247,7 +253,7 @@ export class PluginLoader {
       window.BrainSpacePlugin = undefined
       if (!module || typeof module.activate !== 'function') throw new Error('The plug-in’s module does not define BrainSpacePlugin.activate')
       registry.markLoaded(id)
-      entry.exports = await withTimeout(Promise.resolve().then(() => module.activate(createApi(source, entry, (required) => this.require(source, required), this.menuItemIdsOf(id)))), 'activate of the plug-in')
+      entry.exports = await withTimeout(Promise.resolve().then(() => module.activate(createApi(source, entry, (required) => this.require(source, required), this.declaredIdsOf(id)))), 'activate of the plug-in')
       entry.activated = true
       this.settle(id, { exports: entry.exports })
     } catch (e) {

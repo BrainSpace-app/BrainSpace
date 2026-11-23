@@ -403,6 +403,18 @@ describe('hooks while the app runs', () => {
   })
 })
 
+describe('card types', () => {
+  it('lists them, extends card.type, and offers them for studying only while the plug-in is live', async () => {
+    install('card-types')
+    await start()
+    expect(info('card-types')).toMatchObject({ extends: ['card.type'], cardTypes: [{ id: 'spell', label: 'Spelling' }, { id: 'draw', label: 'Drawing' }] })
+    windowLoads()
+    expect([...manager.liveCardTypes()].sort()).toEqual(['card-types/draw', 'card-types/spell'])
+    await manager.setEnabled('card-types', false)
+    expect(manager.liveCardTypes().size).toBe(0)
+  })
+})
+
 describe('menu items', () => {
   const second = (): void => {
     const folder = copyFixture('menu-items', pluginsDir(), 'a-menu')
@@ -440,6 +452,9 @@ describe('menu items', () => {
     expect(info('a-menu')).toMatchObject({ enabled: false })
     expect(info('menu-items').menuItems[0].shortcut).toBe('CommandOrControl+Shift+T')
     expect(info('a-menu').menuItems[0].shortcut).toBeNull()
+  })
+})
+
   })
 })
 

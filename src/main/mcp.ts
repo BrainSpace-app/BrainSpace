@@ -224,7 +224,8 @@ export function registerTools(
     z.object({ type: z.literal('cloze'), text: z.string().describe('Each gap written {{answer}}') }),
     z.object({ type: z.literal('ordering'), prompt: z.string().optional(), steps: z.array(plain).min(3).max(12).describe('In the right order') }),
     z.object({ type: z.literal('typed'), question: optionalQuestion, answer: plain }),
-    z.object({ type: z.literal('reversed') }).describe("The card asked back to front: its back is shown, its front is the answer; at most one")
+    z.object({ type: z.literal('reversed') }).describe("The card asked back to front: its back is shown, its front is the answer; at most one"),
+    z.object({ type: z.literal('plugin'), plugin: z.string(), kind: z.string(), data: z.unknown().describe('JSON, at most 16 KB') }).describe("A card type of a plug-in, as another plug-in or an import wrote it; kept as is, asked only while that plug-in is running")
   ]))
   const variants = z.array(variant).max(20).describe('Card types: other ways to ask the card while studying; see the card guide')
   const ids = z.array(z.number().int()).min(1).max(1000).describe('Card ids, from search_cards')

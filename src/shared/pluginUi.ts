@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { BrainSpaceApi } from './api'
-import type { CardRecord, DeckInfo } from './api'
+import type { CardGraphEdge, CardGraphGroup, CardGraphNode, CardGraphTopic, CardRecord, DeckInfo, Heatmap, Stats } from './api'
 
 // What a plug-in's window module (manifest `ui`) gets and can register. The module is built as one script (an IIFE that sets
 // the global `BrainSpacePlugin`, with React taken from the app: `react`, `react/jsx-runtime` and `react-dom` are globals
@@ -148,6 +148,26 @@ export interface PluginMenuItemHandler {
   run(host: PluginHost): void | Promise<void>
 }
 
+/** How a plug-in's card type went: what `onAnswer` is given. `right` suggests Good, `partly` Hard, `wrong` Again. */
+export interface PluginCardTypeAnswer {
+  verdict: 'right' | 'partly' | 'wrong'
+  /** One line shown beside the verdict, e.g. what was missing. */
+  detail?: string
+}
+
+/**
+ * A card type declared in the manifest's `cardTypes`. `render` shows the question and lets the learner answer, calling
+ * `onAnswer` once; the app then shows the card's back and the suggested rating. A `render` that throws, or a type that is
+ * not registered, leaves the plain card. `edit` shows the fields of `data` in the card editor; without it the type's data
+ * can only come from imports, MCP or plug-ins. `data` is JSON, at most 16 KB, kept on the card.
+ */
+export interface PluginCardType {
+  id: string
+  label: string
+  render(props: { card: { id: number; front: string; back: string }; data: unknown; host: PluginHost; onAnswer: (answer: PluginCardTypeAnswer) => void }): ReactNode
+  edit?(props: { data: unknown; onChange: (data: unknown) => void; host: PluginHost }): ReactNode
+}
+
 export interface PluginSettingsSection {
   id: string
   title: string
@@ -168,6 +188,12 @@ export interface PluginRegistrations {
   settings(section: PluginSettingsSection): void
   /** The handler of an item declared in the manifest's `menuItems`; an id that is not declared fails the load. */
   menuItem(item: PluginMenuItemHandler): void
+  /** A card type declared in the manifest's `cardTypes`; an id that is not declared fails the load. */
+  cardType(type: PluginCardType): void
+  /** A graph view declared in the manifest's `graphViews`; an id that is not declared fails the load. */
+  graphView(view: PluginGraphView): void
+  /** A block declared in the manifest's `statsBlocks`; an id that is not declared fails the load. */
+  statsBlock(block: PluginStatsBlock): void
 }
 
 export interface PluginUiApi {

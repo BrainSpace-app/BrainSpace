@@ -17,6 +17,8 @@ import {
   type PluginUiSource
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
+import type { PluginThemeGroup } from '../shared/pluginThemes'
+import { pluginTypeKey } from '../shared/cardTypes'
 import type { Hooks } from './hooks'
 import { announceTo } from './pluginEvents'
 import { runPluginChecks, type CheckOptions } from './pluginChecks'
@@ -286,6 +288,11 @@ export class PluginManager implements Hooks {
   // --- what the core and the other parts ask ---
 
   /** The plug-in is on and passed the checks of its script. */
+  /** The card types (`pluginTypeKey`) of the plug-ins that are running: what may be asked while studying. */
+  liveCardTypes(): Set<string> {
+    return new Set([...this.entries.values()].flatMap((e) => (e.live && e.plugin ? e.plugin.manifest.cardTypes.map((t) => pluginTypeKey(e.id, t.id)) : [])))
+  }
+
   isUsable(id: string): boolean {
     return this.entries.get(id)?.live === true
   }
@@ -297,6 +304,8 @@ export class PluginManager implements Hooks {
         e.live && e.process && e.plugin ? e.plugin.manifest.mcpTools.map((tool) => ({ pluginId: e.id, pluginName: e.plugin!.manifest.name, tool })) : []
       ),
     call: (id, tool, args) => this.callPlugin(id, 'mcp.tool', tool, args)
+  }
+
   }
 
   hookPluginsFor(point: ExtensionPoint): PluginManifest[] {
@@ -983,6 +992,11 @@ export class PluginManager implements Hooks {
       importFormats: m?.importFormats ?? [],
       exportFormats: m?.exportFormats ?? [],
       menuItems: m?.menuItems.map((item) => ({ id: item.id, label: item.label, shortcut: item.shortcut ?? null })) ?? [],
+      themes: m?.themes.map((t) => ({ id: t.id, label: t.label })) ?? [],
+      cardTypes: m?.cardTypes ?? [],
+      syncTargets: m?.syncTargets ?? [],
+      graphViews: m?.graphViews ?? [],
+      statsBlocks: m?.statsBlocks ?? [],
       hasUi: !!m?.ui,
       hasBackend: !!m?.main,
       requires: m?.requires ?? [],

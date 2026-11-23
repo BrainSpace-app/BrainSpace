@@ -1,20 +1,35 @@
 import { CheckIcon, ChevronUpIcon, LoaderCircleIcon, PlusIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { TYPE_LABELS, VARIANT_TYPES, listLines, typesToGenerate, pairFromLine, parseVariant, variantSummary, type Variant, type VariantType } from '../../../shared/cardTypes'
+import { TYPE_LABELS, VARIANT_TYPES, listLines, typesToGenerate, pairFromLine, parseVariant, variantSummary, type Variant } from '../../../shared/cardTypes'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/CardTypes.module.css'
 import { useCardTypeSettings } from './CardTypeSettings'
-import { usePluginProvides } from '../plugins/info'
+import { usePluginProvides, usePlugins } from '../plugins/info'
+import { useHostFor } from '../plugins/host'
+import { PluginView } from '../plugins/PluginBoundary'
+import { useContributions } from '../plugins/registry'
 import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
 
+type BuiltinType = Exclude<Variant['type'], 'plugin'>
+
+/** The name of a card type of a plug-in: its label in the plug-in's manifest, or its kind while the plug-in is not there. */
+function usePluginTypeLabel(): (variant: { plugin: string; kind: string }) => string {
+  const infos = usePlugins()
+  return (variant) => infos.find((i) => i.id === variant.plugin)?.cardTypes.find((t) => t.id === variant.kind)?.label ?? variant.kind
+}
+
 /** Whether a variant has nothing typed in yet: a new one left like that is simply dropped. */
-const isBlank = (v: Variant): boolean =>
-  v.type !== 'reversed' &&
-  JSON.stringify(v, (key, value: unknown) => (key === 'type' || typeof value !== 'string' ? value : value.trim() ? value : undefined)) ===
-  JSON.stringify(blank(v.type), (key, value: unknown) => (key === 'type' || typeof value !== 'string' ? value : undefined))
+function isBlank(v: Variant): boolean {
+  if (v.type === 'plugin') return v.data === null || JSON.stringify(v.data) === '{}'
+  return (
+    v.type !== 'reversed' &&
+    JSON.stringify(v, (key, value: unknown) => (key === 'type' || typeof value !== 'string' ? value : value.trim() ? value : undefined)) ===
+      JSON.stringify(blank(v.type), (key, value: unknown) => (key === 'type' || typeof value !== 'string' ? value : undefined))
+  )
+}
 
 /** A new variant of a type, to fill in. */
-function blank(type: VariantType): Variant {
+function blank(type: BuiltinType): Variant {
   switch (type) {
     case 'choice':
       return { type, question: '', options: [{ text: '', correct: true }, { text: '', correct: false }, { text: '', correct: false }] }
@@ -52,6 +67,7 @@ export function VariantsEditor({
 }) {
   const [settings] = useCardTypeSettings()
   const canSuggest = usePluginProvides('cards.suggestVariants')
+  const editableTypes = useContributions('cardType').filter(({ item }) => item.edit)
   /**
    * The tile open: one of the card's variants (an index in `variants`, or `variants.length` for a new one), or one of
    * AI's suggestions (an index in `suggested`), to look at, change, and keep or discard.
@@ -260,6 +276,18 @@ export function VariantsEditor({
             {TYPE_LABELS[type]}
           </button>
         ))}
+        {editableTypes.map(({ pluginId, item }) => (
+          <button
+            key={`${pluginId}/${item.id}`}
+            type="button"
+            className={styles.chip}
+            title={TYPE_HINTS.plugin}
+            onClick={() => open('card', variants.length, { type: 'plugin', plugin: pluginId, kind: item.id, data: {} })}
+          >
+            <CardTypeIcon type="plugin" size={14} />
+            {item.label}
+          </button>
+        ))}
       </div>
       {canSuggest && (
         <button
@@ -295,16 +323,18 @@ export function VariantTile({
   /** Opens the tile to look at and change the variant. */
   onOpen?: () => void
 }) {
+  const label = usePluginTypeLabel()
+  const name = variant.type === 'plugin' ? label(variant) : TYPE_LABELS[variant.type]
   return (
     <div className={`${styles.tile} ${suggested ? styles.tileSuggested : ''} ${onOpen ? styles.tileOpenable : ''}`}>
       {/* the whole tile opens it; the actions on the right are buttons of their own */}
-      {onOpen && <button type="button" className={styles.tileOpen} aria-label={`Open ${TYPE_LABELS[variant.type]}`} onClick={onOpen} />}
+      {onOpen && <button type="button" className={styles.tileOpen} aria-label={`Open ${name}`} onClick={onOpen} />}
       <span className={styles.tileIcon}>
         <CardTypeIcon type={variant.type} size={16} />
       </span>
       <span className={styles.tileText}>
         <span className={styles.tileLabel}>
-          {TYPE_LABELS[variant.type]}
+          {name}
           {suggested && <em> · suggested</em>}
         </span>
         <span className={styles.tileSummary}>{variantSummary(variant)}</span>
@@ -341,6 +371,7 @@ function VariantForm({
   /** Deletes the variant being edited. */
   onRemove?: () => void
 }) {
+  const label = usePluginTypeLabel()
   return (
     <div
       className={`${styles.variantForm} ${suggested ? styles.formSuggested : ''}`}
@@ -361,7 +392,7 @@ function VariantForm({
           <CardTypeIcon type={draft.type} size={16} />
         </span>
         <span className={styles.tileText}>
-          <span className={styles.tileLabel}>{TYPE_LABELS[draft.type]}</span>
+          <span className={styles.tileLabel}>{draft.type === 'plugin' ? label(draft) : TYPE_LABELS[draft.type]}</span>
           <span className={styles.tileSummary}>{suggested ? `${suggested} · AI` : TYPE_HINTS[draft.type]}</span>
         </span>
         {onClose && (
@@ -576,5 +607,15 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
       )
     case 'reversed':
       return <span className={styles.fieldHint}>The card is also asked the other way round: its back is shown, and you recall its front.</span>
+    case 'plugin':
+      return <PluginFields draft={draft} onChange={onChange} />
   }
+}
+
+/** The fields a plug-in's own editor makes for its card type's data. */
+function PluginFields({ draft, onChange }: { draft: Extract<Variant, { type: 'plugin' }>; onChange: (draft: Variant) => void }) {
+  const type = useContributions('cardType').find((t) => t.pluginId === draft.plugin && t.item.id === draft.kind)
+  const host = useHostFor()(draft.plugin)
+  if (!type?.item.edit) return <span className={styles.fieldHint}>This card type has no editor here: its data comes from the plug-in, an import or MCP.</span>
+  return <PluginView pluginId={type.pluginId} render={type.item.edit} props={{ data: draft.data, onChange: (data: unknown) => onChange({ ...draft, data }), host }} />
 }

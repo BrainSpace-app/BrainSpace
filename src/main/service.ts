@@ -128,6 +128,8 @@ export class Service {
   private readonly undoStack = new Map<number, Snapshot>()
   private lastToken = 0
   private fitting = false
+  /** The plug-in card types (`pluginTypeKey`) that may be asked now; set by the app from the running plug-ins. */
+  offeredCardTypes: () => ReadonlySet<string> = () => new Set()
 
   constructor(
     private readonly store: Store,
@@ -653,7 +655,7 @@ export class Service {
         card: view(card),
         intervals: [label('again'), label('hard'), label('good'), label('easy')],
         queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning',
-        presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]))
+        presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]), this.offeredCardTypes())
       }
     }
     return {

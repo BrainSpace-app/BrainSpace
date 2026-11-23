@@ -31,6 +31,10 @@ const info = (over: Partial<PluginInfo> = {}): PluginInfo => ({
   mcpTools: [],
   importFormats: [],
   exportFormats: [],
+  cardTypes: [],
+  syncTargets: [],
+  graphViews: [],
+  statsBlocks: [],
   hasUi: true,
   hasBackend: false,
   requires: [],
@@ -145,6 +149,20 @@ describe('loading a plug-in’s window module', () => {
       [info({ extends: ['menu.item'], menuItems: items }), info({ id: 'other', extends: ['menu.item'], menuItems: items })]
     )
     expect(registry.get('menuItem').map((c) => c.pluginId)).toEqual(['demo'])
+  it('registers a card type the manifest declares and fails the load for one it does not', async () => {
+    const cardTypes = [{ id: 'spell', label: 'Spelling' }]
+    const type = (id: string) => ({ id, label: 'Spelling', render: () => null })
+    modules.demo = { activate: (api) => api.register.cardType(type('spell')) }
+    await loader.sync([source({ extends: ['card.type'] })], [info({ extends: ['card.type'], cardTypes })])
+    expect(registry.get('cardType').map((c) => c.item.id)).toEqual(['spell'])
+    expect(report).toHaveBeenLastCalledWith('demo', true, null)
+
+    modules.other = { activate: (api) => api.register.cardType(type('ghost')) }
+    await loader.sync(
+      [source({ extends: ['card.type'] }), source({ id: 'other', extends: ['card.type'] })],
+      [info({ extends: ['card.type'], cardTypes }), info({ id: 'other', extends: ['card.type'], cardTypes })]
+    )
+    expect(registry.get('cardType').map((c) => c.pluginId)).toEqual(['demo'])
     expect(report).toHaveBeenLastCalledWith('other', false, expect.stringContaining('“ghost”'))
   })
 

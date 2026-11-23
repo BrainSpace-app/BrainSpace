@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useLoad } from '../hooks'
-import { plural, type Notify } from '../util'
+import type { Heatmap as HeatmapData } from '../../../shared/api'
+import { plural } from '../util'
 import { ChevronIcon } from './Icons'
 import { IconButton } from './ui'
 
@@ -18,8 +18,7 @@ function formatTime(ms: number): string {
 }
 
 /** A year of study days as a calendar grid (weeks are columns, Monday on top), like Anki's Review Heatmap. */
-export function Heatmap({ deckId, version, notify }: { deckId: number | null; version: number; notify: Notify }) {
-  const data = useLoad(() => window.api.heatmap(deckId), [deckId, version], notify)
+export function Heatmap({ data }: { data: HeatmapData | null }) {
   const thisYear = new Date().getFullYear()
   const [year, setYear] = useState(thisYear)
 

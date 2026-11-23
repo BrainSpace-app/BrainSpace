@@ -642,11 +642,12 @@ function TypePreview({ card }: { card: CardRecord }) {
     setChecked(false)
     setRound((r) => r + 1)
   }
-  const variant = shown === null ? null : card.variants[shown]
+  const picked = shown === null ? null : card.variants[shown]
+  const variant = picked?.type === 'plugin' ? null : picked
   return (
     <div className={typeStyles.preview}>
       <div className={typeStyles.previewButtons} role="group" aria-label="Show the card as">
-        {card.variants.map((v, i) => (
+        {card.variants.map((v, i) => v.type !== 'plugin' && (
           <button
             key={i}
             type="button"

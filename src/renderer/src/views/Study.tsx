@@ -7,9 +7,13 @@ import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
 import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJudgement } from '../../../shared/cardTypes'
+import type { PluginCardTypeAnswer } from '../../../shared/pluginUi'
 import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
 import { usePluginProvides } from '../plugins/info'
+import { PluginQuestion, cardTypeOf } from '../plugins/PluginQuestion'
+import { useContributions } from '../plugins/registry'
+import { reportPartError } from '../plugins/report'
 import { errorMessage, formatIn, tellPlugins, type Notify } from '../util'
 
 // loaded with the first card that is asked as one of its other types
@@ -51,6 +55,10 @@ export function Study({
   const early = useRef(new Map<string, Promise<TypedJudgement>>())
   const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [cardTypes] = useCardTypeSettings()
+  const pluginTypes = useContributions('cardType')
+  /** The attempt whose plug-in card type failed: it is asked as the plain card. */
+  const [failedAttempt, setFailedAttempt] = useState<number | null>(null)
+  const pluginAnswered = useRef<number | null>(null)
   // a plug-in that judges typed answers is needed, and the learner's switch on
   const aiChecks = usePluginProvides('study.judgeTypedAnswer') && cardTypes.claudeChecks
   const busy = useRef(false)
@@ -108,7 +116,10 @@ export function Study({
   const item = session?.item ?? null
   // reversed is studied like the basic card, front and back swapped; the other types are questions to answer
   const reversed = item?.presentation.type === 'reversed'
-  const shown = item && item.presentation.type !== 'basic' && item.presentation.type !== 'reversed' ? item.presentation : null
+  const shown =
+    item && item.presentation.type !== 'basic' && item.presentation.type !== 'reversed' && item.presentation.type !== 'plugin' ? item.presentation : null
+  const asked = item?.presentation.type === 'plugin' && failedAttempt !== attempt ? item.presentation : null
+  const pluginType = asked ? cardTypeOf(pluginTypes, asked) : undefined
   const question = item ? (reversed ? item.card.back : item.card.front) : ''
   const solution = item ? (reversed ? item.card.front : item.card.back) : ''
   /** The rating checking suggests; Enter or space picks it. */
@@ -162,6 +173,15 @@ export function Study({
         done({ verdict: null, feedback: null })
       }
     )
+  }
+  /** A plug-in's card type reports how the learner did: once per question; a verdict that is not one leaves the rating to the learner. */
+  const answerPlugin = (answer: PluginCardTypeAnswer): void => {
+    if (!item || revealed || pluginAnswered.current === attempt) return
+    pluginAnswered.current = attempt
+    const known = answer?.verdict === 'right' || answer?.verdict === 'partly' || answer?.verdict === 'wrong'
+    if (!known && pluginType) reportPartError(pluginType.pluginId, new Error('its card type answered with something other than right, partly or wrong'))
+    setRevealed(true)
+    setResult({ verdict: known ? answer.verdict : null, feedback: known && typeof answer.detail === 'string' && answer.detail ? answer.detail : null })
   }
   // answer time, from showing the question to answering
   const shownAt = useRef(Date.now())
@@ -233,7 +253,7 @@ export function Study({
       if (judging) return
       if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
         if (shown) checkRef.current?.()
-        else setRevealed(true)
+        else if (!pluginType) setRevealed(true)
       } else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
       else if (revealed && (e.key === ' ' || e.key === 'Enter')) answer(suggested ?? 3)
     }
@@ -248,6 +268,16 @@ export function Study({
   // answers so far against answers plus cards left: it grows with every answer, also while learning cards
   // come back (each counts once in "left", however many steps it still has)
   const progress = left === 0 ? 1 : answered.current / (answered.current + left)
+  const verdictBox = item && revealed && !judging && (
+    <div className={`reveal ${styles.verdictBox}`}>
+      <p className={result?.verdict ? styles[result.verdict] : 'muted'}>
+        {result?.verdict === 'right' ? 'Right' : result?.verdict === 'partly' ? 'Partly right' : result?.verdict === 'wrong' ? 'Not right' : 'Compare with the answer and rate yourself'}
+        {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
+      </p>
+      <hr />
+      <CardContent content={item.card.back} side="back" cardId={item.card.id} />
+    </div>
+  )
   return (
     <div className="page study">
       <header className="study-header">
@@ -291,16 +321,19 @@ export function Study({
                     checkRef={checkRef}
                   />
                 </Suspense>
-                {revealed && !judging && (
-                  <div className={`reveal ${styles.verdictBox}`}>
-                    <p className={result?.verdict ? styles[result.verdict] : 'muted'}>
-                      {result?.verdict === 'right' ? 'Right' : result?.verdict === 'partly' ? 'Partly right' : result?.verdict === 'wrong' ? 'Not right' : 'Compare with the answer and rate yourself'}
-                      {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
-                    </p>
-                    <hr />
-                    <CardContent content={item.card.back} side="back" cardId={item.card.id} />
-                  </div>
-                )}
+                {verdictBox}
+              </>
+            ) : asked && pluginType ? (
+              <>
+                <PluginQuestion
+                  key={`${attempt}:${item.card.id}:${asked.index}`}
+                  type={pluginType}
+                  card={item.card}
+                  data={asked.data}
+                  onAnswer={answerPlugin}
+                  onFail={() => setFailedAttempt(attempt)}
+                />
+                {verdictBox}
               </>
             ) : (
               <>
@@ -350,8 +383,8 @@ export function Study({
             </div>
           ) : shown ? null : (
             <div className="answer-buttons">
-              <button className="primary big" onClick={() => setRevealed(true)}>
-                Show answer <kbd>space</kbd>
+              <button className={pluginType ? 'big' : 'primary big'} onClick={() => setRevealed(true)}>
+                Show answer {!pluginType && <kbd>space</kbd>}
               </button>
             </div>
           )}

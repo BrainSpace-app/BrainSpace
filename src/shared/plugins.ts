@@ -18,6 +18,7 @@ export const EXTENSION_POINTS = {
   'editor.toolbar': 'A tool in the card editor’s toolbar',
   'note.toolbar': 'A tool in the notes editor’s toolbar',
   'card.render': 'Changes how a card is shown',
+  'card.type': 'A new kind of card type to study and edit',
   settings: 'A settings section of its own',
   'menu.item': 'An item in the app’s Plug-ins menu, with an optional shortcut',
   // the main process: a plug-in's script answers these
@@ -93,6 +94,12 @@ export interface MenuItemSpec {
   shortcut?: string
 }
 
+/** A kind of card type a plug-in offers; its window module registers how it is asked (`register.cardType`) and, optionally, edited. */
+export interface CardTypeSpec {
+  id: string
+  label: string
+}
+
 /** plugin.json */
 export interface PluginManifest {
   id: string
@@ -115,6 +122,13 @@ export interface PluginManifest {
   exportFormats: ExportFormat[]
   methods: EmbeddingMethod[]
   menuItems: MenuItemSpec[]
+  cardTypes: CardTypeSpec[]
+  graphViews: GraphViewSpec[]
+  statsBlocks: StatsBlockSpec[]
+  /** Color themes for Settings; data only (shared/pluginThemes.ts). */
+  themes: PluginTheme[]
+  /** Storages the sync can use; the script answers `sync.target`. */
+  syncTargets: SyncTargetSpec[]
   /** Stays running when idle; else it is stopped after a minute without requests. */
   keepAlive: boolean
   /** Ids of plug-ins that must be on and passed their checks before this one runs. */
@@ -139,6 +153,18 @@ const MAX_EXPORTS = 50
 const MENU_ITEM_ID = /^[a-z][a-z0-9-]{0,39}$/
 const MAX_MENU_ITEMS = 20
 const MAX_MENU_LABEL = 60
+export const CARD_TYPE_ID = /^[a-z][a-z0-9-]{0,39}$/
+const MAX_CARD_TYPES = 10
+const MAX_CARD_TYPE_LABEL = 60
+export const SYNC_TARGET_ID = /^[a-z][a-z0-9-]{0,39}$/
+const MAX_SYNC_TARGETS = 5
+const MAX_SYNC_TARGET_LABEL = 60
+export const GRAPH_VIEW_ID = CARD_TYPE_ID
+const MAX_GRAPH_VIEWS = 10
+const MAX_GRAPH_VIEW_LABEL = 40
+export const STATS_BLOCK_ID = /^[a-z][a-z0-9-]{0,39}$/
+const MAX_STATS_BLOCKS = 10
+const MAX_STATS_BLOCK_TITLE = 60
 
 /** A relative path that stays inside the plug-in's folder. */
 const relativePath = (value: unknown, what: string): string => {
@@ -162,7 +188,6 @@ export function parseManifest(json: unknown): PluginManifest {
   const main = m.main === undefined ? undefined : relativePath(m.main, 'main')
   const ui = m.ui === undefined ? undefined : relativePath(m.ui, 'ui')
   const styles = m.styles === undefined ? undefined : relativePath(m.styles, 'styles')
-  if (!main && !ui) throw new Error('plugin.json needs a main script, a ui module, or both')
 
   const extendsList = list(m.extends, 'extends').map((point) => {
     if (!isExtensionPoint(point)) throw new Error(`plugin.json: “${String(point)}” is not a part of the app a plug-in can extend`)
@@ -220,6 +245,18 @@ export function parseManifest(json: unknown): PluginManifest {
   })
   if (new Set(menuItems.map((item) => item.id)).size !== menuItems.length) throw new Error('plugin.json: menuItems lists an id twice')
 
+  const cardTypeList = list(m.cardTypes, 'cardTypes')
+  if (cardTypeList.length > MAX_CARD_TYPES) throw new Error(`plugin.json: cardTypes may list at most ${MAX_CARD_TYPES} card types`)
+  const cardTypes = cardTypeList.map((raw): CardTypeSpec => {
+    if (!isObject(raw) || typeof raw.id !== 'string' || !CARD_TYPE_ID.test(raw.id)) {
+      throw new Error('plugin.json: each card type needs an id (a-z, 0-9 and -, starting with a letter, at most 40 characters)')
+    }
+    if (!isText(raw.label) || raw.label.length > MAX_CARD_TYPE_LABEL) throw new Error(`plugin.json: the card type “${raw.id}” needs a label of at most ${MAX_CARD_TYPE_LABEL} characters`)
+    return { id: raw.id, label: raw.label }
+  })
+  if (new Set(cardTypes.map((type) => type.id)).size !== cardTypes.length) throw new Error('plugin.json: cardTypes lists an id twice')
+  if (cardTypes.length && !ui) throw new Error('plugin.json: card types need a ui module')
+
   const requires = list(m.requires, 'requires')
   if (requires.length > MAX_REQUIRES) throw new Error(`plugin.json: requires may list at most ${MAX_REQUIRES} plug-ins`)
   for (const required of requires) {
@@ -239,7 +276,12 @@ export function parseManifest(json: unknown): PluginManifest {
     ...(importFormats.length ? (['import.format'] as const) : []),
     ...(exportFormats.length ? (['export.format'] as const) : []),
     ...(methods.length ? (['graph.method'] as const) : []),
-    ...(menuItems.length ? (['menu.item'] as const) : [])
+    ...(menuItems.length ? (['menu.item'] as const) : []),
+    ...(cardTypes.length ? (['card.type'] as const) : []),
+    ...(graphViews.length ? (['graph.view'] as const) : []),
+    ...(statsBlocks.length ? (['stats.block'] as const) : []),
+    ...(themes.length ? (['theme'] as const) : []),
+    ...(syncTargets.length ? (['sync.target'] as const) : [])
   ]
   if (methods.length && !main) throw new Error('plugin.json: methods need a main script')
   if (mcpTools.length && !main) throw new Error('plugin.json: MCP tools need a main script')
@@ -261,6 +303,11 @@ export function parseManifest(json: unknown): PluginManifest {
     exportFormats,
     methods,
     menuItems,
+    cardTypes,
+    graphViews,
+    statsBlocks,
+    themes,
+    syncTargets,
     keepAlive: m.keepAlive === true,
     requires: requires as string[],
     exports: [...new Set(exportList as string[])]
@@ -318,6 +365,13 @@ export interface PluginInfo {
   exportFormats: ExportFormat[]
   /** `shortcut` is null when the plug-in gave none or it was refused: it equals one of the app's or of another plug-in's item (shared/pluginShortcuts.ts). */
   menuItems: { id: string; label: string; shortcut: string | null }[]
+  cardTypes: CardTypeSpec[]
+  graphViews: GraphViewSpec[]
+  statsBlocks: StatsBlockSpec[]
+  /** The themes it offers. */
+  themes: { id: string; label: string }[]
+  /** The storages it offers the sync. */
+  syncTargets: SyncTargetSpec[]
   hasUi: boolean
   hasBackend: boolean
   requires: string[]
