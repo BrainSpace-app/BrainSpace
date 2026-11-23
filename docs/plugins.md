@@ -321,6 +321,18 @@ of `themes`).
 
 ### 1.13 Graph views
 
+- **Declare:** `graphViews: [{ "id": "…", "label": "…" }]` (at most 10; `label` at most 40 characters) and a `ui`
+  module. This adds the point `graph.view`.
+- **Register:** `api.register.graphView({ id, label, icon?, render({ graph, host, selectedCardId, onSelectCard, onEditCard }) })`.
+  `graph` is a deep-frozen copy of the page's data, `{ nodes, edges, topics, groups, method }` (no notice and no node
+  positions). `onSelectCard(id)` does what clicking a card in the built-in graph does: it selects the card, marks its
+  topic and opens the practise dialog. `onEditCard(id)` loads the card and opens the editor.
+- **On the page:** while at least one view is loaded, a toggle group appears with **Graph** (the built-in view) and the
+  plug-in's views. A view that throws shows the standard error box, and the **Graph** tab brings the built-in view
+  back. When the plug-in is not loaded, the page shows the built-in graph.
+
+### 1.14 Statistics blocks
+
 - **Declare:** `syncTargets: [{ "id": "…", "label": "…" }]` (at most 5; needs `main`). This adds the point `sync.target`.
 - **Handler:** `sync.target(targetId, op, args)` in the script, with the operations `list { prefix }` (answers
   `[{ path, size, modified }]`, the files whose path starts with the prefix), `read { path }` (`{ base64 }`, or
