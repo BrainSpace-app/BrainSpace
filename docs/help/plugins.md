@@ -1,7 +1,8 @@
 # Plug-ins
 
 Plug-ins add features to BrainSpace: a new way to study, buttons on a deck, tools in the card editor or the notes
-editor, items in a **Plug-ins** menu, import and export formats, settings of their own, or tools for AI assistants
+editor, items in a **Plug-ins** menu, import and export formats, color themes, other places to sync to, other views of the card
+graph, extra blocks among the statistics, card types of their own, settings of their own, or tools for AI assistants
 connected through MCP. Features that need an
 account or a program outside BrainSpace, such as the voice quiz, come as plug-ins too:
 without them, nothing of them shows in the app.
@@ -122,6 +123,21 @@ stops the app. Open the manager for the details of the failed step. After the pl
 the update, or click **Reload** and turn it back on.
 
 If BrainSpace was closed while a plug-in was still loading, that plug-in is turned off at the next start.
+
+## Themes, sync targets, graph views, statistics and card types
+
+- **Themes:** a plug-in can offer color themes. Choose one with **Plug-in theme** in **Settings › Appearance**. A theme may
+  style only the light or only the dark mode; the other mode stays as it is. When the plug-in is off or removed,
+  BrainSpace looks as usual again.
+- **Sync targets:** a plug-in can offer a place to sync to, next to **A folder** and **WebDAV** in the sync settings.
+  Set it up in the plug-in's own settings, then check it in the sync settings. When the plug-in is off or removed, syncing
+  pauses with a message and the data stays; it goes on when the plug-in is on again.
+- **Graph views:** with a plug-in that offers views of the card graph, the graph page gets a switch between **Graph** and
+  the plug-in's views. If a view fails, **Graph** shows the usual graph again.
+- **Statistics:** a plug-in can add blocks inside the **Statistics** section of the dashboard, after the usual charts.
+- **Card types:** a plug-in can bring card types of its own. They are asked while studying like the others, and
+  a card's editor can show them when the plug-in has a form for them. Switch them on or off with **Plug-in types** in **Settings › Card types**.
+  When the plug-in is off, the cards are studied as front and back and keep their plug-in types for later.
 
 ## Import and export formats
 

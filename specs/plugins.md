@@ -130,7 +130,7 @@ and `themes` (`{ id, label }`).
 
 ## Channels (window → main)
 
-`plugin:list` → `PluginInfo[]`; `plugin:uiSources` → `PluginUiSource[]`; `plugin:uiReport(id, ok, error)`;
+`plugin:list` → `PluginInfo[]`; `plugin:themes` → `PluginThemeGroup[]` (`{ pluginId, pluginName, themes }` of the plug-ins that are on; `api.pluginThemes()`); `plugin:uiSources` → `PluginUiSource[]`; `plugin:uiReport(id, ok, error)`;
 `plugin:call(id, name, args)`; `plugin:settings(id)`; `plugin:setSetting(id, key, value)`; `plugin:setEnabled(id, on)`;
 `plugin:reload(id)`; `plugin:uninstall(id, removeData)`; installing takes two steps: `plugin:stage()` (a file the user picks)
 or `plugin:stageFolder()` (a folder) unpack the plug-in into a staging folder and return what the manager shows in its

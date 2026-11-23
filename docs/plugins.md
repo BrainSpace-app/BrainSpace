@@ -19,7 +19,7 @@ settings and files are kept apart from its code in `<data dir>/plugin-data/<id>/
 uninstalling can optionally delete the data too. `<data dir>/plugins.json` stores the user's on/off switch, the latest
 check result and a crash marker.
 
-`plugin.json` is parsed and validated by `parseManifest` in `src/shared/plugins.ts`. A plug-in has up to two parts:
+`plugin.json` is parsed and validated by `parseManifest` in `src/shared/plugins.ts`. A plug-in has up to two parts (and may consist of `themes` alone, which are plain data):
 
 - **A script (`main`)** runs in **its own process** (the app's own Bun). It talks to the app in JSON lines over
   stdin and stdout (`src/main/plugins.ts`; the plug-in's side is `serve(handlers)` in `src/shared/pluginBackend.ts`).
@@ -55,6 +55,7 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `graph.view` | window | another view of the card graph, next to the built-in one (1.13) |
 | `stats.block` | window | a block inside the dashboard's Statistics section, with the statistics as data (1.14); unlike `dashboard.block` |
 | `settings` | window | a plug-in's own settings section |
+| `theme` | manifest only | color themes, chosen in Settings › Appearance (1.12) |
 | `menu.item` | window | an item in the app's **Plug-ins** menu, declared in the manifest, with an optional shortcut (1.10) |
 | `study.rating` | script | may change the rating (1 to 4) of an answer before it is recorded |
 | `study.beforeAnswer`, `study.afterAnswer` | script | told before and after an answer is recorded |
@@ -95,7 +96,8 @@ everything.
 4. **Window**: the window loads the module and `activate` runs without throwing; it reports with `plugin:uiReport`.
    This step shows as pending until reported.
 
-A plug-in that requires others is checked only once all of them are running; until then it waits (1.9).
+A plug-in that requires others is checked only once all of them are running; until then it waits (1.9). Themes are
+data checked with the manifest (1.12).
 
 **What the checks are for.** They find plug-ins that crash, hang or break the app's core features. They do not find
 plug-ins that are harmful: a plug-in can tell that it runs against a scratch copy (for example from the data it is
@@ -271,6 +273,10 @@ A plug-in lists menu items in its manifest and registers what each one does in i
   shortcut that is refused is not shown and does not work, but the item stays usable from the menu and the manager.
 - **Example use:** a plug-in such as a voice mode can bring its menu item and shortcut back this way.
 
+### 1.11 Card types
+
+A plug-in can bring card types of its own, next to the built-in ones.
+
 - **Declare:** `cardTypes: [{ "id": "…", "label": "…" }]` (at most 10; `id` matches `^[a-z][a-z0-9-]{0,39}$`; `label` at most
   60 characters) and a `ui` module. This adds the point `card.type`.
 - **What is stored:** a card holds the type as one of its variants, `{ type: 'plugin', plugin, kind, data }`: the
@@ -290,6 +296,28 @@ A plug-in lists menu items in its manifest and registers what each one does in i
 - **Where it travels:** the variants go through CSV, deck files, the MCP server and plug-in imports (`variants`, 4.3).
   They are not part of AI suggestions (`cards.suggestVariants` offers only the built-in types), the PDF print, or the
   preview in the card viewer.
+
+### 1.12 Themes
+
+A plug-in can offer color themes, as data in the manifest, with no script or window module (a plug-in may consist only
+of `themes`).
+
+- **Declare:** `themes: [{ "id": "…", "label": "…", "light": { … }, "dark": { … } }]`: at most 10 themes, `id` as for card
+  types, `label` at most 60 characters, at least one of `light` and `dark`, and at most 60 entries in each. This adds
+  the point `theme`.
+- **What a theme may set:** the 16 variables of `THEME_VARIABLES` in `src/shared/pluginThemes.ts`: `--bg-base`,
+  `--surface`, `--surface-2-base`, `--text`, `--muted`, `--border-base`, `--accent`, `--accent-text`, `--new`,
+  `--learning`, `--review`, `--again`, `--hard`, `--good`, `--easy` and `--radius`. Colors are hex (`#rgb`, `#rgba`,
+  `#rrggbb`, `#rrggbbaa`) or `rgb()`, `rgba()`, `hsl()`, `hsla()` with plain numbers; `--radius` is `0` or a number
+  with `px`, `rem` or `em`. A value has at most 80 characters, so `url(`, `var(` and the like never pass. Anything else
+  makes the manifest invalid.
+- **How it is used:** the window gets the themes of plug-ins that are on through the channel `plugin:themes`
+  (`api.pluginThemes()`), checks them again and sets the variables on the page. The choice is the Appearance setting
+  `pluginTheme`, `plugin:<plugin id>/<theme id>`, made with **Plug-in theme** in Settings › Appearance. A theme that
+  has only `light` or only `dark` leaves the other mode as it is. When the plug-in is off or removed, the app falls
+  back to the normal look.
+
+### 1.13 Graph views
 
 ## 2. Security and trust
 
@@ -356,8 +384,8 @@ declares and has been told to trust the source.
   add images. A notes editor tool works on the text of the open note.
 - Menu items are declared in the manifest and live in one **Plug-ins** menu: no items in other menus, no menu on
   Linux (shortcuts and the manager's **Run** button instead).
-- No themes, no sync targets. The card graph can be given embeddings (`graph.method`) but not a view of its own, and the
-  app's statistics cannot be extended (a plug-in can show its own on a page).
+- A theme sets only the 16 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A sync target
+  is plain file storage (list, read, write, delete): no locking and no "only if new" write (1.15).
 - Plug-ins can require other plug-ins, but not a version of them, and not optionally.
 
 ## 4. How to write a plug-in
@@ -373,8 +401,9 @@ This section uses what exists in the repository: the contract in `specs/plugins.
 | to react to studying or to changes in the app, answer AI questions, read or write files, talk to a service, add MCP tools, import or export formats | a **script** (`main`) | `study.afterAnswer`, `import.format` |
 | to show something in the window: a page, button, menu item, panel, block, editor tool, card rendering, settings, an item in the Plug-ins menu | a **window module** (`ui`) | `deck.action`, `settings` |
 | both | both; the window module calls the script with `api.call(name, ...)` | the dialog plug-in |
+| only colors | `themes` in the manifest, no script and no window module | a theme pack |
 
-At least one of `main` and `ui` is required. A plug-in that only has a `ui` has no process and cannot hook into the
+At least one of `main`, `ui` and `themes` is required. A plug-in that only has a `ui` has no process and cannot hook into the
 script-side points. A script never touches the window directly: it answers calls and sends events.
 
 ### 4.2 The manifest (`plugin.json`)
@@ -387,8 +416,8 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `name`, `version` | yes | shown in the manager; give every release a new `version` |
 | `author`, `description` | no | shown in the manager |
 | `api` | no | the plug-in interface it is written for (now `1`); a higher number than the app's is refused |
-| `main` | one of the two | the script, relative to the folder (built: `main.mjs`) |
-| `ui`, `styles` | one of the two | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
+| `main` | one of the two (or `themes`) | the script, relative to the folder (built: `main.mjs`) |
+| `ui`, `styles` | one of the two (or `themes`) | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
 | `extends` | no | the extension points it uses (table in 1.2); the manager shows them |
 | `permissions` | no | `cards`, `network`, `files`, `programs`; what the plug-in **says** it does, shown to the user before installing. Not enforced |
 | `mcpTools` | no | tools for the MCP server: `{ name, description, arguments: { <name>: { type: "string" \| "number" \| "boolean", description, optional? } } }` |
@@ -787,5 +816,6 @@ Treat it as legacy; new plug-ins use `serve`. Its README describes it.
   import and export formats and an MCP tool.
 - `src/main/__tests__/fixtures/plugins/base-provider` and `adapter`: a plug-in that others build on and one that
   requires it (`exports`, `requires`, `plugin.call`, `api.require`); `fake-events` handles the events and `menu-items`
-  declares menu items.
+  declares menu items. `card-types` declares a card type, `themes-only` is a plug-in made of themes alone and
+  `fake-sync-target` answers `sync.target` from a folder.
 - `src/shared/pluginUi.ts`: the exact types of everything `api.register` accepts.
