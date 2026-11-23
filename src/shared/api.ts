@@ -34,8 +34,6 @@ export interface DeckInfo {
   parentId: number | null
   /** The space of the deck's top-level deck; null when it is in none. */
   spaceId: number | null
-  /** Organizational folder within the space; independent of the study deck hierarchy. */
-  folderPath?: string | null
   /** Anki-style full name, e.g. "Semester 1::Math::Analysis". */
   path: string
   /** 0 for top-level decks. */
@@ -426,7 +424,6 @@ export interface BrainSpaceApi {
   createDeck(name: string, parentId: number | null, spaceId?: number | null): Promise<DeckInfo>
   renameDeck(id: number, name: string): Promise<void>
   moveDeck(id: number, parentId: number | null): Promise<void>
-  moveDeckToFolder(id: number, folder: string | null): Promise<void>
   /** Icon and dashboard background image (a file name from `saveImage`). */
   setDeckLook(id: number, look: DeckLook): Promise<void>
   /** Stores the deck's own dashboard layout; null goes back to the default one. */

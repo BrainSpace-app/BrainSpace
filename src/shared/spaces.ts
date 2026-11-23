@@ -96,8 +96,8 @@ const noteNodes = (entries: readonly NoteEntry[]): SpaceNode[] =>
   )
 
 /**
- * A space's shared folders, notes and decks. Filed decks keep their study subdecks;
- * unfiled decks remain at the top. Missing folders never hide their decks.
+ * A space's contents: its top-level decks with their subdecks, then what is in its notes folder. `decks` is in
+ * tree order, as `decks()` lists them.
  */
 export function spaceTree(space: Pick<SpaceInfo, 'id' | 'notesFolder'>, decks: readonly DeckInfo[], notes: readonly NoteEntry[]): SpaceNode[] {
   const childrenOf = (parentId: number): SpaceNode[] =>
@@ -105,23 +105,7 @@ export function spaceTree(space: Pick<SpaceInfo, 'id' | 'notesFolder'>, decks: r
   const top: SpaceNode[] = decks
     .filter((d) => d.parentId === null && d.spaceId === space.id)
     .map((deck) => ({ kind: 'deck', deck, children: childrenOf(deck.id) }))
-  const folders = noteNodes(findFolder(notes, space.notesFolder)?.children ?? [])
-  const byPath = new Map<string, Extract<SpaceNode, { kind: 'folder' }>>()
-  const index = (nodes: SpaceNode[]): void => {
-    for (const node of nodes) if (node.kind === 'folder') {
-      byPath.set(node.entry.path, node)
-      index(node.children)
-    }
-  }
-  index(folders)
-  const unfiled = top.filter((node) => {
-    if (node.kind !== 'deck') return true
-    const folder = node.deck.folderPath ? byPath.get(node.deck.folderPath) : undefined
-    if (!folder) return true // Missing/external folders never hide a deck.
-    folder.children.push(node)
-    return false
-  })
-  return [...unfiled, ...folders]
+  return [...top, ...noteNodes(findFolder(notes, space.notesFolder)?.children ?? [])]
 }
 
 /** Top-level decks and notes-folder entries that belong to no space, so the start screen can list them. */

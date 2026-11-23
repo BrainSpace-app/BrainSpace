@@ -21,7 +21,7 @@ const readNotes = (stored: unknown): Set<string> =>
 
 /** What is being typed: a new deck (below a deck, or at the top of the space), note or folder, or a new name. */
 type Editing =
-  | { kind: 'deck'; parentId: number | null; folder?: string }
+  | { kind: 'deck'; parentId: number | null }
   | { kind: 'note' | 'folder'; folder: string }
   | { kind: 'rename'; path: string }
   | null
@@ -40,7 +40,7 @@ interface Row {
 
 const indent = (depth: number): number => 8 + depth * 18
 
-/** A space's shared folders with its notes, decks and study subdecks. */
+/** The contents of a space as one tree: its decks, then the folders and notes in its notes folder. */
 export function SpaceTree({
   space,
   spaces,
@@ -126,10 +126,6 @@ export function SpaceTree({
       parentId = decks.find((x) => x.id === id)?.parentId ?? null
     }
     if (ancestors.some((id) => !openDecks.has(id))) toggleDecks(ancestors, true)
-    const root = decks.find((d) => d.id === (ancestors.at(-1) ?? activeDeckId))
-    const folders: string[] = []
-    for (let f = root?.folderPath; f && f !== space.notesFolder; f = parentPath(f)) folders.push(f)
-    if (folders.some((path) => !openFolders.has(path))) toggleFolders(folders, true)
   }, [activeDeckId, decks])
   useEffect(() => {
     const folders: string[] = []
@@ -149,20 +145,18 @@ export function SpaceTree({
 
   // --- creating, renaming, moving ---
 
-  const startDeck = (parentId: number | null, folder?: string): void => {
-    if (folder) toggleFolders([folder], true)
+  const startDeck = (parentId: number | null): void => {
     if (parentId !== null) toggleDecks([parentId], true)
-    setEditing({ kind: 'deck', parentId, folder })
+    setEditing({ kind: 'deck', parentId })
   }
   const startNote = (kind: 'note' | 'folder', folder: string): void => {
     if (folder !== space.notesFolder) toggleFolders([folder], true)
     setEditing({ kind, folder })
   }
 
-  const createDeck = (name: string, parentId: number | null, folder?: string): void =>
+  const createDeck = (name: string, parentId: number | null): void =>
     void run(async () => {
       const deck = await window.api.createDeck(name, parentId, parentId === null ? space.id : null)
-      if (folder) await window.api.moveDeckToFolder(deck.id, folder)
       setEditing(null)
       await reload()
       onOpenDeck(deck.id)
@@ -183,7 +177,7 @@ export function SpaceTree({
     const to = await change()
     if (to === path) return
     setOpenFolders((prev) => new Set([...prev].map((p) => movedPath(p, path, to))))
-    await Promise.all([reloadNotes(), reload()])
+    await reloadNotes()
     onNoteMoved(path, to)
     await rereadOpenNote()
   }
@@ -197,7 +191,7 @@ export function SpaceTree({
   const trash = (entry: NoteEntry): void =>
     void run(async () => {
       await window.api.deleteNote(entry.path)
-      await Promise.all([reloadNotes(), reload()])
+      await reloadNotes()
       onNoteMoved(entry.path, null)
       notify(`Moved “${entry.name}” to the Trash`)
     })
@@ -208,29 +202,6 @@ export function SpaceTree({
       await reload()
       notify(`“${deck.name}” is no longer in “${space.name}”. Find it on the start screen.`)
     })
-
-  const folderPaths: string[] = [space.notesFolder]
-  const collectFolders = (list: SpaceNode[]): void => {
-    for (const node of list) if (node.kind === 'folder') {
-      folderPaths.push(node.entry.path)
-      collectFolders(node.children)
-    }
-  }
-  collectFolders(nodes)
-  const moveItems = (node: SpaceNode): MenuItem[] => folderPaths
-    .filter((folder) => node.kind === 'deck'
-      ? node.deck.parentId !== null || (node.deck.folderPath ?? space.notesFolder) !== folder
-      : parentPath(node.entry.path) !== folder && !(node.kind === 'folder' && isWithin(folder, node.entry.path)))
-    .map((folder) => [
-      `Move to ${folder === space.notesFolder ? 'Contents' : folder.slice(space.notesFolder.length + 1)}`,
-      () => void run(async () => {
-        if (node.kind === 'deck') {
-          await window.api.moveDeckToFolder(node.deck.id, folder)
-          await reload()
-        } else await relocate(node.entry.path, () => window.api.moveNote(node.entry.path, folder))
-        toggleFolders([folder], true)
-      })
-    ])
 
   /** A top-level deck or a note goes to the top of another space. */
   const spaceItems = (node: SpaceNode): MenuItem[] =>
@@ -255,7 +226,6 @@ export function SpaceTree({
       return [
         ['Open', () => onOpenDeck(deck.id)],
         ['New subdeck', () => startDeck(deck.id)],
-        ...moveItems(node),
         ...spaceItems(node),
         ['Share…', () => onShareDeck(deck)],
         ['Print as PDF…', () => onPrintDeck(deck)],
@@ -267,9 +237,8 @@ export function SpaceTree({
     const { entry } = node
     return [
       ...(entry.kind === 'folder'
-        ? [['New deck', () => startDeck(null, entry.path)] satisfies MenuItem, ['New note', () => startNote('note', entry.path)] satisfies MenuItem, ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem]
+        ? [['New note', () => startNote('note', entry.path)] satisfies MenuItem, ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem]
         : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem]),
-      ...moveItems(node),
       ...spaceItems(node),
       ['Rename…', () => setEditing({ kind: 'rename', path: entry.path })],
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
@@ -277,13 +246,12 @@ export function SpaceTree({
     ]
   }
 
-  // --- drag decks, notes and folders into shared folders; "Contents" is the top of the space ---
+  // --- drag decks onto decks, notes and folders onto folders; "Contents" is the top of the space ---
 
   const canDrop = (target: SpaceNode | 'top'): boolean => {
     if (!dragged) return false
     if (dragged.kind === 'deck') {
-      if (target === 'top') return dragged.deck.parentId !== null || !!dragged.deck.folderPath
-      if (target.kind === 'folder') return dragged.deck.parentId !== null || dragged.deck.folderPath !== target.entry.path
+      if (target === 'top') return dragged.deck.parentId !== null
       return target.kind === 'deck' && target.deck.id !== dragged.deck.parentId && !subtreeIds(decks, dragged.deck.id).has(target.deck.id)
     }
     const folder = target === 'top' ? space.notesFolder : target.kind === 'folder' ? target.entry.path : null
@@ -304,13 +272,10 @@ export function SpaceTree({
     if (node.kind === 'deck') {
       const parentId = target === 'top' || target.kind !== 'deck' ? null : target.deck.id
       return void run(async () => {
-        if (target === 'top' || target.kind === 'folder') {
-          await window.api.moveDeckToFolder(node.deck.id, target === 'top' ? null : target.entry.path)
-          if (target !== 'top') toggleFolders([target.entry.path], true)
-        } else await window.api.moveDeck(node.deck.id, parentId)
+        await window.api.moveDeck(node.deck.id, parentId)
         if (parentId !== null) toggleDecks([parentId], true)
         await reload()
-        notify(target !== 'top' ? `Moved “${node.deck.name}” into “${target.kind === 'deck' ? target.deck.name : target.entry.name}”` : `Moved “${node.deck.name}” to the top`)
+        notify(parentId !== null && target !== 'top' && target.kind === 'deck' ? `Moved “${node.deck.name}” into “${target.deck.name}”` : `Moved “${node.deck.name}” to the top`)
       })
     }
     const folder = target === 'top' || target.kind === 'deck' ? space.notesFolder : target.entry.path
@@ -384,7 +349,7 @@ export function SpaceTree({
         className={styles.newForm}
         style={{ paddingLeft: indent(depth) + 22 }}
         placeholder={placeholder}
-        onSubmit={(name) => (current.kind === 'deck' ? createDeck(name, current.parentId, current.folder) : createNote(current.kind, current.folder, name))}
+        onSubmit={(name) => (current.kind === 'deck' ? createDeck(name, current.parentId) : createNote(current.kind, current.folder, name))}
         onCancel={() => setEditing(null)}
       />
     )
@@ -418,7 +383,7 @@ export function SpaceTree({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {newForm((e) => (e.kind === 'deck' ? e.parentId === null && !e.folder : e.folder === space.notesFolder), 0)}
+      {newForm((e) => (e.kind === 'deck' ? e.parentId === null : e.folder === space.notesFolder), 0)}
       {rows.length === 0 && !editing && <p className={styles.empty}>Nothing here yet. Add a deck or a note.</p>}
 
       <div ref={tree} role="tree" aria-label={`${space.name} contents`} className={styles.tree} onDragEnd={endDrag}>
@@ -442,7 +407,6 @@ export function SpaceTree({
                 data-key={key}
                 className={[
                   styles.row,
-                  node.kind === 'folder' ? styles.folderRow : '',
                   active ? styles.active : '',
                   dragged && keyOf(dragged) === key ? styles.dragging : '',
                   dropTarget === key ? styles.dropInto : ''
@@ -495,30 +459,7 @@ export function SpaceTree({
                   <IconButton small className={styles.rowAdd} icon={<PlusIcon />} title={`New deck in “${name}”`} onClick={() => startDeck(node.deck.id)} />
                 )}
                 {node.kind === 'folder' && !renaming && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        className={styles.rowAdd}
-                        title={`Add to “${name}”`}
-                        aria-label={`Add to “${name}”`}
-                        onClick={(e) => e.stopPropagation()}
-                      ><PlusIcon /></button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                      onClick={(e) => e.stopPropagation()}
-                      onCloseAutoFocus={(e) => {
-                        if (!picked.current) return
-                        e.preventDefault()
-                        picked.current()
-                        picked.current = null
-                      }}
-                    >
-                      <DropdownMenuItem onSelect={() => (picked.current = () => startDeck(null, node.entry.path))}>New deck</DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => (picked.current = () => startNote('note', node.entry.path))}>New note</DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <IconButton small className={styles.rowAdd} icon={<PlusIcon />} title={`New note in “${name}”`} onClick={() => startNote('note', node.entry.path)} />
                 )}
                 {!renaming && (
                   <button
@@ -527,7 +468,6 @@ export function SpaceTree({
                     onClick={(e) => { e.stopPropagation(); context.show(e, menu(node)) }}
                   ><MoreIcon /></button>
                 )}
-                {node.kind === 'deck' && due === 0 && <span className={styles.kind}>cards</span>}
                 {due > 0 && (
                   <Badge className={styles.due} title={`${due} to study today`}>
                     {due}
@@ -535,7 +475,7 @@ export function SpaceTree({
                 )}
               </div>
               {node.kind === 'deck' && open && newForm((e) => e.kind === 'deck' && e.parentId === node.deck.id, depth + 1)}
-              {node.kind === 'folder' && open && newForm((e) => e.folder === node.entry.path, depth + 1)}
+              {node.kind === 'folder' && open && newForm((e) => e.kind !== 'deck' && e.folder === node.entry.path, depth + 1)}
             </div>
           )
         })}
