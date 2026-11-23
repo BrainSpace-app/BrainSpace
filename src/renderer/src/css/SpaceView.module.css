@@ -215,16 +215,6 @@
   font-weight: 600;
 }
 
-.sheetBody {
-  display: grid;
-  gap: 0.8rem;
-  padding: 0 1.2rem 1.2rem;
-}
-
-.sheetBody h3 {
-  margin: 0.6rem 0 0;
-  font-size: 0.9rem;
-}
 
 /* playful: a new module pops in */
 .playful .fresh {

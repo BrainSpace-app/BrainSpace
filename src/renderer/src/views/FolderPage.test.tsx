@@ -519,3 +519,13 @@ it('keeps which folders of a folder module are open in the settings', async () =
   act(() => button('Unfold Kept').click())
   expect(setSetting).toHaveBeenCalledWith('spaceOpenFolders', expect.arrayContaining(['Spanish/Week 1/Kept']))
 })
+
+it('changes the look of a space in its settings overlay', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [] })
+  act(() => button('Space settings').click())
+  await settle()
+  const dialog = document.querySelector('[role="dialog"]')!
+  expect([...dialog.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(['Look', 'Studying', 'Space'])
+  act(() => dialog.querySelector<HTMLButtonElement>('[aria-label="Mint"]')!.click())
+  expect(space.get()?.color).toBe('mint')
+})

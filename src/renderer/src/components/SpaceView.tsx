@@ -5,7 +5,6 @@ import {
   ChevronRight,
   File,
   GraduationCap,
-  RotateCcw,
   Paperclip,
   Presentation,
   Sheet as SheetIcon,
@@ -62,6 +61,7 @@ import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
 import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
+import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
@@ -75,7 +75,6 @@ import {
 import { Input } from './shadcn/input'
 import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './shadcn/sheet'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 
 const COLOR_NAMES: Record<SpaceColor, string> = { plain: 'Plain', sky: 'Sky', mint: 'Mint', sun: 'Sun', peach: 'Peach', lilac: 'Lilac' }
@@ -1418,55 +1417,23 @@ export function SpaceView({
         </DialogContent>
       </Dialog>
 
-      <Sheet open={settings} onOpenChange={setSettings}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle>Space settings</SheetTitle>
-            <SheetDescription>The look of “{name}”. New spaces start with what is set in Settings › Spaces.</SheetDescription>
-          </SheetHeader>
-          <div className={styles.sheetBody}>
-            <h3>Background</h3>
-            <SpaceLookFields
-              color={space.color}
-              pattern={space.pattern}
-              onColor={(color) => onChange({ ...space, color })}
-              onPattern={(pattern) => onChange({ ...space, pattern })}
-            />
-            <Button variant="outline" size="sm" onClick={() => onChange({ ...space, color: defaults.color, pattern: defaults.pattern })}>
-              Use the defaults
-            </Button>
-            <h3>Start over</h3>
-            <p className="muted small">Makes all {cards} cards of the space’s decks new again, as if never studied.</p>
-            <Button variant="outline" size="sm" disabled={cards === 0} onClick={() => setForgetting(true)}>
-              <RotateCcw /> Forget & relearn…
-            </Button>
-            <h3>Back to a folder</h3>
-            <p className="muted small">Its decks, notes and files stay in the folder; its groups, modules and look are dropped.</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSettings(false)
-                onUnspace()
-              }}
-            >
-              <Folder /> Turn into a folder
-            </Button>
-            <h3>Delete</h3>
-            <p className="muted small">Deletes the space with its notes; its decks stay, at the top of the sidebar.</p>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => {
-                setSettings(false)
-                onDelete()
-              }}
-            >
-              <Trash2 /> Delete space…
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      <SpaceSettingsDialog
+        open={settings}
+        name={name}
+        space={space}
+        defaults={defaults}
+        cards={cards}
+        due={due}
+        favorite={favorite}
+        onChange={onChange}
+        onFavorite={onFavorite}
+        onStudy={() => onStudyAll(allDecks.map((d) => d.id))}
+        onGraph={() => onGraph(allDecks.map((d) => d.id))}
+        onForget={() => setForgetting(true)}
+        onUnspace={onUnspace}
+        onDelete={onDelete}
+        onClose={() => setSettings(false)}
+      />
     </div>
   )
 }
