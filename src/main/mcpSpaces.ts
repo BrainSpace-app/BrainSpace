@@ -427,6 +427,20 @@ export function registerSpaceTools(
     }
   )
 
+  server.registerTool(
+    'list_files',
+    {
+      description: 'The files of a folder that are not notes (slides, PDFs, sheets, images) with their size, and whether its space shows each one.',
+      inputSchema: { folder: z.string().min(1) },
+      annotations: read.annotations
+    },
+    ({ folder }) => {
+      if (!folderExists(folder)) throw new Error(`There is no folder "${folder}"`)
+      const shown = new Set((spaces()[folder]?.groups ?? []).flatMap((g) => g.modules.flatMap((m) => (m.kind === 'file' ? [m.path] : []))))
+      return text(access.notes().files(folder).map((f) => ({ path: f.path, name: f.name, bytes: f.bytes, in_space: shown.has(f.path) })))
+    }
+  )
+
   server.registerTool('read_note', { description: "A note's text (Markdown).", inputSchema: { path: notePath }, annotations: read.annotations }, ({ path: p }) =>
     text({ path: p, text: access.notes().read(p) })
   )

@@ -152,3 +152,14 @@ it('leaves out the tool that reads files when asked to', () => {
   expect(only).not.toContain('add_files_to_folder')
   expect(only).toContain('get_space_defaults')
 })
+
+it('lists the files of a folder and whether its space shows them', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  const source = join(dir, 'slides.pdf')
+  writeFileSync(source, 'pdf')
+  call('add_files_to_folder', { folder: 'Math', sources: [source] })
+  expect(call('list_files', { folder: 'Math' }).items).toEqual([{ path: 'Math/slides.pdf', name: 'slides.pdf', bytes: 3, in_space: false }])
+  call('show_unsorted_in_space', { path: 'Math' })
+  expect(call('list_files', { folder: 'Math' }).items).toMatchObject([{ in_space: true }])
+})
