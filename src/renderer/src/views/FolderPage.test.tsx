@@ -320,7 +320,7 @@ it('puts a dragged note into a folder, and a note dropped on a deck into a new f
   expect(moveNote).toHaveBeenLastCalledWith('Spanish/Nouns.md', 'Spanish/Week 1/New folder')
 })
 
-it('clicks through the folders inside a folder module, and back', async () => {
+it('folds the folders inside a folder module open in place, and shut again', async () => {
   const notesDeep: NoteEntry[] = [
     {
       kind: 'folder',
@@ -339,9 +339,10 @@ it('clicks through the folders inside a folder module, and back', async () => {
   Object.assign((window as unknown as { api: object }).api, { noteTree: () => Promise.resolve(notesDeep) })
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] })
   expect(host.textContent).not.toContain('Hidden')
-  act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Extra')!.click())
+  act(() => button('Unfold Extra').click())
   expect(host.textContent).toContain('Hidden')
-  act(() => [...host.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.includes('Week 1'))!.click())
+  expect(host.textContent).toContain('Extra')
+  act(() => button('Fold Extra').click())
   expect(host.textContent).not.toContain('Hidden')
 })
 

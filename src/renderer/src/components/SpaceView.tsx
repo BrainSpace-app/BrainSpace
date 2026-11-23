@@ -1,6 +1,5 @@
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   Check,
   ChevronRight,
@@ -663,9 +662,108 @@ export function SpaceView({
     return { onContextMenu: (e: ReactMouseEvent<HTMLElement>): void => context.show(e, [[`Remove “${titleOf(m)}” from the space…`, () => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) }), true]]) }
   }
 
-  /** The folder each folder module shows now, when clicked through to one inside its own. */
-  const [browsing, setBrowsing] = useState<Record<string, string>>({})
-  const browse = (module: string, path: string): void => setBrowsing((now) => ({ ...now, [module]: path }))
+  /** The folders folded open inside folder modules. */
+  const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(new Set())
+  const toggleFolder = (path: string): void =>
+    setOpenFolders((now) => {
+      const next = new Set(now)
+      if (!next.delete(path)) next.add(path)
+      return next
+    })
+  /** The decks, folders, notes and files of a folder in a folder module; folders fold open in place. */
+  const folderList = (list: readonly ContentNode[], inPath: string): ReactNode => (
+    <>
+              {list.map((n) =>
+                n.kind === 'note' ? (
+                  <li key={n.entry.path}>
+                    <div
+                      className={`${styles.folderRow} ${over === `on:${n.entry.path}` ? styles.over : ''}`}
+                      {...carry({ kind: 'note', path: n.entry.path })}
+                      onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(n.entry.path)], trashItem(n.entry.path, 'note')])}
+                      {...landing(`on:${n.entry.path}`, (item) => combine(item, { kind: 'note', path: n.entry.path }, inPath))}
+                    >
+                      <span />
+                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={n.entry.path} onClick={() => onOpenNote(n.entry.path)}>
+                        <FileText /> <span>{n.entry.name}</span>
+                      </Button>
+                    </div>
+                  </li>
+                ) : (
+                  <li key={n.kind === 'deck' ? `d${n.deck.id}` : n.entry.path}>
+                    <div
+                      className={`${styles.folderRow} ${over === rowKey(n) ? styles.over : ''}`}
+                      {...carry(n.kind === 'deck' ? { kind: 'deck', id: n.deck.id } : { kind: 'folder', path: n.entry.path })}
+                      onContextMenu={(e) => {
+                        if (n.kind === 'deck') return
+                        notePoint(e)
+                        context.show(e, [...newMenu(n.entry.path), trashItem(n.entry.path, 'folder')])
+                      }}
+                      {...(n.kind === 'deck'
+                        ? landing(rowKey(n), (item) => combine(item, { kind: 'deck', id: n.deck.id }, inPath))
+                        : landing(rowKey(n), (item) => moveInto(item, n.entry.path)))}
+                    >
+                    {n.kind === 'deck' ? (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-expanded={openDecks.has(n.deck.id)}
+                        aria-label={openDecks.has(n.deck.id) ? `Hide the cards of ${n.deck.name}` : `Show the cards of ${n.deck.name}`}
+                        onClick={() => toggleDeck(n.deck.id)}
+                      >
+                        <ChevronRight className={openDecks.has(n.deck.id) ? styles.open : ''} />
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-expanded={openFolders.has(n.entry.path)}
+                        aria-label={openFolders.has(n.entry.path) ? `Fold ${n.entry.name}` : `Unfold ${n.entry.name}`}
+                        onClick={() => toggleFolder(n.entry.path)}
+                      >
+                        <ChevronRight className={openFolders.has(n.entry.path) ? styles.open : ''} />
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className={styles.folderDeck}
+                      title={n.kind === 'deck' ? n.deck.name : n.entry.path}
+                      onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : toggleFolder(n.entry.path))}
+                    >
+                      {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SquareDashedMousePointer /> : <Folder />}
+                      <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
+                    </Button>
+                    {studyButton(n)}
+                    <QueueCounts counts={n.kind === 'deck' ? n.deck.counts : folderStats(n.children).counts} />
+                    </div>
+                    {n.kind === 'deck' && openDecks.has(n.deck.id) && (
+                      <DeckCards deck={n.deck} decks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
+                    )}
+                    {n.kind === 'folder' && openFolders.has(n.entry.path) && <ul className={`${styles.folderDecks} ${styles.nested}`}>{folderList(n.children, n.entry.path)}</ul>}
+                  </li>
+                )
+              )}
+              {files
+                .filter((path) => parentPath(path) === inPath)
+                .map((path) => (
+                  <li key={path}>
+                    <div
+                      className={`${styles.folderRow} ${over === `on:${path}` ? styles.over : ''}`}
+                      {...carry({ kind: 'file', path })}
+                      {...landing(`on:${path}`, (item) => combine(item, { kind: 'file', path }, inPath))}
+                      onContextMenu={(e) =>
+                        context.show(e, [['Open', () => openFile(path)], ['Show in folder', () => void window.api.revealNote(path)], trashItem(path, 'file')])
+                      }
+                    >
+                      <span />
+                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={`${nameOf(path)}: double-click to open`} onDoubleClick={() => openFile(path)}>
+                        <span className={styles.rowFileIcon}>{fileIcon(path)}</span> <span>{path.split('/').at(-1)}</span>
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+    </>
+  )
 
   /** Moves a note, file or folder to the Trash and takes its modules out of the space; decks in it stay. */
   const trash = async (path: string): Promise<void> => {
@@ -732,11 +830,9 @@ export function SpaceView({
         )
       }
       case 'folder': {
-        // the folder the module shows now: its own, or one inside it that was clicked through to
-        const here = browsing[m.id] && isWithin(browsing[m.id], m.path) ? browsing[m.id] : m.path
-        const inner = findFolderNode(nodes, here) ?? findFolderNode(nodes, m.path)
+        const here = m.path
+        const inner = findFolderNode(nodes, here)
         if (!inner) return null
-        const trail = here === m.path ? [] : here.slice(m.path.length + 1).split('/')
         const counts = countContent(inner.children)
               return (
           <div
@@ -747,18 +843,6 @@ export function SpaceView({
               context.show(e, [...newMenu(here), trashItem(here, 'folder')])
             }}
           >
-            {trail.length > 0 && (
-              <nav className={styles.trail} aria-label="Where in the folder">
-                <Button variant="ghost" size="xs" onClick={() => browse(m.id, m.path)}>
-                  <ArrowLeft /> {nameOf(m.path)}
-                </Button>
-                {trail.map((part, i) => (
-                  <Button key={i} variant="ghost" size="xs" disabled={i === trail.length - 1} onClick={() => browse(m.id, [m.path, ...trail.slice(0, i + 1)].join('/'))}>
-                    › {part}
-                  </Button>
-                ))}
-              </nav>
-            )}
             <div className={styles.folderHead}>
               <span className="muted small">
                 {[counts.decks && plural(counts.decks, 'deck'), counts.notes && plural(counts.notes, 'note'), counts.folders && plural(counts.folders, 'folder')]
@@ -790,88 +874,7 @@ export function SpaceView({
                 </Button>
               </span>
             </div>
-            <ul className={styles.folderDecks}>
-              {inner.children.map((n) =>
-                n.kind === 'note' ? (
-                  <li key={n.entry.path}>
-                    <div
-                      className={`${styles.folderRow} ${over === `on:${n.entry.path}` ? styles.over : ''}`}
-                      {...carry({ kind: 'note', path: n.entry.path })}
-                      onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(n.entry.path)], trashItem(n.entry.path, 'note')])}
-                      {...landing(`on:${n.entry.path}`, (item) => combine(item, { kind: 'note', path: n.entry.path }, here))}
-                    >
-                      <span />
-                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={n.entry.path} onClick={() => onOpenNote(n.entry.path)}>
-                        <FileText /> <span>{n.entry.name}</span>
-                      </Button>
-                    </div>
-                  </li>
-                ) : (
-                  <li key={n.kind === 'deck' ? `d${n.deck.id}` : n.entry.path}>
-                    <div
-                      className={`${styles.folderRow} ${over === rowKey(n) ? styles.over : ''}`}
-                      {...carry(n.kind === 'deck' ? { kind: 'deck', id: n.deck.id } : { kind: 'folder', path: n.entry.path })}
-                      onContextMenu={(e) => {
-                        if (n.kind === 'deck') return
-                        notePoint(e)
-                        context.show(e, [...newMenu(n.entry.path), trashItem(n.entry.path, 'folder')])
-                      }}
-                      {...(n.kind === 'deck'
-                        ? landing(rowKey(n), (item) => combine(item, { kind: 'deck', id: n.deck.id }, here))
-                        : landing(rowKey(n), (item) => moveInto(item, n.entry.path)))}
-                    >
-                    {n.kind === 'deck' ? (
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-expanded={openDecks.has(n.deck.id)}
-                        aria-label={openDecks.has(n.deck.id) ? `Hide the cards of ${n.deck.name}` : `Show the cards of ${n.deck.name}`}
-                        onClick={() => toggleDeck(n.deck.id)}
-                      >
-                        <ChevronRight className={openDecks.has(n.deck.id) ? styles.open : ''} />
-                      </Button>
-                    ) : (
-                      <span />
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className={styles.folderDeck}
-                      title={n.kind === 'deck' ? n.deck.name : n.entry.path}
-                      onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : browse(m.id, n.entry.path))}
-                    >
-                      {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SquareDashedMousePointer /> : <Folder />}
-                      <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
-                    </Button>
-                    {studyButton(n)}
-                    <QueueCounts counts={n.kind === 'deck' ? n.deck.counts : folderStats(n.children).counts} />
-                    </div>
-                    {n.kind === 'deck' && openDecks.has(n.deck.id) && (
-                      <DeckCards deck={n.deck} decks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
-                    )}
-                  </li>
-                )
-              )}
-              {files
-                .filter((path) => parentPath(path) === here)
-                .map((path) => (
-                  <li key={path}>
-                    <div
-                      className={`${styles.folderRow} ${over === `on:${path}` ? styles.over : ''}`}
-                      {...carry({ kind: 'file', path })}
-                      {...landing(`on:${path}`, (item) => combine(item, { kind: 'file', path }, here))}
-                      onContextMenu={(e) =>
-                        context.show(e, [['Open', () => openFile(path)], ['Show in folder', () => void window.api.revealNote(path)], trashItem(path, 'file')])
-                      }
-                    >
-                      <span />
-                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={`${nameOf(path)}: double-click to open`} onDoubleClick={() => openFile(path)}>
-                        <span className={styles.rowFileIcon}>{fileIcon(path)}</span> <span>{path.split('/').at(-1)}</span>
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-            </ul>
+            <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>
           </div>
         )
       }
