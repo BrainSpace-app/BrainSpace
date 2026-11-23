@@ -408,3 +408,8 @@
   padding-left: 0.4rem;
   border-left: 1px solid var(--border);
 }
+
+/* the module that is being carried stays behind faded */
+.lifted {
+  opacity: 0.4;
+}

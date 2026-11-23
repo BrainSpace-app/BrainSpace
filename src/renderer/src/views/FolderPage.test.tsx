@@ -539,3 +539,56 @@ it('goes into the edit mode when something is added', async () => {
   await settle()
   expect(button('Done')).toBeDefined()
 })
+
+it('moves a note module into a folder row it is dragged onto, and makes a new folder from two modules', async () => {
+  const notesTwo: NoteEntry[] = [
+    {
+      kind: 'folder',
+      path: 'Spanish',
+      name: 'Spanish',
+      children: [
+        { kind: 'folder', path: 'Spanish/Week 1', name: 'Week 1', children: [{ kind: 'folder', path: 'Spanish/Week 1/Inner', name: 'Inner', children: [] }] },
+        { kind: 'note', path: 'Spanish/Nouns.md', name: 'Nouns' },
+        { kind: 'note', path: 'Spanish/Verbs.md', name: 'Verbs' }
+      ]
+    }
+  ]
+  const moveNote = vi.fn((path: string, folder: string) => Promise.resolve(`${folder}/${path.split('/').at(-1)}`))
+  const createNoteFolder = vi.fn((parent: string, name: string) => Promise.resolve(`${parent}/${name}`))
+  Object.assign((window as unknown as { api: object }).api, { noteTree: () => Promise.resolve(notesTwo), moveNote, createNoteFolder })
+  const space = await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      {
+        id: 'g',
+        title: 'Things',
+        collapsed: false,
+        modules: [
+          { id: 'week', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false },
+          { id: 'nouns', kind: 'note', path: 'Spanish/Nouns.md', w: 1, collapsed: false },
+          { id: 'verbs', kind: 'note', path: 'Spanish/Verbs.md', w: 1, collapsed: false }
+        ]
+      }
+    ]
+  })
+  const drop = async (target: Element, item: object): Promise<void> => {
+    for (const type of ['dragover', 'drop']) {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.assign(event, { dataTransfer: { types: ['application/x-brainspace-item'], getData: () => JSON.stringify(item), dropEffect: '' } })
+      act(() => {
+        target.dispatchEvent(event)
+      })
+    }
+    await settle()
+    await settle()
+  }
+  const row = [...host.querySelectorAll('[data-folder="Spanish/Week 1/Inner"]')][0]
+  await drop(row, { kind: 'note', path: 'Spanish/Nouns.md' })
+  expect(moveNote).toHaveBeenCalledWith('Spanish/Nouns.md', 'Spanish/Week 1/Inner')
+  expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['week', 'verbs'])
+
+  // two modules on each other: a folder called New folder takes the place of the one dropped on
+  await drop(host.querySelector('[data-module="verbs"]')!, { kind: 'note', path: 'Spanish/Nouns.md' })
+  expect(createNoteFolder).toHaveBeenCalledWith('Spanish', 'New folder')
+})

@@ -384,13 +384,21 @@ export function SpaceView({
 
   const CARRY = 'application/x-brainspace-item'
   const [over, setOver] = useState<string | null>(null)
+  /** The module being carried, drawn faded where it was. */
+  const [lifted, setLifted] = useState<string | null>(null)
   const carrying = (e: DragEvent): boolean => [...e.dataTransfer.types].includes(CARRY)
   const carry = (item: Carried) => ({
     draggable: true,
+    onDragEnd: (): void => setLifted(null),
     onDragStart: (e: DragEvent<HTMLElement>): void => {
       e.stopPropagation()
       e.dataTransfer.effectAllowed = 'copyMove'
       e.dataTransfer.setData(CARRY, JSON.stringify(item))
+      // the whole module, not just its body, hangs under the pointer
+      const module = e.currentTarget.closest<HTMLElement>('[data-module]') ?? e.currentTarget
+      const box = module.getBoundingClientRect()
+      e.dataTransfer.setDragImage(module, Math.min(e.clientX - box.left, box.width), Math.min(e.clientY - box.top, box.height))
+      setLifted(module.dataset.module ?? null)
       // out of the window onto the desktop or into a folder: Chromium-based views (Windows) take a download URL;
       // WebKit (macOS, Linux) does not, and "Show in folder" is the way there
       if (item.kind === 'note' || item.kind === 'file') {
@@ -424,11 +432,22 @@ export function SpaceView({
   }
   /** Puts a deck, note, file or folder into a folder. */
   const moveInto = async (item: Carried, into: string): Promise<Carried | null> => {
+    // what goes into a folder is shown in that folder's module from now on: its own module in the space goes
+    const own = (m: SpaceModule): boolean => (item.kind === 'deck' ? m.kind === 'deck' && m.deckId === item.id : 'path' in m && m.path === item.path)
+    const before = space
+    const hadModule = into !== folder && before.groups.some((g) => g.modules.some(own))
+    if (hadModule) onChange({ ...before, groups: before.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !own(m)) })) })
     try {
       if (item.kind === 'deck') await window.api.moveDeckToFolder(item.id, into)
       else {
-        if (item.path === into || isWithin(into, item.path)) return null
-        if (parentPath(item.path) === into) return item
+        if (item.path === into || isWithin(into, item.path)) {
+          if (hadModule) onChange(before)
+          return null
+        }
+        if (parentPath(item.path) === into) {
+          if (hadModule) onChange(before)
+          return item
+        }
         const to = await window.api.moveNote(item.path, into)
         onMoved(item.path, to)
         moved()
@@ -437,6 +456,7 @@ export function SpaceView({
       moved()
       return item
     } catch (e) {
+      if (hadModule) onChange(before)
       notify(e instanceof Error ? e.message : String(e), 'error')
       return null
     }
@@ -479,6 +499,19 @@ export function SpaceView({
       if (made === null) return
       await moveInto(target, made)
       await moveInto(item, made)
+      // in the space the new folder stands where the one dropped on was; the other one is in it now
+      const shows = (m: SpaceModule, what: Carried): boolean => (what.kind === 'deck' ? m.kind === 'deck' && m.deckId === what.id : 'path' in m && m.path === what.path)
+      const targetModule = space.groups.flatMap((g) => g.modules).find((m) => shows(m, target))
+      if (targetModule) {
+        const folderModule = { ...newModule({ kind: 'folder', path: made }), w: Math.max(targetModule.w, 2) }
+        onChange({
+          ...space,
+          groups: space.groups.map((g) => ({
+            ...g,
+            modules: g.modules.flatMap((m) => (m.id === targetModule.id ? [folderModule] : shows(m, item) ? [] : [m]))
+          }))
+        })
+      }
       notify(`Put both into “${made.split('/').at(-1)}”; rename it in the sidebar`)
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'error')
@@ -724,16 +757,18 @@ export function SpaceView({
 
   /** What a module of a deck, note, file or folder can do with things dragged around the space. */
   const moduleMoves = (m: SpaceModule) => {
+    const classes = (key: string): string => [over === key ? styles.over : '', lifted === m.id ? styles.lifted : ''].join(' ')
     if (m.kind === 'deck') {
       const where = decks.find((d) => d.id === m.deckId)?.folderPath ?? folder
-      return { className: over === `on:d${m.deckId}` ? styles.over : '', ...carry({ kind: 'deck', id: m.deckId }), ...landing(`on:d${m.deckId}`, (item) => combine(item, { kind: 'deck', id: m.deckId }, where)) }
+      return { className: classes(`on:d${m.deckId}`), ...carry({ kind: 'deck', id: m.deckId }), ...landing(`on:d${m.deckId}`, (item) => combine(item, { kind: 'deck', id: m.deckId }, where)) }
     }
     if (m.kind === 'note' || m.kind === 'file') {
       const target: Carried = { kind: m.kind, path: m.path }
-      return { className: over === `on:${m.path}` ? styles.over : '', ...carry(target), ...landing(`on:${m.path}`, (item) => combine(item, target, parentPath(m.path))) }
+      return { className: classes(`on:${m.path}`), ...carry(target), ...landing(`on:${m.path}`, (item) => combine(item, target, parentPath(m.path))) }
     }
-    if (m.kind === 'folder') return carry({ kind: 'folder', path: m.path })
-    return {}
+    // a folder module takes what is dropped on it, header too
+    if (m.kind === 'folder') return { className: classes(`in:${m.path}`), ...carry({ kind: 'folder', path: m.path }), ...landing(`in:${m.path}`, (item) => moveInto(item, m.path)) }
+    return { className: '' }
   }
 
   /** The right-click menu of a module, its heading too: what it is about can be opened, and deleted or taken out. */
@@ -1227,8 +1262,9 @@ export function SpaceView({
                   return (
                     <div
                       key={m.id}
-                      className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : ''].join(' ')}
                       data-module={m.id}
+                      {...(editing ? {} : moduleMoves(m))}
+                      className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : '', editing ? '' : moduleMoves(m).className].join(' ')}
                       onContextMenu={(e) => {
                         if (editing) return
                         notePoint(e)
@@ -1278,7 +1314,7 @@ export function SpaceView({
                         onDragEnd={endDrag}
                         dropProps={dropProps(m, group.id)}
                       >
-                        {editing ? body(m) : <div {...moduleMoves(m)}>{body(m)}</div>}
+                        {body(m)}
                       </DashboardBlock>
                     </div>
                   )
