@@ -381,3 +381,15 @@
 .folderRow[draggable='true'] {
   cursor: grab;
 }
+
+/* where a name is asked for: the point that was clicked */
+.anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+}
+
+.namePop {
+  display: grid;
+  gap: 0.5rem;
+}

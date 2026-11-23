@@ -26,7 +26,7 @@ import {
   PartyPopper,
   X
 } from 'lucide-react'
-import { useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { countContent, decksBelow, folderStats, type ContentNode } from '../../../shared/folders'
 import { notesChanged } from '../noteSession'
@@ -72,6 +72,7 @@ import {
   DropdownMenuTrigger
 } from './shadcn/dropdown-menu'
 import { Input } from './shadcn/input'
+import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './shadcn/sheet'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
@@ -440,7 +441,14 @@ export function SpaceView({
   ]
 
   /** A deck, folder or note being named, to be made inside a folder of the space. */
-  const [creating, setCreating] = useState<{ folder: string; kind: 'deck' | 'folder' | 'note'; name: string } | null>(null)
+  const [creating, setCreatingState] = useState<{ folder: string; kind: 'deck' | 'folder' | 'note'; name: string; x: number; y: number } | null>(null)
+  /** Where the pointer last was when a menu opened: the name is asked for there. */
+  const point = useRef({ x: 0, y: 0 })
+  const notePoint = (e: { clientX: number; clientY: number }): void => {
+    point.current = { x: e.clientX, y: e.clientY }
+  }
+  const setCreating = (next: { folder: string; kind: 'deck' | 'folder' | 'note'; name: string } | null): void =>
+    setCreatingState(next && { ...next, ...point.current })
   const createIn = async ({ folder: inFolder, kind, name }: { folder: string; kind: 'deck' | 'folder' | 'note'; name: string }): Promise<void> => {
     if (!name.trim()) return
     try {
@@ -636,7 +644,10 @@ export function SpaceView({
           <div
             className={`${styles.folder} ${over === `in:${m.path}` ? styles.over : ''}`}
             {...landing(`in:${m.path}`, (item) => moveInto(item, m.path))}
-            onContextMenu={(e) => context.show(e, newMenu(m.path))}
+            onContextMenu={(e) => {
+              notePoint(e)
+              context.show(e, newMenu(m.path))
+            }}
           >
             <div className={styles.folderHead}>
               <span className="muted small">
@@ -647,11 +658,12 @@ export function SpaceView({
               <span className={styles.folderActions}>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="xs" aria-label={`New in ${inner.entry.name}`}>
+                    <Button variant="outline" size="xs" aria-label={`New in ${inner.entry.name}`} onPointerDown={notePoint}>
                       <Plus /> New
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
+                  {/* the name is asked for in a popover, which keeps the focus */}
+                  <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
                     <DropdownMenuItem onSelect={() => setCreating({ folder: m.path, kind: 'deck', name: '' })}>
                       <Layers /> New deck
                     </DropdownMenuItem>
@@ -668,30 +680,6 @@ export function SpaceView({
                 </Button>
               </span>
             </div>
-            {creating?.folder === m.path && (
-              <form
-                className={styles.creating}
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void createIn(creating)
-                }}
-              >
-                <Input
-                  autoFocus
-                  value={creating.name}
-                  placeholder={`Name of the ${creating.kind}`}
-                  aria-label={`Name of the new ${creating.kind}`}
-                  onChange={(e) => setCreating({ ...creating, name: e.target.value })}
-                  onKeyDown={(e) => e.key === 'Escape' && setCreating(null)}
-                />
-                <Button type="submit" size="sm" disabled={!creating.name.trim()}>
-                  Create
-                </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => setCreating(null)}>
-                  Cancel
-                </Button>
-              </form>
-            )}
             <ul className={styles.folderDecks}>
               {inner.children.map((n) =>
                 n.kind === 'note' ? (
@@ -806,7 +794,9 @@ export function SpaceView({
     <div
       className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
       onContextMenu={(e) => {
-        if (!editing && !(e.target as HTMLElement).closest('input, textarea, [contenteditable]')) context.show(e, newMenu(folder))
+        if (editing || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
+        notePoint(e)
+        context.show(e, newMenu(folder))
       }}
       onDragOver={(e) => {
         if (!carriesFiles(e)) return
@@ -869,30 +859,6 @@ export function SpaceView({
         )}
       </div>
 
-      {creating?.folder === folder && (
-        <form
-          className={styles.creating}
-          onSubmit={(e) => {
-            e.preventDefault()
-            void createIn(creating)
-          }}
-        >
-          <Input
-            autoFocus
-            value={creating.name}
-            placeholder={`Name of the ${creating.kind}`}
-            aria-label={`Name of the new ${creating.kind}`}
-            onChange={(e) => setCreating({ ...creating, name: e.target.value })}
-            onKeyDown={(e) => e.key === 'Escape' && setCreating(null)}
-          />
-          <Button type="submit" size="sm" disabled={!creating.name.trim()}>
-            Create
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setCreating(null)}>
-            Cancel
-          </Button>
-        </form>
-      )}
 
       {groups.length === 0 && <p className={styles.empty}>An empty space. Choose “Edit space” to add groups and modules.</p>}
 
@@ -998,6 +964,37 @@ export function SpaceView({
           </Collapsible>
         )
       })}
+
+      <Popover open={creating !== null} onOpenChange={(open) => !open && setCreating(null)}>
+        <PopoverAnchor asChild>
+          <span className={styles.anchor} style={{ left: creating?.x ?? 0, top: creating?.y ?? 0 }} />
+        </PopoverAnchor>
+        <PopoverContent side="bottom" align="start">
+          {creating && (
+            <form
+              className={styles.namePop}
+              onSubmit={(e) => {
+                e.preventDefault()
+                void createIn(creating)
+              }}
+            >
+              <span className="small">
+                New {creating.kind} in “{nameOf(creating.folder)}”
+              </span>
+              <Input
+                autoFocus
+                value={creating.name}
+                placeholder={`Name of the ${creating.kind}`}
+                aria-label={`Name of the new ${creating.kind}`}
+                onChange={(e) => setCreatingState({ ...creating, name: e.target.value })}
+              />
+              <Button type="submit" size="sm" disabled={!creating.name.trim()}>
+                Create
+              </Button>
+            </form>
+          )}
+        </PopoverContent>
+      </Popover>
 
       <SpaceAddDialog
         open={adding !== null}

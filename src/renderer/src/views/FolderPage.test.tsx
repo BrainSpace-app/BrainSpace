@@ -259,7 +259,7 @@ it('makes a new folder from Add, and a new deck inside a folder module', async (
   await settle()
   act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.includes('New deck'))!.click())
   await settle()
-  const deckName = host.querySelector<HTMLInputElement>('input[aria-label="Name of the new deck"]')!
+  const deckName = document.querySelector<HTMLInputElement>('input[aria-label="Name of the new deck"]')!
   act(() => {
     Reflect.set(Object.getPrototypeOf(deckName) as object, 'value', 'Tenses', deckName)
     deckName.dispatchEvent(new Event('input', { bubbles: true }))
