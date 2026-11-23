@@ -480,3 +480,30 @@ describe('dropping into a space where the pointer is', () => {
     expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.id))).toEqual(['Spanish/Verbs.md', 'a', 'b'])
   })
 })
+
+it('shows a picture large when it is clicked, and a picture file too', async () => {
+  Object.assign((window as unknown as { api: object }).api, {
+    noteFiles: () => Promise.resolve([{ path: 'Spanish/Photo.jpg', name: 'Photo.jpg', bytes: 1 }])
+  })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      {
+        id: 'g',
+        title: 'Pictures',
+        collapsed: false,
+        modules: [
+          { id: 'i', kind: 'image', image: 'board.png', size: 'medium', w: 2, collapsed: false },
+          { id: 'p', kind: 'file', path: 'Spanish/Photo.jpg', w: 1, collapsed: false }
+        ]
+      }
+    ]
+  })
+  act(() => host.querySelector<HTMLImageElement>('img[src*="board.png"]')!.click())
+  expect(document.querySelector('[role="dialog"] img')?.getAttribute('src')).toContain('board.png')
+  act(() => document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')!.click())
+  await settle()
+  act(() => host.querySelector<HTMLElement>('[title^="Photo.jpg"]')!.click())
+  expect(document.querySelector('[role="dialog"] img')?.getAttribute('src')).toContain('Photo.jpg')
+})

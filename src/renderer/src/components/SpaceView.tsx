@@ -59,6 +59,7 @@ import { FieldInput } from './FieldInput'
 import { FolderStats } from './FolderStats'
 import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
+import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
 import { Markdown } from './Markdown'
 import { Button } from './shadcn/button'
@@ -868,7 +869,14 @@ export function SpaceView({
                       }
                     >
                       <span />
-                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={`${nameOf(path)}: double-click to open`} onDoubleClick={() => openFile(path)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className={styles.folderDeck}
+                        title={`${nameOf(path)}: double-click to open`}
+                        onClick={() => isPicture(path) && setViewing(path)}
+                        onDoubleClick={() => openFile(path)}
+                      >
                         <span className={styles.rowFileIcon}>{fileIcon(path)}</span> <span>{path.split('/').at(-1)}</span>
                       </Button>
                     </div>
@@ -890,6 +898,10 @@ export function SpaceView({
     }
   }
   const trashItem = (path: string, kind: 'note' | 'file' | 'folder'): MenuItem => [`Delete ${kind}…`, () => setTrashing({ path, kind }), true]
+
+  /** A picture file shown large, by its path. */
+  const [viewing, setViewing] = useState<string | null>(null)
+  const isPicture = (path: string): boolean => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(path)
 
   const openFile = (path: string): void => void window.api.openNoteFile(path).catch((e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'))
 
@@ -998,6 +1010,7 @@ export function SpaceView({
             role="button"
             tabIndex={0}
             title={`${m.path.split('/').at(-1)}: double-click to open`}
+            onClick={() => isPicture(m.path) && setViewing(m.path)}
             onDoubleClick={() => openFile(m.path)}
             onKeyDown={(e) => e.key === 'Enter' && openFile(m.path)}
             onContextMenu={(e) =>
@@ -1278,6 +1291,8 @@ export function SpaceView({
           </Collapsible>
         )
       })}
+
+      <ImageViewer src={viewing ? noteFileUrl(viewing) : null} title={viewing?.split('/').at(-1) ?? ''} onClose={() => setViewing(null)} />
 
       <Popover open={creating !== null} onOpenChange={(open) => !open && setCreating(null)}>
         <PopoverAnchor asChild>

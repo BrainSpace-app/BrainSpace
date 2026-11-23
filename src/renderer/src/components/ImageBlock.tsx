@@ -1,4 +1,5 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
+import { ImageViewer } from './ImageViewer'
 import { mediaUrl } from '../../../shared/api'
 import { readImage, shrinkImage } from '../images'
 import { useRun } from '../hooks'
@@ -23,6 +24,7 @@ export function ImageBlock({
   onChange: (patch: { image?: string; size?: ImageSize }) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
+  const [large, setLarge] = useState(false)
   const run = useRun(notify)
   const choose = (file: File): Promise<void> =>
     run(async () => {
@@ -32,7 +34,13 @@ export function ImageBlock({
   return (
     <div className="block-image">
       {image ? (
-        <img src={mediaUrl(image)} alt="" style={{ height: IMAGE_HEIGHTS[size] }} draggable={false} />
+        <img
+          src={mediaUrl(image)}
+          alt=""
+          style={{ height: IMAGE_HEIGHTS[size], cursor: editing ? undefined : 'zoom-in' }}
+          draggable={false}
+          onClick={() => !editing && setLarge(true)}
+        />
       ) : (
         editing && (
           <button className="block-image-empty" onClick={() => input.current?.click()} style={{ height: IMAGE_HEIGHTS[size] }}>
@@ -65,6 +73,7 @@ export function ImageBlock({
           />
         </div>
       )}
+      <ImageViewer src={large && image ? mediaUrl(image) : null} title="Image" onClose={() => setLarge(false)} />
     </div>
   )
 }
