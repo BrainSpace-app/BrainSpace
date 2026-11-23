@@ -442,6 +442,7 @@ it('has an internal server for plug-ins that starts on request, on its own port 
     expect(names).toContain('add_cards')
     expect(names).toContain('quiz_ask')
     expect(names).not.toContain('add_image')
+    expect(names).not.toContain('add_files_to_folder')
     expect(mcp.status().running).toBe(false)
     await client.close()
   } finally {

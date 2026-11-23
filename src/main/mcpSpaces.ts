@@ -1,10 +1,12 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { existsSync, statSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import type { ExternalChange } from '../shared/api'
 import { contentTree, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import {
+  DEFAULT_SPACE_DEFAULTS,
   SPACE_COLORS,
   SPACE_PATTERNS,
   generateSpace,
@@ -68,7 +70,8 @@ export function registerSpaceTools(
   server: Pick<McpServer, 'registerTool'>,
   service: Service,
   access: NotesAccess,
-  changed: (change: ExternalChange) => void
+  changed: (change: ExternalChange) => void,
+  { readFiles = true }: { readFiles?: boolean } = {}
 ): void {
   const spaces = (): Record<string, Space> => readSpaces(service.settings()[SPACES])
   const saveSpaces = (next: Record<string, Space>): void => service.setSetting(SPACES, next)
@@ -501,4 +504,51 @@ export function registerSpaceTools(
       return text({ deck_id, folder })
     }
   )
+
+  server.registerTool(
+    'get_space_defaults',
+    { description: 'What every new space starts with: color, pattern, and whether it is playful (pop-in, cheering statistics).', annotations: read.annotations },
+    () => text(readSpaceDefaults(service.settings()[DEFAULTS]))
+  )
+
+  server.registerTool(
+    'update_space_defaults',
+    {
+      description: 'Change what new spaces start with; spaces that exist keep theirs. Only what you give changes.',
+      inputSchema: { color: color.optional(), pattern: pattern.optional(), playful: z.boolean().optional() },
+      annotations: { idempotentHint: true }
+    },
+    ({ color: c, pattern: pt, playful }) => {
+      const now = readSpaceDefaults(service.settings()[DEFAULTS] ?? DEFAULT_SPACE_DEFAULTS)
+      const next = { color: c ?? now.color, pattern: pt ?? now.pattern, playful: playful ?? now.playful }
+      service.setSetting(DEFAULTS, next)
+      changed({ summary: 'Changed what new spaces start with' })
+      return text(next)
+    }
+  )
+
+  // reads files of this computer, so the assistant of a plug-in does not get it, as with add_image
+  if (readFiles)
+    server.registerTool(
+      'add_files_to_folder',
+      {
+        description:
+          'Copy files from this computer (absolute paths) into a folder of the notes folder; a taken name gets a number. With space: true the folder\'s space also gets a module for each file.',
+        inputSchema: { folder: z.string().min(1), sources: z.array(z.string()).min(1).max(50), space: z.boolean().optional() }
+      },
+      ({ folder, sources, space }) => {
+        if (!folderExists(folder)) throw new Error(`There is no folder "${folder}"`)
+        for (const source of sources) {
+          if (!isAbsolute(source) || !existsSync(source) || !statSync(source).isFile()) throw new Error(`Not a file on this computer: ${source}`)
+        }
+        const paths = access.notes().addFiles(folder, sources)
+        if (space && spaces()[folder])
+          edit(folder, `Added ${paths.length} file${paths.length === 1 ? '' : 's'} to "${folder}"`, (s) => ({
+            ...s,
+            groups: [...s.groups, newGroup('Files', paths.map((path) => newModule({ kind: 'file', path })))]
+          }))
+        else changed({ summary: `Added ${paths.length} file${paths.length === 1 ? '' : 's'} to "${folder}"` })
+        return text({ paths })
+      }
+    )
 }

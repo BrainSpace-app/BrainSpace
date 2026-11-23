@@ -128,7 +128,7 @@ export const cardGuide = (service: Service): string =>
 function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess): McpServer {
   const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
   registerTools(server, service, media, changed, { addImage })
-  if (notes) registerSpaceTools(server, service, notes, changed)
+  if (notes) registerSpaceTools(server, service, notes, changed, { readFiles: addImage })
   registerPluginTools(server, plugins, new Set(MCP_TOOLS.map((t) => t.name)))
   registerResourcesAndPrompts(server, service)
   return server

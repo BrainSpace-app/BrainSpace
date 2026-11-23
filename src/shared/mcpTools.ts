@@ -44,6 +44,9 @@ export const MCP_TOOLS = [
   { name: 'rename_item', description: 'Rename a note or folder; spaces and links follow.' },
   { name: 'move_item', description: 'Move a note or folder; spaces and links follow.' },
   { name: 'delete_item', description: 'Move a note, file or folder to the Trash, with its space.' },
+  { name: 'get_space_defaults', description: 'What new spaces start with.' },
+  { name: 'update_space_defaults', description: 'Change what new spaces start with.' },
+  { name: 'add_files_to_folder', description: 'Copy files from this computer into a folder, and show them in its space.' },
   { name: 'file_deck', description: 'File a deck in a folder, or take it out.' }
 ] as const
 

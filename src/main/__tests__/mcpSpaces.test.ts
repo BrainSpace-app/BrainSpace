@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -125,4 +125,30 @@ it('reads, writes and creates notes', () => {
   expect(call('write_note', { path: 'Math/Intro.md', text: '# Hello' })).toEqual({ path: 'Math/Intro.md', written: true })
   expect(call('read_note', { path: 'Math/Intro.md' })).toEqual({ path: 'Math/Intro.md', text: '# Hello' })
   expect(JSON.stringify(call('list_notes'))).toContain('Intro')
+})
+
+it('copies files from this computer into a folder and shows them in its space', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  const source = join(dir, 'slides.pdf')
+  writeFileSync(source, 'pdf')
+  expect(call('add_files_to_folder', { folder: 'Math', sources: [source], space: true })).toEqual({ paths: ['Math/slides.pdf'] })
+  expect(groupsOf('Math')[0]).toMatchObject({ title: 'Files', modules: [{ kind: 'file' }] })
+  expect(() => call('add_files_to_folder', { folder: 'Math', sources: ['relative.pdf'] })).toThrow('Not a file')
+  expect(() => call('add_files_to_folder', { folder: 'Nope', sources: [source] })).toThrow('no folder')
+})
+
+it('reads and changes what new spaces start with', () => {
+  expect(call('get_space_defaults')).toMatchObject({ color: 'sky', pattern: 'dots', playful: true })
+  call('update_space_defaults', { color: 'sun', playful: false })
+  expect(call('get_space_defaults')).toEqual({ color: 'sun', pattern: 'dots', playful: false })
+  notes.createFolder('', 'Math')
+  expect(call('create_space', { path: 'Math', empty: true })).toMatchObject({ color: 'sun', pattern: 'dots' })
+})
+
+it('leaves out the tool that reads files when asked to', () => {
+  const only: string[] = []
+  registerSpaceTools({ registerTool: ((name: string) => void only.push(name)) as never }, service, { notes: () => notes, trash: () => true }, () => {}, { readFiles: false })
+  expect(only).not.toContain('add_files_to_folder')
+  expect(only).toContain('get_space_defaults')
 })
