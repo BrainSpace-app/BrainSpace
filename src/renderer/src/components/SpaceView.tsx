@@ -638,6 +638,21 @@ export function SpaceView({
   }
   /** Where dropped files would go, shown while they are dragged over the space. */
   const [filesAt, setFilesAt] = useState<{ group?: string; before?: string } | null>(null)
+  // whichever way a drag ends (dropped anywhere, cancelled, left the window), its marks go
+  useEffect(() => {
+    const clear = (): void => {
+      setFilesAt(null)
+      setDropping(false)
+      setOver(null)
+      setLifted(null)
+    }
+    window.addEventListener('dragend', clear, true)
+    window.addEventListener('drop', clear, true)
+    return () => {
+      window.removeEventListener('dragend', clear, true)
+      window.removeEventListener('drop', clear, true)
+    }
+  }, [])
 
   /** Writes a dropped file into a folder of the notes folder; returns its path. */
   const writeFile = async (into: string, file: File): Promise<string> => {

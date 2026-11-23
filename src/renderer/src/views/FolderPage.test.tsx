@@ -592,3 +592,23 @@ it('moves a note module into a folder row it is dragged onto, and makes a new fo
   await drop(host.querySelector('[data-module="verbs"]')!, { kind: 'note', path: 'Spanish/Nouns.md' })
   expect(createNoteFolder).toHaveBeenCalledWith('Spanish', 'New folder')
 })
+
+it('takes the insert mark away when a drag ends, however it ends', async () => {
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [{ id: 'a', kind: 'text', html: '<p>A</p>', w: 1, collapsed: false }] }]
+  })
+  const module = host.querySelector('[data-module="a"]')!
+  Object.assign(module, { getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100, width: 100, height: 100, x: 0, y: 0 }) })
+  const over = new MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 10, clientY: 50 })
+  Object.assign(over, { dataTransfer: { types: ['Files'], items: [], files: [], dropEffect: '' } })
+  act(() => {
+    module.dispatchEvent(over)
+  })
+  expect(host.querySelector('[class*="drop-before"]')).not.toBeNull()
+  act(() => {
+    window.dispatchEvent(new Event('dragend'))
+  })
+  expect(host.querySelector('[class*="drop-before"]')).toBeNull()
+})
