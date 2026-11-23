@@ -8,6 +8,8 @@ once there are enough of them (it can be switched off in Settings).
 
 - Nested decks, daily study limits, keyboard shortcuts, tags, search and statistics
 - Customizable deck dashboards and a rich text editor with formulas, code, tables and images
+- Spaces: a folder made into a page for a subject, with its decks, Markdown notes, slides and other files in groups
+  of modules, its own icon and background, and undo for its changes ([help](docs/help/spaces.md))
 - Card types: a card can also be studied as multiple choice, true/false, matching, cloze, ordering, typed answer or reversed (back to front),
   written by hand or suggested by an AI plug-in, with typed answers optionally checked by it
 - Share decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)); on macOS they open with a double-click
