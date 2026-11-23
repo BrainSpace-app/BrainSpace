@@ -47,7 +47,8 @@ beforeEach(() => {
     readNote: () => Promise.resolve('# Nouns'),
     createNote: (folder: string, name: string) => Promise.resolve(`${folder}/${name}.md`),
     noteFiles: () => Promise.resolve([{ path: 'Spanish/Slides 1.pdf', name: 'Slides 1.pdf', bytes: 10 }]),
-    addNoteFiles: () => Promise.resolve(['Spanish/Week 2.pptx'])
+    addNoteFiles: () => Promise.resolve(['Spanish/Week 2.pptx']),
+    setSetting: () => Promise.resolve()
   }
   host = document.createElement('div')
   document.body.append(host)
@@ -506,4 +507,15 @@ it('shows a picture large when it is clicked, and a picture file too', async () 
   await settle()
   act(() => host.querySelector<HTMLElement>('[title^="Photo.jpg"]')!.click())
   expect(document.querySelector('[role="dialog"] img')?.getAttribute('src')).toContain('Photo.jpg')
+})
+
+it('keeps which folders of a folder module are open in the settings', async () => {
+  const setSetting = vi.fn(() => Promise.resolve())
+  const notesDeep: NoteEntry[] = [
+    { kind: 'folder', path: 'Spanish', name: 'Spanish', children: [{ kind: 'folder', path: 'Spanish/Week 1', name: 'Week 1', children: [{ kind: 'folder', path: 'Spanish/Week 1/Kept', name: 'Kept', children: [] }] }] }
+  ]
+  Object.assign((window as unknown as { api: object }).api, { noteTree: () => Promise.resolve(notesDeep), setSetting })
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] })
+  act(() => button('Unfold Kept').click())
+  expect(setSetting).toHaveBeenCalledWith('spaceOpenFolders', expect.arrayContaining(['Spanish/Week 1/Kept']))
 })

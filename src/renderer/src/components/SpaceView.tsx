@@ -28,6 +28,7 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'rea
 import { noteFileUrl, type DeckInfo } from '../../../shared/api'
 import { countContent, decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
 import { notesChanged } from '../noteSession'
+import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { isWithin, parentPath } from '../../../shared/notes'
 import { useContextMenu, type MenuItem } from './RowMenu'
@@ -307,13 +308,11 @@ export function SpaceView({
   /** A note, file or folder asked about before it goes to the Trash. */
   const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module' | 'group'; id: string; title: string } | null>(null)
   /** The decks of folder modules folded open to show their cards. */
-  const [openDecks, setOpenDecks] = useState<ReadonlySet<number>>(new Set())
-  const toggleDeck = (id: number): void =>
-    setOpenDecks((now) => {
-      const next = new Set(now)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
+  const [openDeckList, setOpenDecks] = useSetting('spaceOpenDecks', (stored: unknown): number[] =>
+    Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : []
+  )
+  const openDecks = new Set(openDeckList)
+  const toggleDeck = (id: number): void => setOpenDecks((now) => (now.includes(id) ? now.filter((d) => d !== id) : [...now, id]))
   const allDecks = decksBelow(nodes)
   const due = allDecks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
   const cards = allDecks.reduce((n, d) => n + d.total, 0)
@@ -766,13 +765,12 @@ export function SpaceView({
   }
 
   /** The folders folded open inside folder modules. */
-  const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(new Set())
-  const toggleFolder = (path: string): void =>
-    setOpenFolders((now) => {
-      const next = new Set(now)
-      if (!next.delete(path)) next.add(path)
-      return next
-    })
+  // kept in the settings, so a space opens as it was left
+  const [openFolderList, setOpenFolders] = useSetting('spaceOpenFolders', (stored: unknown): string[] =>
+    Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
+  )
+  const openFolders = new Set(openFolderList)
+  const toggleFolder = (path: string): void => setOpenFolders((now) => (now.includes(path) ? now.filter((p) => p !== path) : [...now, path]))
   /** The decks, folders, notes and files of a folder in a folder module; folders fold open in place. */
   const folderList = (list: readonly ContentNode[], inPath: string): ReactNode => (
     <>
