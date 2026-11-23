@@ -27,11 +27,16 @@ export interface SyncTransport {
   watch?(onChange: () => void): () => void
 }
 
-/** The image files on this device, by name (the app's MediaStore). */
+/**
+ * The image files on this device, by name: the desktop's MediaStore, or the mobile app's folder, which only the window
+ * reaches (so reading and writing may answer later, and `has` knows the names read by the last `refresh`).
+ */
 export interface SyncMedia {
   has(name: string): boolean
-  read(name: string): Uint8Array | null
-  write(name: string, data: Uint8Array): void
+  read(name: string): Uint8Array | null | Promise<Uint8Array | null>
+  write(name: string, data: Uint8Array): void | Promise<void>
+  /** Reads again which files there are; called before the images are looked at. */
+  refresh?(): Promise<void>
 }
 
 const hex = (data: ArrayBuffer): string => [...new Uint8Array(data)].map((b) => b.toString(16).padStart(2, '0')).join('')
