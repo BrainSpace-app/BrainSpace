@@ -399,7 +399,7 @@ export function SpaceView({
       }
     }
   })
-  const landing = (key: string, land: (item: Carried) => Promise<void>) => ({
+  const landing = (key: string, land: (item: Carried) => Promise<unknown>) => ({
     onDragOver: (e: DragEvent<HTMLElement>): void => {
       if (!carrying(e)) return
       e.preventDefault()
@@ -424,17 +424,46 @@ export function SpaceView({
     setFilesVersion((v) => v + 1)
   }
   /** Puts a deck, note, file or folder into a folder. */
-  const moveInto = async (item: Carried, into: string): Promise<void> => {
+  const moveInto = async (item: Carried, into: string): Promise<Carried | null> => {
     try {
       if (item.kind === 'deck') await window.api.moveDeckToFolder(item.id, into)
       else {
-        if (item.path === into || isWithin(into, item.path) || parentPath(item.path) === into) return
-        onMoved(item.path, await window.api.moveNote(item.path, into))
+        if (item.path === into || isWithin(into, item.path)) return null
+        if (parentPath(item.path) === into) return item
+        const to = await window.api.moveNote(item.path, into)
+        onMoved(item.path, to)
+        moved()
+        return { ...item, path: to }
       }
       moved()
+      return item
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'error')
+      return null
     }
+  }
+  /**
+   * Something dragged out of a folder onto the space: it moves into the space's own folder and gets a module where
+   * it was dropped; one that has a module in the space already is only moved there.
+   */
+  const placeInSpace = async (item: Carried, place: { group?: string; before?: string }): Promise<void> => {
+    const shows = (m: SpaceModule): boolean => (item.kind === 'deck' ? m.kind === 'deck' && m.deckId === item.id : 'path' in m && m.path === item.path)
+    const existing = space.groups.flatMap((g) => g.modules).find(shows)
+    if (existing && place.group) {
+      onChange(moveModule(space, existing.id, { group: place.group, before: place.before }))
+      return
+    }
+    const here = await moveInto(item, folder)
+    if (!here || !place.group) return
+    const module = newModule(here.kind === 'deck' ? { kind: 'deck', deckId: here.id } : { kind: here.kind, path: here.path })
+    onChange({
+      ...space,
+      groups: space.groups.map((g) => {
+        if (g.id !== place.group) return g
+        const at = place.before ? g.modules.findIndex((m) => m.id === place.before) : -1
+        return { ...g, modules: at < 0 ? [...g.modules, module] : [...g.modules.slice(0, at), module, ...g.modules.slice(at)] }
+      })
+    })
   }
   /** Puts two things into a new folder next to the one they were dropped on. */
   const combine = async (item: Carried, target: Carried, where: string): Promise<void> => {
@@ -559,6 +588,25 @@ export function SpaceView({
   /** Files dragged in from the computer: written into the space's folder, each a module of the group it landed on. */
   const [dropping, setDropping] = useState(false)
   const carriesFiles = (e: DragEvent): boolean => !dragged && [...e.dataTransfer.types].includes('Files')
+  /**
+   * Where a drop at the pointer goes: into the folder under it, or into the group under it, before the module the
+   * pointer is ahead of (left of the middle of a module in its row, or above a row), else at the group's end.
+   */
+  const dropPlace = (target: HTMLElement, x: number, y: number): { into?: string; group?: string; before?: string } => {
+    const into = target.closest<HTMLElement>('[data-folder]')?.dataset.folder
+    if (into !== undefined) return { into }
+    const groupEl = target.closest<HTMLElement>('[data-group]')
+    const group = groupEl?.dataset.group
+    if (!groupEl || !group || group === UNSORTED) return {}
+    for (const el of groupEl.querySelectorAll<HTMLElement>('[data-module]')) {
+      const box = el.getBoundingClientRect()
+      if (y < box.top || (y <= box.bottom && x < box.left + box.width / 2)) return { group, before: el.dataset.module }
+    }
+    return { group }
+  }
+  /** Where dropped files would go, shown while they are dragged over the space. */
+  const [filesAt, setFilesAt] = useState<{ group?: string; before?: string } | null>(null)
+
   /** Writes a dropped file into a folder of the notes folder; returns its path. */
   const writeFile = async (into: string, file: File): Promise<string> => {
     const bytes = new Uint8Array(await file.arrayBuffer())
@@ -586,7 +634,30 @@ export function SpaceView({
    * What was dropped from the computer: pictures become image modules, folders come in with all that is in them,
    * Markdown files become notes, and other files stay files, each in the space's folder and a module of the group.
    */
-  const dropFiles = async (dropped: { file: File | null; entry: FileSystemEntry | null }[], group?: string): Promise<void> => {
+  const dropFiles = async (
+    dropped: { file: File | null; entry: FileSystemEntry | null }[],
+    place: { group?: string; before?: string; into?: string }
+  ): Promise<void> => {
+    // dropped on a folder: everything goes into it, pictures too, and shows there
+    if (place.into !== undefined) {
+      let added = 0
+      for (const { file, entry } of dropped) {
+        try {
+          if (entry?.isDirectory) await writeFolder(place.into, entry as FileSystemDirectoryEntry)
+          else if (file) await writeFile(place.into, file)
+          else continue
+          added++
+        } catch (e) {
+          notify(`${entry?.name ?? file?.name ?? ''}: ${e instanceof Error ? e.message : String(e)}`, 'error')
+        }
+      }
+      if (!added) return
+      setFilesVersion((v) => v + 1)
+      notesChanged()
+      notify(`Put ${added === 1 ? 'it' : `${added} things`} into “${nameOf(place.into)}”`)
+      return
+    }
+    const group = place.group
     const modules: SpaceModule[] = []
     let notes = false
     for (const { file, entry } of dropped) {
@@ -612,7 +683,12 @@ export function SpaceView({
     setFilesVersion((v) => v + 1)
     if (notes) notesChanged()
     const target = group ? { space, id: group } : firstGroup()
-    onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: [...g.modules, ...modules] } : g)) })
+    // in between the modules where it was dropped, else at the end of the group
+    const insert = (list: SpaceModule[]): SpaceModule[] => {
+      const at = place.before ? list.findIndex((m) => m.id === place.before) : -1
+      return at < 0 ? [...list, ...modules] : [...list.slice(0, at), ...modules, ...list.slice(at)]
+    }
+    onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: insert(g.modules) } : g)) })
     notify(modules.length === 1 ? `Added it to the space` : `Added ${modules.length} things to the space`)
   }
 
@@ -718,6 +794,7 @@ export function SpaceView({
                   <li key={n.kind === 'deck' ? `d${n.deck.id}` : n.entry.path}>
                     <div
                       className={`${styles.folderRow} ${over === rowKey(n) ? styles.over : ''}`}
+                      data-folder={n.kind === 'folder' ? n.entry.path : undefined}
                       {...carry(n.kind === 'deck' ? { kind: 'deck', id: n.deck.id } : { kind: 'folder', path: n.entry.path })}
                       onContextMenu={(e) => {
                         notePoint(e)
@@ -872,6 +949,7 @@ export function SpaceView({
               return (
           <div
             className={`${styles.folder} ${over === `in:${here}` ? styles.over : ''}`}
+            data-folder={here}
             {...landing(`in:${here}`, (item) => moveInto(item, here))}
             onContextMenu={(e) => {
               notePoint(e)
@@ -981,24 +1059,38 @@ export function SpaceView({
         context.show(e, newMenu(folder))
       }}
       onDragOver={(e) => {
-        if (!carriesFiles(e)) return
+        const files = carriesFiles(e)
+        if (!files && !carrying(e)) return
         e.preventDefault()
-        e.dataTransfer.dropEffect = 'copy'
-        setDropping(true)
+        e.dataTransfer.dropEffect = files ? 'copy' : 'move'
+        if (files) setDropping(true)
+        const place = dropPlace(e.target as HTMLElement, e.clientX, e.clientY)
+        const next = place.into !== undefined || !place.group ? null : { group: place.group, before: place.before }
+        if (next?.group !== filesAt?.group || next?.before !== filesAt?.before) setFilesAt(next)
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false)
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return
+        setDropping(false)
+        setFilesAt(null)
       }}
       onDrop={(e) => {
+        if (carrying(e)) {
+          e.preventDefault()
+          setFilesAt(null)
+          const place = dropPlace(e.target as HTMLElement, e.clientX, e.clientY)
+          if (place.into === undefined) void placeInSpace(JSON.parse(e.dataTransfer.getData(CARRY)) as Carried, place)
+          return
+        }
         if (!carriesFiles(e)) return
         e.preventDefault()
         setDropping(false)
-        const group = (e.target as HTMLElement).closest<HTMLElement>('[data-group]')?.dataset.group
+        setFilesAt(null)
+        const place = dropPlace(e.target as HTMLElement, e.clientX, e.clientY)
         // the entries can only be read while the drop is handled
         const dropped = [...e.dataTransfer.items]
           .filter((item) => item.kind === 'file')
           .map((item) => ({ file: item.getAsFile(), entry: item.webkitGetAsEntry() }))
-        void dropFiles(dropped.length ? dropped : [...e.dataTransfer.files].map((file) => ({ file, entry: null })), group && group !== UNSORTED ? group : undefined)
+        void dropFiles(dropped.length ? dropped : [...e.dataTransfer.files].map((file) => ({ file, entry: null })), place)
       }}
     >
       {dropping && <p className={styles.dropHint}>Drop to put it into this space</p>}
@@ -1126,6 +1218,7 @@ export function SpaceView({
                     <div
                       key={m.id}
                       className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : ''].join(' ')}
+                      data-module={m.id}
                       onContextMenu={(e) => {
                         if (editing) return
                         notePoint(e)
@@ -1158,7 +1251,17 @@ export function SpaceView({
                         bare={stored && (m.kind === 'image' || m.kind === 'deck' || m.kind === 'file')}
                         editing={editing && stored}
                         dragging={dragged === m.id}
-                        drop={drop?.id === m.id ? (drop.after ? 'after' : 'before') : null}
+                        drop={
+                          drop?.id === m.id
+                            ? drop.after
+                              ? 'after'
+                              : 'before'
+                            : filesAt?.group === group.id && filesAt.before === m.id
+                              ? 'before'
+                              : filesAt?.group === group.id && !filesAt.before && m.id === group.modules.filter(present).at(-1)?.id
+                                ? 'after'
+                                : null
+                        }
                         onChange={(patch) => changeModule(m.id, patch as Partial<SpaceModule>)}
                         onRemove={() => removeModule(m.id)}
                         onDragStart={() => setDragged(m.id)}

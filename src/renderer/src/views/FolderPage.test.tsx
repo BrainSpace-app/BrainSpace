@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
@@ -420,4 +420,63 @@ it('offers to delete a note from the right-click menu on its heading', async () 
   const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].map((b) => b.textContent)
   expect(items).toContain('Delete note…')
   expect(items).not.toContain('New deck')
+})
+
+describe('dropping into a space where the pointer is', () => {
+  const placed = (el: Element, left: number): void => {
+    Object.assign(el, { getBoundingClientRect: () => ({ left, right: left + 100, top: 0, bottom: 100, width: 100, height: 100, x: left, y: 0 }) })
+  }
+  const dropAt = async (target: Element, x: number, dataTransfer: object): Promise<void> => {
+    for (const type of ['dragover', 'drop']) {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 50 })
+      Object.assign(event, { dataTransfer })
+      act(() => {
+        target.dispatchEvent(event)
+      })
+    }
+    await settle()
+    await settle()
+  }
+  const twoTexts = (): Space => ({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      {
+        id: 'g',
+        title: 'Things',
+        collapsed: false,
+        modules: [
+          { id: 'a', kind: 'text', html: '<p>A</p>', w: 1, collapsed: false },
+          { id: 'b', kind: 'text', html: '<p>B</p>', w: 1, collapsed: false }
+        ]
+      }
+    ]
+  })
+
+  it('puts a dropped file in between the modules it lands between', async () => {
+    Object.assign((window as unknown as { api: object }).api, { saveNoteFile: (_f: string, name: string) => Promise.resolve(`Spanish/${name}`) })
+    const space = await withSpace(twoTexts())
+    const [a, b] = [...host.querySelectorAll('[data-module]')]
+    placed(a, 0)
+    placed(b, 200)
+    const file = new File(['x'], 'Week 3.pdf', { type: 'application/pdf' })
+    await dropAt(host.querySelector('[data-group="g"]')!, 150, { types: ['Files'], items: [], files: [file], dropEffect: '' })
+    expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.id))).toEqual(['a', 'Spanish/Week 3.pdf', 'b'])
+  })
+
+  it('takes something out of a folder onto the space, where it is dropped', async () => {
+    const moveNote = vi.fn((path: string, folder: string) => Promise.resolve(`${folder}/${path.split('/').at(-1)}`))
+    Object.assign((window as unknown as { api: object }).api, { moveNote })
+    const space = await withSpace(twoTexts())
+    const [a, b] = [...host.querySelectorAll('[data-module]')]
+    placed(a, 0)
+    placed(b, 200)
+    await dropAt(host.querySelector('[data-group="g"]')!, 20, {
+      types: ['application/x-brainspace-item'],
+      getData: () => JSON.stringify({ kind: 'note', path: 'Spanish/Week 1/Verbs.md' }),
+      dropEffect: ''
+    })
+    expect(moveNote).toHaveBeenCalledWith('Spanish/Week 1/Verbs.md', 'Spanish')
+    expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.id))).toEqual(['Spanish/Verbs.md', 'a', 'b'])
+  })
 })
