@@ -98,7 +98,7 @@ beforeEach(() => {
       for (const p of [...files.keys()]) if (isWithin(p, path)) files.delete(p)
       for (const p of [...folders]) if (isWithin(p, path)) folders.delete(p)
       decks = decks.map((d) => (d.folderPath && isWithin(d.folderPath, path) ? { ...d, folderPath: null } : d))
-      return Promise.resolve()
+      return Promise.resolve(null)
     },
     createDeck: (name, parentId) => {
       const made = makeDeck(nextId++, name, parentId)

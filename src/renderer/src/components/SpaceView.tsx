@@ -1134,15 +1134,34 @@ export function SpaceView({
   )
 
   /** Moves a note, file or folder to the Trash and takes its modules out of the space; decks in it stay. */
+  /**
+   * Moves a note, file or folder to the Trash and takes its modules out of the space, as one step of the undo
+   * history: undo puts it back out of the Trash with its decks and modules where the system said where it went
+   * (macOS), and elsewhere stops there, saying that it is in the Trash, rather than take back something older.
+   */
   const trash = async (path: string): Promise<void> => {
     setLeaving((now) => [...now, path])
+    const name = path.split('/').at(-1) ?? path
+    const decksInside = decks.flatMap((d) => (typeof d.folderPath === 'string' && isWithin(d.folderPath, path) ? [{ id: d.id, folder: d.folderPath }] : []))
     try {
-      await window.api.deleteNote(path)
-      const now = known.current
-      change({ ...now, groups: now.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !('path' in m) || !isWithin(m.path, path)) })) }, false)
-      onMoved(path, null)
-      moved()
-      notify(`Moved “${path.split('/').at(-1)}” to the Trash`)
+      await asOneStep(
+        () => `Moved “${name}” to the Trash`,
+        async (also) => {
+          const token = await window.api.deleteNote(path)
+          also(async () => {
+            if (typeof token !== 'number') throw new Error(`“${name}” is in the Trash: put it back from there`)
+            await window.api.restoreNote(token)
+            for (const deck of decksInside) await window.api.moveDeckToFolder(deck.id, deck.folder)
+            setLeaving((now) => now.filter((gone) => gone !== path))
+            moved()
+          })
+          const now = known.current
+          change({ ...now, groups: now.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !('path' in m) || !isWithin(m.path, path)) })) })
+          onMoved(path, null)
+          moved()
+          notify(`Moved “${name}” to the Trash`)
+        }
+      )
     } catch (e) {
       setLeaving((now) => now.filter((gone) => gone !== path))
       notify(e instanceof Error ? e.message : String(e), 'error')

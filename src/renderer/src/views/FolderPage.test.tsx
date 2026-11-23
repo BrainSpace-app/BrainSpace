@@ -948,6 +948,28 @@ describe('undo', () => {
     expect(button('Collapse Week 1')).toBeDefined()
   })
 
+  it('puts a deleted file back out of the Trash, with its module', async () => {
+    const deleteNote = vi.fn(() => Promise.resolve(7))
+    const restoreNote = vi.fn(() => Promise.resolve('Spanish/Slides 1.pdf'))
+    Object.assign((window as unknown as { api: object }).api, { deleteNote, restoreNote })
+    const space = await withSpace({
+      color: 'sky',
+      pattern: 'dots',
+      groups: [{ id: 'g', title: 'Slides', collapsed: false, modules: [{ id: 'x', kind: 'file', path: 'Spanish/Slides 1.pdf', w: 1, collapsed: false }] }]
+    })
+    act(() => {
+      host.querySelector<HTMLElement>('[title^="Slides 1.pdf"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
+    })
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === 'Delete file…')!.click())
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Delete')!.click())
+    await settle()
+    expect(space.get()!.groups[0].modules).toEqual([])
+    expect(undoButton().title).toContain('Moved “Slides 1.pdf” to the Trash')
+    await undo()
+    expect(restoreNote).toHaveBeenCalledWith(7)
+    expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['x'])
+  })
+
   it('moves a note back out of the folder it was dragged into, and its module comes back', async () => {
     const moveNote = vi.fn((path: string, folder: string) => Promise.resolve(`${folder}/${path.split('/').at(-1)}`))
     Object.assign((window as unknown as { api: object }).api, { moveNote })

@@ -164,6 +164,7 @@ export const api: BrainSpaceApi = {
   searchNotes: call('notes:search'),
   saveNoteImage: call('notes:saveImage'),
   deleteNote: call('notes:delete'),
+  restoreNote: call('notes:restore'),
   revealNote: call('notes:reveal'),
 
   onPluginsChanged: on<void>('plugins:changed'),

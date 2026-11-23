@@ -5,6 +5,7 @@ import { Utils } from 'electrobun/main'
 import { Notes } from './notes'
 import { systemIcons } from './fileIcons'
 import { appName, appsFor, isApp, openWith } from './openWith'
+import { moveToTrash, putBack } from './trash'
 import type { AppInfo } from '../shared/api'
 import { chooseSavePath, type Handlers } from './handlers'
 import type { Service } from './service'
@@ -28,6 +29,9 @@ export const currentNotes = (service: Service, defaultFolder: string): Notes => 
 
 export function notesHandlers(service: Service, defaultFolder: string): Handlers {
   const notes = (): Notes => currentNotes(service, defaultFolder)
+  /** What was moved to the Trash and where it is there, by the token `notes:delete` gave, for undo. */
+  const trashed = new Map<number, { path: string; at: string }>()
+  let lastToken = 0
   return {
     'notes:folder': () => notes().root,
     'notes:chooseFolder': async (): Promise<string | null> => {
@@ -62,12 +66,22 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
     'notes:search': (query: string) => notes().search(query),
     'notes:saveImage': (path: string, mediaType: string, base64: string) =>
       notes().saveImage(path, mediaType, Buffer.from(base64, 'base64')),
-    'notes:delete': (path: string) => {
+    'notes:delete': async (path: string): Promise<number | null> => {
       if (!path) throw new Error('The notes folder itself cannot be deleted')
       const file = notes().absolute(path)
       // gone already (deleted in Finder): nothing to move, only what points at it goes
-      if (existsSync(file) && !Utils.moveToTrash(file)) throw new Error('Could not move it to the Trash')
+      const at = existsSync(file) ? await moveToTrash(file, (f) => Utils.moveToTrash(f)) : null
       service.relocateDeckFolders(path, null)
+      if (at === null) return null
+      trashed.set(++lastToken, { path, at })
+      return lastToken
+    },
+    'notes:restore': (token: number): string => {
+      const item = trashed.get(token)
+      if (!item) throw new Error('This can no longer be undone')
+      putBack(item.at, notes().absolute(item.path))
+      trashed.delete(token)
+      return item.path
     },
     'notes:reveal': (path: string) => Utils.showItemInFolder(notes().absolute(path)),
     'notes:files': (folder: string) => notes().files(folder),

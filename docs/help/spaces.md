@@ -34,8 +34,10 @@ mark as a favorite stays at the top of the sidebar and on the start page.
 
 [[⌘Z]] or **Undo** in the space's bar takes back the last change in that space: a module added, moved or removed, a
 group renamed or deleted, something dragged into a folder, files copied in, a deck, note or folder made. What was
-made or copied in goes to the Trash again, but only while nothing was put into it since. Moving something to the
-Trash is not undone. Set another shortcut in **Settings › Spaces › Undo**.
+made or copied in goes to the Trash again, but only while nothing was put into it since. A file, note or folder
+deleted in the space comes back out of the Trash on macOS, with its decks and modules, unless the Trash was emptied
+or something of that name is there again; elsewhere, put it back from the Trash yourself. Set another shortcut in
+**Settings › Spaces › Undo**.
 
 ## The look of a space
 

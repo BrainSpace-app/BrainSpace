@@ -581,8 +581,13 @@ export interface BrainSpaceApi {
   searchNotes(query: string): Promise<NoteMatch[]>
   /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
   saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
-  /** Moves a note or folder to the system's Trash. */
-  deleteNote(path: string): Promise<void>
+  /**
+   * Moves a note, file or folder to the system's Trash. Returns a token for `restoreNote` where the system says where
+   * it went (macOS), else null.
+   */
+  deleteNote(path: string): Promise<number | null>
+  /** Puts what `deleteNote` moved to the Trash back where it was; returns its path. */
+  restoreNote(token: number): Promise<string>
   /** Shows a note or folder in Finder (Explorer, the file manager). */
   revealNote(path: string): Promise<void>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
