@@ -24,7 +24,7 @@ import {
   PartyPopper,
   X
 } from 'lucide-react'
-import { useEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { noteFileUrl, type DeckInfo } from '../../../shared/api'
 import { countContent, decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
 import { notesChanged } from '../noteSession'
@@ -304,7 +304,7 @@ export function SpaceView({
   const [settings, setSettings] = useState(false)
   const [forgetting, setForgetting] = useState(false)
   /** A note, file or folder asked about before it goes to the Trash. */
-  const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module'; id: string; title: string } | null>(null)
+  const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module' | 'group'; id: string; title: string } | null>(null)
   /** The decks of folder modules folded open to show their cards. */
   const [openDecks, setOpenDecks] = useState<ReadonlySet<number>>(new Set())
   const toggleDeck = (id: number): void =>
@@ -658,8 +658,34 @@ export function SpaceView({
       return { className: over === `on:${m.path}` ? styles.over : '', ...carry(target), ...landing(`on:${m.path}`, (item) => combine(item, target, parentPath(m.path))) }
     }
     if (m.kind === 'folder') return carry({ kind: 'folder', path: m.path })
-    // a text, picture, list or block: taken out of the space
-    return { onContextMenu: (e: ReactMouseEvent<HTMLElement>): void => context.show(e, [[`Remove “${titleOf(m)}” from the space…`, () => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) }), true]]) }
+    return {}
+  }
+
+  /** The right-click menu of a module, its heading too: what it is about can be opened, and deleted or taken out. */
+  const moduleMenu = (m: SpaceModule): MenuItem[] => {
+    const takeOut: MenuItem = [`Remove “${titleOf(m)}” from the space…`, () => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) }), true]
+    switch (m.kind) {
+      case 'note':
+        return [['Open', () => onOpenNote(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], trashItem(m.path, 'note')]
+      case 'file':
+        return [['Open', () => openFile(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], trashItem(m.path, 'file')]
+      case 'folder':
+        return [['Open', () => onOpenFolder(m.path)], ...newMenu(m.path), trashItem(m.path, 'folder')]
+      case 'deck': {
+        const deck = decks.find((d) => d.id === m.deckId)
+        return deck
+          ? [
+              ['Open', () => onOpenDeck(deck.id)],
+              ['Study', () => onStudy(deck.id)],
+              ['Share as deck file (.bsdeck)…', () => onShareDeck(deck)],
+              ['Remove from the space', () => removeModule(m.id)],
+              ['Delete deck…', () => onDeleteDeck(deck), true]
+            ]
+          : [takeOut]
+      }
+      default:
+        return [takeOut]
+    }
   }
 
   /** The folders folded open inside folder modules. */
@@ -694,9 +720,18 @@ export function SpaceView({
                       className={`${styles.folderRow} ${over === rowKey(n) ? styles.over : ''}`}
                       {...carry(n.kind === 'deck' ? { kind: 'deck', id: n.deck.id } : { kind: 'folder', path: n.entry.path })}
                       onContextMenu={(e) => {
-                        if (n.kind === 'deck') return
                         notePoint(e)
-                        context.show(e, [...newMenu(n.entry.path), trashItem(n.entry.path, 'folder')])
+                        context.show(
+                          e,
+                          n.kind === 'deck'
+                            ? [
+                                ['Open', () => onOpenDeck(n.deck.id)],
+                                ['Study', () => onStudy(n.deck.id)],
+                                ['Share as deck file (.bsdeck)…', () => onShareDeck(n.deck)],
+                                ['Delete deck…', () => onDeleteDeck(n.deck), true]
+                              ]
+                            : [...newMenu(n.entry.path), trashItem(n.entry.path, 'folder')]
+                        )
                       }}
                       {...(n.kind === 'deck'
                         ? landing(rowKey(n), (item) => combine(item, { kind: 'deck', id: n.deck.id }, inPath))
@@ -1023,14 +1058,31 @@ export function SpaceView({
             className={styles.group}
             data-group={group.id}
           >
-            <div className={styles.groupHead}>
+            <div
+              className={styles.groupHead}
+              onContextMenu={(e) => {
+                if (!stored) return
+                notePoint(e)
+                context.show(e, [
+                  ['Add to this group…', () => openAdd(group.id)],
+                  [`Delete the group “${group.title || 'Untitled group'}”…`, () => setTrashing({ kind: 'group', id: group.id, title: group.title || 'Untitled group' }), true]
+                ])
+              }}
+            >
               <CollapsibleTrigger asChild>
                 <Button variant="ghost" size="icon-sm" aria-label={group.collapsed && !editing ? `Expand ${group.title}` : `Collapse ${group.title}`}>
                   <ChevronRight className={!group.collapsed || editing ? styles.open : ''} />
                 </Button>
               </CollapsibleTrigger>
               {editing && stored ? (
-                <Input className={styles.groupTitle} value={group.title} aria-label="Group heading" onChange={(e) => changeGroup(group.id, { title: e.target.value })} />
+                <Input
+                  className={styles.groupTitle}
+                  value={group.title}
+                  aria-label="Group heading"
+                  onChange={(e) => changeGroup(group.id, { title: e.target.value })}
+                  // a file or a module dragged over the heading is not typed into it
+                  onDrop={(e) => e.preventDefault()}
+                />
               ) : (
                 <h2 className={styles.groupName}>{group.title || 'Untitled group'}</h2>
               )}
@@ -1071,7 +1123,15 @@ export function SpaceView({
                 {group.modules.filter(present).map((m) => {
                   const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.collapsed, hidden: false }
                   return (
-                    <div key={m.id} className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : ''].join(' ')}>
+                    <div
+                      key={m.id}
+                      className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : ''].join(' ')}
+                      onContextMenu={(e) => {
+                        if (editing) return
+                        notePoint(e)
+                        context.show(e, stored ? moduleMenu(m) : moduleMenu(m).filter(([label]) => !label.startsWith('Remove')))
+                      }}
+                    >
                       <DashboardBlock
                         block={block}
                         title={titleOf(m)}
@@ -1181,12 +1241,16 @@ export function SpaceView({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {trashing?.kind === 'module'
+              {trashing?.kind === 'group'
+                ? `Delete the group “${trashing.title}”?`
+                : trashing?.kind === 'module'
                 ? `Remove “${trashing.title}” from the space?`
-                : `Delete the ${trashing?.kind ?? 'file'} “${trashing ? trashing.path.split('/').at(-1) : ''}”?`}
+                : `Delete the ${trashing?.kind ?? 'file'} “${trashing && 'path' in trashing ? trashing.path.split('/').at(-1) : ''}”?`}
             </DialogTitle>
             <DialogDescription>
-              {trashing?.kind === 'module'
+              {trashing?.kind === 'group'
+                ? 'The group and its texts, pictures and lists go; its decks, notes, files and folders stay in the space, under “New in this space”.'
+                : trashing?.kind === 'module'
                 ? 'It is taken out of this space; what it shows stays where it is.'
                 : trashing?.kind === 'folder'
                   ? 'The folder goes to the Trash with its notes and files. Its decks stay, with their cards, at the top of the sidebar.'
@@ -1200,8 +1264,9 @@ export function SpaceView({
             <Button
               variant="destructive"
               onClick={() => {
-                if (trashing?.kind === 'module') removeModule(trashing.id)
-                else if (trashing) void trash(trashing.path)
+                if (trashing?.kind === 'group') setGroups((all) => all.filter((g) => g.id !== trashing.id))
+                else if (trashing?.kind === 'module') removeModule(trashing.id)
+                else if (trashing && 'path' in trashing) void trash(trashing.path)
                 setTrashing(null)
               }}
             >

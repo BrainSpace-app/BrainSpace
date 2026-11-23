@@ -406,3 +406,18 @@ it('leaves out modules of what is gone, and shows the files inside a folder modu
   expect(host.textContent).not.toMatch(/deleted|gone/)
   expect(host.textContent).toContain('Slides 2.pdf')
 })
+
+it('offers to delete a note from the right-click menu on its heading', async () => {
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Notes', collapsed: false, modules: [{ id: 'n', kind: 'note', path: 'Spanish/Nouns.md', w: 2, collapsed: false }] }]
+  })
+  const heading = [...host.querySelectorAll<HTMLElement>('h2')].find((h) => h.textContent === 'Nouns')!
+  act(() => {
+    heading.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
+  })
+  const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].map((b) => b.textContent)
+  expect(items).toContain('Delete note…')
+  expect(items).not.toContain('New deck')
+})
