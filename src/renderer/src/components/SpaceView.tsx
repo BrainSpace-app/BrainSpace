@@ -90,6 +90,9 @@ import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 const COLOR_NAMES: Record<SpaceColor, string> = { plain: 'Plain', sky: 'Sky', mint: 'Mint', sun: 'Sun', peach: 'Peach', lilac: 'Lilac' }
 const PATTERN_NAMES: Record<SpacePattern, string> = { none: 'None', dots: 'Dots', grid: 'Grid', lines: 'Lines' }
 
+const hasNote = (list: readonly ContentNode[], path: string): boolean =>
+  list.some((n) => (n.kind === 'note' && n.entry.path === path) || (n.kind === 'folder' && isWithin(path, n.entry.path) && hasNote(n.children, path)))
+
 /** Something dragged around a space. */
 type Carried = { kind: 'deck'; id: number } | { kind: 'image'; id: string; image: string } | { kind: 'note' | 'file' | 'folder'; path: string }
 
@@ -362,10 +365,16 @@ export function SpaceView({
       stop()
     }
   }, [folder, filesVersion])
-  const hasNote = (list: readonly ContentNode[], path: string): boolean =>
-    list.some((n) => (n.kind === 'note' && n.entry.path === path) || (n.kind === 'folder' && isWithin(path, n.entry.path) && hasNote(n.children, path)))
   /** Whether what a module shows is still there; a module of something deleted or moved away is left out. */
+  /** What was sent to the Trash: hidden at once, until the folder is read again without it. */
+  const [leaving, setLeaving] = useState<readonly string[]>([])
+  const isLeaving = (path: string): boolean => leaving.some((gone) => isWithin(path, gone))
+  useEffect(() => {
+    const shown = (path: string): boolean => (read ?? []).some((f) => isWithin(f, path)) || hasNote(nodes, path) || !!findFolderNode(nodes, path)
+    setLeaving((now) => (now.every(shown) ? now : now.filter(shown)))
+  }, [read, nodes])
   const present = (m: SpaceModule): boolean => {
+    if ('path' in m && isLeaving(m.path)) return false
     if (m.kind === 'deck') return decks.some((d) => d.id === m.deckId)
     if (m.kind === 'folder') return !!findFolderNode(nodes, m.path)
     if (m.kind === 'note') return hasNote(nodes, m.path)
@@ -377,7 +386,9 @@ export function SpaceView({
   const folded = new Set(foldedLoose)
   const foldLoose = (key: string, fold: boolean): void => setFoldedLoose((now) => [...now.filter((k) => k !== key), ...(fold ? [key] : [])])
   const looseGroupKey = `space:${folder}`
-  const loose = unsorted(space, nodes, files.filter((path) => parentPath(path) === folder)).map((kind) => ({
+  const loose = unsorted(space, nodes, files.filter((path) => parentPath(path) === folder))
+    .filter((kind) => !('path' in kind) || !isLeaving(kind.path))
+    .map((kind) => ({
     ...newModule(kind),
     id: `${UNSORTED}:${looseKey(kind)}`,
     collapsed: folded.has(looseKey(kind))
@@ -1004,15 +1015,15 @@ export function SpaceView({
   const toggleFolder = (path: string): void => setOpenFolders((now) => (now.includes(path) ? now.filter((p) => p !== path) : [...now, path]))
   /** What a folder module lists, in a few words: "1 folder · 4 files". */
   const listed = (children: readonly ContentNode[], path: string): string => {
-    const count = (kind: ContentNode['kind']): number => children.filter((n) => n.kind === kind).length
-    const fileCount = files.filter((f) => parentPath(f) === path).length
+    const count = (kind: ContentNode['kind']): number => children.filter((n) => n.kind === kind && (n.kind === 'deck' || !isLeaving(n.entry.path))).length
+    const fileCount = files.filter((f) => parentPath(f) === path && !isLeaving(f)).length
     const parts = [plural(count('deck'), 'deck'), plural(count('folder'), 'folder'), plural(count('note'), 'note'), plural(fileCount, 'file')]
     return parts.filter((part) => !part.startsWith('0 ')).join(' · ') || 'Empty'
   }
   /** The decks, folders, notes and files of a folder in a folder module; folders fold open in place. */
   const folderList = (list: readonly ContentNode[], inPath: string): ReactNode => (
     <>
-              {list.map((n) =>
+              {list.filter((n) => n.kind === 'deck' || !isLeaving(n.entry.path)).map((n) =>
                 n.kind === 'note' ? (
                   <li key={n.entry.path}>
                     <div
@@ -1093,7 +1104,7 @@ export function SpaceView({
                 )
               )}
               {files
-                .filter((path) => parentPath(path) === inPath)
+                .filter((path) => parentPath(path) === inPath && !isLeaving(path))
                 .map((path) => (
                   <li key={path}>
                     <div
@@ -1124,6 +1135,7 @@ export function SpaceView({
 
   /** Moves a note, file or folder to the Trash and takes its modules out of the space; decks in it stay. */
   const trash = async (path: string): Promise<void> => {
+    setLeaving((now) => [...now, path])
     try {
       await window.api.deleteNote(path)
       const now = known.current
@@ -1132,6 +1144,7 @@ export function SpaceView({
       moved()
       notify(`Moved “${path.split('/').at(-1)}” to the Trash`)
     } catch (e) {
+      setLeaving((now) => now.filter((gone) => gone !== path))
       notify(e instanceof Error ? e.message : String(e), 'error')
     }
   }
