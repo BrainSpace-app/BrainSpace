@@ -12,7 +12,7 @@ import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
 import { listenForShortcuts, listenForUndo } from './windowShortcuts'
-import { latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
+import { dropUndo, latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
 import { hasOwnTitleBar, isMac, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
@@ -172,9 +172,13 @@ export function App() {
     // also where the start check (smoke.ts) sees errors that are handled by showing them
     if (kind === 'error') console.error(message)
     const id = ++toastId.current
-    setToast({ id, message, kind, undo: undo && pushUndo({ label: message, undo }) })
-    // leave time to reach the Undo button
-    setTimeout(() => setToast((t) => (t?.id === id ? null : t)), undo ? 7000 : 3500)
+    const entry = undo && pushUndo({ label: message, undo })
+    setToast({ id, message, kind, undo: entry })
+    // leave time to reach the Undo button; the shortcut can undo it as long
+    setTimeout(() => {
+      setToast((t) => (t?.id === id ? null : t))
+      if (entry) dropUndo(entry)
+    }, undo ? 7000 : 3500)
   }, [])
 
   const reload = useCallback(async () => {
@@ -340,11 +344,18 @@ export function App() {
   const [undoShortcut, setUndoShortcut] = useSetting('undoShortcut', readShortcut)
   const undoKeys = useRef(undoShortcut)
   undoKeys.current = undoShortcut
+  const shownPage = useRef(route)
+  shownPage.current = route
   useEffect(
     () =>
       listenForUndo(window, () => undoKeys.current, isMac, () => {
-        if (!latestUndo()) return false
-        void undoLatest(notify)
+        const latest = latestUndo()
+        if (!latest) return false
+        const page = shownPage.current
+        // a change in a space is undone where it can be seen
+        if (latest.space !== undefined && !(page.page === 'folder' && page.path === latest.space))
+          notify(`The last change was in “${noteName(latest.space.split('/').at(-1)!)}”: open it there to undo it`)
+        else void undoLatest(notify)
         return true
       }),
     [notify]

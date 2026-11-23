@@ -420,7 +420,7 @@ export function SpaceView({
       return
     }
     const span = { before, after }
-    const entry = pushUndo({ label: describeChange(before, after, titleOf), undo: () => onRevise((now) => revert(now, span.before, span.after)) })
+    const entry = pushUndo({ label: describeChange(before, after, titleOf), space: folder, undo: () => onRevise((now) => revert(now, span.before, span.after)) })
     typed.current = key ? { key, at: Date.now(), entry, span } : null
   }
   /** Saves a change of the space; one that cannot be taken back (what it showed went to the Trash) stays out of the history. */
@@ -449,6 +449,7 @@ export function SpaceView({
         if (steps.length && named !== null)
           pushUndo({
             label: named,
+            space: folder,
             undo: async () => {
               const failed: unknown[] = []
               for (const step of [...steps].reverse()) await Promise.resolve(step()).catch((e: unknown) => failed.push(e))
@@ -458,7 +459,9 @@ export function SpaceView({
       }
     }
   }
-  const latestChange = useLatestUndo()
+  const latest = useLatestUndo()
+  /** What the Undo button takes back: the newest change, when it was made here or offered by a toast. */
+  const latestChange = latest && (latest.space === undefined || latest.space === folder) ? latest : undefined
 
   const setGroups = (update: (groups: SpaceGroup[]) => SpaceGroup[]): void => change({ ...known.current, groups: update(known.current.groups) })
   const changeGroup = (id: string, patch: Partial<SpaceGroup>): void => setGroups((all) => all.map((g) => (g.id === id ? { ...g, ...patch } : g)))
@@ -561,7 +564,7 @@ export function SpaceView({
   /** Puts a deck, note, file or folder into a folder. */
   const moveInto = (item: Carried, into: string): Promise<Carried | null> =>
     asOneStep(
-      (done) => (done && (into !== folder || done !== item) ? `Moved “${carriedName(item)}” into “${nameOf(into)}”` : null),
+      (done) => (done && done !== item ? `Moved “${carriedName(item)}” into “${nameOf(into)}”` : null),
       async (also): Promise<Carried | null> => {
         // what goes into a folder is shown in that folder's module from now on: its own module in the space goes
         const own = (m: SpaceModule): boolean => showsItem(m, item)
@@ -583,11 +586,17 @@ export function SpaceView({
           }
           if (item.kind === 'deck') {
             const from = decks.find((d) => d.id === item.id)?.folderPath ?? null
+            if (from === into) {
+              undo()
+              return item
+            }
             await window.api.moveDeckToFolder(item.id, into)
             also(async () => {
               await window.api.moveDeckToFolder(item.id, from)
               moved()
             })
+            moved()
+            return { ...item }
           } else {
             if (item.path === into || isWithin(into, item.path)) {
               undo()
@@ -607,8 +616,6 @@ export function SpaceView({
             moved()
             return { ...item, path: to }
           }
-          moved()
-          return item
         } catch (e) {
           undo()
           notify(e instanceof Error ? e.message : String(e), 'error')

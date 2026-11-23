@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { clearUndo, latestUndo, pushUndo, runUndo, undoLatest } from './undo'
+import { clearUndo, dropUndo, latestUndo, pushUndo, runUndo, undoLatest } from './undo'
 
 beforeEach(clearUndo)
 
@@ -23,4 +23,13 @@ it('says what was undone, or why it could not be', async () => {
   await undoLatest(notify)
   await undoLatest(notify)
   expect(notify.mock.calls).toEqual([['Undone: Added “Text”'], ['“Irregular” has cards now, so it stays', 'error']])
+})
+
+it('lets an entry go without undoing it, when its toast is gone', async () => {
+  const undo = vi.fn()
+  const entry = pushUndo({ label: 'Deleted “Spanish”', undo })
+  dropUndo(entry)
+  expect(latestUndo()).toBeUndefined()
+  expect(await runUndo(entry)).toBeUndefined()
+  expect(undo).not.toHaveBeenCalled()
 })

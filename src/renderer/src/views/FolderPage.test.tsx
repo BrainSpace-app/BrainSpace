@@ -6,7 +6,7 @@ import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { FolderPage } from './FolderPage'
-import { clearUndo } from '../undo'
+import { clearUndo, pushUndo } from '../undo'
 
 const deck = (id: number, name: string, parentId: number | null, folderPath: string | null): DeckInfo => ({
   id,
@@ -799,6 +799,17 @@ describe('undo', () => {
     await undo()
     expect(space.get()!.groups[0].modules).toEqual([])
     expect(undoButton().disabled).toBe(true)
+  })
+
+  it('undoes here only what was changed here or offered by a toast', async () => {
+    pushUndo({ label: 'Added “Text”', space: 'Physics', undo: () => {} })
+    await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
+    expect(undoButton().disabled).toBe(true)
+    act(() => {
+      pushUndo({ label: 'Deleted “Verbs”', undo: () => {} })
+    })
+    expect(undoButton().disabled).toBe(false)
+    expect(undoButton().title).toContain('Deleted “Verbs”')
   })
 
   it('unfolds a folded group when something is added to it', async () => {

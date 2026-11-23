@@ -1,13 +1,16 @@
 import { useSyncExternalStore } from 'react'
 
 // One history of what can be undone, for the whole window: the changes made in spaces, and what a toast offers to
-// undo (a deleted or forgotten deck, an assistant's change). The undo shortcut and a toast's Undo both take from it,
-// so nothing is undone twice; the newest is undone first.
+// undo (a deleted or forgotten deck, an assistant's change) while the toast shows, since those put cards back as
+// they were then. The undo shortcut and a toast's Undo both take from it, so nothing is undone twice; the newest is
+// undone first.
 
 export interface Undoable {
   /** What was done, as a toast says it: "Moved “Verbs” into “Week 1”". */
   label: string
   undo: () => Promise<void> | void
+  /** The folder of the space the change was made in; the shortcut undoes it only there. */
+  space?: string
 }
 
 const LIMIT = 100
@@ -25,6 +28,11 @@ export function pushUndo(entry: Undoable): Undoable {
 }
 
 export const latestUndo = (): Undoable | undefined => history.at(-1)
+
+/** Takes an entry off the history without undoing it. */
+export function dropUndo(entry: Undoable): void {
+  if (history.includes(entry)) set(history.filter((e) => e !== entry))
+}
 
 /** Takes an entry off the history and undoes it, the newest by default; undefined when it is not there (any more). */
 export async function runUndo(entry: Undoable | undefined = latestUndo()): Promise<Undoable | undefined> {
