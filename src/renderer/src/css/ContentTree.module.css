@@ -228,6 +228,12 @@ button.chevron:hover {
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
+/* the tree's 1px gap between rows would cut through the frame: inside a space it is inside the frame instead */
+.inSpace:not(.spaceTop) {
+  margin-top: -1px;
+  padding-top: 1px;
+}
+
 .spaceTop {
   margin-top: 0.2667rem;
   border-top: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
