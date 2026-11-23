@@ -7,6 +7,8 @@ import styles from '../css/OpenWithMenu.module.css'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 import { Spinner } from './shadcn/spinner'
 
+const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
 /**
  * The apps a file or folder can be opened with, as Finder's "Open With": the one ticked is what "Open" uses for
  * this type, and the one picked is ticked from then on. `children` is what the menu opens from.
@@ -46,6 +48,7 @@ export function OpenWithMenu({
   const fallback = isMac ? apps?.[0] : undefined
   const others = (apps ?? []).filter((app) => app.path !== fallback?.path && app.path !== chosen?.path)
   const name = path.split('/').at(-1) ?? path
+  const kind = typeLabel(openWithType(path, folder))
   const tick = (on: boolean): ReactNode => (on ? <Check /> : <span className={styles.blank} />)
   return (
     <DropdownMenu
@@ -83,9 +86,7 @@ export function OpenWithMenu({
         <DropdownMenuItem onSelect={() => opener.chooseAndOpen(path, folder)}>
           <AppWindow /> Other app…
         </DropdownMenuItem>
-        <p className={styles.note}>
-          {chosen ? `${typeLabel(openWithType(path, folder))} open with ${chosen.name}` : `The app you pick opens ${typeLabel(openWithType(path, folder))} from now on`}
-        </p>
+        <p className={styles.note}>{chosen ? `${capitalized(kind)} open with ${chosen.name}` : `The app you pick opens ${kind} from now on`}</p>
       </DropdownMenuContent>
     </DropdownMenu>
   )

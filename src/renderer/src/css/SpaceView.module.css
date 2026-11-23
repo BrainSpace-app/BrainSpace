@@ -145,6 +145,12 @@
   justify-content: space-between;
   gap: 0.5rem;
 }
+.folderHead > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .folderDecks {
   display: grid;
@@ -353,6 +359,7 @@
 
 .folderActions {
   display: flex;
+  flex-shrink: 0;
   gap: 0.3rem;
 }
 

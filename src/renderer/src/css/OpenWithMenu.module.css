@@ -17,6 +17,3 @@
   color: var(--muted);
   font-size: 0.75rem;
 }
-.note::first-letter {
-  text-transform: uppercase;
-}
