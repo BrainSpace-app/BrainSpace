@@ -1,5 +1,14 @@
+/* the list of apps scrolls, the title and "Other app…" stay; with too little room below the menu opens above */
 .menu {
+  display: flex;
+  flex-direction: column;
   max-width: 22rem;
+  max-height: min(var(--radix-dropdown-menu-content-available-height, 24rem), 24rem);
+  overflow: hidden;
+}
+.apps {
+  min-height: 0;
+  overflow-y: auto;
 }
 .title {
   overflow: hidden;

@@ -59,29 +59,31 @@ export function OpenWithMenu({
       }}
     >
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className={styles.menu}>
+      <DropdownMenuContent align="end" collisionPadding={12} className={styles.menu}>
         <DropdownMenuLabel className={styles.title}>Open “{name}” with</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => opener.openDefault(path, folder)}>
-          {tick(!chosen)}
-          {fallback ? `${fallback.name} (default)` : folder ? FILE_MANAGER : 'The system’s app for it'}
-        </DropdownMenuItem>
-        {chosen && chosen.path !== fallback?.path && (
-          <DropdownMenuItem onSelect={() => opener.openWith(path, folder, chosen)}>
-            {tick(true)}
-            {chosen.name}
+        <div className={styles.apps}>
+          <DropdownMenuItem onSelect={() => opener.openDefault(path, folder)}>
+            {tick(!chosen)}
+            {fallback ? `${fallback.name} (default)` : folder ? FILE_MANAGER : 'The system’s app for it'}
           </DropdownMenuItem>
-        )}
-        {apps === null && (
-          <DropdownMenuItem disabled>
-            <Spinner /> Looking for apps…
-          </DropdownMenuItem>
-        )}
-        {others.map((app) => (
-          <DropdownMenuItem key={app.path} title={app.path} onSelect={() => opener.openWith(path, folder, app)}>
-            {tick(false)}
-            {app.name}
-          </DropdownMenuItem>
-        ))}
+          {chosen && chosen.path !== fallback?.path && (
+            <DropdownMenuItem onSelect={() => opener.openWith(path, folder, chosen)}>
+              {tick(true)}
+              {chosen.name}
+            </DropdownMenuItem>
+          )}
+          {apps === null && (
+            <DropdownMenuItem disabled>
+              <Spinner /> Looking for apps…
+            </DropdownMenuItem>
+          )}
+          {others.map((app) => (
+            <DropdownMenuItem key={app.path} title={app.path} onSelect={() => opener.openWith(path, folder, app)}>
+              {tick(false)}
+              {app.name}
+            </DropdownMenuItem>
+          ))}
+        </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => opener.chooseAndOpen(path, folder)}>
           <AppWindow /> Other app…
