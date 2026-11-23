@@ -682,7 +682,7 @@ describe('dropping into a space where the pointer is', () => {
     act(() => finish())
     await vi.waitFor(() => expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.id))).toEqual(['a', 'b', 'Spanish/Week 3.pdf']))
     expect(space.get()!.groups[0].title).toBe('Week 3')
-    expect(host.querySelector('[role="progressbar"]')).toBeNull()
+    await vi.waitFor(() => expect(host.querySelector('[role="progressbar"]')).toBeNull())
   })
 
   it('takes something out of a folder onto the space, where it is dropped', async () => {
@@ -884,7 +884,7 @@ it('drags a picture of the space into a folder, where it becomes a file', async 
       week.dispatchEvent(event)
     })
   }
-  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', 'board.png', expect.any(String)))
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', 'board.png', expect.any(Blob)))
   await settle()
   expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['week'])
   vi.unstubAllGlobals()

@@ -27,7 +27,7 @@ import { decksBelow, findFolderNode, folderStats, type ContentNode } from '../..
 import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
-import { base64Of, countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
+import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
 import { DEFAULT_UNDO_SHORTCUT, acceleratorLabel } from '../../../shared/shortcuts'
@@ -843,8 +843,8 @@ export function SpaceView({
 
   /** Writes a dropped file into a folder of the notes folder; returns its path. */
   const writeBytes = async (into: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
-    window.api.saveNoteFile(into, name, await base64Of(new Blob([bytes])))
-  const writer: Writer = { createFolder: (parent, name) => window.api.createNoteFolder(parent, name), saveFile: (into, name, base64) => window.api.saveNoteFile(into, name, base64) }
+    window.api.saveNoteFile(into, name, new Blob([bytes]))
+  const writer: Writer = { createFolder: (parent, name) => window.api.createNoteFolder(parent, name), saveFile: (into, name, file) => window.api.saveNoteFile(into, name, file) }
   const { copying, start: startCopy } = useCopyProgress()
   /** Says which files did not come in, after a copy. */
   const reportFailed = (failed: readonly Failed[]): void => {

@@ -151,7 +151,13 @@ export const api: BrainSpaceApi = {
   openNoteWith: call('notes:openWith'),
   chooseApp: call('notes:chooseApp'),
   noteFileIcons: call('notes:fileIcons'),
-  saveNoteFile: call('notes:saveFile'),
+  saveNoteFile: async (folder: string, name: string, file: Blob): Promise<string> => {
+    const base = (await call('app:mediaBase')()) as string
+    const query = new URLSearchParams({ folder, name }).toString()
+    const response = await fetch(`${base}/notes-upload?${query}`, { method: 'POST', body: file })
+    if (!response.ok) throw new Error((await response.text()) || 'Could not write the file')
+    return ((await response.json()) as { path: string }).path
+  },
   noteTree: call('notes:tree'),
   readNote: call('notes:read'),
   noteDates: call('notes:dates'),

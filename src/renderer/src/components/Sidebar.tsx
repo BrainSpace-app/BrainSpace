@@ -9,7 +9,7 @@ import { errorMessage, previewText, type Notify } from '../util'
 import { ContentTree } from './ContentTree'
 import { CreateButtons } from './CreateButtons'
 import { QueueCounts } from './CountChips'
-import { GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, SearchIcon } from './Icons'
+import { GearIcon, HomeIcon, Logo, NoteIcon, SearchIcon } from './Icons'
 import { DeckIcon } from './ui'
 import { SpaceIcon } from './SpaceIcon'
 
@@ -34,7 +34,6 @@ export function Sidebar({
   onForgetDeck,
   onPrintDeck,
   onShareDeck,
-  onImportDeckFile,
   activeNote,
   onOpenNote,
   activeFolder,
@@ -77,8 +76,6 @@ export function Sidebar({
   onPrintDeck: (deck: DeckInfo) => void
   /** Opens the dialog to save a deck as a deck file, to share it. */
   onShareDeck: (deck: DeckInfo) => void
-  /** Asks for a deck file to import. */
-  onImportDeckFile: () => void
   activeNote: string | null
   onOpenNote: (path: string, line?: number) => void
   /** The folder whose page is open. */
@@ -336,12 +333,6 @@ export function Sidebar({
       )}
 
       <div className="sidebar-foot">
-        <button className="tree-row" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
-          <span className="tree-icon">
-            <ImportIcon />
-          </span>
-          <span className="tree-name">Import deck file</span>
-        </button>
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
           <span className="tree-icon">
             <GearIcon />

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { base64Of, countFiles, writeDropped, type Dropped, type Failed, type Writer } from './droppedFiles'
+import { countFiles, writeDropped, type Dropped, type Failed, type Writer } from './droppedFiles'
 
 const file = (name: string, text = name): Dropped => ({ kind: 'file', name, file: new File([text], name) })
 
@@ -26,10 +26,10 @@ function fakeWriter(failFile?: string) {
       folders.push(path)
       return Promise.resolve(path)
     },
-    saveFile: (folder, name, base64) => {
-      if (name === failFile) return Promise.reject(new Error('disk full'))
-      written.set(`${folder}/${name}`, atob(base64))
-      return Promise.resolve(`${folder}/${name}`)
+    saveFile: async (folder, name, file) => {
+      if (name === failFile) throw new Error('disk full')
+      written.set(`${folder}/${name}`, await file.text())
+      return `${folder}/${name}`
     }
   }
   return { writer, written, folders }
@@ -75,8 +75,4 @@ describe('writeDropped', () => {
 
 it('counts the files below dropped folders', () => {
   expect(countFiles([project, file('loose.txt')])).toBe(8)
-})
-
-it('encodes a file as base64', async () => {
-  expect(atob(await base64Of(new Blob(['Grüße'])))).toBe(String.fromCharCode(...new TextEncoder().encode('Grüße')))
 })

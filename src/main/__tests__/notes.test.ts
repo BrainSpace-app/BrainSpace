@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -237,5 +238,19 @@ describe('a note’s dates', () => {
     expect(noteDate(new Date(2026, 10, 20, 14, 32).getTime(), now, 'en-GB')).toBe('today, 14:32')
     expect(noteDate(new Date(2026, 10, 19, 9, 5).getTime(), now, 'en-GB')).toBe('yesterday, 09:05')
     expect(noteDate(new Date(2026, 10, 12, 9, 0).getTime(), now, 'en-GB')).toBe('12 Nov 2026')
+  })
+})
+
+describe('files that arrive as a stream', () => {
+  it('writes them without holding them in memory, numbering a taken name', async () => {
+    expect(await notes.saveStream('Slides', 'Week 1.pdf', Readable.from([Buffer.from([1, 2]), Buffer.from([3])]))).toBe('Slides/Week 1.pdf')
+    expect(await notes.saveStream('Slides', '../Week 1.pdf', Readable.from([Buffer.from([9])]))).toBe('Slides/Week 1 2.pdf')
+    expect(readFileSync(join(root, 'Slides/Week 1.pdf'))).toEqual(Buffer.from([1, 2, 3]))
+  })
+
+  it('removes a file that broke off half way', async () => {
+    const broken = new Readable({ read() { this.destroy(new Error('connection lost')) } })
+    await expect(notes.saveStream('Slides', 'half.pdf', broken)).rejects.toThrow('connection lost')
+    expect(existsSync(join(root, 'Slides/half.pdf'))).toBe(false)
   })
 })
