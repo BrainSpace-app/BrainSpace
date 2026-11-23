@@ -29,6 +29,8 @@ import { countContent, decksBelow, findFolderNode, folderStats, type ContentNode
 import { notesChanged } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
+import { base64Of, countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
+import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { isWithin, parentPath } from '../../../shared/notes'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import {
@@ -378,10 +380,23 @@ export function SpaceView({
   const changeModule = (id: string, patch: Partial<SpaceModule>): void =>
     setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === id ? ({ ...m, ...patch } as SpaceModule) : m)) })))
   const removeModule = (id: string): void => setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== id) })))
-  const firstGroup = (): { space: Space; id: string } => {
-    if (space.groups.length) return { space, id: space.groups[0].id }
+  const firstGroup = (of: Space = space): { space: Space; id: string } => {
+    if (of.groups.length) return { space: of, id: of.groups[0].id }
     const group = newGroup('Things')
-    return { space: { ...space, groups: [group] }, id: group.id }
+    return { space: { ...of, groups: [group] }, id: group.id }
+  }
+  /** The space as it is now, for what is added after a copy that took a while and the space changed meanwhile. */
+  const latest = useRef(space)
+  latest.current = space
+  /** Puts modules into a group before a module of it, else at its end; into the first group when it is gone. */
+  const insertModules = (modules: SpaceModule[], place: { group?: string; before?: string }): void => {
+    const now = latest.current
+    const target = place.group && now.groups.some((g) => g.id === place.group) ? { space: now, id: place.group } : firstGroup(now)
+    const insert = (list: SpaceModule[]): SpaceModule[] => {
+      const at = place.before ? list.findIndex((m) => m.id === place.before) : -1
+      return at < 0 ? [...list, ...modules] : [...list.slice(0, at), ...modules, ...list.slice(at)]
+    }
+    onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: insert(g.modules) } : g)) })
   }
   /** Adds a module to a group (the first one by default) and lets it pop in. */
   const add = (kind: SpaceModuleKind, group?: string): void => {
@@ -620,9 +635,10 @@ export function SpaceView({
       const paths = await window.api.addNoteFiles(folder)
       if (!paths.length) return
       setFilesVersion((v) => v + 1)
-      const target = group ? { space, id: group } : firstGroup()
-      const modules = paths.map((path) => newModule({ kind: 'file', path }))
-      onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: [...g.modules, ...modules] } : g)) })
+      insertModules(
+        paths.map((path) => newModule({ kind: 'file', path })),
+        { group }
+      )
       setFiles((now) => [...(now ?? []), ...paths])
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'error')
@@ -688,88 +704,73 @@ export function SpaceView({
   }, [])
 
   /** Writes a dropped file into a folder of the notes folder; returns its path. */
-  const writeBytes = async (into: string, name: string, bytes: Uint8Array): Promise<string> => {
-    let binary = ''
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-    return window.api.saveNoteFile(into, name, btoa(binary))
-  }
-  const writeFile = async (into: string, file: File): Promise<string> => writeBytes(into, file.name, new Uint8Array(await file.arrayBuffer()))
-  /** Makes a dropped folder again inside `into`, with everything in it; returns its path. */
-  const writeFolder = async (into: string, entry: FileSystemDirectoryEntry): Promise<string> => {
-    const made = await window.api.createNoteFolder(into, entry.name)
-    const reader = entry.createReader()
-    // a reader hands the entries out in batches until one is empty
-    for (;;) {
-      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject))
-      if (!batch.length) break
-      for (const child of batch) {
-        if (child.name.startsWith('.')) continue
-        if (child.isDirectory) await writeFolder(made, child as FileSystemDirectoryEntry)
-        else await writeFile(made, await new Promise<File>((resolve, reject) => (child as FileSystemFileEntry).file(resolve, reject)))
-      }
-    }
-    return made
+  const writeBytes = async (into: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
+    window.api.saveNoteFile(into, name, await base64Of(new Blob([bytes])))
+  const writer: Writer = { createFolder: (parent, name) => window.api.createNoteFolder(parent, name), saveFile: (into, name, base64) => window.api.saveNoteFile(into, name, base64) }
+  const { copying, start: startCopy } = useCopyProgress()
+  /** Says which files did not come in, after a copy. */
+  const reportFailed = (failed: readonly Failed[]): void => {
+    if (!failed.length) return
+    const first = `${failed[0].name}: ${failed[0].error}`
+    notify(failed.length === 1 ? first : `${plural(failed.length, 'file')} could not be copied, e.g. ${first}`, 'error')
   }
   /**
    * What was dropped from the computer: pictures become image modules, folders come in with all that is in them,
    * Markdown files become notes, and other files stay files, each in the space's folder and a module of the group.
+   * A bar shows how far the copy is.
    */
   const dropFiles = async (
     dropped: { file: File | null; entry: FileSystemEntry | null }[],
     place: { group?: string; before?: string; into?: string }
   ): Promise<void> => {
-    // dropped on a folder: everything goes into it, pictures too, and shows there
-    if (place.into !== undefined) {
-      let added = 0
-      for (const { file, entry } of dropped) {
-        try {
-          if (entry?.isDirectory) await writeFolder(place.into, entry as FileSystemDirectoryEntry)
-          else if (file) await writeFile(place.into, file)
-          else continue
-          added++
-        } catch (e) {
-          notify(`${entry?.name ?? file?.name ?? ''}: ${e instanceof Error ? e.message : String(e)}`, 'error')
-        }
-      }
-      if (!added) return
-      setFilesVersion((v) => v + 1)
-      notesChanged()
-      notify(`Put ${added === 1 ? 'it' : `${added} things`} into “${nameOf(place.into)}”`)
+    let items: Dropped[]
+    try {
+      items = await readDropped(dropped)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
       return
     }
-    const group = place.group
-    const modules: SpaceModule[] = []
-    let notes = false
-    for (const { file, entry } of dropped) {
-      const name = entry?.name ?? file?.name ?? ''
-      try {
-        if (entry?.isDirectory) {
-          modules.push(newModule({ kind: 'folder', path: await writeFolder(folder, entry as FileSystemDirectoryEntry) }))
-          notes = true
-        } else if (file && file.type.startsWith('image/')) {
-          const image = await shrinkImage(await readImage(file), 2400)
-          modules.push(newModule({ kind: 'image', image: await window.api.saveImage(image.name, image.data), size: 'medium' }))
-        } else if (file) {
-          const path = await writeFile(folder, file)
-          const note = path.toLowerCase().endsWith('.md')
-          notes ||= note
-          modules.push(newModule(note ? { kind: 'note', path } : { kind: 'file', path }))
-        }
-      } catch (e) {
-        notify(`${name}: ${e instanceof Error ? e.message : String(e)}`, 'error')
+    if (!items.length) return
+    const copy = startCopy(items.length === 1 ? items[0].name : `${items.length} things`, countFiles(items))
+    const failed: Failed[] = []
+    try {
+      // dropped on a folder: everything goes into it, pictures too, and shows there
+      if (place.into !== undefined) {
+        let added = 0
+        for (const item of items) if ((await writeDropped(item, place.into, writer, copy.step, failed)) !== null) added++
+        reportFailed(failed)
+        if (!added) return
+        setFilesVersion((v) => v + 1)
+        notesChanged()
+        if (!failed.length) notify(`Put ${added === 1 ? 'it' : `${added} things`} into “${nameOf(place.into)}”`)
+        return
       }
+      const modules: SpaceModule[] = []
+      for (const item of items) {
+        if (item.kind === 'file' && item.file.type.startsWith('image/')) {
+          try {
+            const image = await shrinkImage(await readImage(item.file), 2400)
+            modules.push(newModule({ kind: 'image', image: await window.api.saveImage(image.name, image.data), size: 'medium' }))
+          } catch (e) {
+            failed.push({ name: item.name, error: e instanceof Error ? e.message : String(e) })
+          }
+          copy.step(1)
+          continue
+        }
+        const path = await writeDropped(item, folder, writer, copy.step, failed)
+        if (path === null) continue
+        const kind = item.kind === 'folder' ? 'folder' : path.toLowerCase().endsWith('.md') ? 'note' : 'file'
+        modules.push(newModule({ kind, path }))
+      }
+      reportFailed(failed)
+      if (!modules.length) return
+      setFilesVersion((v) => v + 1)
+      notesChanged()
+      insertModules(modules, place)
+      if (!failed.length) notify(modules.length === 1 ? `Added it to the space` : `Added ${modules.length} things to the space`)
+    } finally {
+      copy.end()
     }
-    if (!modules.length) return
-    setFilesVersion((v) => v + 1)
-    if (notes) notesChanged()
-    const target = group ? { space, id: group } : firstGroup()
-    // in between the modules where it was dropped, else at the end of the group
-    const insert = (list: SpaceModule[]): SpaceModule[] => {
-      const at = place.before ? list.findIndex((m) => m.id === place.before) : -1
-      return at < 0 ? [...list, ...modules] : [...list.slice(0, at), ...modules, ...list.slice(at)]
-    }
-    onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: insert(g.modules) } : g)) })
-    notify(modules.length === 1 ? `Added it to the space` : `Added ${modules.length} things to the space`)
   }
 
   const dropProps = (target: SpaceModule, group: string) => ({
@@ -1192,6 +1193,7 @@ export function SpaceView({
       }}
     >
       {dropping && <p className={styles.dropHint}>Drop to put it into this space</p>}
+      {copying && <CopyProgress copying={copying} />}
       {context.menu}
       <div className={styles.toolbar} role="toolbar" aria-label={`Space of ${name}`}>
         <Button size="sm" disabled={due === 0} onClick={() => onStudyAll(allDecks.map((d) => d.id))} title="Study the cards due in all decks of this space">

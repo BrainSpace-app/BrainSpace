@@ -480,7 +480,25 @@ describe('dropping into a space where the pointer is', () => {
     placed(b, 200)
     const file = new File(['x'], 'Week 3.pdf', { type: 'application/pdf' })
     await dropAt(host.querySelector('[data-group="g"]')!, 150, { types: ['Files'], items: [], files: [file], dropEffect: '' })
-    expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.id))).toEqual(['a', 'Spanish/Week 3.pdf', 'b'])
+    await vi.waitFor(() => expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.id))).toEqual(['a', 'Spanish/Week 3.pdf', 'b']))
+  })
+
+  it('shows a bar while dropped files are copied, and keeps what was changed in the space meanwhile', async () => {
+    let finish = (): void => {}
+    const saveNoteFile = vi.fn((_f: string, name: string) => new Promise<string>((resolve) => (finish = () => resolve(`Spanish/${name}`))))
+    Object.assign((window as unknown as { api: object }).api, { saveNoteFile })
+    const space = await withSpace(twoTexts())
+    const file = new File(['x'], 'Week 3.pdf', { type: 'application/pdf' })
+    await dropAt(host.querySelector('[data-group="g"]')!, 500, { types: ['Files'], items: [], files: [file], dropEffect: '' })
+    await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalled())
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('Copying “Week 3.pdf” into the space')
+    expect(host.querySelector('[role="progressbar"]')).not.toBeNull()
+    act(() => button('Edit space').click())
+    act(() => button('Collapse Things').click())
+    act(() => finish())
+    await vi.waitFor(() => expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.id))).toEqual(['a', 'b', 'Spanish/Week 3.pdf']))
+    expect(space.get()!.groups[0].collapsed).toBe(true)
+    expect(host.querySelector('[role="progressbar"]')).toBeNull()
   })
 
   it('takes something out of a folder onto the space, where it is dropped', async () => {
@@ -667,9 +685,8 @@ it('drags a picture of the space into a folder, where it becomes a file', async 
       week.dispatchEvent(event)
     })
   }
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', 'board.png', expect.any(String)))
   await settle()
-  await settle()
-  expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', 'board.png', expect.any(String))
   expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['week'])
   vi.unstubAllGlobals()
 })
