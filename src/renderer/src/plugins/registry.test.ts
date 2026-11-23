@@ -69,6 +69,20 @@ describe('the plug-in registry', () => {
     expect(() => register.menuItem(handler)).toThrow(/twice/)
   })
 
+  it('accepts a graph view only for a declared point and id, and a well-formed one', () => {
+    const registry = new Registry()
+    const view = { id: 'radial', label: 'Radial', render: () => null }
+    const declare = (points: Parameters<typeof registrationsFor>[1], ids: string[]) => registrationsFor('a', points, registry, [], [], [], ids)
+    expect(() => declare(['page'], ['radial']).graphView(view)).toThrow(/graph\.view/)
+    expect(() => declare(['graph.view'], ['other']).graphView(view)).toThrow(/“radial”.*graphViews/)
+    expect(() => declare(['graph.view'], ['radial']).graphView({ id: 'radial', label: 'R' } as never)).toThrow(/needs id, label, render/)
+    expect(registry.get('graphView')).toEqual([])
+    const register = declare(['graph.view'], ['radial'])
+    register.graphView(view)
+    expect(registry.get('graphView').map((c) => [c.pluginId, c.item.id])).toEqual([['a', 'radial']])
+    expect(() => register.graphView(view)).toThrow(/twice/)
+  })
+
   it('rejects malformed and duplicate registrations', () => {
     const registry = new Registry()
     const register = registrationsFor('a', ['page'], registry)

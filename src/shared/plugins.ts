@@ -104,6 +104,12 @@ export interface CardTypeSpec {
   label: string
 }
 
+/** An alternative view of the card graph a plug-in offers; its window module registers how it is drawn (`register.graphView`). */
+export interface GraphViewSpec {
+  id: string
+  label: string
+}
+
 /** A storage a plug-in offers for the sync; its script answers `sync.target` (main/pluginSync.ts). */
 export interface SyncTargetSpec {
   id: string
@@ -269,6 +275,18 @@ export function parseManifest(json: unknown): PluginManifest {
   })
   if (new Set(cardTypes.map((type) => type.id)).size !== cardTypes.length) throw new Error('plugin.json: cardTypes lists an id twice')
   if (cardTypes.length && !ui) throw new Error('plugin.json: card types need a ui module')
+
+  const graphViewList = list(m.graphViews, 'graphViews')
+  if (graphViewList.length > MAX_GRAPH_VIEWS) throw new Error(`plugin.json: graphViews may list at most ${MAX_GRAPH_VIEWS} views`)
+  const graphViews = graphViewList.map((raw): GraphViewSpec => {
+    if (!isObject(raw) || typeof raw.id !== 'string' || !GRAPH_VIEW_ID.test(raw.id)) {
+      throw new Error('plugin.json: each graph view needs an id (a-z, 0-9 and -, starting with a letter, at most 40 characters)')
+    }
+    if (!isText(raw.label) || raw.label.length > MAX_GRAPH_VIEW_LABEL) throw new Error(`plugin.json: the graph view “${raw.id}” needs a label of at most ${MAX_GRAPH_VIEW_LABEL} characters`)
+    return { id: raw.id, label: raw.label }
+  })
+  if (new Set(graphViews.map((view) => view.id)).size !== graphViews.length) throw new Error('plugin.json: graphViews lists an id twice')
+  if (graphViews.length && !ui) throw new Error('plugin.json: graph views need a ui module')
 
   const syncTargetList = list(m.syncTargets, 'syncTargets')
   if (syncTargetList.length > MAX_SYNC_TARGETS) throw new Error(`plugin.json: syncTargets may list at most ${MAX_SYNC_TARGETS} targets`)

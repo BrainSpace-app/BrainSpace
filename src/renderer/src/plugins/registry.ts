@@ -2,11 +2,13 @@ import { useSyncExternalStore } from 'react'
 import type { ExtensionPoint } from '../../../shared/plugins'
 import type {
   PluginCardMenuItem,
+  PluginCardType,
   PluginCardRenderer,
   PluginDashboardBlock,
   PluginDeckAction,
   PluginDeckMenuItem,
   PluginEditorTool,
+  PluginGraphView,
   PluginMenuItemHandler,
   PluginNav,
   PluginNoteTool,

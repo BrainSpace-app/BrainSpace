@@ -357,6 +357,32 @@ describe('vectors', () => {
   })
 })
 
+describe('graphViews', () => {
+  const base = { id: 'maps', name: 'x', version: '1', ui: 'ui.js' }
+  const view = { id: 'radial', label: 'Radial' }
+
+  it('reads them, defaults to none, and implies graph.view', () => {
+    expect(parseManifest(base)).toMatchObject({ graphViews: [], extends: [] })
+    const manifest = parseManifest({ ...base, graphViews: [view, { id: 'list-2', label: 'List' }] })
+    expect(manifest.graphViews).toEqual([view, { id: 'list-2', label: 'List' }])
+    expect(manifest.extends).toEqual(['graph.view'])
+  })
+
+  it('refuses bad ids, labels, duplicates, more than 10, and a missing ui module', () => {
+    expect(() => parseManifest({ ...base, graphViews: 'x' })).toThrow('graphViews must be a list')
+    for (const bad of ['', '1a', 'A', 'a b', 'a_b', 'x'.repeat(41), 7, null]) {
+      expect(() => parseManifest({ ...base, graphViews: [{ id: bad, label: 'L' }] })).toThrow('needs an id')
+    }
+    expect(() => parseManifest({ ...base, graphViews: [{ id: 'a', label: '' }] })).toThrow('needs a label')
+    expect(() => parseManifest({ ...base, graphViews: [{ id: 'a', label: 'x'.repeat(41) }] })).toThrow('needs a label')
+    expect(() => parseManifest({ ...base, graphViews: [view, view] })).toThrow('lists an id twice')
+    const eleven = Array.from({ length: 11 }, (_, i) => ({ id: `v${i}`, label: 'V' }))
+    expect(() => parseManifest({ ...base, graphViews: eleven })).toThrow('at most 10')
+    expect(parseManifest({ ...base, graphViews: eleven.slice(0, 10) }).graphViews).toHaveLength(10)
+    expect(() => parseManifest({ id: 'maps', name: 'x', version: '1', main: 'main.js', graphViews: [view] })).toThrow('need a ui module')
+  })
+})
+
 describe('syncTargets', () => {
   const base = { id: 'store', name: 'x', version: '1', main: 'main.js' }
   const target = { id: 'disk', label: 'Disk' }

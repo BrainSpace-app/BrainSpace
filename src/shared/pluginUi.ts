@@ -168,6 +168,36 @@ export interface PluginCardType {
   edit?(props: { data: unknown; onChange: (data: unknown) => void; host: PluginHost }): ReactNode
 }
 
+/** What a graph view is given: the page's own graph data as a deep-frozen copy (read-only; a write throws in strict mode). */
+export interface PluginGraphData {
+  nodes: readonly Readonly<CardGraphNode>[]
+  edges: readonly Readonly<CardGraphEdge>[]
+  topics: readonly Readonly<CardGraphTopic>[]
+  groups: readonly Readonly<CardGraphGroup>[]
+  /** The id of the method that made the graph (`words` or a plug-in's). */
+  method: string
+}
+
+/**
+ * A view of the card graph declared in the manifest's `graphViews`, offered on the graph page beside the built-in one while
+ * there is at least one. `render` fills the page's graph area. `onSelectCard` is what clicking a card does on the page
+ * (its topic is marked in the side panel and the card is practised); `onEditCard` opens the card in the editor. A `render`
+ * that throws shows the standard error box and the page goes back to the built-in view.
+ */
+export interface PluginGraphView {
+  id: string
+  label: string
+  /** A small node shown before the label in the view switcher. */
+  icon?: ReactNode
+  render(props: {
+    graph: PluginGraphData
+    host: PluginHost
+    selectedCardId: number | null
+    onSelectCard: (cardId: number) => void
+    onEditCard: (cardId: number) => void
+  }): ReactNode
+}
+
 export interface PluginSettingsSection {
   id: string
   title: string
