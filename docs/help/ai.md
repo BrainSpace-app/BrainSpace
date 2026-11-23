@@ -165,7 +165,7 @@ voices are free.
   that support it. For other languages, macOS may use Apple's servers. BrainSpace only sends the recognized
   text to OpenAI.
 - **Your API key** is only used to talk to OpenAI. The BrainSpace window never sees it. It is kept in your system's
-  keychain (Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux). Where there is none, it is
+  keychain (Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux). Where there is none (or it does not answer, which is tried again after two minutes), it is
   stored unencrypted in the plug-in's settings folder, which on macOS and Linux only your user account can read. An
   existing key is moved to the keychain by itself; an older BrainSpace version will not find it there. Any program that
   runs as you can still ask the keychain or read the file. Remove the key, or uninstall the plug-in with its data, when

@@ -87,6 +87,7 @@ export class PluginStateFile {
 const FOLDER_MODE = 0o700
 const FILE_MODE = 0o600
 const KEYCHAIN_INDEX = '$keychain'
+const KEYCHAIN_COOLDOWN_MS = 120_000
 
 const isSecret = (key: string): boolean => key.startsWith('_')
 
@@ -98,8 +99,10 @@ const isSecret = (key: string): boolean => key.startsWith('_')
  * (folder 0700, file 0600). On Windows the modes do nothing and the user's profile folder permissions apply.
  */
 export class PluginSettings {
-  /** The keychain failed in this process: the secrets stay in the file and it is not asked again. */
-  private keychainFailed = false
+  /** When the keychain last failed. For a while after, it is not asked and the secrets stay in the file. */
+  private failedAt: number | null = null
+  /** The secrets read or written in this process, as JSON text by keychain name. */
+  private readonly cache = new Map<string, string>()
   /** The async methods, one after the other, so that a move to the keychain cannot overwrite a newer value. */
   private chain: Promise<unknown> = Promise.resolve()
 
@@ -203,7 +206,6 @@ export class PluginSettings {
     })
   }
 
-  /** Like `set`, but a secret goes to the keychain where there is one. Setting null removes it. */
   async setWithSecrets(id: string, key: string, value: unknown): Promise<void> {
     PluginSettings.check(key)
     if (!isSecret(key)) return this.set(id, key, value)
@@ -214,17 +216,17 @@ export class PluginSettings {
     })
   }
 
-  /** Deletes the keychain entries of a plug-in, for its uninstall. A failing keychain leaves them. */
-  deleteSecrets(id: string): Promise<void> {
-    return this.serial(async () => {
-      for (const key of this.indexed(this.read(id))) {
-        try {
-          await this.attempt((secrets) => secrets.delete(this.secretName(id, key)))
-        } catch {
-          // the entry stays; the uninstall goes on
-        }
-      }
-    })
+  secretKeys(id: string): string[] {
+    return this.indexed(this.read(id))
+  }
+
+  /** Never rejects and does not wait for the other keychain calls: a plug-in's uninstall must not hang on it. */
+  async deleteSecrets(id: string, keys: string[]): Promise<void> {
+    for (const key of keys) {
+      const name = this.secretName(id, key)
+      this.cache.delete(name)
+      await this.attempt((secrets) => secrets.delete(name)).catch(() => {})
+    }
   }
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
@@ -237,46 +239,72 @@ export class PluginSettings {
     return `${id}/${key}`
   }
 
-  private keychain(): SecretStore {
-    if (!this.secrets || this.keychainFailed) throw new Error('There is no keychain to use.')
-    return this.secrets
+  private available(): boolean {
+    return !!this.secrets && (this.failedAt === null || Date.now() - this.failedAt >= KEYCHAIN_COOLDOWN_MS)
   }
 
   private async attempt<T>(work: (secrets: SecretStore) => Promise<T>): Promise<T> {
-    const secrets = this.keychain()
+    if (!this.secrets || !this.available()) throw new Error('There is no keychain to use.')
     try {
-      return await work(secrets)
+      const result = await work(this.secrets)
+      this.failedAt = null
+      return result
     } catch (e) {
-      this.keychainFailed = true
+      this.failedAt = Date.now()
       throw e
     }
   }
 
-  private async storeSecret(id: string, key: string, value: unknown): Promise<boolean> {
+  /** The index entry comes first, so that a value the keychain kept but could not confirm is still found and deleted. */
+  private async keep(id: string, key: string, value: unknown): Promise<boolean> {
+    if (!this.available()) return false
+    const name = this.secretName(id, key)
+    const text = JSON.stringify(value)
+    this.update(id, (data) => this.setIndexed(data, [...new Set([...this.indexed(data), key])]))
     try {
-      await this.attempt((secrets) => secrets.set(this.secretName(id, key), JSON.stringify(value)))
+      await this.attempt(async (secrets) => {
+        await secrets.set(name, text)
+        if ((await secrets.get(name)) !== text) throw new Error('The keychain did not keep the value.')
+      })
     } catch {
+      this.cache.delete(name)
       return false
     }
-    this.update(id, (data) => {
-      delete data[key]
-      this.setIndexed(data, [...new Set([...this.indexed(data), key])])
-    })
+    this.cache.set(name, text)
+    return true
+  }
+
+  private async storeSecret(id: string, key: string, value: unknown): Promise<boolean> {
+    if (!(await this.keep(id, key, value))) return false
+    this.update(id, (data) => delete data[key])
     return true
   }
 
   private async removeSecret(id: string, key: string): Promise<void> {
-    if (this.indexed(this.read(id)).includes(key)) await this.attempt((secrets) => secrets.delete(this.secretName(id, key)))
+    const name = this.secretName(id, key)
+    this.cache.delete(name)
+    let failure: Error | undefined
+    if (this.indexed(this.read(id)).includes(key)) {
+      try {
+        await this.attempt((secrets) => secrets.delete(name))
+      } catch (e) {
+        failure = e as Error
+      }
+    }
     this.update(id, (data) => {
       delete data[key]
-      this.setIndexed(data, this.indexed(data).filter((k) => k !== key))
+      if (!failure) this.setIndexed(data, this.indexed(data).filter((k) => k !== key))
     })
+    if (failure) throw failure
   }
 
   private async readSecret(id: string, key: string): Promise<unknown> {
+    const name = this.secretName(id, key)
     try {
-      const text = await this.attempt((secrets) => secrets.get(this.secretName(id, key)))
-      return text === null ? undefined : (JSON.parse(text) as unknown)
+      const text = this.cache.get(name) ?? (await this.attempt((secrets) => secrets.get(name)))
+      if (text === null) return undefined
+      this.cache.set(name, text)
+      return JSON.parse(text) as unknown
     } catch {
       return undefined
     }
@@ -284,23 +312,11 @@ export class PluginSettings {
 
   /** Each secret still in the file goes to the keychain, is read back, and only then leaves the file. */
   private async moveToKeychain(id: string): Promise<void> {
-    if (!this.secrets || this.keychainFailed) return
     for (const [key, value] of Object.entries(this.all(id))) {
       if (!isSecret(key)) continue
-      const text = JSON.stringify(value)
-      try {
-        await this.attempt(async (secrets) => {
-          const name = this.secretName(id, key)
-          await secrets.set(name, text)
-          if ((await secrets.get(name)) !== text) throw new Error('The keychain did not keep the value.')
-        })
-      } catch {
-        return
-      }
+      if (!(await this.keep(id, key, value))) return
       this.update(id, (data) => {
-        if (JSON.stringify(data[key]) !== text) return
-        delete data[key]
-        this.setIndexed(data, [...new Set([...this.indexed(data), key])])
+        if (JSON.stringify(data[key]) === JSON.stringify(value)) delete data[key]
       })
     }
   }

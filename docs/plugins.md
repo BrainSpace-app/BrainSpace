@@ -167,11 +167,13 @@ trust. These are the facts behind that sentence.
   with `_` are secrets, an API key for example. Where the system has a keychain (the Keychain on macOS, the Credential
   Manager on Windows, the Secret Service on Linux), they are kept there instead (service `BrainSpace plug-ins`, name
   `<id>/<key>`) and the file only lists their names under `$keychain`. Without a keychain, or when it does not answer,
-  they stay in the file, unencrypted. An existing value is moved the next time the plug-in reads or writes its
+  they stay in the file, unencrypted; after a failure the keychain is left alone for two minutes, then asked again, and
+  secrets already read stay available meanwhile. An existing value is moved the next time the plug-in reads or writes its
   settings, after reading it back; an older app version does not find a moved secret. The window module never receives
   `_` settings. The keychain protects copies of the data folder and backups, not against a plug-in or any program
   running as the same user: the app gives a plug-in its own secrets when it asks. Uninstalling a plug-in with its data
-  removes its secrets from the keychain; without, they stay.
+  deletes its secrets from the keychain in the background; if that fails they stay there. When a plug-in clears a
+  secret and the keychain cannot delete it, the call fails and the name stays listed for a later retry.
 - **`backend.host('mcp')` hands out the internal MCP server** with its whole tool set: the address and token let a
   plug-in (or a program it starts) read, change and delete cards, as the tools allow.
 - **The window's content security policy allows scripts and styles from `http://127.0.0.1:*`**, any local port, so

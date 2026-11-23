@@ -147,7 +147,7 @@ describe('PluginSettings with a keychain', () => {
 
   it('removes the entry and the index with null', async () => {
     await withKeychain.setWithSecrets('dialog', '_openaiKey', 'sk-secret')
-    await withKeychain.setWithSecrets('dialog', '_openaiKey', null)
+    await new PluginSettings(root, keychain).setWithSecrets('dialog', '_openaiKey', null)
     expect(keychain.values.size).toBe(0)
     expect(onDisk()).toEqual({})
     expect(await withKeychain.allWithSecrets('dialog')).toEqual({})
@@ -184,7 +184,18 @@ describe('PluginSettings with a keychain', () => {
     settings.set('dialog', '_openaiKey', 'sk-secret')
     keychain.get = () => Promise.resolve(null)
     expect(await withKeychain.allWithSecrets('dialog')).toEqual({ _openaiKey: 'sk-secret' })
-    expect(onDisk()).toEqual({ _openaiKey: 'sk-secret' })
+    expect(onDisk()).toEqual({ _openaiKey: 'sk-secret', $keychain: ['_openaiKey'] })
+  })
+
+  it('lists a key in the index before the keychain gets it, so a value that cannot be confirmed is not orphaned', async () => {
+    keychain.get = () => Promise.resolve(null)
+    await withKeychain.setWithSecrets('dialog', '_openaiKey', 'sk-secret')
+    expect(keychain.values.get('dialog/_openaiKey')).toBe('"sk-secret"')
+    expect(onDisk()).toEqual({ _openaiKey: 'sk-secret', $keychain: ['_openaiKey'] })
+    keychain.get = MemorySecrets.prototype.get.bind(keychain)
+    await new PluginSettings(root, keychain).setWithSecrets('dialog', '_openaiKey', null)
+    expect(keychain.values.size).toBe(0)
+    expect(onDisk()).toEqual({})
   })
 
   it('leaves a value in the file when the keychain throws, and asks it only once', async () => {
@@ -195,7 +206,7 @@ describe('PluginSettings with a keychain', () => {
     expect(await broken.allWithSecrets('dialog')).toEqual({ _openaiKey: 'sk-secret' })
     await broken.setWithSecrets('dialog', '_other', 'y')
     expect(await broken.allWithSecrets('dialog')).toEqual({ _openaiKey: 'sk-secret', _other: 'y' })
-    expect(onDisk()).toEqual({ _openaiKey: 'sk-secret', _other: 'y' })
+    expect(onDisk()).toEqual({ _openaiKey: 'sk-secret', _other: 'y', $keychain: ['_openaiKey'] })
     expect(set).toHaveBeenCalledTimes(1)
   })
 
@@ -223,7 +234,7 @@ describe('PluginSettings with a keychain', () => {
     await withKeychain.setWithSecrets('dialog', '_a', 'x')
     await withKeychain.setWithSecrets('dialog', '_b', 'y')
     keychain.values.delete('dialog/_a')
-    expect(await withKeychain.allWithSecrets('dialog')).toEqual({ _b: 'y' })
+    expect(await new PluginSettings(root, keychain).allWithSecrets('dialog')).toEqual({ _b: 'y' })
     expect(await new PluginSettings(root, failing()).allWithSecrets('dialog')).toEqual({})
   })
 
@@ -239,13 +250,91 @@ describe('PluginSettings with a keychain', () => {
     expect(onDisk()).toEqual({ $keychain: ['_a'] })
   })
 
-  it('deletes the indexed entries of one plug-in only, and goes on when one fails', async () => {
+  it('removes the file copy of a secret even when the keychain cannot delete it, keeps it in the index and deletes it on a retry', async () => {
+    await withKeychain.setWithSecrets('dialog', '_a', 'x')
+    settings.set('dialog', '_a', 'newer')
+    const broken = new PluginSettings(root, failing())
+    await expect(broken.setWithSecrets('dialog', '_a', null)).rejects.toThrow()
+    expect(onDisk()).toEqual({ $keychain: ['_a'] })
+    expect(keychain.values.size).toBe(1)
+    await withKeychain.setWithSecrets('dialog', '_a', null)
+    expect(keychain.values.size).toBe(0)
+    expect(onDisk()).toEqual({})
+  })
+
+  it('lists the indexed keys and deletes those entries of one plug-in only, going on when one fails', async () => {
     await withKeychain.setWithSecrets('dialog', '_a', 'x')
     await withKeychain.setWithSecrets('dialog', '_b', 'y')
     await withKeychain.setWithSecrets('other', '_a', 'z')
-    await withKeychain.deleteSecrets('dialog')
+    expect(withKeychain.secretKeys('dialog')).toEqual(['_a', '_b'])
+    await withKeychain.deleteSecrets('dialog', withKeychain.secretKeys('dialog'))
     expect([...keychain.values.keys()]).toEqual(['other/_a'])
-    await expect(new PluginSettings(root, failing()).deleteSecrets('other')).resolves.toBeUndefined()
+    await expect(new PluginSettings(root, failing()).deleteSecrets('other', ['_a'])).resolves.toBeUndefined()
+  })
+
+  describe('after a failure', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('asks the keychain again after the cooldown, and moves the secrets then', async () => {
+      settings.set('dialog', '_openaiKey', 'sk-secret')
+      let down = true
+      const store: SecretStore = {
+        get: (name) => (down ? Promise.reject(new Error('locked')) : keychain.get(name)),
+        set: (name, value) => (down ? Promise.reject(new Error('locked')) : keychain.set(name, value)),
+        delete: (name) => keychain.delete(name)
+      }
+      const retrying = new PluginSettings(root, store)
+      expect(await retrying.allWithSecrets('dialog')).toEqual({ _openaiKey: 'sk-secret' })
+      down = false
+      vi.advanceTimersByTime(119_000)
+      await retrying.allWithSecrets('dialog')
+      expect(keychain.values.size).toBe(0)
+      vi.advanceTimersByTime(2000)
+      expect(await retrying.allWithSecrets('dialog')).toEqual({ _openaiKey: 'sk-secret' })
+      expect(keychain.values.get('dialog/_openaiKey')).toBe('"sk-secret"')
+      expect(onDisk()).toEqual({ $keychain: ['_openaiKey'] })
+    })
+
+    it('is forgotten after a success, so one failure later does not add to an old one', async () => {
+      let down = true
+      const store: SecretStore = {
+        get: (name) => (down ? Promise.reject(new Error('locked')) : keychain.get(name)),
+        set: (name, value) => keychain.set(name, value),
+        delete: (name) => keychain.delete(name)
+      }
+      const retrying = new PluginSettings(root, store)
+      await retrying.setWithSecrets('dialog', '_a', 'x')
+      expect(onDisk()).toEqual({ _a: 'x', $keychain: ['_a'] })
+      down = false
+      vi.advanceTimersByTime(121_000)
+      await retrying.setWithSecrets('dialog', '_b', 'y')
+      expect(onDisk()).toEqual({ $keychain: ['_a', '_b'] })
+      expect(await retrying.allWithSecrets('dialog')).toEqual({ _a: 'x', _b: 'y' })
+    })
+  })
+
+  it('does not ask the keychain again for a secret it has, and keeps showing it after the keychain fails', async () => {
+    await withKeychain.setWithSecrets('dialog', '_a', 'x')
+    const store: SecretStore = { get: (name) => keychain.get(name), set: (n, v) => keychain.set(n, v), delete: (n) => keychain.delete(n) }
+    const get = vi.spyOn(store, 'get')
+    const reading = new PluginSettings(root, store)
+    expect(await reading.allWithSecrets('dialog')).toEqual({ _a: 'x' })
+    await reading.allWithSecrets('dialog')
+    expect(get).toHaveBeenCalledTimes(1)
+    store.get = () => Promise.reject(new Error('locked'))
+    await expect(reading.setWithSecrets('dialog', '_b', 'y')).resolves.toBeUndefined()
+    expect(await reading.allWithSecrets('dialog')).toEqual({ _a: 'x', _b: 'y' })
+  })
+
+  it('does not show a secret again from the cache once it was removed', async () => {
+    await withKeychain.setWithSecrets('dialog', '_a', 'x')
+    await withKeychain.setWithSecrets('dialog', '_a', null)
+    expect(await withKeychain.allWithSecrets('dialog')).toEqual({})
   })
 
   it('does not lose a value written during a move to the keychain', async () => {

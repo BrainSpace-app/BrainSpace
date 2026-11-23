@@ -109,6 +109,16 @@ describe('hostHandler', () => {
     expect(ctx.settings.all('demo')).toEqual({})
   })
 
+  it('keeps the secrets it has read visible when the keychain fails later, and stores new ones in the file', async () => {
+    await host('settings.set', ['_a', 'x'])
+    keychain.get = () => Promise.reject(new Error('locked'))
+    keychain.set = () => Promise.reject(new Error('locked'))
+    await host('settings.set', ['_b', 'y'])
+    expect(await host('settings.all', [])).toEqual({ _a: 'x', _b: 'y' })
+    expect(await host('settings.all', [])).toEqual({ _a: 'x', _b: 'y' })
+    expect(ctx.settings.all('demo')).toEqual({ _b: 'y' })
+  })
+
   it('refuses setting keys that are not plain names', async () => {
     for (const key of ['', '_', '1a', '../x', 'a b']) await expect(host('settings.set', [key, 1])).rejects.toThrow('invalid setting')
   })

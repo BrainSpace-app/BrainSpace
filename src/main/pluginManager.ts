@@ -224,9 +224,9 @@ export class PluginManager implements Hooks {
     return this.settings.visible(id)
   }
 
-  setPluginSetting(id: string, key: string, value: unknown): void {
+  async setPluginSetting(id: string, key: string, value: unknown): Promise<void> {
     this.installed(id)
-    this.settings.set(id, key, value)
+    await this.settings.setWithSecrets(id, key, value)
   }
 
   /** A request of a plug-in's window module to its script. */
@@ -451,8 +451,9 @@ export class PluginManager implements Hooks {
     }
   }
 
-  uninstall(id: string, removeData: boolean): Promise<void> {
-    return this.exclusive(async () => {
+  async uninstall(id: string, removeData: boolean): Promise<void> {
+    let secretKeys: string[] = []
+    await this.exclusive(() => {
       const entry = this.installed(id)
       this.deactivate(entry)
       this.entries.delete(id)
@@ -460,11 +461,12 @@ export class PluginManager implements Hooks {
       this.noticeList.delete(id)
       rmSync(entry.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
       if (removeData) {
-        await this.settings.deleteSecrets(id)
+        secretKeys = this.settings.secretKeys(id)
         rmSync(this.settings.dir(id), { recursive: true, force: true })
       }
       this.changed()
     })
+    void this.settings.deleteSecrets(id, secretKeys)
   }
 
   /** Unpacks a .bsplugin file, a folder (a path) or the bytes of an archive for the user to look at; nothing of it runs. Throws when it is no plug-in. */
