@@ -333,6 +333,16 @@ of `themes`).
 
 ### 1.14 Statistics blocks
 
+- **Declare:** `statsBlocks: [{ "id": "…", "title": "…" }]` (at most 10; `title` at most 60 characters) and a `ui`
+  module. This adds the point `stats.block`.
+- **Register:** `api.register.statsBlock({ id, title, render({ host, deck, stats, heatmap }) })`. `deck` is null for All
+  decks; `stats` and `heatmap` are deep-frozen copies of what the dashboard loaded (`heatmap` is null until it has).
+- **On the page:** the blocks appear inside the dashboard's expanded **Statistics** section, after the built-in charts,
+  each in an error boundary. This differs from `dashboard.block`, which is free-form, gets no data and sits at the end
+  of the dashboard's grid.
+
+### 1.15 Sync targets
+
 - **Declare:** `syncTargets: [{ "id": "…", "label": "…" }]` (at most 5; needs `main`). This adds the point `sync.target`.
 - **Handler:** `sync.target(targetId, op, args)` in the script, with the operations `list { prefix }` (answers
   `[{ path, size, modified }]`, the files whose path starts with the prefix), `read { path }` (`{ base64 }`, or
