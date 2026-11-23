@@ -1,4 +1,4 @@
-import { cpSync, statSync } from 'node:fs'
+import { cpSync, existsSync, statSync } from 'node:fs'
 import { basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
@@ -64,7 +64,9 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       notes().saveImage(path, mediaType, Buffer.from(base64, 'base64')),
     'notes:delete': (path: string) => {
       if (!path) throw new Error('The notes folder itself cannot be deleted')
-      if (!Utils.moveToTrash(notes().absolute(path))) throw new Error('Could not move it to the Trash')
+      const file = notes().absolute(path)
+      // gone already (deleted in Finder): nothing to move, only what points at it goes
+      if (existsSync(file) && !Utils.moveToTrash(file)) throw new Error('Could not move it to the Trash')
       service.relocateDeckFolders(path, null)
     },
     'notes:reveal': (path: string) => Utils.showItemInFolder(notes().absolute(path)),

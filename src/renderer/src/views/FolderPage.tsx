@@ -12,7 +12,7 @@ import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/s
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import type { Notify } from '../util'
 import { DeckIcon } from '../components/ui'
-import { onNotesChanged } from '../noteSession'
+import { onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { plural } from '../util'
 import styles from '../css/FolderPage.module.css'
 
@@ -96,10 +96,17 @@ export function FolderPage({
   spaceFolders?: ReadonlySet<string>
 }) {
   const [notes, setNotes] = useState<NoteEntry[] | null>(null)
-  const reload = useCallback(() => void window.api.noteTree().then(setNotes, () => setNotes([])), [])
+  const reload = useCallback(
+    () =>
+      void window.api.noteTree().then(
+        (tree) => setNotes(unlessSame<NoteEntry[] | null>(tree)),
+        () => setNotes([])
+      ),
+    []
+  )
   useEffect(() => {
     reload()
-    return onNotesChanged(reload)
+    return onNotesMaybeChanged(reload)
   }, [reload])
 
   const folder = notes && findFolderNode(contentTree(decks, notes), path)

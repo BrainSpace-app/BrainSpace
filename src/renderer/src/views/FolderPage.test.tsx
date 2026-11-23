@@ -482,6 +482,28 @@ it('saves a copy of a file out of the app from its right-click menu', async () =
   expect(saveNoteCopy).toHaveBeenCalledWith('Spanish/Slides 1.pdf')
 })
 
+it('drops a file deleted in Finder from its folder module and its count when the window comes back', async () => {
+  let names = ['Makefile', 'Sensor.h']
+  Object.assign((window as unknown as { api: object }).api, {
+    noteFiles: () => Promise.resolve(names.map((name) => ({ path: `Spanish/Week 1/${name}`, name, bytes: 1 })))
+  })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'w', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }]
+  })
+  const module = (): string => host.querySelector('[data-module="w"]')?.textContent ?? ''
+  expect(module()).toContain('1 note · 2 files')
+  expect(module()).toContain('Sensor.h')
+  names = ['Makefile']
+  act(() => {
+    window.dispatchEvent(new Event('focus'))
+  })
+  await settle()
+  expect(module()).toContain('1 note · 1 file')
+  expect(module()).not.toContain('Sensor.h')
+})
+
 it('opens a folder module in the file manager or another app from its Open with button', async () => {
   const openNoteFile = vi.fn(() => Promise.resolve())
   Object.assign((window as unknown as { api: object }).api, { openNoteFile, noteApps: () => Promise.resolve([]) })

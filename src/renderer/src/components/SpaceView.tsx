@@ -24,7 +24,7 @@ import {
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
 import { decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
-import { notesChanged } from '../noteSession'
+import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { base64Of, countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
@@ -350,12 +350,16 @@ export function SpaceView({
   const [filesVersion, setFilesVersion] = useState(0)
   useEffect(() => {
     let live = true
-    window.api.noteFiles(folder).then(
-      (list) => live && setFiles(list.map((f) => f.path)),
-      () => live && setFiles([])
-    )
+    const look = (): void =>
+      void window.api.noteFiles(folder).then(
+        (list) => live && setFiles(unlessSame<string[] | null>(list.map((f) => f.path))),
+        () => live && setFiles([])
+      )
+    look()
+    const stop = onNotesMaybeChanged(look)
     return () => {
       live = false
+      stop()
     }
   }, [folder, filesVersion])
   const hasNote = (list: readonly ContentNode[], path: string): boolean =>
