@@ -52,6 +52,7 @@ beforeEach(() => {
   const api: Partial<BrainSpaceApi> = {
     noteTree: () => Promise.resolve(tree('')),
     readNote: (path) => Promise.resolve(files.get(path)!),
+    noteDates: () => Promise.resolve({ created: Date.UTC(2026, 10, 12, 9), modified: Date.UTC(2026, 10, 20, 14) }),
     writeNote: (path, text) => Promise.resolve(void files.set(path, text)),
     createNote: (folder, name) => {
       const path = join(folder, name + NOTE_EXTENSION)
@@ -237,6 +238,7 @@ describe('Note', () => {
       )
       await settle()
       expect(shown()).toEqual(['Neurons', '', 'They fire.'])
+      expect(host.textContent).toMatch(/Created .*2026 · Last changed .*2026/)
       const editor = editorOf()
       act(() => {
         editor.dispatch({ changes: { from: editor.state.doc.length - 'fire**.'.length, to: editor.state.doc.length, insert: 'now**.' } })

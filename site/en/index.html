@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BrainSpace – The flashcard app for your studies</title>
-<meta name="description" content="BrainSpace is a free flashcard app for macOS, Windows and Linux: Anki’s scheduler with FSRS-6, a dashboard for every subject and an AI assistant with your own Claude.">
+<meta name="description" content="BrainSpace is a free flashcard app for macOS, Windows and Linux: Anki’s scheduler with FSRS-6, a dashboard for every subject and optional AI through plug-ins and MCP.">
 <meta name="theme-color" content="#111729">
 <link rel="icon" href="../logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
@@ -21,7 +21,7 @@
   <a class="brand" href="./"><img src="../logo.svg" alt="" width="36" height="36">BrainSpace</a>
   <nav class="nav">
     <a href="#tour">Tour</a>
-    <a href="#ki">AI assistant</a>
+    <a href="#ki">AI</a>
     <a href="#funktionen">Features</a>
     <a href="#ueber">About</a>
     <a href="roadmap.html">Roadmap</a>
@@ -68,13 +68,12 @@
 <section id="ki" class="band deep">
   <div class="w split ai">
     <div>
-      <p class="kicker">AI study assistant built in</p>
+      <p class="kicker">AI where you choose</p>
       <h2>Still googling, or <em>already asking?</em></h2>
-      <p>BrainSpace has an AI assistant with your own Claude. Ask about a deck or a single card, let it quiz you or write new cards. It all runs on the Claude subscription you already have.</p>
-      <ul class="ticks"><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Explains with your material</b> – attach decks and cards with @, or images and PDFs.</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Writes cards for you</b> – straight into the deck you choose.</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Asks before it changes anything</b> – changes need your approval and can be undone.</span></li></ul>
-      <div class="note"><p class="serif">Still paying twice, or <em>already using what you have?</em></p><p>The assistant runs on your existing Claude subscription. No second AI subscription, no extra account, no hidden costs in BrainSpace.</p></div>
+      <p>BrainSpace has no AI of its own built in and no AI account of its own. You decide which AI you connect: through plug-ins, or through the optional MCP server for your own assistant.</p>
+      <ul class="ticks"><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Quizzes you by voice</b> – the dialog mode plug-in lets an OpenAI model ask each due card aloud and grade your spoken answer (macOS, with your own OpenAI key).</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Works with your own assistant</b> – the MCP server lets an AI assistant such as Claude read your decks, write cards and quiz you. Deleting, moving and suspending can be undone.</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>More through plug-ins</b> – plug-ins can add AI features, for example suggesting card types or checking typed answers.</span></li></ul>
+      <div class="note"><p class="serif">Your key, <em>your choice.</em></p><p>Everything AI is optional and off until you set it up. A plug-in is a program that can do anything you can do on your computer, so install plug-ins only from people you trust.</p></div>
     </div>
-    <img class="shot" src="../screenshots/assistant.webp" width="2000" height="1250" alt="The AI assistant next to the Analysis II deck explains Fubini’s theorem and adds three cards" loading="lazy">
   </div>
 </section>
 

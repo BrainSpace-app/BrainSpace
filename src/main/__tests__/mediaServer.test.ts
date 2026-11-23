@@ -3,10 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { MediaStore } from '../media'
-import { startMediaServer } from '../mediaServer'
+import { PLUGIN_UPLOAD_BYTES, startMediaServer, type PluginRoutes } from '../mediaServer'
 import { Notes } from '../notes'
+import { PluginManager } from '../pluginManager'
+import { copyFixture } from './pluginFixtures'
 
-it('serves conversation images separately from card media and refuses path traversal', async () => {
+it('serves card images, refuses path traversal and a wrong token, and no longer serves chat files', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
   const media = new MediaStore(dir)
   mkdirSync(join(dir, 'chat-files'))
@@ -14,60 +16,129 @@ it('serves conversation images separately from card media and refuses path trave
   writeFileSync(join(dir, 'chat-files', 'image.png'), 'chat image')
   const server = await startMediaServer(media)
   try {
-    expect(await (await fetch(`${server.base}/image.png`)).text()).toBe('card image')
-    const image = await fetch(`${server.base}/chat/image.png`)
+    const image = await fetch(`${server.base}/image.png`)
     expect(image.headers.get('content-type')).toBe('image/png')
-    expect(await image.text()).toBe('chat image')
-    expect((await fetch(`${server.base}/chat/..%2Fimage.png`)).status).toBe(404)
-    expect((await fetch(`${server.base}/chat/%2Fetc%2Fpasswd`)).status).toBe(404)
-    expect((await fetch(`${server.base}/chat/https%3A%2F%2Fexample.com`)).status).toBe(404)
-    expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/chat/image.png`)).status).toBe(404)
+    expect(image.headers.get('access-control-allow-origin')).toBe('*')
+    expect(await image.text()).toBe('card image')
+    expect((await fetch(`${server.base}/..%2Fimage.png`)).status).toBe(404)
+    expect((await fetch(`${server.base}/chat/image.png`)).status).toBe(404)
+    expect((await fetch(`${server.base}/chat`, { method: 'POST', body: 'x' })).status).toBe(404)
+    expect((await fetch(`${server.base}/image.png`, { method: 'DELETE' })).status).toBe(404)
+    expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/image.png`)).status).toBe(404)
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
-it('takes chat image uploads, serves them for the draft preview, and discards them', async () => {
+const routes = (calls: string[]): PluginRoutes => ({
+  uiFile: (id, file) => (id === 'p' && file === 'ui/module.js' ? join(dirOf.current, 'module.js') : id === 'p' && file === 'style.css' ? join(dirOf.current, 'style.css') : null),
+  upload: (id, body) => {
+    calls.push(`upload ${id} ${body.length}`)
+    return body.length === 3 ? Promise.reject(new Error('The plug-in does not take that')) : Promise.resolve({ name: 'stored.txt' })
+  },
+  removeUpload: (id, name) => {
+    calls.push(`remove ${id} ${name}`)
+    return name === 'bad.txt' ? Promise.reject(new Error('No such file')) : Promise.resolve()
+  },
+  dataFile: (id, name) => (id === 'p' && name === 'a b.mp3' ? join(dirOf.current, 'a b.mp3') : null)
+})
+const dirOf = { current: '' }
+
+it('serves a plug-in\'s module and styles with their types, for any origin, and without a long cache', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
-  const server = await startMediaServer(new MediaStore(dir))
-  const PNG = Buffer.from('89504e470d0a1a0a', 'hex')
+  dirOf.current = dir
+  writeFileSync(join(dir, 'module.js'), 'var BrainSpacePlugin = {}')
+  writeFileSync(join(dir, 'style.css'), 'a { color: red }')
+  const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, routes([]))
   try {
-    const preflight = await fetch(`${server.base}/chat`, { method: 'OPTIONS' })
+    const module = await fetch(`${server.base}/plugin/p/ui/ui/module.js?v=1.0.0`)
+    expect(module.status).toBe(200)
+    expect(module.headers.get('content-type')).toContain('text/javascript')
+    expect(module.headers.get('access-control-allow-origin')).toBe('*')
+    expect(module.headers.get('cache-control')).toBe('no-cache')
+    expect(await module.text()).toBe('var BrainSpacePlugin = {}')
+    expect((await fetch(`${server.base}/plugin/p/ui/style.css`)).headers.get('content-type')).toContain('text/css')
+    expect((await fetch(`${server.base}/plugin/p/ui/main.mjs`)).status).toBe(404)
+    expect((await fetch(`${server.base}/plugin/other/ui/ui/module.js`)).status).toBe(404)
+    expect((await fetch(`${server.base}/plugin/p/ui/..%2Fsecret`)).status).toBe(404)
+    expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/plugin/p/ui/ui/module.js`)).status).toBe(404)
+    expect((await fetch(`${server.base}/plugin/p/ui/ui/module.js`, { method: 'POST', body: 'x' })).status).toBe(404)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('hands uploads to the plug-in and answers with what it says, and its errors as errors', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  const calls: string[] = []
+  const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, routes(calls))
+  try {
+    const preflight = await fetch(`${server.base}/plugin/p/upload`, { method: 'OPTIONS' })
     expect(preflight.status).toBe(204)
-    expect(preflight.headers.get('access-control-allow-methods')).toBe('POST, DELETE')
-
-    const res = await fetch(`${server.base}/chat`, { method: 'POST', body: PNG, headers: { 'Content-Type': 'image/jpeg' } })
-    expect(res.status).toBe(201)
-    const stored = await res.json() as { id: string; mediaType: string; size: number }
-    expect(stored).toMatchObject({ mediaType: 'image/png', size: 8 })
-    expect(Buffer.from(await (await fetch(`${server.base}/chat/${stored.id}`)).arrayBuffer())).toEqual(PNG)
-
-    expect((await fetch(`${server.base}/chat/${stored.id}`, { method: 'DELETE' })).status).toBe(204)
-    expect((await fetch(`${server.base}/chat/${stored.id}`)).status).toBe(404)
-
-    const svg = await fetch(`${server.base}/chat`, { method: 'POST', body: '<svg/>' })
-    expect(svg.status).toBe(400)
-    expect(await svg.text()).toContain('unsupported')
-    const bigImage = await fetch(`${server.base}/chat`, { method: 'POST', body: Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]) })
-    expect(bigImage.status).toBe(400)
-    expect(await bigImage.text()).toContain('5 MiB')
-    const big = await fetch(`${server.base}/chat`, { method: 'POST', body: Buffer.alloc(20 * 1024 * 1024 + 1) })
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('POST')
+    const ok = await fetch(`${server.base}/plugin/p/upload`, { method: 'POST', body: Buffer.alloc(10) })
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual({ name: 'stored.txt' })
+    const refused = await fetch(`${server.base}/plugin/p/upload`, { method: 'POST', body: Buffer.alloc(3) })
+    expect(refused.status).toBe(400)
+    expect(await refused.text()).toBe('The plug-in does not take that')
+    const big = await fetch(`${server.base}/plugin/p/upload`, { method: 'POST', body: Buffer.alloc(PLUGIN_UPLOAD_BYTES + 1) })
     expect(big.status).toBe(413)
-    expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/chat`, { method: 'POST', body: PNG })).status).toBe(404)
+    expect(calls).toEqual(['upload p 10', 'upload p 3'])
+    expect((await fetch(`${server.base}/plugin/p/upload`)).status).toBe(404)
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
-it('cannot delete a saved conversation image or card media through the discard route', async () => {
+it('serves and removes the files of a plug-in', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
-  const name = `chat-1-${'0'.repeat(36)}.png`
-  mkdirSync(join(dir, 'chat-files'))
-  writeFileSync(join(dir, 'chat-files', name), 'saved')
-  writeFileSync(join(dir, 'card.png'), 'card')
+  dirOf.current = dir
+  writeFileSync(join(dir, 'a b.mp3'), 'sound')
+  const calls: string[] = []
+  const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, routes(calls))
+  try {
+    const file = await fetch(`${server.base}/plugin/p/files/a%20b.mp3`)
+    expect(file.headers.get('content-type')).toBe('audio/mpeg')
+    expect(await file.text()).toBe('sound')
+    expect((await fetch(`${server.base}/plugin/p/files/none.mp3`)).status).toBe(404)
+    expect((await fetch(`${server.base}/plugin/p/files/a%20b.mp3`, { method: 'DELETE' })).status).toBe(204)
+    expect((await fetch(`${server.base}/plugin/p/files/bad.txt`, { method: 'DELETE' })).status).toBe(400)
+    expect(calls).toEqual(['remove p a b.mp3', 'remove p bad.txt'])
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('has no plug-in routes without plug-ins', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
   const server = await startMediaServer(new MediaStore(dir))
   try {
-    await fetch(`${server.base}/chat/${name}`, { method: 'DELETE' })
-    expect((await fetch(`${server.base}/chat/${name}`)).status).toBe(200)
-    expect((await fetch(`${server.base}/card.png`, { method: 'DELETE' })).status).toBe(404)
-    expect((await fetch(`${server.base}/card.png`)).status).toBe(200)
+    expect((await fetch(`${server.base}/plugin/p/ui/module.js`)).status).toBe(404)
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('serves what a plug-in manager offers: its module once it passed the checks, and what its script stores', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  const manager = new PluginManager({
+    pluginsDir: join(dir, 'plugins'),
+    dataDir: dir,
+    mediaDir: join(dir, 'media'),
+    handlers: () => ({}),
+    emit: () => {},
+    mcpEndpoint: () => null,
+    timing: { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 } }
+  })
+  copyFixture('fake-hooks', join(dir, 'plugins'))
+  const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, manager)
+  try {
+    expect((await fetch(`${server.base}/plugin/fake-hooks/ui/ui/module.js`)).status).toBe(404)
+    await manager.start()
+    const [source] = manager.uiSources()
+    const module = await fetch(server.base + source.module)
+    expect(module.status).toBe(200)
+    expect(await module.text()).toContain('BrainSpacePlugin')
+    expect((await fetch(`${server.base}/plugin/fake-hooks/ui/main.mjs`)).status).toBe(404)
+    const stored = await (await fetch(`${server.base}/plugin/fake-hooks/upload`, { method: 'POST', body: 'hello' })).json() as { name: string }
+    expect(await (await fetch(`${server.base}/plugin/fake-hooks/files/${stored.name}`)).text()).toBe('hello')
+    expect((await fetch(`${server.base}/plugin/fake-hooks/files/${stored.name}`, { method: 'DELETE' })).status).toBe(204)
+    expect((await fetch(`${server.base}/plugin/fake-hooks/files/${stored.name}`)).status).toBe(404)
+    await manager.setEnabled('fake-hooks', false)
+    expect((await fetch(server.base + source.module)).status).toBe(404)
+    expect((await fetch(`${server.base}/plugin/fake-hooks/upload`, { method: 'POST', body: 'x' })).status).toBe(400)
+  } finally { manager.stop(); await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
 it('serves the images of the notes folder, and nothing else from it', async () => {

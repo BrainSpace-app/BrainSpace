@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { decodeVector, encodeVector, findPlugins, parseManifest, PluginProcess, type InstalledPlugin } from '../plugins'
+import { decodeVector, encodeVector, findPlugins, parseManifest, pluginEnvironment, PluginProcess, type InstalledPlugin } from '../plugins'
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'plugins', 'fake-embeddings')
 
@@ -132,6 +132,82 @@ describe('PluginProcess', () => {
   it('embeds nothing without starting the plug-in', async () => {
     const p = run({ runtime: join(dir, 'no-such-runtime') })
     expect(await p.embed('fake', [])).toEqual([])
+  })
+})
+
+describe('pluginEnvironment', () => {
+  const parent = {
+    PATH: '/usr/bin',
+    HOME: '/home/u',
+    LANG: 'de_DE.UTF-8',
+    LC_ALL: 'C',
+    XDG_CONFIG_HOME: '/home/u/.config',
+    HTTPS_PROXY: 'http://proxy:3128',
+    https_proxy: 'http://proxy:3128',
+    SSL_CERT_FILE: '/etc/ssl/cert.pem',
+    BRAINSPACE_DATA_DIR: '/data',
+    ANTHROPIC_API_KEY: 'sk-ant',
+    OPENAI_API_KEY: 'sk-oa',
+    GITHUB_TOKEN: 'ghp',
+    AWS_SECRET_ACCESS_KEY: 'aws',
+    NPM_TOKEN: 'npm'
+  }
+
+  it('keeps what a program needs and drops tokens and keys', () => {
+    expect(Object.keys(pluginEnvironment(parent)).sort()).toEqual(
+      ['BRAINSPACE_DATA_DIR', 'HOME', 'HTTPS_PROXY', 'LANG', 'LC_ALL', 'PATH', 'SSL_CERT_FILE', 'XDG_CONFIG_HOME', 'https_proxy'].sort()
+    )
+  })
+
+  it("adds the manager's own variables on top", () => {
+    expect(pluginEnvironment({ ...parent, BRAINSPACE_PLUGIN_ID: 'old' }, { BRAINSPACE_PLUGIN_ID: 'demo', BRAINSPACE_PLUGIN_DATA: '/d' })).toMatchObject({
+      PATH: '/usr/bin',
+      BRAINSPACE_PLUGIN_ID: 'demo',
+      BRAINSPACE_PLUGIN_DATA: '/d'
+    })
+  })
+
+  it('leaves out variables without a value', () => {
+    expect(pluginEnvironment({ PATH: undefined, HOME: '/h' })).toEqual({ HOME: '/h' })
+  })
+})
+
+describe('the environment of a running plug-in', () => {
+  const secrets = { ANTHROPIC_API_KEY: 'sk-ant-test', OPENAI_API_KEY: 'sk-oa-test', GITHUB_TOKEN: 'ghp-test', AWS_SECRET_ACCESS_KEY: 'aws-test' }
+  const saved: Record<string, string | undefined> = {}
+  beforeEach(() => {
+    for (const [k, v] of Object.entries({ ...secrets, BRAINSPACE_TEST_KEPT: 'kept' })) {
+      saved[k] = process.env[k]
+      process.env[k] = v
+    }
+  })
+  afterEach(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  })
+
+  it("has the manager's variables and no tokens of the app", async () => {
+    const folder = join(dir, 'env-printer')
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ id: 'env-printer', name: 'Env', version: '1.0.0', main: 'main.mjs' }))
+    writeFileSync(
+      join(folder, 'main.mjs'),
+      `import { createInterface } from 'node:readline'
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id } = JSON.parse(line)
+  process.stdout.write(JSON.stringify({ id, result: process.env }) + '\\n')
+})`
+    )
+    const plugin = findPlugins(dir).plugins.find((p) => p.manifest.id === 'env-printer')!
+    const p = new PluginProcess(plugin, { env: { BRAINSPACE_PLUGIN_ID: 'env-printer' } })
+    processes.push(p)
+    const seen = (await p.call('env')) as Record<string, string>
+    expect(seen.BRAINSPACE_PLUGIN_ID).toBe('env-printer')
+    expect(seen.BRAINSPACE_TEST_KEPT).toBe('kept')
+    expect(seen.PATH).toBe(process.env.PATH)
+    for (const name of Object.keys(secrets)) expect(seen).not.toHaveProperty(name)
   })
 })
 
