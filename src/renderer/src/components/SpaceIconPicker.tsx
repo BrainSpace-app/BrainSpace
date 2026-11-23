@@ -15,7 +15,7 @@ export function SpaceIconPicker({ value, onChange }: { value: string | undefined
   return (
     <div className={styles.picker}>
       <div className={styles.bar}>
-        <Input type="search" value={query} placeholder="Search 2,000 icons: flask, music, globe…" aria-label="Search the icons" onChange={(e) => setQuery(e.target.value)} />
+        <Input type="search" value={query} placeholder="Search 2,000 icons: flask, atom, globe…" aria-label="Search the icons" onChange={(e) => setQuery(e.target.value)} />
         <Button variant="outline" size="sm" disabled={value === undefined} onClick={() => onChange(undefined)} title="The icon every space has">
           <SquareDashedMousePointer /> Default
         </Button>
