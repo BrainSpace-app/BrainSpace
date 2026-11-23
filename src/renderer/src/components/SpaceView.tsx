@@ -1344,6 +1344,8 @@ export function SpaceView({
         onAdd={(element, name) => {
           const group = adding?.group || undefined
           setAdding(null)
+          // what was added is arranged right away
+          setEditing(true)
           if (element.add === 'folder' || element.add === 'deck') void make(element.add, name ?? '', group)
           else if (element.add === 'note') void newNote(group)
           else if (element.add === 'files') void addFiles(group)

@@ -529,3 +529,13 @@ it('changes the look of a space in its settings overlay', async () => {
   act(() => dialog.querySelector<HTMLButtonElement>('[aria-label="Mint"]')!.click())
   expect(space.get()?.color).toBe('mint')
 })
+
+it('goes into the edit mode when something is added', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
+  act(() => button('Add').click())
+  await settle()
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.includes('Modules'))!.click())
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Text'))!.click())
+  await settle()
+  expect(button('Done')).toBeDefined()
+})
