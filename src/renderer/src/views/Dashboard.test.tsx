@@ -1,0 +1,95 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BrainSpaceApi, Heatmap, Stats } from '../../../shared/api'
+import { setPluginInfos } from '../plugins/info'
+import { registrationsFor, registry } from '../plugins/registry'
+import { Dashboard } from './Dashboard'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const stats = { total: 12, mature: 3, suspended: 1, retention: 0.9, reviewsToday: 4, history: [{ day: '2026-11-22', count: 3, correct: 2 }], forecast: [1, 0] } as unknown as Stats
+const heatmap = { days: [], dailyAverage: 2, daysLearned: 0.5, longestStreak: 3, currentStreak: 1, today: { count: 0, ms: 0 } } as unknown as Heatmap
+
+let host: HTMLElement
+let root: Root
+
+beforeEach(() => {
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  const api = {
+    stats: () => Promise.resolve(stats),
+    heatmap: () => Promise.resolve(heatmap),
+    pluginUiReport: () => Promise.resolve()
+  }
+  window.api = new Proxy(api, { get: (target, key: string) => (key in target ? target[key as keyof typeof target] : key.startsWith('on') ? () => () => {} : () => Promise.resolve([])) }) as unknown as BrainSpaceApi
+  setPluginInfos([])
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+  registry.clear()
+  vi.restoreAllMocks()
+})
+
+const show = async (): Promise<void> => {
+  act(() => {
+    root.render(
+      <Dashboard decks={[]} deckId={null} version={0} layout="grid" onOpen={vi.fn()} onStudy={vi.fn()} onGraph={vi.fn()} onAdd={vi.fn()} onDeleteDeck={vi.fn()} onForgetDeck={vi.fn()} onPrintDeck={vi.fn()} onShareDeck={vi.fn()} onImportDeckFile={vi.fn()} onOpenNote={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />
+    )
+  })
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  const toggle = [...host.querySelectorAll('.section-toggle')].find((b) => b.textContent === 'Statistics') as HTMLElement
+  if (toggle.getAttribute('aria-expanded') === 'false') act(() => toggle.click())
+}
+
+describe('plug-in blocks among the statistics', () => {
+  it('shows them after the built-in charts, with the loaded data, only for live plug-ins, and contains a failing one', async () => {
+    const seen = vi.fn()
+    registry.markLoaded('a', Date.now() - 60_000)
+    const register = registrationsFor('a', ['stats.block'], registry, [], [], ['good', 'bad'])
+    register.statsBlock({
+      id: 'good',
+      title: 'Mine',
+      render: (props) => {
+        seen(props.stats, props.heatmap, props.deck)
+        return <p>total {props.stats.total}, streak {props.heatmap?.longestStreak}</p>
+      }
+    })
+    register.statsBlock({ id: 'bad', title: 'Broken', render: () => { throw new Error('boom') } })
+    registry.markLoaded('gone', Date.now() - 60_000)
+    registrationsFor('gone', ['stats.block'], registry, [], [], ['x']).statsBlock({ id: 'x', title: 'Removed', render: () => <p>no</p> })
+    registry.removePlugin('gone')
+
+    await show()
+    const charts = host.querySelector('.charts')!
+    const titles = [...charts.querySelectorAll('h3')].map((h) => h.textContent)
+    expect(titles).toEqual(['Reviews, last 30 days', 'Due in the next 30 days', 'Mine', 'Broken'])
+    expect(charts.textContent).toContain('total 12, streak 3')
+    expect(charts.textContent).toContain('a failed')
+    expect(host.textContent).not.toContain('Removed')
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ total: 12 }), expect.objectContaining({ longestStreak: 3 }), null)
+  })
+
+  it('hands the plug-in read-only copies', async () => {
+    let mutate: () => void = () => {}
+    registry.markLoaded('a', Date.now() - 60_000)
+    registrationsFor('a', ['stats.block'], registry, [], [], ['g']).statsBlock({
+      id: 'g',
+      title: 'G',
+      render: ({ stats: given }) => {
+        mutate = () => {
+          ;(given as { total: number }).total = 0
+        }
+        return null
+      }
+    })
+    await show()
+    expect(mutate).toThrow()
+    expect(host.querySelector('.tiles')?.textContent).toContain('12')
+  })
+})

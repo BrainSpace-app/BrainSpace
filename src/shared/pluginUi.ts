@@ -168,6 +168,17 @@ export interface PluginCardType {
   edit?(props: { data: unknown; onChange: (data: unknown) => void; host: PluginHost }): ReactNode
 }
 
+/**
+ * A block among the statistics of a deck, declared in the manifest's `statsBlocks`, shown after the built-in
+ * statistics under its title. `stats` and `heatmap` are what the page loaded for `deck` (null: all decks), as
+ * read-only plain objects; `heatmap` is null until it has loaded.
+ */
+export interface PluginStatsBlock {
+  id: string
+  title: string
+  render(props: { host: PluginHost; deck: DeckInfo | null; stats: Readonly<Stats>; heatmap: Readonly<Heatmap> | null }): ReactNode
+}
+
 /** What a graph view is given: the page's own graph data as a deep-frozen copy (read-only; a write throws in strict mode). */
 export interface PluginGraphData {
   nodes: readonly Readonly<CardGraphNode>[]

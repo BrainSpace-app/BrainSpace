@@ -1,5 +1,5 @@
-import { useEffect, type ReactNode } from 'react'
-import type { CardRecord, DeckInfo } from '../../../shared/api'
+import { useEffect, useMemo, type ReactNode } from 'react'
+import type { CardRecord, DeckInfo, Heatmap, Stats } from '../../../shared/api'
 import type { PluginCardRenderer } from '../../../shared/pluginUi'
 import { CompanionPanel } from '../components/CompanionPanel'
 import type { MenuItem } from '../components/RowMenu'
@@ -284,4 +284,33 @@ export function renderCardHtml(
     return current
   }
   return { html: out, finish: () => (done ??= finish()) }
+}
+
+function frozenCopy<T>(value: T): Readonly<T> {
+  const copy = structuredClone(value)
+  const freeze = (node: unknown): void => {
+    if (typeof node !== 'object' || node === null || Object.isFrozen(node)) return
+    Object.freeze(node)
+    Object.values(node).forEach(freeze)
+  }
+  freeze(copy)
+  return copy
+}
+
+/** The plug-ins' blocks among the statistics, after the built-in charts; they get read-only copies of the page's data. */
+export function PluginStatsBlocks({ deck, stats, heatmap }: { deck: DeckInfo | null; stats: Stats; heatmap: Heatmap | null }) {
+  const blocks = useContributions('statsBlock')
+  const hostFor = useHostFor()
+  const statsCopy = useMemo(() => frozenCopy(stats), [stats])
+  const heatmapCopy = useMemo(() => (heatmap ? frozenCopy(heatmap) : null), [heatmap])
+  return (
+    <>
+      {blocks.map(({ pluginId, item }) => (
+        <div key={`${pluginId}/${item.id}`} className="panel">
+          <h3>{item.title}</h3>
+          <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck, stats: statsCopy, heatmap: heatmapCopy }} />
+        </div>
+      ))}
+    </>
+  )
 }

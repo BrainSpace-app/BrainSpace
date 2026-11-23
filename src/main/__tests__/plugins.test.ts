@@ -357,6 +357,33 @@ describe('vectors', () => {
   })
 })
 
+describe('statsBlocks', () => {
+  const base = { id: 'extra', name: 'x', version: '1', ui: 'ui.js' }
+  const block = { id: 'streaks', title: 'Streaks' }
+
+  it('reads them, defaults to none, and implies stats.block', () => {
+    expect(parseManifest(base)).toMatchObject({ statsBlocks: [], extends: [] })
+    const manifest = parseManifest({ ...base, statsBlocks: [block, { id: 'by-hour-2', title: 'By hour' }] })
+    expect(manifest.statsBlocks).toEqual([block, { id: 'by-hour-2', title: 'By hour' }])
+    expect(manifest.extends).toEqual(['stats.block'])
+  })
+
+  it('refuses bad ids, bad titles, duplicates, more than ten blocks, and no window module', () => {
+    expect(() => parseManifest({ ...base, statsBlocks: 'x' })).toThrow('statsBlocks must be a list')
+    for (const bad of ['', '1a', 'A', 'a b', 'a_b', 'x'.repeat(41), 7, null]) {
+      expect(() => parseManifest({ ...base, statsBlocks: [{ id: bad, title: 'T' }] })).toThrow('needs an id')
+    }
+    for (const bad of ['', 7, undefined, 'x'.repeat(61)]) {
+      expect(() => parseManifest({ ...base, statsBlocks: [{ id: 'a', title: bad }] })).toThrow('needs a title of at most 60')
+    }
+    expect(() => parseManifest({ ...base, statsBlocks: [block, block] })).toThrow('lists an id twice')
+    const many = Array.from({ length: 11 }, (_, i) => ({ id: `b${i}`, title: `Block ${i}` }))
+    expect(() => parseManifest({ ...base, statsBlocks: many })).toThrow('at most 10')
+    expect(parseManifest({ ...base, statsBlocks: many.slice(0, 10) }).statsBlocks).toHaveLength(10)
+    expect(() => parseManifest({ id: 'extra', name: 'x', version: '1', main: 'main.js', statsBlocks: [block] })).toThrow('need a ui module')
+  })
+})
+
 describe('graphViews', () => {
   const base = { id: 'maps', name: 'x', version: '1', ui: 'ui.js' }
   const view = { id: 'radial', label: 'Radial' }

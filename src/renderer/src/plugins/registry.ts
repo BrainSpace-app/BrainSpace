@@ -15,7 +15,8 @@ import type {
   PluginPage,
   PluginPanel,
   PluginRegistrations,
-  PluginSettingsSection
+  PluginSettingsSection,
+  PluginStatsBlock
 } from '../../../shared/pluginUi'
 
 /** The shared interfaces declare functions as methods; here they are properties, so that they can be passed around. */

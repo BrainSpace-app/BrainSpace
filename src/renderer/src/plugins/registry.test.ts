@@ -69,6 +69,19 @@ describe('the plug-in registry', () => {
     expect(() => register.menuItem(handler)).toThrow(/twice/)
   })
 
+  it('accepts a statistics block only for a declared point and id, and a well-formed one', () => {
+    const registry = new Registry()
+    const block = { id: 'streaks', title: 'Streaks', render: () => null }
+    expect(() => registrationsFor('a', ['page'], registry, [], [], ['streaks']).statsBlock(block)).toThrow(/stats\.block/)
+    expect(() => registrationsFor('a', ['stats.block'], registry, [], [], ['other']).statsBlock(block)).toThrow(/“streaks”.*statsBlocks/)
+    expect(() => registrationsFor('a', ['stats.block'], registry, [], [], ['streaks']).statsBlock({ id: 'streaks', title: 'S' } as never)).toThrow(/needs id, title, render/)
+    expect(registry.get('statsBlock')).toEqual([])
+    const register = registrationsFor('a', ['stats.block'], registry, [], [], ['streaks'])
+    register.statsBlock(block)
+    expect(registry.get('statsBlock').map((c) => [c.pluginId, c.item.id])).toEqual([['a', 'streaks']])
+    expect(() => register.statsBlock(block)).toThrow(/twice/)
+  })
+
   it('accepts a graph view only for a declared point and id, and a well-formed one', () => {
     const registry = new Registry()
     const view = { id: 'radial', label: 'Radial', render: () => null }

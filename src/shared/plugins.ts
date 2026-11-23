@@ -13,6 +13,7 @@ export const EXTENSION_POINTS = {
   nav: 'An entry in the sidebar',
   panel: 'A panel beside the page, opened from the top bar',
   'dashboard.block': 'A block on the deck dashboard',
+  'stats.block': 'A block among the statistics of a deck',
   'deck.action': 'A button on the deck dashboard',
   'deck.menu': 'An item in the menu of a deck',
   'card.menu': 'An item in the menu of a card',
@@ -102,6 +103,12 @@ export interface MenuItemSpec {
 export interface CardTypeSpec {
   id: string
   label: string
+}
+
+/** A block among the statistics; the plug-in's window module registers what it shows (`register.statsBlock`). */
+export interface StatsBlockSpec {
+  id: string
+  title: string
 }
 
 /** An alternative view of the card graph a plug-in offers; its window module registers how it is drawn (`register.graphView`). */
@@ -275,6 +282,18 @@ export function parseManifest(json: unknown): PluginManifest {
   })
   if (new Set(cardTypes.map((type) => type.id)).size !== cardTypes.length) throw new Error('plugin.json: cardTypes lists an id twice')
   if (cardTypes.length && !ui) throw new Error('plugin.json: card types need a ui module')
+
+  const statsBlockList = list(m.statsBlocks, 'statsBlocks')
+  if (statsBlockList.length > MAX_STATS_BLOCKS) throw new Error(`plugin.json: statsBlocks may list at most ${MAX_STATS_BLOCKS} blocks`)
+  const statsBlocks = statsBlockList.map((raw): StatsBlockSpec => {
+    if (!isObject(raw) || typeof raw.id !== 'string' || !STATS_BLOCK_ID.test(raw.id)) {
+      throw new Error('plugin.json: each statistics block needs an id (a-z, 0-9 and -, starting with a letter, at most 40 characters)')
+    }
+    if (!isText(raw.title) || raw.title.length > MAX_STATS_BLOCK_TITLE) throw new Error(`plugin.json: the statistics block “${raw.id}” needs a title of at most ${MAX_STATS_BLOCK_TITLE} characters`)
+    return { id: raw.id, title: raw.title }
+  })
+  if (new Set(statsBlocks.map((block) => block.id)).size !== statsBlocks.length) throw new Error('plugin.json: statsBlocks lists an id twice')
+  if (statsBlocks.length && !ui) throw new Error('plugin.json: statistics blocks need a ui module')
 
   const graphViewList = list(m.graphViews, 'graphViews')
   if (graphViewList.length > MAX_GRAPH_VIEWS) throw new Error(`plugin.json: graphViews may list at most ${MAX_GRAPH_VIEWS} views`)

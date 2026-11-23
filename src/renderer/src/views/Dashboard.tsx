@@ -32,7 +32,7 @@ import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
 import { usePluginFormatItems } from '../plugins/formats'
-import { PluginDashboardBlocks, PluginDeckActions, usePluginDeckMenu } from '../plugins/slots'
+import { PluginDashboardBlocks, PluginDeckActions, PluginStatsBlocks, usePluginDeckMenu } from '../plugins/slots'
 import { HelpLink } from '../components/HelpLink'
 
 /** The page for one deck, or for all decks when `deckId` is null. */
@@ -90,6 +90,7 @@ export function Dashboard({
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
 
   const stats = useLoad(() => window.api.stats(deckId), [deckId, version], notify)
+  const heatmap = useLoad(() => window.api.heatmap(deckId), [deckId, version], notify)
   const recent = useLoad(() => (deckId === null ? window.api.recentDecks() : Promise.resolve([])), [deckId, version], notify)
   const run = useRun(notify)
   const context = useContextMenu()
@@ -253,7 +254,7 @@ export function Dashboard({
       )
     },
     notes: { body: <DashboardNotes onOpen={onOpenNote} /> },
-    heatmap: { body: <Heatmap deckId={deckId} version={version} notify={notify} /> },
+    heatmap: { body: <Heatmap data={heatmap} /> },
     subdecks: {
       extra: (
         <button className="with-icon" onClick={() => setAddingSub(true)}>
@@ -343,6 +344,7 @@ export function Dashboard({
                 }))}
               />
             </div>
+            <PluginStatsBlocks deck={deck ?? null} stats={stats} heatmap={heatmap} />
           </div>
         </>
       )
