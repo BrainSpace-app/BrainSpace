@@ -393,6 +393,8 @@ export type MenuCommand =
 export interface AppInfo {
   path: string
   name: string
+  /** Its icon as a data URL, where the system gives one (macOS). */
+  icon?: string
 }
 
 export interface BrainSpaceApi {
@@ -554,6 +556,8 @@ export interface BrainSpaceApi {
   openNoteWith(path: string, app: string): Promise<void>
   /** Asks for an app to open files with; null when cancelled. */
   chooseApp(): Promise<AppInfo | null>
+  /** The system's icons of files of the notes folder as data URLs, by path; only macOS gives them. */
+  noteFileIcons(paths: string[]): Promise<Record<string, string>>
   /** The notes folder's folders and `.md` files. */
   noteTree(): Promise<NoteEntry[]>
   readNote(path: string): Promise<string>

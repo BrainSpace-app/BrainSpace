@@ -50,6 +50,10 @@ export function OpenWithMenu({
   const name = path.split('/').at(-1) ?? path
   const kind = typeLabel(openWithType(path, folder))
   const tick = (on: boolean): ReactNode => (on ? <Check /> : <span className={styles.blank} />)
+  const iconOf = (app: AppInfo): ReactNode => {
+    const icon = app.icon ?? apps?.find((a) => a.path === app.path)?.icon
+    return icon ? <img className={styles.appIcon} src={icon} alt="" /> : <AppWindow />
+  }
   return (
     <DropdownMenu
       open={isOpen}
@@ -64,11 +68,13 @@ export function OpenWithMenu({
         <div className={styles.apps}>
           <DropdownMenuItem onSelect={() => opener.openDefault(path, folder)}>
             {tick(!chosen)}
+            {fallback && iconOf(fallback)}
             {fallback ? `${fallback.name} (default)` : folder ? FILE_MANAGER : 'The system’s app for it'}
           </DropdownMenuItem>
           {chosen && chosen.path !== fallback?.path && (
             <DropdownMenuItem onSelect={() => opener.openWith(path, folder, chosen)}>
               {tick(true)}
+              {iconOf(chosen)}
               {chosen.name}
             </DropdownMenuItem>
           )}
@@ -80,6 +86,7 @@ export function OpenWithMenu({
           {others.map((app) => (
             <DropdownMenuItem key={app.path} title={app.path} onSelect={() => opener.openWith(path, folder, app)}>
               {tick(false)}
+              {iconOf(app)}
               {app.name}
             </DropdownMenuItem>
           ))}

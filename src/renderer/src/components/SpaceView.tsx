@@ -7,11 +7,8 @@ import {
   File,
   GraduationCap,
   Paperclip,
-  Presentation,
-  Sheet as SheetIcon,
   FileText,
   Folder,
-  Image,
   Layers,
   Network,
   Pencil,
@@ -39,6 +36,7 @@ import { latestUndo, pushUndo, undoLatest, useLatestUndo, type Undoable } from '
 import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '../undoFiles'
 import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
+import { FileIcon } from './FileIcon'
 import { FILE_MANAGER, useOpener } from '../openWith'
 import { isWithin, parentPath } from '../../../shared/notes'
 import { useContextMenu, type MenuItem } from './RowMenu'
@@ -90,15 +88,6 @@ import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 
 const COLOR_NAMES: Record<SpaceColor, string> = { plain: 'Plain', sky: 'Sky', mint: 'Mint', sun: 'Sun', peach: 'Peach', lilac: 'Lilac' }
 const PATTERN_NAMES: Record<SpacePattern, string> = { none: 'None', dots: 'Dots', grid: 'Grid', lines: 'Lines' }
-/** An icon for a file by its extension: slides, documents, sheets, pictures. */
-const fileIcon = (path: string): ReactNode => {
-  const ext = path.split('.').at(-1)?.toLowerCase() ?? ''
-  if (['ppt', 'pptx', 'key', 'odp'].includes(ext)) return <Presentation />
-  if (['xls', 'xlsx', 'csv', 'numbers', 'ods'].includes(ext)) return <SheetIcon />
-  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'svg'].includes(ext)) return <Image />
-  if (['pdf', 'doc', 'docx', 'pages', 'odt', 'txt', 'rtf'].includes(ext)) return <FileText />
-  return <File />
-}
 
 /** Something dragged around a space. */
 type Carried = { kind: 'deck'; id: number } | { kind: 'image'; id: string; image: string } | { kind: 'note' | 'file' | 'folder'; path: string }
@@ -1113,7 +1102,7 @@ export function SpaceView({
                         onClick={() => isPicture(path) && setViewing(path)}
                         onDoubleClick={() => opener.open(path)}
                       >
-                        <span className={styles.rowFileIcon}>{fileIcon(path)}</span> <span>{path.split('/').at(-1)}</span>
+                        <FileIcon path={path} className={styles.rowFileIcon} /> <span>{path.split('/').at(-1)}</span>
                       </Button>
                     </div>
                   </li>
@@ -1270,7 +1259,7 @@ export function SpaceView({
               context.show(e, fileMenu(m.path))
             }}
           >
-            <span className={styles.fileIcon}>{fileIcon(m.path)}</span>
+            <FileIcon path={m.path} className={styles.fileIcon} />
             <span className={styles.fileName}>{m.path.split('/').at(-1)}</span>
           </div>
         ) : null

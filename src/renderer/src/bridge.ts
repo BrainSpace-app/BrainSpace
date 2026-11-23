@@ -149,6 +149,7 @@ export const api: BrainSpaceApi = {
   noteApps: call('notes:apps'),
   openNoteWith: call('notes:openWith'),
   chooseApp: call('notes:chooseApp'),
+  noteFileIcons: call('notes:fileIcons'),
   saveNoteFile: call('notes:saveFile'),
   noteTree: call('notes:tree'),
   readNote: call('notes:read'),

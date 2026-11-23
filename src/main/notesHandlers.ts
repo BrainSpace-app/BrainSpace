@@ -2,6 +2,7 @@ import { statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
 import { Notes } from './notes'
+import { systemIcons } from './fileIcons'
 import { appName, appsFor, isApp, openWith } from './openWith'
 import type { AppInfo } from '../shared/api'
 import type { Handlers } from './handlers'
@@ -85,6 +86,11 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
     'notes:openFile': (path: string) => Utils.openExternal(pathToFileURL(notes().absolute(path)).href),
     'notes:apps': (path: string) => appsFor(notes().absolute(path)),
     'notes:openWith': (path: string, app: string) => openWith(notes().absolute(path), app),
+    'notes:fileIcons': async (paths: string[]): Promise<Record<string, string>> => {
+      const files = notes()
+      const drawn = await systemIcons(paths.map((path) => files.absolute(path)))
+      return Object.fromEntries(paths.flatMap((path) => (drawn[files.absolute(path)] ? [[path, drawn[files.absolute(path)]]] : [])))
+    },
     'notes:chooseApp': async (): Promise<AppInfo | null> => {
       const [app] = await Utils.openFileDialog({ ...appDialog(process.platform), canChooseFiles: true, canChooseDirectory: false, allowsMultipleSelection: false })
       if (!app) return null

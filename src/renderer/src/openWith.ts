@@ -52,7 +52,7 @@ export function useOpener(onError: (message: string) => void): Opener {
   const keep = (type: string, app: AppInfo | null): void =>
     setApps((now) => {
       const next = { ...now }
-      if (app) next[type] = app
+      if (app) next[type] = { path: app.path, name: app.name }
       else delete next[type]
       return next
     })
