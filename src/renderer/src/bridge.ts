@@ -89,6 +89,8 @@ export const api: BrainSpaceApi = {
   saveGraphPositions: call('cards:graphPositions'),
   getCard: call('cards:get'),
   cardIntervals: call('cards:intervals'),
+  cardStrengths: call('cards:strengths'),
+  recentAnswers: call('cards:recent'),
   settings: call('settings:get'),
   setSetting: call('settings:set'),
 
@@ -147,6 +149,7 @@ export const api: BrainSpaceApi = {
   saveNoteFile: call('notes:saveFile'),
   noteTree: call('notes:tree'),
   readNote: call('notes:read'),
+  noteDates: call('notes:dates'),
   writeNote: call('notes:write'),
   createNote: call('notes:createNote'),
   createNoteFolder: call('notes:createFolder'),

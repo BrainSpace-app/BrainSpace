@@ -1,9 +1,13 @@
-import type { CardInput, DeckLook, DeckOptions } from '../shared/api'
+import type { CardInput, DeckLook, DeckOptions, GraphScope } from '../shared/api'
 import type { Variant, VariantType, TypedJudgement } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { answerCard, judgeTypedAnswer, suggestVariants } from './coreOps'
 import type { Hooks } from './hooks'
 import type { Service } from './service'
+
+/** A graph's decks as the window sent them: a deck, a list of decks, or null for all. */
+export const graphScope = (scope: unknown): GraphScope =>
+  Array.isArray(scope) ? scope.filter((id): id is number => typeof id === 'number') : typeof scope === 'number' ? scope : null
 
 /** The main process's API by channel name; the window's `window.api` calls these (see bridge.ts). */
 export type Handlers = Record<string, (...args: never[]) => unknown>
@@ -40,6 +44,8 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))
+  handle('cards:strengths', (scope: GraphScope) => service.cardStrengths(graphScope(scope)))
+  handle('cards:recent', (scope: GraphScope) => service.recentAnswers(graphScope(scope)))
   handle('cards:setVariants', (id: number, variants: Variant[]) => service.setCardVariants(id, variants))
   handle('cards:addVariants', (id: number, variants: Variant[]) => service.addCardVariants(id, variants))
   handle('undo:change', (token: number) => service.undoChange(token))

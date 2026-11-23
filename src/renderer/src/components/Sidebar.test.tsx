@@ -46,6 +46,8 @@ it('finds folders by name or path, and opens their page', async () => {
         activeId={null}
         onOpen={vi.fn()}
         onOpenCard={vi.fn()}
+        onGraph={vi.fn()}
+        graphOpen={false}
         onSettings={vi.fn()}
         onHelp={vi.fn()}
         onDeleteDeck={vi.fn()}
@@ -99,6 +101,8 @@ it('shows Spaces and the favorite spaces at the top', () => {
         activeId={null}
         onOpen={vi.fn()}
         onOpenCard={vi.fn()}
+        onGraph={vi.fn()}
+        graphOpen={false}
         onSettings={vi.fn()}
         onHelp={vi.fn()}
         onDeleteDeck={vi.fn()}
@@ -126,9 +130,9 @@ it('shows Spaces and the favorite spaces at the top', () => {
     )
   )
   const rows = [...host.querySelectorAll<HTMLButtonElement>('button.tree-row')]
-  expect(rows.map((r) => r.textContent?.trim()).slice(0, 3)).toEqual(['All decks000', 'Spaces', 'Spanish'])
-  act(() => rows[1].click())
-  expect(onSpaces).toHaveBeenCalled()
+  expect(rows.map((r) => r.textContent?.trim()).slice(0, 3)).toEqual(['All decks000', 'Card graph', 'Spaces'])
   act(() => rows[2].click())
+  expect(onSpaces).toHaveBeenCalled()
+  act(() => rows[3].click())
   expect(onOpenFolder).toHaveBeenCalledWith('Languages/Spanish')
 })

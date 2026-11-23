@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CardGraph } from '../../shared/api'
-import { keepTopicIds, memoryKey } from '../graphMemory'
+import { keepTopicIds, memoryKey, readMemory } from '../graphMemory'
 
 /** A graph whose topics hold these cards (topic ids 0, 1, … in this order), plus loose cards; `groups`: each topic's. */
 function graph(topics: number[][], loose: number[] = [], groups: (number | null)[] = []): CardGraph {
@@ -69,10 +69,33 @@ describe('keepTopicIds', () => {
     expect(now.graph.groups.map((g) => g.id)).toEqual([1])
   })
 
-  it('drops the remembered places of topics that are gone', () => {
-    const before = { ...keepTopicIds(graph([[1, 2], [3, 4]]), null).memory, positions: { 0: [5, 5], 1: [9, 9] } as Record<string, [number, number]> }
+  it('drops the remembered places of topics that are gone, in every view', () => {
+    const places = { 0: [5, 5], 1: [9, 9] } as Record<string, [number, number]>
+    const before = { ...keepTopicIds(graph([[1, 2], [3, 4]]), null).memory, positions: { map: places, brain: { 1: [0.2, 0.4] as [number, number] } } }
     const now = keepTopicIds(graph([[1, 2]], [3, 4]), before)
-    expect(now.memory.positions).toEqual({ 0: [5, 5] })
+    expect(now.memory.positions).toEqual({ map: { 0: [5, 5] }, brain: {} })
+  })
+})
+
+describe('readMemory', () => {
+  it('reads what is stored now as it is', () => {
+    const memory = { topics: { 1: 0 }, next: 1, positions: { map: { 0: [5, 5] }, brain: {} } }
+    expect(readMemory(memory)).toEqual(memory)
+    expect(readMemory({ topics: {}, next: 0, positions: {} })).toEqual({ topics: {}, next: 0, positions: {} })
+  })
+
+  it('reads the places an earlier version stored as the map\'s', () => {
+    expect(readMemory({ topics: { 1: 0 }, next: 1, positions: { 0: [5, 5], 3: [1, 2] } })).toEqual({
+      topics: { 1: 0 },
+      next: 1,
+      positions: { map: { 0: [5, 5], 3: [1, 2] } }
+    })
+  })
+
+  it('is null for what is no memory', () => {
+    expect(readMemory(null)).toBeNull()
+    expect(readMemory('x')).toBeNull()
+    expect(readMemory({ positions: {} })).toBeNull()
   })
 })
 

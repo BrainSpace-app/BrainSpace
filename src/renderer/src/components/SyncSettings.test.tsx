@@ -87,8 +87,8 @@ describe('the Sync settings', () => {
     await click('I have saved it')
     expect(host.textContent).not.toContain('AAAA-BBBB')
 
-    await click('Disconnect…')
-    await click('Disconnect')
+    await click('Stop syncing…')
+    await click('Stop syncing')
     expect(api.syncDisconnect).toHaveBeenCalled()
     expect(host.textContent).toContain('Keeps your decks')
   })

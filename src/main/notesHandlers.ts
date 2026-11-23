@@ -32,6 +32,7 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
     },
     'notes:tree': () => notes().tree(),
     'notes:read': (path: string) => notes().read(path),
+    'notes:dates': (path: string) => notes().dates(path),
     'notes:write': (path: string, text: string) => notes().write(path, text),
     'notes:createNote': (folder: string, name: string) => notes().createNote(folder, name),
     'notes:createFolder': (parent: string, name: string) => notes().createFolder(parent, name),

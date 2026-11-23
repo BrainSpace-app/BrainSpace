@@ -18,6 +18,7 @@ when you come back to BrainSpace.
 - **A new note or folder:** use the **+** buttons next to **Notes** in the sidebar, type a name, and press
   [[↵]]. Drag notes and folders to move them.
 - **Saving:** a note is saved by itself as you type. Below it, you see its word count and whether it is saved.
+- **Dates:** under the title, when the note was created and when it was last changed, also in another program.
 - **Renaming:** change the title at the top. Links to the note follow the new name.
 - **Formatting:** notes are Markdown: `#` for headings, `**bold**`, `- ` for lists, and so on.
 - **Images:** paste or drop an image into a note. It is saved in the notes folder next to the note.

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CircleHelpIcon, Folder as FolderIcon, SquareDashedMousePointer, Star } from 'lucide-react'
+import { CircleHelpIcon, Folder as FolderIcon, NetworkIcon, SquareDashedMousePointer, Star } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import { noteName, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import { displayPath, totals } from '../decks'
@@ -25,6 +25,8 @@ export function Sidebar({
   activeId,
   onOpen,
   onOpenCard,
+  onGraph,
+  graphOpen,
   onSettings,
   onHelp,
   onDeleteDeck,
@@ -62,6 +64,8 @@ export function Sidebar({
   activeId: number | null | undefined
   onOpen: (id: number | null) => void
   onOpenCard: (card: CardRecord) => void
+  onGraph: () => void
+  graphOpen: boolean
   onSettings: () => void
   onHelp: () => void
   /** Asks to delete a deck, with its subdecks and cards. */
@@ -260,6 +264,12 @@ export function Sidebar({
             </span>
             <span className="tree-name">All decks</span>
             <QueueCounts counts={all.counts} />
+          </button>
+          <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
+            <span className="tree-icon">
+              <NetworkIcon size={16} />
+            </span>
+            <span className="tree-name">Card graph</span>
           </button>
           <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
             <span className="tree-icon">

@@ -55,8 +55,13 @@ export const TOPIC_RESOLUTION: Record<TopicSize, number> = { large: 0.008, mediu
 export const topicResolution = (size: unknown): number =>
   typeof size === 'string' && Object.hasOwn(TOPIC_RESOLUTION, size) ? TOPIC_RESOLUTION[size as TopicSize] : TOPIC_RESOLUTION.medium
 
-/** The groups of topics are found at this share of the topics' resolution: coarser, so several topics make one. */
+/**
+ * Coarser still where this leaves more than about `GROUPS_PER_ROOT` × √(topics) groups and lone topics: a few large
+ * groups read better than many of two or three topics.
+ */
 const GROUP_RESOLUTION = 0.25
+const GROUPS_PER_ROOT = 1.5
+const COARSEST_GROUPS = GROUP_RESOLUTION / 128
 
 /**
  * The defaults with embeddings: sentence models give unrelated texts a cosine similarity well above 0 too, so a link
@@ -370,6 +375,28 @@ function classWords(
   }
 }
 
+/** Topics without links to others stay alone at any resolution, so they count against the groups wanted. */
+function findGroups(members: ReadonlyMap<number, readonly number[]>, links: [number, number, number][], sizes: Float64Array, resolution: number): Int32Array {
+  const topics = [...members.entries()].filter(([, m]) => m.length >= 2).map(([c]) => c)
+  const wanted = Math.max(1, Math.round(GROUPS_PER_ROOT * Math.sqrt(topics.length)))
+  const at = (share: number): { groupOf: Int32Array; count: number } => {
+    const groupOf = leiden(members.size, links, { kind: 'cpm', resolution: resolution * share }, sizes)
+    return { groupOf, count: new Set(topics.map((c) => groupOf[c])).size }
+  }
+  const finest = at(GROUP_RESOLUTION)
+  if (finest.count <= wanted) return finest.groupOf
+  // bisection on a log scale
+  let [fine, coarse] = [Math.log(GROUP_RESOLUTION), Math.log(COARSEST_GROUPS)]
+  let best = at(COARSEST_GROUPS)
+  for (let step = 0; step < 7; step++) {
+    const middle = (fine + coarse) / 2
+    const tried = at(Math.exp(middle))
+    if (tried.count > wanted) fine = middle
+    else [coarse, best] = [middle, tried]
+  }
+  return best.groupOf
+}
+
 /**
  * The graph of these cards: who is like whom, and the topics they form. Without `embeddings` the cards' words decide
  * (TF-IDF); with them, the embeddings do, and the words only name the topics.
@@ -455,7 +482,7 @@ function* graphSteps(
     members.set(c, list)
   })
   const sizes = Float64Array.from({ length: members.size }, (_, c) => members.get(c)!.length)
-  const groupOf = leiden(members.size, communityGraph(pairs, community), { kind: 'cpm', resolution: o.resolution * GROUP_RESOLUTION }, sizes)
+  const groupOf = findGroups(members, communityGraph(pairs, community), sizes, o.resolution)
   const big = [...members.entries()].filter(([, m]) => m.length >= 2).sort(([, a], [, b]) => b.length - a.length || a[0] - b[0])
   const topicOf = new Map<number, number>()
   const named = new Map<readonly number[], string[]>()

@@ -1,6 +1,6 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
-import type { NoteBacklink, NoteEntry, NoteMatch } from './notes'
+import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
 import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
@@ -157,8 +157,8 @@ export interface CardGraphResult extends CardGraph {
   method: string
   /** Set when the chosen method failed and the graph fell back to words (TF-IDF). */
   notice: string | null
-  /** Where the window last laid out the topics' discs, by topic id: it starts from there (empty the first time). */
-  positions: GraphPositions
+  /** Where the window last laid out the topics, in each of its views: it starts from there (empty the first time). */
+  positions: GraphPlaces
 }
 
 /** How large the card graph's topics are: how finely it splits the cards. */
@@ -173,6 +173,9 @@ export interface GraphRequest {
 
 /** Topic id → the place of its disc in the card graph's layout. */
 export type GraphPositions = Record<string, [number, number]>
+
+/** by view id (renderer/src/graph/registry.ts) */
+export type GraphPlaces = Record<string, GraphPositions>
 
 /** A way to compare cards: by words (built in), or a plug-in's, e.g. by meaning with Sentence-BERT. */
 /** The card graph's built-in method, comparing cards by their words (src/main/graphMethods.ts). */
@@ -450,14 +453,18 @@ export interface BrainSpaceApi {
    */
   /** `deckId`: a deck, the decks of a space (a list), or all decks (null). */
   cardGraph(deckId: GraphScope, method?: string, request?: GraphRequest): Promise<CardGraphResult>
-  /** Remembers where the topics' discs lie, for the next time this graph (deck and method) is shown. */
-  saveGraphPositions(deckId: GraphScope, method: string, positions: GraphPositions): Promise<void>
+  /** Remembers where the topics lie in a view, for the next time this graph (deck and method) is shown in it. */
+  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions): Promise<void>
   /** The ways to compare cards: words, and those of installed plug-ins. */
   cardGraphMethods(): Promise<GraphMethod[]>
   /** One card, e.g. to edit it from the card graph. */
   getCard(id: number): Promise<CardRecord>
   /** When the card would be due next for each answer (Again, Hard, Good, Easy), e.g. "10m" or "4d". */
   cardIntervals(id: number): Promise<[string, string, string, string]>
+  /** By card id: the probability of recalling it now, null for a card not studied yet. */
+  cardStrengths(deckId: GraphScope): Promise<Record<number, number | null>>
+  /** By card id: when each card answered in the last three days was last answered. */
+  recentAnswers(deckId: GraphScope): Promise<Record<number, number>>
 
   /** Whether FSRS is fitted to the user's answers, and how the last fit went. */
   fsrsFit(): Promise<FsrsFitStatus>
@@ -538,6 +545,8 @@ export interface BrainSpaceApi {
   /** The notes folder's folders and `.md` files. */
   noteTree(): Promise<NoteEntry[]>
   readNote(path: string): Promise<string>
+  /** When the note was made and last changed. */
+  noteDates(path: string): Promise<NoteDates>
   /** Saves an existing note; fails when it was moved or deleted meanwhile. */
   writeNote(path: string, text: string): Promise<void>
   /** Creates an empty note named `name`.md in `folder` ('' for the top level). Returns its path. */

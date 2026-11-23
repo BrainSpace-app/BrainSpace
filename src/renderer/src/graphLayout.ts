@@ -155,14 +155,14 @@ export function discPositions(layout: GraphLayout): GraphPositions {
 }
 
 /** A number that looks random but is the same for the same input (murmur3's finalizer). */
-function mix(x: number): number {
+export function mix(x: number): number {
   let h = Math.imul(x ^ (x >>> 16), 0x85ebca6b)
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
   return (h ^ (h >>> 16)) >>> 0
 }
 
 /** Places nodes on a sunflower spiral around `middle`, `spacing` apart. */
-function sunflower(nodes: SimulationNodeDatum[], middle: Point, spacing: number): void {
+export function sunflower(nodes: SimulationNodeDatum[], middle: Point, spacing: number): void {
   nodes.forEach((n, i) => {
     const radius = spacing * Math.sqrt(i + 0.5)
     const angle = i * Math.PI * (3 - Math.sqrt(5))
@@ -174,23 +174,28 @@ function sunflower(nodes: SimulationNodeDatum[], middle: Point, spacing: number)
 /** The steps of the topics' force layout. */
 const TICKS = 120
 
-type TopicNode = SimulationNodeDatum & { key: number; r: number; group: number | null }
+export type TopicNode = SimulationNodeDatum & { key: number; r: number; group: number | null }
 type TopicLink = SimulationLinkDatum<TopicNode> & { count: number }
 
-/** Lays out the topics as discs: linked topics near each other, a group's topics together, no two overlapping. */
-export function layoutGraph(graph: CardGraph, remembered: GraphPositions = {}, variant = 0): GraphLayout {
-  const steps = layoutSteps(graph, remembered, variant)
-  for (;;) {
-    const step = steps.next()
-    if (step.done) return step.value
-  }
+/** a < b */
+export interface TopicPair {
+  a: number
+  b: number
+  edges: CardGraphEdge[]
 }
 
-/**
- * The same, in steps: it yields between the steps of the force layout (a thousand topics take about half a second),
- * so that the window can lay a large graph out a few milliseconds per frame.
- */
-export function* layoutSteps(graph: CardGraph, remembered: GraphPositions = {}, variant = 0): Generator<void, GraphLayout> {
+export interface Prepared {
+  keyOf: Map<number, number>
+  /** the cards without a topic are under `LOOSE` */
+  members: Map<number, number[]>
+  inner: Map<number, CardGraphEdge[]>
+  pairs: TopicPair[]
+  nodes: TopicNode[]
+  /** a topic without links to others is missing */
+  degree: Map<number, number>
+}
+
+export function prepare(graph: CardGraph): Prepared {
   const keyOf = new Map(graph.nodes.map((n) => [n.id, topicKey(n.topic)]))
   const members = new Map<number, number[]>()
   for (const n of [...graph.nodes].sort((a, b) => a.id - b.id)) {
@@ -200,7 +205,7 @@ export function* layoutSteps(graph: CardGraph, remembered: GraphPositions = {}, 
     members.set(key, list)
   }
   const inner = new Map<number, CardGraphEdge[]>()
-  const pairEdges = new Map<string, { a: number; b: number; edges: CardGraphEdge[] }>()
+  const pairEdges = new Map<string, TopicPair>()
   for (const e of graph.edges) {
     const [x, y] = [keyOf.get(e.source)!, keyOf.get(e.target)!]
     if (x === y) {
@@ -216,15 +221,105 @@ export function* layoutSteps(graph: CardGraph, remembered: GraphPositions = {}, 
   }
   // the groups of topics, from the graph (main/cardGraph.ts)
   const groupOf = new Map(graph.topics.map((t) => [t.id, t.group]))
-
   const nodes: TopicNode[] = [...members.keys()]
     .filter((key) => key !== LOOSE)
     .sort((a, b) => a - b)
     .map((key) => ({ key, r: topicRadius(members.get(key)!.length), group: groupOf.get(key) ?? null }))
-  const pairList = [...pairEdges.values()].filter((p) => p.a !== LOOSE).sort((p, q) => p.a - q.a || p.b - q.b)
-  const links: TopicLink[] = pairList.map((p) => ({ source: p.a, target: p.b, count: p.edges.length }))
+  const pairs = [...pairEdges.values()].filter((p) => p.a !== LOOSE).sort((p, q) => p.a - q.a || p.b - q.b)
   const degree = new Map<number, number>()
-  for (const p of pairList) for (const k of [p.a, p.b]) degree.set(k, (degree.get(k) ?? 0) + 1)
+  for (const p of pairs) for (const k of [p.a, p.b]) degree.set(k, (degree.get(k) ?? 0) + 1)
+  return { keyOf, members, inner, pairs, nodes, degree }
+}
+
+/** Strands bow through the groups' middles, so their box includes those. */
+function pairBox(da: Disc, db: Disc, groupMiddles: ReadonlyMap<number, Point>): Box {
+  const points = [da, db, ...[da.group, db.group].flatMap((g) => (g === null ? [] : [groupMiddles.get(g)!]))]
+  const pad = Math.max(da.r, db.r)
+  return {
+    left: Math.min(...points.map((p) => p.x)) - pad,
+    top: Math.min(...points.map((p) => p.y)) - pad,
+    right: Math.max(...points.map((p) => p.x)) + pad,
+    bottom: Math.max(...points.map((p) => p.y)) + pad
+  }
+}
+
+/** In place, as scenes hold on to the layout's parts. */
+export function replaced(layout: GraphLayout): void {
+  const middles = centres([...layout.discs.values()], (d) => d.group)
+  for (const [group, middle] of middles) layout.groupMiddles.set(group, middle)
+  for (const area of layout.groups.values()) {
+    const middle = middles.get(area.id)
+    if (middle) Object.assign(area, middle)
+    area.r = 0
+  }
+  for (const disc of layout.discs.values()) {
+    const area = disc.group === null ? undefined : layout.groups.get(disc.group)
+    if (area) area.r = Math.max(area.r, Math.hypot(disc.x - area.x, disc.y - area.y) + disc.r)
+  }
+  for (const pair of layout.pairs) pair.box = pairBox(layout.discs.get(pair.a)!, layout.discs.get(pair.b)!, layout.groupMiddles)
+}
+
+export function makeRoom(layout: GraphLayout, moved: readonly number[]): void {
+  const put = new Set(moved)
+  const discs = [...layout.discs.values()]
+  const nodes: TopicNode[] = discs.map((d) => ({ key: d.key, r: d.r, group: d.group, x: d.x, y: d.y, ...(put.has(d.key) ? { fx: d.x, fy: d.y } : {}) }))
+  const home = new Map(nodes.map((n) => [n.key, [n.x!, n.y!] as const]))
+  const simulation = forceSimulation(nodes)
+    .stop()
+    .alpha(0.3)
+    .force('collide', forceCollide<TopicNode>((n) => n.r + 4).iterations(2))
+    .force('x', forceX<TopicNode>((n) => home.get(n.key)![0]).strength(0.3))
+    .force('y', forceY<TopicNode>((n) => home.get(n.key)![1]).strength(0.3))
+  for (let i = 0; i < 40; i++) simulation.tick()
+  nodes.forEach((n, i) => {
+    discs[i].x = n.x!
+    discs[i].y = n.y!
+  })
+  replaced(layout)
+}
+
+/** The layout of discs that have their places: the strands between them, and the groups of topics as areas. */
+export function finish({ keyOf, inner, pairs: topicPairs }: Prepared, discs: Map<number, Disc>): GraphLayout {
+  const groupMiddles = centres([...discs.values()], (d) => d.group)
+  const pairs = topicPairs.map(({ a, b, edges }): Pair => ({ a, b, edges, box: pairBox(discs.get(a)!, discs.get(b)!, groupMiddles) }))
+  const groups = new Map<number, Area>()
+  for (const disc of discs.values()) {
+    if (disc.group === null) continue
+    const area = groups.get(disc.group) ?? { id: disc.group, ...groupMiddles.get(disc.group)!, r: 0, topics: [] }
+    area.topics.push(disc.key)
+    area.r = Math.max(area.r, Math.hypot(disc.x - area.x, disc.y - area.y) + disc.r)
+    groups.set(disc.group, area)
+  }
+  const groupLinks = new Map<string, GroupPair>()
+  for (const pair of pairs) {
+    const [x, y] = [discs.get(pair.a)!.group, discs.get(pair.b)!.group]
+    if (x === null || y === null || x === y) continue
+    const [a, b] = x < y ? [x, y] : [y, x]
+    const link = groupLinks.get(`${a}:${b}`) ?? { a, b, links: 0 }
+    link.links += pair.edges.length
+    groupLinks.set(`${a}:${b}`, link)
+  }
+  const groupPairs = [...groupLinks.values()].sort((p, q) => q.links - p.links || p.a - q.a || p.b - q.b)
+  return { discs, inner, pairs, groupMiddles, groups, groupPairs, keyOf }
+}
+
+/** Lays out the topics as discs: linked topics near each other, a group's topics together, no two overlapping. */
+export function layoutGraph(graph: CardGraph, remembered: GraphPositions = {}, variant = 0): GraphLayout {
+  const steps = layoutSteps(graph, remembered, variant)
+  for (;;) {
+    const step = steps.next()
+    if (step.done) return step.value
+  }
+}
+
+/**
+ * The same, in steps: it yields between the steps of the force layout (a thousand topics take about half a second),
+ * so that the window can lay a large graph out a few milliseconds per frame.
+ */
+export function* layoutSteps(graph: CardGraph, remembered: GraphPositions = {}, variant = 0): Generator<void, GraphLayout> {
+  const prepared = prepare(graph)
+  const { members, nodes, degree, pairs: pairList } = prepared
+  const links: TopicLink[] = pairList.map((p) => ({ source: p.a, target: p.b, count: p.edges.length }))
   const node = (end: TopicLink['source']): TopicNode => end as TopicNode
 
   // topics linked to others: the map itself
@@ -319,44 +414,7 @@ export function* layoutSteps(graph: CardGraph, remembered: GraphPositions = {}, 
     discs.set(LOOSE, { key: LOOSE, x: free ? x : rightOf() + 60 + r, y: free ? y : 0, r, cards: loose, group: null })
   }
 
-  const groupMiddles = centres([...discs.values()], (d) => d.group)
-  const pairs = [...pairEdges.values()]
-    .sort((p, q) => p.a - q.a || p.b - q.b)
-    .map(({ a, b, edges }): Pair => {
-      const [da, db] = [discs.get(a)!, discs.get(b)!]
-      const points = [da, db, ...[da.group, db.group].flatMap((g) => (g === null ? [] : [groupMiddles.get(g)!]))]
-      const pad = Math.max(da.r, db.r)
-      return {
-        a,
-        b,
-        edges,
-        box: {
-          left: Math.min(...points.map((p) => p.x)) - pad,
-          top: Math.min(...points.map((p) => p.y)) - pad,
-          right: Math.max(...points.map((p) => p.x)) + pad,
-          bottom: Math.max(...points.map((p) => p.y)) + pad
-        }
-      }
-    })
-  const groups = new Map<number, Area>()
-  for (const disc of discs.values()) {
-    if (disc.group === null) continue
-    const area = groups.get(disc.group) ?? { id: disc.group, ...groupMiddles.get(disc.group)!, r: 0, topics: [] }
-    area.topics.push(disc.key)
-    area.r = Math.max(area.r, Math.hypot(disc.x - area.x, disc.y - area.y) + disc.r)
-    groups.set(disc.group, area)
-  }
-  const groupLinks = new Map<string, GroupPair>()
-  for (const pair of pairs) {
-    const [x, y] = [discs.get(pair.a)!.group, discs.get(pair.b)!.group]
-    if (x === null || y === null || x === y) continue
-    const [a, b] = x < y ? [x, y] : [y, x]
-    const link = groupLinks.get(`${a}:${b}`) ?? { a, b, links: 0 }
-    link.links += pair.edges.length
-    groupLinks.set(`${a}:${b}`, link)
-  }
-  const groupPairs = [...groupLinks.values()].sort((p, q) => q.links - p.links || p.a - q.a || p.b - q.b)
-  return { discs, inner, pairs, groupMiddles, groups, groupPairs, keyOf }
+  return finish(prepared, discs)
 }
 
 type CardNode = SimulationNodeDatum & { id: number }

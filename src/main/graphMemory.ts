@@ -1,23 +1,41 @@
-import type { CardGraph, GraphPositions } from '../shared/api'
+import type { CardGraph, GraphPlaces } from '../shared/api'
 
 // What the app remembers of a card graph between openings, per deck (or all decks) and method: each card's topic
-// and where the window laid each topic's disc. The topics are computed anew each time (from the cards, which may have
-// changed); `keepTopicIds` gives each new topic the id of the old topic it mostly is, so that it keeps its color and
-// its place, and each group of topics the lowest id of its topics. No Electrobun import: the tests use it in Node.
+// and where the window laid each topic, in each of its views. The topics are computed anew each time (from the cards,
+// which may have changed); `keepTopicIds` gives each new topic the id of the old topic it mostly is, so that it keeps
+// its color and its places, and each group of topics the lowest id of its topics. No Electrobun import: the tests use
+// it in Node.
 
 export interface GraphMemory {
   /** card id → topic id, as last shown */
   topics: Record<string, number>
   /** the id for the next new topic: ids are not used twice, so a new topic does not take a gone one's color */
   next: number
-  /** topic id → its disc's place, as the window last laid it out */
-  positions: GraphPositions
+  /** view id → topic id → place */
+  positions: GraphPlaces
+}
+
+/** Places stored before each view had its own are this view's. */
+const FIRST_VIEW = 'map'
+
+/** letters only: it is a key of what is stored */
+export const isViewId = (view: unknown): view is string => typeof view === 'string' && /^[a-z][a-zA-Z]*$/.test(view)
+
+/** An earlier version stored one view's places only (topic id → place). */
+export function readMemory(stored: unknown): GraphMemory | null {
+  if (typeof stored !== 'object' || stored === null) return null
+  const { topics, next, positions } = stored as Partial<GraphMemory>
+  if (typeof topics !== 'object' || topics === null || typeof next !== 'number') return null
+  const places = typeof positions === 'object' && positions !== null ? positions : {}
+  const flat = Object.values(places).some((value) => Array.isArray(value))
+  return { topics, next, positions: flat ? { [FIRST_VIEW]: places as unknown as GraphPlaces[string] } : places }
 }
 
 /**
  * The graph with its topics renamed to the ids they had before: a new topic and an old one are the same when at least
  * half of either's cards are in both, the largest overlaps first, each old topic to one new topic at most. The rest
- * get new ids. Returns the graph and what to remember of it now (positions of topics that are gone are dropped).
+ * get new ids. Returns the graph and what to remember of it now (the places of topics that are gone are dropped, in
+ * every view).
  */
 export function keepTopicIds<G extends CardGraph>(graph: G, memory: GraphMemory | null): { graph: G; memory: GraphMemory } {
   const before = memory?.topics ?? {}
@@ -70,7 +88,12 @@ export function keepTopicIds<G extends CardGraph>(graph: G, memory: GraphMemory 
     memory: {
       topics: Object.fromEntries(renamed.nodes.flatMap((n) => (n.topic === null ? [] : [[n.id, n.topic]]))),
       next,
-      positions: Object.fromEntries(Object.entries(memory?.positions ?? {}).filter(([topic]) => ids.has(Number(topic))))
+      positions: Object.fromEntries(
+        Object.entries(memory?.positions ?? {}).map(([view, places]) => [
+          view,
+          Object.fromEntries(Object.entries(places).filter(([topic]) => ids.has(Number(topic))))
+        ])
+      )
     }
   }
 }

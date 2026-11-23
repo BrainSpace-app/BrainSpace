@@ -116,6 +116,33 @@ Undo (Z) takes back suspending as well as answers.
 Not ported yet: filtered decks, preview mode, the load balancer, and FSRS parameter optimisation.
 Every review is stored in `revlog`, so parameters can be fitted later.
 
+## Card graph
+
+The card graph shows which cards are alike: similar cards form topics, and topics that are linked a lot form groups.
+Open it from "Card graph" in the sidebar (all decks) or with the Graph button on a deck's dashboard. Cards are compared
+by their words, or by meaning with the optional Meaning plug-in ("Compare by").
+
+- Two views, switched at the top left of the graph. **Brain**: the graph as one brain. A group of topics is a lobe, a
+  topic a fold of its lobe, a card a neuron, and cards like no other card are the cerebellum. Each deck's brain has
+  its own colors and furrows: its lobes in hues around the deck's color, which comes from the deck's icon (or its
+  parent deck's). A deck with subdecks, and all decks, color each lobe by the subdeck most of its cards are in.
+  **Map**: topics as discs, groups as areas around them.
+- Zoom with the wheel, a pinch, the buttons at the top left, or `+` and `-`; `0` shows all; drag or use the arrows to
+  pan. Zooming in goes from groups to topics to cards. Clicking a group or topic zooms to it, as does clicking a topic
+  in the list.
+- Clicking a card opens it with the rest of its topic. Explore records nothing; Practice answers the cards, which sets
+  when they are due next.
+- To move a topic, hold the pointer still on it for a moment and then drag (or drag with alt held). In the brain a
+  topic moves within its lobe, and takes the lobe along when pulled out of it. Places are kept between openings;
+  Rearrange lays the view out anew.
+- Glow by memory (brain): cards are drawn by how likely you are to recall them now. Solid with a glow is remembered
+  well, fainter is fading, a ring is a card not studied yet. Lobes and folds stay grey and glassy until you study
+  their cards, keep some color once you have (even if you have forgotten them since), and become solid as you know
+  them. The cards you answered in the last three days sparkle, and their topics light up.
+- Animate (brain): impulses travel along the links while the page is open. They pause while the window is hidden and
+  with the system's "reduce motion" setting.
+- Topic size splits the cards more or less finely; Ignored words leaves words such as course names out of the topics'
+  names and of comparing by words.
 
 ## Sync across devices
 
@@ -158,7 +185,7 @@ device (AES-256-GCM) before it is written: whoever can see the folder or the ser
 names nor images, only how many files there are, how big they are and when they change. Each device needs the
 password once. When the password is set, BrainSpace shows a recovery key once: keep it somewhere safe. With the
 password and the recovery key both lost, the data on the target cannot be read by anyone; your devices keep their
-data, and you can disconnect and start a new sync in an empty folder. Changing the password (Settings › Sync)
+data, and you can stop syncing and start a new sync in an empty folder. Changing the password (Settings › Sync)
 keeps the recovery key and the other devices working. A sync password needs at least 10 characters. Whoever holds
 the target's files (the cloud provider, too) can try passwords on their own computers; BrainSpace derives the key
 with Argon2id, which makes each try cost memory as well as time, but a short or common password can still be
@@ -167,7 +194,7 @@ found. "Suggest one" fills in a passphrase of random words; you can also choose 
 Encryption is your choice. **Without a sync password the target is not encrypted:** whoever can open the folder or
 the server, the cloud provider included, can read the cards and change or add some. Settings › Sync says so before
 the sync starts, and joining a target that is not encrypted needs a click on "Connect without encryption". A target
-cannot be encrypted later; disconnect and start a new, encrypted sync in an empty folder instead.
+cannot be encrypted later; stop syncing and start a new, encrypted sync in an empty folder instead.
 
 Encryption keeps the content secret and unchanged, but not complete: whoever can change the files can hide the
 newest ones or put back older ones, and the devices do not notice. They then lack the changes in those files until
@@ -177,7 +204,7 @@ A copy of the database that keeps syncing (Migration Assistant, a copied virtual
 the original at first. When one of them finds a file in its device folder that it did not write, it takes a new id
 and sends everything again.
 
-Disconnect stops syncing on this device; its data and the files on the target stay. The sync password itself is not
+**Stop syncing** ends the sync on this device; its data and the files on the target stay. The sync password itself is not
 stored. The key it opens and a WebDAV password are kept in the system's keychain (the Keychain on macOS, the
 Credential Manager on Windows, the Secret Service of GNOME or KWallet on Linux), so a copy of the database file does
 not open them. BrainSpace keeps them nowhere else: on a device without a keychain (Linux without GNOME Keyring or

@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Notes } from '../notes'
-import { movedPath, noteCount, relink, resolveNotePath, wordCount } from '../../shared/notes'
+import { movedPath, noteCount, noteDate, relink, resolveNotePath, wordCount } from '../../shared/notes'
 
 let root: string
 let notes: Notes
@@ -219,5 +219,23 @@ describe('files in folders inside a folder', () => {
     notes.saveFile('Spanish', 'a.pdf', new Uint8Array([1]))
     notes.saveFile('Spanish/Week 1', 'b.pdf', new Uint8Array([1]))
     expect(notes.files('Spanish').map((f) => f.path)).toEqual(['Spanish/a.pdf', 'Spanish/Week 1/b.pdf'])
+  })
+})
+
+describe('a note’s dates', () => {
+  it('tells when the note was changed, and made where the system keeps it', () => {
+    const path = notes.createNote('', 'Week 1')
+    const changed = new Date(2026, 10, 20, 14, 32)
+    utimesSync(join(root, path), changed, changed)
+    const { created, modified } = notes.dates(path)
+    expect(modified).toBe(changed.getTime())
+    expect(created === null || created > 0).toBe(true)
+  })
+
+  it('says today and yesterday with the time, and a date before that', () => {
+    const now = new Date(2026, 10, 20, 18, 0).getTime()
+    expect(noteDate(new Date(2026, 10, 20, 14, 32).getTime(), now, 'en-GB')).toBe('today, 14:32')
+    expect(noteDate(new Date(2026, 10, 19, 9, 5).getTime(), now, 'en-GB')).toBe('yesterday, 09:05')
+    expect(noteDate(new Date(2026, 10, 12, 9, 0).getTime(), now, 'en-GB')).toBe('12 Nov 2026')
   })
 })
