@@ -85,8 +85,8 @@ describe('help pages', () => {
     expect(renderHelp(mac, true)).toContain('<kbd>⌘?</kbd>')
     expect(renderHelp(other, false)).toContain('<kbd>F1</kbd>')
     expect(renderHelp(other, false)).toContain('<kbd>Ctrl+Shift+N</kbd>')
-    // the dialog mode is macOS only, reloading is for development
-    expect(mac).toContain('Study Current Deck by Voice')
+    // reloading is for development; the dialog mode is a plug-in now
+    expect(mac).not.toContain('by Voice')
     expect(other).not.toContain('by Voice')
     expect(mac).not.toContain('Developer Tools')
   })
@@ -94,7 +94,7 @@ describe('help pages', () => {
 
 describe('the help in the repository', () => {
   it('has every page', () => {
-    expect(TOPICS.map((t) => t.id)).toEqual(['getting-started', 'studying', 'decks', 'editor', 'card-types', 'notes', 'card-graph', 'shortcuts', 'data', 'ai', 'troubleshooting'])
+    expect(TOPICS.map((t) => t.id)).toEqual(['getting-started', 'studying', 'decks', 'editor', 'card-types', 'notes', 'card-graph', 'shortcuts', 'data', 'ai', 'plugins', 'troubleshooting', 'licenses'])
   })
 
   it('has the sections the app links to', () => {

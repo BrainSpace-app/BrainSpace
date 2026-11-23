@@ -15,6 +15,21 @@ export interface NoteFile {
   modified: number
 }
 
+/** When a note's file was made and last changed, epoch ms; `created` is null where the system does not keep it. */
+export interface NoteDates {
+  created: number | null
+  modified: number
+}
+
+/** "today, 14:32", "yesterday, 09:05", or "12 Nov 2026" (in the system's language and format). */
+export function noteDate(at: number, now: number, locale?: string): string {
+  const day = (t: number): string => new Date(t).toDateString()
+  const time = new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+  if (day(at) === day(now)) return `today, ${time}`
+  if (day(at) === day(now - 86_400_000)) return `yesterday, ${time}`
+  return new Date(at).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
 export const NOTE_EXTENSION = '.md'
 
 export const noteName = (fileName: string): string =>

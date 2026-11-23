@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 const root = join(import.meta.dirname, '..')
 
-// the native helpers (speech recognition, PDF); macOS only, their folders stay empty elsewhere
+// the native helper that prints PDFs; macOS only, its folder stays empty elsewhere
 execFileSync(process.execPath, [join(root, 'native/build.mjs')], { stdio: 'inherit' })
 
 // macOS takes icons as .iconsets, made here from 1024 px PNGs: the app's (resources/icon.png), and the deck files'

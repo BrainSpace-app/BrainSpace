@@ -1,0 +1,577 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { zipSync } from 'fflate'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PluginNotice } from '../../shared/plugins'
+import { answerCard } from '../coreOps'
+import { Store } from '../db'
+import { packFolder } from '../pluginInstall'
+import { PluginManager } from '../pluginManager'
+import { Service } from '../service'
+import { serviceHandlers } from '../serviceHandlers'
+import { copyFixture } from './pluginFixtures'
+
+let root: string
+let store: Store
+let service: Service
+let manager: PluginManager
+let events: { name: string; payload: unknown }[]
+
+const dataDir = (): string => join(root, 'data')
+const pluginsDir = (): string => join(dataDir(), 'plugins')
+const timing = { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 }, hooks: { notify: 600, filter: 600 }, windowMs: 400, requestMs: 3000 }
+
+const create = (stagedMs?: number): PluginManager =>
+  new PluginManager({
+    pluginsDir: pluginsDir(),
+    dataDir: dataDir(),
+    mediaDir: join(root, 'media'),
+    handlers: () => serviceHandlers(service, manager),
+    emit: (name, payload) => events.push({ name, payload }),
+    mcpEndpoint: () => null,
+    timing: stagedMs === undefined ? timing : { ...timing, stagedMs }
+  })
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'brainspace-plugin-manager-'))
+  store = new Store(join(root, 'test.db'))
+  service = new Service(store)
+  events = []
+  manager = create()
+})
+afterEach(() => {
+  manager.stop()
+  store.close()
+  rmSync(root, { recursive: true, force: true })
+})
+
+const install = (name: string, as?: string): string => copyFixture(name, pluginsDir(), as)
+const start = async (): Promise<void> => {
+  await manager.start()
+}
+const info = (id: string) => manager.list().find((p) => p.id === id)!
+const notice = (id: string): PluginNotice | undefined => manager.notices().find((n) => n.id === id)
+const card = (front = 'Question'): number => service.addCard({ deckId: 1, front, back: 'Answer', tags: '' }).id
+const stored = (): { plugins: Record<string, { check: { ok: boolean } }>; loading: string[] } =>
+  JSON.parse(readFileSync(join(dataDir(), 'plugins.json'), 'utf8')) as ReturnType<typeof stored>
+const log = (id: string): string => {
+  const file = join(dataDir(), 'plugin-data', id, 'events.log')
+  return existsSync(file) ? readFileSync(file, 'utf8') : ''
+}
+/** What the window does on start: asks for the modules, and says each loaded. */
+const windowLoads = (): void => {
+  for (const source of manager.uiSources()) manager.reportUi(source.id, true, null)
+}
+
+describe('loading', () => {
+  it('checks a working plug-in, runs it, and shows it as ok once the window confirmed it', async () => {
+    install('fake-hooks')
+    await start()
+    expect(info('fake-hooks')).toMatchObject({ name: 'Fake hooks', enabled: true, status: 'checking', hasUi: true, hasBackend: true, mcpTools: ['echo'] })
+    const [source] = manager.uiSources()
+    expect(source).toMatchObject({ id: 'fake-hooks', version: '1.0.0' })
+    expect(source.module).toMatch(/^\/plugin\/fake-hooks\/ui\/ui\/module\.js\?v=1\.0\.0-[0-9a-f]{8}$/)
+    expect(source.styles).toMatch(/^\/plugin\/fake-hooks\/ui\/ui\/style\.css\?v=1\.0\.0-[0-9a-f]{8}$/)
+    expect(source.extends).toEqual(['page', 'study.beforeAnswer', 'study.afterAnswer', 'study.outcome', 'mcp.tool', 'import.format', 'export.format'])
+    manager.reportUi('fake-hooks', true, null)
+    expect(info('fake-hooks')).toMatchObject({ status: 'ok', check: { ok: true } })
+    expect(info('fake-hooks').check!.steps.map((s) => s.name)).toEqual(['manifest', 'process', 'core', 'window'])
+    expect(manager.notices()).toEqual([])
+    expect(events.some((e) => e.name === 'plugins:changed')).toBe(true)
+  })
+
+  it('does not wait for the plug-ins when the app starts', () => {
+    install('fake-hooks')
+    const started = manager.start()
+    expect(manager.list().map((p) => p.status)).toEqual(['checking'])
+    return started
+  })
+
+  it('remembers the latest check across starts', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    manager.stop()
+    manager = create()
+    expect(stored().plugins['fake-hooks'].check.ok).toBe(true)
+    await start()
+    expect(info('fake-hooks').check!.ok).toBe(true)
+  })
+
+  it('turns off the plug-ins that fail and tells which and why, while the others keep working', async () => {
+    for (const name of ['crash-at-start', 'fake-hooks', 'throws-in-study', 'garbage-outcome', 'missing-handler']) install(name)
+    await start()
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok' })
+    for (const id of ['crash-at-start', 'throws-in-study', 'garbage-outcome', 'missing-handler']) {
+      expect(info(id)).toMatchObject({ enabled: false, status: 'failed' })
+      expect(info(id).check).toMatchObject({ ok: false })
+    }
+    expect(notice('crash-at-start')!.name).toBe('Crashes at start')
+    expect(notice('crash-at-start')!.reason).toContain('boom')
+    expect(notice('throws-in-study')!.reason).toContain('Studying broke')
+    expect(notice('fake-hooks')).toBeUndefined()
+    expect(manager.ids('study.outcome')).toEqual(['fake-hooks'])
+    const id = card()
+    await answerCard(service, manager, id, 3, 100)
+    expect(log('fake-hooks')).toContain(`after ${id} 3`)
+  })
+
+  it('tells the window with an event for each notice', async () => {
+    install('crash-at-start')
+    await start()
+    expect(events.filter((e) => e.name === 'plugins:notice').map((e) => (e.payload as PluginNotice).id)).toEqual(['crash-at-start'])
+  })
+
+  it('turns off a plug-in that was still loading when the app died, without running it', async () => {
+    install('fake-hooks')
+    mkdirSync(dataDir(), { recursive: true })
+    writeFileSync(join(dataDir(), 'plugins.json'), JSON.stringify({ plugins: {}, loading: ['fake-hooks'] }))
+    manager = create()
+    await start()
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'failed' })
+    expect(notice('fake-hooks')!.reason).toBe('The app crashed while this plug-in was loading')
+    expect(manager.has('study.outcome')).toBe(false)
+    expect(log('fake-hooks')).toBe('')
+    // the marker is gone: turning it on again checks it as usual
+    await manager.setEnabled('fake-hooks', true)
+    expect(info('fake-hooks').enabled).toBe(true)
+  })
+
+  it('keeps the loading marker until the window confirmed, and clears it when the app quits normally', async () => {
+    install('fake-hooks')
+    await start()
+    expect(stored().loading).toEqual(['fake-hooks'])
+    windowLoads()
+    expect(stored().loading).toEqual([])
+    install('ui-only')
+    manager.stop()
+    manager = create()
+    await start()
+    manager.stop()
+    expect(stored().loading).toEqual([])
+  })
+
+  it('reports a folder that is not a plug-in, or is named other than its id, as failed', async () => {
+    install('fake-hooks', 'other-name')
+    mkdirSync(join(pluginsDir(), 'junk'))
+    writeFileSync(join(pluginsDir(), 'junk', 'plugin.json'), '{ nope')
+    await start()
+    expect(info('other-name')).toMatchObject({ status: 'failed', enabled: false })
+    expect(info('other-name').description).toContain('other-name')
+    expect(info('junk')).toMatchObject({ status: 'failed' })
+    expect(manager.notices().map((n) => n.id).sort()).toEqual(['junk', 'other-name'])
+    await manager.uninstall('junk', false)
+    expect(existsSync(join(pluginsDir(), 'junk'))).toBe(false)
+  })
+
+  it('checks a plug-in with embedding methods by asking whether it is ready, and runs no process for it', async () => {
+    copyFixture('fake-embeddings', pluginsDir())
+    await start()
+    expect(info('fake-embeddings')).toMatchObject({ status: 'ok', enabled: true })
+    expect(manager.isUsable('fake-embeddings')).toBe(true)
+  })
+})
+
+describe('the window', () => {
+  it('turns off a plug-in whose module the window could not load', async () => {
+    install('fake-hooks')
+    await start()
+    manager.uiSources()
+    manager.reportUi('fake-hooks', false, 'activate is not a function')
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'failed' })
+    expect(info('fake-hooks').check!.steps.at(-1)).toMatchObject({ name: 'window', ok: false })
+    expect(notice('fake-hooks')!.reason).toContain('activate is not a function')
+    expect(manager.uiSources()).toEqual([])
+    expect(manager.has('study.outcome')).toBe(false)
+  })
+
+  it('turns off a plug-in the window does not confirm in time, once the window asked for the modules', async () => {
+    install('fake-hooks')
+    await start()
+    await new Promise((r) => setTimeout(r, 600))
+    expect(info('fake-hooks').status).toBe('checking')
+    manager.uiSources()
+    await vi.waitFor(() => expect(info('fake-hooks').status).toBe('failed'), { timeout: 3000 })
+    expect(notice('fake-hooks')!.reason).toContain('did not confirm')
+  })
+
+  it('needs no confirmation from a plug-in without a window module', async () => {
+    install('crashes-when-live')
+    await start()
+    expect(info('crashes-when-live').status).toBe('ok')
+    expect(manager.uiSources()).toEqual([])
+  })
+
+  it('serves window modules only of plug-ins that are on, and only the files the manifest names', async () => {
+    install('fake-hooks')
+    await start()
+    expect(manager.uiFile('fake-hooks', 'ui/module.js')).toBe(join(pluginsDir(), 'fake-hooks', 'ui', 'module.js'))
+    expect(manager.uiFile('fake-hooks', 'ui/style.css')).toBeTruthy()
+    expect(manager.uiFile('fake-hooks', 'main.mjs')).toBeNull()
+    expect(manager.uiFile('fake-hooks', '../fake-hooks/main.mjs')).toBeNull()
+    await manager.setEnabled('fake-hooks', false)
+    expect(manager.uiFile('fake-hooks', 'ui/module.js')).toBeNull()
+  })
+})
+
+describe('turning on and off', () => {
+  it('stops a plug-in that is turned off and checks it again when it is turned on', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    await manager.setEnabled('fake-hooks', false)
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'disabled' })
+    expect(manager.has('study.outcome')).toBe(false)
+    const id = card()
+    await answerCard(service, manager, id, 3, 10)
+    expect(log('fake-hooks')).not.toContain(`after ${id}`)
+    await manager.setEnabled('fake-hooks', true)
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(manager.has('study.outcome')).toBe(true)
+  })
+
+  it('keeps a plug-in off that was turned off before the start, and does not run it', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    await manager.setEnabled('fake-hooks', false)
+    manager.stop()
+    manager = create()
+    await start()
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'disabled' })
+    expect(manager.uiSources()).toEqual([])
+  })
+
+  it('checks again on request, also a plug-in that is off', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    const before = info('fake-hooks').check!.at
+    await new Promise((r) => setTimeout(r, 5))
+    await manager.reload('fake-hooks')
+    expect(info('fake-hooks').check!.at).toBeGreaterThan(before)
+    await manager.setEnabled('fake-hooks', false)
+    await manager.reload('fake-hooks')
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, check: { ok: true } })
+  })
+
+  describe('reloading when files change', () => {
+    const moduleOf = (id: string): string | undefined => manager.uiSources().find((s) => s.id === id)?.module
+    const touch = (id: string, file: string, text: string): void => writeFileSync(join(pluginsDir(), id, file), text)
+    const poll = async (times = 2): Promise<void> => {
+      for (let i = 0; i < times; i++) await manager.pollChanges()
+    }
+
+    it('loads a plug-in again when its files changed, and tells the window with a new address', async () => {
+      install('ui-only')
+      await start()
+      windowLoads()
+      const before = moduleOf('ui-only')!
+      touch('ui-only', 'ui/module.js', `${readFileSync(join(pluginsDir(), 'ui-only', 'ui', 'module.js'), 'utf8')}\n// changed`)
+      await poll()
+      windowLoads()
+      expect(moduleOf('ui-only')).not.toBe(before)
+      expect(info('ui-only').status).toBe('ok')
+    })
+
+    it('reads a changed manifest and restarts the script with the new code', async () => {
+      install('fake-hooks')
+      await start()
+      windowLoads()
+      const manifest = JSON.parse(readFileSync(join(pluginsDir(), 'fake-hooks', 'plugin.json'), 'utf8')) as { version: string }
+      touch('fake-hooks', 'plugin.json', JSON.stringify({ ...manifest, version: '9.9.9' }))
+      await poll()
+      expect(info('fake-hooks').version).toBe('9.9.9')
+      expect(info('fake-hooks').check?.ok).toBe(true)
+    })
+
+    it('waits until the files hold still, so a half written build is not loaded', async () => {
+      install('ui-only')
+      await start()
+      windowLoads()
+      const before = info('ui-only').check!.at
+      await new Promise((r) => setTimeout(r, 5))
+      touch('ui-only', 'ui/module.js', '// one')
+      await poll(1)
+      touch('ui-only', 'ui/module.js', '// two, longer than the one before')
+      await poll(1)
+      expect(info('ui-only').check!.at).toBe(before)
+      await poll(1)
+      expect(info('ui-only').check!.at).toBeGreaterThan(before)
+    })
+
+    it('turns a plug-in that breaks while changing off, with the reason', async () => {
+      install('fake-hooks')
+      await start()
+      windowLoads()
+      touch('fake-hooks', 'plugin.json', '{ not json')
+      await poll()
+      expect(info('fake-hooks').status).not.toBe('ok')
+      expect(manager.uiSources()).toEqual([])
+    })
+
+    it('drops a plug-in whose folder was removed and takes in one that was copied in', async () => {
+      install('ui-only')
+      await start()
+      windowLoads()
+      rmSync(join(pluginsDir(), 'ui-only'), { recursive: true })
+      await poll()
+      expect(manager.list()).toEqual([])
+      install('fake-hooks')
+      await poll()
+      windowLoads()
+      expect(info('fake-hooks')).toMatchObject({ enabled: true, check: { ok: true } })
+    })
+
+    it('does not touch a plug-in the user switched off', async () => {
+      install('ui-only')
+      await start()
+      await manager.setEnabled('ui-only', false)
+      touch('ui-only', 'ui/module.js', '// changed')
+      await poll()
+      expect(info('ui-only')).toMatchObject({ enabled: false })
+      expect(manager.uiSources()).toEqual([])
+    })
+  })
+
+  it('refuses to turn on a plug-in that fails its checks again, and says why', async () => {
+    install('throws-in-study')
+    await start()
+    notice('throws-in-study')
+    manager.dismissNotice('throws-in-study')
+    expect(manager.notices()).toEqual([])
+    await manager.setEnabled('throws-in-study', true)
+    expect(info('throws-in-study')).toMatchObject({ enabled: false, status: 'failed' })
+    expect(notice('throws-in-study')).toBeDefined()
+  })
+})
+
+describe('hooks while the app runs', () => {
+  it('adjusts the due date through study.outcome and tells the plug-in before and after', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    const a = card('A')
+    const b = card('B')
+    await answerCard(service, manager, a, 3, 100)
+    service.answer(b, 3, 100)
+    const diff = service.getCard(a).due - service.getCard(b).due
+    expect(Math.abs(diff - 60_000)).toBeLessThan(3000)
+    expect(log('fake-hooks')).toContain(`before ${a} 3`)
+  })
+
+  it('skips a plug-in that is too slow, still records the answer, and counts it against the plug-in', async () => {
+    install('slow-when-live')
+    await start()
+    const id = card()
+    const started = Date.now()
+    await answerCard(service, manager, id, 3, 100)
+    expect(Date.now() - started).toBeLessThan(2500)
+    expect(service.getCard(id).reps).toBe(1)
+    expect(info('slow-when-live').runtimeErrors[0]).toContain('study.beforeAnswer')
+    expect(info('slow-when-live').status).toBe('ok')
+  })
+
+  it('turns a plug-in off after five failures, and answers are recorded all the same', async () => {
+    install('errors-when-live')
+    await start()
+    const ids = Array.from({ length: 6 }, (_, i) => card(`Q${i}`))
+    for (const id of ids) await answerCard(service, manager, id, 3, 50)
+    expect(ids.map((id) => service.getCard(id).reps)).toEqual([1, 1, 1, 1, 1, 1])
+    expect(info('errors-when-live')).toMatchObject({ enabled: false, status: 'failed' })
+    expect(info('errors-when-live').runtimeErrors).toHaveLength(5)
+    expect(notice('errors-when-live')!.reason).toContain('again and again')
+  })
+
+  it('records a plug-in that crashes while it runs, and the app goes on', async () => {
+    install('crashes-when-live')
+    await start()
+    const id = card()
+    await answerCard(service, manager, id, 3, 50)
+    expect(service.getCard(id).reps).toBe(1)
+    expect(info('crashes-when-live').runtimeErrors.join('\n')).toMatch(/ended/)
+  })
+
+  it('answers a plug-in that is not on with an error from callPlugin and hides it from the hooks', async () => {
+    install('fake-hooks')
+    await start()
+    await manager.setEnabled('fake-hooks', false)
+    await expect(manager.callPlugin('fake-hooks', 'export.format', 'lines', [])).rejects.toThrow('not on')
+  })
+})
+
+describe('what the window and the plug-ins ask of each other', () => {
+  it('passes a window request to the script, and the script’s host requests and events to the app and the window', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    expect(await manager.call('fake-hooks', 'decks', [])).toBe(1)
+    expect(events.find((e) => e.name === 'plugins:message')!.payload).toEqual({ id: 'fake-hooks', name: 'decks', payload: { count: 1 } })
+  })
+
+  it('does not let a script call what only the app’s window may', async () => {
+    install('fake-hooks')
+    await start()
+    await expect(manager.call('fake-hooks', 'forbidden', [])).rejects.toThrow('may not call data:backup')
+  })
+
+  it('rejects requests to a plug-in that is off or unknown', async () => {
+    install('throws-in-study')
+    await start()
+    await expect(manager.call('throws-in-study', 'x', [])).rejects.toThrow('turned off')
+    await expect(manager.call('nope', 'x', [])).rejects.toThrow('not installed')
+  })
+
+  it('keeps settings apart from the code, and never shows the window those that start with an underscore', async () => {
+    install('fake-hooks')
+    await start()
+    manager.setPluginSetting('fake-hooks', 'language', 'de')
+    manager.setPluginSetting('fake-hooks', '_apiKey', 'secret')
+    expect(manager.pluginSettings('fake-hooks')).toEqual({ language: 'de' })
+    expect(JSON.parse(readFileSync(join(dataDir(), 'plugin-data', 'fake-hooks', 'settings.json'), 'utf8')) as unknown).toEqual({ language: 'de', _apiKey: 'secret' })
+  })
+
+  it('stores uploads through the script and finds the files again', async () => {
+    install('fake-hooks')
+    await start()
+    const stored = (await manager.upload('fake-hooks', Buffer.from('hello'))) as { name: string }
+    expect(readFileSync(manager.dataFile('fake-hooks', stored.name)!, 'utf8')).toBe('hello')
+    await manager.removeUpload('fake-hooks', stored.name)
+    expect(existsSync(manager.dataFile('fake-hooks', stored.name)!)).toBe(false)
+    expect(manager.dataFile('fake-hooks', '../settings.json')).toBeNull()
+    expect(manager.dataFile('fake-hooks', 'a/b')).toBeNull()
+  })
+
+  it('offers the MCP tools of plug-ins that are on, and runs them in the script', async () => {
+    install('fake-hooks')
+    await start()
+    expect(manager.tools.list().map((t) => [t.pluginId, t.tool.name])).toEqual([['fake-hooks', 'echo']])
+    expect(await manager.tools.call('fake-hooks', 'echo', { text: 'hi', times: 2 })).toBe('hi hi')
+    await manager.setEnabled('fake-hooks', false)
+    expect(manager.tools.list()).toEqual([])
+    await expect(manager.tools.call('fake-hooks', 'echo', { text: 'hi' })).rejects.toThrow()
+  })
+
+  it('imports and exports through a plug-in’s formats', async () => {
+    install('fake-hooks')
+    await start()
+    const base64 = Buffer.from('one|1\ntwo|2').toString('base64')
+    expect(await manager.callPlugin('fake-hooks', 'import.format', 'lines', 'x.lines', base64)).toMatchObject({ cards: [{ front: 'one', back: '1' }, { front: 'two', back: '2' }] })
+  })
+})
+
+describe('installing after a look', () => {
+  const stagingDir = (): string => join(dataDir(), 'plugin-staging')
+  const staged = (): string[] => (existsSync(stagingDir()) ? readdirSync(stagingDir()) : [])
+  const source = (name: string, as?: string): string => copyFixture(name, join(root, 'sources'), as)
+  const withManifest = (folder: string, change: Record<string, unknown>): void => {
+    const file = join(folder, 'plugin.json')
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), ...change }))
+  }
+
+  it('unpacks a plug-in for a look without running or listing it, and installs it on request', async () => {
+    const preview = await manager.stage(source('fake-hooks'))
+    expect(preview).toMatchObject({
+      id: 'fake-hooks',
+      name: 'Fake hooks',
+      version: '1.0.0',
+      author: 'Tests',
+      permissions: ['cards'],
+      hasBackend: true,
+      hasUi: true,
+      installed: null,
+      newPermissions: ['cards']
+    })
+    expect(preview.token).toMatch(/\S{16,}/)
+    expect(preview.extends).toContain('study.outcome')
+    expect(manager.list()).toEqual([])
+    expect(manager.has('study.outcome')).toBe(false)
+    expect(existsSync(join(pluginsDir(), 'fake-hooks'))).toBe(false)
+    expect(log('fake-hooks')).toBe('')
+    expect(staged()).toHaveLength(1)
+
+    const result = await manager.installStaged(preview.token)
+    expect(result).toMatchObject({ ok: true, updated: false, id: 'fake-hooks' })
+    expect(info('fake-hooks')).toMatchObject({ enabled: true })
+    expect(manager.has('study.outcome')).toBe(true)
+    expect(staged()).toEqual([])
+  })
+
+  it('stages a .bsplugin file and the bytes of an archive', async () => {
+    const folder = source('ui-only')
+    const file = join(root, 'ui-only.bsplugin')
+    writeFileSync(file, packFolder(folder))
+    expect((await manager.stage(file)).id).toBe('ui-only')
+    expect((await manager.stage(packFolder(folder))).id).toBe('ui-only')
+  })
+
+  it('removes the unpacked folder when the user cancels, and a token works once', async () => {
+    const { token } = await manager.stage(source('fake-hooks'))
+    manager.discardStaged(token)
+    expect(staged()).toEqual([])
+    expect(manager.list()).toEqual([])
+    expect((await manager.installStaged(token)).error).toContain('no longer waiting')
+    expect(existsSync(join(pluginsDir(), 'fake-hooks'))).toBe(false)
+    manager.discardStaged(token)
+  })
+
+  it('refuses an unknown token with a clear error and installs nothing', async () => {
+    const result = await manager.installStaged('not-a-token')
+    expect(result).toMatchObject({ ok: false, error: 'This plug-in is no longer waiting to be installed. Choose it again.' })
+    expect(manager.list()).toEqual([])
+  })
+
+  it('throws for what is no plug-in, and leaves nothing unpacked', async () => {
+    await expect(manager.stage(new Uint8Array([1, 2, 3]))).rejects.toThrow('cannot be unpacked')
+    await expect(manager.stage(zipSync({ 'readme.txt': new Uint8Array([1]) }))).rejects.toThrow('no plugin.json')
+    await expect(manager.stage(join(root, 'nothing-here'))).rejects.toThrow()
+    expect(staged()).toEqual([])
+  })
+
+  it('tells an update what it replaces and which permissions are new', async () => {
+    const folder = source('fake-hooks')
+    await manager.install(folder)
+    withManifest(folder, { version: '2.0.0', permissions: ['cards', 'network', 'programs'] })
+    const preview = await manager.stage(folder)
+    expect(preview.installed).toEqual({ version: '1.0.0', permissions: ['cards'] })
+    expect(preview.newPermissions).toEqual(['network', 'programs'])
+    expect(info('fake-hooks').version).toBe('1.0.0')
+    const result = await manager.installStaged(preview.token)
+    expect(result).toMatchObject({ ok: true, updated: true, previousVersion: '1.0.0', version: '2.0.0' })
+  })
+
+  it('rolls a staged update back when it fails its checks', async () => {
+    await manager.install(source('fake-hooks'))
+    const broken = source('fake-hooks', 'fake-hooks-v2')
+    withManifest(broken, { version: '2.0.0' })
+    const main = readFileSync(join(broken, 'main.mjs'), 'utf8')
+    writeFileSync(join(broken, 'main.mjs'), main.replace(/'study\.beforeAnswer': .*/, "'study.beforeAnswer': () => { throw new Error('v2 is broken') },"))
+    const { token } = await manager.stage(broken)
+    const result = await manager.installStaged(token)
+    expect(result).toMatchObject({ ok: false, updated: true, previousVersion: '1.0.0' })
+    expect(info('fake-hooks')).toMatchObject({ version: '1.0.0', enabled: true })
+  })
+
+  it('removes a staged plug-in nobody decided on, after a while', async () => {
+    manager.stop()
+    manager = create(40)
+    const { token } = await manager.stage(source('fake-hooks'))
+    expect(staged()).toHaveLength(1)
+    await vi.waitFor(() => expect(staged()).toEqual([]))
+    expect((await manager.installStaged(token)).ok).toBe(false)
+  })
+
+  it('removes unpacked folders at stop and those left from an earlier run at start', async () => {
+    mkdirSync(join(stagingDir(), '.staging-old'), { recursive: true })
+    writeFileSync(join(stagingDir(), '.staging-old', 'plugin.json'), '{}')
+    await manager.start()
+    expect(staged()).toEqual([])
+    await manager.stage(source('ui-only'))
+    expect(staged()).toHaveLength(1)
+    manager.stop()
+    expect(staged()).toEqual([])
+  })
+})

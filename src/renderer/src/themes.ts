@@ -2,7 +2,7 @@ import type { Appearance } from './appearance'
 
 /** Presets use the existing appearance fields so custom colors and older settings stay compatible. */
 export const THEMES = [
-  { name: 'BrainSpace', description: 'Clean and familiar', background: null, accent: null, preview: '#ef7d5f' },
+  { name: 'BrainSpace', description: 'Clean and familiar', background: null, accent: null, preview: '#5b5bf0' },
   { name: 'Grove', description: 'Quiet forest greens', background: '#3fbf8f', accent: '#0d9488', preview: '#3fbf8f' },
   { name: 'Ocean', description: 'Cool coastal blues', background: '#4a9be8', accent: '#2f7cf6', preview: '#4a9be8' },
   { name: 'Ember', description: 'Warm amber tones', background: '#e0a458', accent: '#c24e2a', preview: '#d88b55' },

@@ -1,182 +1,312 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { CalendarClock, Database, Palette, Plug, Puzzle, RefreshCw, X } from 'lucide-react'
+import type { DeckInfo } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
-import { ThemeGallery } from '../components/ThemeGallery'
-import { AssistantSettings } from '../components/AssistantSettings'
 import { CardTypeSettings } from '../components/CardTypeSettings'
-import { DialogSettings } from '../components/DialogSettings'
+import { DeckSelect } from '../components/DeckSelect'
 import { McpSettings } from '../components/McpSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
+import { SyncSettings } from '../components/SyncSettings'
+import { SettingRow as Row, SettingsSection, SettingsSelect } from '../components/SettingsFields'
+import { ThemeGallery } from '../components/ThemeGallery'
 import { UpdateSettings } from '../components/UpdateSettings'
-import { SettingsSelect, SettingRow as Row, SettingsSection } from '../components/SettingsFields'
 import { Button } from '../components/shadcn/button'
-import fieldStyles from '../css/SettingsFields.module.css'
-import { backup, exportCsv } from '../data'
-import { useRun } from '../hooks'
-import type { Notify } from '../util'
-import { isMac } from '../platform'
-import { Dialog, DialogClose, DialogContent, DialogTitle, DialogDescription } from '../components/shadcn/dialog'
-import { Bot, CalendarClock, Database, Palette, Plug, X } from 'lucide-react'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../components/shadcn/dialog'
 import styles from '../css/Settings.module.css'
+import fieldStyles from '../css/SettingsFields.module.css'
+import { backup, exportCsv, exportPluginFormat, importApkg, importPluginFormat } from '../data'
+import { useRun } from '../hooks'
+import { usePluginFormats } from '../plugins/info'
+import { PluginSettingsSections } from '../plugins/slots'
+import type { Notify } from '../util'
+import { Plugins } from './Plugins'
 
-export type AppSettingsSection = 'appearance' | 'study' | 'assistant' | 'integrations' | 'data'
+export type SettingsSectionId = 'appearance' | 'study' | 'sync' | 'integrations' | 'plugins' | 'data'
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'study', label: 'Study defaults', icon: CalendarClock },
-  { id: 'assistant', label: 'Study assistant', icon: Bot },
+  { id: 'sync', label: 'Sync', icon: RefreshCw },
   { id: 'integrations', label: 'Integrations', icon: Plug },
+  { id: 'plugins', label: 'Plug-ins', icon: Puzzle },
   { id: 'data', label: 'Data & storage', icon: Database }
 ] as const
 
-const SECTION_DESCRIPTIONS: Record<AppSettingsSection, string> = {
-  appearance: 'Theme and interface preferences for all spaces.',
+const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
+  appearance: 'Theme and interface preferences.',
   study: 'Shared study preferences. Configure daily limits and retention in each deck’s settings.',
-  assistant: 'Connect Claude Code for use across all spaces.',
+  sync: 'Keep your collection the same on all your devices.',
   integrations: 'Connect external AI assistants to your collection.',
-  data: 'Storage and backups for your entire collection, across all spaces.'
+  plugins: 'Plug-ins add features to BrainSpace. Each one is checked every time it loads, and one that crashes or breaks the app is turned off.',
+  data: 'Storage, imports, exports, and backups for your collection.'
 }
 
 export function Settings({
+  decks,
   appearance,
   onChange,
+  onImportDeckFile,
   onClose,
   initialSection = 'appearance',
+  reload,
   notify
 }: {
+  decks: DeckInfo[]
   appearance: Appearance
-  onClose: () => void
   onChange: (change: Partial<Appearance>) => void
-  initialSection?: AppSettingsSection
+  /** Asks for a deck file (.bsdeck) to import. */
+  onImportDeckFile: () => void
+  onClose: () => void
+  initialSection?: SettingsSectionId
+  reload: () => Promise<void>
   notify: Notify
 }) {
-  const [section, setSection] = useState<AppSettingsSection>(initialSection)
+  const [section, setSection] = useState<SettingsSectionId>(initialSection)
+  const [importing, setImporting] = useState(false)
+  const formats = usePluginFormats()
+  const [importDeck, setImportDeck] = useState<number | null>(null)
+  const intoDeck = importDeck ?? decks[0]?.id ?? null
   const opener = useRef(document.activeElement as HTMLElement | null)
+  const tabRefs = useRef<Record<SettingsSectionId, HTMLButtonElement | null>>({
+    appearance: null,
+    study: null,
+    sync: null,
+    integrations: null,
+    plugins: null,
+    data: null
+  })
+  const idPrefix = useId()
+  const tabId = (id: SettingsSectionId): string => `${idPrefix}-tab-${id}`
+  const panelId = (id: SettingsSectionId): string => `${idPrefix}-panel-${id}`
   const run = useRun(notify)
+
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
+    let next: number | null = null
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (index + 1) % SECTIONS.length
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (index - 1 + SECTIONS.length) % SECTIONS.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = SECTIONS.length - 1
+    if (next === null) return
+    event.preventDefault()
+    const nextId = SECTIONS[next].id
+    setSection(nextId)
+    tabRefs.current[nextId]?.focus()
+  }
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className={styles.dialog} aria-modal="true"
+      <DialogContent
+        className={styles.dialog}
+        aria-modal="true"
         onKeyDown={(event) => event.stopPropagation()}
+        onInteractOutside={(event) => {
+          if (document.querySelector('.backdrop')) event.preventDefault()
+        }}
+        onEscapeKeyDown={(event) => {
+          if (document.querySelector('.backdrop')) event.preventDefault()
+        }}
         onCloseAutoFocus={(event) => {
           // This dialog is opened from application actions rather than a DialogTrigger.
           event.preventDefault()
           opener.current?.focus()
-        }}>
+        }}
+      >
         <header className={styles.header}>
           <div className={styles.headerText}>
-            <DialogTitle className={styles.title}>App settings</DialogTitle>
-            <DialogDescription className={styles.scope}>Applies to all spaces</DialogDescription>
+            <DialogTitle className={styles.title}>Settings</DialogTitle>
+            <DialogDescription className={styles.scope}>Preferences for BrainSpace</DialogDescription>
           </div>
           <div className={styles.actions}>
-            {section === 'appearance' && <Button variant="outline" size="sm" onClick={() => onChange(DEFAULT_APPEARANCE)}>Reset appearance</Button>}
-            <DialogClose asChild><Button variant="ghost" size="icon-sm" aria-label="Close settings"><X size={18} /></Button></DialogClose>
+            {section === 'appearance' && (
+              <Button variant="outline" size="sm" onClick={() => onChange(DEFAULT_APPEARANCE)}>
+                Reset appearance
+              </Button>
+            )}
+            <DialogClose asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="Close settings">
+                <X size={18} />
+              </Button>
+            </DialogClose>
           </div>
         </header>
         <div className={styles.layout}>
-          <nav className={styles.sidebar} aria-label="Settings sections">
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
-              <Button variant="ghost"
-                key={id}
-                className={section === id ? styles.activeSection : styles.section}
-                aria-current={section === id ? 'page' : undefined}
-                onClick={() => setSection(id)}
-              >
-                <Icon size={18} aria-hidden="true" />
-                {label}
-              </Button>
-            ))}
+          <div className={styles.sidebar}>
+            <div className={styles.sectionList} role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+              {SECTIONS.map(({ id, label, icon: Icon }, index) => (
+                <Button
+                  ref={(element) => { tabRefs.current[id] = element }}
+                  variant="ghost"
+                  key={id}
+                  id={tabId(id)}
+                  role="tab"
+                  aria-selected={section === id}
+                  aria-controls={panelId(id)}
+                  tabIndex={section === id ? 0 : -1}
+                  className={section === id ? styles.activeSection : styles.section}
+                  onClick={() => setSection(id)}
+                  onKeyDown={(event) => onTabKeyDown(event, index)}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  {label}
+                </Button>
+              ))}
+            </div>
             <p className={styles.savedNote}>Changes save automatically</p>
-          </nav>
-          <div className={styles.content} key={section}>
+          </div>
+          <div className={styles.content} key={section} role="tabpanel" id={panelId(section)} aria-labelledby={tabId(section)}>
             <div className={styles.pageHeading}>
               <h2>{SECTIONS.find(({ id }) => id === section)?.label}</h2>
               <p>{SECTION_DESCRIPTIONS[section]}</p>
             </div>
-            {section === 'appearance' && <>
-              <ThemeGallery appearance={appearance} onChange={onChange} />
+            {section === 'appearance' && (
+              <>
+                <ThemeGallery appearance={appearance} onChange={onChange} />
 
-              <SettingsSection title="Layout">
-                <Row label="Sidebar position">
-                  <SettingsSelect
-                    value={appearance.sidebarSide}
-                    options={[
-                      ['left', 'Left'],
-                      ['right', 'Right']
-                    ]}
-                    onChange={(sidebarSide) => onChange({ sidebarSide })}
-                  />
-                </Row>
-                <Row label="Sidebar width" description="Choose a preset, or drag the sidebar’s edge.">
-                  <SettingsSelect
-                    placeholder={`Custom (${appearance.sidebarWidth}px)`}
-                    value={(Object.entries(SIDEBAR_PRESETS).find(([, px]) => px === appearance.sidebarWidth)?.[0] ?? '') as keyof typeof SIDEBAR_PRESETS}
-                    options={[
-                      ['narrow', 'Narrow'],
-                      ['normal', 'Normal'],
-                      ['wide', 'Wide']
-                    ]}
-                    onChange={(size) => onChange({ sidebarWidth: SIDEBAR_PRESETS[size] })}
-                  />
-                </Row>
-                <Row label="Content width" description="Keep content centered or use all available space.">
-                  <SettingsSelect
-                    value={appearance.width}
-                    options={[
-                      ['centered', 'Centered'],
-                      ['full', 'Full width']
-                    ]}
-                    onChange={(width) => onChange({ width })}
-                  />
-                </Row>
-                <Row label="Subdecks" description="Display nested decks as tiles or a list.">
-                  <SettingsSelect
-                    value={appearance.subdecks}
-                    options={[
-                      ['grid', 'Tiles'],
-                      ['list', 'List']
-                    ]}
-                    onChange={(subdecks) => onChange({ subdecks })}
-                  />
-                </Row>
-                <Row label="Density" description="Adjust the spacing between items.">
-                  <SettingsSelect
-                    value={appearance.density}
-                    options={[
-                      ['comfortable', 'Comfortable'],
-                      ['compact', 'Compact']
-                    ]}
-                    onChange={(density) => onChange({ density })}
-                  />
-                </Row>
-              </SettingsSection>
+                <SettingsSection title="Layout">
+                  <Row label="Sidebar position">
+                    <SettingsSelect
+                      value={appearance.sidebarSide}
+                      options={[
+                        ['left', 'Left'],
+                        ['right', 'Right']
+                      ]}
+                      onChange={(sidebarSide) => onChange({ sidebarSide })}
+                    />
+                  </Row>
+                  <Row label="Sidebar width" description="Choose a preset, or drag the sidebar’s edge.">
+                    <SettingsSelect
+                      placeholder={`Custom (${appearance.sidebarWidth}px)`}
+                      value={(Object.entries(SIDEBAR_PRESETS).find(([, px]) => px === appearance.sidebarWidth)?.[0] ?? '') as keyof typeof SIDEBAR_PRESETS}
+                      options={[
+                        ['narrow', 'Narrow'],
+                        ['normal', 'Normal'],
+                        ['wide', 'Wide']
+                      ]}
+                      onChange={(size) => onChange({ sidebarWidth: SIDEBAR_PRESETS[size] })}
+                    />
+                  </Row>
+                  <Row label="Content width" description="Keep content centered or use all available space.">
+                    <SettingsSelect
+                      value={appearance.width}
+                      options={[
+                        ['centered', 'Centered'],
+                        ['full', 'Full width']
+                      ]}
+                      onChange={(width) => onChange({ width })}
+                    />
+                  </Row>
+                  <Row label="Subdecks" description="Display nested decks as tiles or a list.">
+                    <SettingsSelect
+                      value={appearance.subdecks}
+                      options={[
+                        ['grid', 'Tiles'],
+                        ['list', 'List']
+                      ]}
+                      onChange={(subdecks) => onChange({ subdecks })}
+                    />
+                  </Row>
+                  <Row label="Density" description="Adjust the spacing between items.">
+                    <SettingsSelect
+                      value={appearance.density}
+                      options={[
+                        ['comfortable', 'Comfortable'],
+                        ['compact', 'Compact']
+                      ]}
+                      onChange={(density) => onChange({ density })}
+                    />
+                  </Row>
+                </SettingsSection>
+              </>
+            )}
 
-            </>}
+            {section === 'study' && (
+              <>
+                <SchedulerSettings notify={notify} />
+                <CardTypeSettings />
+              </>
+            )}
 
-            {section === 'study' && <>
-              <SchedulerSettings notify={notify} />
-              <CardTypeSettings />
-              {isMac && <DialogSettings notify={notify} />}
-            </>}
-
-            {section === 'assistant' && <AssistantSettings notify={notify} />}
+            {section === 'sync' && <SyncSettings notify={notify} />}
 
             {section === 'integrations' && <McpSettings notify={notify} />}
 
-            {section === 'data' && <>
-              <NotesSettings notify={notify} />
-              <UpdateSettings />
-              <SettingsSection title="Collection backups & export">
-                <p className={fieldStyles.description}>
-                  Export and backup include every space. To export a single deck, use its ⋯ menu.
-                </p>
-                <Row label="Export cards" description="Save all cards and their card types as CSV, without scheduling or review history.">
-                  <Button variant="outline" size="sm" onClick={() => run(() => exportCsv(null, notify))}>Export all cards (CSV)</Button>
-                </Row>
-                <Row label="Database backup" description="Keep cards, scheduling, and review history. Back up the media folder separately.">
-                  <Button variant="outline" size="sm" onClick={() => run(() => backup(notify))}>Back up database</Button>
-                </Row>
-              </SettingsSection>
-            </>}
+            {section === 'plugins' && (
+              <>
+                <Plugins notify={notify} />
+                <PluginSettingsSections />
+              </>
+            )}
+
+            {section === 'data' && (
+              <>
+                <NotesSettings notify={notify} />
+                <UpdateSettings />
+                <SettingsSection title="Your data">
+                  <p className={fieldStyles.description}>
+                    Everything is stored in one local file. A deck file (.bsdeck) holds a deck with its subdecks, cards,
+                    images and options: to share a deck, use Share deck in its ⋯ menu.
+                  </p>
+                  <Row label="Deck file" description="Import a shared .bsdeck file with its cards, images, and options.">
+                    <Button variant="outline" size="sm" onClick={onImportDeckFile}>
+                      Import deck file (.bsdeck)
+                    </Button>
+                  </Row>
+                  <Row label="Anki package" description="Keeps note fields, images, deck hierarchy, and cloze notes; templates are not imported.">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={importing}
+                      onClick={() => {
+                        setImporting(true)
+                        void run(() => importApkg(notify, reload)).finally(() => setImporting(false))
+                      }}
+                    >
+                      {importing ? 'Importing…' : 'Import Anki package (.apkg, .colpkg)'}
+                    </Button>
+                  </Row>
+                  <Row label="Export cards" description="Save all cards and their card types as CSV, without scheduling or review history.">
+                    <Button variant="outline" size="sm" onClick={() => run(() => exportCsv(null, notify))}>
+                      Export all cards (CSV)
+                    </Button>
+                  </Row>
+                  <Row label="Database backup" description="Keep cards, scheduling, and review history. Back up the media folder separately.">
+                    <Button variant="outline" size="sm" onClick={() => run(() => backup(notify))}>
+                      Back up database
+                    </Button>
+                  </Row>
+                  {(formats.imports.length > 0 || formats.exports.length > 0) && (
+                    <div className={fieldStyles.actions}>
+                      {formats.imports.length > 0 && intoDeck !== null && (
+                        <>
+                          <span className={fieldStyles.description}>Import into</span>
+                          <DeckSelect decks={decks} value={intoDeck} onChange={(id) => setImportDeck(id)} />
+                          {formats.imports.map(({ pluginId, format }) => (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              key={`${pluginId}/${format.id}`}
+                              onClick={() => run(() => importPluginFormat(pluginId, format, intoDeck, notify, reload))}
+                            >
+                              Import {format.label}…
+                            </Button>
+                          ))}
+                        </>
+                      )}
+                      {formats.exports.map(({ pluginId, format }) => (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          key={`${pluginId}/${format.id}`}
+                          onClick={() => run(() => exportPluginFormat(pluginId, format, null, notify))}
+                        >
+                          Export all cards as {format.label}…
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </SettingsSection>
+              </>
+            )}
           </div>
         </div>
       </DialogContent>
@@ -193,14 +323,18 @@ function NotesSettings({ notify }: { notify: Notify }) {
   return (
     <SettingsSection title="Notes storage">
       <p className={fieldStyles.description}>
-        This is the root notes folder for all spaces. Each space uses its own subfolder. Changing this location affects the entire app.
+        Notes are Markdown (.md) files in a folder on this computer, with its subfolders as the folders in the sidebar.
       </p>
       <Row label="Folder" description="Files added or changed here appear when you return to BrainSpace.">
         <code className={fieldStyles.value}>{folder ?? 'Loading…'}</code>
       </Row>
       <div className={fieldStyles.actions}>
-        <Button variant="outline" size="sm" onClick={() => run(() => window.api.revealNote(''))}>Show in folder</Button>
-        <Button variant="outline" size="sm"
+        <Button variant="outline" size="sm" onClick={() => run(() => window.api.revealNote(''))}>
+          Show in folder
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
           onClick={() =>
             run(async () => {
               const chosen = await window.api.chooseNotesFolder()

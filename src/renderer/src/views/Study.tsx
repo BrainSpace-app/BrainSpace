@@ -9,6 +9,7 @@ import type { CheckResult } from '../components/StudyQuestion'
 import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJudgement } from '../../../shared/cardTypes'
 import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
+import { usePluginProvides } from '../plugins/info'
 import { errorMessage, formatIn, type Notify } from '../util'
 import layout from '../css/Study.module.css'
 
@@ -38,19 +39,21 @@ export function Study({
 }) {
   const [session, setSession] = useState<StudySession | null>(null)
   const [revealed, setRevealed] = useState(false)
-  /** A card asked as a variant: what checking the answer said; null before checking, or while Claude judges. */
+  /** A card asked as a variant: what checking the answer said; null before checking, or while AI judges. */
   const [result, setResult] = useState<CheckResult | null>(null)
   const [judging, setJudging] = useState(false)
   /** Counts the cards shown, so a card asked again right away gets a fresh question. */
   const [attempt, setAttempt] = useState(0)
   /** Checks the variant's answer, for Enter. */
   const checkRef = useRef<(() => void) | null>(null)
-  /** Counts the judgements asked of Claude, so only the latest one is shown. */
+  /** Counts the judgements asked of the AI plug-in, so only the latest one is shown. */
   const judgement = useRef(0)
-  /** Claude's judgements of typed answers, asked while the learner still types, by card and answer. */
+  /** The AI judgements of typed answers, asked while the learner still types, by card and answer. */
   const early = useRef(new Map<string, Promise<TypedJudgement>>())
   const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [cardTypes] = useCardTypeSettings()
+  // a plug-in that judges typed answers is needed, and the learner's switch on
+  const aiChecks = usePluginProvides('study.judgeTypedAnswer') && cardTypes.claudeChecks
   const busy = useRef(false)
   /** Answers given in this session, for the progress bar. */
   const answered = useRef(0)
@@ -107,7 +110,7 @@ export function Study({
   /** The card whose four ratings were asked for, instead of the one suggested. */
   const [allRatingsFor, setAllRatingsFor] = useState<number | null>(null)
 
-  /** Asks Claude to judge a typed answer, once per card and answer. */
+  /** Asks the AI plug-in to judge a typed answer, once per card and answer. */
   const judge = (text: string): Promise<TypedJudgement> | null => {
     if (!item || shown?.type !== 'typed') return null
     const key = `${item.card.id}\n${text.trim()}`
@@ -120,20 +123,20 @@ export function Study({
     return asked
   }
 
-  /** While a typed answer is written: after a short pause, Claude starts judging it, so checking is quick. */
+  /** While a typed answer is written: after a short pause, the AI starts judging it, so checking is quick. */
   const draft = (text: string): void => {
     clearTimeout(draftTimer.current)
-    if (!cardTypes.claudeChecks || shown?.type !== 'typed' || !text.trim()) return
+    if (!aiChecks || shown?.type !== 'typed' || !text.trim()) return
     if (checkAnswer(shown, { type: 'typed', text }) !== null) return
     draftTimer.current = setTimeout(() => void judge(text)?.catch(() => {}), 700)
   }
 
-  /** Checks a variant's answer; a typed answer that is not a clear match goes to Claude, when the learner wants that. */
+  /** Checks a variant's answer; a typed answer that is not a clear match goes to the AI plug-in, when the learner wants that. */
   const check = (given: GivenAnswer): void => {
     if (!item || !shown || revealed) return
     const verdict = checkAnswer(shown, given)
     setRevealed(true)
-    if (verdict !== null || given.type !== 'typed' || shown.type !== 'typed' || !cardTypes.claudeChecks) {
+    if (verdict !== null || given.type !== 'typed' || shown.type !== 'typed' || !aiChecks) {
       setResult({ verdict, feedback: null })
       return
     }
@@ -289,18 +292,18 @@ export function Study({
                       {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
                     </p>
                     <hr />
-                    <CardContent content={item.card.back} side="back" />
+                    <CardContent content={item.card.back} side="back" cardId={item.card.id} />
                   </div>
                 )}
               </>
             ) : (
               <>
                 {/* with "only the answer", the question goes away once the answer shows */}
-                {(!revealed || session.showQuestionWithAnswer) && <CardContent content={question} side="front" />}
+                {(!revealed || session.showQuestionWithAnswer) && <CardContent content={question} side="front" cardId={item.card.id} />}
                 {revealed && (
                   <div className="reveal">
                     {session.showQuestionWithAnswer && <hr />}
-                    <CardContent content={solution} side="back" />
+                    <CardContent content={solution} side="back" cardId={item.card.id} />
                   </div>
                 )}
                 {reversed && (

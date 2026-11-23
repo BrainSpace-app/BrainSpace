@@ -62,18 +62,18 @@ An image disappears when the card can no longer find its file.
 
 ## macOS asks for microphone permission again
 
-The dialog mode listens with a small helper program called "BrainSpace Speech". macOS remembers the
+The dialog mode plug-in listens with a small helper program called "BrainSpace Speech". macOS remembers the
 microphone and speech recognition permissions for that program, by its signature.
 
 BrainSpace is not signed with an Apple developer certificate yet. Each new version of the helper therefore
 looks like a different program to macOS, so after an update macOS asks again. Simply allow it again.
 
-If macOS does not ask and the dialog mode says the microphone or speech recognition is not allowed:
+If macOS does not ask and the dialog mode plug-in says the microphone or speech recognition is not allowed:
 
 1. Open **System Settings › Privacy & Security › Microphone** and turn on **BrainSpace Speech**.
 2. Do the same under **Privacy & Security › Speech Recognition**.
 3. If an old entry is there but does not help, remove it with the **−** button, if your macOS version offers
-   one, and start the dialog mode again so macOS asks anew.
+   one, and start the dialog mode plug-in again so macOS asks anew.
 
 If it still does not work, you can reset the permissions in the Terminal and let macOS ask again:
 

@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, type Appearance } from '../appearance'
 import { Dialog, DialogContent, DialogTitle } from '../components/shadcn/dialog'
-import { Settings, type AppSettingsSection } from './Settings'
+import { registrationsFor, registry } from '../plugins/registry'
+import { Settings, type SettingsSectionId } from './Settings'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -18,9 +19,12 @@ const exportAll = vi.fn(() => Promise.resolve(null))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  registry.clear()
   window.api = {
     notesFolder: () => Promise.resolve('/Notes'),
-    exportCsv: exportAll
+    exportCsv: exportAll,
+    plugins: () => Promise.resolve([]),
+    onPluginsChanged: () => () => {}
   } as Partial<BrainSpaceApi> as BrainSpaceApi
   opener = document.createElement('button')
   document.body.append(opener)
@@ -34,13 +38,28 @@ afterEach(() => {
   act(() => root.unmount())
   host.remove()
   opener.remove()
+  registry.clear()
 })
 
-async function show(nested = false, appearance: Appearance = DEFAULT_APPEARANCE, initialSection?: AppSettingsSection): Promise<void> {
+async function show(nested = false, appearance: Appearance = DEFAULT_APPEARANCE, initialSection?: SettingsSectionId): Promise<void> {
   await act(() => Promise.resolve(root.render(<>
-    <Settings appearance={appearance} onChange={onChange} onClose={onClose}
-      initialSection={initialSection} notify={vi.fn()} />
-    {nested && <Dialog open onOpenChange={nestedClose}><DialogContent aria-describedby={undefined}><DialogTitle>Import deck</DialogTitle>Import preview</DialogContent></Dialog>}
+    <Settings
+      decks={[]}
+      appearance={appearance}
+      onChange={onChange}
+      onImportDeckFile={vi.fn()}
+      onClose={onClose}
+      initialSection={initialSection}
+      reload={() => Promise.resolve()}
+      notify={vi.fn()}
+    />
+    {nested && (
+      <Dialog open onOpenChange={nestedClose}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Import deck</DialogTitle>Import preview
+        </DialogContent>
+      </Dialog>
+    )}
   </>)))
 }
 
@@ -55,7 +74,7 @@ const button = (label: string): HTMLButtonElement => {
 it('opens an accessible overlay, switches sections, and keeps the existing actions', async () => {
   await show()
   const dialog = document.querySelector('[role="dialog"]')!
-  expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('App settings')
+  expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('Settings')
   expect(dialog.getAttribute('aria-modal')).toBe('true')
   expect(dialog.contains(document.activeElement)).toBe(true)
   expect(dialog.textContent).toContain('Themes')
@@ -63,9 +82,8 @@ it('opens an accessible overlay, switches sections, and keeps the existing actio
   expect(onChange).toHaveBeenCalledWith(DEFAULT_APPEARANCE)
   await act(() => { button('Data & storage').click(); return Promise.resolve() })
   expect(dialog.textContent).not.toContain('Accent color')
-  expect(button('Data & storage').getAttribute('aria-current')).toBe('page')
+  expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
   expect(dialog.textContent).toContain('Notes storage')
-  expect(dialog.textContent).toContain('Applies to all spaces')
   await act(() => { button('Export all cards (CSV)').click(); return Promise.resolve() })
   expect(exportAll).toHaveBeenCalledWith(null)
   act(() => button('Close settings').click())
@@ -133,8 +151,7 @@ it('persists the scheduling switch and displays the resulting status', async () 
   const setEnabled = vi.fn((enabled: boolean) => Promise.resolve({ enabled, last: null }))
   window.api = {
     fsrsFit: () => Promise.resolve({ enabled: false, last: null }),
-    setFsrsFitEnabled: setEnabled,
-    chatModels: () => Promise.resolve([])
+    setFsrsFitEnabled: setEnabled
   } as Partial<BrainSpaceApi> as BrainSpaceApi
   await show()
   await act(() => { button('Study defaults').click(); return Promise.resolve() })
@@ -164,18 +181,49 @@ it('keeps existing custom colors and can return to the default palette', async (
   expect(onChange).toHaveBeenLastCalledWith({ background: null, accent: null })
 })
 
-it('keeps app-wide sections distinct from space and deck settings', async () => {
+it('includes the Plug-ins manager and plug-in settings inside the Plug-ins section', async () => {
   await show()
-  const navigation = document.querySelector('nav[aria-label="Settings sections"]')!
-  expect([...navigation.querySelectorAll('button')].map((element) => element.textContent)).toEqual([
-    'Appearance', 'Study defaults', 'Study assistant', 'Integrations', 'Data & storage'
+  const tablist = document.querySelector('[role="tablist"][aria-label="Settings sections"]')!
+  expect([...tablist.querySelectorAll('[role="tab"]')].map((element) => element.textContent)).toEqual([
+    'Appearance', 'Study defaults', 'Sync', 'Integrations', 'Plug-ins', 'Data & storage'
   ])
-  expect(navigation.textContent).not.toContain('Space settings')
-  expect(navigation.textContent).not.toContain('Deck settings')
+
+  const register = registrationsFor('sample', ['settings'], registry)
+  act(() => {
+    register.settings({ id: 'main', title: 'Sample settings', render: () => 'Plugin body' })
+  })
+  await act(() => { button('Plug-ins').click(); return Promise.resolve() })
+  const dialog = document.querySelector('[role="dialog"]')!
+  expect(dialog.textContent).toContain('No plug-ins installed')
+  expect(dialog.textContent).toContain('Sample settings')
 })
 
-it('opens contextual links directly in their app settings section', async () => {
+it('opens directly in the requested settings section', async () => {
   await show(false, DEFAULT_APPEARANCE, 'data')
-  expect(button('Data & storage').getAttribute('aria-current')).toBe('page')
+  expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
   expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Notes storage')
+})
+
+it('navigates settings tabs with arrow, Home, and End keys', async () => {
+  await show()
+  const appearance = button('Appearance')
+  appearance.focus()
+  act(() => { appearance.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+  expect(document.activeElement).toBe(button('Study defaults'))
+  expect(button('Study defaults').getAttribute('aria-selected')).toBe('true')
+
+  act(() => { button('Study defaults').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })) })
+  expect(document.activeElement).toBe(button('Data & storage'))
+  expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
+
+  act(() => { button('Data & storage').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true })) })
+  expect(document.activeElement).toBe(appearance)
+  expect(appearance.getAttribute('aria-selected')).toBe('true')
+})
+
+it('dismisses on Escape even when focus is on document.body', async () => {
+  await show()
+  document.body.focus()
+  act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(onClose).toHaveBeenCalledTimes(1)
 })

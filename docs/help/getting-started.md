@@ -41,9 +41,9 @@ Read more about the buttons in [Answer buttons](help:studying#answer-buttons).
 
 ## Import an Anki package
 
-If you already have cards in Anki, you can bring them over as an Anki package (a file ending in .apkg).
+If you already have cards in Anki, you can bring them over as an Anki package (a file ending in .apkg, or .colpkg for your whole collection).
 
-1. Open the space you want to import into, then choose **File › Import Anki Package…** or press [[⇧⌘I]].
+1. Open the space you want to import into, then choose **File › Import Anki Package…** or press [[⇧⌘I]]. You can also use **Import deck file** in the space's **+ Add** menu, or the button in **Settings** under **Your data**.
 2. Pick the file.
 
 The import keeps the cards, their images, the deck structure and the study progress from Anki. Large packages show a progress bar. When it is done, a short message tells you how many cards and decks were added.

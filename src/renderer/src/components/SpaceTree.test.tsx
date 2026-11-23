@@ -93,6 +93,7 @@ beforeEach(() => {
   moves = []
   const api: Partial<BrainSpaceApi> = {
     noteTree: () => Promise.resolve(tree('')),
+    noteDates: () => Promise.resolve({ created: 0, modified: 0 }),
     readNote: (path) => Promise.resolve(files.get(path)!),
     writeNote: (path, text) => Promise.resolve(void files.set(path, text)),
     createNote: (folder, name) => {

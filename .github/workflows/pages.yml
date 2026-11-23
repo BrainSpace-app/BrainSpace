@@ -20,7 +20,10 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-24.04
+    # the website goes online with the repository: while it is private, Pages is not set up and the job is skipped
+    if: ${{ !github.event.repository.private }}
+    runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
     timeout-minutes: 10
     environment:
       name: github-pages
@@ -30,6 +33,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/configure-pages@v6
+      - name: Install the GitHub CLI
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates gh
       # the star count in the header, filled in here so visitors' browsers never ask GitHub
       - name: Fill in the GitHub star count
         env:

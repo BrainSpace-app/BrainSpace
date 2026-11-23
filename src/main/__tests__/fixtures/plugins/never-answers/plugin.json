@@ -1,0 +1,7 @@
+{
+  "id": "never-answers",
+  "name": "Never answers",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": []
+}

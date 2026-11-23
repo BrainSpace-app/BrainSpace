@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CardRecord, DeckFilePreview, DeckInfo, CollectionInfo, ExternalChange, MenuCommand, SpaceInfo } from '../../shared/api'
+import type { CardRecord, CollectionInfo, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand, SpaceInfo } from '../../shared/api'
 import { isWithin, movedPath, noteName, type NoteEntry } from '../../shared/notes'
 import { spaceOfNote } from '../../shared/spaces'
 import { useAppearance } from './appearance'
-import { backup, exportCsv, importApkg, importCsv } from './data'
+import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
 import { onNotesChanged } from './noteSession'
@@ -13,14 +13,13 @@ import { hasOwnTitleBar, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
-import { CompanionPanel } from './components/CompanionPanel'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { CircleHelp, Network } from 'lucide-react'
-import { AssistantIcon, GearIcon, Logo, MicIcon, NoteIcon, StudyIcon } from './components/Icons'
+import { GearIcon, Logo, NoteIcon, StudyIcon } from './components/Icons'
 import { SearchField } from './components/SearchField'
 import { SearchResults } from './components/SearchResults'
 import { SpaceSidebar } from './components/SpaceSidebar'
@@ -31,16 +30,18 @@ import { UpdateNotice } from './components/UpdateNotice'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
 import { CardGraph } from './views/CardGraph'
-import { Settings, type AppSettingsSection } from './views/Settings'
+import { Settings, type SettingsSectionId } from './views/Settings'
 import { Study } from './views/Study'
-import { Dialog } from './views/Dialog'
-import { Assistant } from './views/Assistant'
 import { Help } from './views/Help'
 import { Note } from './views/Note'
 import { SpaceOverview } from './views/SpaceOverview'
 import { Spaces } from './views/Spaces'
-import { askAbout } from './assistant'
-import { errorMessage, previewText, type Notify } from './util'
+import { errorMessage, type Notify } from './util'
+import { useContributions } from './plugins/registry'
+import { PluginHostProvider, type HostBase } from './plugins/host'
+import { startPluginLoader } from './plugins/loader'
+import { PluginNotices } from './plugins/PluginNotices'
+import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginPageTitle, type OpenPanel } from './plugins/slots'
 
 /**
  * What the main area shows. Decks, study sessions and notes are in the space their deck or notes folder belongs to,
@@ -52,8 +53,8 @@ type Route =
   | { page: 'space'; id: number }
   | { page: 'deck'; id: number }
   | { page: 'study'; id: number }
-  /** The dialog mode: studying by voice. */
-  | { page: 'talk'; id: number }
+  /** A page of a plug-in (`register.page`). */
+  | { page: 'plugin'; pluginId: string; pageId: string; params: Record<string, unknown> }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
   | { page: 'note'; path: string; line?: number }
   /** The card graph of a deck, or of all decks. */
@@ -74,6 +75,9 @@ interface Toast {
   undo?: () => Promise<void>
 }
 
+const mainKey = (route: Route): string =>
+  route.page === 'plugin' ? `plugin:${route.pluginId}/${route.pageId}` : route.page + ('id' in route ? route.id : '')
+
 export function App() {
   const [appearance, setAppearance] = useAppearance()
   // pages visited, for back and forward
@@ -87,14 +91,16 @@ export function App() {
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
-  /** The study assistant's panel is showing. */
-  const [assistantOpen, setAssistantOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsSection, setSettingsSection] = useState<AppSettingsSection>('appearance')
-  const openSettings = (section: AppSettingsSection = 'appearance'): void => {
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance')
+  const openSettings = (section: SettingsSectionId = 'appearance'): void => {
     setSettingsSection(section)
     setSettingsOpen(true)
   }
+  /** The plug-in panel beside the page, one at a time. */
+  const [panel, setPanel] = useState<OpenPanel | null>(null)
+  const panelRequests = useRef(0)
+  const panels = useContributions('panel')
   /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
   const [helpAt, setHelpAt] = useState<string | null>(null)
   /** The deck the "Add cards" dialog opens with, while it is open. */
@@ -156,6 +162,8 @@ export function App() {
     }
   }, [reloadNotes])
 
+  useEffect(() => startPluginLoader(), [])
+
   // an AI assistant changed cards through MCP: show it (a burst of changes reloads once)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -203,7 +211,7 @@ export function App() {
   const deckOf = (id: number | null): DeckInfo | undefined => decks.find((d) => d.id === id)
   const spaceById = (id: number | null): SpaceInfo | undefined => spaces.find((s) => s.id === id)
 
-  const routeDeck = route.page === 'deck' || route.page === 'study' || route.page === 'talk' || route.page === 'graph' ? route.id : null
+  const routeDeck = route.page === 'deck' || route.page === 'study' || route.page === 'graph' ? route.id : null
 
   /** The space the page is in, if any. */
   const space: SpaceInfo | undefined =
@@ -264,6 +272,13 @@ export function App() {
   const [newDeckRequest, setNewDeckRequest] = useState(0)
   const [searchRequest, setSearchRequest] = useState(0)
   const run = useRun(notify)
+  const ankiImported = useCallback(
+    async (result: ImportResult): Promise<void> => {
+      notify(importSummary(result))
+      await reload()
+    },
+    [notify, reload]
+  )
   const onMenu = useRef<(command: MenuCommand) => void>(() => {})
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
@@ -277,12 +292,12 @@ export function App() {
         showSidebar()
         setNewDeckRequest((n) => n + 1)
       },
-      importApkg: () => void run(() => importApkg(space?.id ?? null, notify, reload)),
+      importApkg: () => void run(() => importApkg(notify, reload, space?.id ?? null)),
       importCsv: () =>
         current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
       exportDeck: () => void run(() => exportCsv(current, notify)),
       exportAll: () => void run(() => exportCsv(null, notify)),
-      importDeckFile: () => void run(() => openDeckFile(showDeckFile)),
+      importDeckFile: () => void run(() => openDeckFile(showDeckFile, ankiImported)),
       exportDeckFile: () => {
         const deck = deckOf(current)
         if (deck) setSharing(deck)
@@ -305,7 +320,6 @@ export function App() {
         setSearchRequest((n) => n + 1)
       },
       study: () => (current === null ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
-      talk: () => (current === null ? notify('Open a deck to study first') : go({ page: 'talk', id: current })),
       help: () => openHelp('getting-started')
     }
     actions[command]()
@@ -314,13 +328,20 @@ export function App() {
 
   // a deck file opened in Finder, now or before the window loaded
   useEffect(() => {
-    const open = (): void => void run(() => openDeckFile((preview) => {
-      setDeckFileSpace(null)
-      setDeckFile(preview)
-    }, true))
+    const open = (): void =>
+      void run(() =>
+        openDeckFile(
+          (preview) => {
+            setDeckFileSpace(null)
+            setDeckFile(preview)
+          },
+          ankiImported,
+          true
+        )
+      )
     open()
     return window.api.onDeckFileOpened(open)
-  }, [run])
+  }, [run, ankiImported])
 
   // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
   // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
@@ -394,17 +415,31 @@ export function App() {
     )
   }
 
-  /** Opens the assistant about a card, or else a deck (null: no deck). */
-  const askAi = (deck: DeckInfo | null, card?: CardRecord): void => {
-    if (card) askAbout({ kind: 'card', id: card.id, title: previewText(card.front).slice(0, 80) || 'Card' })
-    else if (deck) askAbout({ kind: 'deck', id: deck.id, title: deck.path })
-    else askAbout(null)
-    setAssistantOpen(true)
+  const openPluginPanel = (pluginId: string, panelId: string, request?: unknown): void =>
+    setPanel({ pluginId, panelId, request: request ?? null, requestId: ++panelRequests.current })
+  const leavePluginPage = (): void => (history.at > 0 ? step(-1) : go(HOME))
+
+  const pluginHost: HostBase = {
+    decks,
+    deck: routeDeck !== null ? deckOf(routeDeck) ?? null : null,
+    notify,
+    reload,
+    openDeck: (id) => (id === null ? go(HOME) : open(id)),
+    study: (id) => go({ page: 'study', id }),
+    openPage: (pluginId, pageId, params) => go({ page: 'plugin', pluginId, pageId, params: params ?? {} }),
+    closePage: () => route.page === 'plugin' && leavePluginPage(),
+    openPanel: openPluginPanel,
+    closePanel: () => setPanel(null),
+    openSettings: () => openSettings(),
+    windowControls: hasOwnTitleBar && panel ? <WindowControls /> : undefined
   }
+
+  const pluginPage = usePluginPageTitle(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
   // where the page is: All spaces / the space / parent decks or folders / the deck or note (/ Study)
   const crumbs: Crumb[] = [{ label: 'All spaces', icon: <Logo />, onClick: route.page === 'spaces' ? undefined : () => go(HOME) }]
-  if (route.page === 'space' && space) crumbs.push({ label: space.name })
+  if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
+  else if (route.page === 'space' && space) crumbs.push({ label: space.name })
   else if (route.page === 'note') {
     const folder = space ? space.notesFolder.split('/') : []
     const parts = route.path.split('/').slice(folder.length)
@@ -420,11 +455,10 @@ export function App() {
       crumbs.push({ label: d.name, icon: d.icon ? <span className="crumb-emoji">{d.icon}</span> : undefined, onClick: i < last ? () => open(d.id) : undefined })
     )
     if (route.page === 'study') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
-    if (route.page === 'talk') crumbs.push({ label: 'Dialog', icon: <MicIcon /> })
     if (route.page === 'graph') crumbs.push({ label: 'Card graph' })
   }
 
-  let content: ReactNode = null
+  let content: ReactNode
   if (route.page === 'spaces') {
     content = query.trim() ? (
       <div className={styles.searchPage}>
@@ -487,15 +521,13 @@ export function App() {
         layout={appearance.subdecks}
         onOpen={(id) => (id === null ? go(space ? { page: 'space', id: space.id } : HOME) : open(id))}
         onStudy={(id) => go({ page: 'study', id })}
-        onTalk={(id) => go({ page: 'talk', id })}
         onGraph={(id) => go({ page: 'graph', id })}
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
         onPrintDeck={setPrinting}
-        onAskAi={askAi}
         onShareDeck={setSharing}
-        onImportDeckFile={() => void run(() => openDeckFile(showDeckFile))}
+        onImportDeckFile={() => void run(() => openDeckFile(showDeckFile, ankiImported))}
         onOpenNote={openNote}
         reload={reload}
         notify={notify}
@@ -523,19 +555,6 @@ export function App() {
         notify={notify}
       />
     )
-  } else if (route.page === 'talk') {
-    const deck = deckOf(route.id)
-    content = deck && (
-      <Dialog
-        key={deck.id}
-        deckId={deck.id}
-        deckName={deck.name}
-        onDone={() => open(deck.id)}
-        onSettings={() => openSettings('study')}
-        onChanged={() => void reload()}
-        notify={notify}
-      />
-    )
   } else if (route.page === 'note') {
     const { path } = route
     content = (
@@ -545,13 +564,9 @@ export function App() {
           void reloadNotes()
         }} />
     )
+  } else {
+    content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={leavePluginPage} />
   }
-
-  const companionToggle = route.page !== 'spaces' && !assistantOpen && (
-    <button className={styles.companionToggle} title="Study companion" aria-label="Open study companion" onClick={() => setAssistantOpen(true)}>
-      <AssistantIcon />
-    </button>
-  )
 
   const workspace = (
     <div className="study-workspace">
@@ -564,7 +579,7 @@ export function App() {
           onForward={() => step(1)}
           onToggleSidebar={space ? toggleSidebar : undefined}
           sidebarHidden={appearance.sidebarHidden}
-          showWindowControls={!assistantOpen}
+          showWindowControls={!panel}
           actions={
             <>
               {route.page === 'spaces' && <>
@@ -582,145 +597,151 @@ export function App() {
               <Button variant="ghost" size="icon-sm" aria-label="Help" title="Help" onClick={() => openHelp('getting-started')}>
                 <CircleHelp />
               </Button>
-              {companionToggle}
+              {panels.length > 0 && (
+                <PluginPanelToggles
+                  className={styles.companionToggle}
+                  open={panel}
+                  onToggle={(pluginId, panelId) =>
+                    panel?.pluginId === pluginId && panel.panelId === panelId ? setPanel(null) : openPluginPanel(pluginId, panelId)
+                  }
+                />
+              )}
             </>
           }
         />
         <UpdateNotice />
-        <main key={route.page + ('id' in route ? route.id : '')}>{content}</main>
+        <PluginNotices onOpenManager={() => openSettings('plugins')} />
+        <main key={mainKey(route)}>{content}</main>
       </div>
 
-      {assistantOpen && (
-        <CompanionPanel>
-          <Assistant decks={decks} notify={notify} onOpenDeck={open}
-            onSettings={() => openSettings('assistant')}
-            onClose={() => setAssistantOpen(false)}
-            contextDeck={deckOf(routeDeck) ?? null}
-            spaceId={space?.id ?? null}
-            windowControls={hasOwnTitleBar ? <WindowControls /> : undefined} />
-        </CompanionPanel>
-      )}
+      {panel && <PluginPanelHost open={panel} onClose={() => setPanel(null)} />}
     </div>
   )
 
   return (
+    // the "?" links (HelpLink) open the help from anywhere, dialogs included
     <HelpContext.Provider value={openHelp}>
-      {space ? (
-        <div className="shell" inert={settingsOpen}>
-          <SpaceSidebar
-            space={space}
-            spaces={spaces}
+      <PluginHostProvider base={pluginHost}>
+        {space ? (
+          <div className="shell" inert={settingsOpen}>
+            <SpaceSidebar
+              space={space}
+              spaces={spaces}
+              decks={decks}
+              notes={notes}
+              overviewOpen={route.page === 'space'}
+              activeDeckId={routeDeck}
+              activeNote={notePath}
+              onAllSpaces={() => go(HOME)}
+              onOverview={() => openSpace(space.id)}
+              onOpenSpace={openSpace}
+              onOpenDeck={open}
+              onOpenNote={openNote}
+              onOpenCard={setEditingCard}
+              onNoteMoved={noteMoved}
+              onDeleteDeck={askDelete}
+              onForgetDeck={askForget}
+              onPrintDeck={setPrinting}
+              onShareDeck={setSharing}
+              onImportDeckFile={() => void run(() => openDeckFile(showDeckFile, ankiImported))}
+              reload={reload}
+              reloadNotes={reloadNotes}
+              notify={notify}
+              newDeckRequest={newDeckRequest}
+              searchRequest={searchRequest}
+              resizer={<SidebarResizer side={appearance.sidebarSide} onResize={(sidebarWidth) => setAppearance({ sidebarWidth })} />}
+            />
+            {workspace}
+          </div>
+        ) : (
+          <div className={styles.bare} inert={settingsOpen}>{workspace}</div>
+        )}
+
+        {settingsOpen && (
+          <Settings
             decks={decks}
-            notes={notes}
-            overviewOpen={route.page === 'space'}
-            activeDeckId={routeDeck}
-            activeNote={notePath}
-            onAllSpaces={() => go(HOME)}
-            onOverview={() => openSpace(space.id)}
-            onOpenSpace={openSpace}
-            onOpenDeck={open}
-            onOpenNote={openNote}
-            onOpenCard={setEditingCard}
-            onNoteMoved={noteMoved}
-            onDeleteDeck={askDelete}
-            onForgetDeck={askForget}
-            onPrintDeck={setPrinting}
-            onShareDeck={setSharing}
-            onImportDeckFile={() => void run(() => openDeckFile(showDeckFile))}
+            appearance={appearance}
+            onChange={setAppearance}
+            onImportDeckFile={() => void run(() => openDeckFile(showDeckFile, ankiImported))}
+            onClose={() => setSettingsOpen(false)}
+            initialSection={settingsSection}
             reload={reload}
-            reloadNotes={reloadNotes}
             notify={notify}
-            newDeckRequest={newDeckRequest}
-            searchRequest={searchRequest}
-            resizer={<SidebarResizer side={appearance.sidebarSide} onResize={(sidebarWidth) => setAppearance({ sidebarWidth })} />}
           />
-          {workspace}
-        </div>
-      ) : (
-        <div className={styles.bare} inert={settingsOpen}>{workspace}</div>
-      )}
+        )}
 
-      {settingsOpen && (
-        <Settings
-          appearance={appearance}
-          onChange={setAppearance}
-          onClose={() => setSettingsOpen(false)}
-          initialSection={settingsSection}
-          notify={notify}
-        />
-      )}
+        {addingTo !== null && (
+          <AddCardsDialog
+            decks={decks}
+            deckId={addingTo}
+            onAdded={() => void reload()}
+            onClose={() => setAddingTo(null)}
+            notify={notify}
+          />
+        )}
 
-      {addingTo !== null && (
-        <AddCardsDialog
-          decks={decks}
-          deckId={addingTo}
-          onAdded={() => void reload()}
-          onClose={() => setAddingTo(null)}
-          notify={notify}
-        />
-      )}
+        {deleting && (
+          <DeleteDeckDialog deck={deleting} decks={decks} onConfirm={() => void removeDeck(deleting)} onClose={() => setDeleting(null)} />
+        )}
 
-      {deleting && (
-        <DeleteDeckDialog deck={deleting} decks={decks} onConfirm={() => void removeDeck(deleting)} onClose={() => setDeleting(null)} />
-      )}
+        {forgetting && (
+          <ForgetDeckDialog deck={forgetting} onConfirm={() => void forgetDeck(forgetting)} onClose={() => setForgetting(null)} />
+        )}
 
-      {forgetting && (
-        <ForgetDeckDialog deck={forgetting} onConfirm={() => void forgetDeck(forgetting)} onClose={() => setForgetting(null)} />
-      )}
+        {printing && <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />}
 
-      {printing && <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />}
+        {sharing && <ExportDeckFileDialog deck={sharing} notify={notify} onClose={() => setSharing(null)} />}
 
-      {sharing && <ExportDeckFileDialog deck={sharing} notify={notify} onClose={() => setSharing(null)} />}
+        {deckFile && (
+          <ImportDeckFileDialog
+            preview={deckFile}
+            space={deckFileSpace}
+            decks={decks}
+            notify={notify}
+            onClose={() => setDeckFile(null)}
+            onImported={async (deckId) => {
+              await reload()
+              open(deckId)
+            }}
+            onUndone={reload}
+          />
+        )}
 
-      {deckFile && (
-        <ImportDeckFileDialog
-          preview={deckFile}
-          space={deckFileSpace}
-          decks={decks}
-          notify={notify}
-          onClose={() => setDeckFile(null)}
-          onImported={async (deckId) => {
-            await reload()
-            open(deckId)
-          }}
-          onUndone={reload}
-        />
-      )}
+        {editingCard && (
+          <CardEditor
+            card={editingCard}
+            decks={decks}
+            notify={notify}
+            onClose={() => setEditingCard(null)}
+            onChanged={async () => {
+              setEditingCard(null)
+              await reload()
+            }}
+          />
+        )}
 
-      {editingCard && (
-        <CardEditor
-          card={editingCard}
-          decks={decks}
-          notify={notify}
-          onClose={() => setEditingCard(null)}
-          onChanged={async () => {
-            setEditingCard(null)
-            await reload()
-          }}
-        />
-      )}
+        {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
 
-      {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
+        <ImportProgressOverlay />
 
-      <ImportProgressOverlay />
-
-      {toast && (
-        <div className={`${styles.toast} toast ${toast.kind}`} role="status">
-          {toast.message}
-          {toast.undo && (
-            <button
-              className="toast-undo"
-              onClick={() => {
-                const undo = toast.undo!
-                setToast(null)
-                undo().catch((e) => notify(errorMessage(e), 'error'))
-              }}
-            >
-              Undo
-            </button>
-          )}
-        </div>
-      )}
+        {toast && (
+          <div className={`toast ${toast.kind} ${styles.toast}`} role="status">
+            {toast.message}
+            {toast.undo && (
+              <button
+                className="toast-undo"
+                onClick={() => {
+                  const undo = toast.undo!
+                  setToast(null)
+                  undo().catch((e) => notify(errorMessage(e), 'error'))
+                }}
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        )}
+      </PluginHostProvider>
     </HelpContext.Provider>
   )
 }

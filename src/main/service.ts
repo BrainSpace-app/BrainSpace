@@ -21,7 +21,7 @@ import type {
 } from '../shared/api'
 import { isWithin, movedPath, noteCount, type NoteEntry } from '../shared/notes'
 import { addUp, findFolder, isExamDate, isSpaceColor, spaceColor, type SpacePatch } from '../shared/spaces'
-import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell } from '../shared/csv'
+import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
@@ -796,6 +796,22 @@ export class Service {
     const leech = rating === 1 && review !== null && review.leeched
     this.store.saveAnswer(card, rating, next, dueAt(next, now, config), now, taken, leech ? config.leechAction : null)
     return { leech, suspended: leech && config.leechAction === 'suspend' }
+  }
+
+  /** Moves the due date of an answered card, for what a plug-in decided about the outcome. */
+  adjustDue(cardId: number, due: number): void {
+    this.getCard(cardId)
+    this.store.adjustDue(cardId, due)
+  }
+
+  /** The cards of a deck (with subdecks) or all decks, for export. */
+  cardsForExport(deckId: number | null): CardRecord[] {
+    return this.store.cardsForExport(deckId).map(record)
+  }
+
+  /** Adds cards read from a file of another format, e.g. by a plug-in. */
+  importRows(rows: readonly ImportRow[], deckId: number): ImportResult {
+    return { ...this.store.importCards(rows, deckId, this.clock(), this.store.spaceOf(deckId)), skipped: 0 }
   }
 
   /** When the card would be due next for each answer (Again, Hard, Good, Easy), with its own deck's options. */

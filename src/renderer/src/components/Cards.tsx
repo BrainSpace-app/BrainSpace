@@ -9,7 +9,7 @@ import { KIND_LABEL, errorMessage, formatDue, plural, previewText, type Notify }
 import { ExportDeckFileDialog } from './DeckFileDialogs'
 import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
-import { Modal } from './Modal'
+import { Modal, useDiscardQuestion } from './Modal'
 import { CardContent } from './CardContent'
 import { ChevronIcon, EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
@@ -20,6 +20,7 @@ import { useCardTypeSettings } from './CardTypeSettings'
 import { ChevronRightIcon } from 'lucide-react'
 import typeStyles from '../css/CardTypes.module.css'
 import { DialogButtons, IconButton } from './ui'
+import { usePluginCardMenu } from '../plugins/slots'
 
 const PAGE = 200
 
@@ -31,7 +32,6 @@ export function CardList({
   version,
   onCount,
   onChanged,
-  onAskAi,
   onTag,
   notify
 }: {
@@ -43,14 +43,13 @@ export function CardList({
   /** Reports how many cards are listed, and whether there are more. */
   onCount: (count: number, more: boolean) => void
   onChanged: () => void
-  /** Opens the study assistant about a card. */
-  onAskAi: (card: CardRecord) => void
   /** A tag in the list was clicked. */
   onTag: (tag: string) => void
   notify: Notify
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
   const [cardTypes] = useCardTypeSettings()
+  const pluginCardMenu = usePluginCardMenu(notify)
   /** The card shown in the viewer, while it is open. */
   const [viewing, setViewing] = useState<{ id: number; edit: boolean } | null>(null)
   const closeViewer = useCallback(() => setViewing(null), [])
@@ -174,7 +173,7 @@ export function CardList({
         ? ([
             ['Open', () => setViewing({ id: card.id, edit: false })],
             ['Edit', () => setViewing({ id: card.id, edit: true })],
-            ['Ask AI', () => onAskAi(card)]
+            ...pluginCardMenu(card)
           ] as MenuItem[])
         : []),
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
@@ -343,7 +342,6 @@ export function CardList({
           onClose={closeViewer}
           onChanged={refresh}
           onNeedMore={() => more && setLimit(cards.length + PAGE)}
-          onAskAi={onAskAi}
         />
       )}
       {context.menu}
@@ -379,8 +377,7 @@ export function CardViewer({
   notify,
   onClose,
   onChanged,
-  onNeedMore,
-  onAskAi
+  onNeedMore
 }: {
   cards: CardRecord[]
   startId: number
@@ -394,12 +391,12 @@ export function CardViewer({
   onChanged: () => Promise<void>
   /** Asks for more cards when the last loaded one is shown. */
   onNeedMore?: () => void
-  /** Opens the study assistant about the shown card ("Ask AI" in its menu). */
-  onAskAi?: (card: CardRecord) => void
 }) {
   const [id, setId] = useState(startId)
   const [editing, setEditing] = useState(editOnly || startEditing)
+  const [formDirty, setFormDirty] = useState(false)
   const [cardTypes] = useCardTypeSettings()
+  const pluginCardMenu = usePluginCardMenu(notify)
   const run = useRun(notify)
   // the card shown; after it was deleted, the one that took its place
   const lastIndex = useRef(0)
@@ -433,6 +430,9 @@ export function CardViewer({
   useEffect(() => {
     if (!card) onClose()
   }, [card, onClose])
+  // the card is being changed: a click next to the dialog keeps it, Escape and Cancel ask first (#90)
+  const unsaved = editing && formDirty
+  const { close, question } = useDiscardQuestion(unsaved, onClose, 'your changes to this card')
   if (!card) return null
 
   /** Changes the toast can undo; deleting moves on to the next card. */
@@ -449,7 +449,9 @@ export function CardViewer({
       title={editing ? (editOnly ? 'Edit card' : `Edit · ${position}`) : position}
       wide
       className={editOnly ? '' : 'viewer'}
-      onClose={onClose}
+      onClose={() => close()}
+      keepOpen={unsaved}
+      notice={question}
       actions={
         !editing && (
           <>
@@ -461,7 +463,7 @@ export function CardViewer({
             )}
             <RowMenu
               items={[
-                ...(onAskAi ? [['Ask AI', () => onAskAi(card)] as MenuItem] : []),
+                ...pluginCardMenu(card),
                 suspendItem,
                 ['Delete', () => undoable(() => window.api.deleteCards([card.id]), 'Card deleted'), true]
               ]}
@@ -479,24 +481,25 @@ export function CardViewer({
           card={card}
           decks={decks}
           notify={notify}
-          onCancel={() => (editOnly ? onClose() : setEditing(false))}
+          onCancel={() => (editOnly ? close() : close(() => setEditing(false)))}
           onSaved={async () => {
             await onChanged()
             if (editOnly) onClose()
             else setEditing(false)
           }}
           onUndoable={undoable}
+          onDirty={setFormDirty}
         />
       ) : (
         // the card as it looks when studying: question, a line, answer
         <div className="card-preview">
           {(decks.find((d) => d.id === card.deckId)?.showQuestionWithAnswer ?? true) && (
             <>
-              <CardContent content={card.front} side="front" />
+              <CardContent content={card.front} side="front" cardId={card.id} />
               <hr />
             </>
           )}
-          <CardContent content={card.back} side="back" />
+          <CardContent content={card.back} side="back" cardId={card.id} />
           {cardTypes.on && card.variants.length > 0 && <TypePreview key={card.id} card={card} />}
           {!!parseTags(card.tags).length && (
             <div className={tagStyles.cardTags}>{parseTags(card.tags).map((tag) => <TagChip key={tag} tag={tag} />)}</div>
@@ -514,7 +517,8 @@ function CardForm({
   notify,
   onCancel,
   onSaved,
-  onUndoable
+  onUndoable,
+  onDirty
 }: {
   card: CardRecord
   decks: DeckInfo[]
@@ -522,6 +526,8 @@ function CardForm({
   onCancel: () => void
   onSaved: () => Promise<void>
   onUndoable: (change: () => Promise<number>, message: string) => Promise<void>
+  /** Whether anything differs from the saved card. */
+  onDirty: (dirty: boolean) => void
 }) {
   const [front, setFront] = useState(card.front)
   const [back, setBack] = useState(card.back)
@@ -530,6 +536,12 @@ function CardForm({
   const [variants, setVariants] = useState(card.variants)
   const [cardTypes] = useCardTypeSettings()
   const run = useRun(notify)
+  // against what the form started with, not the card prop, which a reload can replace while the form is open
+  const [start] = useState(() => ({ front: card.front, back: card.back, tags: card.tags, deckId: card.deckId, variants: JSON.stringify(card.variants) }))
+  const dirty =
+    front !== start.front || back !== start.back || tags !== start.tags || deckId !== start.deckId || JSON.stringify(variants) !== start.variants
+  useEffect(() => onDirty(dirty), [dirty, onDirty])
+  useEffect(() => () => onDirty(false), [onDirty])
   const save = (): Promise<void> =>
     run(async () => {
       await window.api.updateCard(card.id, { deckId, front, back, tags, variants })

@@ -1,0 +1,14 @@
+.body { display: grid; gap: 0.9333rem; }
+.author { margin: 0; color: var(--muted); font-size: 0.8667rem; }
+.description { margin: 0; }
+.update { margin: 0; font-weight: 600; }
+.warning { width: auto; }
+.warningText { color: var(--text); }
+.heading { margin: 0 0 0.5333rem; font-size: 0.9333rem; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.9333rem 1.6rem; }
+.factTitle { margin: 0 0 0.2667rem; color: var(--muted); font-size: 0.7333rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.bullets { margin: 0; padding-left: 1.1333rem; display: grid; gap: 0.1333rem; font-size: 0.9rem; }
+.newlyDeclared {
+  margin: 0.6667rem 0 0; padding: 0.5333rem 0.8rem; border-radius: 0.5333rem;
+  background: color-mix(in srgb, var(--again) 10%, transparent); color: var(--again); font-size: 0.8667rem; font-weight: 600;
+}

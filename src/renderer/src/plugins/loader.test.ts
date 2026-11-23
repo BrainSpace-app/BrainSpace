@@ -1,0 +1,225 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import type { BrainSpaceApi } from '../../../shared/api'
+import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
+import type { PluginModule } from '../../../shared/pluginUi'
+import { addressOf, PluginLoader, type LoaderEnv } from './loader'
+import { registry } from './registry'
+
+const source = (over: Partial<PluginUiSource> = {}): PluginUiSource => ({
+  id: 'demo',
+  version: '1.0.0',
+  module: '/plugin/demo/ui/index.js',
+  styles: null,
+  extends: ['page'],
+  ...over
+})
+
+const info = (over: Partial<PluginInfo> = {}): PluginInfo => ({
+  id: 'demo',
+  name: 'Demo',
+  version: '1.0.0',
+  author: '',
+  description: '',
+  extends: ['page'],
+  permissions: [],
+  enabled: true,
+  status: 'ok',
+  check: null,
+  runtimeErrors: [],
+  mcpTools: [],
+  importFormats: [],
+  exportFormats: [],
+  hasUi: true,
+  hasBackend: false,
+  ...over
+})
+
+let modules: Record<string, PluginModule | undefined>
+let env: LoaderEnv & { scripts: string[] }
+let loadStyles: Mock<LoaderEnv['loadStyles']>
+let remove: Mock<LoaderEnv['remove']>
+let pluginCall: ReturnType<typeof vi.fn>
+let report: ReturnType<typeof vi.fn>
+let loader: PluginLoader
+
+beforeEach(() => {
+  modules = {}
+  const scripts: string[] = []
+  loadStyles = vi.fn<LoaderEnv['loadStyles']>(() => Promise.resolve())
+  remove = vi.fn<LoaderEnv['remove']>()
+  pluginCall = vi.fn((_id: string, name: string, args: unknown[]) => Promise.resolve([name, args]))
+  env = {
+    scripts,
+    loadStyles,
+    loadScript: vi.fn((url: string, id: string) => {
+      scripts.push(url)
+      window.BrainSpacePlugin = modules[id]
+      return Promise.resolve()
+    }),
+    remove
+  }
+  report = vi.fn(() => Promise.resolve())
+  window.api = {
+    mediaBase: () => Promise.resolve('http://127.0.0.1:1234/token'),
+    pluginUiReport: report,
+    pluginCall,
+    onPluginMessage: vi.fn(() => () => {})
+  } as unknown as BrainSpaceApi
+  loader = new PluginLoader(env)
+})
+
+afterEach(() => {
+  registry.clear()
+  vi.useRealTimers()
+})
+
+describe('loading a plug-in’s window module', () => {
+  it('loads the module from the media server, activates it and reports success', async () => {
+    modules.demo = { activate: (api) => api.register.page({ id: 'main', title: 'Main', render: () => null }) }
+    await loader.sync([source()], [info()])
+    expect(env.scripts).toEqual(['http://127.0.0.1:1234/token/plugin/demo/ui/index.js?v=1.0.0'])
+    expect(registry.get('page').map((c) => c.pluginId)).toEqual(['demo'])
+    expect(report).toHaveBeenCalledWith('demo', true, null)
+  })
+
+  it('loads styles first', async () => {
+    modules.demo = { activate: () => {} }
+    await loader.sync([source({ styles: '/plugin/demo/ui/style.css' })], [info()])
+    expect(loadStyles).toHaveBeenCalledWith('http://127.0.0.1:1234/token/plugin/demo/ui/style.css?v=1.0.0', 'demo')
+  })
+
+  it('gives the plug-in its API: calls go to its script, files and uploads to the media server', async () => {
+    let seen: Parameters<PluginModule['activate']>[0] | undefined
+    modules.demo = { activate: (api) => void (seen = api) }
+    await loader.sync([source()], [info()])
+    expect(await seen!.call('hello', 1, 2)).toEqual(['hello', [1, 2]])
+    expect(pluginCall).toHaveBeenCalledWith('demo', 'hello', [1, 2])
+    expect(await seen!.fileUrl('a b.png')).toBe('http://127.0.0.1:1234/token/plugin/demo/files/a%20b.png')
+    expect(await seen!.uploadUrl()).toBe('http://127.0.0.1:1234/token/plugin/demo/upload')
+    expect(seen!.app).toBe(window.api)
+  })
+
+  it('only passes on messages of its own plug-in and event', async () => {
+    type Listener = (m: { id: string; name: string; payload: unknown }) => void
+    let listener: Listener = () => {}
+    window.api.onPluginMessage = vi.fn((handler: Listener) => ((listener = handler), () => {}))
+    const got = vi.fn()
+    modules.demo = { activate: (api) => void api.on('tick', got) }
+    await loader.sync([source()], [info()])
+    listener({ id: 'other', name: 'tick', payload: 1 })
+    listener({ id: 'demo', name: 'tock', payload: 2 })
+    listener({ id: 'demo', name: 'tick', payload: 3 })
+    expect(got.mock.calls).toEqual([[3]])
+  })
+
+  it('fails a plug-in that registers what it did not declare, and removes all its parts', async () => {
+    modules.demo = {
+      activate: (api) => {
+        api.register.page({ id: 'main', title: 'Main', render: () => null })
+        api.register.panel({ id: 'p', title: 'P', icon: null, render: () => null })
+      }
+    }
+    await loader.sync([source()], [info()])
+    expect(registry.get('page')).toEqual([])
+    expect(report).toHaveBeenCalledWith('demo', false, expect.stringContaining('panel'))
+  })
+
+  it('fails a plug-in whose activate throws or rejects', async () => {
+    modules.demo = { activate: () => { throw new Error('boom') } }
+    await loader.sync([source()], [info()])
+    expect(report).toHaveBeenLastCalledWith('demo', false, 'boom')
+    modules.other = { activate: () => Promise.reject(new Error('later')) }
+    await loader.sync([source(), source({ id: 'other' })], [info(), info({ id: 'other' })])
+    expect(report).toHaveBeenLastCalledWith('other', false, 'later')
+  })
+
+  it('fails a module that does not define BrainSpacePlugin', async () => {
+    await loader.sync([source()], [info()])
+    expect(report).toHaveBeenCalledWith('demo', false, expect.stringContaining('BrainSpacePlugin'))
+  })
+
+  it('fails a module whose script cannot be loaded', async () => {
+    env.loadScript = vi.fn(() => Promise.reject(new Error('The plug-in’s module could not be loaded')))
+    await loader.sync([source()], [info()])
+    expect(report).toHaveBeenCalledWith('demo', false, 'The plug-in’s module could not be loaded')
+  })
+
+  it('gives up on an activate that never finishes', async () => {
+    vi.useFakeTimers()
+    modules.demo = { activate: () => new Promise(() => {}) }
+    const done = loader.sync([source()], [info()])
+    await vi.advanceTimersByTimeAsync(10_001)
+    await done
+    expect(report).toHaveBeenCalledWith('demo', false, expect.stringContaining('10 seconds'))
+  })
+
+  it('loads one module after the other', async () => {
+    const order: string[] = []
+    env.loadScript = vi.fn(async (_url: string, id: string) => {
+      order.push(`start ${id}`)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      window.BrainSpacePlugin = { activate: () => void order.push(`activate ${id}`) }
+      order.push(`end ${id}`)
+    })
+    await loader.sync([source({ id: 'a' }), source({ id: 'b' })], [info({ id: 'a' }), info({ id: 'b' })])
+    expect(order).toEqual(['start a', 'end a', 'activate a', 'start b', 'end b', 'activate b'])
+  })
+
+  it('does not let one failing plug-in stop the others', async () => {
+    modules.bad = { activate: () => { throw new Error('bad') } }
+    modules.good = { activate: (api) => api.register.page({ id: 'main', title: 'Main', render: () => null }) }
+    await loader.sync([source({ id: 'bad' }), source({ id: 'good' })], [info({ id: 'bad' }), info({ id: 'good' })])
+    expect(registry.get('page').map((c) => c.pluginId)).toEqual(['good'])
+  })
+})
+
+describe('keeping loaded plug-ins in step with the main process', () => {
+  beforeEach(() => {
+    modules.demo = { activate: (api) => api.register.page({ id: 'main', title: 'Main', render: () => null }) }
+  })
+
+  it('unloads a plug-in that is no longer listed', async () => {
+    await loader.sync([source()], [info()])
+    await loader.sync([], [info({ enabled: false, status: 'disabled' })])
+    expect(registry.get('page')).toEqual([])
+    expect(remove).toHaveBeenCalledWith('demo')
+    expect(loader.loaded()).toEqual([])
+  })
+
+  it('does not load a plug-in again while nothing changed, but does after an update', async () => {
+    await loader.sync([source()], [info()])
+    await loader.sync([source()], [info()])
+    expect(env.scripts).toHaveLength(1)
+    await loader.sync([source({ version: '1.1.0' })], [info({ version: '1.1.0' })])
+    expect(env.scripts).toHaveLength(2)
+    expect(registry.get('page')).toHaveLength(1)
+  })
+
+  it('loads and reports again once when the plug-in is checked again', async () => {
+    await loader.sync([source()], [info()])
+    await loader.sync([source()], [info({ status: 'checking' })])
+    await loader.sync([source()], [info({ status: 'checking' })])
+    expect(env.scripts).toHaveLength(2)
+    expect(report).toHaveBeenCalledTimes(2)
+    await loader.sync([source()], [info()])
+    await loader.sync([source()], [info({ status: 'checking' })])
+    expect(env.scripts).toHaveLength(3)
+  })
+
+  it('does not load a failed plug-in again on every change', async () => {
+    modules.demo = { activate: () => { throw new Error('boom') } }
+    await loader.sync([source()], [info()])
+    await loader.sync([source()], [info({ status: 'ok' })])
+    expect(env.scripts).toHaveLength(1)
+  })
+})
+
+describe('the address of a plug-in file', () => {
+  it('takes the media server’s path, a full address or a file of the ui folder', () => {
+    const base = 'http://127.0.0.1:1/t'
+    expect(addressOf(base, 'demo', '/plugin/demo/ui/index.js')).toBe(`${base}/plugin/demo/ui/index.js`)
+    expect(addressOf(base, 'demo', 'http://127.0.0.1:1/t/x.js')).toBe('http://127.0.0.1:1/t/x.js')
+    expect(addressOf(base, 'demo', 'dist/index.js')).toBe(`${base}/plugin/demo/ui/dist/index.js`)
+  })
+})

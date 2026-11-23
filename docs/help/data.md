@@ -6,7 +6,12 @@ and keep a safe copy.
 
 ## Anki packages
 
-You can import decks you exported from Anki as an `.apkg` file. Open the space where the decks should go, then choose **File › Import Anki Package…** or press [[⇧⌘I]].
+You can import decks you exported from Anki as an `.apkg` file, or your whole Anki collection as a `.colpkg`
+file. Open the space where the decks should go, then start the import in one of these places:
+
+- **File › Import Anki Package…** or [[⇧⌘I]]
+- **Import deck file** in the space's **+ Add** menu ([[⌘O]]), which takes deck files and Anki packages alike
+- **Settings › Your data › Import Anki package (.apkg, .colpkg)**
 
 Choose the file, and BrainSpace does the rest. Large packages show a progress bar while the images and cards
 are read. When it is done, a short message tells you how many cards were added, updated or skipped.
@@ -149,10 +154,10 @@ the top of the page, and choose to save as PDF or to print it there.
 
 ## Backing up
 
-A backup is a copy of your whole database: all decks, cards, learning progress, review history, settings and
-conversations with the study assistant.
+A backup is a copy of your whole database: all decks, cards, learning progress, review history and settings. Plug-ins and their own data are kept in the `plugins` and `plugin-data` folders
+next to the database and are not part of the backup.
 
-Choose **File › Back Up Database…** ([[⇧⌘B]]) or **App settings › Data & storage › Back up database**. Pick a
+Choose **File › Back Up Database…** ([[⇧⌘B]]) or **Settings › Your data › Back up database**. Pick a
 folder, and BrainSpace saves a file like `brainspace-backup-2026-11-07.db` there and shows it.
 
 Two things to know:
@@ -160,8 +165,7 @@ Two things to know:
 - **The backup does not include your images.** They are in a separate folder (see
   [Where your data is stored](help:data#where-your-data-is-stored)). Copy that `media` folder along with
   the backup.
-- **The backup contains your settings,** including your OpenAI API key for the dialog mode and the token of
-  the MCP server, if you set them up. Keep the file somewhere private.
+- **The backup contains your settings,** including the token of the MCP server, if you set it up. Keep the file somewhere private.
 
 There is no restore button in the app yet. To go back to a backup:
 
@@ -188,9 +192,7 @@ Inside it you find:
 
 - `brainspace.db`: the database with your decks, cards, progress and settings. While the app runs, SQLite may
   keep two helper files next to it, `brainspace.db-wal` and `brainspace.db-shm`.
-- `media`: the images on your cards, the background images of your decks and, in `chat-files`, the files you
-  attached in the study assistant.
-- `assistant`: an empty folder that the study assistant runs in.
+- `media`: the images on your cards and the background images of your decks.
 
 Deleting a card does not delete its images. They stay in the `media` folder.
 

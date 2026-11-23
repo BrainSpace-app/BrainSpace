@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { SearchIcon } from 'lucide-react'
+import { SearchIcon, X } from 'lucide-react'
 import { findHelp, renderHelp, searchHelp, TOPICS } from '../help'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../components/shadcn/sheet'
+import { Button } from '../components/shadcn/button'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../components/shadcn/dialog'
 import { isMac } from '../platform'
 import styles from '../css/Help.module.css'
 
@@ -13,7 +14,7 @@ const onHelpLink = (open: (to: string) => void) => (e: MouseEvent) => {
 }
 
 /**
- * The help in a sheet over the app, at `to` (a page, or a section of it: "studying#deck-options"). Whatever is open
+ * The help in a dialog over the app, at `to` (a page, or a section of it: "studying#deck-options"). Whatever is open
  * underneath, a study session or a card being edited, stays as it was.
  */
 export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string) => void; onClose: () => void }) {
@@ -30,7 +31,7 @@ export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string)
   const article = useRef<HTMLElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
-  const [before] = useState(() => document.activeElement as HTMLElement | null)
+  const opener = useRef(document.activeElement as HTMLElement | null)
 
   useEffect(() => {
     const target = found.section && article.current?.querySelector(`#help-${found.section.id}`)
@@ -44,37 +45,57 @@ export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string)
   }
 
   return (
-    <Sheet open onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <SheetContent
+    <Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
+      <DialogContent
+        className={styles.dialog}
+        aria-modal="true"
         onOpenAutoFocus={(e) => {
           e.preventDefault()
           search.current?.focus()
         }}
         onCloseAutoFocus={(e) => {
           e.preventDefault()
-          if (before?.isConnected) before.focus()
+          if (opener.current?.isConnected) opener.current.focus()
         }}
         // the study screen listens on the window for 1–4, Space and Escape
         onKeyDown={(e) => e.stopPropagation()}
       >
-        <SheetHeader>
-          <SheetTitle>Help</SheetTitle>
-          <SheetDescription className={styles.hidden}>How BrainSpace works, with a search across all topics</SheetDescription>
-        </SheetHeader>
-        <div ref={body} className={styles.body}>
-          <div className={styles.page}>
-            <nav className={styles.nav}>
-              <label className="search">
-                <SearchIcon size={15} />
-                <input ref={search} type="search" placeholder="Search the help" value={query} onChange={(e) => setQuery(e.target.value)} />
-              </label>
-              {TOPICS.map((topic) => (
-                <button key={topic.id} className={`tree-row ${!query && topic === found.topic ? 'active' : ''}`} onClick={() => open(topic.id)}>
-                  <span className="tree-name">{topic.title}</span>
-                </button>
-              ))}
-            </nav>
+        <header className={styles.header}>
+          <div className={styles.headerText}>
+            <DialogTitle className={styles.title}>Help</DialogTitle>
+            <DialogDescription className={styles.subtitle}>How BrainSpace works, with a search across all topics</DialogDescription>
+          </div>
+          <DialogClose asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="Close help">
+              <X size={18} />
+            </Button>
+          </DialogClose>
+        </header>
+        <div className={styles.layout}>
+          <nav className={styles.sidebar} aria-label="Help topics">
+            <label className={`search ${styles.search}`}>
+              <SearchIcon size={15} />
+              <input ref={search} type="search" placeholder="Search the help" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </label>
+            <div className={styles.topics}>
+              {TOPICS.map((topic) => {
+                const active = !query && topic === found.topic
+                return (
+                  <Button
+                    key={topic.id}
+                    variant="ghost"
+                    className={active ? styles.activeTopic : styles.topic}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => open(topic.id)}
+                  >
+                    {topic.title}
+                  </Button>
+                )
+              })}
+            </div>
+          </nav>
 
+          <div ref={body} className={styles.content}>
             {query ? (
               <section className={styles.results} aria-live="polite">
                 {hits.length === 0 && <p className="muted">Nothing found for “{query}”.</p>}
@@ -87,11 +108,11 @@ export function Help({ to, onOpen, onClose }: { to: string; onOpen: (to: string)
                 ))}
               </section>
             ) : (
-              <article ref={article} className={`panel ${styles.text}`} onClick={onHelpLink(open)} dangerouslySetInnerHTML={{ __html: html }} />
+              <article ref={article} className={styles.text} onClick={onHelpLink(open)} dangerouslySetInnerHTML={{ __html: html }} />
             )}
           </div>
         </div>
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   )
 }

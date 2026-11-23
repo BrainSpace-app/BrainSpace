@@ -1,7 +1,7 @@
 # Notes
 
 Notes are for what you write while you learn: lecture notes, summaries, open questions. They sit next to your
-decks in the sidebar, and you can turn them into cards with the study assistant.
+decks in the sidebar.
 
 ![A note open next to the sidebar: its title, a heading, a numbered list with bold words, a link to another note, and at the bottom the notes that link to it under Linked from.](screenshots/notes.webp)
 
@@ -18,6 +18,7 @@ when you come back to BrainSpace.
 - **A new note or folder:** open **Add** next to **Contents** in the sidebar and choose **New note** or **New folder**, type a name, and press
   [[↵]]. Drag notes and folders to move them.
 - **Saving:** a note is saved by itself as you type. Below it, you see its word count and whether it is saved.
+- **Dates:** under the title, when the note was created and when it was last changed, also in another program.
 - **Renaming:** change the title at the top. Links to the note follow the new name.
 - **Formatting:** notes are Markdown: `#` for headings, `**bold**`, `- ` for lists, and so on.
 - **Images:** paste or drop an image into a note. It is saved in the notes folder next to the note.
@@ -32,5 +33,3 @@ Write `[[Note name]]` to link to another note, `[[Note name#Heading]]` to link t
 
 - **Search:** search in the space’s sidebar or across spaces from **All spaces**.
 - **Overview:** Open **Continue reading** in a space to return to the last note you opened there.
-- **Study assistant:** attach a note to a message with [[@]] or the **@** button, for example to ask for
-  flashcards from it. See [Working with AI](help:ai).

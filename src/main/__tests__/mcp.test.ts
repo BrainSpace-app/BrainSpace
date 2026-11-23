@@ -9,7 +9,8 @@ import type { ExternalChange } from '../../shared/api'
 import { MCP_TOOLS } from '../../shared/mcpTools'
 import { Store } from '../db'
 import { MediaStore } from '../media'
-import { McpController } from '../mcp'
+import { InternalMcp, McpController } from '../mcp'
+import type { PluginTool, PluginTools } from '../pluginTools'
 import { Service } from '../service'
 
 let dir: string
@@ -410,4 +411,75 @@ it('saves the valid entries of a batch also when others do not match the schema'
   // the assistant still sees each entry's fields
   const { tools } = await client.listTools()
   expect(JSON.stringify(tools.find((t) => t.name === 'update_cards')!.inputSchema)).toContain('"const":"choice"')
+})
+
+const fakePlugins = (calls: unknown[][] = []): PluginTools => ({
+  list: (): PluginTool[] => [
+    {
+      pluginId: 'quiz',
+      pluginName: 'Quiz',
+      tool: {
+        name: 'quiz_ask',
+        description: 'Asks a question.',
+        arguments: { topic: { type: 'string', description: 'What about' }, rounds: { type: 'number', description: 'How many', optional: true }, hard: { type: 'boolean', description: 'Hard mode', optional: true } }
+      }
+    },
+    { pluginId: 'quiz', pluginName: 'Quiz', tool: { name: 'quiz_fails', description: 'Always fails.', arguments: {} } },
+    { pluginId: 'other', pluginName: 'Other', tool: { name: 'list_decks', description: 'Tries to take a name of the app.', arguments: {} } },
+    { pluginId: 'other', pluginName: 'Other', tool: { name: 'quiz_ask', description: 'Tries to take a name of a plug-in.', arguments: {} } }
+  ],
+  call: (id, tool, args) => {
+    calls.push([id, tool, args])
+    return tool === 'quiz_fails' ? Promise.reject(new Error('The quiz is closed')) : Promise.resolve({ question: `About ${String(args.topic)}` })
+  }
+})
+
+it('offers the tools of plug-ins next to its own, runs them in the plug-in and turns their errors into tool errors', async () => {
+  const calls: unknown[][] = []
+  mcp = new McpController(service, media, () => {}, fakePlugins(calls))
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  const { tools } = await client.listTools()
+  expect(tools.map((t) => t.name).sort()).toEqual([...MCP_TOOLS.map((t) => t.name), 'quiz_ask', 'quiz_fails'].sort())
+  const ask = tools.find((t) => t.name === 'quiz_ask')!
+  expect(ask.description).toBe('Asks a question.')
+  expect(ask.inputSchema).toMatchObject({ required: ['topic'], properties: { topic: { type: 'string' }, rounds: { type: 'number' }, hard: { type: 'boolean' } } })
+
+  expect(await call(client, 'quiz_ask', { topic: 'cells', rounds: 2 })).toEqual({ question: 'About cells' })
+  expect(calls).toEqual([['quiz', 'quiz_ask', { topic: 'cells', rounds: 2 }]])
+  await expect(call(client, 'quiz_fails')).rejects.toThrow('The quiz is closed')
+  await expect(call(client, 'quiz_ask', { rounds: 'many' })).rejects.toThrow()
+  expect(await call(client, 'list_decks')).toBeInstanceOf(Array)
+})
+
+it('has an internal server for plug-ins that starts on request, on its own port with its own token, without add_image', async () => {
+  const internal = new InternalMcp(service, media, () => {}, fakePlugins())
+  try {
+    const endpoint = (await internal.endpoint())!
+    expect(endpoint.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
+    expect(endpoint.token.length).toBeGreaterThan(20)
+    expect(await internal.endpoint()).toBe(endpoint)
+    expect((await fetch(endpoint.url, { method: 'POST', headers: { Authorization: 'Bearer wrong' } })).status).toBe(401)
+    const client = new Client({ name: 'test', version: '1.0.0' })
+    await client.connect(new StreamableHTTPClientTransport(new URL(endpoint.url), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } }))
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    expect(names).toContain('add_cards')
+    expect(names).toContain('quiz_ask')
+    expect(names).not.toContain('add_image')
+    expect(mcp.status().running).toBe(false)
+    await client.close()
+  } finally {
+    await internal.stop()
+  }
+})
+
+it('does not start the internal server until a plug-in asks, and starts it again after a stop', async () => {
+  const internal = new InternalMcp(service, media, () => {})
+  await internal.stop()
+  const first = (await internal.endpoint())!
+  await internal.stop()
+  await expect(fetch(first.url, { method: 'POST' })).rejects.toThrow()
+  const second = (await internal.endpoint())!
+  expect(second.token).not.toBe(first.token)
+  await internal.stop()
 })

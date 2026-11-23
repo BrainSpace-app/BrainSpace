@@ -1,0 +1,13 @@
+{
+  "id": "dialog",
+  "name": "Dialog mode",
+  "version": "1.0.0",
+  "author": "BrainSpace",
+  "description": "Study by talking: each due card is asked aloud, you answer out loud, and an OpenAI model grades the answer. Needs an OpenAI API key; speech recognition is macOS only.",
+  "api": 1,
+  "main": "main.mjs",
+  "ui": "ui.js",
+  "styles": "ui.css",
+  "extends": ["page", "deck.action", "deck.menu", "settings"],
+  "permissions": ["network", "programs", "files", "cards"]
+}
