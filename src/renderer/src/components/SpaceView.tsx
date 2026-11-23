@@ -1,11 +1,10 @@
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Check,
   ChevronRight,
-  ExternalLink,
   File,
-  FolderOpen,
   GraduationCap,
   RotateCcw,
   Paperclip,
@@ -28,8 +27,9 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { countContent, decksBelow, folderStats, type ContentNode } from '../../../shared/folders'
+import { countContent, decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
 import { notesChanged } from '../noteSession'
+import { readImage, shrinkImage } from '../images'
 import { isWithin, parentPath } from '../../../shared/notes'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import {
@@ -535,26 +535,61 @@ export function SpaceView({
   /** Files dragged in from the computer: written into the space's folder, each a module of the group it landed on. */
   const [dropping, setDropping] = useState(false)
   const carriesFiles = (e: DragEvent): boolean => !dragged && [...e.dataTransfer.types].includes('Files')
-  const dropFiles = async (files: File[], group?: string): Promise<void> => {
-    const paths: string[] = []
-    for (const file of files) {
-      try {
-        const bytes = new Uint8Array(await file.arrayBuffer())
-        let binary = ''
-        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-        paths.push(await window.api.saveNoteFile(folder, file.name, btoa(binary)))
-      } catch (e) {
-        notify(`${file.name}: ${e instanceof Error ? e.message : String(e)}`, 'error')
+  /** Writes a dropped file into a folder of the notes folder; returns its path. */
+  const writeFile = async (into: string, file: File): Promise<string> => {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return window.api.saveNoteFile(into, file.name, btoa(binary))
+  }
+  /** Makes a dropped folder again inside `into`, with everything in it; returns its path. */
+  const writeFolder = async (into: string, entry: FileSystemDirectoryEntry): Promise<string> => {
+    const made = await window.api.createNoteFolder(into, entry.name)
+    const reader = entry.createReader()
+    // a reader hands the entries out in batches until one is empty
+    for (;;) {
+      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject))
+      if (!batch.length) break
+      for (const child of batch) {
+        if (child.name.startsWith('.')) continue
+        if (child.isDirectory) await writeFolder(made, child as FileSystemDirectoryEntry)
+        else await writeFile(made, await new Promise<File>((resolve, reject) => (child as FileSystemFileEntry).file(resolve, reject)))
       }
     }
-    if (!paths.length) return
+    return made
+  }
+  /**
+   * What was dropped from the computer: pictures become image modules, folders come in with all that is in them,
+   * Markdown files become notes, and other files stay files, each in the space's folder and a module of the group.
+   */
+  const dropFiles = async (dropped: { file: File | null; entry: FileSystemEntry | null }[], group?: string): Promise<void> => {
+    const modules: SpaceModule[] = []
+    let notes = false
+    for (const { file, entry } of dropped) {
+      const name = entry?.name ?? file?.name ?? ''
+      try {
+        if (entry?.isDirectory) {
+          modules.push(newModule({ kind: 'folder', path: await writeFolder(folder, entry as FileSystemDirectoryEntry) }))
+          notes = true
+        } else if (file && file.type.startsWith('image/')) {
+          const image = await shrinkImage(await readImage(file), 2400)
+          modules.push(newModule({ kind: 'image', image: await window.api.saveImage(image.name, image.data), size: 'medium' }))
+        } else if (file) {
+          const path = await writeFile(folder, file)
+          const note = path.toLowerCase().endsWith('.md')
+          notes ||= note
+          modules.push(newModule(note ? { kind: 'note', path } : { kind: 'file', path }))
+        }
+      } catch (e) {
+        notify(`${name}: ${e instanceof Error ? e.message : String(e)}`, 'error')
+      }
+    }
+    if (!modules.length) return
     setFilesVersion((v) => v + 1)
-    setFiles((now) => [...now, ...paths.filter((p) => !p.toLowerCase().endsWith('.md'))])
-    if (paths.some((p) => p.toLowerCase().endsWith('.md'))) notesChanged()
+    if (notes) notesChanged()
     const target = group ? { space, id: group } : firstGroup()
-    const modules = paths.map((path) => newModule(path.toLowerCase().endsWith('.md') ? { kind: 'note', path } : { kind: 'file', path }))
     onChange({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: [...g.modules, ...modules] } : g)) })
-    notify(paths.length === 1 ? `Added “${paths[0].split('/').at(-1)}” to the space` : `Added ${paths.length} files to the space`)
+    notify(modules.length === 1 ? `Added it to the space` : `Added ${modules.length} things to the space`)
   }
 
   const dropProps = (target: SpaceModule, group: string) => ({
@@ -602,6 +637,12 @@ export function SpaceView({
     return {}
   }
 
+  /** The folder each folder module shows now, when clicked through to one inside its own. */
+  const [browsing, setBrowsing] = useState<Record<string, string>>({})
+  const browse = (module: string, path: string): void => setBrowsing((now) => ({ ...now, [module]: path }))
+
+  const openFile = (path: string): void => void window.api.openNoteFile(path).catch((e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'))
+
   const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
   const titleOf = (m: SpaceModule): string => {
     switch (m.kind) {
@@ -637,18 +678,33 @@ export function SpaceView({
         )
       }
       case 'folder': {
-        const inner = nodes.find((n): n is Extract<ContentNode, { kind: 'folder' }> => n.kind === 'folder' && n.entry.path === m.path)
+        // the folder the module shows now: its own, or one inside it that was clicked through to
+        const here = browsing[m.id] && isWithin(browsing[m.id], m.path) ? browsing[m.id] : m.path
+        const inner = findFolderNode(nodes, here) ?? findFolderNode(nodes, m.path)
         if (!inner) return <p className="muted small">This folder was moved or deleted.</p>
+        const trail = here === m.path ? [] : here.slice(m.path.length + 1).split('/')
         const counts = countContent(inner.children)
               return (
           <div
-            className={`${styles.folder} ${over === `in:${m.path}` ? styles.over : ''}`}
-            {...landing(`in:${m.path}`, (item) => moveInto(item, m.path))}
+            className={`${styles.folder} ${over === `in:${here}` ? styles.over : ''}`}
+            {...landing(`in:${here}`, (item) => moveInto(item, here))}
             onContextMenu={(e) => {
               notePoint(e)
-              context.show(e, newMenu(m.path))
+              context.show(e, newMenu(here))
             }}
           >
+            {trail.length > 0 && (
+              <nav className={styles.trail} aria-label="Where in the folder">
+                <Button variant="ghost" size="xs" onClick={() => browse(m.id, m.path)}>
+                  <ArrowLeft /> {nameOf(m.path)}
+                </Button>
+                {trail.map((part, i) => (
+                  <Button key={i} variant="ghost" size="xs" disabled={i === trail.length - 1} onClick={() => browse(m.id, [m.path, ...trail.slice(0, i + 1)].join('/'))}>
+                    › {part}
+                  </Button>
+                ))}
+              </nav>
+            )}
             <div className={styles.folderHead}>
               <span className="muted small">
                 {[counts.decks && plural(counts.decks, 'deck'), counts.notes && plural(counts.notes, 'note'), counts.folders && plural(counts.folders, 'folder')]
@@ -664,19 +720,19 @@ export function SpaceView({
                   </DropdownMenuTrigger>
                   {/* the name is asked for in a popover, which keeps the focus */}
                   <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-                    <DropdownMenuItem onSelect={() => setCreating({ folder: m.path, kind: 'deck', name: '' })}>
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'deck', name: '' })}>
                       <Layers /> New deck
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setCreating({ folder: m.path, kind: 'folder', name: '' })}>
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'folder', name: '' })}>
                       <Folder /> New folder
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setCreating({ folder: m.path, kind: 'note', name: '' })}>
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'note', name: '' })}>
                       <FileText /> New note
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <Button variant="outline" size="xs" onClick={() => onOpenFolder(m.path)}>
-                  {spaceFolders?.has(m.path) ? <SquareDashedMousePointer /> : <Folder />} Open
+                <Button variant="outline" size="xs" onClick={() => onOpenFolder(here)}>
+                  {spaceFolders?.has(here) ? <SquareDashedMousePointer /> : <Folder />} Open
                 </Button>
               </span>
             </div>
@@ -687,7 +743,7 @@ export function SpaceView({
                     <div
                       className={`${styles.folderRow} ${over === `on:${n.entry.path}` ? styles.over : ''}`}
                       {...carry({ kind: 'note', path: n.entry.path })}
-                      {...landing(`on:${n.entry.path}`, (item) => combine(item, { kind: 'note', path: n.entry.path }, m.path))}
+                      {...landing(`on:${n.entry.path}`, (item) => combine(item, { kind: 'note', path: n.entry.path }, here))}
                     >
                       <span />
                       <Button variant="ghost" size="sm" className={styles.folderDeck} title={n.entry.path} onClick={() => onOpenNote(n.entry.path)}>
@@ -701,7 +757,7 @@ export function SpaceView({
                       className={`${styles.folderRow} ${over === rowKey(n) ? styles.over : ''}`}
                       {...carry(n.kind === 'deck' ? { kind: 'deck', id: n.deck.id } : { kind: 'folder', path: n.entry.path })}
                       {...(n.kind === 'deck'
-                        ? landing(rowKey(n), (item) => combine(item, { kind: 'deck', id: n.deck.id }, m.path))
+                        ? landing(rowKey(n), (item) => combine(item, { kind: 'deck', id: n.deck.id }, here))
                         : landing(rowKey(n), (item) => moveInto(item, n.entry.path)))}
                     >
                     {n.kind === 'deck' ? (
@@ -722,7 +778,7 @@ export function SpaceView({
                       size="sm"
                       className={styles.folderDeck}
                       title={n.kind === 'deck' ? n.deck.name : n.entry.path}
-                      onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : onOpenFolder(n.entry.path))}
+                      onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : browse(m.id, n.entry.path))}
                     >
                       {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SquareDashedMousePointer /> : <Folder />}
                       <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
@@ -742,19 +798,22 @@ export function SpaceView({
       }
       case 'file':
         return files.includes(m.path) ? (
-          <div className={styles.file}>
+          <div
+            className={styles.file}
+            role="button"
+            tabIndex={0}
+            title={`${m.path.split('/').at(-1)}: double-click to open`}
+            onDoubleClick={() => openFile(m.path)}
+            onKeyDown={(e) => e.key === 'Enter' && openFile(m.path)}
+            onContextMenu={(e) =>
+              context.show(e, [
+                ['Open', () => openFile(m.path)],
+                ['Show in folder', () => void window.api.revealNote(m.path)]
+              ])
+            }
+          >
             <span className={styles.fileIcon}>{fileIcon(m.path)}</span>
-            <span className={styles.fileName} title={m.path.split('/').at(-1)}>
-              {m.path.split('/').at(-1)}
-            </span>
-            <span className={styles.fileActions}>
-              <Button size="sm" variant="outline" onClick={() => void window.api.openNoteFile(m.path).catch((e: unknown) => notify(String(e), 'error'))}>
-                <ExternalLink /> Open
-              </Button>
-              <Button size="icon-sm" variant="ghost" aria-label="Show in folder" title="Show in folder" onClick={() => void window.api.revealNote(m.path)}>
-                <FolderOpen />
-              </Button>
-            </span>
+            <span className={styles.fileName}>{m.path.split('/').at(-1)}</span>
           </div>
         ) : (
           <p className="muted small">This file was moved or deleted.</p>
@@ -778,7 +837,7 @@ export function SpaceView({
       case 'todo':
         return <TodoList module={m} editing={editing} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
       case 'stats':
-        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare />
+        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting(true)} />
       case 'heatmap':
         return <Heatmap deckId={null} version={version} notify={notify} />
       case 'plugin':
@@ -812,7 +871,11 @@ export function SpaceView({
         e.preventDefault()
         setDropping(false)
         const group = (e.target as HTMLElement).closest<HTMLElement>('[data-group]')?.dataset.group
-        void dropFiles([...e.dataTransfer.files], group && group !== UNSORTED ? group : undefined)
+        // the entries can only be read while the drop is handled
+        const dropped = [...e.dataTransfer.items]
+          .filter((item) => item.kind === 'file')
+          .map((item) => ({ file: item.getAsFile(), entry: item.webkitGetAsEntry() }))
+        void dropFiles(dropped.length ? dropped : [...e.dataTransfer.files].map((file) => ({ file, entry: null })), group && group !== UNSORTED ? group : undefined)
       }}
     >
       {dropping && <p className={styles.dropHint}>Drop to put it into this space</p>}
@@ -944,7 +1007,7 @@ export function SpaceView({
                           )
                         }
                         headless={stored && m.kind === 'text'}
-                        bare={stored && (m.kind === 'image' || m.kind === 'deck')}
+                        bare={stored && (m.kind === 'image' || m.kind === 'deck' || m.kind === 'file')}
                         editing={editing && stored}
                         dragging={dragged === m.id}
                         drop={drop?.id === m.id ? (drop.after ? 'after' : 'before') : null}

@@ -319,3 +319,28 @@ it('puts a dragged note into a folder, and a note dropped on a deck into a new f
   expect(moveDeckToFolder).toHaveBeenCalledWith(3, 'Spanish/Week 1/New folder')
   expect(moveNote).toHaveBeenLastCalledWith('Spanish/Nouns.md', 'Spanish/Week 1/New folder')
 })
+
+it('clicks through the folders inside a folder module, and back', async () => {
+  const notesDeep: NoteEntry[] = [
+    {
+      kind: 'folder',
+      path: 'Spanish',
+      name: 'Spanish',
+      children: [
+        {
+          kind: 'folder',
+          path: 'Spanish/Week 1',
+          name: 'Week 1',
+          children: [{ kind: 'folder', path: 'Spanish/Week 1/Extra', name: 'Extra', children: [{ kind: 'note', path: 'Spanish/Week 1/Extra/Hidden.md', name: 'Hidden' }] }]
+        }
+      ]
+    }
+  ]
+  Object.assign((window as unknown as { api: object }).api, { noteTree: () => Promise.resolve(notesDeep) })
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] })
+  expect(host.textContent).not.toContain('Hidden')
+  act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Extra')!.click())
+  expect(host.textContent).toContain('Hidden')
+  act(() => [...host.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.includes('Week 1'))!.click())
+  expect(host.textContent).not.toContain('Hidden')
+})
