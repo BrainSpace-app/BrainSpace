@@ -162,8 +162,8 @@ export function createHandlers(
       .then((graph) => service.rememberGraph(deckId, graph))
   )
   handle('cards:graphMethods', () => graphMethods.list())
-  handle('cards:graphPositions', (deckId: number | null, method: string, positions: GraphPositions) =>
-    service.saveGraphPositions(deckId, method, positions)
+  handle('cards:graphPositions', (deckId: number | null, method: string, view: string, positions: GraphPositions) =>
+    service.saveGraphPositions(deckId, method, view, positions)
   )
   handle('fsrs:fit', () => service.fsrsFit())
   handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))

@@ -25,7 +25,8 @@ features such as tags and study schedules by topic.
   - By meaning: cosine similarity of the plug-in's embeddings, compared in worker threads (`similarity.ts`).
   - Topics and groups: the Leiden algorithm (`leiden.ts`), deterministic, with the Constant Potts Model so topics
     come out alike in size for a deck and for all decks. Groups are the topics' communities at a quarter of the
-    resolution. Names: class-based TF-IDF, each topic against the others.
+    resolution, or coarser where that leaves more than about 1.5 × √(topics) groups and lone topics: a few large
+    groups read better than many of two or three topics. Names: class-based TF-IDF, each topic against the others.
 - `src/main/graphMemory.ts` (table `graph_memory`, by deck and method): a new topic takes the id of the old topic it
   mostly is; the window remembers where the discs lay and starts from there.
 - The page (`views/CardGraph.tsx`, `graphLayout.ts`, `edgeBundles.ts`): topics are discs laid out once with
@@ -36,5 +37,5 @@ features such as tags and study schedules by topic.
 ## Out of scope
 
 - Creating tags or schedules from topics.
-- The final design of the page.
+- The page's design, its views and the brain: specs/card-graph-views.md.
 - Storing the graph: it is computed when the page opens (only topic ids and places are remembered).

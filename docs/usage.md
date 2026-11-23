@@ -116,6 +116,33 @@ Undo (Z) takes back suspending as well as answers.
 Not ported yet: filtered decks, preview mode, the load balancer, and FSRS parameter optimisation.
 Every review is stored in `revlog`, so parameters can be fitted later.
 
+## Card graph
+
+The card graph shows which cards are alike: similar cards form topics, and topics that are linked a lot form groups.
+Open it from "Card graph" in the sidebar (all decks) or with the Graph button on a deck's dashboard. Cards are compared
+by their words, or by meaning with the optional Meaning plug-in ("Compare by").
+
+- Two views, switched at the top left of the graph. **Brain**: the graph as one brain. A group of topics is a lobe, a
+  topic a fold of its lobe, a card a neuron, and cards like no other card are the cerebellum. Each deck's brain has
+  its own colors and furrows: its lobes in hues around the deck's color, which comes from the deck's icon (or its
+  parent deck's). A deck with subdecks, and all decks, color each lobe by the subdeck most of its cards are in.
+  **Map**: topics as discs, groups as areas around them.
+- Zoom with the wheel, a pinch, the buttons at the top left, or `+` and `-`; `0` shows all; drag or use the arrows to
+  pan. Zooming in goes from groups to topics to cards. Clicking a group or topic zooms to it, as does clicking a topic
+  in the list.
+- Clicking a card opens it with the rest of its topic. Explore records nothing; Practice answers the cards, which sets
+  when they are due next.
+- To move a topic, hold the pointer still on it for a moment and then drag (or drag with alt held). In the brain a
+  topic moves within its lobe, and takes the lobe along when pulled out of it. Places are kept between openings;
+  Rearrange lays the view out anew.
+- Glow by memory (brain): cards are drawn by how likely you are to recall them now. Solid with a glow is remembered
+  well, fainter is fading, a ring is a card not studied yet. Lobes and folds stay grey and glassy until you study
+  their cards, keep some color once you have (even if you have forgotten them since), and become solid as you know
+  them. The cards you answered in the last three days sparkle, and their topics light up.
+- Animate (brain): impulses travel along the links while the page is open. They pause while the window is hidden and
+  with the system's "reduce motion" setting.
+- Topic size splits the cards more or less finely; Ignored words leaves words such as course names out of the topics'
+  names and of comparing by words.
 
 ## Sync across devices
 

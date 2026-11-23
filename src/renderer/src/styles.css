@@ -82,6 +82,57 @@
   --easy: #60a5fa;
   --shadow: 0 1px 0.1333rem #0006, 0 0.6667rem 2rem #0005;
 }
+/* the card graph's brain (graph/brainScene.ts); fibre, sulcus and ridge are "r g b" for alpha */
+:root {
+  --brain-tissue: #f1e8e3;
+  --brain-groove: #d8c9c3;
+  --brain-outline: #40363f;
+  --brain-fibre: 44 38 56;
+  --brain-loose: #ddd6d3;
+  --brain-loose-neuron: #8d8590;
+  --brain-impulse: #ff7a1a;
+  --brain-sulcus: 70 52 78;
+  --brain-ridge: 255 255 255;
+  --brain-hue-1: 212;
+  --brain-hue-2: 172;
+  --brain-hue-3: 40;
+  --brain-hue-4: 345;
+  --brain-hue-5: 130;
+  --brain-lobe-s: 58%;
+  --brain-lobe-l: 76%;
+  --brain-neuron-s: 62%;
+  --brain-neuron-l: 42%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --brain-tissue: #2b2631;
+    --brain-groove: #17141b;
+    --brain-outline: #cfc6d6;
+    --brain-fibre: 236 232 246;
+    --brain-loose: #3a3640;
+    --brain-loose-neuron: #a39cab;
+    --brain-impulse: #9fe7ff;
+    --brain-sulcus: 4 2 8;
+    --brain-lobe-s: 42%;
+    --brain-lobe-l: 34%;
+    --brain-neuron-s: 78%;
+    --brain-neuron-l: 70%;
+  }
+}
+:root[data-theme='dark'] {
+  --brain-tissue: #2b2631;
+  --brain-groove: #17141b;
+  --brain-outline: #cfc6d6;
+  --brain-fibre: 236 232 246;
+  --brain-loose: #3a3640;
+  --brain-loose-neuron: #a39cab;
+  --brain-impulse: #9fe7ff;
+  --brain-sulcus: 4 2 8;
+  --brain-lobe-s: 42%;
+  --brain-lobe-l: 34%;
+  --brain-neuron-s: 78%;
+  --brain-neuron-l: 70%;
+}
 /* after the dark theme, which uses dark text on its light accent */
 html:root[data-custom-accent] { --accent-text: #ffffff; }
 

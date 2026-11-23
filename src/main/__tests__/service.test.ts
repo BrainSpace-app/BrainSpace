@@ -5,6 +5,7 @@ import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ImportedProgress } from '../../shared/csv'
 import { Store } from '../db'
+import type { GraphMemory } from '../graphMemory'
 import { Service } from '../service'
 
 const MIN = 60_000
@@ -1098,21 +1099,37 @@ describe('card graph', () => {
     expect(service.cardGraph(null).nodes.map((n) => n.id)).toEqual([a.id, b.id, other.id])
   })
 
-  it('remembers the topics and the places of their discs between openings', () => {
+  it('remembers the topics and their places in each view between openings', () => {
     const a = add('How are CUDA threads grouped into blocks?', 'In blocks of CUDA threads')
     const b = add('What do CUDA threads in a block share?', 'Shared memory of the block')
     const made = { ...service.cardGraph(null), method: 'tfidf', notice: null }
     const first = service.rememberGraph(null, made)
     expect(first.positions).toEqual({})
     const topic = first.nodes.find((n) => n.id === a.id)!.topic!
-    service.saveGraphPositions(null, 'tfidf', { [topic]: [12, 34] })
+    service.saveGraphPositions(null, 'tfidf', 'map', { [topic]: [12, 34] })
 
     // the same cards in another order of topics: the same ids, and the place
     const again = service.rememberGraph(null, { ...made, topics: made.topics.map((t) => ({ ...t, id: t.id + 7 })), nodes: made.nodes.map((n) => ({ ...n, topic: n.topic === null ? null : n.topic + 7 })) })
     expect(again.nodes.find((n) => n.id === b.id)!.topic).toBe(topic)
-    expect(again.positions).toEqual({ [topic]: [12, 34] })
+    expect(again.positions).toEqual({ map: { [topic]: [12, 34] } })
+    service.saveGraphPositions(null, 'tfidf', 'brain', { [topic]: [0.25, 0.5] })
+    expect(service.rememberGraph(null, made).positions).toEqual({ map: { [topic]: [12, 34] }, brain: { [topic]: [0.25, 0.5] } })
+    service.saveGraphPositions(null, 'tfidf', '__proto__', { [topic]: [1, 1] })
+    service.saveGraphPositions(null, 'tfidf', 'a b', { [topic]: [1, 1] })
+    expect(Object.keys(service.rememberGraph(null, made).positions)).toEqual(['map', 'brain'])
     // another deck or method is remembered apart
     expect(service.rememberGraph(null, { ...made, method: 'other/method' }).positions).toEqual({})
+  })
+
+  it('reads the places an earlier version stored as the map\'s', () => {
+    const a = add('How are CUDA threads grouped into blocks?', 'In blocks of CUDA threads')
+    add('What do CUDA threads in a block share?', 'Shared memory of the block')
+    const made = { ...service.cardGraph(null), method: 'tfidf', notice: null }
+    const topic = service.rememberGraph(null, made).nodes.find((n) => n.id === a.id)!.topic!
+    // as stored before each view had its own places: topic id → place
+    const earlier = { ...store.graphMemory('all:tfidf')!, positions: { [topic]: [7, 8] } }
+    store.setGraphMemory('all:tfidf', earlier as unknown as GraphMemory)
+    expect(service.rememberGraph(null, made).positions).toEqual({ map: { [topic]: [7, 8] } })
   })
 
   it('forgets what it remembers of a deck once the deck is gone', () => {
@@ -1121,13 +1138,49 @@ describe('card graph', () => {
     add('What do CUDA threads in a block share?', 'Shared memory of the block', deck.id)
     const made = { ...service.cardGraph(deck.id), method: 'tfidf', notice: null }
     const topic = service.rememberGraph(deck.id, made).topics[0].id
-    service.saveGraphPositions(deck.id, 'tfidf', { [topic]: [1, 2] })
-    expect(service.rememberGraph(deck.id, made).positions).toEqual({ [topic]: [1, 2] })
+    service.saveGraphPositions(deck.id, 'tfidf', 'map', { [topic]: [1, 2] })
+    expect(service.rememberGraph(deck.id, made).positions).toEqual({ map: { [topic]: [1, 2] } })
     service.deleteDeck(deck.id)
     // any graph prunes it; the deck's own key is gone with it
     service.rememberGraph(null, { ...service.cardGraph(null), method: 'tfidf', notice: null })
     expect(store.graphMemory(`${deck.id}:tfidf`)).toBeNull()
     expect(store.graphMemory('all:tfidf')).not.toBeNull()
+  })
+
+  it('tells how well each card of a deck is remembered now', () => {
+    const deck = service.createDeck('Remembered')
+    const fresh = add('new', 'card', deck.id)
+    const known = add('known', 'card', deck.id)
+    const other = add('elsewhere', 'card')
+    expect(service.cardStrengths(deck.id)).toEqual({ [fresh.id]: null, [known.id]: null })
+    // Easy: in review at once
+    service.answer(known.id, 4)
+    const after = service.cardStrengths(deck.id)
+    expect(after[fresh.id]).toBeNull()
+    expect(after[known.id]).toBe(1)
+    now += 30 * DAY
+    const later = service.cardStrengths(deck.id)[known.id]!
+    expect(later).toBeLessThan(1)
+    expect(later).toBeGreaterThan(0)
+    now += 300 * DAY
+    expect(service.cardStrengths(deck.id)[known.id]!).toBeLessThan(later)
+    expect(Object.keys(service.cardStrengths(null)).map(Number).sort((a, b) => a - b)).toEqual([fresh.id, known.id, other.id].sort((a, b) => a - b))
+  })
+
+  it('tells which cards of a deck were answered in the last three days, and when', () => {
+    const deck = service.createDeck('Recent')
+    const [early, late, untouched] = [add('early', 'card', deck.id), add('late', 'card', deck.id), add('untouched', 'card', deck.id)]
+    const elsewhere = add('elsewhere', 'card')
+    service.answer(early.id, 3)
+    service.answer(elsewhere.id, 3)
+    const first = now
+    now += 2 * DAY
+    service.answer(late.id, 3)
+    expect(service.recentAnswers(deck.id)).toEqual({ [early.id]: first, [late.id]: now })
+    expect(Object.keys(service.recentAnswers(null)).map(Number)).toContain(elsewhere.id)
+    now += 1.5 * DAY
+    expect(service.recentAnswers(deck.id)).toEqual({ [late.id]: now - 1.5 * DAY })
+    expect(service.recentAnswers(deck.id)[untouched.id]).toBeUndefined()
   })
 
   it('shows a card\'s intervals as studying it would, also when it is not due', () => {

@@ -20,11 +20,13 @@ import type {
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
+import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairsAsync, similarCards } from './similar'
 import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
-import { keepTopicIds, memoryKey } from './graphMemory'
+import { isViewId, keepTopicIds, memoryKey } from './graphMemory'
+import { cardStrength } from './strength'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
 import type { MediaStore } from './media'
 import { computeHeatmap, computeStats, type Heatmap, type Stats } from './stats'
@@ -60,6 +62,8 @@ const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
 const UNDO_LIMIT = 50
+const RECENT_DAYS = 3
+const DAY = 86_400_000
 
 const cleanName = (name: string): string => {
   const trimmed = name.trim()
@@ -743,7 +747,7 @@ export class Service {
 
   /**
    * The graph as the window shows it: its topics keep the ids (and so the colors) they had the last time this graph
-   * (deck and method) was shown, with where their discs lay then.
+   * (deck and method) was shown, with where they lay then in each view.
    */
   rememberGraph(deckId: number | null, graph: CardGraph & { method: string; notice: string | null }): CardGraphResult {
     const key = memoryKey(deckId, graph.method)
@@ -754,11 +758,39 @@ export class Service {
     return { ...kept.graph, positions: kept.memory.positions }
   }
 
-  /** Remembers where the window laid out the topics' discs, for the next time this graph is shown. */
-  saveGraphPositions(deckId: number | null, method: string, positions: GraphPositions): void {
+  /** Remembers where the window laid out the topics in one of its views, for the next time this graph is shown in it. */
+  saveGraphPositions(deckId: number | null, method: string, view: string, positions: GraphPositions): void {
+    if (!isViewId(view)) return
     const key = memoryKey(deckId, method)
     const memory = this.store.graphMemory(key)
-    if (memory) this.store.setGraphMemory(key, { ...memory, positions })
+    if (memory) this.store.setGraphMemory(key, { ...memory, positions: { ...memory.positions, [view]: positions } })
+  }
+
+  cardStrengths(deckId: number | null): Record<number, number | null> {
+    const now = this.clock()
+    // each deck's own FSRS parameters
+    const models = new Map<number, FSRS>()
+    const modelOf = (deck: number): FSRS => {
+      let model = models.get(deck)
+      if (!model) {
+        model = new FSRS(this.store.deckConfig(deck).fsrsParams)
+        models.set(deck, model)
+      }
+      return model
+    }
+    return Object.fromEntries(
+      this.store.cardsForExport(deckId).map((card) => [card.id, cardStrength(card.state, card.lastReview, now, modelOf(card.deckId))])
+    )
+  }
+
+  recentAnswers(deckId: number | null): Record<number, number> {
+    const since = this.clock() - RECENT_DAYS * DAY
+    return Object.fromEntries(
+      this.store
+        .cardsForExport(deckId)
+        .filter((card) => card.lastReview !== null && card.lastReview >= since)
+        .map((card) => [card.id, card.lastReview!])
+    )
   }
 
   /** The ids of all cards, e.g. to forget the embeddings of cards that are gone. */

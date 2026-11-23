@@ -41,6 +41,8 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))
+  handle('cards:strengths', (deckId: number | null) => service.cardStrengths(deckId))
+  handle('cards:recent', (deckId: number | null) => service.recentAnswers(deckId))
   handle('cards:setVariants', (id: number, variants: Variant[]) => service.setCardVariants(id, variants))
   handle('cards:addVariants', (id: number, variants: Variant[]) => service.addCardVariants(id, variants))
   handle('undo:change', (token: number) => service.undoChange(token))
