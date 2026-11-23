@@ -11,7 +11,12 @@ the data. `plugin.json` is parsed by `parseManifest` in `src/shared/plugins.ts` 
 module, `requires` the ids of plug-ins that must be running before it (at most 10), `exports` the script handlers those
 plug-ins may call (at most 50 names), `menuItems` its menu items: `{ id, label, shortcut? }`, at most 20, `id` of
 `a-z`, `0-9` and `-` starting with a letter, `label` at most 60 characters, `shortcut` an accelerator as below).
-`menuItems` implies the point `menu.item`. How the parts work, how to write one and what a plug-in can and cannot do: [docs/plugins.md](../docs/plugins.md).
+`menuItems` implies the point `menu.item`. Further fields: `cardTypes` (`{ id, label }`, at most 10, `id` of `^[a-z][a-z0-9-]{0,39}$`, `label` at most 60 characters, needs `ui`, implies `card.type`), `themes`
+(`{ id, label, light?, dark? }`, at most 10, `label` at most 60 characters, at least one of `light` and `dark`, each a map of at most 60
+of the 16 variables of `THEME_VARIABLES` in `src/shared/pluginThemes.ts` to a hex, `rgb`/`rgba`/`hsl`/`hsla` color or, for `--radius`, `0` or a number
+with `px`, `rem` or `em`; at most 80 characters; implies `theme`; a plug-in may have `themes` and no `main` or `ui`), `graphViews` (`{ id, label }`, at most 10, `label` at most 40
+characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, at most 10, `title` at most 60 characters, needs `ui`, implies
+`stats.block`) and `syncTargets` (`{ id, label }`, at most 5, needs `main`, implies `sync.target`). How the parts work, how to write one and what a plug-in can and cannot do: [docs/plugins.md](../docs/plugins.md).
 
 - **Script (`main`)**: runs in its own process (the app's Bun) and speaks JSON lines (`src/main/plugins.ts`). It calls
   `serve(handlers)` from `src/shared/pluginBackend.ts`. Handlers are named by what calls them: the extension points
@@ -43,7 +48,27 @@ plug-ins may call (at most 50 names), `menuItems` its menu items: `{ id, label, 
   gets a `NoteEditorHandle`: `path`, `text()`, `selectedText()`, `replaceSelection(text)`, `insertText(text)`), and a
   `register.cardRenderer` function may return `string | Promise<string>`: the card shows at once with the synchronous
   results and is replaced when the promises are done, in registration order, with 3 seconds per renderer; a renderer
-  that rejects, times out or returns no string is skipped.
+  that rejects, times out or returns no string is skipped. `register.cardType({ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) })`
+  gives a card type declared in `cardTypes` (`onAnswer({ verdict: 'right' | 'partly' | 'wrong', detail? })`, the first call
+  counts; right suggests Good, partly Hard, wrong Again), `register.graphView({ id, label, icon?, render({ graph, host,
+  selectedCardId, onSelectCard, onEditCard }) })` a view declared in `graphViews` (`graph` is a deep-frozen copy of `{ nodes, edges,
+  topics, groups, method }`), and `register.statsBlock({ id, title, render({ host, deck, stats, heatmap }) })` a block declared in
+  `statsBlocks` (`deck` null for all decks; `stats` and `heatmap` deep-frozen, `heatmap` null until loaded); an id that is not declared fails the load.
+
+## Card types, themes, sync targets
+
+A plug-in's card type is a variant `{ type: 'plugin', plugin, kind, data }` (`src/shared/cardTypes.ts`): `kind` is the declared id,
+`data` is JSON of at most 16 KB (16384 UTF-8 bytes) and 20 levels; a card has at most 20 variants together. It is kept when the plug-in is off or
+removed, and asked only when the plug-in is live, declares the kind and the setting `pluginTypes` (default on) is on. A `render` that throws or an
+unregistered kind leaves the plain card. Variants pass through CSV, deck files, the MCP server and plug-in imports, not AI suggestions,
+the PDF print or the card viewer's preview. The Appearance setting `pluginTheme` is `plugin:<pluginId>/<themeId>`; a theme with one mode leaves
+the other as it is, and an unknown theme (plug-in off) falls back to the default. The window checks the themes again before it sets the variables.
+
+A sync target answers `sync.target(targetId, op, args)` (`src/main/pluginSync.ts`): `list { prefix }` gives `[{ path, size, modified }]` (at most
+100,000), `read { path }` gives `{ base64 }` or `{ base64: null }`, `write { path, base64 }` and `delete { path }` give nothing. Paths are relative with `/`
+(no empty, `.` or `..` parts, at most 512 characters), `base64` is valid, a file is at most 64 MB, a call at most 120 seconds. The sync stores
+`{ kind: 'plugin', pluginId, targetId }` as its target; while the plug-in is not running the sync is paused with a message and its data is kept. The checks need the
+handler and never call it.
 
 ## Events and the study flow
 
@@ -99,7 +124,8 @@ A plug-in is checked and started only when all it requires is running; until the
 | is waiting for what it needs`, joined by `; `). When a required plug-in stops (off, reload, update, uninstall, failed),
 the plug-ins that require it stop and come back by themselves (`app.ready` reason `reload`). Plug-ins that are on and
 need each other are all turned off (`These plug-ins need each other: A, B`); an update that closes a cycle is rolled
-back. `PluginInfo` also has `requires`, `exports`, `neededBy` (ids) and `menuItems` (`{ id, label, shortcut | null }`).
+back. `PluginInfo` also has `requires`, `exports`, `neededBy` (ids) and `menuItems` (`{ id, label, shortcut | null }`), `cardTypes` and `syncTargets` (`{ id, label }`), `graphViews` (`{ id, label }`), `statsBlocks` (`{ id, title }`)
+and `themes` (`{ id, label }`).
 `PluginUiSource.requires` lists the plug-ins whose modules load first; all of them are running.
 
 ## Channels (window → main)

@@ -51,6 +51,9 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `editor.toolbar` | window | a tool in the card editor (selected text, replace selection, insert HTML) |
 | `note.toolbar` | window | a tool in the notes editor (the note's text, selected text, replace selection, insert text) |
 | `card.render` | window | changes how a card side is shown; may return a promise (the output is sanitized afterwards) |
+| `card.type` | window | a card type of its own: how a card is asked and, optionally, edited (1.11) |
+| `graph.view` | window | another view of the card graph, next to the built-in one (1.13) |
+| `stats.block` | window | a block inside the dashboard's Statistics section, with the statistics as data (1.14); unlike `dashboard.block` |
 | `settings` | window | a plug-in's own settings section |
 | `menu.item` | window | an item in the app's **Plug-ins** menu, declared in the manifest, with an optional shortcut (1.10) |
 | `study.rating` | script | may change the rating (1 to 4) of an answer before it is recorded |
@@ -64,7 +67,9 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `mcp.tool` | script | extra tools on the external MCP server and the internal one |
 | `graph.method` | script | embeddings for the card graph (the older protocol) |
 
-A window module may only register for points it declared in `extends`; anything else makes the load fail.
+A window module may only register for points it declared in `extends`; anything else makes the load fail. `card.type`,
+`graph.view`, `stats.block`, `theme` and `sync.target` are implied by the manifest fields `cardTypes`, `graphViews`,
+`statsBlocks`, `themes` and `syncTargets` (4.2).
 
 ### 1.3 Checks on every load
 
@@ -266,6 +271,26 @@ A plug-in lists menu items in its manifest and registers what each one does in i
   shortcut that is refused is not shown and does not work, but the item stays usable from the menu and the manager.
 - **Example use:** a plug-in such as a voice mode can bring its menu item and shortcut back this way.
 
+- **Declare:** `cardTypes: [{ "id": "…", "label": "…" }]` (at most 10; `id` matches `^[a-z][a-z0-9-]{0,39}$`; `label` at most
+  60 characters) and a `ui` module. This adds the point `card.type`.
+- **What is stored:** a card holds the type as one of its variants, `{ type: 'plugin', plugin, kind, data }`: the
+  plug-in's id, the declared `id` as `kind`, and `data`, any JSON of at most 16 KB (16384 bytes in UTF-8) and 20 levels
+  of nesting. The 20 variants a card may have are shared with the built-in types. The variant stays on the card when the
+  plug-in is switched off or uninstalled; it is just not asked then.
+- **Register:** `api.register.cardType({ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) })`
+  (an id that is not declared fails the load). `render` shows the question and lets the learner answer; it calls
+  `onAnswer({ verdict: 'right' | 'partly' | 'wrong', detail? })`. Only the first call counts. The app then shows the
+  card's back and the verdict, and suggests a rating: right is Good, partly is Hard, wrong is Again. `edit` is the part of
+  the card editor that changes `data` (the editor gets a chip for the type when it exists); without it the data comes
+  only from imports, MCP tools and plug-ins.
+- **When it is asked:** only when the plug-in is running, it declares that kind and the setting **Plug-in types**
+  (`pluginTypes`, on by default, in Settings › Card types) is on. It is one switch for all plug-ins.
+- **When it fails:** a `render` that throws, or a type that is not registered, leaves the plain card with its **Show
+  answer** button.
+- **Where it travels:** the variants go through CSV, deck files, the MCP server and plug-in imports (`variants`, 4.3).
+  They are not part of AI suggestions (`cards.suggestVariants` offers only the built-in types), the PDF print, or the
+  preview in the card viewer.
+
 ## 2. Security and trust
 
 **A plug-in is a program, and installing one means trusting its author.** Install plug-ins only from people you
@@ -371,10 +396,16 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `keepAlive` | no | keep the script running when idle (default: it is stopped after a minute without requests and started again by the next one) |
 | `requires` | no | ids of plug-ins that must be running before this one (at most 10; not itself, none twice); see 1.9 |
 | `exports` | no | names of script handlers that the plug-ins which require this one may call with `plugin.call` (at most 50; letters, digits, `_`, `.`, `-`, starting with a letter, at most 64 characters); each must be answered by the script |
+| `cardTypes` | no | `{ id, label }`, at most 10: `id` matches `^[a-z][a-z0-9-]{0,39}$` and is unique, `label` at most 60 characters. Needs `ui`; implies `card.type` (1.11) |
+| `themes` | no | `{ id, label, light?, dark? }`, at most 10: `id` as for card types, `label` at most 60 characters, at least one of `light` and `dark`, each a map of at most 60 variables from `THEME_VARIABLES` to values (1.12). Implies `theme`; a plug-in may have `themes` and neither `main` nor `ui` |
+| `graphViews` | no | `{ id, label }`, at most 10, `label` at most 40 characters. Needs `ui`; implies `graph.view` (1.13) |
+| `statsBlocks` | no | `{ id, title }`, at most 10, `title` at most 60 characters. Needs `ui`; implies `stats.block` (1.14) |
+| `syncTargets` | no | `{ id, label }`, at most 5, `label` at most 60 characters. Needs `main`; implies `sync.target` (1.15) |
 | `menuItems` | no | `{ id, label, shortcut? }`, at most 20: `id` is `a-z`, `0-9` and `-`, starts with a letter, at most 40 characters and unique; `label` at most 60 characters; `shortcut` as in 1.10. The window module registers what each one does |
 
-Paths must stay inside the folder; the files named must exist. Declaring `mcpTools`, `importFormats`, `exportFormats` or
-`menuItems` also adds `mcp.tool`, `import.format`, `export.format` or `menu.item` to `extends`.
+Paths must stay inside the folder; the files named must exist. Declaring `mcpTools`, `importFormats`, `exportFormats`,
+`menuItems`, `cardTypes`, `graphViews`, `statsBlocks`, `themes` or `syncTargets` also adds `mcp.tool`, `import.format`,
+`export.format`, `menu.item`, `card.type`, `graph.view`, `stats.block`, `theme` or `sync.target` to `extends`.
 
 The interface number `api: 1` covers only the manifest and the extension points (what you register in the window and
 the handlers a script offers). It does **not** cover `api.app`: that is the app's own internal interface
@@ -399,6 +430,9 @@ when the app changes; keep such use small and in one place.
 | `card.render` | `register.cardRenderer` | `(html, { side, cardId }) => html \| Promise<html>`; the result is sanitized afterwards |
 | `settings` | `register.settings` | `{ id, title, render({ host }) }`; the app draws the titled panel around it, so render only the content |
 | `menu.item` | `register.menuItem` | `{ id, run(host) }` for an item declared in the manifest's `menuItems` (1.10) |
+| `card.type` | `register.cardType` | `{ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) }` for a type declared in `cardTypes`; `onAnswer({ verdict: 'right' \| 'partly' \| 'wrong', detail? })` (1.11) |
+| `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
+| `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
@@ -444,7 +478,8 @@ suspended until the user unsuspends it.
 (otherwise the import fails) and optionally `tags` (a string), `variants`, `progress`, and a list of `images`. What is
 not valid is left out and the rest is imported:
 
-- `variants`: an array of the card types in `src/shared/cardTypes.ts`. Invalid ones are dropped, the card stays, and at
+- `variants`: an array of the card types in `src/shared/cardTypes.ts`, which may include a plug-in's own
+  (`{ type: 'plugin', plugin, kind, data }`, 1.11). Invalid ones are dropped, the card stays, and at
   most the first 20 valid ones are kept.
 - `progress`: `{ state: "new" | "learning" | "review", due?, reps?, lapses?, intervalDays?, lastReview?, suspended? }`.
   `due` and `lastReview` are whole epoch milliseconds (`due` from 2000-01-01 to 36500 days from now, `lastReview` from
@@ -649,6 +684,9 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   `editor.path` its path. `replaceSelection` and `insertText` are changes of the editor, so the user can undo them, and
   they are saved like typing; each `insertText` is one undo step. An error is shown as a message with the plug-in's
   name.
+- `register.cardType`, `register.graphView` and `register.statsBlock` take what the manifest's `cardTypes`, `graphViews`
+  and `statsBlocks` declare (an id that is not declared fails the load), as described in 1.11, 1.13 and 1.14. Each
+  part sits in an error boundary like the others.
 - A window module that throws in `activate`, loads slowly (20 seconds) or registers a point it did not declare fails
   the window check and the plug-in is turned off with that message.
 
@@ -684,6 +722,7 @@ On every load (start, install, update, switching on, reload) the plug-in goes th
   Your `export.format` is called with the scratch cards and must return `{ content }`. The plug-ins you require are
   not running there, so `plugin.call` fails during the checks.
 - **window:** `activate` returns without throwing and only registers declared points.
+
 
 If a check fails the user sees which plug-in, which step and why, and the manager keeps the result.
 
