@@ -1,7 +1,7 @@
 import {
-  AppWindow,
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   Check,
   ChevronRight,
   File,
@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
-import { countContent, decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
+import { decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
 import { notesChanged } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
@@ -73,6 +73,7 @@ import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { Button } from './shadcn/button'
+import { ButtonGroup } from './shadcn/button-group'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
 import {
@@ -997,6 +998,13 @@ export function SpaceView({
   )
   const openFolders = new Set(openFolderList)
   const toggleFolder = (path: string): void => setOpenFolders((now) => (now.includes(path) ? now.filter((p) => p !== path) : [...now, path]))
+  /** What a folder module lists, in a few words: "1 folder · 4 files". */
+  const listed = (children: readonly ContentNode[], path: string): string => {
+    const count = (kind: ContentNode['kind']): number => children.filter((n) => n.kind === kind).length
+    const fileCount = files.filter((f) => parentPath(f) === path).length
+    const parts = [plural(count('deck'), 'deck'), plural(count('folder'), 'folder'), plural(count('note'), 'note'), plural(fileCount, 'file')]
+    return parts.filter((part) => !part.startsWith('0 ')).join(' · ') || 'Empty'
+  }
   /** The decks, folders, notes and files of a folder in a folder module; folders fold open in place. */
   const folderList = (list: readonly ContentNode[], inPath: string): ReactNode => (
     <>
@@ -1193,8 +1201,7 @@ export function SpaceView({
         const here = m.path
         const inner = findFolderNode(nodes, here)
         if (!inner) return null
-        const counts = countContent(inner.children)
-              return (
+        return (
           <div
             className={`${styles.folder} ${over === `in:${here}` ? styles.over : ''}`}
             data-folder={here}
@@ -1205,16 +1212,12 @@ export function SpaceView({
             }}
           >
             <div className={styles.folderHead}>
-              <span className="muted small">
-                {[counts.decks && plural(counts.decks, 'deck'), counts.notes && plural(counts.notes, 'note'), counts.folders && plural(counts.folders, 'folder')]
-                  .filter(Boolean)
-                  .join(' · ') || 'Empty'}
-              </span>
+              <span className="muted small">{listed(inner.children, here)}</span>
               <span className={styles.folderActions}>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="xs" aria-label={`New in ${inner.entry.name}`} onPointerDown={notePoint}>
-                      <Plus /> New
+                    <Button variant="ghost" size="icon-xs" aria-label={`New in ${inner.entry.name}`} title="New deck, folder or note in it" onPointerDown={notePoint}>
+                      <Plus />
                     </Button>
                   </DropdownMenuTrigger>
                   {/* the name is asked for in a popover, which keeps the focus */}
@@ -1230,14 +1233,21 @@ export function SpaceView({
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <Button variant="outline" size="xs" onClick={() => onOpenFolder(here)}>
-                  {spaceFolders?.has(here) ? <SquareDashedMousePointer /> : <Folder />} Open
-                </Button>
-                <OpenWithMenu path={here} folder opener={opener}>
-                  <Button variant="outline" size="xs" aria-label={`Open ${inner.entry.name} with`} title={opener.chosen(here, true) ? `Open with ${opener.chosen(here, true)!.name} or another app` : `Open in ${FILE_MANAGER} or another app`}>
-                    <AppWindow /> Open with…
+                <ButtonGroup>
+                  <Button variant="outline" size="xs" title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
+                    {spaceFolders?.has(here) ? <SquareDashedMousePointer /> : <Folder />} Open
                   </Button>
-                </OpenWithMenu>
+                  <OpenWithMenu path={here} folder opener={opener}>
+                    <Button
+                      variant="outline"
+                      size="icon-xs"
+                      aria-label={`Open ${inner.entry.name} with`}
+                      title={`Open in ${opener.chosen(here, true)?.name ?? FILE_MANAGER} or another app`}
+                    >
+                      <ChevronDown />
+                    </Button>
+                  </OpenWithMenu>
+                </ButtonGroup>
               </span>
             </div>
             <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>

@@ -439,6 +439,34 @@ it('opens a file with the app picked for its type, from then on also with a doub
   expect(openNoteFile).toHaveBeenCalledTimes(2)
 })
 
+it('says what a folder module lists: its own folders, notes, decks and files, not what is deeper down', async () => {
+  const nested: NoteEntry[] = [
+    {
+      kind: 'folder',
+      path: 'Spanish',
+      name: 'Spanish',
+      children: [
+        {
+          kind: 'folder',
+          path: 'Spanish/Exercise',
+          name: 'Exercise',
+          children: [{ kind: 'folder', path: 'Spanish/Exercise/libs', name: 'libs', children: [{ kind: 'folder', path: 'Spanish/Exercise/libs/a', name: 'a', children: [] }] }]
+        }
+      ]
+    }
+  ]
+  Object.assign((window as unknown as { api: object }).api, {
+    noteTree: () => Promise.resolve(nested),
+    noteFiles: () => Promise.resolve(['Makefile', 'Sensor.h', 'libs/a/deep.h'].map((name) => ({ path: `Spanish/Exercise/${name}`, name, bytes: 1 })))
+  })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Exercises', collapsed: false, modules: [{ id: 'e', kind: 'folder', path: 'Spanish/Exercise', w: 2, collapsed: false }] }]
+  })
+  expect(host.querySelector('[data-module="e"]')?.textContent).toContain('1 folder · 2 files')
+})
+
 it('opens a folder module in the file manager or another app from its Open with button', async () => {
   const openNoteFile = vi.fn(() => Promise.resolve())
   Object.assign((window as unknown as { api: object }).api, { openNoteFile, noteApps: () => Promise.resolve([]) })
