@@ -1,0 +1,105 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Notes } from '../notes'
+import { PdfAnnotations } from '../pdfAnnotations'
+import { formatPdfRef, formatPdfWikiLink, isPdfPath, parsePdfRef, relinkPdfRefs } from '../../shared/pdfs'
+
+let root: string
+let notes: Notes
+let pdfs: PdfAnnotations
+
+beforeEach(() => {
+  root = join(mkdtempSync(join(tmpdir(), 'brainspace-pdfs-')), 'Notes')
+  notes = new Notes(root)
+  pdfs = new PdfAnnotations(notes)
+})
+
+afterEach(() => rmSync(join(root, '..'), { recursive: true, force: true }))
+
+describe('PdfAnnotations inside Notes / Spaces folders', () => {
+  it('lists PDFs inside folders and ignores hidden annotation metadata', () => {
+    notes.saveFile('Biology/Week 1', 'Lecture 1.pdf', new Uint8Array([37, 80, 68, 70]))
+    notes.createNote('Biology/Week 1', 'Summary')
+    pdfs.add('Biology/Week 1/Lecture 1.pdf', {
+      page: 1,
+      kind: 'highlight',
+      color: 'yellow',
+      rects: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.05 }],
+      quote: 'ATP',
+      comment: ''
+    })
+
+    expect(pdfs.listPdfs('')).toEqual([{ kind: 'pdf', path: 'Biology/Week 1/Lecture 1.pdf', name: 'Lecture 1' }])
+    expect(notes.files('')).toEqual([{ path: 'Biology/Week 1/Lecture 1.pdf', name: 'Lecture 1.pdf', bytes: 4 }])
+  })
+
+  it('stores, updates, deletes and searches annotations and keeps them across folder move/rename with note relinking', () => {
+    const path = notes.saveFile('Math', 'Linear Algebra.pdf', new Uint8Array([37, 80, 68, 70]))
+    const notePath = notes.createNote('', 'Index')
+    notes.write(notePath, `See ${formatPdfWikiLink(path, 4)} for details.\n`)
+
+    const ann = pdfs.add(
+      path,
+      {
+        page: 4,
+        kind: 'region',
+        color: 'yellow',
+        rects: [{ x: 0.1, y: 0.2, w: 0.5, h: 0.3 }],
+        quote: 'Eigenvalues of a symmetric matrix are real',
+        comment: 'Key theorem for midterm'
+      },
+      1000
+    )
+
+    expect(pdfs.list(path)).toEqual([ann])
+    const updated = pdfs.update(path, ann.id, { comment: 'Key theorem for final', color: 'blue' }, 2000)
+    expect(updated.comment).toBe('Key theorem for final')
+    expect(updated.color).toBe('blue')
+
+    expect(pdfs.search('eigenvalues')).toEqual([
+      {
+        path,
+        name: 'Linear Algebra',
+        page: 4,
+        annotationId: ann.id,
+        snippet: 'p. 4 · Key theorem for final'
+      }
+    ])
+
+    const before = pdfs.listPdfs('')
+    notes.createFolder('', 'Archive')
+    const moved = notes.move('Math', 'Archive')
+    pdfs.relocate(before, 'Math', moved)
+
+    const movedPdf = 'Archive/Math/Linear Algebra.pdf'
+    expect(pdfs.list(movedPdf)).toHaveLength(1)
+    expect(pdfs.list(path)).toEqual([])
+    expect(readFileSync(join(root, notePath), 'utf8')).toBe(
+      `See [[pdf:${movedPdf}#page=4|Linear Algebra · p. 4]] for details.\n`
+    )
+
+    pdfs.delete(movedPdf, ann.id)
+    expect(pdfs.list(movedPdf)).toEqual([])
+  })
+})
+
+describe('PDF reference helpers', () => {
+  it('formats, parses and relinks PDF references', () => {
+    expect(isPdfPath('Course/Slides.PDF')).toBe(true)
+    expect(isPdfPath('Course/Notes.md')).toBe(false)
+    const ref = formatPdfRef('Course/Week 1.pdf', 7, 'ann-42')
+    expect(ref).toBe('pdf:Course/Week 1.pdf#page=7&ann=ann-42')
+    expect(parsePdfRef(ref)).toEqual({ path: 'Course/Week 1.pdf', page: 7, annotationId: 'ann-42' })
+    expect(parsePdfRef('not-a-pdf')).toBeNull()
+
+    const before = [{ kind: 'pdf' as const, path: 'Math/Week 1.pdf', name: 'Week 1' }]
+    expect(relinkPdfRefs('See [[pdf:Math/Week 1.pdf#page=2|Week 1 · p. 2]].', before, () => 'Archive/Week 1.pdf')).toBe(
+      'See [[pdf:Archive/Week 1.pdf#page=2|Week 1 · p. 2]].'
+    )
+    mkdirSync(join(root, 'empty'), { recursive: true })
+    writeFileSync(join(root, 'empty', 'a.txt'), 'hi')
+    expect(pdfs.listPdfs('empty')).toEqual([])
+  })
+})

@@ -158,3 +158,21 @@ it('serves the images of the notes folder, and nothing else from it', async () =
     expect((await fetch(`${server.base}/notes/%2E%2E/outside.png`)).status).toBe(404)
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
+
+it('serves PDFs from the notes / spaces folder under /pdfs/, and nothing else', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  const notes = join(dir, 'notes')
+  mkdirSync(join(notes, 'Course'), { recursive: true })
+  writeFileSync(join(notes, 'Course', 'Slide 1.pdf'), '%PDF-1.4 slides')
+  writeFileSync(join(notes, 'Course', 'secret.md'), 'private')
+  writeFileSync(join(dir, 'outside.pdf'), '%PDF-1.4 outside')
+  const server = await startMediaServer(new MediaStore(join(dir, 'media')), (path) => new Notes(notes).absolute(path))
+  try {
+    const pdf = await fetch(`${server.base}/pdfs/Course/Slide%201.pdf`)
+    expect(pdf.status).toBe(200)
+    expect(pdf.headers.get('content-type')).toBe('application/pdf')
+    expect(await pdf.text()).toBe('%PDF-1.4 slides')
+    expect((await fetch(`${server.base}/pdfs/Course/secret.md`)).status).toBe(404)
+    expect((await fetch(`${server.base}/pdfs/..%2Foutside.pdf`)).status).toBe(404)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})

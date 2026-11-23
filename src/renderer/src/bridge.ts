@@ -167,6 +167,14 @@ export const api: BrainSpaceApi = {
   restoreNote: call('notes:restore'),
   revealNote: call('notes:reveal'),
 
+  pdfList: call('pdfs:list'),
+  importPdfs: call('pdfs:import'),
+  pdfAnnotations: call('pdfs:annotations'),
+  addPdfAnnotation: call('pdfs:addAnnotation'),
+  updatePdfAnnotation: call('pdfs:updateAnnotation'),
+  deletePdfAnnotation: call('pdfs:deleteAnnotation'),
+  searchPdfs: call('pdfs:search'),
+
   onPluginsChanged: on<void>('plugins:changed'),
   onPluginNotice: on<PluginNotice>('plugins:notice'),
   onPluginMessage: on<{ id: string; name: string; payload: unknown }>('plugins:message'),
