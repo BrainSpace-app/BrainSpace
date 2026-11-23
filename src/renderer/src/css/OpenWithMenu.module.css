@@ -3,7 +3,8 @@
   display: flex;
   flex-direction: column;
   max-width: 22rem;
-  max-height: min(var(--radix-dropdown-menu-content-available-height, 24rem), 24rem);
+  /* not Radix's available height: a menu held to that never runs over, so it would never open above instead */
+  max-height: min(24rem, calc(100vh - 24px));
   overflow: hidden;
 }
 .apps {
