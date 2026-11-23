@@ -50,7 +50,8 @@ const failed: PluginInfo = {
   waitingFor: [],
   waitingReason: null,
   neededBy: [],
-  menuItems: []
+  menuItems: [],
+  themes: []
 }
 
 const preview: InstallPreview = {

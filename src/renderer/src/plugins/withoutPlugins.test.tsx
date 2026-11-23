@@ -74,7 +74,8 @@ const info = (extendsPoints: ExtensionPoint[]): PluginInfo => ({
   waitingFor: [],
   waitingReason: null,
   neededBy: [],
-  menuItems: []
+  menuItems: [],
+  themes: []
 })
 
 const answers: Record<string, unknown> = {

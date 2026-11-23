@@ -188,6 +188,14 @@ export class PluginManager implements Hooks {
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
   }
 
+  /** The themes of the plug-ins that are on and passed their checks. */
+  themes(): PluginThemeGroup[] {
+    return [...this.entries.values()]
+      .filter((e) => e.live && e.plugin?.manifest.themes.length)
+      .map((e) => ({ pluginId: e.id, pluginName: e.plugin!.manifest.name, themes: e.plugin!.manifest.themes }))
+      .sort((a, b) => a.pluginName.localeCompare(b.pluginName) || a.pluginId.localeCompare(b.pluginId))
+  }
+
   notices(): PluginNotice[] {
     return [...this.noticeList.values()]
   }

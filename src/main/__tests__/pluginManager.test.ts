@@ -455,6 +455,31 @@ describe('menu items', () => {
   })
 })
 
+describe('themes', () => {
+  it('lists them in the info and offers them over the channel while the plug-in is on', async () => {
+    install('themes-only')
+    await start()
+    expect(info('themes-only')).toMatchObject({ status: 'ok', extends: ['theme'], themes: [{ id: 'night', label: 'Night' }, { id: 'paper', label: 'Paper' }] })
+    const groups = manager.themes()
+    expect(groups).toHaveLength(1)
+    expect(groups[0]).toMatchObject({ pluginId: 'themes-only', pluginName: 'Themes only' })
+    expect(groups[0].themes[1]).toEqual({
+      id: 'paper',
+      label: 'Paper',
+      light: { '--bg-base': '#fbf5e6', '--radius': '0.4rem' },
+      dark: { '--text': 'rgb(240 230 210)' }
+    })
+  })
+
+  it('takes them back when the plug-in is turned off and tells the window', async () => {
+    install('themes-only')
+    await start()
+    events.length = 0
+    await manager.setEnabled('themes-only', false)
+    expect(manager.themes()).toEqual([])
+    expect(events.some((e) => e.name === 'plugins:changed')).toBe(true)
+    await manager.setEnabled('themes-only', true)
+    expect(manager.themes()).toHaveLength(1)
   })
 })
 
@@ -960,3 +985,4 @@ describe('plug-ins that need each other', () => {
     })
   })
 })
+

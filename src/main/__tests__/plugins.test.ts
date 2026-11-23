@@ -94,6 +94,30 @@ describe('requires and exports', () => {
 
   it('lists an export once', () => {
     expect(parseManifest({ ...base, exports: ['a', 'a'] }).exports).toEqual(['a'])
+  })
+})
+
+describe('themes', () => {
+  const base = { id: 'looks', name: 'x', version: '1', ui: 'ui.js' }
+  const theme = { id: 'night', label: 'Night', dark: { '--bg-base': '#101820' } }
+
+  it('reads them, defaults to none, and implies theme', () => {
+    expect(parseManifest(base)).toMatchObject({ themes: [], extends: [] })
+    expect(parseManifest({ ...base, themes: [theme] })).toMatchObject({ themes: [theme], extends: ['theme'] })
+  })
+
+  it('lets a plug-in be nothing but themes', () => {
+    expect(parseManifest({ id: 'looks', name: 'x', version: '1', themes: [theme] }).themes).toHaveLength(1)
+    expect(() => parseManifest({ id: 'looks', name: 'x', version: '1' })).toThrow('needs a main script')
+  })
+
+  it('says what is wrong with a theme', () => {
+    expect(() => parseManifest({ ...base, themes: [{ ...theme, dark: { '--bg': '#fff' } }] })).toThrow('plugin.json: the theme “night” cannot set “--bg”')
+    expect(() => parseManifest({ ...base, themes: [{ ...theme, dark: { '--accent': 'url(x)' } }] })).toThrow('not a color')
+    expect(() => parseManifest({ ...base, themes: [{ id: 'night', label: 'Night' }] })).toThrow('light colors, dark colors, or both')
+  })
+})
+
 describe('cardTypes', () => {
   const base = { id: 'quiz', name: 'x', version: '1', ui: 'ui.js' }
   const type = { id: 'spell', label: 'Spelling' }

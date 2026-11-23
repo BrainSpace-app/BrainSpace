@@ -43,6 +43,7 @@ const info = (over: Partial<PluginInfo> = {}): PluginInfo => ({
   waitingReason: null,
   neededBy: [],
   menuItems: [],
+  themes: [],
   ...over
 })
 
@@ -149,6 +150,9 @@ describe('loading a plug-in’s window module', () => {
       [info({ extends: ['menu.item'], menuItems: items }), info({ id: 'other', extends: ['menu.item'], menuItems: items })]
     )
     expect(registry.get('menuItem').map((c) => c.pluginId)).toEqual(['demo'])
+    expect(report).toHaveBeenLastCalledWith('other', false, expect.stringContaining('“ghost”'))
+  })
+
   it('registers a card type the manifest declares and fails the load for one it does not', async () => {
     const cardTypes = [{ id: 'spell', label: 'Spelling' }]
     const type = (id: string) => ({ id, label: 'Spelling', render: () => null })

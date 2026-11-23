@@ -123,6 +123,7 @@ export const api: BrainSpaceApi = {
   judgeTypedAnswer: call('cardTypes:judge'),
 
   plugins: call('plugin:list'),
+  pluginThemes: call('plugin:themes'),
   pluginUiSources: call('plugin:uiSources'),
   pluginUiReport: call('plugin:uiReport'),
   pluginCall: call('plugin:call'),

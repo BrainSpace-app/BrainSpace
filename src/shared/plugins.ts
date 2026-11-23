@@ -1,6 +1,7 @@
 // Plug-ins: what a plug-in's manifest (plugin.json) says, which parts of the app it may extend, and what the app tells
 // the user about it. Shared by the main process (which runs and checks plug-ins) and the window (which shows them).
 import { normalizeAccelerator } from './pluginShortcuts'
+import { parseThemes, type PluginTheme } from './pluginThemes'
 
 /** The version of the plug-in interface a plug-in is written for. */
 export const PLUGIN_API = 1
@@ -21,6 +22,7 @@ export const EXTENSION_POINTS = {
   'card.type': 'A new kind of card type to study and edit',
   settings: 'A settings section of its own',
   'menu.item': 'An item in the app’s Plug-ins menu, with an optional shortcut',
+  theme: 'A color theme to choose in Settings',
   // the main process: a plug-in's script answers these
   'study.rating': 'Changes the rating of an answer before it is recorded',
   'study.beforeAnswer': 'Is told before an answer is recorded',
@@ -244,6 +246,9 @@ export function parseManifest(json: unknown): PluginManifest {
     return { id: raw.id, label: raw.label, shortcut: raw.shortcut }
   })
   if (new Set(menuItems.map((item) => item.id)).size !== menuItems.length) throw new Error('plugin.json: menuItems lists an id twice')
+
+  const themes = parseThemes(m.themes)
+  if (!main && !ui && !themes.length) throw new Error('plugin.json needs a main script, a ui module, themes, or a mix')
 
   const cardTypeList = list(m.cardTypes, 'cardTypes')
   if (cardTypeList.length > MAX_CARD_TYPES) throw new Error(`plugin.json: cardTypes may list at most ${MAX_CARD_TYPES} card types`)
