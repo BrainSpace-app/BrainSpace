@@ -612,3 +612,46 @@ it('takes the insert mark away when a drag ends, however it ends', async () => {
   })
   expect(host.querySelector('[class*="drop-before"]')).toBeNull()
 })
+
+it('drags a picture of the space into a folder, where it becomes a file', async () => {
+  const saveNoteFile = vi.fn((folder: string, name: string) => Promise.resolve(`${folder}/${name}`))
+  Object.assign((window as unknown as { api: object }).api, { saveNoteFile })
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ arrayBuffer: () => Promise.resolve(new Uint8Array([1, 2, 3]).buffer) })))
+  const space = await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [
+      {
+        id: 'g',
+        title: 'Things',
+        collapsed: false,
+        modules: [
+          { id: 'week', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false },
+          { id: 'pic', kind: 'image', image: 'board.png', size: 'medium', w: 2, collapsed: false }
+        ]
+      }
+    ]
+  })
+  const picture = host.querySelector<HTMLElement>('[data-module="pic"]')!
+  expect(picture.getAttribute('draggable')).toBe('true')
+  let carried = ''
+  const start = new Event('dragstart', { bubbles: true, cancelable: true })
+  Object.assign(start, { clientX: 0, clientY: 0, dataTransfer: { setData: (_t: string, v: string) => (carried = v), setDragImage: () => {}, types: [] } })
+  act(() => {
+    picture.dispatchEvent(start)
+  })
+  expect(JSON.parse(carried)).toMatchObject({ kind: 'image', id: 'pic', image: 'board.png' })
+  const week = host.querySelector('[data-module="week"]')!
+  for (const type of ['dragover', 'drop']) {
+    const event = new Event(type, { bubbles: true, cancelable: true })
+    Object.assign(event, { dataTransfer: { types: ['application/x-brainspace-item'], getData: () => carried, dropEffect: '' } })
+    act(() => {
+      week.dispatchEvent(event)
+    })
+  }
+  await settle()
+  await settle()
+  expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', 'board.png', expect.any(String))
+  expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['week'])
+  vi.unstubAllGlobals()
+})

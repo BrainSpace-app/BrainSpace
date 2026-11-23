@@ -24,7 +24,7 @@ import {
   X
 } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { noteFileUrl, type DeckInfo } from '../../../shared/api'
+import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
 import { countContent, decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
 import { notesChanged } from '../noteSession'
 import { useSetting } from '../settings'
@@ -90,7 +90,14 @@ const fileIcon = (path: string): ReactNode => {
 }
 
 /** Something dragged around a space. */
-type Carried = { kind: 'deck'; id: number } | { kind: 'note' | 'file' | 'folder'; path: string }
+type Carried = { kind: 'deck'; id: number } | { kind: 'image'; id: string; image: string } | { kind: 'note' | 'file' | 'folder'; path: string }
+
+/** Whether a module shows the thing carried: its deck, its image module, or its path. */
+const showsItem = (m: SpaceModule, what: Carried): boolean =>
+  what.kind === 'deck' ? m.kind === 'deck' && m.deckId === what.id : what.kind === 'image' ? m.id === what.id : 'path' in m && m.path === what.path
+
+const sameItem = (a: Carried, b: Carried): boolean =>
+  a.kind === b.kind && (a.kind === 'deck' ? a.id === (b as typeof a).id : a.kind === 'image' ? a.id === (b as typeof a).id : a.path === (b as typeof a).path)
 
 /** The group that shows what is in the folder but in no group yet; it is not stored. */
 const UNSORTED = 'unsorted'
@@ -433,19 +440,30 @@ export function SpaceView({
   /** Puts a deck, note, file or folder into a folder. */
   const moveInto = async (item: Carried, into: string): Promise<Carried | null> => {
     // what goes into a folder is shown in that folder's module from now on: its own module in the space goes
-    const own = (m: SpaceModule): boolean => (item.kind === 'deck' ? m.kind === 'deck' && m.deckId === item.id : 'path' in m && m.path === item.path)
+    const own = (m: SpaceModule): boolean => showsItem(m, item)
     const before = space
     const hadModule = into !== folder && before.groups.some((g) => g.modules.some(own))
     if (hadModule) onChange({ ...before, groups: before.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !own(m)) })) })
+    const undo = (): void => {
+      if (hadModule) onChange(before)
+    }
     try {
+      if (item.kind === 'image') {
+        // a picture of the space becomes a file in the folder
+        if (into === folder) return item
+        const bytes = new Uint8Array(await (await fetch(mediaUrl(item.image))).arrayBuffer())
+        const path = await writeBytes(into, decodeURIComponent(item.image.split('/').at(-1) ?? 'image'), bytes)
+        moved()
+        return { kind: 'file', path }
+      }
       if (item.kind === 'deck') await window.api.moveDeckToFolder(item.id, into)
       else {
         if (item.path === into || isWithin(into, item.path)) {
-          if (hadModule) onChange(before)
+          undo()
           return null
         }
         if (parentPath(item.path) === into) {
-          if (hadModule) onChange(before)
+          undo()
           return item
         }
         const to = await window.api.moveNote(item.path, into)
@@ -456,7 +474,7 @@ export function SpaceView({
       moved()
       return item
     } catch (e) {
-      if (hadModule) onChange(before)
+      undo()
       notify(e instanceof Error ? e.message : String(e), 'error')
       return null
     }
@@ -466,14 +484,13 @@ export function SpaceView({
    * it was dropped; one that has a module in the space already is only moved there.
    */
   const placeInSpace = async (item: Carried, place: { group?: string; before?: string }): Promise<void> => {
-    const shows = (m: SpaceModule): boolean => (item.kind === 'deck' ? m.kind === 'deck' && m.deckId === item.id : 'path' in m && m.path === item.path)
-    const existing = space.groups.flatMap((g) => g.modules).find(shows)
+    const existing = space.groups.flatMap((g) => g.modules).find((m) => showsItem(m, item))
     if (existing && place.group) {
       onChange(moveModule(space, existing.id, { group: place.group, before: place.before }))
       return
     }
     const here = await moveInto(item, folder)
-    if (!here || !place.group) return
+    if (!here || here.kind === 'image' || !place.group) return
     const module = newModule(here.kind === 'deck' ? { kind: 'deck', deckId: here.id } : { kind: here.kind, path: here.path })
     onChange({
       ...space,
@@ -486,7 +503,7 @@ export function SpaceView({
   }
   /** Puts two things into a new folder next to the one they were dropped on. */
   const combine = async (item: Carried, target: Carried, where: string): Promise<void> => {
-    if (item.kind === target.kind && (item.kind === 'deck' ? item.id === (target as { id: number }).id : item.path === (target as { path: string }).path)) return
+    if (sameItem(item, target)) return
     try {
       let made: string | null = null
       for (let n = 1; made === null && n < 50; n++) {
@@ -500,15 +517,14 @@ export function SpaceView({
       await moveInto(target, made)
       await moveInto(item, made)
       // in the space the new folder stands where the one dropped on was; the other one is in it now
-      const shows = (m: SpaceModule, what: Carried): boolean => (what.kind === 'deck' ? m.kind === 'deck' && m.deckId === what.id : 'path' in m && m.path === what.path)
-      const targetModule = space.groups.flatMap((g) => g.modules).find((m) => shows(m, target))
+      const targetModule = space.groups.flatMap((g) => g.modules).find((m) => showsItem(m, target))
       if (targetModule) {
         const folderModule = { ...newModule({ kind: 'folder', path: made }), w: Math.max(targetModule.w, 2) }
         onChange({
           ...space,
           groups: space.groups.map((g) => ({
             ...g,
-            modules: g.modules.flatMap((m) => (m.id === targetModule.id ? [folderModule] : shows(m, item) ? [] : [m]))
+            modules: g.modules.flatMap((m) => (m.id === targetModule.id ? [folderModule] : showsItem(m, item) ? [] : [m]))
           }))
         })
       }
@@ -655,12 +671,12 @@ export function SpaceView({
   }, [])
 
   /** Writes a dropped file into a folder of the notes folder; returns its path. */
-  const writeFile = async (into: string, file: File): Promise<string> => {
-    const bytes = new Uint8Array(await file.arrayBuffer())
+  const writeBytes = async (into: string, name: string, bytes: Uint8Array): Promise<string> => {
     let binary = ''
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-    return window.api.saveNoteFile(into, file.name, btoa(binary))
+    return window.api.saveNoteFile(into, name, btoa(binary))
   }
+  const writeFile = async (into: string, file: File): Promise<string> => writeBytes(into, file.name, new Uint8Array(await file.arrayBuffer()))
   /** Makes a dropped folder again inside `into`, with everything in it; returns its path. */
   const writeFolder = async (into: string, entry: FileSystemDirectoryEntry): Promise<string> => {
     const made = await window.api.createNoteFolder(into, entry.name)
@@ -783,6 +799,11 @@ export function SpaceView({
     }
     // a folder module takes what is dropped on it, header too
     if (m.kind === 'folder') return { className: classes(`in:${m.path}`), ...carry({ kind: 'folder', path: m.path }), ...landing(`in:${m.path}`, (item) => moveInto(item, m.path)) }
+    // a picture of the space: carried, or dropped on, it becomes a file in the folder it goes into
+    if (m.kind === 'image' && m.image) {
+      const picture: Carried = { kind: 'image', id: m.id, image: m.image }
+      return { className: classes(`on:${m.id}`), ...carry(picture), ...landing(`on:${m.id}`, (item) => combine(item, picture, folder)) }
+    }
     return { className: '' }
   }
 
