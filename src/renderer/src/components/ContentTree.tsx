@@ -1,8 +1,9 @@
-import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus } from 'lucide-react'
+import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, decksBelow, type ContentNode } from '../../../shared/folders'
 import { isWithin, movedPath, parentPath, type NoteEntry } from '../../../shared/notes'
+import type { PdfFile } from '../../../shared/pdfs'
 import { displayPath } from '../decks'
 import { useRequest, useRun } from '../hooks'
 import { onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
@@ -47,6 +48,7 @@ export function ContentTree({
   decks,
   activeDeckId,
   activeNote,
+  activePdf = null,
   activeFolder = null,
   spaceFolders,
   onDeleteSpace,
@@ -56,6 +58,7 @@ export function ContentTree({
   onGraphFolder,
   onOpenDeck,
   onOpenNote,
+  onOpenPdf,
   onOpenFolder,
   onNoteMoved,
   onDeleteDeck,
@@ -73,6 +76,7 @@ export function ContentTree({
   decks: DeckInfo[]
   activeDeckId: number | null | undefined
   activeNote: string | null
+  activePdf?: string | null
   /** The folder whose page is open. */
   activeFolder?: string | null
   /** The folders that have a space, marked with their own icon. */
@@ -89,6 +93,7 @@ export function ContentTree({
   onGraphFolder?: (path: string, deckIds: number[]) => void
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
+  onOpenPdf?: (path: string) => void
   /** Opens the page that lists everything in a folder. */
   onOpenFolder?: (path: string) => void
   /** A note or folder got a new path (renamed, moved), or none (moved to the Trash). */
@@ -111,6 +116,7 @@ export function ContentTree({
   onCreateSpace?: (path: string) => void
 }) {
   const [notes, setNotes] = useState<NoteEntry[]>([])
+  const [pdfs, setPdfs] = useState<PdfFile[]>([])
   const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
   const [openFolders, setOpenFolders] = useSetting('expandedNotes', readNotes)
   const [editing, setEditing] = useState<Editing>(null)
@@ -124,7 +130,7 @@ export function ContentTree({
 
   /** The button next to a deck, folder or space to study what is due in it; none when nothing is. */
   const studyButton = (node: ContentNode): ReactNode => {
-    if (node.kind === 'note') return null
+    if (node.kind === 'note' || node.kind === 'pdf') return null
     const decks = node.kind === 'deck' ? [node.deck] : decksBelow(node.children)
     const due = decks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
     const study = node.kind === 'deck' ? onStudyDeck && (() => onStudyDeck(node.deck.id)) : onStudyFolder && (() => onStudyFolder(node.entry.path, decks.map((d) => d.id)))
@@ -149,7 +155,14 @@ export function ContentTree({
 
   const isSpace = (node: ContentNode): boolean => node.kind === 'folder' && !!spaceFolders?.has(node.entry.path)
 
-  const reloadNotes = useCallback(async () => setNotes(await window.api.noteTree()), [])
+  const reloadNotes = useCallback(async () => {
+    const [tree, pdfFiles] = await Promise.all([
+      window.api.noteTree(),
+      window.api.pdfList ? window.api.pdfList('').catch(() => []) : Promise.resolve([])
+    ])
+    setNotes(tree)
+    setPdfs(pdfFiles)
+  }, [])
 
   useEffect(() => {
     reloadNotes().catch(() => setNotes([]))
@@ -221,20 +234,22 @@ export function ContentTree({
   }, [activeDeckId, decks, openDecks, openFolders, toggleDecks, toggleFolders])
 
   useEffect(() => {
-    if (!activeNote) return
+    const target = activeNote ?? activePdf
+    if (!target) return
     const folders: string[] = []
-    for (let f = parentPath(activeNote); f; f = parentPath(f)) folders.push(f)
+    for (let f = parentPath(target); f; f = parentPath(f)) folders.push(f)
     if (folders.some((path) => !openFolders.has(path))) toggleFolders(folders, true)
-  }, [activeNote, openFolders, toggleFolders])
+  }, [activeNote, activePdf, openFolders, toggleFolders])
 
-  const nodes = contentTree(decks, notes)
+  const nodes = contentTree(decks, notes, pdfs)
   const rows: Row[] = []
   const flatten = (list: ContentNode[], depth: number, parent: string | null, space: string | null): void => {
     for (const node of list) {
       const key = keyOf(node)
       const opensSpace = space === null && isSpace(node) && node.kind === 'folder' && isOpen(node) && node.children.length > 0
       rows.push({ node, depth, parent, space: opensSpace && node.kind === 'folder' ? node.entry.path : space })
-      if (node.kind !== 'note' && isOpen(node)) flatten(node.children, depth + 1, key, opensSpace && node.kind === 'folder' ? node.entry.path : space)
+      if (node.kind !== 'note' && node.kind !== 'pdf' && isOpen(node))
+        flatten(node.children, depth + 1, key, opensSpace && node.kind === 'folder' ? node.entry.path : space)
     }
   }
   flatten(nodes, 0, null, null)
@@ -288,12 +303,22 @@ export function ContentTree({
       setEditing(null)
     })
 
-  const trash = (entry: NoteEntry): void =>
+  const trash = (entry: NoteEntry | PdfFile): void =>
     void run(async () => {
       await window.api.deleteNote(entry.path)
       await Promise.all([reloadNotes(), reload()])
       onNoteMoved(entry.path, null)
       notify(`Moved “${entry.name}” to the Trash`)
+    })
+
+  const importPdfs = (folder: string): void =>
+    void run(async () => {
+      const added = await window.api.importPdfs(folder)
+      if (!added.length) return
+      if (folder) toggleFolders([folder], true)
+      await reloadNotes()
+      onOpenPdf?.(added[0])
+      notify(added.length === 1 ? 'Imported PDF' : `Imported ${added.length} PDFs`)
     })
 
   const folderPaths: string[] = ['']
@@ -354,11 +379,14 @@ export function ContentTree({
         ? [
             ['New deck', () => startDeck(null, entry.path)] satisfies MenuItem,
             ['New note', () => startNote('note', entry.path)] satisfies MenuItem,
+            ['Import PDF…', () => importPdfs(entry.path)] satisfies MenuItem,
             ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem
           ]
-        : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem]),
+        : entry.kind === 'pdf'
+          ? [['Open', () => onOpenPdf?.(entry.path)] satisfies MenuItem]
+          : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem]),
       ...moveItems(node),
-      ['Rename…', () => setEditing({ kind: 'rename', path: entry.path })],
+      ...(entry.kind !== 'pdf' ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
       ['Move to Trash', () => trash(entry), true]
     ]
@@ -425,7 +453,7 @@ export function ContentTree({
         if (dropTarget === key) return
         setDropTarget(key)
         clearTimeout(expandTimer.current)
-        if (target !== 'top' && target.kind !== 'note' && !isOpen(target) && target.children.length > 0)
+        if (target !== 'top' && target.kind !== 'note' && target.kind !== 'pdf' && !isOpen(target) && target.children.length > 0)
           expandTimer.current = setTimeout(() => setOpen(target, true), 700)
       },
       onDragLeave: (e: DragEvent): void => {
@@ -447,6 +475,7 @@ export function ContentTree({
   const activate = (node: ContentNode): void => {
     if (node.kind === 'deck') onOpenDeck(node.deck.id)
     else if (node.kind === 'note') onOpenNote(node.entry.path)
+    else if (node.kind === 'pdf') onOpenPdf?.(node.entry.path)
     else {
       if (!isSpace(node)) setOpen(node, !isOpen(node))
       onOpenFolder?.(node.entry.path)
@@ -456,7 +485,7 @@ export function ContentTree({
   const onRowKey = (e: KeyboardEvent, row: Row, index: number): void => {
     if (e.target !== e.currentTarget) return
     const { node } = row
-    const hasChildren = node.kind !== 'note' && node.children.length > 0
+    const hasChildren = node.kind !== 'note' && node.kind !== 'pdf' && node.children.length > 0
     if (e.key === 'ArrowDown' && index + 1 < rows.length) {
       e.preventDefault()
       focusRow(keyOf(rows[index + 1].node))
@@ -530,6 +559,7 @@ export function ContentTree({
           const active =
             (node.kind === 'deck' && activeDeckId === node.deck.id) ||
             (node.kind === 'note' && activeNote === node.entry.path) ||
+            (node.kind === 'pdf' && activePdf === node.entry.path) ||
             (node.kind === 'folder' && activeFolder === node.entry.path)
           const renaming = node.kind !== 'deck' && editing?.kind === 'rename' && editing.path === node.entry.path
           const name = node.kind === 'deck' ? node.deck.name : node.entry.name
@@ -571,7 +601,7 @@ export function ContentTree({
                   e.dataTransfer.setData('text/plain', name)
                   setDragged(node)
                 }}
-                {...(node.kind !== 'note' ? dropProps(node) : {})}
+                {...(node.kind !== 'note' && node.kind !== 'pdf' ? dropProps(node) : {})}
                 onClick={() => !renaming && activate(node)}
                 onContextMenu={(e) => context.show(e, menu(node))}
                 onKeyDown={(e) => !renaming && onRowKey(e, row, index)}
@@ -598,6 +628,8 @@ export function ContentTree({
                   <span className={styles.icon}>
                     {node.kind === 'note' ? (
                       <FileText />
+                    ) : node.kind === 'pdf' ? (
+                      <Presentation />
                     ) : spaceFolders?.has(node.entry.path) ? (
                       <SpaceIcon path={node.entry.path} aria-label="Has a space" />
                     ) : (

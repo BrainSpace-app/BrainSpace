@@ -1,0 +1,284 @@
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { ExternalLinkIcon, FilePlus2Icon, XIcon } from 'lucide-react'
+import { noteFileUrl } from '../../../shared/api'
+import { allNotes, isWithin, linkedNote, noteName, parentPath, resolveNotePath, wordCount, type NoteFile } from '../../../shared/notes'
+import { formatPdfWikiLink, pdfName, pdfRefLabel } from '../../../shared/pdfs'
+import { safeHref } from '../markdown'
+import { notesChanged } from '../noteSession'
+import { errorMessage, type Notify } from '../util'
+import { MarkdownEditor } from './MarkdownEditor'
+import type { PdfSnippetPayload } from './PdfReferenceDialogs'
+import { Button } from './shadcn/button'
+import styles from '../css/PdfSplitNote.module.css'
+
+const SAVE_DELAY = 500
+
+export interface PdfSplitNoteHandle {
+  insertSnippet(payload: PdfSnippetPayload): Promise<boolean>
+}
+
+const base64Of = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? (reader.result.split(',')[1] ?? '') : '')
+    reader.onerror = () => reject(reader.error ?? new Error('The image could not be read'))
+    reader.readAsDataURL(file)
+  })
+
+export const PdfSplitNote = forwardRef<
+  PdfSplitNoteHandle,
+  {
+    pdfPath: string
+    notePath: string | null
+    onSelectNote: (path: string | null) => void
+    onOpenFullNote: (path: string) => void
+    onClose: () => void
+    notify: Notify
+  }
+>(function PdfSplitNote({ pdfPath, notePath, onSelectNote, onOpenFullNote, onClose, notify }, ref) {
+  const [notes, setNotes] = useState<NoteFile[]>([])
+  const [pdfPaths, setPdfPaths] = useState<string[]>([])
+  const [text, setText] = useState<string | null>(null)
+  const [saving, setSaving] = useState<'saved' | 'saving' | 'failed'>('saved')
+  const saved = useRef('')
+  const latest = useRef<string | null>(null)
+  latest.current = text
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  const pdfFolder = parentPath(pdfPath)
+
+  const refreshLists = useCallback(() => {
+    void window.api.noteTree().then((tree) => {
+      const list = allNotes(tree)
+      list.sort((a, b) => {
+        const aNear = pdfFolder && isWithin(a.path, pdfFolder) ? 0 : 1
+        const bNear = pdfFolder && isWithin(b.path, pdfFolder) ? 0 : 1
+        return aNear - bNear
+      })
+      setNotes(list)
+    }, () => {})
+    void window.api.pdfList?.('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
+  }, [pdfFolder])
+
+  useEffect(() => {
+    refreshLists()
+  }, [refreshLists])
+
+  const save = useCallback(
+    async (targetPath = notePath, quiet = false): Promise<void> => {
+      clearTimeout(timer.current)
+      const value = latest.current
+      if (!targetPath || value === null || value === saved.current) return
+      try {
+        await window.api.writeNote(targetPath, value)
+        saved.current = value
+        if (latest.current === value) setSaving('saved')
+      } catch (e) {
+        setSaving('failed')
+        if (!quiet) notify(errorMessage(e), 'error')
+      }
+    },
+    [notePath, notify]
+  )
+
+  useEffect(() => {
+    if (!notePath) {
+      setText(null)
+      saved.current = ''
+      return
+    }
+    let live = true
+    setText(null)
+    window.api
+      .readNote(notePath)
+      .then((value) => {
+        if (!live) return
+        saved.current = value
+        setText(value)
+        setSaving('saved')
+      })
+      .catch(() => {
+        if (!live) return
+        onSelectNote(null)
+      })
+    return () => {
+      live = false
+      void save(notePath, true)
+    }
+  }, [notePath, onSelectNote, save])
+
+  const createNoteForPdf = async (): Promise<string | null> => {
+    const base = `${pdfName(pdfPath.split('/').at(-1) ?? pdfPath)} Notes`
+    for (let n = 1; n < 50; n++) {
+      const candidate = n === 1 ? base : `${base} ${n}`
+      try {
+        const created = await window.api.createNote(pdfFolder, candidate)
+        notesChanged()
+        refreshLists()
+        onSelectNote(created)
+        notify(`Created “${candidate}”`)
+        return created
+      } catch (e) {
+        if (errorMessage(e).includes('already exists')) continue
+        notify(errorMessage(e), 'error')
+        return null
+      }
+    }
+    return null
+  }
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      async insertSnippet(payload: PdfSnippetPayload): Promise<boolean> {
+        let target = notePath
+        if (!target) {
+          target = await createNoteForPdf()
+          if (!target) return false
+        }
+        await save(target, true)
+        const existing = target === notePath && latest.current !== null ? latest.current : await window.api.readNote(target)
+        const parts: string[] = []
+        if (payload.image) {
+          const address = await window.api.saveNoteImage(target, 'image/png', payload.image.base64)
+          parts.push(`![](${/\s/.test(address) ? `<${address}>` : address})`)
+        }
+        if (payload.quote.trim()) {
+          parts.push(
+            payload.quote
+              .trim()
+              .split('\n')
+              .map((line) => `> ${line}`)
+              .join('\n')
+          )
+        }
+        if (payload.comment.trim()) parts.push(payload.comment.trim())
+        parts.push(formatPdfWikiLink(payload.pdfPath, payload.page, payload.annotationId, pdfRefLabel(payload.pdfPath, payload.page)))
+
+        const block = parts.join('\n\n')
+        const sep = existing.trim().length === 0 ? '' : existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n'
+        const next = `${existing}${sep}${block}\n`
+        await window.api.writeNote(target, next)
+        saved.current = next
+        setText(next)
+        setSaving('saved')
+        notify(`Inserted into “${noteName(target.split('/').at(-1)!)}”`)
+        return true
+      }
+    }),
+    [notePath, save, notify]
+  )
+
+  const handleChange = (value: string): void => {
+    setText(value)
+    setSaving('saving')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => void save(notePath), SAVE_DELAY)
+  }
+
+  const imageSrc = (address: string): string => {
+    const web = safeHref(address)
+    if (web) return web
+    if (!notePath) return ''
+    let local = address.replace(/^<|>$/g, '')
+    if (!local || /^[a-z][a-z0-9+.-]*:|^[/\\]/i.test(local)) return ''
+    try {
+      local = decodeURI(local)
+    } catch {
+      // keep raw
+    }
+    const inFolder = resolveNotePath(notePath, local)
+    return inFolder ? noteFileUrl(inFolder) : ''
+  }
+
+  const keepImage = async (file: File): Promise<string | null> => {
+    if (!notePath) return null
+    try {
+      return await window.api.saveNoteImage(notePath, file.type, await base64Of(file))
+    } catch (e) {
+      notify(errorMessage(e), 'error')
+      return null
+    }
+  }
+
+  const openNoteLink = (link: string): void => {
+    const found = linkedNote(notes, link)
+    if (found) onSelectNote(found.path)
+  }
+
+  const words = wordCount(text ?? '')
+
+  return (
+    <aside className={styles.panel} aria-label="Study note">
+      <div className={styles.header}>
+        <select
+          className={styles.select}
+          aria-label="Linked study note"
+          value={notePath ?? ''}
+          onChange={(e) => {
+            const next = e.target.value || null
+            void save(notePath, true).then(() => onSelectNote(next))
+          }}
+        >
+          <option value="">Choose a note…</option>
+          {notes.map((n) => {
+            const folder = parentPath(n.path)
+            return (
+              <option key={n.path} value={n.path}>
+                {folder ? `${folder} / ${n.name}` : n.name}
+              </option>
+            )
+          })}
+        </select>
+        <Button size="icon-sm" variant="ghost" title="Create new note for this PDF" onClick={() => void createNoteForPdf()}>
+          <FilePlus2Icon size={14} />
+        </Button>
+        {notePath && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            title="Open note full screen"
+            onClick={() => void save(notePath, true).then(() => onOpenFullNote(notePath))}
+          >
+            <ExternalLinkIcon size={14} />
+          </Button>
+        )}
+        <Button size="icon-sm" variant="ghost" title="Close split note (N)" onClick={onClose}>
+          <XIcon size={14} />
+        </Button>
+      </div>
+
+      {notePath && text !== null ? (
+        <>
+          <div className={styles.body}>
+            <MarkdownEditor
+              key={notePath}
+              text={text}
+              onChange={handleChange}
+              onBlur={() => void save(notePath)}
+              onSave={() => void save(notePath)}
+              noteNames={notes.filter((n) => n.path !== notePath).map((n) => n.name)}
+              pdfPaths={pdfPaths}
+              onOpenNote={openNoteLink}
+              imageSrc={imageSrc}
+              onImage={keepImage}
+            />
+          </div>
+          <div className={styles.footer}>
+            <span>
+              {words} {words === 1 ? 'word' : 'words'}
+            </span>
+            <span>{saving === 'saved' ? 'Saved' : saving === 'saving' ? 'Saving…' : 'Not saved'}</span>
+          </div>
+        </>
+      ) : (
+        <div className={styles.empty}>
+          <p className="small">Take notes right beside your slides. Highlights and cropped regions insert here with one click.</p>
+          <Button size="sm" onClick={() => void createNoteForPdf()}>
+            <FilePlus2Icon size={14} /> New note for this PDF
+          </Button>
+        </div>
+      )}
+    </aside>
+  )
+})

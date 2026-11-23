@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CircleHelpIcon, Folder as FolderIcon, NetworkIcon, SquareDashedMousePointer, Star } from 'lucide-react'
+import { CircleHelpIcon, Folder as FolderIcon, NetworkIcon, Presentation, SquareDashedMousePointer, Star } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import { noteName, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
+import type { PdfMatch } from '../../../shared/pdfs'
 import { displayPath, totals } from '../decks'
 import { keys } from '../platform'
 import { PluginNavSection } from '../plugins/slots'
@@ -16,6 +17,7 @@ import { SpaceIcon } from './SpaceIcon'
 const FOLDER_RESULTS = 8
 const CARD_RESULTS = 12
 const NOTE_RESULTS = 8
+const PDF_RESULTS = 8
 
 const foldersIn = (entries: readonly NoteEntry[]): NoteFolder[] =>
   entries.flatMap((entry) => (entry.kind === 'folder' ? [entry, ...foldersIn(entry.children)] : []))
@@ -37,6 +39,8 @@ export function Sidebar({
   onImportDeckFile,
   activeNote,
   onOpenNote,
+  activePdf = null,
+  onOpenPdf,
   activeFolder,
   onOpenFolder,
   spaceFolders,
@@ -81,6 +85,8 @@ export function Sidebar({
   onImportDeckFile: () => void
   activeNote: string | null
   onOpenNote: (path: string, line?: number) => void
+  activePdf?: string | null
+  onOpenPdf?: (path: string, page?: number, annotationId?: string | null) => void
   /** The folder whose page is open. */
   activeFolder: string | null
   onOpenFolder: (path: string) => void
@@ -117,6 +123,7 @@ export function Sidebar({
   const [query, setQuery] = useState('')
   const [cards, setCards] = useState<CardRecord[]>([])
   const [notes, setNotes] = useState<NoteMatch[]>([])
+  const [pdfs, setPdfs] = useState<PdfMatch[]>([])
   const [folders, setFolders] = useState<NoteFolder[]>([])
   const searchInput = useRef<HTMLInputElement>(null)
   const [deckClicks, setDeckClicks] = useState(0)
@@ -133,6 +140,7 @@ export function Sidebar({
   useEffect(() => {
     if (!query.trim()) {
       setNotes([])
+      setPdfs([])
       setFolders([])
       return setCards([])
     }
@@ -142,6 +150,7 @@ export function Sidebar({
         .then(setCards)
         .catch((e) => notify(errorMessage(e), 'error'))
       window.api.searchNotes(query).then(setNotes, () => setNotes([]))
+      window.api.searchPdfs?.(query).then(setPdfs, () => setPdfs([]))
       window.api.noteTree().then((tree) => setFolders(foldersIn(tree)), () => setFolders([]))
     }, 150)
     return () => clearTimeout(timer)
@@ -239,6 +248,26 @@ export function Sidebar({
               </span>
             </button>
           ))}
+          {pdfs.length > 0 && <div className="tree-label">PDFs</div>}
+          {pdfs.slice(0, PDF_RESULTS).map((p) => (
+            <button
+              key={`${p.path}:${p.annotationId ?? ''}`}
+              className="result"
+              title={p.path}
+              onClick={() => {
+                onOpenPdf?.(p.path, p.page ?? undefined, p.annotationId)
+                setQuery('')
+              }}
+            >
+              <span className="tree-icon">
+                <Presentation size={15} />
+              </span>
+              <span className="result-text">
+                <span>{p.name}</span>
+                {p.snippet && <span className="muted small">{p.snippet}</span>}
+              </span>
+            </button>
+          ))}
           <div className="tree-label">Cards</div>
           {cards.length === 0 && <p className="muted small tree-empty">No cards match.</p>}
           {cards.slice(0, CARD_RESULTS).map((c) => (
@@ -298,8 +327,10 @@ export function Sidebar({
             decks={decks}
             activeDeckId={activeId}
             activeNote={activeNote}
+            activePdf={activePdf}
             onOpenDeck={onOpen}
             onOpenNote={onOpenNote}
+            onOpenPdf={onOpenPdf}
             activeFolder={activeFolder}
             onOpenFolder={onOpenFolder}
             spaceFolders={spaceFolders}

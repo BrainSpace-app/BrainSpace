@@ -5,6 +5,8 @@ import { tags } from '@lezer/highlight'
 import type { MarkdownConfig } from '@lezer/markdown'
 import { createRoot } from 'react-dom/client'
 import { safeHref } from '../markdown'
+import { parsePdfRef } from '../../../shared/pdfs'
+import { openPdfReference } from '../pdfSession'
 import { Markdown } from './Markdown'
 import styles from '../css/MarkdownEditor.module.css'
 
@@ -250,10 +252,18 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
         case 'WikiLink': {
           const inner = state.sliceDoc(node.from + 2, node.to - 2)
           const bar = inner.indexOf('|')
-          const target = (bar < 0 ? inner : inner.slice(0, bar)).split('#')[0].trim()
+          const rawTarget = (bar < 0 ? inner : inner.slice(0, bar)).trim()
           const shownFrom = bar < 0 ? node.from + 2 : node.from + 3 + bar
           const active = touches(node.from, node.to)
-          mark(active ? node.from + 2 : shownFrom, node.to - 2, { class: styles.wikiLink, attributes: { 'data-note': target } })
+          if (parsePdfRef(rawTarget)) {
+            mark(active ? node.from + 2 : shownFrom, node.to - 2, {
+              class: styles.pdfLink,
+              attributes: { 'data-pdf-ref': rawTarget }
+            })
+          } else {
+            const target = rawTarget.split('#')[0].trim()
+            mark(active ? node.from + 2 : shownFrom, node.to - 2, { class: styles.wikiLink, attributes: { 'data-note': target } })
+          }
           if (!active) {
             hide(node.from, shownFrom)
             hide(node.to - 2, node.to)
@@ -343,14 +353,17 @@ export function livePreview(onOpenNote: (name: string) => void, imageSrc: (addre
           }
           return true
         }
-        const link = target.closest<HTMLElement>('[data-href], [data-note]')
+        const link = target.closest<HTMLElement>('[data-href], [data-note], [data-pdf-ref]')
         // a link opens on a click; with the caret in it (its Markdown showing) a click edits it instead
         if (!link || !view.contentDOM.contains(link)) return false
         const pos = view.posAtDOM(link)
         if (view.hasFocus && view.state.selection.ranges.some((r) => r.from <= pos + link.textContent.length && r.to >= pos)) return false
         e.preventDefault()
         if (link.dataset.href) void window.api.openExternal(link.dataset.href).catch(() => {})
-        else if (link.dataset.note) onOpenNote(link.dataset.note)
+        else if (link.dataset.pdfRef) {
+          const ref = parsePdfRef(link.dataset.pdfRef)
+          if (ref) openPdfReference(ref)
+        } else if (link.dataset.note) onOpenNote(link.dataset.note)
         return true
       }
     })

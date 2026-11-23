@@ -170,6 +170,21 @@ h1:where(:not(.chat-ui *)) { margin: 0; font-size: 1.6rem; letter-spacing: -0.02
 h2:where(:not(.chat-ui *)) { margin: 0 0 0.6667rem; font-size: 1.05rem; letter-spacing: -0.01em; }
 .muted { color: var(--muted); }
 .small { font-size: 0.82rem; }
+.face [data-pdf-ref],
+.editor-pdf-ref [data-pdf-ref] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.82em;
+  font-weight: 500;
+  cursor: pointer;
+}
+.face [data-pdf-ref]:hover,
+.editor-pdf-ref [data-pdf-ref]:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 ::selection { background: var(--accent-soft); }
 /* slim scrollbars where the system's take space (Linux, Windows): the height is that of horizontal ones; the clear
    border keeps the thumb off the edge on any background */
