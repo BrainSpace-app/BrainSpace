@@ -21,7 +21,7 @@ characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, a
 - **Script (`main`)**: runs in its own process (the app's Bun) and speaks JSON lines (`src/main/plugins.ts`). It calls
   `serve(handlers)` from `src/shared/pluginBackend.ts`. Handlers are named by what calls them: the extension points
   (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`, `study.outcome`, `study.judgeTypedAnswer`,
-  `cards.suggestVariants`, `import.format`, `export.format`, `mcp.tool`), the events (`cards.changed`, `decks.changed`,
+  `cards.suggestVariants`, `import.format`, `export.format`, `mcp.tool`, `sync.target`), the events (`cards.changed`, `decks.changed`,
   `app.ready`, `deck.opened`, `study.ended`), the names in its `exports`, and any other name its window module calls
   with `api.call`. `backend.host(name, ...)` asks the app (`src/main/pluginHostApi.ts`); `backend.emit(name, payload)`
   tells the window.

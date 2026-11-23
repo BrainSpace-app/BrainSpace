@@ -25,15 +25,15 @@ check result and a crash marker.
   stdin and stdout (`src/main/plugins.ts`; the plug-in's side is `serve(handlers)` in `src/shared/pluginBackend.ts`).
   A crash, a hang or a memory problem ends only that process. The plug-in's functions are called by name: the
   extension points (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`, `study.outcome`,
-  `study.judgeTypedAnswer`, `cards.suggestVariants`, `import.format`, `export.format`, `mcp.tool`), the events it is
+  `study.judgeTypedAnswer`, `cards.suggestVariants`, `import.format`, `export.format`, `mcp.tool`, `sync.target`), the events it is
   told about (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `study.ended`, see 1.8), the names it
   `exports` to plug-ins that need it (1.9), and any other name its window module calls.
 - **A window module (`ui`)** is one script (an IIFE that sets the global `BrainSpacePlugin`, with React taken from the
   app through `window.__brainspaceHost`, so there is one React). The app loads the modules one after the other, the
   ones a plug-in requires first, and calls `activate(api)` with a `PluginUiApi` (`src/shared/pluginUi.ts`). The API
   lets it register pages, navigation entries, panels, dashboard blocks, deck actions, deck menu items, card menu
-  items, editor toolbar tools, notes editor tools, card renderers, settings sections and the actions of its menu
-  items, call its script, listen to its script's events, get what the window module of a required plug-in returned,
+  items, editor toolbar tools, notes editor tools, card renderers, card types, graph views, statistics blocks,
+  settings sections and the actions of its menu items, call its script, listen to its script's events, get what the window module of a required plug-in returned,
   and use the app's API.
 
 What a script may ask of the app (`backend.host(...)`, `src/main/pluginHostApi.ts`): the app's own card, deck, study,
@@ -66,6 +66,7 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `deck.opened`, `study.ended` | script | told when the user opens a deck, and when a study session ends (1.8) |
 | `import.format`, `export.format` | script | file formats, offered in menus and Settings › Your data; an import may also carry card types, learning progress and images |
 | `mcp.tool` | script | extra tools on the external MCP server and the internal one |
+| `sync.target` | script | a storage the sync can use besides a folder or WebDAV (1.15) |
 | `graph.method` | script | embeddings for the card graph (the older protocol) |
 
 A window module may only register for points it declared in `extends`; anything else makes the load fail. `card.type`,
@@ -87,7 +88,8 @@ everything.
    uses (so `study.rating`, the other study hooks and the scheduler adjustment are exercised), undo, one sample of
    each event the plug-in declared (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `study.ended`), CSV
    export and import round trip, deck file pack and read round trip, the plug-in's own export formats, backup and
-   integrity again, and its MCP tool definitions. A hook that throws, hangs or returns nonsense fails the check, with
+   integrity again, and its MCP tool definitions. A declared `sync.target` needs a handler, but the checks never call it:
+   there is no storage to try it on. A hook that throws, hangs or returns nonsense fails the check, with
    a message that names the broken part ("Studying broke: …", "Telling it about cards.changed broke: …"). The plug-ins
    it requires are not started in this run: its `plugin.call` is refused with "Calls to other plug-ins are not
    available while the plug-in is being checked", so a handler that calls another plug-in has to cope with that. The
@@ -319,6 +321,18 @@ of `themes`).
 
 ### 1.13 Graph views
 
+- **Declare:** `syncTargets: [{ "id": "…", "label": "…" }]` (at most 5; needs `main`). This adds the point `sync.target`.
+- **Handler:** `sync.target(targetId, op, args)` in the script, with the operations `list { prefix }` (answers
+  `[{ path, size, modified }]`, the files whose path starts with the prefix), `read { path }` (`{ base64 }`, or
+  `{ base64: null }` for a file that is not there), `write { path, base64 }` and `delete { path }`. Paths are relative
+  with `/` and are checked by the app; `base64` is checked too, and a file is at most 64 MB either way. A listing may
+  have up to 100,000 entries, and a call may take up to 120 seconds (`src/main/pluginSync.ts`).
+- **Secrets:** keep passwords and keys in the plug-in's settings under keys starting with `_` (section 2); the
+  plug-in's own settings section configures them.
+- **In the app:** Settings › Sync lists the target next to **A folder** and **WebDAV**, and stores
+  `{ kind: 'plugin', pluginId, targetId }`. When the plug-in is off, not installed or no longer offers the target, the
+  sync is paused with a message, the synced data stays, and the sync resumes when the plug-in is on again.
+
 ## 2. Security and trust
 
 **A plug-in is a program, and installing one means trusting its author.** Install plug-ins only from people you
@@ -374,8 +388,8 @@ declares and has been told to trust the source.
 
 ## 3. What a plug-in cannot do yet
 
-- No new card types: a plug-in can suggest the existing ones (`cards.suggestVariants`) and bring them in with an
-  import, but not define others.
+- Its card types are not suggested by AI (`cards.suggestVariants` offers only the built-in types), not printed in the
+  PDF quiz and not shown in the card viewer's preview (1.11).
 - The scheduler: a plug-in can change the rating, set the due date or the number of days, and suspend the card
   (`study.rating`, `study.outcome`), but not the stability, difficulty or state.
 - Events do not cover everything: notes, imports, sync, undo, changes through the MCP server and the settings are not
@@ -476,6 +490,7 @@ when the app changes; keep such use small and in one place.
 | `import.format` | `(formatId, fileName, base64)` | `{ deck?: "Path::Of::Deck", cards: [{ front, back, tags?, variants?, progress? }], images?: [{ name, base64 }] }`; see "What an import may carry" below |
 | `export.format` | `(formatId, cards)` | `{ content, base64? }` (UTF-8 text, or base64 for binary) |
 | `mcp.tool` | `(toolName, args)` | text or any JSON value; an error becomes a tool error |
+| `sync.target` | `(targetId, op, args)` with `op` `list`, `read`, `write` or `delete` | `list`: `[{ path, size, modified }]`; `read`: `{ base64 }` or `{ base64: null }`; `write` and `delete`: nothing (1.15) |
 | `cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `study.ended` | one payload object, see 1.8 | nothing (the answer is ignored) |
 
 Any other handler name is yours: the window module calls it with `api.call('name', ...args)`. A name listed in
@@ -674,6 +689,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   `BRAINSPACE_PLUGIN_DATA` (your data folder, the same as `paths().data`) and `BRAINSPACE_MEDIA_DIR`. Do not expect
   variables such as API keys to be there; ask the user and keep them in the plug-in's settings. Keep state on disk,
   not only in memory: a script without `keepAlive` is stopped after a minute without requests.
+- **Sync targets:** the handler `sync.target` answers the operations of 1.15; a call may take up to 120 seconds, and
+  the app checks every path and every answer. Keep the credentials under `_` keys of the settings.
 - **Time:** study hooks and events have about 2 seconds (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`,
   `study.outcome`, `cards.changed` and the rest of 1.8); `study.judgeTypedAnswer`,
   `cards.suggestVariants` and window requests have up to 120 seconds. A hook that fails or is too slow is skipped, adds
@@ -752,6 +769,7 @@ On every load (start, install, update, switching on, reload) the plug-in goes th
   not running there, so `plugin.call` fails during the checks.
 - **window:** `activate` returns without throwing and only registers declared points.
 
+A declared `sync.target` needs a handler in the script, but the checks never call it.
 
 If a check fails the user sees which plug-in, which step and why, and the manager keeps the result.
 
