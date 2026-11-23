@@ -102,6 +102,11 @@ const sameItem = (a: Carried, b: Carried): boolean =>
 /** The group that shows what is in the folder but in no group yet; it is not stored. */
 const UNSORTED = 'unsorted'
 
+/** What a module of the unsorted group shows, which names it while its id is not stored. */
+const looseKey = (kind: SpaceModuleKind): string => (kind.kind === 'deck' ? `deck:${kind.deckId}` : 'path' in kind ? `${kind.kind}:${kind.path}` : kind.kind)
+
+const readStrings = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((s): s is string => typeof s === 'string') : [])
+
 /** The class names that give the page behind a space its color and pattern. */
 export const spaceBackdrop = (space: Pick<Space, 'color' | 'pattern'>): string =>
   [styles.backdrop, styles[`color-${space.color}`], styles[`pattern-${space.pattern}`]].join(' ')
@@ -353,8 +358,20 @@ export function SpaceView({
     if (m.kind === 'file') return read === null || files.includes(m.path)
     return true
   }
-  const loose = unsorted(space, nodes, files.filter((path) => parentPath(path) === folder)).map((kind, i) => ({ ...newModule(kind), id: `${UNSORTED}-${i}` }))
-  const groups: SpaceGroup[] = [...space.groups, ...(loose.length ? [{ id: UNSORTED, title: 'New in this space', collapsed: false, modules: loose }] : [])]
+  /** What is folded in the unsorted group: the group by its space's folder, its modules by what they show. */
+  const [foldedLoose, setFoldedLoose] = useSetting('spaceFoldedLoose', readStrings)
+  const folded = new Set(foldedLoose)
+  const foldLoose = (key: string, fold: boolean): void => setFoldedLoose((now) => [...now.filter((k) => k !== key), ...(fold ? [key] : [])])
+  const looseGroupKey = `space:${folder}`
+  const loose = unsorted(space, nodes, files.filter((path) => parentPath(path) === folder)).map((kind) => ({
+    ...newModule(kind),
+    id: `${UNSORTED}:${looseKey(kind)}`,
+    collapsed: folded.has(looseKey(kind))
+  }))
+  const groups: SpaceGroup[] = [
+    ...space.groups,
+    ...(loose.length ? [{ id: UNSORTED, title: 'New in this space', collapsed: folded.has(looseGroupKey), modules: loose }] : [])
+  ]
 
   const setGroups = (update: (groups: SpaceGroup[]) => SpaceGroup[]): void => onChange({ ...space, groups: update(space.groups) })
   const changeGroup = (id: string, patch: Partial<SpaceGroup>): void => setGroups((all) => all.map((g) => (g.id === id ? { ...g, ...patch } : g)))
@@ -1226,8 +1243,8 @@ export function SpaceView({
         return (
           <Collapsible
             key={group.id}
-            open={!group.collapsed || editing}
-            onOpenChange={(open) => stored && changeGroup(group.id, { collapsed: !open })}
+            open={!group.collapsed}
+            onOpenChange={(open) => (stored ? changeGroup(group.id, { collapsed: !open }) : foldLoose(looseGroupKey, !open))}
             className={styles.group}
             data-group={group.id}
           >
@@ -1243,8 +1260,8 @@ export function SpaceView({
               }}
             >
               <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label={group.collapsed && !editing ? `Expand ${group.title}` : `Collapse ${group.title}`}>
-                  <ChevronRight className={!group.collapsed || editing ? styles.open : ''} />
+                <Button variant="ghost" size="icon-sm" aria-label={group.collapsed ? `Expand ${group.title}` : `Collapse ${group.title}`}>
+                  <ChevronRight className={group.collapsed ? '' : styles.open} />
                 </Button>
               </CollapsibleTrigger>
               {editing && stored ? (
@@ -1344,7 +1361,11 @@ export function SpaceView({
                                 ? 'after'
                                 : null
                         }
-                        onChange={(patch) => changeModule(m.id, patch as Partial<SpaceModule>)}
+                        onChange={(patch) =>
+                          stored
+                            ? changeModule(m.id, patch as Partial<SpaceModule>)
+                            : patch.collapsed !== undefined && foldLoose(m.id.slice(UNSORTED.length + 1), patch.collapsed)
+                        }
                         onRemove={() => removeModule(m.id)}
                         onDragStart={() => setDragged(m.id)}
                         onDragEnd={endDrag}
