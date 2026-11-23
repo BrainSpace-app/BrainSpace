@@ -74,7 +74,7 @@ export function FolderPage({
   /** Reads the decks again, after cards changed. */
   reloadDecks?: () => Promise<void>
   /** A note, file or folder got a new path. */
-  onMoved?: (from: string, to: string) => void
+  onMoved?: (from: string, to: string | null) => void
   /** Makes all cards of these decks new again (asked first). */
   onForgetAll?: (decks: DeckInfo[]) => void
   version?: number

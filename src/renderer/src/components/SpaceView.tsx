@@ -289,7 +289,7 @@ export function SpaceView({
   /** Cards were changed in a module; the decks' numbers are read again. */
   onCardsChanged?: () => void
   /** A note, file or folder got a new path. */
-  onMoved?: (from: string, to: string) => void
+  onMoved?: (from: string, to: string | null) => void
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
@@ -298,6 +298,8 @@ export function SpaceView({
   const [editing, setEditing] = useState(false)
   const [settings, setSettings] = useState(false)
   const [forgetting, setForgetting] = useState(false)
+  /** A note, file or folder asked about before it goes to the Trash. */
+  const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | null>(null)
   /** The decks of folder modules folded open to show their cards. */
   const [openDecks, setOpenDecks] = useState<ReadonlySet<number>>(new Set())
   const toggleDeck = (id: number): void =>
@@ -641,6 +643,20 @@ export function SpaceView({
   const [browsing, setBrowsing] = useState<Record<string, string>>({})
   const browse = (module: string, path: string): void => setBrowsing((now) => ({ ...now, [module]: path }))
 
+  /** Moves a note, file or folder to the Trash and takes its modules out of the space; decks in it stay. */
+  const trash = async (path: string): Promise<void> => {
+    try {
+      await window.api.deleteNote(path)
+      onChange({ ...space, groups: space.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !('path' in m) || !isWithin(m.path, path)) })) })
+      onMoved(path, null)
+      moved()
+      notify(`Moved “${path.split('/').at(-1)}” to the Trash`)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+  const trashItem = (path: string, kind: 'note' | 'file' | 'folder'): MenuItem => [`Delete ${kind}…`, () => setTrashing({ path, kind }), true]
+
   const openFile = (path: string): void => void window.api.openNoteFile(path).catch((e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'))
 
   const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
@@ -690,7 +706,7 @@ export function SpaceView({
             {...landing(`in:${here}`, (item) => moveInto(item, here))}
             onContextMenu={(e) => {
               notePoint(e)
-              context.show(e, newMenu(here))
+              context.show(e, [...newMenu(here), trashItem(here, 'folder')])
             }}
           >
             {trail.length > 0 && (
@@ -743,6 +759,7 @@ export function SpaceView({
                     <div
                       className={`${styles.folderRow} ${over === `on:${n.entry.path}` ? styles.over : ''}`}
                       {...carry({ kind: 'note', path: n.entry.path })}
+                      onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(n.entry.path)], trashItem(n.entry.path, 'note')])}
                       {...landing(`on:${n.entry.path}`, (item) => combine(item, { kind: 'note', path: n.entry.path }, here))}
                     >
                       <span />
@@ -756,6 +773,11 @@ export function SpaceView({
                     <div
                       className={`${styles.folderRow} ${over === rowKey(n) ? styles.over : ''}`}
                       {...carry(n.kind === 'deck' ? { kind: 'deck', id: n.deck.id } : { kind: 'folder', path: n.entry.path })}
+                      onContextMenu={(e) => {
+                        if (n.kind === 'deck') return
+                        notePoint(e)
+                        context.show(e, [...newMenu(n.entry.path), trashItem(n.entry.path, 'folder')])
+                      }}
                       {...(n.kind === 'deck'
                         ? landing(rowKey(n), (item) => combine(item, { kind: 'deck', id: n.deck.id }, here))
                         : landing(rowKey(n), (item) => moveInto(item, n.entry.path)))}
@@ -808,7 +830,8 @@ export function SpaceView({
             onContextMenu={(e) =>
               context.show(e, [
                 ['Open', () => openFile(m.path)],
-                ['Show in folder', () => void window.api.revealNote(m.path)]
+                ['Show in folder', () => void window.api.revealNote(m.path)],
+                trashItem(m.path, 'file')
               ])
             }
           >
@@ -820,7 +843,14 @@ export function SpaceView({
         )
       case 'note':
         return (
-          <div className={styles.note} role="button" tabIndex={0} onClick={() => onOpenNote(m.path)} onKeyDown={(e) => e.key === 'Enter' && onOpenNote(m.path)}>
+          <div
+            className={styles.note}
+            role="button"
+            tabIndex={0}
+            onClick={() => onOpenNote(m.path)}
+            onKeyDown={(e) => e.key === 'Enter' && onOpenNote(m.path)}
+            onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(m.path)], trashItem(m.path, 'note')])}
+          >
             <NotePreview path={m.path} />
           </div>
         )
@@ -1088,6 +1118,33 @@ export function SpaceView({
         }}
         onClose={() => setAdding(null)}
       />
+
+      <Dialog open={trashing !== null} onOpenChange={(open) => !open && setTrashing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete the {trashing?.kind} “{trashing ? trashing.path.split('/').at(-1) : ''}”?</DialogTitle>
+            <DialogDescription>
+              {trashing?.kind === 'folder'
+                ? 'The folder goes to the Trash with its notes and files. Its decks stay, with their cards, at the top of the sidebar.'
+                : `The ${trashing?.kind ?? 'file'} goes to the Trash, where you can get it back.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTrashing(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (trashing) void trash(trashing.path)
+                setTrashing(null)
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={forgetting} onOpenChange={setForgetting}>
         <DialogContent>

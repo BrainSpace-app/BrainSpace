@@ -344,3 +344,23 @@ it('clicks through the folders inside a folder module, and back', async () => {
   act(() => [...host.querySelectorAll<HTMLButtonElement>('nav button')].find((b) => b.textContent?.includes('Week 1'))!.click())
   expect(host.textContent).not.toContain('Hidden')
 })
+
+it('deletes a file only after asking, and takes it out of the space', async () => {
+  const deleteNote = vi.fn(() => Promise.resolve())
+  Object.assign((window as unknown as { api: object }).api, { deleteNote })
+  const space = await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Slides', collapsed: false, modules: [{ id: 'x', kind: 'file', path: 'Spanish/Slides 1.pdf', w: 1, collapsed: false }] }]
+  })
+  const tile = host.querySelector<HTMLElement>('[title^="Slides 1.pdf"]')!
+  act(() => {
+    tile.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
+  })
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === 'Delete file…')!.click())
+  expect(deleteNote).not.toHaveBeenCalled()
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Delete')!.click())
+  await settle()
+  expect(deleteNote).toHaveBeenCalledWith('Spanish/Slides 1.pdf')
+  expect(space.get()!.groups[0].modules).toEqual([])
+})
