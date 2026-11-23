@@ -564,10 +564,14 @@ describe('dropping into a space where the pointer is', () => {
     expect(host.querySelector('[role="status"]')?.textContent).toContain('Copying “Week 3.pdf” into the space')
     expect(host.querySelector('[role="progressbar"]')).not.toBeNull()
     act(() => button('Edit space').click())
-    act(() => button('Collapse Things').click())
+    const heading = host.querySelector<HTMLInputElement>('input[aria-label="Group heading"]')!
+    act(() => {
+      Reflect.set(Object.getPrototypeOf(heading) as object, 'value', 'Week 3', heading)
+      heading.dispatchEvent(new Event('input', { bubbles: true }))
+    })
     act(() => finish())
     await vi.waitFor(() => expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.id))).toEqual(['a', 'b', 'Spanish/Week 3.pdf']))
-    expect(space.get()!.groups[0].collapsed).toBe(true)
+    expect(space.get()!.groups[0].title).toBe('Week 3')
     expect(host.querySelector('[role="progressbar"]')).toBeNull()
   })
 
@@ -795,6 +799,17 @@ describe('undo', () => {
     await undo()
     expect(space.get()!.groups[0].modules).toEqual([])
     expect(undoButton().disabled).toBe(true)
+  })
+
+  it('unfolds a folded group when something is added to it', async () => {
+    const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: true, modules: [] }] })
+    act(() => button('Add').click())
+    await settle()
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.includes('Modules'))!.click())
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Statistics'))!.click())
+    await settle()
+    expect(space.get()!.groups[0]).toMatchObject({ collapsed: false, modules: [{ kind: 'stats' }] })
+    expect(button('Collapse Week 1')).toBeDefined()
   })
 
   it('moves a note back out of the folder it was dragged into, and its module comes back', async () => {

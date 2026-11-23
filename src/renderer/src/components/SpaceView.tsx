@@ -478,13 +478,13 @@ export function SpaceView({
       const at = place.before ? list.findIndex((m) => m.id === place.before) : -1
       return at < 0 ? [...list, ...modules] : [...list.slice(0, at), ...modules, ...list.slice(at)]
     }
-    change({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: insert(g.modules) } : g)) })
+    change({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, collapsed: false, modules: insert(g.modules) } : g)) })
   }
   /** Adds a module to a group (the first one by default) and lets it pop in. */
   const add = (kind: SpaceModuleKind, group?: string): void => {
     const target = group ? { space: known.current, id: group } : firstGroup(known.current)
     const module = newModule(kind)
-    change({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, modules: [...g.modules, module] } : g)) })
+    change({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, collapsed: false, modules: [...g.modules, module] } : g)) })
     setFresh(module.id)
     setTimeout(() => setFresh((now) => (now === module.id ? null : now)), 700)
   }
