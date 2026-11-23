@@ -30,7 +30,7 @@ export async function dispatch(handlers: Handlers, { id, channel, args }: Worker
 }
 
 /** Channels that need the desktop app, by prefix or name. */
-const DESKTOP_ONLY = ['plugin:', 'sync:', 'mcp:', 'data:', 'notes:', 'cardTypes:', 'cards:graph', 'cards:graphMethods', 'app:checkForUpdate']
+const DESKTOP_ONLY = ['plugin:', 'mcp:', 'data:', 'notes:', 'cardTypes:', 'cards:graph', 'cards:graphMethods', 'app:checkForUpdate']
 /** Deck files and Anki packages, which the mobile app has too. */
 const MOBILE_DATA = ['data:deckFileInfo', 'data:exportDeckFile', 'data:openDeckFile', 'data:importDeckFile', 'data:importApkg']
 
@@ -93,3 +93,8 @@ export function windowHost(post: (message: WorkerEvent | HostRequest) => void) {
 }
 
 export type WindowHost = ReturnType<typeof windowHost>
+
+/** What the sync asks the window to do with its target's files (src/mobile/sync.ts, syncHost.ts). */
+export type FilesOp = 'list' | 'read' | 'write' | 'remove'
+/** How a write that found its file there reaches the worker, which gets only the error's message. */
+export const EXISTS = 'FileExists:'

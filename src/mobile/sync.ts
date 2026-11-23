@@ -1,0 +1,100 @@
+import type { Store } from '../main/db'
+import type { Service } from '../main/service'
+import type { Handlers } from '../main/serviceHandlers'
+import type { SyncConnect, SyncTarget } from '../shared/sync'
+import { SYNC_SETTING, SyncCore, type SyncPlatform } from '../sync/controller'
+import { FileExists, type Files } from '../sync/files'
+import type { SyncMedia } from '../sync/transport'
+import { EXISTS, type FilesOp, type WindowHost } from './dispatch'
+import type { MediaHost } from './fileHandlers'
+import { childFolder } from './folderPath'
+
+// The sync in the mobile app's database worker: the controller (sync/controller.ts), with the target's files, the
+// folder checks and the secrets answered by the window (syncHost.ts).
+
+/** The target's files, through the window. */
+function filesThrough(host: WindowHost, target: SyncTarget): Files {
+  const call = (op: FilesOp, ...args: unknown[]): Promise<unknown> => host.call('sync:files', [target, op, args])
+  return {
+    list: (dir) => call('list', dir) as Promise<string[]>,
+    read: (path) => call('read', path) as Promise<Uint8Array | null>,
+    write: async (path, data, options) => {
+      try {
+        await call('write', path, data, options)
+      } catch (e) {
+        if (e instanceof Error && e.message === `${EXISTS}${path}`) throw new FileExists(path)
+        throw e
+      }
+    },
+    remove: (path) => call('remove', path) as Promise<void>
+  }
+}
+
+/** The media folder, which the worker reaches through the window: the names are read again before each sync. */
+function mediaThrough(media: MediaHost): SyncMedia {
+  let names = new Set<string>()
+  return {
+    has: (name) => names.has(name),
+    read: async (name) => (await media.read([name])).get(name) ?? null,
+    write: async (name, data) => {
+      await media.write(new Map([[name, data]]))
+      names.add(name)
+    },
+    refresh: async () => {
+      names = new Set((await media.list()).keys())
+    }
+  }
+}
+
+export function mobilePlatform(host: WindowHost, media: MediaHost): SyncPlatform {
+  return {
+    files: (target) => filesThrough(host, target),
+    folder: {
+      exists: (path) => host.call('sync:folderExists', [path]) as Promise<boolean>,
+      isEmpty: async (path) => ((await host.call('sync:folderNames', [path])) as string[]).length === 0,
+      child: childFolder,
+      make: (path) => host.call('sync:makeFolder', [path]) as Promise<void>
+    },
+    media: mediaThrough(media),
+    secrets: {
+      get: (name) => host.call('secrets:get', [name]) as Promise<string | null>,
+      set: (name, value) => host.call('secrets:set', [name, value]) as Promise<void>,
+      delete: (name) => host.call('secrets:delete', [name]) as Promise<void>
+    }
+  }
+}
+
+export function createSync({ store, service, host, media }: { store: Store; service: Service; host: WindowHost; media: MediaHost }): SyncCore {
+  return new SyncCore({
+    store,
+    service,
+    platform: mobilePlatform(host, media),
+    emit: (status) => host.emit('sync:status', status),
+    changed: () => host.emit('data:changed', undefined)
+  })
+}
+
+/**
+ * The worker's `sync:` channels, and the settings channels without the sync's setting, which holds its state and is
+ * changed only through the sync (as handlers.ts does on the desktop).
+ */
+export function syncChannels(sync: SyncCore, service: Service): Handlers {
+  return {
+    'sync:status': () => sync.status(),
+    'sync:inspect': (target: SyncTarget) => sync.inspect(target),
+    'sync:connect': (input: SyncConnect) => sync.connect(input),
+    'sync:now': () => sync.now(),
+    'sync:changePassword': (password: string) => sync.changePassword(password),
+    'sync:unlock': (input: { password: string | null; webdavPassword: string | null }) => sync.unlock(input),
+    'sync:disconnect': () => sync.disconnect(),
+    'settings:get': () => {
+      const settings = service.settings()
+      delete settings[SYNC_SETTING]
+      return settings
+    },
+    'settings:set': (key: string, value: unknown) => {
+      if (key === SYNC_SETTING) throw new Error('This setting cannot be changed from the window')
+      service.setSetting(key, value)
+    }
+  }
+}
