@@ -25,6 +25,7 @@ import { parsePluginMenuAction, pluginMenu } from './pluginMenu'
 import { Service } from './service'
 import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
+import { SYNC_TARGET_POINT } from './pluginSync'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
@@ -116,6 +117,10 @@ const sync = new SyncController({
   media,
   backupDir: join(dataDir, 'backups'),
   secrets: systemSecrets(),
+  pluginTargets: {
+    describe: (pluginId, targetId) => plugins.describeSyncTarget(pluginId, targetId),
+    call: (pluginId, targetId, op, args) => plugins.callPlugin(pluginId, SYNC_TARGET_POINT, targetId, op, args)
+  },
   emit: (status) => emit('sync:status', status),
   changed: () => emit('data:changed')
 })

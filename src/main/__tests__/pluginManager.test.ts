@@ -986,3 +986,20 @@ describe('plug-ins that need each other', () => {
   })
 })
 
+describe('sync targets', () => {
+  it('lists them in info, describes them to the sync while live, and answers sync.target only while the plug-in is on', async () => {
+    install('fake-sync-target')
+    await start()
+    expect(info('fake-sync-target')).toMatchObject({ extends: ['sync.target'], syncTargets: [{ id: 'disk', label: 'Disk store' }] })
+    expect(manager.describeSyncTarget('fake-sync-target', 'disk')).toEqual({ pluginName: 'Fake sync target', label: 'Disk store', live: true })
+    expect(manager.describeSyncTarget('fake-sync-target', 'other')).toBeNull()
+    expect(manager.describeSyncTarget('nobody', 'disk')).toBeNull()
+    const bytes = Buffer.from('hello').toString('base64')
+    expect(await manager.callPlugin('fake-sync-target', 'sync.target', 'disk', 'write', { path: 'a/b.txt', base64: bytes })).toEqual({})
+    expect(await manager.callPlugin('fake-sync-target', 'sync.target', 'disk', 'read', { path: 'a/b.txt' })).toEqual({ base64: bytes })
+    expect(await manager.callPlugin('fake-sync-target', 'sync.target', 'disk', 'list', { prefix: 'a/' })).toMatchObject([{ path: 'a/b.txt', size: 5 }])
+    await manager.setEnabled('fake-sync-target', false)
+    expect(manager.describeSyncTarget('fake-sync-target', 'disk')).toMatchObject({ live: false })
+    await expect(manager.callPlugin('fake-sync-target', 'sync.target', 'disk', 'list', { prefix: '' })).rejects.toThrow('not on')
+  })
+})

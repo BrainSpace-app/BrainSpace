@@ -357,3 +357,29 @@ describe('vectors', () => {
   })
 })
 
+describe('syncTargets', () => {
+  const base = { id: 'store', name: 'x', version: '1', main: 'main.js' }
+  const target = { id: 'disk', label: 'Disk' }
+
+  it('reads them, defaults to none, and implies sync.target', () => {
+    expect(parseManifest(base)).toMatchObject({ syncTargets: [], extends: [] })
+    const manifest = parseManifest({ ...base, syncTargets: [target, { id: 's3-2', label: 'S3' }] })
+    expect(manifest.syncTargets).toEqual([target, { id: 's3-2', label: 'S3' }])
+    expect(manifest.extends).toEqual(['sync.target'])
+  })
+
+  it('refuses bad ids and labels, an id twice, more than five, and targets without a main script', () => {
+    expect(() => parseManifest({ ...base, syncTargets: 'x' })).toThrow('syncTargets must be a list')
+    for (const bad of ['', '1a', 'A', 'a b', 'a_b', 'x'.repeat(41), 7, null]) {
+      expect(() => parseManifest({ ...base, syncTargets: [{ id: bad, label: 'L' }] })).toThrow('needs an id')
+    }
+    for (const bad of ['', 7, undefined, 'x'.repeat(61)]) {
+      expect(() => parseManifest({ ...base, syncTargets: [{ id: 'a', label: bad }] })).toThrow('needs a label of at most 60')
+    }
+    expect(() => parseManifest({ ...base, syncTargets: [target, target] })).toThrow('lists an id twice')
+    const many = Array.from({ length: 6 }, (_, i) => ({ id: `t${i}`, label: `T${i}` }))
+    expect(() => parseManifest({ ...base, syncTargets: many })).toThrow('at most 5')
+    expect(parseManifest({ ...base, syncTargets: many.slice(0, 5) }).syncTargets).toHaveLength(5)
+    expect(() => parseManifest({ id: 'store', name: 'x', version: '1', ui: 'ui.js', syncTargets: [target] })).toThrow('need a main script')
+  })
+})

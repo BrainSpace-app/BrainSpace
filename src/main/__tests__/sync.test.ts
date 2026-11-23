@@ -10,6 +10,7 @@ import { Service } from '../service'
 import { MemorySecrets, type SecretStore } from '../secrets'
 import { createVault } from '../../sync/crypto'
 import { folderFiles } from '../../sync/folder'
+import type { PluginSyncHost, SyncTargetOp } from '../pluginSync'
 import { scrubBackup, SYNC_SETTING, SyncController } from '../sync'
 
 let dir: string
@@ -26,12 +27,12 @@ interface Device {
   changes: number
 }
 
-function device(name: string, secrets?: SecretStore): Device {
+function device(name: string, secrets?: SecretStore, pluginTargets?: PluginSyncHost): Device {
   const store = new Store(join(dir, `${name}.db`))
   const service = new Service(store)
   const media = new MediaStore(join(dir, `${name}-media`))
   const d: Device = { name, store, service, media, statuses: [], changes: 0, sync: null as unknown as SyncController }
-  d.sync = new SyncController({ store, service, media, backupDir: join(dir, `${name}-backups`), secrets, emit: (s) => d.statuses.push(s), changed: () => d.changes++ })
+  d.sync = new SyncController({ store, service, media, backupDir: join(dir, `${name}-backups`), secrets, pluginTargets, emit: (s) => d.statuses.push(s), changed: () => d.changes++ })
   open.push(d)
   return d
 }
@@ -400,5 +401,94 @@ describe('sync in the app', () => {
       expect(db.prepare(`SELECT front FROM cards`).all()).toEqual([{ front: 'mine' }])
       db.close()
     }
+  })
+})
+
+describe('sync through a plug-in target', () => {
+  const target = { kind: 'plugin' as const, pluginId: 'store', targetId: 'mem' }
+
+  /** A storage in memory that answers like a plug-in's script; `live` is the plug-in's switch. */
+  function memoryHost() {
+    const files = new Map<string, string>()
+    const state = { live: true, installed: true }
+    const host: PluginSyncHost = {
+      describe: (pluginId, targetId) => (state.installed && pluginId === 'store' && targetId === 'mem' ? { pluginName: 'Memory store', label: 'Memory', live: state.live } : null),
+      call: (_plugin, _target, op: SyncTargetOp, args) => {
+        if (!state.live) return Promise.reject(new Error('plug-in is off'))
+        const path = args.path as string
+        if (op === 'list') return Promise.resolve([...files].filter(([p]) => p.startsWith(args.prefix as string)).map(([p, data]) => ({ path: p, size: data.length, modified: 0 })))
+        if (op === 'read') return Promise.resolve({ base64: files.get(path) ?? null })
+        if (op === 'write') files.set(path, args.base64 as string)
+        if (op === 'delete') files.delete(path)
+        return Promise.resolve({})
+      }
+    }
+    return { host, files, state }
+  }
+
+  it('syncs two devices through it, encrypted, and shows the target in the status', async () => {
+    const { host, files } = memoryHost()
+    const a = device('a', undefined, host)
+    a.service.addCard({ deckId: 1, front: 'from a', back: 'x', tags: '' })
+    expect(await a.sync.inspect(target)).toEqual({ target, exists: false, encrypted: false })
+    const connected = await a.sync.connect({ target, password: 'a long enough password' })
+    expect(connected.status).toMatchObject({ target: { ...target, label: 'Memory', pluginName: 'Memory store', problem: null }, state: 'idle', error: null, encrypted: true })
+    expect([...files.keys()]).toContain('format.json')
+    expect([...files.keys()].some((p) => p.startsWith('docs/'))).toBe(true)
+
+    const b = device('b', undefined, host)
+    expect(await b.sync.inspect(target)).toMatchObject({ exists: true, encrypted: true })
+    await b.sync.connect({ target, password: 'a long enough password' })
+    expect(fronts(b)).toEqual(['from a'])
+    b.service.addCard({ deckId: b.service.decks()[0].id, front: 'from b', back: 'y', tags: '' })
+    await b.sync.now()
+    await a.sync.now()
+    expect(fronts(a)).toEqual(['from a', 'from b'])
+  })
+
+  it('does not sync while its plug-in is off, keeps the data, and goes on when it is on again', async () => {
+    const { host, files, state } = memoryHost()
+    const a = device('a', undefined, host)
+    await a.sync.connect({ target, password: null, unencrypted: true })
+    state.live = false
+    a.service.addCard({ deckId: 1, front: 'while off', back: 'x', tags: '' })
+    const before = files.size
+    const off = await a.sync.now()
+    expect(off).toMatchObject({ state: 'error', pending: true, target: { kind: 'plugin', problem: expect.stringContaining('Memory store') as string } })
+    expect(off.error).toContain('is not running')
+    expect(files.size).toBe(before)
+    expect(fronts(a)).toEqual(['while off'])
+
+    state.live = true
+    const on = await a.sync.now()
+    expect(on).toMatchObject({ state: 'idle', error: null, pending: false })
+    expect(on.target).toMatchObject({ problem: null })
+    const b = device('b', undefined, host)
+    await b.sync.connect({ target, password: null, unencrypted: true })
+    expect(fronts(b)).toEqual(['while off'])
+  })
+
+  it('says so when the plug-in is gone, and keeps the data and the choice', async () => {
+    const { host, state } = memoryHost()
+    const a = device('a', undefined, host)
+    await a.sync.connect({ target, password: null, unencrypted: true })
+    state.installed = false
+    a.service.addCard({ deckId: 1, front: 'kept', back: 'x', tags: '' })
+    const status = await a.sync.now()
+    expect(status.error).toContain('not installed')
+    expect(status.target).toMatchObject({ kind: 'plugin', pluginId: 'store', label: 'mem', pluginName: 'store' })
+    expect(fronts(a)).toEqual(['kept'])
+  })
+
+  it('shows an error of the plug-in like other storage errors', async () => {
+    const { host, state } = memoryHost()
+    const a = device('a', undefined, host)
+    await a.sync.connect({ target, password: null, unencrypted: true })
+    host.call = () => Promise.reject(new Error('quota exceeded'))
+    a.service.addCard({ deckId: 1, front: 'x', back: 'x', tags: '' })
+    const status = await a.sync.now()
+    expect(state.live).toBe(true)
+    expect(status.state).toBe('error')
+    expect(status.error).toContain('quota exceeded')
   })
 })

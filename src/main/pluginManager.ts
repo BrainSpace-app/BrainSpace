@@ -314,6 +314,12 @@ export class PluginManager implements Hooks {
     call: (id, tool, args) => this.callPlugin(id, 'mcp.tool', tool, args)
   }
 
+  /** What the sync needs to know about a plug-in's target; null when no installed plug-in offers it. */
+  describeSyncTarget(pluginId: string, targetId: string): { pluginName: string; label: string; live: boolean } | null {
+    const entry = this.entries.get(pluginId)
+    const manifest = entry?.plugin?.manifest
+    const target = manifest?.syncTargets.find((t) => t.id === targetId)
+    return entry && manifest && target ? { pluginName: manifest.name, label: target.label, live: entry.live } : null
   }
 
   hookPluginsFor(point: ExtensionPoint): PluginManifest[] {

@@ -38,7 +38,9 @@ export const EXTENSION_POINTS = {
   'import.format': 'Imports cards from a file format',
   'export.format': 'Exports cards to a file format',
   'mcp.tool': 'Adds tools to the MCP server',
-  'graph.method': 'Compares cards in the card graph'
+  'graph.method': 'Compares cards in the card graph',
+  'graph.view': 'Another view of the card graph, next to the built-in one',
+  'sync.target': 'A storage the sync can use besides a folder or WebDAV'
 } as const
 
 export type ExtensionPoint = keyof typeof EXTENSION_POINTS
@@ -98,6 +100,12 @@ export interface MenuItemSpec {
 
 /** A kind of card type a plug-in offers; its window module registers how it is asked (`register.cardType`) and, optionally, edited. */
 export interface CardTypeSpec {
+  id: string
+  label: string
+}
+
+/** A storage a plug-in offers for the sync; its script answers `sync.target` (main/pluginSync.ts). */
+export interface SyncTargetSpec {
   id: string
   label: string
 }
@@ -261,6 +269,18 @@ export function parseManifest(json: unknown): PluginManifest {
   })
   if (new Set(cardTypes.map((type) => type.id)).size !== cardTypes.length) throw new Error('plugin.json: cardTypes lists an id twice')
   if (cardTypes.length && !ui) throw new Error('plugin.json: card types need a ui module')
+
+  const syncTargetList = list(m.syncTargets, 'syncTargets')
+  if (syncTargetList.length > MAX_SYNC_TARGETS) throw new Error(`plugin.json: syncTargets may list at most ${MAX_SYNC_TARGETS} targets`)
+  const syncTargets = syncTargetList.map((raw): SyncTargetSpec => {
+    if (!isObject(raw) || typeof raw.id !== 'string' || !SYNC_TARGET_ID.test(raw.id)) {
+      throw new Error('plugin.json: each sync target needs an id (a-z, 0-9 and -, starting with a letter, at most 40 characters)')
+    }
+    if (!isText(raw.label) || raw.label.length > MAX_SYNC_TARGET_LABEL) throw new Error(`plugin.json: the sync target “${raw.id}” needs a label of at most ${MAX_SYNC_TARGET_LABEL} characters`)
+    return { id: raw.id, label: raw.label }
+  })
+  if (new Set(syncTargets.map((target) => target.id)).size !== syncTargets.length) throw new Error('plugin.json: syncTargets lists an id twice')
+  if (syncTargets.length && !main) throw new Error('plugin.json: sync targets need a main script')
 
   const requires = list(m.requires, 'requires')
   if (requires.length > MAX_REQUIRES) throw new Error(`plugin.json: requires may list at most ${MAX_REQUIRES} plug-ins`)

@@ -139,3 +139,10 @@ describe('runPluginChecks', () => {
     })
   })
 })
+
+describe('sync targets', () => {
+  it('needs a handler for sync.target and passes one that answers it', async () => {
+    expect((await checkWithPoints('fake-hooks', ['sync.target'])).error).toMatch(/hooks into sync\.target but does not answer it/)
+    expect((await check('fake-sync-target')).ok).toBe(true)
+  })
+})

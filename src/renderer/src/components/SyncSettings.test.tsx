@@ -8,6 +8,9 @@ import { SyncSettings } from './SyncSettings'
 const OFF: SyncStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, skipped: [], locked: null, asksAfterStart: false }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
 
+const PLUGIN = { kind: 'plugin' as const, pluginId: 'store', targetId: 'mem' }
+const STORE = { id: 'store', name: 'Memory store', status: 'ok', syncTargets: [{ id: 'mem', label: 'Memory' }] }
+
 let root: Root
 let host: HTMLElement
 let api: Record<string, ReturnType<typeof vi.fn>>
@@ -33,6 +36,9 @@ const typeInto = async (input: HTMLInputElement, value: string): Promise<void> =
 beforeEach(async () => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   api = {
+    plugins: vi.fn(() => Promise.resolve([STORE, { ...STORE, id: 'off', name: 'Off store', status: 'disabled' }])),
+    onPluginsChanged: vi.fn(() => () => {}),
+    syncInspect: vi.fn(() => Promise.resolve({ target: PLUGIN, exists: false, encrypted: false })),
     syncStatus: vi.fn(() => Promise.resolve(OFF)),
     onSyncStatus: vi.fn(() => () => {}),
     syncChooseFolder: vi.fn(() => Promise.resolve({ target: FOLDER, exists: false, encrypted: false })),
@@ -156,5 +162,28 @@ describe('the Sync settings', () => {
     expect(button('Connect and merge')).toBeUndefined()
     await click('Connect without encryption')
     expect(api.syncConnect).toHaveBeenLastCalledWith({ target: FOLDER, password: null, unencrypted: true })
+  })
+
+  it('offers the targets of plug-ins that are on, and connects through the chosen one', async () => {
+    expect(button('Memory')).toBeTruthy()
+    expect(host.textContent).not.toContain('Off store')
+    await click('Memory')
+    expect(host.textContent).toContain('Provided by the plug-in Memory store')
+    await click('Check')
+    expect(api.syncInspect).toHaveBeenCalledWith(PLUGIN)
+    await click('Start syncing without encryption')
+    expect(api.syncConnect).toHaveBeenLastCalledWith({ target: PLUGIN, password: null, unencrypted: true })
+  })
+
+  it('shows why a chosen target whose plug-in is off does not sync, once, and offers to disconnect', async () => {
+    act(() => root.unmount())
+    const problem = 'The sync target “Memory” comes from the plug-in Memory store, which is not running.'
+    api.syncStatus.mockResolvedValue({ ...OFF, target: { ...PLUGIN, label: 'Memory', pluginName: 'Memory store', problem }, state: 'error', lastSync: 1, error: problem })
+    root = createRoot(host)
+    act(() => root.render(<SyncSettings notify={() => {}} />))
+    await flush()
+    expect(host.textContent).toContain('Memory (plug-in Memory store)')
+    expect(host.textContent?.split(problem)).toHaveLength(2)
+    expect(button('Disconnect…')).toBeTruthy()
   })
 })

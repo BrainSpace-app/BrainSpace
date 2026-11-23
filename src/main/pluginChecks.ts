@@ -51,6 +51,7 @@ const BACKEND_POINTS: ExtensionPoint[] = [
   'import.format',
   'export.format',
   'mcp.tool',
+  'sync.target',
   ...EVENT_POINTS
 ]
 
