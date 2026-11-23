@@ -109,3 +109,10 @@ describe('spaces', () => {
     expect(ids(moveModule(space, 'c', { group: 'one' }))).toEqual([['a', 'b', 'c'], []])
   })
 })
+
+it('keeps the icon of a space by its name in Lucide, and leaves out one that is not a name', async () => {
+  const { readSpaces } = await import('./spaces')
+  const read = readSpaces({ A: { color: 'sky', pattern: 'dots', icon: 'FlaskConical', groups: [] }, B: { icon: '<svg>', groups: [] } })
+  expect(read.A.icon).toBe('FlaskConical')
+  expect(read.B).not.toHaveProperty('icon')
+})

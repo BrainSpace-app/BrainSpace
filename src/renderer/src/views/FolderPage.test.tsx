@@ -668,6 +668,21 @@ it('changes the look of a space in its settings overlay', async () => {
   expect(space.get()?.color).toBe('mint')
 })
 
+it('gives a space an icon from Lucide in its settings, found by a word, and takes it back to the default', async () => {
+  const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [] })
+  act(() => button('Space settings').click())
+  await vi.waitFor(() => expect(document.querySelector('[aria-label="FlaskConical"]')).not.toBeNull())
+  const search = document.querySelector<HTMLInputElement>('input[aria-label="Search the icons"]')!
+  act(() => {
+    Reflect.set(Object.getPrototypeOf(search) as object, 'value', 'telescope', search)
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  act(() => document.querySelector<HTMLButtonElement>('[aria-label="Telescope"]')!.click())
+  expect(space.get()!.icon).toBe('Telescope')
+  act(() => button('Default').click())
+  expect(space.get()).not.toHaveProperty('icon')
+})
+
 it('goes into the edit mode when something is added', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
   act(() => button('Add').click())

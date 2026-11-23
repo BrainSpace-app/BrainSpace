@@ -58,6 +58,14 @@ describe('revert', () => {
     expect(layout(revert(filledSince, before, added)).map(([id]) => id)).toContain('new')
   })
 
+  it('gives the space its old icon back, or none', () => {
+    const before = space(group('g', []))
+    const picked = { ...before, icon: 'Atom' }
+    expect(revert(picked, before, picked)).not.toHaveProperty('icon')
+    expect(revert({ ...picked, icon: 'Dna' }, picked, { ...picked, icon: 'Dna' }).icon).toBe('Atom')
+    expect(describeChange(before, picked, title)).toBe('Changed the icon of the space')
+  })
+
   it('puts groups back in their order, and the look', () => {
     const before = space(group('g', []), group('h', []), group('i', []))
     const after = { ...space(group('h', []), group('g', []), group('i', [])), color: 'mint' as const }

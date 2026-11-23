@@ -1,4 +1,4 @@
-import { SquareDashedMousePointer, Star } from 'lucide-react'
+import { Star } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, countContent, findFolderNode, folderStats } from '../../../shared/folders'
@@ -9,6 +9,7 @@ import styles from '../css/SpaceTiles.module.css'
 import { QueueCounts } from './CountChips'
 import { Button } from './shadcn/button'
 import { Card, CardContent, CardHeader, CardTitle } from './shadcn/card'
+import { SpaceIcon } from './SpaceIcon'
 
 /** The notes folder's tree, read again when notes change. */
 export function useNoteTree(): NoteEntry[] | null {
@@ -48,7 +49,7 @@ export function SpaceTiles({
           <Card key={path} className={styles.tile} role="button" tabIndex={0} onClick={() => onOpen(path)} onKeyDown={(e) => e.key === 'Enter' && onOpen(path)}>
             <CardHeader className={styles.head}>
               <CardTitle className={styles.title}>
-                <SquareDashedMousePointer size={18} /> {name}
+                <SpaceIcon path={path} size={18} /> {name}
               </CardTitle>
               <Button
                 variant="ghost"

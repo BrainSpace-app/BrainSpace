@@ -1,4 +1,4 @@
-import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus, SquareDashedMousePointer } from 'lucide-react'
+import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, decksBelow, type ContentNode } from '../../../shared/folders'
@@ -14,6 +14,7 @@ import { Button } from './shadcn/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
+import { SpaceIcon } from './SpaceIcon'
 
 const readDecks = (stored: unknown): Set<number> =>
   new Set(Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
@@ -598,7 +599,7 @@ export function ContentTree({
                     {node.kind === 'note' ? (
                       <FileText />
                     ) : spaceFolders?.has(node.entry.path) ? (
-                      <SquareDashedMousePointer aria-label="Has a space" />
+                      <SpaceIcon path={node.entry.path} aria-label="Has a space" />
                     ) : (
                       <Folder />
                     )}

@@ -97,10 +97,13 @@ export function revert(current: Space, before: Space, after: Space): Space {
     kept.sort((a, b) => rank(a) - rank(b))
   }
 
+  const { icon: _icon, ...rest } = current
+  const icon = before.icon !== after.icon ? before.icon : current.icon
   return {
-    ...current,
+    ...rest,
     color: before.color !== after.color ? before.color : current.color,
     pattern: before.pattern !== after.pattern ? before.pattern : current.pattern,
+    ...(icon !== undefined && { icon }),
     groups: kept
   }
 }
@@ -110,7 +113,7 @@ export function revert(current: Space, before: Space, after: Space): Space {
  * of one module, or the heading of one group. Null for any other change.
  */
 export function typingKey(before: Space, after: Space): string | null {
-  if (before.color !== after.color || before.pattern !== after.pattern || before.groups.length !== after.groups.length) return null
+  if (before.color !== after.color || before.pattern !== after.pattern || before.icon !== after.icon || before.groups.length !== after.groups.length) return null
   const keys: string[] = []
   for (let i = 0; i < before.groups.length; i++) {
     const [b, a] = [before.groups[i], after.groups[i]]
@@ -147,6 +150,7 @@ export function describeChange(before: Space, after: Space, title: (m: SpaceModu
   if (!same(before.groups.map((g) => g.id), after.groups.map((g) => g.id))) return 'Moved a group'
   const edited = [...was.values()].find((p) => changedFields(p.module, now.get(p.module.id)!.module).length)
   if (edited) return changedFields(edited.module, now.get(edited.module.id)!.module).join() === 'w' ? `Resized ${named(edited.module)}` : `Changed ${named(edited.module)}`
+  if (before.icon !== after.icon) return 'Changed the icon of the space'
   if (before.color !== after.color || before.pattern !== after.pattern) return 'Changed the look of the space'
   return 'Changed the space'
 }

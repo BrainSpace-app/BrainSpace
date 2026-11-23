@@ -43,6 +43,8 @@ export interface SpaceGroup {
 export interface Space {
   color: SpaceColor
   pattern: SpacePattern
+  /** The name of the space's icon in Lucide ("FlaskConical"); without one it shows the icon of every space. */
+  icon?: string
   groups: SpaceGroup[]
 }
 
@@ -142,7 +144,8 @@ function readSpace(raw: unknown): Space | null {
     const modules = Array.isArray((g as SpaceGroup).modules) ? (g as SpaceGroup).modules.map(readModule).filter((m): m is SpaceModule => m !== null) : []
     return [{ id: (g as SpaceGroup).id, title: text((g as SpaceGroup).title), collapsed: (g as SpaceGroup).collapsed === true, modules }]
   })
-  return { color: oneOf(SPACE_COLORS, r.color, 'plain'), pattern: oneOf(SPACE_PATTERNS, r.pattern, 'none'), groups }
+  const icon = typeof r.icon === 'string' && /^[A-Z][A-Za-z0-9]*$/.test(r.icon) ? { icon: r.icon } : {}
+  return { color: oneOf(SPACE_COLORS, r.color, 'plain'), pattern: oneOf(SPACE_PATTERNS, r.pattern, 'none'), ...icon, groups }
 }
 
 /** The stored spaces by folder path; what cannot be read is left out. */

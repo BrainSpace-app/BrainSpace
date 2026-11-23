@@ -5,11 +5,12 @@ import styles from '../css/Settings.module.css'
 import fieldStyles from '../css/SettingsFields.module.css'
 import { SettingRow as Row, SettingsSection, SettingsSwitch } from './SettingsFields'
 import { SpaceLookFields } from './SpaceView'
+import { SpaceIconPicker } from './SpaceIconPicker'
 import { Button } from './shadcn/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from './shadcn/dialog'
 
 const SECTIONS = [
-  { id: 'look', label: 'Look', icon: Palette, description: 'The background of this space and every page in it.' },
+  { id: 'look', label: 'Look', icon: Palette, description: 'The icon of this space, and the background of it and every page in it.' },
   { id: 'study', label: 'Studying', icon: GraduationCap, description: 'All decks of the space together.' },
   { id: 'space', label: 'Space', icon: SquareDashedMousePointer, description: 'Where the space shows, and what becomes of it.' }
 ] as const
@@ -96,6 +97,17 @@ export function SpaceSettingsDialog({
               <h2>{current.label}</h2>
               <p>{current.description}</p>
             </div>
+            {section === 'look' && (
+              <SettingsSection title="Icon">
+                <SpaceIconPicker
+                  value={space.icon}
+                  onChange={(icon) => {
+                    const { icon: _old, ...rest } = space
+                    onChange(icon ? { ...rest, icon } : rest)
+                  }}
+                />
+              </SettingsSection>
+            )}
             {section === 'look' && (
               <SettingsSection title="Background">
                 <Row label="Color and pattern" description="New spaces start with what is set in Settings › Spaces.">

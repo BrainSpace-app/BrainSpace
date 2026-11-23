@@ -11,6 +11,7 @@ import { CreateButtons } from './CreateButtons'
 import { QueueCounts } from './CountChips'
 import { GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, SearchIcon } from './Icons'
 import { DeckIcon } from './ui'
+import { SpaceIcon } from './SpaceIcon'
 
 const FOLDER_RESULTS = 8
 const CARD_RESULTS = 12
@@ -285,7 +286,7 @@ export function Sidebar({
               {favoriteSpaces.map((path) => (
                 <button key={path} className={`tree-row ${activeFolder === path ? 'active' : ''}`} title={path} onClick={() => onOpenFolder(path)}>
                   <span className="tree-icon">
-                    <SquareDashedMousePointer size={16} />
+                    <SpaceIcon path={path} size={16} />
                   </span>
                   <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
                 </button>

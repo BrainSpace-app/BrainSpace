@@ -15,7 +15,6 @@ import {
   Plus,
   Puzzle,
   Settings2,
-  SquareDashedMousePointer,
   Star,
   Trash2,
   Undo2,
@@ -37,6 +36,7 @@ import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '
 import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
 import { FileIcon } from './FileIcon'
+import { SpaceIcon } from './SpaceIcon'
 import { FILE_MANAGER, useOpener } from '../openWith'
 import { isWithin, parentPath } from '../../../shared/notes'
 import { useContextMenu, type MenuItem } from './RowMenu'
@@ -1075,7 +1075,7 @@ export function SpaceView({
                       title={n.kind === 'deck' ? n.deck.name : n.entry.path}
                       onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : toggleFolder(n.entry.path))}
                     >
-                      {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SquareDashedMousePointer /> : <Folder />}
+                      {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SpaceIcon path={n.entry.path} /> : <Folder />}
                       <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
                     </Button>
                     {studyButton(n)}
@@ -1235,7 +1235,7 @@ export function SpaceView({
                 </DropdownMenu>
                 <ButtonGroup>
                   <Button variant="outline" size="xs" title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
-                    {spaceFolders?.has(here) ? <SquareDashedMousePointer /> : <Folder />} Open
+                    {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />} Open
                   </Button>
                   <OpenWithMenu path={here} folder opener={opener}>
                     <Button

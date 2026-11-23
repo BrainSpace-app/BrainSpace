@@ -1,4 +1,4 @@
-import { FileText, Folder, Sparkles, SquareDashedMousePointer } from 'lucide-react'
+import { FileText, Folder, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, countContent, findFolderNode, type ContentNode } from '../../../shared/folders'
@@ -6,6 +6,7 @@ import { noteName, type NoteEntry } from '../../../shared/notes'
 import { QueueCounts, QueueCountsHeader } from '../components/CountChips'
 import { FolderStats } from '../components/FolderStats'
 import { SpaceView } from '../components/SpaceView'
+import { NamedIcon } from '../components/SpaceIcon'
 import { Button } from '../components/shadcn/button'
 import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
@@ -132,7 +133,7 @@ export function FolderPage({
       <header className="dash-header">
         <div className="dash-title">
           <h1>
-            {showSpace ? <SquareDashedMousePointer size={28} /> : <Folder size={28} />} {name}
+            {showSpace ? <NamedIcon name={space.icon} size={28} /> : <Folder size={28} />} {name}
           </h1>
           <p className="muted">{summary.length ? summary.join(' · ') : 'Empty'}</p>
         </div>

@@ -8,6 +8,8 @@ import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
+import { SpaceIcon } from './components/SpaceIcon'
+import { SpaceIconsContext } from './spaceIcons'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
@@ -87,6 +89,7 @@ export function App() {
   const [spaces, setSpaces] = useSetting('spaces', readSpaces)
   const [spaceDefaults, setSpaceDefaults] = useSetting('spaceDefaults', readSpaceDefaults)
   const spaceFolders = useMemo(() => new Set(Object.keys(spaces)), [spaces])
+  const spaceIcons = useMemo(() => Object.fromEntries(Object.entries(spaces).flatMap(([path, space]) => (space.icon ? [[path, space.icon]] : []))), [spaces])
   // the spaces kept at the top of the sidebar and the start page
   const [favorites, setFavorites] = useSetting('favoriteSpaces', (stored: unknown): string[] =>
     Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
@@ -459,7 +462,7 @@ export function App() {
       const space = spaceFolders.has(path)
       return {
         label: noteName(part),
-        icon: space ? <SquareDashedMousePointer size={16} /> : undefined,
+        icon: space ? <SpaceIcon path={path} size={16} /> : undefined,
         space,
         onClick: i < parts.length - 1 || linkLast ? () => openFolder(path) : undefined
       }
@@ -634,6 +637,7 @@ export function App() {
   return (
     // the "?" links (HelpLink) open the help from anywhere, dialogs included
     <HelpContext.Provider value={openHelp}>
+      <SpaceIconsContext.Provider value={spaceIcons}>
       <PluginHostProvider base={pluginHost}>
       <div className="shell">
         <Sidebar
@@ -827,6 +831,7 @@ export function App() {
         )}
       </div>
       </PluginHostProvider>
+      </SpaceIconsContext.Provider>
     </HelpContext.Provider>
   )
 }
