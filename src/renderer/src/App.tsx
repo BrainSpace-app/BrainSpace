@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
-import { useSetting } from './settings'
+import { reloadSettings, useSetting } from './settings'
 import { SquareDashedMousePointer } from 'lucide-react'
 import { notesChanged } from './noteSession'
 import { Button } from './components/shadcn/button'
@@ -188,7 +188,7 @@ export function App() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = window.api.onDataChanged(() => {
       clearTimeout(timer)
-      timer = setTimeout(() => reload().catch(() => {}), 300)
+      timer = setTimeout(() => reloadSettings().then(reload).catch(() => {}), 300)
     })
     return () => {
       clearTimeout(timer)

@@ -15,6 +15,7 @@ import { EXTENSION } from './deckFile'
 import { createHandlers, type Handlers } from './handlers'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
+import type { NotesAccess } from './mcpSpaces'
 import { currentNotes, notesHandlers } from './notesHandlers'
 import type { SubdeckMigrationProgress } from '../shared/api'
 import { startMediaServer } from './mediaServer'
@@ -98,8 +99,9 @@ const onMcpChange = (change: ExternalChange): void => {
 // reloads, as its own changes and MCP's tell it themselves
 const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
 
-const mcp = new McpController(service, media, onMcpChange, plugins.tools)
-const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools)
+const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path) }
+const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess)
+const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess)
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
 const sync = new SyncController({

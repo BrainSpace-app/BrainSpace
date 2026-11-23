@@ -1,0 +1,128 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import type { ExternalChange } from '../../shared/api'
+import { readSpaces } from '../../shared/spaces'
+import { Store } from '../db'
+import { registerSpaceTools } from '../mcpSpaces'
+import { Notes } from '../notes'
+import { Service } from '../service'
+
+type Handler = (args: Record<string, unknown>) => { structuredContent?: Record<string, unknown> }
+
+let dir: string
+let service: Service
+let notes: Notes
+let tools: Record<string, Handler>
+let reported: ExternalChange[]
+let trashed: string[]
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'brainspace-mcp-spaces-'))
+  service = new Service(new Store(join(dir, 'test.db')))
+  notes = new Notes(join(dir, 'Notes'))
+  tools = {}
+  reported = []
+  trashed = []
+  registerSpaceTools(
+    { registerTool: ((name: string, _config: unknown, handler: Handler) => void (tools[name] = handler)) as never },
+    service,
+    { notes: () => notes, trash: (path) => !!trashed.push(path) },
+    (change) => reported.push(change)
+  )
+})
+
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+const call = (name: string, args: Record<string, unknown> = {}): Record<string, unknown> => tools[name](args).structuredContent ?? {}
+const groupsOf = (path: string): { id: string; title: string; modules: { id: string; kind: string }[] }[] =>
+  (call('get_space', { path }).groups ?? []) as never
+
+it('makes a folder a space from what it holds, and turns it back into a folder', () => {
+  notes.createFolder('', 'Math')
+  notes.createNote('Math', 'Intro')
+  service.createDeck('Algebra')
+  call('file_deck', { deck_id: service.decks()[0].id, folder: 'Math' })
+  const space = call('create_space', { path: 'Math', color: 'mint', pattern: 'grid', favorite: true })
+  expect(space).toMatchObject({ path: 'Math', color: 'mint', pattern: 'grid', favorite: true })
+  expect(groupsOf('Math').map((g) => g.title)).toEqual(['Overview', 'Decks', 'Notes'])
+  expect(readSpaces(service.settings().spaces).Math.color).toBe('mint')
+  expect(() => call('create_space', { path: 'Math' })).toThrow('space already')
+  call('delete_space', { path: 'Math' })
+  expect(call('list_spaces').items).toEqual([])
+  expect(service.settings().favoriteSpaces).toEqual([])
+})
+
+it('changes color, pattern and favorite, and tells the window', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  call('update_space', { path: 'Math', color: 'lilac', pattern: 'lines', favorite: true })
+  expect(call('get_space', { path: 'Math' })).toMatchObject({ color: 'lilac', pattern: 'lines', favorite: true })
+  expect(reported.length).toBeGreaterThan(1)
+})
+
+it('builds groups and modules: add, change, move and remove', () => {
+  notes.createFolder('', 'Math')
+  notes.createNote('Math', 'Intro')
+  call('create_space', { path: 'Math', empty: true })
+  call('add_space_group', { path: 'Math', title: 'Reading' })
+  const group = groupsOf('Math')[0]
+  call('add_space_module', { path: 'Math', group_id: group.id, module: { kind: 'note', path: 'Math/Intro.md' } })
+  call('add_space_module', { path: 'Math', group_id: group.id, module: { kind: 'todo', title: 'Do', items: [{ text: 'a' }] }, width: 3 })
+  call('add_space_module', { path: 'Math', group_title: 'Thoughts', module: { kind: 'text', html: '<p>hi</p>' } })
+  expect(groupsOf('Math').map((g) => g.modules.length)).toEqual([2, 1])
+  const [note, todo] = groupsOf('Math')[0].modules
+  call('update_space_module', { path: 'Math', module_id: todo.id, title: 'Done', items: [{ text: 'a', done: true }, { text: 'b' }], width: 2 })
+  const updated = groupsOf('Math')[0].modules[1] as unknown as { title: string; width: number; items: { done: boolean }[] }
+  expect(updated).toMatchObject({ title: 'Done', width: 2 })
+  expect(updated.items.map((i) => i.done)).toEqual([true, false])
+  call('update_space_module', { path: 'Math', module_id: note.id, group_id: groupsOf('Math')[1].id })
+  expect(groupsOf('Math').map((g) => g.modules.length)).toEqual([1, 2])
+  call('update_space_group', { path: 'Math', group_id: groupsOf('Math')[1].id, title: 'Ideas', collapsed: true, before_group_id: groupsOf('Math')[0].id })
+  expect(groupsOf('Math').map((g) => g.title)).toEqual(['Ideas', 'Reading'])
+  call('remove_space_module', { path: 'Math', module_id: note.id })
+  call('delete_space_group', { path: 'Math', group_id: groupsOf('Math')[1].id })
+  expect(groupsOf('Math')).toHaveLength(1)
+  expect(notes.read('Math/Intro.md')).toBe('')
+})
+
+it('refuses modules for things that are not there, and unknown spaces', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  expect(() => call('add_space_module', { path: 'Math', module: { kind: 'note', path: 'Math/Nope' } })).toThrow('no note')
+  expect(() => call('add_space_module', { path: 'Math', module: { kind: 'deck', deck_id: 99 } })).toThrow('no deck')
+  expect(() => call('get_space', { path: 'Other' })).toThrow('no space')
+  expect(() => call('create_space', { path: 'Ghost' })).toThrow('no folder')
+})
+
+it('lists what the space does not show yet, and adds it', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  notes.createNote('Math', 'Late')
+  expect((call('get_space', { path: 'Math' }).not_shown_yet as unknown[]).length).toBe(1)
+  call('show_unsorted_in_space', { path: 'Math' })
+  expect((call('get_space', { path: 'Math' }).not_shown_yet as unknown[]).length).toBe(0)
+})
+
+it('keeps spaces, favorites and deck filing with their folders when renamed, moved and deleted', () => {
+  notes.createFolder('', 'Math')
+  notes.createFolder('', 'Archive')
+  call('create_space', { path: 'Math', empty: true, favorite: true })
+  expect(call('rename_item', { path: 'Math', name: 'Maths' })).toEqual({ path: 'Maths' })
+  expect(Object.keys(readSpaces(service.settings().spaces))).toEqual(['Maths'])
+  expect(call('move_item', { path: 'Maths', folder: 'Archive' })).toEqual({ path: 'Archive/Maths' })
+  expect(service.settings().favoriteSpaces).toEqual(['Archive/Maths'])
+  call('delete_item', { path: 'Archive/Maths' })
+  expect(trashed).toEqual([notes.absolute('Archive/Maths')])
+  expect(call('list_spaces').items).toEqual([])
+  expect(service.settings().favoriteSpaces).toEqual([])
+})
+
+it('reads, writes and creates notes', () => {
+  call('create_folder', { parent: '', name: 'Math' })
+  expect(call('create_note', { folder: 'Math', name: 'Intro', text: '# Hi' })).toEqual({ path: 'Math/Intro.md' })
+  expect(call('write_note', { path: 'Math/Intro.md', text: '# Hello' })).toEqual({ path: 'Math/Intro.md', written: true })
+  expect(call('read_note', { path: 'Math/Intro.md' })).toEqual({ path: 'Math/Intro.md', text: '# Hello' })
+  expect(JSON.stringify(call('list_notes'))).toContain('Intro')
+})

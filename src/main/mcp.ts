@@ -14,6 +14,7 @@ import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
 import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, normalizeVariant, plainText, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import { NO_PLUGIN_TOOLS, registerPluginTools, type PluginTools } from './pluginTools'
+import { registerSpaceTools, type NotesAccess } from './mcpSpaces'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -101,6 +102,11 @@ rename and move decks), give each deck a description of what it covers, an emoji
 (add_image, then update_deck), set its study options, and move cards where they belong (move_cards).
 Look at the existing decks first (list_decks, get_deck) and keep to their style and language.
 
+Spaces are folders made into pages: groups with a heading, holding modules (decks, folders, notes, files, texts,
+images, to-do lists, statistics, plug-in blocks). list_spaces and get_space show them; create_space, update_space and
+the add/update/remove tools for groups and modules shape them, and create_folder, create_note, write_note, move_item,
+rename_item and file_deck manage what is in them. Read a space with get_space before changing it.
+
 ${VARIANT_GUIDE}
 
 Using them through the tools:
@@ -119,9 +125,10 @@ export const cardGuide = (service: Service): string =>
   `${CARD_GUIDE}\n\n${cardTypesStatus(readCardTypeSettings(service.settings()[CARD_TYPE_SETTING]))}`
 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
-function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean): McpServer {
+function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess): McpServer {
   const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
   registerTools(server, service, media, changed, { addImage })
+  if (notes) registerSpaceTools(server, service, notes, changed)
   registerPluginTools(server, plugins, new Set(MCP_TOOLS.map((t) => t.name)))
   registerResourcesAndPrompts(server, service)
   return server
@@ -795,7 +802,8 @@ export class McpController {
     private readonly service: Service,
     private readonly media: MediaStore,
     private readonly onChange: (change: ExternalChange) => void,
-    private readonly plugins: PluginTools = NO_PLUGIN_TOOLS
+    private readonly plugins: PluginTools = NO_PLUGIN_TOOLS,
+    private readonly notes?: NotesAccess
   ) {}
 
   config(): McpConfig {
@@ -822,7 +830,7 @@ export class McpController {
   async start(): Promise<void> {
     const { port, token } = this.config()
     this.error = null
-    const started = await listenMcp(port, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, true))
+    const started = await listenMcp(port, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, true, this.notes))
     if ('error' in started) this.error = started.error
     else this.server = started.http
   }
@@ -847,7 +855,8 @@ export class InternalMcp {
     private readonly service: Service,
     private readonly media: MediaStore,
     private readonly onChange: (change: ExternalChange) => void,
-    private readonly plugins: PluginTools = NO_PLUGIN_TOOLS
+    private readonly plugins: PluginTools = NO_PLUGIN_TOOLS,
+    private readonly notes?: NotesAccess
   ) {}
 
   endpoint(): Promise<{ url: string; token: string } | null> {
@@ -857,7 +866,7 @@ export class InternalMcp {
 
   private async start(): Promise<{ url: string; token: string } | null> {
     const token = newToken()
-    const started = await listenMcp(0, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, false))
+    const started = await listenMcp(0, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, false, this.notes))
     if ('error' in started) {
       console.error('The internal MCP server did not start:', started.error)
       this.started = null
