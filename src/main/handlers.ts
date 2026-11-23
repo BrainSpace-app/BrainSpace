@@ -80,7 +80,7 @@ let lastFolder: string | null = null
  * Where to save a file. There is no native save dialog: the user picks a folder, and the file gets this name
  * there (with a number added if it exists). Null when cancelled.
  */
-async function chooseSavePath(fileName: string): Promise<string | null> {
+export async function chooseSavePath(fileName: string): Promise<string | null> {
   const [folder] = await Utils.openFileDialog({
     startingFolder: lastFolder ?? Utils.paths.downloads,
     canChooseFiles: false,

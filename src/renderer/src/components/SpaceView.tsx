@@ -969,7 +969,7 @@ export function SpaceView({
     const takeOut: MenuItem = [`Remove “${titleOf(m)}” from the space…`, () => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) }), true]
     switch (m.kind) {
       case 'note':
-        return [['Open', () => onOpenNote(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], trashItem(m.path, 'note')]
+        return [['Open', () => onOpenNote(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], ['Save a copy…', () => saveCopy(m.path)], trashItem(m.path, 'note')]
       case 'file':
         return fileMenu(m.path)
       case 'folder':
@@ -1141,13 +1141,20 @@ export function SpaceView({
   /** A file or folder whose "Open with" menu was asked for from a right-click menu, where the pointer was. */
   const [openingWith, setOpeningWith] = useState<{ path: string; folder: boolean; x: number; y: number } | null>(null)
   const openWithItem = (path: string, folder: boolean): MenuItem => ['Open with…', () => setOpeningWith({ path, folder, ...point.current })]
+  /** Copies a file or folder out of the app, into a folder the user picks. */
+  const saveCopy = (path: string): void =>
+    void window.api.saveNoteCopy(path).then(
+      (saved) => saved && notify(`Saved a copy of “${nameOf(path)}” in “${saved.split(/[/\\]/).at(-2) ?? ''}”`),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+    )
   const fileMenu = (path: string): MenuItem[] => [
     ['Open', () => opener.open(path)],
     openWithItem(path, false),
     ['Show in folder', () => void window.api.revealNote(path)],
+    ['Save a copy…', () => saveCopy(path)],
     trashItem(path, 'file')
   ]
-  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ...newMenu(path), trashItem(path, 'folder')]
+  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Save a copy…', () => saveCopy(path)], ...newMenu(path), trashItem(path, 'folder')]
 
   const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
   const titleOf = (m: SpaceModule): string => {

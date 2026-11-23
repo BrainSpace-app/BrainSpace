@@ -467,6 +467,21 @@ it('says what a folder module lists: its own folders, notes, decks and files, no
   expect(host.querySelector('[data-module="e"]')?.textContent).toContain('1 folder · 2 files')
 })
 
+it('saves a copy of a file out of the app from its right-click menu', async () => {
+  const saveNoteCopy = vi.fn(() => Promise.resolve('/Users/me/Desktop/Slides 1.pdf'))
+  Object.assign((window as unknown as { api: object }).api, { saveNoteCopy })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Slides', collapsed: false, modules: [{ id: 'x', kind: 'file', path: 'Spanish/Slides 1.pdf', w: 1, collapsed: false }] }]
+  })
+  act(() => {
+    host.querySelector<HTMLElement>('[title^="Slides 1.pdf"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
+  })
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === 'Save a copy…')!.click())
+  expect(saveNoteCopy).toHaveBeenCalledWith('Spanish/Slides 1.pdf')
+})
+
 it('opens a folder module in the file manager or another app from its Open with button', async () => {
   const openNoteFile = vi.fn(() => Promise.resolve())
   Object.assign((window as unknown as { api: object }).api, { openNoteFile, noteApps: () => Promise.resolve([]) })

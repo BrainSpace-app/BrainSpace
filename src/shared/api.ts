@@ -552,6 +552,8 @@ export interface BrainSpaceApi {
   openNoteFile(path: string): Promise<void>
   /** The apps that can open a file or folder of the notes folder, the system's default first; only macOS lists them. */
   noteApps(path: string): Promise<AppInfo[]>
+  /** Copies a file or folder of the notes folder to a folder the user chooses and shows it there; null when cancelled. */
+  saveNoteCopy(path: string): Promise<string | null>
   /** Opens a file or folder of the notes folder with an app from `noteApps` or `chooseApp`. */
   openNoteWith(path: string, app: string): Promise<void>
   /** Asks for an app to open files with; null when cancelled. */

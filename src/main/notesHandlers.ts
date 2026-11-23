@@ -1,11 +1,12 @@
-import { statSync } from 'node:fs'
+import { cpSync, statSync } from 'node:fs'
+import { basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
 import { Notes } from './notes'
 import { systemIcons } from './fileIcons'
 import { appName, appsFor, isApp, openWith } from './openWith'
 import type { AppInfo } from '../shared/api'
-import type { Handlers } from './handlers'
+import { chooseSavePath, type Handlers } from './handlers'
 import type { Service } from './service'
 
 const FOLDER_SETTING = 'notesFolder'
@@ -90,6 +91,15 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       const files = notes()
       const drawn = await systemIcons(paths.map((path) => files.absolute(path)))
       return Object.fromEntries(paths.flatMap((path) => (drawn[files.absolute(path)] ? [[path, drawn[files.absolute(path)]]] : [])))
+    },
+    // out of the app, where the user chooses: a copy, so what is in the space stays
+    'notes:saveCopy': async (path: string): Promise<string | null> => {
+      const source = notes().absolute(path)
+      const target = await chooseSavePath(basename(source))
+      if (!target) return null
+      cpSync(source, target, { recursive: true, errorOnExist: true, force: false })
+      Utils.showItemInFolder(target)
+      return target
     },
     'notes:chooseApp': async (): Promise<AppInfo | null> => {
       const [app] = await Utils.openFileDialog({ ...appDialog(process.platform), canChooseFiles: true, canChooseDirectory: false, allowsMultipleSelection: false })
