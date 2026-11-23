@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   ArrowDown,
   ArrowUp,
   Check,
@@ -31,6 +32,8 @@ import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { base64Of, countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
+import { OpenWithMenu } from './OpenWithMenu'
+import { FILE_MANAGER, useOpener } from '../openWith'
 import { isWithin, parentPath } from '../../../shared/notes'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import {
@@ -832,9 +835,9 @@ export function SpaceView({
       case 'note':
         return [['Open', () => onOpenNote(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], trashItem(m.path, 'note')]
       case 'file':
-        return [['Open', () => openFile(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], trashItem(m.path, 'file')]
+        return fileMenu(m.path)
       case 'folder':
-        return [['Open', () => onOpenFolder(m.path)], ...newMenu(m.path), trashItem(m.path, 'folder')]
+        return [['Open', () => onOpenFolder(m.path)], ...folderMenu(m.path)]
       case 'deck': {
         const deck = decks.find((d) => d.id === m.deckId)
         return deck
@@ -894,7 +897,7 @@ export function SpaceView({
                                 ['Share as deck file (.bsdeck)…', () => onShareDeck(n.deck)],
                                 ['Delete deck…', () => onDeleteDeck(n.deck), true]
                               ]
-                            : [...newMenu(n.entry.path), trashItem(n.entry.path, 'folder')]
+                            : folderMenu(n.entry.path)
                         )
                       }}
                       {...(n.kind === 'deck'
@@ -950,9 +953,10 @@ export function SpaceView({
                       className={`${styles.folderRow} ${over === `on:${path}` ? styles.over : ''}`}
                       {...carry({ kind: 'file', path })}
                       {...landing(`on:${path}`, (item) => combine(item, { kind: 'file', path }, inPath))}
-                      onContextMenu={(e) =>
-                        context.show(e, [['Open', () => openFile(path)], ['Show in folder', () => void window.api.revealNote(path)], trashItem(path, 'file')])
-                      }
+                      onContextMenu={(e) => {
+                        notePoint(e)
+                        context.show(e, fileMenu(path))
+                      }}
                     >
                       <span />
                       <Button
@@ -961,7 +965,7 @@ export function SpaceView({
                         className={styles.folderDeck}
                         title={`${nameOf(path)}: double-click to open`}
                         onClick={() => isPicture(path) && setViewing(path)}
-                        onDoubleClick={() => openFile(path)}
+                        onDoubleClick={() => opener.open(path)}
                       >
                         <span className={styles.rowFileIcon}>{fileIcon(path)}</span> <span>{path.split('/').at(-1)}</span>
                       </Button>
@@ -989,7 +993,17 @@ export function SpaceView({
   const [viewing, setViewing] = useState<string | null>(null)
   const isPicture = (path: string): boolean => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(path)
 
-  const openFile = (path: string): void => void window.api.openNoteFile(path).catch((e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'))
+  const opener = useOpener((message) => notify(message, 'error'))
+  /** A file or folder whose "Open with" menu was asked for from a right-click menu, where the pointer was. */
+  const [openingWith, setOpeningWith] = useState<{ path: string; folder: boolean; x: number; y: number } | null>(null)
+  const openWithItem = (path: string, folder: boolean): MenuItem => ['Open with…', () => setOpeningWith({ path, folder, ...point.current })]
+  const fileMenu = (path: string): MenuItem[] => [
+    ['Open', () => opener.open(path)],
+    openWithItem(path, false),
+    ['Show in folder', () => void window.api.revealNote(path)],
+    trashItem(path, 'file')
+  ]
+  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ...newMenu(path), trashItem(path, 'folder')]
 
   const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
   const titleOf = (m: SpaceModule): string => {
@@ -1051,7 +1065,7 @@ export function SpaceView({
             {...landing(`in:${here}`, (item) => moveInto(item, here))}
             onContextMenu={(e) => {
               notePoint(e)
-              context.show(e, [...newMenu(here), trashItem(here, 'folder')])
+              context.show(e, folderMenu(here))
             }}
           >
             <div className={styles.folderHead}>
@@ -1083,6 +1097,11 @@ export function SpaceView({
                 <Button variant="outline" size="xs" onClick={() => onOpenFolder(here)}>
                   {spaceFolders?.has(here) ? <SquareDashedMousePointer /> : <Folder />} Open
                 </Button>
+                <OpenWithMenu path={here} folder opener={opener}>
+                  <Button variant="outline" size="xs" aria-label={`Open ${inner.entry.name} with`} title={opener.chosen(here, true) ? `Open with ${opener.chosen(here, true)!.name} or another app` : `Open in ${FILE_MANAGER} or another app`}>
+                    <AppWindow /> Open with…
+                  </Button>
+                </OpenWithMenu>
               </span>
             </div>
             <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>
@@ -1097,15 +1116,12 @@ export function SpaceView({
             tabIndex={0}
             title={`${m.path.split('/').at(-1)}: double-click to open`}
             onClick={() => isPicture(m.path) && setViewing(m.path)}
-            onDoubleClick={() => openFile(m.path)}
-            onKeyDown={(e) => e.key === 'Enter' && openFile(m.path)}
-            onContextMenu={(e) =>
-              context.show(e, [
-                ['Open', () => openFile(m.path)],
-                ['Show in folder', () => void window.api.revealNote(m.path)],
-                trashItem(m.path, 'file')
-              ])
-            }
+            onDoubleClick={() => opener.open(m.path)}
+            onKeyDown={(e) => e.key === 'Enter' && opener.open(m.path)}
+            onContextMenu={(e) => {
+              notePoint(e)
+              context.show(e, fileMenu(m.path))
+            }}
           >
             <span className={styles.fileIcon}>{fileIcon(m.path)}</span>
             <span className={styles.fileName}>{m.path.split('/').at(-1)}</span>
@@ -1383,6 +1399,12 @@ export function SpaceView({
           </Collapsible>
         )
       })}
+
+      {openingWith && (
+        <OpenWithMenu path={openingWith.path} folder={openingWith.folder} opener={opener} open onOpenChange={(open) => !open && setOpeningWith(null)}>
+          <span className={styles.anchor} style={{ left: openingWith.x, top: openingWith.y }} />
+        </OpenWithMenu>
+      )}
 
       <ImageViewer src={viewing ? noteFileUrl(viewing) : null} title={viewing?.split('/').at(-1) ?? ''} onClose={() => setViewing(null)} />
 

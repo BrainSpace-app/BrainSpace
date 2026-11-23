@@ -2,10 +2,19 @@ import { statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
 import { Notes } from './notes'
+import { appName, appsFor, isApp, openWith } from './openWith'
+import type { AppInfo } from '../shared/api'
 import type { Handlers } from './handlers'
 import type { Service } from './service'
 
 const FOLDER_SETTING = 'notesFolder'
+/** Where apps are looked for when one is chosen to open files with. */
+const appDialog = (platform: NodeJS.Platform): { startingFolder: string; allowedFileTypes: string } =>
+  platform === 'darwin'
+    ? { startingFolder: '/Applications', allowedFileTypes: 'app' }
+    : platform === 'win32'
+      ? { startingFolder: 'C:\\Program Files', allowedFileTypes: 'exe' }
+      : { startingFolder: '/usr/bin', allowedFileTypes: '*' }
 /** A dropped file comes through the window as text: 200 MB of it at most. */
 const MAX_DROPPED_BASE64 = Math.ceil((200 * 2 ** 20) / 3) * 4
 
@@ -73,6 +82,14 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       return notes().saveFile(folder, name, Buffer.from(base64, 'base64'))
     },
     // the system's app for the file opens it: slides in Keynote or PowerPoint, a PDF in Preview
-    'notes:openFile': (path: string) => Utils.openExternal(pathToFileURL(notes().absolute(path)).href)
+    'notes:openFile': (path: string) => Utils.openExternal(pathToFileURL(notes().absolute(path)).href),
+    'notes:apps': (path: string) => appsFor(notes().absolute(path)),
+    'notes:openWith': (path: string, app: string) => openWith(notes().absolute(path), app),
+    'notes:chooseApp': async (): Promise<AppInfo | null> => {
+      const [app] = await Utils.openFileDialog({ ...appDialog(process.platform), canChooseFiles: true, canChooseDirectory: false, allowsMultipleSelection: false })
+      if (!app) return null
+      if (!isApp(app)) throw new Error(`${appName(app)} is not an app that opens files`)
+      return { path: app, name: appName(app) }
+    }
   }
 }

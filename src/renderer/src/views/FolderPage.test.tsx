@@ -385,6 +385,69 @@ it('deletes a file only after asking, and takes it out of the space', async () =
   expect(space.get()!.groups[0].modules).toEqual([])
 })
 
+it('opens a file with the app picked for its type, from then on also with a double-click, and back with the default', async () => {
+  const openNoteWith = vi.fn(() => Promise.resolve())
+  const openNoteFile = vi.fn(() => Promise.resolve())
+  const noteApps = vi.fn(() =>
+    Promise.resolve([
+      { path: '/Applications/Preview.app', name: 'Preview' },
+      { path: '/Applications/PDF Expert.app', name: 'PDF Expert' }
+    ])
+  )
+  Object.assign((window as unknown as { api: object }).api, { openNoteWith, openNoteFile, noteApps })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Slides', collapsed: false, modules: [{ id: 'x', kind: 'file', path: 'Spanish/Slides 1.pdf', w: 1, collapsed: false }] }]
+  })
+  const tile = host.querySelector<HTMLElement>('[title^="Slides 1.pdf"]')!
+  const menuItem = (text: string): HTMLElement | undefined =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === text)
+  const openWithMenu = async (): Promise<void> => {
+    act(() => {
+      tile.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
+    })
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === 'Open with…')!.click())
+    await settle()
+  }
+  await openWithMenu()
+  expect(noteApps).toHaveBeenCalledWith('Spanish/Slides 1.pdf')
+  expect(menuItem('The system’s app for it')).toBeDefined()
+  act(() => menuItem('PDF Expert')!.click())
+  expect(openNoteWith).toHaveBeenCalledWith('Spanish/Slides 1.pdf', '/Applications/PDF Expert.app')
+
+  act(() => {
+    tile.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  })
+  expect(openNoteWith).toHaveBeenCalledTimes(2)
+  expect(openNoteFile).not.toHaveBeenCalled()
+
+  await openWithMenu()
+  expect(document.body.textContent).toContain('.pdf files open with PDF Expert')
+  act(() => menuItem('The system’s app for it')!.click())
+  expect(openNoteFile).toHaveBeenCalledTimes(1)
+  act(() => {
+    tile.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  })
+  expect(openNoteFile).toHaveBeenCalledTimes(2)
+})
+
+it('opens a folder module in the file manager or another app from its Open with button', async () => {
+  const openNoteFile = vi.fn(() => Promise.resolve())
+  Object.assign((window as unknown as { api: object }).api, { openNoteFile, noteApps: () => Promise.resolve([]) })
+  await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'w', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }]
+  })
+  act(() => {
+    button('Open Week 1 with').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  })
+  await settle()
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === 'File Explorer')!.click())
+  expect(openNoteFile).toHaveBeenCalledWith('Spanish/Week 1')
+})
+
 it('takes a text out of the space from its right-click menu, asked first', async () => {
   const space = await withSpace({
     color: 'sky',

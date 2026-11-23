@@ -389,6 +389,12 @@ export type MenuCommand =
   | 'help'
 
 /** The main process's API, as `window.api` in the window (see bridge.ts and handlers.ts). */
+/** An app on this computer: where it is, and its name as shown. */
+export interface AppInfo {
+  path: string
+  name: string
+}
+
 export interface BrainSpaceApi {
   /** Where card images are served, see `mediaUrl`. */
   mediaBase(): Promise<string>
@@ -542,6 +548,12 @@ export interface BrainSpaceApi {
   saveNoteFile(folder: string, name: string, base64: string): Promise<string>
   /** Opens a file of the notes folder in the system's app for it. */
   openNoteFile(path: string): Promise<void>
+  /** The apps that can open a file or folder of the notes folder, the system's default first; only macOS lists them. */
+  noteApps(path: string): Promise<AppInfo[]>
+  /** Opens a file or folder of the notes folder with an app from `noteApps` or `chooseApp`. */
+  openNoteWith(path: string, app: string): Promise<void>
+  /** Asks for an app to open files with; null when cancelled. */
+  chooseApp(): Promise<AppInfo | null>
   /** The notes folder's folders and `.md` files. */
   noteTree(): Promise<NoteEntry[]>
   readNote(path: string): Promise<string>
