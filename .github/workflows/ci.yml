@@ -1,6 +1,6 @@
 # Typecheck, tests, the release build, its packages and a start check of the packaged app: on pull requests for Linux
 # x64, on a tag v*, a published release or a manual run for every system and architecture Electrobun supports.
-# A tag or a release additionally collects the packages into its GitHub release. A pull request that only changes
+# A tag or a release additionally attaches the packages to its GitHub release. A pull request that only changes
 # documentation skips the build. Branch protection requires the job Check, as its name is the same on every event.
 name: CI
 
@@ -50,9 +50,35 @@ jobs:
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
+  # a tag's release as a draft, so the builds can attach their packages straight to it; a release that exists
+  # already, such as a published one that started this run, is kept as it is
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: [self-hosted, Linux, X64]
+    container: debian:trixie-slim
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Install the GitHub CLI
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates gh
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            prerelease=()
+            [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$TAG" --draft --verify-tag --title "BrainSpace ${TAG#v}" --generate-notes "${prerelease[@]}"
+          fi
+
   build:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: [changes, draft]
+    # draft is skipped outside a tag
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.draft.result != 'failure' }}
     name: ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     # Linux x64 on the self-hosted runner, in a container; no container (an empty image) on the hosted runners
@@ -61,6 +87,9 @@ jobs:
       # an init process as PID 1 reaps the processes the start check and its tests kill
       options: --init
     timeout-minutes: 45
+    # for the upload to a tag's release; the checkout keeps no credentials, so only that step gets the token
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +112,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # pnpm version from packageManager in package.json
       - uses: pnpm/action-setup@v6
@@ -194,15 +225,19 @@ jobs:
               --platform ${{ matrix.os == 'macos' && 'darwin' || matrix.os == 'win' && 'win32' || 'linux' }} --arch ${{ matrix.arch }}
           done
 
-      # a pull request's packages are built and checked but not kept, as they would count against the artifact storage
-      - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
-        with:
-          name: packages-${{ matrix.os }}-${{ matrix.arch }}
-          path: dist/release/*
-          if-no-files-found: error
-          # counts against the account's storage; the release job has copied a tag's packages by then
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 3 || 1 }}
+      # straight to the release, not through an artifact, which would count against the account's artifact storage
+      - name: Attach packages to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! command -v gh > /dev/null; then
+            sudo=$(command -v sudo || true)
+            $sudo apt-get install -y --no-install-recommends gh
+          fi
+          gh release upload "$TAG" dist/release/* --clobber
 
   check:
     name: Check
@@ -222,40 +257,27 @@ jobs:
           [ "$CHANGES" = success ] || exit 1
           [ "$BUILD" = success ] || { [ "$CODE" = false ] && [ "$BUILD" = skipped ]; }
 
+  # publishes the draft once every system's packages are attached; a release published by hand stays as it is.
+  # GITHUB_TOKEN's events start no workflow, so publishing here does not build the release a second time.
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: [self-hosted, Linux, X64]
     container: debian:trixie-slim
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
       - name: Install the GitHub CLI
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates gh
 
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: packages-*
-          path: packages
-
-      - name: Create release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          mapfile -t files < <(find packages -type f | sort)
-          printf '%s\n' "${files[@]}"
-          dupes=$(printf '%s\n' "${files[@]}" | xargs -n1 basename | sort | uniq -d)
-          if [ -n "$dupes" ]; then
-            echo "::error::package names collide between architectures: $dupes"
-            exit 1
-          fi
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" "${files[@]}" --clobber
-          else
-            prerelease=()
-            [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
-            gh release create "$TAG" "${files[@]}" --verify-tag --title "BrainSpace ${TAG#v}" --generate-notes "${prerelease[@]}"
+          gh release view "$TAG" --json assets --jq '.assets[].name'
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then
+            gh release edit "$TAG" --draft=false
           fi
