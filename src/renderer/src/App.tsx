@@ -583,6 +583,7 @@ export function App() {
         reloadDecks={reload}
         onMoved={noteMoved}
         onDeleteDeck={askDelete}
+        onShareDeck={setSharing}
         onForgetAll={(list) => forgetMany(route.path, list)}
         onFavorite={(on) => favorite(route.path, on)}
       />

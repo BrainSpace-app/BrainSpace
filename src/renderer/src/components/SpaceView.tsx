@@ -26,7 +26,7 @@ import {
   X
 } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import type { DeckInfo } from '../../../shared/api'
+import { noteFileUrl, type DeckInfo } from '../../../shared/api'
 import { countContent, decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
 import { notesChanged } from '../noteSession'
 import { readImage, shrinkImage } from '../images'
@@ -253,6 +253,7 @@ export function SpaceView({
   onGraph = () => {},
   onCardsChanged = () => {},
   onDeleteDeck = () => {},
+  onShareDeck = () => {},
   onMoved = () => {},
   onOpenDeck,
   onStudy,
@@ -291,6 +292,8 @@ export function SpaceView({
   onCardsChanged?: () => void
   /** Asks to delete a deck, with its cards. */
   onDeleteDeck?: (deck: DeckInfo) => void
+  /** Saves a deck as a deck file, to take it out of the app. */
+  onShareDeck?: (deck: DeckInfo) => void
   /** A note, file or folder got a new path. */
   onMoved?: (from: string, to: string | null) => void
   onOpenDeck: (id: number) => void
@@ -388,8 +391,13 @@ export function SpaceView({
     draggable: true,
     onDragStart: (e: DragEvent<HTMLElement>): void => {
       e.stopPropagation()
-      e.dataTransfer.effectAllowed = 'move'
+      e.dataTransfer.effectAllowed = 'copyMove'
       e.dataTransfer.setData(CARRY, JSON.stringify(item))
+      // out of the window onto the desktop or into a folder: Chromium-based views (Windows) take a download URL;
+      // WebKit (macOS, Linux) does not, and "Show in folder" is the way there
+      if (item.kind === 'note' || item.kind === 'file') {
+        e.dataTransfer.setData('DownloadURL', `application/octet-stream:${item.path.split('/').at(-1)}:${noteFileUrl(item.path)}`)
+      }
     }
   })
   const landing = (key: string, land: (item: Carried) => Promise<void>) => ({
@@ -713,6 +721,7 @@ export function SpaceView({
               context.show(e, [
                 ['Open', () => onOpenDeck(deck.id)],
                 ['Study', () => onStudy(deck.id)],
+                ['Share as deck file (.bsdeck)…', () => onShareDeck(deck)],
                 ['Remove from the space', () => removeModule(m.id)],
                 ['Delete deck…', () => onDeleteDeck(deck), true]
               ])
