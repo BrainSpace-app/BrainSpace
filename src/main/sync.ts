@@ -372,7 +372,7 @@ export class SyncController {
   /** Sets the target up (a new one gets its format, and its keys when a password is given) and syncs for the first time. */
   async connect(input: SyncConnect): Promise<SyncConnected> {
     await this.secretsLoaded
-    if (this.config.target) throw new Error('Sync is already set up. Disconnect first.')
+    if (this.config.target) throw new Error('Sync is already set up. Stop syncing first.')
     const { target } = input.target.kind === 'folder' ? { target: input.target } : await this.inspect(input.target)
     if (target.kind === 'folder') mkdirSync(target.path, { recursive: true })
     const files = this.files(target)
