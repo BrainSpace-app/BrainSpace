@@ -337,7 +337,7 @@ export function App() {
   }, [])
 
   // the undo shortcut, set in the settings, takes back the newest change outside text fields (see undo.ts)
-  const [undoShortcut] = useSetting('undoShortcut', readShortcut)
+  const [undoShortcut, setUndoShortcut] = useSetting('undoShortcut', readShortcut)
   const undoKeys = useRef(undoShortcut)
   undoKeys.current = undoShortcut
   useEffect(
@@ -760,6 +760,8 @@ export function App() {
             initialSection={settingsSection}
             spaceDefaults={spaceDefaults}
             onSpaceDefaults={setSpaceDefaults}
+            undoShortcut={undoShortcut}
+            onUndoShortcut={setUndoShortcut}
             reload={reload}
             notify={notify}
           />

@@ -10,6 +10,8 @@ import { SyncSettings } from '../components/SyncSettings'
 import { SettingRow as Row, SettingsSection, SettingsSelect, SettingsSwitch } from '../components/SettingsFields'
 import { SpaceLookFields } from '../components/SpaceView'
 import { DEFAULT_SPACE_DEFAULTS, type SpaceDefaults } from '../../../shared/spaces'
+import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
+import { ShortcutInput } from '../components/ShortcutInput'
 import { ThemeGallery } from '../components/ThemeGallery'
 import { UpdateSettings } from '../components/UpdateSettings'
 import { Button } from '../components/shadcn/button'
@@ -39,7 +41,7 @@ const SECTIONS = [
 const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: 'Theme and interface preferences.',
   study: 'Shared study preferences. Configure daily limits and retention in each deck’s settings.',
-  spaces: 'What every folder’s space starts with, and how things move in a space.',
+  spaces: 'What every folder’s space starts with, how things move in a space, and how to take a change back.',
   sync: 'Keep your collection the same on all your devices.',
   integrations: 'Connect external AI assistants to your collection.',
   plugins: 'Plug-ins add features to BrainSpace. Each one is checked every time it loads, and one that crashes or breaks the app is turned off.',
@@ -55,6 +57,8 @@ export function Settings({
   initialSection = 'appearance',
   spaceDefaults = DEFAULT_SPACE_DEFAULTS,
   onSpaceDefaults = () => {},
+  undoShortcut = DEFAULT_UNDO_SHORTCUT,
+  onUndoShortcut = () => {},
   reload,
   notify
 }: {
@@ -65,6 +69,9 @@ export function Settings({
   onImportDeckFile: () => void
   spaceDefaults?: SpaceDefaults
   onSpaceDefaults?: (defaults: SpaceDefaults) => void
+  /** What undoes the last change outside text fields. */
+  undoShortcut?: string
+  onUndoShortcut?: (accelerator: string) => void
   onClose: () => void
   initialSection?: SettingsSectionId
   reload: () => Promise<void>
@@ -113,7 +120,7 @@ export function Settings({
           if (document.querySelector('.backdrop')) event.preventDefault()
         }}
         onEscapeKeyDown={(event) => {
-          if (document.querySelector('.backdrop')) event.preventDefault()
+          if (document.querySelector('.backdrop, [data-recording-shortcut]')) event.preventDefault()
         }}
         onCloseAutoFocus={(event) => {
           // This dialog is opened from application actions rather than a DialogTrigger.
@@ -243,6 +250,16 @@ export function Settings({
                 </Row>
                 <Row label="Playful" description="New modules pop in, and a space cheers when nothing is due or a to-do list is done.">
                   <SettingsSwitch checked={spaceDefaults.playful} onCheckedChange={(playful) => onSpaceDefaults({ ...spaceDefaults, playful })} />
+                </Row>
+              </SettingsSection>
+            )}
+            {section === 'spaces' && (
+              <SettingsSection title="Undo">
+                <Row
+                  label="Shortcut"
+                  description="Takes back the last change: in a space, a deleted or forgotten deck, an assistant’s change. In a text field it undoes the typing."
+                >
+                  <ShortcutInput label="Undo" value={undoShortcut} fallback={DEFAULT_UNDO_SHORTCUT} onChange={onUndoShortcut} />
                 </Row>
               </SettingsSection>
             )}
