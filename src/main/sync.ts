@@ -453,13 +453,13 @@ export class SyncController {
 
   private async run(): Promise<void> {
     await this.secretsLoaded
-    if (!this.transport) this.open()
-    if (!this.transport) return
     this.poked = false
     this.lastAttempt = this.clock()
     this.syncing = true
     this.tell()
     try {
+      if (!this.transport) this.open()
+      if (!this.transport) return
       const result = await this.syncOnce()
       this.error = null
       this.failures = 0

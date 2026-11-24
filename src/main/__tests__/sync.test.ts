@@ -381,6 +381,16 @@ describe('sync in the app', () => {
     expect(fronts(a)).toEqual(['offline'])
   })
 
+  it('shows an error instead of failing when the saved WebDAV address is not valid', async () => {
+    const a = device('a')
+    const webdav = { kind: 'webdav' as const, url: '', user: 'ada', password: 'webdav secret' }
+    a.service.setSetting(SYNC_SETTING, { device: 'd1', target: webdav, vault: null, lastSync: null })
+    const again = device('a', new MemorySecrets())
+    const status = await again.sync.now()
+    expect(status.state).toBe('error')
+    expect(status.error).toMatch(/address of the WebDAV folder/)
+  })
+
   it('keeps a copy of the database before the first sync, and no secrets in copies', async () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'mine', back: 'x', tags: '' })
