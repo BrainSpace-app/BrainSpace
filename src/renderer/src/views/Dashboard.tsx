@@ -16,7 +16,7 @@ import {
   type Block,
   type SectionId
 } from '../components/DashboardSection'
-import { FieldInput } from '../components/FieldInput'
+import { FieldInput } from '../components/FieldInput.lazy'
 import { readImage, shrinkImage } from '../images'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { DashboardNotes } from '../components/DashboardNotes'
