@@ -1227,6 +1227,13 @@ describe('card types', () => {
     expect(() => service.setCardVariants(card.id, [{ type: 'typed', question: '', answer: '' }])).toThrow(/empty/)
   })
 
+  it('leaves out a stored variant of a type this version does not know', () => {
+    const card = service.addCard({ deckId: 1, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    const stored = JSON.stringify([{ type: 'plugin', plugin: 'demo-cardtype', kind: 'colour', data: {} }, quiz, null])
+    store.connection().prepare('UPDATE cards SET variants = ? WHERE id = ?').run(stored, card.id)
+    expect(service.getCard(card.id).variants).toEqual([quiz])
+  })
+
   it("adds AI's types to the ones a card has by then, keeping changes made meanwhile", () => {
     const card = service.addCard({ deckId: 1, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
     // meanwhile, in the card editor: the quiz removed, a cloze added

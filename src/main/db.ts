@@ -1,7 +1,7 @@
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
-import type { Variant } from '../shared/cardTypes'
+import { VARIANT_TYPES, type Variant, type VariantType } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { readMemory, type GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
@@ -105,7 +105,9 @@ function readVariants(json: string | null): Variant[] {
   if (!json) return []
   try {
     const parsed = JSON.parse(json) as unknown
-    return Array.isArray(parsed) ? (parsed as Variant[]) : []
+    if (!Array.isArray(parsed)) return []
+    // a type this version does not know (written by another version) would crash the window
+    return parsed.filter((v) => VARIANT_TYPES.includes((v as { type?: unknown } | null)?.type as VariantType)) as Variant[]
   } catch {
     return []
   }
