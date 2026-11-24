@@ -76,7 +76,8 @@ const answers: Record<string, unknown> = {
   fsrsFit: { enabled: false, last: null },
   mcpStatus: { enabled: false, running: false, port: 1, url: '', error: null, token: '' },
   notesFolder: '/notes',
-  checkForUpdate: null
+  checkForUpdate: null,
+  appInfo: { version: '1.0.0', commit: null }
 }
 
 let host: HTMLElement

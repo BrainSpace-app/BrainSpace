@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { CalendarClock, Database, Palette, Plug, Puzzle, RefreshCw, X } from 'lucide-react'
-import type { DeckInfo } from '../../../shared/api'
+import type { AppInfo, DeckInfo } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DeckSelect } from '../components/DeckSelect'
@@ -63,6 +63,7 @@ export function Settings({
 }) {
   const [section, setSection] = useState<SettingsSectionId>(initialSection)
   const [importing, setImporting] = useState(false)
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
   const formats = usePluginFormats()
   const [importDeck, setImportDeck] = useState<number | null>(null)
   const intoDeck = importDeck ?? decks[0]?.id ?? null
@@ -79,6 +80,13 @@ export function Settings({
   const tabId = (id: SettingsSectionId): string => `${idPrefix}-tab-${id}`
   const panelId = (id: SettingsSectionId): string => `${idPrefix}-panel-${id}`
   const run = useRun(notify)
+
+  useEffect(() => {
+    window.api
+      .appInfo()
+      .then(setAppInfo)
+      .catch(() => {})
+  }, [])
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
     let next: number | null = null
@@ -152,6 +160,12 @@ export function Settings({
               ))}
             </div>
             <p className={styles.savedNote}>Changes save automatically</p>
+            {appInfo?.version && (
+              <p className={styles.version}>
+                BrainSpace {appInfo.version}
+                {appInfo.commit && ` (${appInfo.commit})`}
+              </p>
+            )}
           </div>
           <div className={styles.content} key={section} role="tabpanel" id={panelId(section)} aria-labelledby={tabId(section)}>
             <div className={styles.pageHeading}>

@@ -385,6 +385,8 @@ export interface BrainSpaceApi {
   openExternal(url: string): Promise<void>
   /** Compares the app's version with the latest release's; null when up to date, when the update can wait, or when the check could not be made. */
   checkForUpdate(): Promise<UpdateInfo | null>
+  /** The running app's version, and the git commit of the source when started with `pnpm dev` (otherwise null). */
+  appInfo(): Promise<AppInfo>
   decks(): Promise<DeckInfo[]>
   /** The ids of the decks studied last, newest first. */
   recentDecks(): Promise<number[]>
@@ -623,6 +625,11 @@ export interface BrainSpaceApi {
 }
 
 /** A newer release the user should not skip: one with breaking changes or a security fix. */
+export interface AppInfo {
+  version: string
+  commit: string | null
+}
+
 export interface UpdateInfo {
   version: string
   /** The release's page, where the packages are. */

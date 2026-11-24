@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { BrainSpaceApi } from '../../../shared/api'
+import type { AppInfo, BrainSpaceApi } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, type Appearance } from '../appearance'
 import { Dialog, DialogContent, DialogTitle } from '../components/shadcn/dialog'
 import { registrationsFor, registry } from '../plugins/registry'
@@ -16,6 +16,7 @@ let opener: HTMLButtonElement
 const onClose = vi.fn()
 const onChange = vi.fn()
 const exportAll = vi.fn(() => Promise.resolve(null))
+let appInfo: AppInfo = { version: '1.2.3', commit: null }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -24,6 +25,7 @@ beforeEach(() => {
     notesFolder: () => Promise.resolve('/Notes'),
     exportCsv: exportAll,
     plugins: () => Promise.resolve([]),
+    appInfo: () => Promise.resolve(appInfo),
     onPluginsChanged: () => () => {}
   } as Partial<BrainSpaceApi> as BrainSpaceApi
   opener = document.createElement('button')
@@ -150,6 +152,7 @@ it('preserves a custom sidebar width until a preset is selected with the keyboar
 it('persists the scheduling switch and displays the resulting status', async () => {
   const setEnabled = vi.fn((enabled: boolean) => Promise.resolve({ enabled, last: null }))
   window.api = {
+    appInfo: () => Promise.resolve(appInfo),
     fsrsFit: () => Promise.resolve({ enabled: false, last: null }),
     setFsrsFitEnabled: setEnabled
   } as Partial<BrainSpaceApi> as BrainSpaceApi
@@ -226,4 +229,17 @@ it('dismisses on Escape even when focus is on document.body', async () => {
   document.body.focus()
   act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
   expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('shows the app version, with the git commit when the main process gives one', async () => {
+  await show()
+  const sidebar = document.querySelector('[role="tablist"]')!.parentElement!
+  expect(sidebar.textContent).toContain('BrainSpace 1.2.3')
+  expect(sidebar.textContent).not.toContain('(')
+  act(() => root.unmount())
+  root = createRoot(host)
+  appInfo = { version: '1.2.3', commit: 'abc1234' }
+  await show()
+  expect(document.querySelector('[role="tablist"]')!.parentElement!.textContent).toContain('BrainSpace 1.2.3 (abc1234)')
+  appInfo = { version: '1.2.3', commit: null }
 })

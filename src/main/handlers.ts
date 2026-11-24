@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
+import type { AppInfo, DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
 import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
@@ -101,6 +101,17 @@ async function appVersion(): Promise<string> {
   }
 }
 
+/** The short git commit of the source `pnpm dev` runs, null elsewhere (the packaged app has no checkout). */
+function devCommit(): Promise<string | null> {
+  const project = process.env.BRAINSPACE_PROJECT_DIR
+  if (!project) return Promise.resolve(null)
+  return new Promise((resolve) =>
+    execFile('git', ['-C', project, 'rev-parse', '--short', 'HEAD'], { timeout: 5_000 }, (error, out) =>
+      resolve(error ? null : out.trim() || null)
+    )
+  )
+}
+
 /** One file with one of these extensions, or null when cancelled. */
 async function chooseFile(extensions: string[]): Promise<string | null> {
   const [file] = await Utils.openFileDialog({
@@ -149,6 +160,8 @@ export function createHandlers(
     const current = await appVersion()
     return current ? checkForUpdateIfOn(current, service) : null
   })
+
+  handle('app:info', async (): Promise<AppInfo> => ({ version: await appVersion(), commit: await devCommit() }))
 
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
