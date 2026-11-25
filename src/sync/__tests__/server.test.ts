@@ -6,7 +6,7 @@ import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { createVault, EncryptedCodec, readKeyPair, recoveryKey, unlockVault } from '../crypto'
 import { SyncEngine } from '../engine'
-import { account, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, share, SignedOutError, startSignIn, unshare, type Tokens } from '../server'
+import { account, endSession, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unshare, type Tokens } from '../server'
 import type { SyncMedia } from '../transport'
 import { available, fillInSignIn, startTestServer, type TestServer } from './serverHarness'
 
@@ -20,12 +20,14 @@ let now: number
 let closers: (() => void)[]
 
 /** Signs in as the app does, filling in the server's own form; the device names itself `test <name>`. */
-async function signIn(name: string, password: string): Promise<Tokens> {
-  const flow = await startSignIn(url, REDIRECT, fetch, `test ${name}`)
+async function signIn(name: string, password: string, device = `test ${name}`): Promise<Tokens> {
+  const flow = await startSignIn(url, REDIRECT, fetch, device)
   const back = await fillInSignIn(flow.page, name, password)
   expect(back.searchParams.get('state')).toBe(flow.state)
   return flow.finish(back.searchParams.get('code')!)
 }
+
+const listSessions = async (client: ServerClient) => (await sessions(client)) ?? []
 
 interface Device {
   user: string
@@ -134,14 +136,13 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     // an access token that has run out is renewed with the refresh token
     const tokens = await signIn('bob', 'password of bob')
     // the sign-in named the device, and a renewal renames it again
-    const sessions = async (client: ServerClient) => (await client.json<{ id: string; name: string; current: boolean }[]>('GET', '/sessions')) ?? []
-    const before = await sessions(new ServerClient({ url, tokens, onTokens: () => {} }))
+    const before = await listSessions(new ServerClient({ url, tokens, onTokens: () => {} }))
     expect(before.find((s) => s.current)?.name).toBe('test bob')
     const renewed: Tokens[] = []
     const client = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, deviceName: 'renamed device', onTokens: (t) => renewed.push(t) })
     expect((await account(client)).name).toBe('bob')
     expect(renewed).toHaveLength(1)
-    expect((await sessions(client)).find((s) => s.current)?.name).toBe('renamed device')
+    expect((await listSessions(client)).find((s) => s.current)?.name).toBe('renamed device')
     // right after, the same refresh token works once more, for an answer that got lost, in place of the first renewal
     const retry = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, onTokens: () => {} })
     expect((await account(retry)).name).toBe('bob')
@@ -225,6 +226,20 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     const again = await device('s-ada-2', 'ada')
     await again.sync()
     expect(fronts(again, 'Shared biology')).toEqual(fronts(ada, 'Shared biology'))
+  })
+
+  it('lists the account’s sign-ins and ends one of them', async () => {
+    const first = await signIn('eve', 'password of eve', 'first of this test')
+    await signIn('eve', 'password of eve', 'second of this test')
+    const client = new ServerClient({ url, tokens: await signIn('eve', 'password of eve', 'third of this test'), onTokens: () => {} })
+    const list = await listSessions(client)
+    expect(list.find((s) => s.current)?.name).toBe('third of this test')
+    const other = list.find((s) => s.name === 'first of this test')!
+    expect(other.current).toBe(false)
+    await endSession(client, other.id)
+    expect((await listSessions(client)).some((s) => s.id === other.id)).toBe(false)
+    // the ended sign-in's tokens no longer work
+    await expect(account(new ServerClient({ url, tokens: first, onTokens: () => {} }))).rejects.toBeInstanceOf(SignedOutError)
   })
 
   it('tells a listening device at once that something changed', async () => {

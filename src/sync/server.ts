@@ -234,11 +234,40 @@ async function problem(response: Response): Promise<Error> {
 
 export interface Account {
   name: string
+  email: string
   usedBytes: number
   quotaBytes: number
 }
 
 export const account = async (client: ServerClient): Promise<Account> => (await client.json<Account>('GET', '/me'))!
+
+// --- the account's sign-ins (feature `sessions`) ---
+
+/** One sign-in of the account on the server. */
+export interface Session {
+  id: string
+  /** The `device_name` the app sent, empty when it sent none. */
+  name: string
+  createdAt: string | null
+  lastUsedAt: string | null
+  /** When the sign-in ends however often it is renewed. */
+  endsAt: string
+  /** The sign-in this request comes from. */
+  current: boolean
+}
+
+/** The account's sign-ins, the most recently used first. */
+export const sessions = async (client: ServerClient): Promise<Session[]> => (await client.json<Session[]>('GET', '/sessions')) ?? []
+
+/** Ends one sign-in of the account, e.g. of a lost device; its tokens stop working. */
+export const endSession = async (client: ServerClient, id: string): Promise<void> => {
+  await client.json('DELETE', `/sessions/${encodeURIComponent(id)}`, undefined, [404])
+}
+
+/** Ends every sign-in of the account, this one too (feature `logout-all`). */
+export const logoutAll = async (client: ServerClient): Promise<void> => {
+  await client.json('POST', '/logout/all')
+}
 
 // --- the user's keys and the documents' keys ---
 

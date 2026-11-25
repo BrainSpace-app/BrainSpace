@@ -3,12 +3,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
-import type { SyncConnect, SyncConnected, SyncInspect, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncShare, SyncStatus, SyncTarget } from '../shared/sync'
+import type { SyncConnect, SyncConnected, SyncInspect, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, fingerprint, openWithVault, readKeyPair, recoveryKey, sealWithVault, unlockVault } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
-import { account, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, share, startSignIn, tooOld, unshare, type Tokens } from '../sync/server'
+import { account, endSession, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, tooOld, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
@@ -815,13 +815,32 @@ export class SyncController {
 
   /** Looks another user up before sharing with them. */
   async sharePerson(name: string): Promise<SyncPerson> {
-    await this.open('server')
-    const side = this.live.server.server
-    if (!side) throw new Error(NO_SERVER)
+    const side = await this.serverSide()
     if (name.trim().toLowerCase() === side.user) throw new Error('That is you.')
     const person = await lookUp(side.client, name)
     const pinned = this.config.server?.pins?.[person.name]
     return { name: person.name, fingerprint: person.fingerprint, previous: pinned && pinned !== person.publicKey ? await fingerprint(pinned) : null }
+  }
+
+  /** The open connection to the sync server. */
+  private async serverSide(): Promise<ServerSide> {
+    if (!this.config.server) throw new Error(NO_SERVER)
+    await this.open('server')
+    const side = this.live.server.server
+    if (!side) throw new Error(this.live.server.error ?? NO_SERVER)
+    return side
+  }
+
+  /** The account's sign-ins on the sync server, the most recently used first. */
+  async serverSessions(): Promise<SyncSession[]> {
+    return sessions((await this.serverSide()).client)
+  }
+
+  /** Ends one sign-in of the account, e.g. of a lost device; returns the rest. */
+  async endServerSession(id: string): Promise<SyncSession[]> {
+    const side = await this.serverSide()
+    await endSession(side.client, id)
+    return sessions(side.client)
   }
 
   private pin(name: string, publicKey: string): void {

@@ -206,6 +206,8 @@ export function createHandlers(
   handle('sync:sharePerson', (name: string) => sync.sharePerson(name))
   handle('sync:share', (deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string) => sync.share(deckId, name, role, confirmed))
   handle('sync:unshare', (deckId: number, name: string) => sync.unshare(deckId, name))
+  handle('sync:sessions', () => sync.serverSessions())
+  handle('sync:endSession', (id: string) => sync.endServerSession(id))
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:uiSources', () => plugins.uiSources())

@@ -106,3 +106,18 @@ export interface SyncPerson {
   /** The code of the key this device knew for them before, when the server now gives another one. */
   previous: string | null
 }
+
+/** One of the account's sign-ins on the sync server (feature `sessions`). */
+export interface SyncSession {
+  id: string
+  /** The device name the app sent, empty when it sent none. */
+  name: string
+  /** ISO date, null for a sign-in from before the server noted it. */
+  createdAt: string | null
+  /** ISO date, noted at most every 5 minutes. */
+  lastUsedAt: string | null
+  /** When the sign-in ends however often it is renewed. */
+  endsAt: string
+  /** The sign-in the asking device is on. */
+  current: boolean
+}

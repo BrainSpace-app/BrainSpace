@@ -1,7 +1,7 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
-import type { SyncConnect, SyncConnected, SyncInspect, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncShare, SyncStatus, SyncTarget } from './sync'
+import type { SyncConnect, SyncConnected, SyncInspect, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncTarget } from './sync'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -552,6 +552,10 @@ export interface BrainSpaceApi {
   syncShare(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string): Promise<SyncShare>
   /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
   syncUnshare(deckId: number, name: string): Promise<SyncShare>
+  /** The account's sign-ins on the sync server, the most recently used first. */
+  syncSessions(): Promise<SyncSession[]>
+  /** Ends one sign-in of the account, e.g. of a lost device; returns the rest. */
+  syncEndSession(id: string): Promise<SyncSession[]>
   /** Called when the sync's status changes. Returns the unsubscribe function. */
   onSyncStatus(handler: (status: SyncStatus) => void): () => void
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */

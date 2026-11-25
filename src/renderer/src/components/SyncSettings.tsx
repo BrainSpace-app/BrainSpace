@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
-import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncPlace, type SyncPlaceStatus, type SyncServerInfo, type SyncStatus } from '../../../shared/sync'
+import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncPlace, type SyncPlaceStatus, type SyncServerInfo, type SyncSession, type SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -20,6 +20,7 @@ const UNENCRYPTED =
 const PASSWORD_HINT = `At least ${MIN_SYNC_PASSWORD} characters. A few unrelated words are easy to remember and hard to guess.`
 
 const time = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 /** What is asked for after each start on a device without a keychain. */
 const askedAfterStart = (status: Pick<SyncPlaceStatus, 'encrypted' | 'target'>): string =>
@@ -265,6 +266,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             Sync now
           </Button>
         </SettingRow>
+        {place === 'server' && status.target?.kind === 'server' && <SignIns notify={notify} />}
         {status.error && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.error}</AlertDescription>
@@ -566,5 +568,44 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         </>
       )}
     </SettingsSection>
+  )
+}
+
+/** The account's sign-ins on the sync server: each device with when it began and was last used, and how to end one. */
+function SignIns({ notify }: { notify: Notify }) {
+  const [list, setList] = useState<SyncSession[] | null>(null)
+  const run = useRun(notify)
+  useEffect(() => {
+    void run(async () => setList(await window.api.syncSessions()))
+  }, [run])
+  if (!list) return null
+  return (
+    <SettingRow label="Sign-ins">
+      <ul className={styles.sessions}>
+        {list.map((s) => (
+          <li key={s.id} className={styles.session}>
+            <span className={styles.sessionInfo}>
+              <span>{s.name || 'Unnamed device'}</span>
+              {s.current && <span className={styles.current}>This device</span>}
+              <span className="muted small">
+                began {s.createdAt ? when(s.createdAt) : 'a while ago'}, last used {s.lastUsedAt ? when(s.lastUsedAt) : 'a while ago'}
+              </span>
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void run(async () => {
+                  setList(await window.api.syncEndSession(s.id))
+                  notify(s.current ? 'This device was signed out. Disconnect and sign in again to sync with the server.' : `Signed out ${s.name || 'that device'}.`)
+                })
+              }
+            >
+              Sign out
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </SettingRow>
   )
 }
