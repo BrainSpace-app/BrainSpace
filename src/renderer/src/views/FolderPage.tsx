@@ -5,12 +5,14 @@ import { contentTree, countContent, findFolderNode, type ContentNode } from '../
 import { noteName, type NoteEntry } from '../../../shared/notes'
 import type { PdfFile } from '../../../shared/pdfs'
 import { QueueCounts, QueueCountsHeader } from '../components/CountChips'
+import { FileIcon } from '../components/FileIcon'
 import { FolderStats } from '../components/FolderStats'
 import { SpaceView } from '../components/SpaceView'
 import { NamedIcon } from '../components/SpaceIcon'
 import { Button } from '../components/shadcn/button'
 import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
+import { isAttachmentPath } from '../dragItem'
 import type { Notify } from '../util'
 import { DeckIcon } from '../components/ui'
 import { onNotesMaybeChanged, unlessSame } from '../noteSession'
@@ -23,7 +25,9 @@ interface Line {
 }
 
 const flatten = (nodes: readonly ContentNode[], depth = 0): Line[] =>
-  nodes.flatMap((node): Line[] => (node.kind === 'note' || node.kind === 'pdf' ? [{ node, depth }] : [{ node, depth }, ...flatten(node.children, depth + 1)]))
+  nodes.flatMap((node): Line[] =>
+    node.kind === 'deck' || node.kind === 'folder' ? [{ node, depth }, ...flatten(node.children, depth + 1)] : [{ node, depth }]
+  )
 
 /** The page of a folder: everything in it, decks, notes and folders below it, as one tree. */
 export function FolderPage({
@@ -100,6 +104,7 @@ export function FolderPage({
 }) {
   const [notes, setNotes] = useState<NoteEntry[] | null>(null)
   const [pdfs, setPdfs] = useState<PdfFile[]>([])
+  const [otherFiles, setOtherFiles] = useState<{ path: string; name: string; bytes: number }[]>([])
   const reload = useCallback(() => {
     void window.api.noteTree().then(
       (tree) => setNotes(unlessSame<NoteEntry[] | null>(tree)),
@@ -109,13 +114,17 @@ export function FolderPage({
       (list) => setPdfs(unlessSame<PdfFile[]>(list)),
       () => setPdfs([])
     )
+    void window.api.noteFiles?.('').then(
+      (list) => setOtherFiles(unlessSame(list.filter((f) => !isAttachmentPath(f.path)))),
+      () => setOtherFiles([])
+    )
   }, [])
   useEffect(() => {
     reload()
     return onNotesMaybeChanged(reload)
   }, [reload])
 
-  const folder = notes && findFolderNode(contentTree(decks, notes, pdfs), path)
+  const folder = notes && findFolderNode(contentTree(decks, notes, pdfs, otherFiles), path)
   const name = noteName(path.split('/').at(-1) ?? path)
   if (!folder) {
     return (
@@ -137,6 +146,7 @@ export function FolderPage({
     counts.decks ? plural(counts.decks, 'deck') : '',
     counts.notes ? plural(counts.notes, 'note') : '',
     counts.pdfs ? plural(counts.pdfs, 'PDF') : '',
+    counts.files ? plural(counts.files, 'file') : '',
     counts.folders ? plural(counts.folders, 'folder') : ''
   ].filter(Boolean)
   const lines = flatten(folder.children)
@@ -210,7 +220,9 @@ export function FolderPage({
                   ? onOpenNote(node.entry.path)
                   : node.kind === 'pdf'
                     ? onOpenPdf?.(node.entry.path)
-                    : onOpenFolder(node.entry.path)
+                    : node.kind === 'file'
+                      ? void window.api.openNoteFile?.(node.entry.path)
+                      : onOpenFolder(node.entry.path)
             return (
               <button key={key} type="button" role="treeitem" className={styles.row} style={{ paddingLeft: 12 + depth * 22 }} onClick={open}>
                 <span className={styles.icon}>
@@ -220,6 +232,8 @@ export function FolderPage({
                     <Folder />
                   ) : node.kind === 'pdf' ? (
                     <Presentation />
+                  ) : node.kind === 'file' ? (
+                    <FileIcon path={node.entry.path} />
                   ) : (
                     <FileText />
                   )}

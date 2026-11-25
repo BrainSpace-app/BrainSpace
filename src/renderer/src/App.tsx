@@ -429,7 +429,7 @@ export function App() {
   const noteMoved = (from: string, to: string | null): void => {
     if (favorites.some((path) => isWithin(path, from)))
       setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
-    if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => (m.kind === 'note' || m.kind === 'folder') && isWithin(m.path, from)))))
+    if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
       setSpaces((now) => relocateSpaces(now, from, to))
     followMove(from, to)
   }
@@ -695,6 +695,8 @@ export function App() {
           onDeleteSpace={setDeletingSpace}
           onUnspace={unspace}
           favoriteSpaces={shownFavorites}
+          onReorderFavorites={setFavorites}
+          onFavoriteSpace={favorite}
           onStudyDeck={(id) => go({ page: 'study', id })}
           onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
           onGraphFolder={(path, ids) => go({ page: 'graphFolder', path, ids })}

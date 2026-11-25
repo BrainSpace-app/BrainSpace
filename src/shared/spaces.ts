@@ -183,7 +183,7 @@ export function unsorted(space: Space, children: readonly ContentNode[], files: 
   const has = (test: (m: SpaceModule) => boolean): boolean => shown.some(test)
   const showsPath = (path: string): boolean => has((m) => 'path' in m && m.path === path)
   const content = children.flatMap((n): SpaceModuleKind[] => {
-    if (n.kind === 'pdf') return []
+    if (n.kind === 'pdf' || n.kind === 'file') return []
     if (n.kind === 'deck') return has((m) => m.kind === 'deck' && m.deckId === n.deck.id) ? [] : [{ kind: 'deck', deckId: n.deck.id }]
     return showsPath(n.entry.path) ? [] : [{ kind: n.kind, path: n.entry.path }]
   })

@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setMediaBase, type BrainSpaceApi, type DeckInfo } from '../../../shared/api'
 import { allNotes, isWithin, linkedNote, linkTargets, movedPath, NOTE_EXTENSION, noteName, parentPath, relink, type NoteEntry } from '../../../shared/notes'
+import { CARRY_TYPE } from '../dragItem'
 import { Note } from '../views/Note'
 import { ignoreSelectionChange } from './codeMirrorTesting'
 import { ContentTree } from './ContentTree'
@@ -14,6 +15,7 @@ ignoreSelectionChange()
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let files: Map<string, string>
+let otherFiles: Map<string, string>
 let folders: Set<string>
 let decks: DeckInfo[]
 let moves: [number, number | null][]
@@ -51,6 +53,7 @@ const join = (folder: string, name: string): string => (folder ? `${folder}/${na
 function relocate(from: string, to: string): string {
   const before = allNotes(tree(''))
   files = new Map([...files].map(([p, text]) => [movedPath(p, from, to), relink(text, before, (path) => movedPath(path, from, to))]))
+  otherFiles = new Map([...otherFiles].map(([p, data]) => [movedPath(p, from, to), data]))
   folders = new Set([...folders].map((p) => movedPath(p, from, to)))
   decks = decks.map((d) => (d.folderPath && isWithin(d.folderPath, from) ? { ...d, folderPath: movedPath(d.folderPath, from, to) } : d))
   return to
@@ -65,11 +68,22 @@ beforeEach(() => {
     ['Spanish/Nouns.md', ''],
     ['Inbox.md', '']
   ])
+  otherFiles = new Map()
   decks = [makeDeck(1, 'Cells'), makeDeck(2, 'Mitosis', 1), makeDeck(3, 'Organs', 1)]
   moves = []
   let nextId = 4
   const api: Partial<BrainSpaceApi> = {
     noteTree: () => Promise.resolve(tree('')),
+    noteFiles: () =>
+      Promise.resolve([...otherFiles.keys()].map((path) => ({ path, name: path.split('/').at(-1)!, bytes: 10 }))),
+    noteFileIcons: () => Promise.resolve({}),
+    openNoteFile: vi.fn(() => Promise.resolve()),
+    saveNoteFile: (folder, name, base64) => {
+      const path = join(folder, name)
+      if (name.toLowerCase().endsWith(NOTE_EXTENSION)) files.set(path, atob(base64))
+      else otherFiles.set(path, base64)
+      return Promise.resolve(path)
+    },
     readNote: (path) => Promise.resolve(files.get(path)!),
     writeNote: (path, text) => Promise.resolve(void files.set(path, text)),
     createNote: (folder, name) => {
@@ -150,9 +164,27 @@ const key = (target: Element, k: string): void => {
   })
 }
 
-const drag = (target: Element, type: 'dragstart' | 'dragover' | 'drop'): void => {
+const drag = (
+  target: Element,
+  type: 'dragstart' | 'dragover' | 'drop',
+  extra: Partial<{ types: string[]; files: File[]; data: Record<string, string> }> = {}
+): void => {
+  const store: Record<string, string> = { ...(extra.data ?? {}) }
   const event = new Event(type, { bubbles: true, cancelable: true })
-  Object.assign(event, { dataTransfer: { effectAllowed: '', dropEffect: '', setData: () => {} } })
+  const filesList = extra.files ?? []
+  Object.assign(event, {
+    dataTransfer: {
+      effectAllowed: '',
+      dropEffect: '',
+      types: extra.types ?? (filesList.length ? ['Files'] : Object.keys(store)),
+      files: filesList,
+      items: filesList.map((file) => ({ kind: 'file', getAsFile: () => file, webkitGetAsEntry: () => null })),
+      setData: (k: string, v: string) => {
+        store[k] = v
+      },
+      getData: (k: string) => store[k] ?? ''
+    }
+  })
   act(() => {
     target.dispatchEvent(event)
   })
@@ -343,6 +375,61 @@ describe('ContentTree', () => {
     drag(row('Cells'), 'drop')
     await settle()
     expect(moves).toEqual([])
+  })
+
+  it('drops external files into a folder, onto a child item inside a folder, and into Contents', async () => {
+    await showTree()
+    const slides = new File(['hello'], 'Slides.pptx', { type: 'application/octet-stream' })
+    drag(row('Spanish'), 'dragover', { files: [slides] })
+    expect(row('Spanish').className).toContain('dropInto')
+    drag(row('Spanish'), 'drop', { files: [slides] })
+    await vi.waitFor(() => expect(otherFiles.has('Spanish/Slides.pptx')).toBe(true))
+    await settle()
+    expect(row('Spanish').getAttribute('aria-expanded')).toBe('true')
+    expect(rows()).toContain('Slides.pptx')
+
+    const note = new File(['# Plan'], 'Plan.md', { type: 'text/markdown' })
+    drag(row('Verbs'), 'dragover', { files: [note] })
+    expect(row('Spanish').className).toContain('dropInto')
+    drag(row('Verbs'), 'drop', { files: [note] })
+    await vi.waitFor(() => expect(files.has('Spanish/Plan.md')).toBe(true))
+    await settle()
+    expect(rows()).toContain('Plan')
+
+    const topFile = new File(['top'], 'Syllabus.txt', { type: 'text/plain' })
+    drag(contents(), 'dragover', { files: [topFile] })
+    drag(contents(), 'drop', { files: [topFile] })
+    await vi.waitFor(() => expect(otherFiles.has('Syllabus.txt')).toBe(true))
+    await settle()
+    expect(rows()).toContain('Syllabus.txt')
+  })
+
+  it('resolves drops onto a child item inside a folder to that parent folder, and onto a top-level item to root', async () => {
+    await showTree()
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Expand Spanish"]')!.click())
+    drag(row('Cells'), 'dragstart')
+    drag(row('Verbs'), 'dragover')
+    expect(row('Spanish').className).toContain('dropInto')
+    drag(row('Verbs'), 'drop')
+    await settle()
+    expect(decks.find((d) => d.id === 1)?.folderPath).toBe('Spanish')
+
+    drag(row('Cells'), 'dragstart')
+    drag(row('Inbox'), 'dragover')
+    drag(row('Inbox'), 'drop')
+    await settle()
+    expect(decks.find((d) => d.id === 1)?.folderPath).toBeNull()
+  })
+
+  it('accepts carried items dragged in from outside the tree (e.g. a Space)', async () => {
+    await showTree()
+    const payload = JSON.stringify({ kind: 'note', path: 'Inbox.md' })
+    drag(row('Spanish'), 'dragover', { types: [CARRY_TYPE] })
+    expect(row('Spanish').className).toContain('dropInto')
+    drag(row('Spanish'), 'drop', { types: [CARRY_TYPE], data: { [CARRY_TYPE]: payload } })
+    await settle()
+    expect(files.has('Spanish/Inbox.md')).toBe(true)
+    expect(files.has('Inbox.md')).toBe(false)
   })
 
   it('navigates and expands with keyboard arrows', async () => {

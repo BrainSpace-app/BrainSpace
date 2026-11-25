@@ -38,6 +38,8 @@ async function readFolder(entry: FileSystemDirectoryEntry): Promise<DroppedFolde
 export async function readDropped(items: readonly { file: File | null; entry: FileSystemEntry | null }[]): Promise<Dropped[]> {
   const out: Dropped[] = []
   for (const { file, entry } of items) {
+    const name = entry?.name ?? file?.name ?? ''
+    if (name.startsWith('.')) continue
     if (entry?.isDirectory) out.push(await readFolder(entry as FileSystemDirectoryEntry))
     else if (file) out.push({ kind: 'file', name: file.name, file })
   }

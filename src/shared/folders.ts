@@ -1,12 +1,19 @@
 import type { CardProgress, Counts, DeckInfo } from './api'
 import { parentPath, type NoteEntry, type NoteFile, type NoteFolder } from './notes'
-import type { PdfFile } from './pdfs'
+import { isPdfPath, type PdfFile } from './pdfs'
+
+export interface TreeFile {
+  kind: 'file'
+  path: string
+  name: string
+}
 
 export type ContentNode =
   | { kind: 'deck'; deck: DeckInfo; children: ContentNode[] }
   | { kind: 'folder'; entry: NoteFolder; children: ContentNode[] }
   | { kind: 'note'; entry: NoteFile }
   | { kind: 'pdf'; entry: PdfFile }
+  | { kind: 'file'; entry: TreeFile }
 
 export function findFolder(entries: readonly NoteEntry[], path: string): NoteFolder | undefined {
   for (const entry of entries) {
@@ -23,22 +30,27 @@ const noteNodes = (entries: readonly NoteEntry[]): ContentNode[] =>
     entry.kind === 'folder' ? { kind: 'folder', entry, children: noteNodes(entry.children) } : { kind: 'note', entry }
   )
 
-const GROUP = { deck: 0, folder: 1, note: 2, pdf: 3 } as const
+const GROUP = { deck: 0, folder: 1, note: 2, pdf: 3, file: 4 } as const
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const nameOf = (node: ContentNode): string => (node.kind === 'deck' ? node.deck.name : node.entry.name)
 
-/** Decks, then folders, then notes, then PDFs, each group by name (case-blind, "2" before "10"), at every level. */
+/** Decks, then folders, then notes, then PDFs, then other files, each group by name (case-blind, "2" before "10"), at every level. */
 function arranged(nodes: ContentNode[]): ContentNode[] {
   return nodes
-    .map((node): ContentNode => (node.kind === 'note' || node.kind === 'pdf' ? node : { ...node, children: arranged(node.children) }))
+    .map((node): ContentNode => (node.kind === 'deck' || node.kind === 'folder' ? { ...node, children: arranged(node.children) } : node))
     .sort((a, b) => GROUP[a.kind] - GROUP[b.kind] || byName.compare(nameOf(a), nameOf(b)))
 }
 
 /**
- * Shared folders, notes, PDFs and decks in one tree. Filed decks keep their study subdecks;
+ * Shared folders, notes, PDFs, other files and decks in one tree. Filed decks keep their study subdecks;
  * unfiled decks stay at the top. Missing folders never hide their decks.
  */
-export function contentTree(decks: readonly DeckInfo[], notes: readonly NoteEntry[], pdfs: readonly PdfFile[] = []): ContentNode[] {
+export function contentTree(
+  decks: readonly DeckInfo[],
+  notes: readonly NoteEntry[],
+  pdfs: readonly PdfFile[] = [],
+  files: readonly { path: string; name: string }[] = []
+): ContentNode[] {
   const childrenOf = (parentId: number): ContentNode[] =>
     decks.filter((d) => d.parentId === parentId).map((deck) => ({ kind: 'deck', deck, children: childrenOf(deck.id) }))
   const top: ContentNode[] = decks
@@ -63,14 +75,25 @@ export function contentTree(decks: readonly DeckInfo[], notes: readonly NoteEntr
     return false
   })
   const topPdfs: ContentNode[] = []
+  const pdfPaths = new Set<string>()
   for (const pdf of pdfs) {
+    pdfPaths.add(pdf.path)
     const dir = parentPath(pdf.path)
     const folder = dir ? byPath.get(dir) : undefined
     const node: ContentNode = { kind: 'pdf', entry: pdf }
     if (folder) folder.children.push(node)
     else topPdfs.push(node)
   }
-  return arranged([...unfiled, ...folders, ...topPdfs])
+  const topFiles: ContentNode[] = []
+  for (const file of files) {
+    if (pdfPaths.has(file.path) || isPdfPath(file.path)) continue
+    const dir = parentPath(file.path)
+    const folder = dir ? byPath.get(dir) : undefined
+    const node: ContentNode = { kind: 'file', entry: { kind: 'file', path: file.path, name: file.name } }
+    if (folder) folder.children.push(node)
+    else topFiles.push(node)
+  }
+  return arranged([...unfiled, ...folders, ...topPdfs, ...topFiles])
 }
 
 /** The folder at `path` in a content tree, with the decks filed in it. */
@@ -89,6 +112,7 @@ export interface ContentCounts {
   notes: number
   folders: number
   pdfs?: number
+  files?: number
 }
 
 /** How many decks (subdecks too), notes and folders are below the nodes. */
@@ -97,6 +121,7 @@ export function countContent(nodes: readonly ContentNode[]): ContentCounts {
   for (const node of nodes) {
     if (node.kind === 'note') total.notes++
     else if (node.kind === 'pdf') total.pdfs = (total.pdfs ?? 0) + 1
+    else if (node.kind === 'file') total.files = (total.files ?? 0) + 1
     else {
       total[node.kind === 'deck' ? 'decks' : 'folders']++
       const inner = countContent(node.children)
@@ -104,6 +129,7 @@ export function countContent(nodes: readonly ContentNode[]): ContentCounts {
       total.notes += inner.notes
       total.folders += inner.folders
       if (inner.pdfs) total.pdfs = (total.pdfs ?? 0) + inner.pdfs
+      if (inner.files) total.files = (total.files ?? 0) + inner.files
     }
   }
   return total
