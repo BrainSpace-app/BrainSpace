@@ -66,6 +66,7 @@ import { CardList } from './Cards'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
 import { FieldInput } from './FieldInput'
+import { fitRows } from './rowSpan'
 import { FolderStats, StatBar, StatCounts, StatTiles } from './FolderStats'
 import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
@@ -1576,6 +1577,7 @@ export function SpaceView({
                   return (
                     <div
                       key={m.id}
+                      ref={fitRows}
                       data-module={m.id}
                       {...(editing ? {} : moduleMoves(m))}
                       className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : '', editing ? '' : moduleMoves(m).className].join(' ')}
