@@ -1138,6 +1138,7 @@ describe('stat and action modules', () => {
     act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Forget & relearn')!.click())
     expect(onForgetAll).toHaveBeenCalledWith([started[0]])
   })
+})
 
 it('offers no empty description on a space, only on a plain folder', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [] })
