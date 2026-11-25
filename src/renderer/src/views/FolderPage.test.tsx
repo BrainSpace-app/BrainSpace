@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FILE_MANAGER_TITLE } from '../openWith'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -561,7 +562,7 @@ it('opens a folder module in the file manager or another app from its Open with 
     button('Open Week 1 with').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
   })
   await settle()
-  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === 'File Explorer')!.click())
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === FILE_MANAGER_TITLE)!.click())
   expect(openNoteFile).toHaveBeenCalledWith('Spanish/Week 1')
 })
 
@@ -682,7 +683,7 @@ describe('dropping into a space where the pointer is', () => {
     act(() => finish())
     await vi.waitFor(() => expect(space.get()!.groups[0].modules.map((m) => ('path' in m ? m.path : m.id))).toEqual(['a', 'b', 'Spanish/Week 3.pdf']))
     expect(space.get()!.groups[0].title).toBe('Week 3')
-    expect(host.querySelector('[role="progressbar"]')).toBeNull()
+    await vi.waitFor(() => expect(host.querySelector('[role="progressbar"]')).toBeNull())
   })
 
   it('takes something out of a folder onto the space, where it is dropped', async () => {
@@ -884,7 +885,7 @@ it('drags a picture of the space into a folder, where it becomes a file', async 
       week.dispatchEvent(event)
     })
   }
-  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', 'board.png', expect.any(String)))
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish/Week 1', 'board.png', expect.any(Blob)))
   await settle()
   expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['week'])
   vi.unstubAllGlobals()

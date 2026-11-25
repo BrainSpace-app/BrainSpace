@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { base64Of, countFiles, writeDropped, type Dropped, type Failed, type Writer } from './droppedFiles'
+import { countFiles, writeDropped, type Dropped, type Failed, type Writer } from './droppedFiles'
 
 const file = (name: string, text = name): Dropped => ({ kind: 'file', name, file: new File([text], name) })
 
@@ -19,20 +19,22 @@ const project: Dropped = {
 function fakeWriter(failFile?: string) {
   const written = new Map<string, string>()
   const folders: string[] = []
+  const existing: string[] = []
   const writer: Writer = {
     createFolder: (parent, name) => {
       if (name.includes(':')) return Promise.reject(new Error('A name cannot contain :'))
       const path = `${parent}/${name}`
+      if (folders.includes(path) || existing.includes(path)) return Promise.reject(new Error(`“${name}” already exists`))
       folders.push(path)
       return Promise.resolve(path)
     },
-    saveFile: (folder, name, base64) => {
-      if (name === failFile) return Promise.reject(new Error('disk full'))
-      written.set(`${folder}/${name}`, atob(base64))
-      return Promise.resolve(`${folder}/${name}`)
+    saveFile: async (folder, name, file) => {
+      if (name === failFile) throw new Error('disk full')
+      written.set(`${folder}/${name}`, await file.text())
+      return `${folder}/${name}`
     }
   }
-  return { writer, written, folders }
+  return { writer, written, folders, existing }
 }
 
 describe('writeDropped', () => {
@@ -56,6 +58,17 @@ describe('writeDropped', () => {
     expect(onFiles.mock.calls.reduce((n, [k]: number[]) => n + k, 0)).toBe(countFiles([project]))
   })
 
+  it('numbers a dropped folder whose name is taken, as files are numbered', async () => {
+    const { writer, written, folders, existing } = fakeWriter()
+    existing.push('Space/Exercise_2', 'Space/Exercise_2 2')
+    const failed: Failed[] = []
+    const made = await writeDropped({ kind: 'folder', name: 'Exercise_2', children: [file('a.h')] }, 'Space', writer, vi.fn(), failed)
+    expect(made).toBe('Space/Exercise_2 3')
+    expect(folders).toEqual(['Space/Exercise_2 3'])
+    expect([...written.keys()]).toEqual(['Space/Exercise_2 3/a.h'])
+    expect(failed).toEqual([])
+  })
+
   it('goes on past a file that cannot be written, and says which', async () => {
     const { writer, written } = fakeWriter('a.h')
     const failed: Failed[] = []
@@ -75,8 +88,4 @@ describe('writeDropped', () => {
 
 it('counts the files below dropped folders', () => {
   expect(countFiles([project, file('loose.txt')])).toBe(8)
-})
-
-it('encodes a file as base64', async () => {
-  expect(atob(await base64Of(new Blob(['Grüße'])))).toBe(String.fromCharCode(...new TextEncoder().encode('Grüße')))
 })

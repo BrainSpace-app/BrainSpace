@@ -55,7 +55,6 @@ it('finds folders by name or path, and opens their page', async () => {
         onForgetDeck={vi.fn()}
         onPrintDeck={vi.fn()}
         onShareDeck={vi.fn()}
-        onImportDeckFile={vi.fn()}
         activeNote={null}
         onOpenNote={vi.fn()}
         activeFolder={null}
@@ -110,7 +109,6 @@ it('shows Spaces and the favorite spaces at the top', () => {
         onForgetDeck={vi.fn()}
         onPrintDeck={vi.fn()}
         onShareDeck={vi.fn()}
-        onImportDeckFile={vi.fn()}
         activeNote={null}
         onOpenNote={vi.fn()}
         activeFolder={null}
@@ -159,7 +157,6 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
         onForgetDeck={vi.fn()}
         onPrintDeck={vi.fn()}
         onShareDeck={vi.fn()}
-        onImportDeckFile={vi.fn()}
         activeNote={null}
         onOpenNote={vi.fn()}
         activeFolder={null}
@@ -198,7 +195,7 @@ it('supports dropping files, moving items, reordering favorites, and pinning spa
   act(() => {
     favButtons[0].dispatchEvent(dropFile)
   })
-  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish', 'Lecture.pdf', expect.any(String)))
+  await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalledWith('Spanish', 'Lecture.pdf', pdf))
 
   const dropNote = new Event('drop', { bubbles: true, cancelable: true })
   const notePayload = JSON.stringify({ kind: 'note', path: 'Inbox.md' })

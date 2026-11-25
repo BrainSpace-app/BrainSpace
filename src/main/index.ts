@@ -84,7 +84,12 @@ const plugins = new PluginManager({
   mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
   runtime: process.execPath
 })
-const mediaServer = await startMediaServer(media, (path) => currentNotes(service, notesFolder).absolute(path), plugins)
+const mediaServer = await startMediaServer(
+  media,
+  (path) => currentNotes(service, notesFolder).absolute(path),
+  plugins,
+  (folder, name, body) => currentNotes(service, notesFolder).saveStream(folder, name, body)
+)
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
 const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id))
 // embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
@@ -94,6 +99,8 @@ setTimeout(() => graphMethods.prune(service), 10_000)
 const onMcpChange = (change: ExternalChange): void => {
   emit('data:changed')
   emit('mcp:changed', change)
+  // a deck it made below another one becomes a folder at once
+  void settleSubdecks()
 }
 // the database changed in another connection (a second BrainSpace serving the MCP tools, a script): the window
 // reloads, as its own changes and MCP's tell it themselves
@@ -111,7 +118,10 @@ const sync = new SyncController({
   backupDir: join(dataDir, 'backups'),
   secrets: systemSecrets(),
   emit: (status) => emit('sync:status', status),
-  changed: () => emit('data:changed')
+  changed: () => {
+    emit('data:changed')
+    void settleSubdecks()
+  }
 })
 
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
@@ -132,15 +142,26 @@ const takeOpenedFile = (): string | null => {
 // TODO(remove after v0.4): with Service.foldersFromSubdecks. How far the move from subdecks to folders is, for a
 // window that opens while it runs; null when there is none.
 let subdeckMigration: SubdeckMigrationProgress | null = null
-const migrateSubdecks = async (): Promise<void> => {
+let migrating: Promise<void> | null = null
+let backedUp = false
+/** Runs the move once at a time, and when asked again while it runs, waits for that run. */
+const migrateSubdecks = (): Promise<void> => (migrating ??= runMigration().finally(() => void (migrating = null)))
+/** After anything that can have made a subdeck (an import, a deck file, a synced change, an assistant): back to folders. */
+const settleSubdecks = async (): Promise<void> => {
+  if (service.hasSubdecks()) await migrateSubdecks()
+}
+const runMigration = async (): Promise<void> => {
   const report = (progress: SubdeckMigrationProgress): void => {
     subdeckMigration = progress.phase === 'done' ? null : progress
     emit('migration:progress', progress)
   }
   try {
     report({ phase: 'folders', done: 0, total: 0 })
-    mkdirSync(join(dataDir, 'backups'), { recursive: true })
-    await store.backup(join(dataDir, 'backups', `brainspace-before-folders-${Date.now()}.db`))
+    if (!backedUp) {
+      mkdirSync(join(dataDir, 'backups'), { recursive: true })
+      await store.backup(join(dataDir, 'backups', `brainspace-before-folders-${Date.now()}.db`))
+      backedUp = true
+    }
     const converted = await service.foldersFromSubdecks(currentNotes(service, notesFolder), report)
     console.log(`turned ${converted} decks with subdecks into folders`)
   } catch (error) {
@@ -169,6 +190,7 @@ const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
         if (!handler) return { ok: false, error: `Unknown request ${channel}` }
         try {
           const value = await (handler as (...a: unknown[]) => unknown)(...(fromWire(args) as unknown[]))
+          if (channel !== 'migration:progress') await settleSubdecks()
           return { ok: true, value: toWire(value) }
         } catch (e) {
           return { ok: false, error: e instanceof Error ? e.message : String(e) }

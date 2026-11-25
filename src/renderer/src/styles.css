@@ -263,7 +263,8 @@ button.chevron:hover:not(:disabled) { background: var(--border); color: var(--te
 .result:hover:not(:disabled) { background: var(--surface-2); }
 .result-text { display: grid; min-width: 0; }
 .result-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-foot { border-top: 1px solid var(--border); padding-top: 0.5333rem; }
+.sidebar-foot { border-top: 1px solid var(--border); padding-top: 0.5333rem; display: flex; gap: 0.2667rem; }
+.sidebar-foot .tree-row { flex: 1; min-width: 0; }
 .badge { background: var(--accent); color: var(--accent-text); border-radius: 66.6rem; font-size: 0.72rem; padding: 1px 0.5333rem; font-weight: 700; }
 .icon-button.small { width: 1.4667rem; height: 1.4667rem; border-radius: 0.4rem; }
 .icon-button.small svg { width: 0.9333rem; height: 0.9333rem; }

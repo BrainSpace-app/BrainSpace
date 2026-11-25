@@ -6,7 +6,7 @@ import { dialogFileTypes } from './fileDialog'
 import { Notes } from './notes'
 import { PdfAnnotations } from './pdfAnnotations'
 import { systemIcons } from './fileIcons'
-import { appName, appsFor, isApp, openWith } from './openWith'
+import { appName, appsFor, displayName, isApp, openWith } from './openWith'
 import { moveToTrash, putBack } from './trash'
 import type { AppInfo } from '../shared/api'
 import type { PdfAnnotationInput, PdfAnnotationPatch } from '../shared/pdfs'
@@ -20,9 +20,7 @@ const appDialog = (platform: NodeJS.Platform): { startingFolder: string; allowed
     ? { startingFolder: '/Applications', allowedFileTypes: 'app' }
     : platform === 'win32'
       ? { startingFolder: 'C:\\Program Files', allowedFileTypes: 'exe' }
-      : { startingFolder: '/usr/bin', allowedFileTypes: '*' }
-/** A dropped file comes through the window as text: 200 MB of it at most. */
-const MAX_DROPPED_BASE64 = Math.ceil((200 * 2 ** 20) / 3) * 4
+      : { startingFolder: '/usr/share/applications', allowedFileTypes: '*' }
 
 /** The notes folder as it is now: the one chosen in the notes view, else the default. */
 export const currentNotes = (service: Service, defaultFolder: string): Notes => {
@@ -107,10 +105,6 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       const files = chosen.filter((file) => file && statSync(file).isFile())
       return files.length ? notes().addFiles(folder, files) : []
     },
-    'notes:saveFile': (folder: string, name: string, base64: string) => {
-      if (base64.length > MAX_DROPPED_BASE64) throw new Error('This file is too large to drop in; use “Slides and files…” instead')
-      return notes().saveFile(folder, name, Buffer.from(base64, 'base64'))
-    },
     // the system's app for the file opens it: slides in Keynote or PowerPoint, a PDF in Preview
     'notes:openFile': (path: string) => Utils.openExternal(pathToFileURL(notes().absolute(path)).href),
     'notes:apps': (path: string) => appsFor(notes().absolute(path)),
@@ -133,7 +127,7 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       const [app] = await Utils.openFileDialog({ ...appDialog(process.platform), canChooseFiles: true, canChooseDirectory: false, allowsMultipleSelection: false })
       if (!app) return null
       if (!isApp(app)) throw new Error(`${appName(app)} is not an app that opens files`)
-      return { path: app, name: appName(app) }
+      return { path: app, name: displayName(app) }
     },
     'pdfs:list': (folder = '') => pdfs().listPdfs(folder),
     'pdfs:import': async (folder: string): Promise<string[]> => {

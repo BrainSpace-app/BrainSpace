@@ -22,6 +22,9 @@ export const typeLabel = (type: string): string => (type === 'folder' ? 'folders
 /** What opens a folder off the Mac when no app is chosen; on the Mac the system names it (Finder). */
 export const FILE_MANAGER = isMac ? 'Finder' : isLinux ? 'the file manager' : 'File Explorer'
 
+/** The same at the start of a menu item: "The file manager". */
+export const FILE_MANAGER_TITLE = FILE_MANAGER[0].toUpperCase() + FILE_MANAGER.slice(1)
+
 export function readOpenWith(stored: unknown): OpenWithApps {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
   const out: OpenWithApps = {}

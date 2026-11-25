@@ -78,13 +78,13 @@ beforeEach(() => {
       Promise.resolve([...otherFiles.keys()].map((path) => ({ path, name: path.split('/').at(-1)!, bytes: 10 }))),
     noteFileIcons: () => Promise.resolve({}),
     openNoteFile: vi.fn(() => Promise.resolve()),
-    saveNoteFile: (folder, name, base64) => {
+    saveNoteFile: async (folder, name, file) => {
       const path = join(folder, name)
-      if (name.toLowerCase().endsWith(NOTE_EXTENSION)) files.set(path, atob(base64))
-      else otherFiles.set(path, base64)
-      return Promise.resolve(path)
+      ;(name.toLowerCase().endsWith(NOTE_EXTENSION) ? files : otherFiles).set(path, await file.text())
+      return path
     },
     readNote: (path) => Promise.resolve(files.get(path)!),
+    noteDates: () => Promise.resolve({ created: Date.UTC(2026, 10, 12, 9), modified: Date.UTC(2026, 10, 20, 14) }),
     writeNote: (path, text) => Promise.resolve(void files.set(path, text)),
     createNote: (folder, name) => {
       const path = join(folder, name + NOTE_EXTENSION)
@@ -552,5 +552,13 @@ describe('Note integration with ContentTree', () => {
     act(() => editorOf().contentDOM.blur())
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
     expect(host.querySelector('img[alt]')?.getAttribute('src')).toBe('http://media/notes/Spanish/attachments/pasted.png')
+  })
+
+  it('shows when a note was created and last changed', async () => {
+    act(() => {
+      root.render(<Note path="Neuroscience/Lectures/Week 1.md" name="Week 1" notify={vi.fn()} onOpenNote={vi.fn()} />)
+    })
+    await settle()
+    expect(host.textContent).toMatch(/Created .*2026 · Last changed .*2026/)
   })
 })

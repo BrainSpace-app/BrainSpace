@@ -22,6 +22,7 @@ import type {
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
+import { isReservedName } from './notes'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
@@ -67,7 +68,10 @@ const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
 const UNDO_LIMIT = 50
 /** A deck's name as a folder name: without the characters a file name cannot have, and not starting with a dot. */
-const folderName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').trim() || 'Deck'
+const folderName = (name: string): string => {
+  const clean = name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').replace(/[. ]+$/, '').trim() || 'Deck'
+  return isReservedName(clean) ? `${clean} deck` : clean
+}
 const RECENT_DAYS = 3
 const DAY = 86_400_000
 
@@ -242,7 +246,7 @@ export class Service {
 
   /** Whether any deck has subdecks, which `foldersFromSubdecks` turns into folders. */
   hasSubdecks(): boolean {
-    return this.store.listDecks().some((d) => d.parentId !== null)
+    return this.store.hasSubdecks()
   }
 
   /**
@@ -289,6 +293,8 @@ export class Service {
       return made
     }
 
+    // the renames that make room come first: a subdeck moving to the top may take the name of a deck that is converted later
+    const renames: (() => void)[] = []
     const changes: (() => void)[] = []
     let converted = 0
     const convert = async (deck: DeckRow, parent: string): Promise<void> => {
@@ -296,8 +302,7 @@ export class Service {
       progress({ phase: 'folders', done: ++converted, total })
       // let the window draw the progress between folders
       await new Promise((resolve) => setTimeout(resolve, 0))
-      // out of the way first: a subdeck may take this name at the top
-      changes.push(() => this.store.renameDeck(deck.id, `${deck.name} (moving ${deck.id})`))
+      renames.push(() => this.store.renameDeck(deck.id, `${deck.name} (moving ${deck.id})`))
       if (own.get(deck.id)) {
         const name = freeName(`Default (${deck.name})`, deck.name)
         placed[deck.id] = folder
@@ -326,6 +331,7 @@ export class Service {
     for (const deck of tops) await convert(deck, placed[deck.id] ?? '')
     progress({ phase: 'decks', done: 0, total: 1 })
     this.store.transaction(() => {
+      for (const rename of renames) rename()
       for (const change of changes) change()
       this.setSetting('deckFolders', placed)
     })

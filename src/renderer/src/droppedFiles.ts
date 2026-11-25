@@ -13,10 +13,21 @@ export interface Failed {
 /** How dropped things get into the notes folder: `window.api`'s calls, passed in for the tests. */
 export interface Writer {
   createFolder(parent: string, name: string): Promise<string>
-  saveFile(folder: string, name: string, base64: string): Promise<string>
+  saveFile(folder: string, name: string, file: Blob): Promise<string>
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/** A dropped folder whose name is taken is made as "Name 2", "Name 3", like a file; any other failure stays one. */
+async function createNumbered(writer: Writer, parent: string, name: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    try {
+      return await writer.createFolder(parent, n === 1 ? name : `${name} ${n}`)
+    } catch (e) {
+      if (n >= 100 || !/already exists/.test(message(e))) throw e
+    }
+  }
+}
 
 async function readFolder(entry: FileSystemDirectoryEntry): Promise<DroppedFolder> {
   const reader = entry.createReader()
@@ -48,18 +59,6 @@ export async function readDropped(items: readonly { file: File | null; entry: Fi
 
 export const countFiles = (list: readonly Dropped[]): number => list.reduce((n, d) => n + (d.kind === 'file' ? 1 : countFiles(d.children)), 0)
 
-/** A file's bytes as base64, encoded by the browser without holding up the page. */
-export const base64Of = (blob: Blob): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      const url = reader.result as string
-      resolve(url.slice(url.indexOf(',') + 1))
-    }
-    reader.onerror = () => reject(reader.error ?? new Error('Could not read the file'))
-    reader.readAsDataURL(blob)
-  })
-
 /** Runs the jobs, `at` of them at a time. */
 async function inTurns(jobs: (() => Promise<void>)[], at: number): Promise<void> {
   let next = 0
@@ -77,7 +76,7 @@ async function inTurns(jobs: (() => Promise<void>)[], at: number): Promise<void>
 export async function writeDropped(item: Dropped, into: string, writer: Writer, onFiles: (n: number) => void, failed: Failed[]): Promise<string | null> {
   const save = async (folder: string, file: DroppedFile): Promise<string | null> => {
     try {
-      return await writer.saveFile(folder, file.name, await base64Of(file.file))
+      return await writer.saveFile(folder, file.name, file.file)
     } catch (e) {
       failed.push({ name: file.name, error: message(e) })
       return null
@@ -91,7 +90,7 @@ export async function writeDropped(item: Dropped, into: string, writer: Writer, 
   const makeFolder = async (folder: DroppedFolder, parent: string): Promise<string | null> => {
     let made: string
     try {
-      made = await writer.createFolder(parent, folder.name)
+      made = await createNumbered(writer, parent, folder.name)
     } catch (e) {
       failed.push({ name: folder.name, error: message(e) })
       onFiles(countFiles(folder.children))

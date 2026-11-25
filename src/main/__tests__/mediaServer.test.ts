@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -156,6 +156,23 @@ it('serves the images of the notes folder, and nothing else from it', async () =
     expect((await fetch(`${server.base}/notes/Neuro/Synapses.md`)).status).toBe(404)
     expect((await fetch(`${server.base}/notes/..%2Foutside.png`)).status).toBe(404)
     expect((await fetch(`${server.base}/notes/%2E%2E/outside.png`)).status).toBe(404)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('takes dropped files as a stream into the notes folder, and only with the token', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  const notes = new Notes(join(dir, 'Notes'))
+  const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, undefined, (folder, name, body) => notes.saveStream(folder, name, body))
+  try {
+    const query = new URLSearchParams({ folder: 'Slides', name: 'Week 1.pdf' })
+    const sent = await fetch(`${server.base}/notes-upload?${query.toString()}`, { method: 'POST', body: new Blob(['pdf bytes']) })
+    expect(await sent.json()).toEqual({ path: 'Slides/Week 1.pdf' })
+    expect(readFileSync(join(dir, 'Notes/Slides/Week 1.pdf'), 'utf8')).toBe('pdf bytes')
+    const escaping = new URLSearchParams({ folder: '../out', name: 'x.pdf' })
+    expect((await fetch(`${server.base}/notes-upload?${escaping.toString()}`, { method: 'POST', body: 'x' })).status).toBe(400)
+    expect((await fetch(`${server.base}/notes-upload`, { method: 'GET' })).status).toBe(404)
+    expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/notes-upload?${query.toString()}`, { method: 'POST', body: 'x' })).status).toBe(404)
+    expect((await fetch(`${server.base}/notes-upload`, { method: 'OPTIONS' })).headers.get('access-control-allow-methods')).toBe('POST')
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 

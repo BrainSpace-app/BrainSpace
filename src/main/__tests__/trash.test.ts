@@ -22,11 +22,30 @@ describe('moveToTrash', () => {
     await expect(moveToTrash('/notes/a.pdf', () => true, 'darwin', () => Promise.resolve('\n'))).rejects.toThrow('Could not move it to the Trash')
   })
 
-  it('uses the system Trash elsewhere, without knowing where it went', async () => {
+  it('uses the system Trash on Windows, without knowing where it went', async () => {
     const fallback = vi.fn(() => true)
-    expect(await moveToTrash('/notes/a.pdf', fallback, 'linux', vi.fn<Run>())).toBeNull()
+    expect(await moveToTrash('/notes/a.pdf', fallback, 'win32', vi.fn<Run>())).toBeNull()
     expect(fallback).toHaveBeenCalledWith('/notes/a.pdf')
     await expect(moveToTrash('/notes/a.pdf', () => false, 'win32', vi.fn<Run>())).rejects.toThrow('Could not move it to the Trash')
+  })
+
+  it('keeps the freedesktop Trash on Linux, with where the item came from, and puts it back', async () => {
+    mkdirSync(join(dir, 'notes'))
+    writeFileSync(join(dir, 'notes', 'My slides.pdf'), 'pdf')
+    const trash = join(dir, 'Trash')
+    const fallback = vi.fn(() => true)
+    const at = await moveToTrash(join(dir, 'notes', 'My slides.pdf'), fallback, 'linux', vi.fn<Run>(), trash, new Date(2026, 10, 25, 9, 5, 7))
+    expect(at).toBe(join(trash, 'files', 'My slides.pdf'))
+    expect(fallback).not.toHaveBeenCalled()
+    expect(existsSync(join(dir, 'notes', 'My slides.pdf'))).toBe(false)
+    const info = readFileSync(join(trash, 'info', 'My slides.pdf.trashinfo'), 'utf8')
+    expect(info).toBe(`[Trash Info]\nPath=${join(dir, 'notes').replace(/ /g, '%20')}/My%20slides.pdf\nDeletionDate=2026-11-25T09:05:07\n`)
+    // a second one of the same name gets a number
+    writeFileSync(join(dir, 'notes', 'My slides.pdf'), 'again')
+    expect(await moveToTrash(join(dir, 'notes', 'My slides.pdf'), fallback, 'linux', vi.fn<Run>(), trash)).toBe(join(trash, 'files', 'My slides 2.pdf'))
+    putBack(at!, join(dir, 'notes', 'My slides.pdf'))
+    expect(readFileSync(join(dir, 'notes', 'My slides.pdf'), 'utf8')).toBe('pdf')
+    expect(existsSync(join(trash, 'info', 'My slides.pdf.trashinfo'))).toBe(false)
   })
 })
 

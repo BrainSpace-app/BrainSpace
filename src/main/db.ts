@@ -699,6 +699,11 @@ export class Store {
     this.db.prepare(`UPDATE decks SET name = ? WHERE id = ?`).run(name, id)
   }
 
+  /** Whether any deck is below another (cheap: asked after every request). */
+  hasSubdecks(): boolean {
+    return this.db.prepare(`SELECT 1 FROM decks WHERE parent_id IS NOT NULL LIMIT 1`).get() !== undefined
+  }
+
   /** Moves the deck, with its subdecks and cards, below `parentId` (null: top level). */
   moveDeck(id: number, parentId: number | null): void {
     if (parentId !== null && this.subtree(id).includes(parentId))

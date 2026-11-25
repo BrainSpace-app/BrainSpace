@@ -1,5 +1,7 @@
-import { copyFileSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, constants, createWriteStream, existsSync, openSync, rmSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname } from 'node:path'
+import type { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { join } from 'node:path'
 import {
   allNotes,
@@ -21,11 +23,17 @@ import {
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
+/** Names Windows keeps for devices: no file or folder can be called so there, with any extension. */
+export const isReservedName = (name: string): boolean => /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)
+
 function checkName(name: string): string {
   const trimmed = name.trim()
   if (!trimmed) throw new Error('Enter a name')
   if (/[/\\:*?"<>|]/.test(trimmed)) throw new Error('A name cannot contain / \\ : * ? " < > |')
   if (trimmed.startsWith('.')) throw new Error('A name cannot start with a dot')
+  // such names would not open on Windows, where the folder may be synced to
+  if (trimmed.endsWith('.')) throw new Error('A name cannot end with a dot')
+  if (isReservedName(trimmed)) throw new Error(`“${trimmed}” is a name Windows keeps for itself`)
   return trimmed
 }
 
@@ -88,6 +96,21 @@ export class Notes {
   /** Writes a file dropped into the app into a folder; a name that is taken gets a number. Returns its path. */
   saveFile(folder: string, name: string, data: Uint8Array): string {
     return this.place(folder, checkName(basename(name)), (file) => writeFileSync(file, data, { flag: 'wx' }))
+  }
+
+  /**
+   * Writes a file that arrives as a stream (a dropped one, however big) into a folder, as `saveFile` does but never
+   * holding it in memory. A file that breaks off half way is removed again. Returns its path.
+   */
+  async saveStream(folder: string, name: string, body: Readable): Promise<string> {
+    const path = this.place(folder, checkName(basename(name)), (file) => closeSync(openSync(file, 'wx')))
+    try {
+      await pipeline(body, createWriteStream(this.absolute(path)))
+    } catch (e) {
+      rmSync(this.absolute(path), { force: true })
+      throw e
+    }
+    return path
   }
 
   private place(folder: string, fileName: string, make: (file: string) => void): string {

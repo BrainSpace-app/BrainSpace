@@ -28,7 +28,7 @@ import { decksBelow, findFolderNode, folderStats, type ContentNode } from '../..
 import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
-import { base64Of, countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
+import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
 import { CARRY_TYPE, setActiveCarried } from '../dragItem'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
@@ -851,8 +851,8 @@ export function SpaceView({
 
   /** Writes a dropped file into a folder of the notes folder; returns its path. */
   const writeBytes = async (into: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
-    window.api.saveNoteFile(into, name, await base64Of(new Blob([bytes])))
-  const writer: Writer = { createFolder: (parent, name) => window.api.createNoteFolder(parent, name), saveFile: (into, name, base64) => window.api.saveNoteFile(into, name, base64) }
+    window.api.saveNoteFile(into, name, new Blob([bytes]))
+  const writer: Writer = { createFolder: (parent, name) => window.api.createNoteFolder(parent, name), saveFile: (into, name, file) => window.api.saveNoteFile(into, name, file) }
   const { copying, start: startCopy } = useCopyProgress()
   /** Says which files did not come in, after a copy. */
   const reportFailed = (failed: readonly Failed[]): void => {
@@ -1145,7 +1145,7 @@ export function SpaceView({
   /**
    * Moves a note, file or folder to the Trash and takes its modules out of the space, as one step of the undo
    * history: undo puts it back out of the Trash with its decks and modules where the system said where it went
-   * (macOS), and elsewhere stops there, saying that it is in the Trash, rather than take back something older.
+   * (macOS and Linux), and on Windows stops there, saying that it is in the Trash, rather than take back something older.
    */
   const trash = async (path: string): Promise<void> => {
     setLeaving((now) => [...now, path])

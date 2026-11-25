@@ -1,7 +1,7 @@
 import { AppWindow, Check } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AppInfo } from '../../../shared/api'
-import { FILE_MANAGER, openWithType, typeLabel, type Opener } from '../openWith'
+import { FILE_MANAGER_TITLE, openWithType, typeLabel, type Opener } from '../openWith'
 import { isMac } from '../platform'
 import styles from '../css/OpenWithMenu.module.css'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './shadcn/dropdown-menu'
@@ -69,7 +69,7 @@ export function OpenWithMenu({
           <DropdownMenuItem onSelect={() => opener.openDefault(path, folder)}>
             {tick(!chosen)}
             {fallback && iconOf(fallback)}
-            {fallback ? `${fallback.name} (default)` : folder ? FILE_MANAGER : 'The system’s app for it'}
+            {fallback ? `${fallback.name} (default)` : folder ? FILE_MANAGER_TITLE : 'The system’s app for it'}
           </DropdownMenuItem>
           {chosen && chosen.path !== fallback?.path && (
             <DropdownMenuItem onSelect={() => opener.openWith(path, folder, chosen)}>

@@ -683,7 +683,6 @@ export function App() {
           onForgetDeck={askForget}
           onPrintDeck={setPrinting}
           onShareDeck={setSharing}
-          onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
           onHelp={() => openHelp('getting-started')}
           activeNote={route.page === 'note' ? route.path : null}
           activePdf={route.page === 'pdf' ? route.path : null}

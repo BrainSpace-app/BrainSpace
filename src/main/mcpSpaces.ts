@@ -500,7 +500,11 @@ export function registerSpaceTools(
 
   server.registerTool(
     'delete_item',
-    { description: 'Move a note, file or folder with everything in it to the Trash. Its space and the modules showing it go too.', inputSchema: { path: notePath } },
+    {
+      description: 'Move a note, file or folder with everything in it to the Trash. Its space and the modules showing it go too.',
+      inputSchema: { path: notePath },
+      annotations: { destructiveHint: true }
+    },
     ({ path: p }) => {
       if (!access.trash(access.notes().absolute(p))) throw new Error('Could not move it to the Trash')
       relocate(p, null)
