@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
 import { Notes } from './notes'
 import { systemIcons } from './fileIcons'
-import { appName, appsFor, isApp, openWith } from './openWith'
+import { appName, appsFor, displayName, isApp, openWith } from './openWith'
 import { moveToTrash, putBack } from './trash'
 import type { AppInfo } from '../shared/api'
 import { chooseSavePath, type Handlers } from './handlers'
@@ -17,7 +17,7 @@ const appDialog = (platform: NodeJS.Platform): { startingFolder: string; allowed
     ? { startingFolder: '/Applications', allowedFileTypes: 'app' }
     : platform === 'win32'
       ? { startingFolder: 'C:\\Program Files', allowedFileTypes: 'exe' }
-      : { startingFolder: '/usr/bin', allowedFileTypes: '*' }
+      : { startingFolder: '/usr/share/applications', allowedFileTypes: '*' }
 
 /** The notes folder as it is now: the one chosen in the notes view, else the default. */
 export const currentNotes = (service: Service, defaultFolder: string): Notes => {
@@ -115,7 +115,7 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       const [app] = await Utils.openFileDialog({ ...appDialog(process.platform), canChooseFiles: true, canChooseDirectory: false, allowsMultipleSelection: false })
       if (!app) return null
       if (!isApp(app)) throw new Error(`${appName(app)} is not an app that opens files`)
-      return { path: app, name: appName(app) }
+      return { path: app, name: displayName(app) }
     }
   }
 }

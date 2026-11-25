@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { systemIcons } from '../fileIcons'
-import { appName, appsFor, isApp, openWith } from '../openWith'
+import { appName, appsFor, desktopDirs, isApp, openWith } from '../openWith'
 import type { Run } from '../runProgram'
 
 let dir: string
@@ -80,5 +80,53 @@ describe('systemIcons', () => {
     expect(await systemIcons(['/notes/a.pdf'], 64, 'linux', runner)).toEqual({})
     expect(await systemIcons([], 64, 'darwin', runner)).toEqual({})
     expect(runner).not.toHaveBeenCalled()
+  })
+})
+
+describe('on Linux', () => {
+  const launcher = (name: string, extra = ''): string => `[Desktop Entry]\nName=${name}\nExec=${name.toLowerCase()} %f\n${extra}\n[Desktop Action new]\nName=Other\n`
+
+  it('lists the apps of the file type, the default first, by their launchers', async () => {
+    const apps = join(dir, 'applications')
+    mkdirSync(apps)
+    writeFileSync(join(apps, 'org.gnome.Evince.desktop'), launcher('Document Viewer'))
+    writeFileSync(join(apps, 'firefox.desktop'), launcher('Firefox'))
+    writeFileSync(join(apps, 'hidden.desktop'), launcher('Hidden', 'NoDisplay=true'))
+    const runner = vi.fn<Run>((_command, args) =>
+      Promise.resolve(
+        args[0] === 'info'
+          ? '  standard::content-type: application/pdf\n'
+          : 'Registered applications:\n\tfirefox.desktop\n\torg.gnome.Evince.desktop\n\thidden.desktop\n\tgone.desktop\nDefault application for “application/pdf”: org.gnome.Evince.desktop\n'
+      )
+    )
+    expect(await appsFor('/notes/a.pdf', 'linux', runner, [apps])).toEqual([
+      { path: join(apps, 'org.gnome.Evince.desktop'), name: 'Document Viewer' },
+      { path: join(apps, 'firefox.desktop'), name: 'Firefox' }
+    ])
+    expect(runner.mock.calls[0]).toEqual(['gio', ['info', '-a', 'standard::content-type', '/notes/a.pdf']])
+    expect(runner.mock.calls[1]).toEqual(['gio', ['mime', 'application/pdf']])
+  })
+
+  it('lists none when the system cannot say', async () => {
+    expect(await appsFor('/notes/a.pdf', 'linux', () => Promise.reject(new Error('no gio')), [])).toEqual([])
+  })
+
+  it('looks in the launchers of Flatpak and Snap too', () => {
+    const dirs = desktopDirs({ XDG_DATA_HOME: '/home/me/data', XDG_DATA_DIRS: '/usr/share' }, '/home/me')
+    expect(dirs).toEqual([
+      '/home/me/data/applications',
+      '/usr/share/applications',
+      '/home/me/data/flatpak/exports/share/applications',
+      '/var/lib/flatpak/exports/share/applications',
+      '/var/lib/snapd/desktop/applications'
+    ])
+  })
+
+  it('starts a launcher through gio, which knows how', async () => {
+    const launcherFile = join(dir, 'viewer.desktop')
+    writeFileSync(launcherFile, launcher('Viewer'))
+    const runner = vi.fn<Run>(() => Promise.resolve(''))
+    await openWith('/notes/a b.pdf', launcherFile, 'linux', runner)
+    expect(runner).toHaveBeenCalledWith('gio', ['launch', launcherFile, '/notes/a b.pdf'])
   })
 })
