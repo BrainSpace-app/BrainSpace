@@ -204,13 +204,21 @@ const SQL_UUID = `(lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4'
   substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))))`
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 
+/** Deck names in the order of the sidebar: case-blind, numbers as numbers. One collator: `localeCompare` makes a new one on every call. */
+export const byDeckName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
 export class Store {
   private readonly db: SqliteDatabase
 
   constructor(file: string) {
     this.db = openDatabase(file)
     this.db.pragma('journal_mode = WAL')
+    // with WAL, NORMAL waits for the disk at checkpoints, not at every commit (an answer): a crash can lose the last
+    // answers, never corrupt the database
+    this.db.pragma('synchronous = NORMAL')
     this.migrate()
+    // today's answers and the statistics ask for the reviews since a day: without it they read the whole history
+    this.db.exec(`CREATE INDEX IF NOT EXISTS revlog_at ON revlog (reviewed_at)`)
   }
 
   /**
@@ -657,6 +665,22 @@ export class Store {
   }
 
   /** Cards of the deck and its subdecks by how well they are known. */
+  /** What each deck holds itself (not its subdecks) by progress and in all, from one pass over the cards. */
+  progressByDeck(): Map<number, CardProgress & { total: number }> {
+    const rows = this.db
+      .prepare(
+        `SELECT deck_id AS id, COUNT(*) AS total,
+           IFNULL(SUM(suspended = 0 AND kind = 'new'), 0) AS new,
+           IFNULL(SUM(suspended = 0 AND kind IN ${LEARNING}), 0) AS learning,
+           IFNULL(SUM(suspended = 0 AND kind = 'review' AND IFNULL(json_extract(state, '$.scheduledDays'), 0) < ${MATURE_DAYS}), 0) AS young,
+           IFNULL(SUM(suspended = 0 AND kind = 'review' AND json_extract(state, '$.scheduledDays') >= ${MATURE_DAYS}), 0) AS mature,
+           IFNULL(SUM(suspended), 0) AS suspended
+         FROM cards GROUP BY deck_id`
+      )
+      .all() as (CardProgress & { id: number; total: number })[]
+    return new Map(rows.map(({ id, ...rest }) => [id, rest]))
+  }
+
   deckProgress(deckId: number): CardProgress {
     const row = this.db
       .prepare(
@@ -1019,7 +1043,7 @@ export class Store {
     subtree: (id: number) => number[]
     config: (id: number) => DeckConfig
   } {
-    const decks = [...this.listDecks()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+    const decks = [...this.listDecks()].sort((a, b) => byDeckName.compare(a.name, b.name))
     const parentOf = new Map(decks.map((d) => [d.id, d.parentId]))
     const children = new Map<number, number[]>()
     for (const d of decks) if (d.parentId !== null) children.set(d.parentId, [...(children.get(d.parentId) ?? []), d.id])

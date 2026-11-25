@@ -11,6 +11,7 @@ import type {
   DeckFileResult,
   DeckInfo,
   DeckLook,
+  CardProgress,
   DeckOptions,
   ExportResult,
   FsrsFitStatus,
@@ -28,7 +29,7 @@ import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairsAsync, similarCards } from './similar'
-import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
+import { PATH_SEPARATOR, Store, byDeckName, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
 import { isViewId, keepTopicIds, memoryKey } from './graphMemory'
 import { cardStrength } from './strength'
@@ -162,12 +163,24 @@ export class Service {
     // one read for all decks' counts
     const tree = this.store.deckTree()
     const queues = this.store.queueData(null, now, dayStart(now, DEFAULT_CONFIG.rolloverHour))
+    const own = this.store.progressByDeck()
+    const emptyProgress = { new: 0, learning: 0, young: 0, mature: 0, suspended: 0 }
+    /** A deck's progress and card count with its subdecks'. */
+    const below = (id: number): { progress: CardProgress; total: number } => {
+      const sum = { progress: { ...emptyProgress }, total: 0 }
+      for (const sub of tree.subtree(id)) {
+        const mine = own.get(sub)
+        if (!mine) continue
+        sum.total += mine.total
+        for (const key of Object.keys(emptyProgress) as (keyof CardProgress)[]) sum.progress[key] += mine[key]
+      }
+      return sum
+    }
     const visit = (parentId: number | null, parentPath: string, depth: number): void => {
-      const siblings = (children.get(parentId) ?? []).sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-      )
+      const siblings = (children.get(parentId) ?? []).sort((a, b) => byDeckName.compare(a.name, b.name))
       for (const { id, name, icon, cover, description, dashboard } of siblings) {
         const config = tree.config(id)
+        const sums = below(id)
         const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
         out.push({
           id,
@@ -181,9 +194,9 @@ export class Service {
           cover,
           description,
           dashboard: dashboard ? (JSON.parse(dashboard) as unknown) : null,
-          progress: this.store.deckProgress(id),
+          progress: sums.progress,
           counts: this.store.studyQueue(id, now, dayStart(now, config.rolloverHour), tree, queues).counts,
-          total: this.store.cardCount(id)
+          total: sums.total
         })
         visit(id, path, depth + 1)
       }

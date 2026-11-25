@@ -1471,6 +1471,26 @@ describe('subdecks become folders', () => {
   })
 })
 
+describe('the deck list', () => {
+  it('counts the cards of a deck with its subdecks by progress, in one pass over the cards', () => {
+    const parent = service.createDeck('Parent', null).id
+    const child = service.createDeck('Child', parent).id
+    const other = service.createDeck('Other', null).id
+    for (const deckId of [parent, child, child, other]) service.addCard({ deckId, front: `c${deckId}${Math.random()}`, back: 'x', tags: '' })
+    const [first, second] = service.searchCards('', child, 5)
+    service.answer(first.id, 3)
+    service.setSuspended([second.id], true)
+    const store = (service as unknown as { store: { deckProgress(id: number): unknown; cardCount(id: number): number } }).store
+    const decks = service.decks()
+    expect(decks.length).toBeGreaterThanOrEqual(4)
+    for (const deck of decks) {
+      expect(deck.progress).toEqual(store.deckProgress(deck.id))
+      expect(deck.total).toBe(store.cardCount(deck.id))
+    }
+    expect(decks.find((d) => d.id === parent)).toMatchObject({ total: 3, progress: { suspended: 1 } })
+  })
+})
+
 describe('studying several decks together', () => {
   it('adds up their counts and takes learning cards first, then reviews, then new cards', () => {
     const fresh = service.createDeck('Fresh', null).id
