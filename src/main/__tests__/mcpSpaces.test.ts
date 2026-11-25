@@ -202,3 +202,67 @@ it('stops at an item that exists, unless asked to skip it, and keeps folder name
   expect(notes.read('A/One.md')).toBe('x')
   expect(() => call('create_items', { base: '', items: [{ path: 'Week 1.', kind: 'folder' }] })).toThrow('end with a dot')
 })
+
+it('gives a space an icon, and undoes a change of spaces by its token', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true, icon: 'FlaskConical' })
+  expect(call('get_space', { path: 'Math' }).icon).toBe('FlaskConical')
+  call('update_space', { path: 'Math', color: 'sun', icon: null })
+  expect(call('get_space', { path: 'Math' })).toMatchObject({ color: 'sun', icon: null })
+  const token = reported.at(-1)!.undoToken!
+  call('add_space_group', { path: 'Math', title: 'Later' })
+  const addToken = reported.at(-1)!.undoToken!
+  call('undo_space_change', { undo_token: addToken })
+  expect(groupsOf('Math')).toEqual([])
+  call('undo_space_change', { undo_token: token })
+  expect(call('get_space', { path: 'Math' })).toMatchObject({ color: 'sky', icon: 'FlaskConical' })
+  expect(() => call('create_space', { path: 'Math', icon: 'not-an-icon' })).toThrow()
+})
+
+it('studies, counts and forgets across the decks of a space or a group, with undo', () => {
+  notes.createFolder('', 'Math')
+  const a = service.createDeck('Algebra').id
+  const b = service.createDeck('Sets').id
+  service.addCard({ deckId: a, front: 'x', back: 'y', tags: '' })
+  service.addCard({ deckId: b, front: 'p', back: 'q', tags: '' })
+  call('file_deck', { deck_id: a, folder: 'Math' })
+  call('file_deck', { deck_id: b, folder: 'Math' })
+  call('create_space', { path: 'Math', empty: true })
+  call('add_space_group', { path: 'Math', title: 'Only algebra' })
+  const group = groupsOf('Math')[0]
+  call('add_space_module', { path: 'Math', group_id: group.id, module: { kind: 'deck', deck_id: a } })
+  expect(call('get_space_stats', { path: 'Math' })).toMatchObject({ decks: 2, cards: 2, due_today: { new: 2 } })
+  expect(call('get_space_stats', { path: 'Math', group_id: group.id })).toMatchObject({ decks: 1, cards: 1 })
+  const next = call('study_next_in_space', { path: 'Math', group_id: group.id })
+  expect(next.front).toBe('x')
+  service.answer(next.card_id as number, 4)
+  expect(call('study_next_in_space', { path: 'Math', group_id: group.id })).toMatchObject({ done: true })
+  const forgot = call('forget_in_space', { path: 'Math', group_id: group.id })
+  expect(forgot).toMatchObject({ decks_reset: 1 })
+  expect(call('study_next_in_space', { path: 'Math', group_id: group.id }).front).toBe('x')
+  expect(() => call('forget_decks', { deck_ids: [999] })).toThrow('no deck')
+  expect(() => call('get_space_stats', { path: 'Nope' })).toThrow('no folder')
+})
+
+it('moves or copies a module to another space, lists plug-in blocks, finds notes and makes a deck in a folder', () => {
+  notes.createFolder('', 'A')
+  notes.createFolder('', 'B')
+  notes.createNote('A', 'Verbs')
+  notes.write('A/Verbs.md', 'the verb essere')
+  call('create_space', { path: 'A', empty: true })
+  call('create_space', { path: 'B', empty: true })
+  call('add_space_module', { path: 'A', group_title: 'G', module: { kind: 'text', html: '<p>hi</p>' } })
+  const mod = groupsOf('A')[0].modules[0]
+  call('move_space_module', { path: 'A', module_id: mod.id, to: 'B', group_title: 'From A', copy: true })
+  expect(groupsOf('A')[0].modules).toHaveLength(1)
+  expect(groupsOf('B')[0].modules[0].kind).toBe('text')
+  call('move_space_module', { path: 'A', module_id: mod.id, to: 'B', group_id: groupsOf('B')[0].id })
+  expect(groupsOf('A')[0].modules).toHaveLength(0)
+  expect(groupsOf('B')[0].modules).toHaveLength(2)
+  expect(() => call('move_space_module', { path: 'A', module_id: 'x', to: 'A' })).toThrow('within a space')
+  expect(call('list_plugin_blocks').items).toEqual([])
+  expect((call('search_notes', { query: 'essere' }).items as { path: string }[])[0].path).toBe('A/Verbs.md')
+  const made = call('create_deck_in_folder', { name: 'Tenses', folder: 'A' })
+  expect(service.decks().find((d) => d.id === made.deck_id)?.folderPath).toBe('A')
+  expect(() => call('create_deck_in_folder', { name: 'X::Y', folder: 'A' })).toThrow('::')
+})

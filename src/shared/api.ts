@@ -592,6 +592,8 @@ export interface BrainSpaceApi {
   revealNote(path: string): Promise<void>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   /** The favorite spaces, for the Spaces menu of the menu bar. */
+  /** Tells the main process which plug-in blocks a space can show, for the MCP tool that lists them. */
+  setPluginBlocks(blocks: { pluginId: string; id: string; title: string }[]): Promise<void>
   setMenuSpaces(spaces: { path: string; name: string; favorite?: boolean }[]): Promise<void>
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */

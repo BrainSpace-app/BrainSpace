@@ -107,7 +107,9 @@ const onMcpChange = (change: ExternalChange): void => {
 // reloads, as its own changes and MCP's tell it themselves
 const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
 
-const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path) }
+// what the window tells of the blocks that plug-ins offer for a space, for the MCP tool that lists them
+let pluginBlocks: { pluginId: string; id: string; title: string }[] = []
+const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks }
 const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess)
 const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess)
 
@@ -246,6 +248,9 @@ buildMenu(dev, (action) => {
   else emit('menu', action)
 })
 // the same from the window's own shortcuts, on Linux, which has no application menu
+handlers['app:pluginBlocks'] = (list: typeof pluginBlocks) => {
+  pluginBlocks = Array.isArray(list) ? list.map((b) => ({ pluginId: String(b.pluginId), id: String(b.id), title: String(b.title) })) : []
+}
 handlers['app:menuSpaces'] = (list: MenuSpace[]) => setMenuSpaces(Array.isArray(list) ? list : [])
 handlers['window:action'] = (action: WindowAction) => {
   if (allowedWindowAction(action, dev)) windowActions[action]()

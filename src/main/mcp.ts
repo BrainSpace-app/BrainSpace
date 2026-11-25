@@ -106,7 +106,9 @@ Spaces are folders made into pages: groups with a heading, holding modules (deck
 images, to-do lists, statistics, plug-in blocks). list_spaces and get_space show them; create_space, update_space and
 the add/update/remove tools for groups and modules shape them, and create_folder, create_note, create_items (many
 folders and notes with texts in one call, shown in a space), write_note, move_item, rename_item and file_deck manage
-what is in them. Read a space with get_space before changing it.
+what is in them. For the decks of a space, a group of it or a folder there are get_space_stats, study_next_in_space and
+forget_in_space (ask the user before forgetting); a space change can be taken back with undo_space_change and the undo
+token it returned; list_plugin_blocks tells which plug-in blocks a space can show. Read a space with get_space before changing it.
 
 ${VARIANT_GUIDE}
 

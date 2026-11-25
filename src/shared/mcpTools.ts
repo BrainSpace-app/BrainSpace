@@ -49,7 +49,16 @@ export const MCP_TOOLS = [
   { name: 'get_space_defaults', description: 'What new spaces start with.' },
   { name: 'update_space_defaults', description: 'Change what new spaces start with.' },
   { name: 'add_files_to_folder', description: 'Copy files from this computer into a folder, and show them in its space.' },
-  { name: 'file_deck', description: 'File a deck in a folder, or take it out.' }
+  { name: 'file_deck', description: 'File a deck in a folder, or take it out.' },
+  { name: 'get_space_stats', description: 'The numbers of the decks of a folder, a space or a group of it.' },
+  { name: 'study_next_in_space', description: 'The next card to study across the decks of a folder, a space or a group of it.' },
+  { name: 'forget_in_space', description: 'Forget & relearn the decks of a folder, a space or a group of it; can be undone.' },
+  { name: 'forget_decks', description: 'Forget & relearn these decks; can be undone.' },
+  { name: 'undo_space_change', description: 'Take back a change of spaces by its undo token.' },
+  { name: 'move_space_module', description: 'Move or copy a module to another space.' },
+  { name: 'list_plugin_blocks', description: 'The plug-in blocks that can be put in a space.' },
+  { name: 'search_notes', description: 'Find notes by name or by a line in them.' },
+  { name: 'create_deck_in_folder', description: 'Create a deck and file it in a folder.' }
 ] as const
 
 export type McpToolName = (typeof MCP_TOOLS)[number]['name']

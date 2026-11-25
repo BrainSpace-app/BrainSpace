@@ -126,7 +126,7 @@ const record = (card: StoredCard): CardRecord => ({
 })
 
 /** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks; or what an import did. */
-type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo }
+type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo } | { settings: Record<string, unknown> }
 
 /** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
 interface StoredFit {
@@ -582,12 +582,19 @@ export class Service {
     return ids.length ? this.resetCards(ids) : null
   }
 
+  /** Keeps what these settings are now, for `undoChange` to put back (a setting that was not there comes back as null). */
+  rememberSettings(keys: readonly string[]): number {
+    const now = this.settings()
+    return this.remember({ settings: Object.fromEntries(keys.map((key) => [key, now[key] ?? null])) })
+  }
+
   /** Returns how many cards could not go back to their deck, because it was deleted meanwhile. */
   undoChange(token: number): { relocated: number } {
     const snapshot = this.undoStack.get(token)
     if (!snapshot) throw new Error('This change can no longer be undone')
     let relocated = 0
-    if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
+    if ('settings' in snapshot) for (const [key, value] of Object.entries(snapshot.settings)) this.setSetting(key, value)
+    else if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
     else if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
     else relocated = this.store.restoreCards(snapshot.cards)
     this.undoStack.delete(token)
