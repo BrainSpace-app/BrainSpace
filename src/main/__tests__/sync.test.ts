@@ -391,6 +391,16 @@ describe('sync in the app', () => {
     expect(status.error).toMatch(/address of the WebDAV folder/)
   })
 
+  it('does not report a sync while the target is locked', async () => {
+    const a = device('a')
+    const webdav = { kind: 'webdav' as const, url: 'https://cloud.example.org/dav', user: 'ada', password: 'webdav secret' }
+    a.service.setSetting(SYNC_SETTING, { device: 'd1', target: webdav, vault: null, lastSync: null })
+    await device('a').sync.stop()
+    const locked = device('a')
+    await locked.sync.now()
+    expect(locked.statuses.map((s) => s.state)).not.toContain('syncing')
+  })
+
   it('keeps a copy of the database before the first sync, and no secrets in copies', async () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'mine', back: 'x', tags: '' })

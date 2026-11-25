@@ -453,13 +453,20 @@ export class SyncController {
 
   private async run(): Promise<void> {
     await this.secretsLoaded
+    if (!this.transport) {
+      try {
+        this.open()
+      } catch (e) {
+        this.fail(e)
+        return
+      }
+    }
+    if (!this.transport) return
     this.poked = false
     this.lastAttempt = this.clock()
     this.syncing = true
     this.tell()
     try {
-      if (!this.transport) this.open()
-      if (!this.transport) return
       const result = await this.syncOnce()
       this.error = null
       this.failures = 0
@@ -468,12 +475,16 @@ export class SyncController {
       if (result.changed || result.pulled || result.pushed) this.lastActive = this.clock()
       if (result.changed) this.deps.changed()
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e)
-      // wait longer after each failure, e.g. while offline
-      this.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** this.failures++)
+      this.fail(e)
     } finally {
       this.syncing = false
     }
+  }
+
+  private fail(e: unknown): void {
+    this.error = e instanceof Error ? e.message : String(e)
+    // wait longer after each failure, e.g. while offline
+    this.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** this.failures++)
   }
 
   private async syncOnce(): Promise<SyncResult> {
