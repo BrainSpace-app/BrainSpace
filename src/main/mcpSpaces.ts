@@ -482,6 +482,73 @@ export function registerSpaceTools(
   )
 
   server.registerTool(
+    'create_items',
+    {
+      description:
+        'Create many folders and notes in one call, with the folders above them as needed, and show them in a space: for example the 16 weekly notes of a course. Each item has a path below `base` (e.g. "Class notes/Week 1") and is a folder or a note (with its text). Items that exist are left as they are when skip_existing is set, else the call stops there. Give `space` (a space\'s path) to put what you made at the first level below `base` into the space as modules, in the group group_id, or in a new group called group_title.',
+      inputSchema: {
+        base: z.string().describe('The folder the paths start in; "" is the top level of the notes folder. Made if it is not there'),
+        items: z
+          .array(
+            z.object({
+              path: z.string().min(1).describe('Below base, with / between folders; a note\'s name has no .md'),
+              kind: z.enum(['folder', 'note']).optional().describe('Default: a note'),
+              text: z.string().optional().describe('The note\'s Markdown text')
+            })
+          )
+          .min(1)
+          .max(200),
+        skip_existing: z.boolean().optional(),
+        space: z.string().optional().describe('A space whose modules should show what was made'),
+        group_id: z.string().optional(),
+        group_title: z.string().optional().describe('A new group of this name for the modules')
+      }
+    },
+    ({ base, items, skip_existing, space, group_id, group_title }) => {
+      const notes = access.notes()
+      const made: string[] = []
+      const skipped: string[] = []
+      const topLevel = new Set<string>()
+      notes.ensureFolder(base)
+      for (const item of items) {
+        const parts = item.path.split('/').filter(Boolean)
+        const name = parts.at(-1)
+        if (!name) throw new Error(`Not a path: "${item.path}"`)
+        const folder = notes.ensureFolder([base, ...parts.slice(0, -1)].filter(Boolean).join('/'))
+        const wanted = `${folder ? `${folder}/` : ''}${name}${item.kind === 'folder' ? '' : '.md'}`
+        if (onDisk(wanted)) {
+          if (!skip_existing) throw new Error(`"${wanted}" exists already`)
+          skipped.push(wanted)
+        } else {
+          const path = item.kind === 'folder' ? notes.createFolder(folder, name) : notes.createNote(folder, name)
+          if (item.kind !== 'folder' && item.text) notes.write(path, item.text)
+          made.push(path)
+        }
+        // what lies directly below base is what the space shows
+        topLevel.add(parts.length === 1 ? wanted : `${[base, parts[0]].filter(Boolean).join('/')}`)
+      }
+      let shown = 0
+      if (space) {
+        edit(space, `Added ${made.length} items to "${space}"`, (s) => {
+          const kinds = [...topLevel].flatMap((path): SpaceModuleKind[] => {
+            if (s.groups.some((g) => g.modules.some((m) => 'path' in m && m.path === path))) return []
+            const full = notes.absolute(path)
+            return statSync(full).isDirectory() ? [{ kind: 'folder', path }] : [{ kind: 'note', path }]
+          })
+          shown = kinds.length
+          if (!kinds.length) return s
+          const modules = kinds.map(newModule)
+          const into = group_id ? s.groups.find((g) => g.id === group_id) : undefined
+          if (group_id && !into) throw new Error(`There is no group ${group_id}`)
+          if (into) return { ...s, groups: s.groups.map((g) => (g.id === into.id ? { ...g, modules: [...g.modules, ...modules] } : g)) }
+          return { ...s, groups: [...s.groups, newGroup(group_title ?? 'New', modules)] }
+        })
+      } else changed({ summary: `Created ${made.length} items in "${base || 'the notes folder'}"` })
+      return text({ created: made, skipped, shown_in_space: shown })
+    }
+  )
+
+  server.registerTool(
     'rename_item',
     { description: 'Rename a note or folder. Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, name: z.string().min(1) } },
     ({ path: p, name }) => {

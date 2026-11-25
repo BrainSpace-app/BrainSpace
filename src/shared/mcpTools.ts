@@ -42,6 +42,7 @@ export const MCP_TOOLS = [
   { name: 'write_note', description: "Replace a note's text." },
   { name: 'create_note', description: 'Create a note in a folder.' },
   { name: 'create_folder', description: 'Create a folder.' },
+  { name: 'create_items', description: 'Create many folders and notes at once, with texts, and show them in a space.' },
   { name: 'rename_item', description: 'Rename a note or folder; spaces and links follow.' },
   { name: 'move_item', description: 'Move a note or folder; spaces and links follow.' },
   { name: 'delete_item', description: 'Move a note, file or folder to the Trash, with its space.' },

@@ -104,8 +104,9 @@ Look at the existing decks first (list_decks, get_deck) and keep to their style 
 
 Spaces are folders made into pages: groups with a heading, holding modules (decks, folders, notes, files, texts,
 images, to-do lists, statistics, plug-in blocks). list_spaces and get_space show them; create_space, update_space and
-the add/update/remove tools for groups and modules shape them, and create_folder, create_note, write_note, move_item,
-rename_item and file_deck manage what is in them. Read a space with get_space before changing it.
+the add/update/remove tools for groups and modules shape them, and create_folder, create_note, create_items (many
+folders and notes with texts in one call, shown in a space), write_note, move_item, rename_item and file_deck manage
+what is in them. Read a space with get_space before changing it.
 
 ${VARIANT_GUIDE}
 

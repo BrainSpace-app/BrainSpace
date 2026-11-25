@@ -171,3 +171,34 @@ it('puts the parts of the statistics and the study and forget buttons in a space
   for (const kind of ['tiles', 'counts', 'progress', 'study', 'forget']) call('add_space_module', { path: 'Math', group_title: 'Numbers', module: { kind } })
   expect(groupsOf('Math').flatMap((g) => g.modules.map((m) => m.kind))).toEqual(['tiles', 'counts', 'progress', 'study', 'forget'])
 })
+
+it('creates many folders and notes at once, with their texts, and shows them in a space', () => {
+  notes.createFolder('', 'Italian')
+  call('create_space', { path: 'Italian', empty: true })
+  const items = [
+    { path: 'Class notes/KW 44 · 26.10. – 01.11.', text: '# Italian · KW 44\n\n## Topic\n-' },
+    { path: 'Class notes/KW 45 · 02.11. – 08.11.', text: '# Italian · KW 45' },
+    { path: 'Class notes/Extras/Verbs', kind: 'note' },
+    { path: 'Archive', kind: 'folder' }
+  ]
+  const result = call('create_items', { base: 'Italian', items, space: 'Italian', group_title: 'Lessons' })
+  expect(result.created).toEqual([
+    'Italian/Class notes/KW 44 · 26.10. – 01.11..md',
+    'Italian/Class notes/KW 45 · 02.11. – 08.11..md',
+    'Italian/Class notes/Extras/Verbs.md',
+    'Italian/Archive'
+  ])
+  expect(notes.read('Italian/Class notes/KW 44 · 26.10. – 01.11..md')).toContain('## Topic')
+  const group = groupsOf('Italian').find((g) => g.title === 'Lessons')!
+  expect(group.modules.map((m) => [m.kind, (m as unknown as { path: string }).path])).toEqual([['folder', 'Italian/Class notes'], ['folder', 'Italian/Archive']])
+  expect(result.shown_in_space).toBe(2)
+})
+
+it('stops at an item that exists, unless asked to skip it, and keeps folder names Windows can have', () => {
+  call('create_items', { base: '', items: [{ path: 'A/One', text: 'x' }] })
+  expect(() => call('create_items', { base: '', items: [{ path: 'A/One' }] })).toThrow('exists already')
+  const again = call('create_items', { base: '', items: [{ path: 'A/One' }, { path: 'A/Two' }], skip_existing: true })
+  expect(again).toMatchObject({ created: ['A/Two.md'], skipped: ['A/One.md'] })
+  expect(notes.read('A/One.md')).toBe('x')
+  expect(() => call('create_items', { base: '', items: [{ path: 'Week 1.', kind: 'folder' }] })).toThrow('end with a dot')
+})
