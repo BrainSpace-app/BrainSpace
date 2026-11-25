@@ -624,12 +624,12 @@ export interface BrainSpaceApi {
   onWindowMaximized(handler: (maximized: boolean) => void): () => void
 }
 
-/** A newer release the user should not skip: one with breaking changes or a security fix. */
 export interface AppInfo {
   version: string
   commit: string | null
 }
 
+/** A newer release the user should not skip: one with breaking changes or a security fix. */
 export interface UpdateInfo {
   version: string
   /** The release's page, where the packages are. */

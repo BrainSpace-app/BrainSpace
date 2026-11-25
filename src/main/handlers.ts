@@ -161,7 +161,10 @@ export function createHandlers(
     return current ? checkForUpdateIfOn(current, service) : null
   })
 
-  handle('app:info', async (): Promise<AppInfo> => ({ version: await appVersion(), commit: await devCommit() }))
+  handle('app:info', async (): Promise<AppInfo> => {
+    const [version, commit] = await Promise.all([appVersion(), devCommit()])
+    return { version, commit }
+  })
 
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))

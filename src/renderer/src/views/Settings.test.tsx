@@ -20,6 +20,7 @@ let appInfo: AppInfo = { version: '1.2.3', commit: null }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  appInfo = { version: '1.2.3', commit: null }
   registry.clear()
   window.api = {
     notesFolder: () => Promise.resolve('/Notes'),
@@ -241,5 +242,4 @@ it('shows the app version, with the git commit when the main process gives one',
   appInfo = { version: '1.2.3', commit: 'abc1234' }
   await show()
   expect(document.querySelector('[role="tablist"]')!.parentElement!.textContent).toContain('BrainSpace 1.2.3 (abc1234)')
-  appInfo = { version: '1.2.3', commit: null }
 })
