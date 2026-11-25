@@ -31,6 +31,8 @@ export interface DeckInfo {
   /** The deck's own name, e.g. "Analysis". */
   name: string
   parentId: number | null
+  /** Organizational folder in the notes tree; independent of the study deck hierarchy. */
+  folderPath?: string | null
   /** Anki-style full name, e.g. "Semester 1::Math::Analysis". */
   path: string
   /** 0 for top-level decks. */
@@ -249,6 +251,13 @@ export interface ImportResult {
 }
 
 /** Sent while an Anki package is imported. `done` stops it; the import has then finished or failed. */
+/** How far the move from subdecks to folders is: making the folders, then moving the decks. TODO(remove after v0.4) */
+export interface SubdeckMigrationProgress {
+  phase: 'folders' | 'decks' | 'done'
+  done: number
+  total: number
+}
+
 export interface ImportProgress {
   phase: 'reading' | 'images' | 'cards' | 'done'
   done: number
@@ -392,6 +401,7 @@ export interface BrainSpaceApi {
   createDeck(name: string, parentId: number | null): Promise<DeckInfo>
   renameDeck(id: number, name: string): Promise<void>
   moveDeck(id: number, parentId: number | null): Promise<void>
+  moveDeckToFolder(id: number, folder: string | null): Promise<void>
   /** Icon and dashboard background image (a file name from `saveImage`). */
   setDeckLook(id: number, look: DeckLook): Promise<void>
   /** Stores the deck's own dashboard layout; null goes back to the default one. */
@@ -606,6 +616,9 @@ export interface BrainSpaceApi {
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void
+  /** TODO(remove after v0.4): the move from subdecks to folders, while it runs; null when there is none. */
+  subdeckMigration(): Promise<SubdeckMigrationProgress | null>
+  onSubdeckMigration(handler: (progress: SubdeckMigrationProgress) => void): () => void
   /** Subscribe to progress of `cardGraph` with a plug-in method. Returns the unsubscribe function. */
   onGraphProgress(handler: (progress: GraphProgress) => void): () => void
 

@@ -1,4 +1,5 @@
 import type {
+  SubdeckMigrationProgress,
   CardGraph,
   CardGraphResult,
   CardInput,
@@ -18,6 +19,8 @@ import type {
   StudySession
 } from '../shared/api'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
+import { findFolder } from '../shared/folders'
+import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
@@ -62,6 +65,8 @@ const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
 const UNDO_LIMIT = 50
+/** A deck's name as a folder name: without the characters a file name cannot have, and not starting with a dot. */
+const folderName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').trim() || 'Deck'
 const RECENT_DAYS = 3
 const DAY = 86_400_000
 
@@ -143,6 +148,7 @@ export class Service {
   /** Every deck in tree order: each deck is followed by its subdecks, siblings sorted by name. */
   decks(): DeckInfo[] {
     const now = this.clock()
+    const folders = this.deckFolders()
     const children = new Map<number | null, DeckRow[]>()
     for (const deck of this.store.listDecks()) {
       children.set(deck.parentId, [...(children.get(deck.parentId) ?? []), deck])
@@ -162,6 +168,7 @@ export class Service {
           id,
           name,
           parentId,
+          folderPath: parentId === null ? (folders[id] ?? null) : null,
           path,
           depth,
           showQuestionWithAnswer: config.showQuestionWithAnswer,
@@ -209,6 +216,138 @@ export class Service {
   /** Moves a deck with everything in it below another deck, or to the top level. */
   moveDeck(id: number, parentId: number | null): void {
     this.guardDuplicate(() => this.store.moveDeck(id, parentId))
+    this.clearDeckFolder(id)
+  }
+
+  private deckFolders(): Record<string, string> {
+    const stored = this.settings().deckFolders
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+    return Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+  }
+
+  private clearDeckFolder(id: number): void {
+    const folders = this.deckFolders()
+    delete folders[id]
+    this.setSetting('deckFolders', folders)
+  }
+
+  /** Put a deck and its subdecks in a shared notes folder, or back at the top level. */
+  moveDeckToFolder(id: number, folder: string | null, notes: readonly NoteEntry[]): void {
+    const deck = this.decks().find((d) => d.id === id)
+    if (!deck) throw new Error('That deck does not exist')
+    const target = folder?.trim() ? folder : null
+    if (target !== null && !findFolder(notes, target)) throw new Error('Choose a folder')
+    this.moveDeck(id, null)
+    const folders = this.deckFolders()
+    if (target !== null) folders[id] = target
+    this.setSetting('deckFolders', folders)
+  }
+
+  // TODO(remove after v0.4): the move from subdecks to folders below runs once per install; drop it, with
+  // `SubdeckMigrationProgress`, its call in index.ts and the window's overlay, once every install had a release with it.
+
+  /** Whether any deck has subdecks, which `foldersFromSubdecks` turns into folders. */
+  hasSubdecks(): boolean {
+    return this.store.listDecks().some((d) => d.parentId !== null)
+  }
+
+  /**
+   * There are no subdecks any more: each deck with subdecks becomes a folder in the notes folder (inside the folder
+   * it was filed in, else at the top), its subdecks become decks in that folder (a subdeck with subdecks a folder
+   * inside), and its own cards stay in it as the deck "Default (<name>)" there, with their history and options. A
+   * name that is taken gets the old parent's name added, like "Deadlocks (Operating systems)". The folders are made
+   * first, then the decks change in one transaction. Returns how many decks became folders.
+   */
+  async foldersFromSubdecks(
+    notes: { tree(): NoteEntry[]; createFolder(parent: string, name: string): string },
+    progress: (p: SubdeckMigrationProgress) => void = () => {}
+  ): Promise<number> {
+    const decks = this.store.listDecks()
+    const own = this.store.ownCardCounts()
+    const childrenOf = (id: number): DeckRow[] => decks.filter((d) => d.parentId === id)
+    const grouping = (deck: DeckRow): boolean => childrenOf(deck.id).length > 0
+    const tops = decks.filter((d) => d.parentId === null && grouping(d))
+    const total = decks.filter(grouping).length
+    const taken = new Set(decks.filter((d) => d.parentId === null && !grouping(d)).map((d) => d.name.toLowerCase()))
+    const placed = this.deckFolders()
+    const freeName = (name: string, parent: string): string => {
+      let candidate = taken.has(name.toLowerCase()) ? `${name} (${parent})` : name
+      for (let n = 2; taken.has(candidate.toLowerCase()); n++) candidate = `${name} (${parent} ${n})`
+      taken.add(candidate.toLowerCase())
+      return candidate
+    }
+    // the folders by their path in lower case, read once: a name that differs only in case is the same folder
+    const folders = new Map<string, string>()
+    const index = (entries: readonly NoteEntry[]): void => {
+      for (const e of entries) {
+        if (e.kind !== 'folder') continue
+        folders.set(e.path.toLowerCase(), e.path)
+        index(e.children)
+      }
+    }
+    index(notes.tree())
+    const folderFor = (parent: string, deckName: string): string => {
+      const name = folderName(deckName)
+      const existing = folders.get((parent ? `${parent}/${name}` : name).toLowerCase())
+      if (existing) return existing
+      const made = notes.createFolder(parent, name)
+      folders.set(made.toLowerCase(), made)
+      return made
+    }
+
+    const changes: (() => void)[] = []
+    let converted = 0
+    const convert = async (deck: DeckRow, parent: string): Promise<void> => {
+      const folder = folderFor(parent, deck.name)
+      progress({ phase: 'folders', done: ++converted, total })
+      // let the window draw the progress between folders
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      // out of the way first: a subdeck may take this name at the top
+      changes.push(() => this.store.renameDeck(deck.id, `${deck.name} (moving ${deck.id})`))
+      if (own.get(deck.id)) {
+        const name = freeName(`Default (${deck.name})`, deck.name)
+        placed[deck.id] = folder
+        changes.push(() => {
+          this.store.renameDeck(deck.id, name)
+          this.store.moveDeck(deck.id, null)
+        })
+      }
+      for (const child of childrenOf(deck.id)) {
+        if (grouping(child)) {
+          await convert(child, folder)
+          continue
+        }
+        const name = freeName(child.name, deck.name)
+        placed[child.id] = folder
+        changes.push(() => {
+          if (name !== child.name) this.store.renameDeck(child.id, name)
+          this.store.moveDeck(child.id, null)
+        })
+      }
+      if (!own.get(deck.id)) {
+        delete placed[deck.id]
+        changes.push(() => this.store.deleteDeck(deck.id))
+      }
+    }
+    for (const deck of tops) await convert(deck, placed[deck.id] ?? '')
+    progress({ phase: 'decks', done: 0, total: 1 })
+    this.store.transaction(() => {
+      for (const change of changes) change()
+      this.setSetting('deckFolders', placed)
+    })
+    progress({ phase: 'done', done: 1, total: 1 })
+    return converted
+  }
+
+  /** Keep deck placements attached when a notes folder is moved, renamed or trashed. */
+  relocateDeckFolders(from: string, to: string | null): void {
+    const folders = this.deckFolders()
+    for (const [id, path] of Object.entries(folders)) {
+      if (!isWithin(path, from)) continue
+      if (to === null) delete folders[id]
+      else folders[id] = movedPath(path, from, to)
+    }
+    this.setSetting('deckFolders', folders)
   }
 
   /** Deletes the deck with its subdecks and cards; returns a token for `undoChange`. */

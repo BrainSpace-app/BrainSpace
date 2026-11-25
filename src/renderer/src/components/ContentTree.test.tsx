@@ -1,0 +1,436 @@
+// @vitest-environment happy-dom
+import { EditorView } from '@codemirror/view'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setMediaBase, type BrainSpaceApi, type DeckInfo } from '../../../shared/api'
+import { allNotes, isWithin, linkedNote, linkTargets, movedPath, NOTE_EXTENSION, noteName, parentPath, relink, type NoteEntry } from '../../../shared/notes'
+import { Note } from '../views/Note'
+import { ignoreSelectionChange } from './codeMirrorTesting'
+import { ContentTree } from './ContentTree'
+
+ignoreSelectionChange()
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+let files: Map<string, string>
+let folders: Set<string>
+let decks: DeckInfo[]
+let moves: [number, number | null][]
+let root: Root
+let host: HTMLElement
+
+const makeDeck = (id: number, name: string, parentId: number | null = null, folderPath: string | null = null): DeckInfo => ({
+  id,
+  name,
+  parentId,
+  folderPath,
+  path: name,
+  depth: parentId === null ? 0 : 1,
+  showQuestionWithAnswer: true,
+  icon: null,
+  cover: null,
+  description: '',
+  dashboard: null,
+  progress: { new: 0, learning: 0, young: 0, mature: 0, suspended: 0 },
+  counts: { new: 0, learning: 0, review: 0 },
+  total: 0
+})
+
+function tree(folder: string): NoteEntry[] {
+  const inside = (path: string): boolean => parentPath(path) === folder
+  const byName = (a: NoteEntry, b: NoteEntry): number => a.name.localeCompare(b.name, undefined, { numeric: true })
+  return [
+    ...[...folders].filter(inside).map((path): NoteEntry => ({ kind: 'folder', path, name: path.split('/').at(-1)!, children: tree(path) })).sort(byName),
+    ...[...files.keys()].filter(inside).map((path): NoteEntry => ({ kind: 'note', path, name: noteName(path.split('/').at(-1)!) })).sort(byName)
+  ]
+}
+
+const join = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name)
+
+function relocate(from: string, to: string): string {
+  const before = allNotes(tree(''))
+  files = new Map([...files].map(([p, text]) => [movedPath(p, from, to), relink(text, before, (path) => movedPath(path, from, to))]))
+  folders = new Set([...folders].map((p) => movedPath(p, from, to)))
+  decks = decks.map((d) => (d.folderPath && isWithin(d.folderPath, from) ? { ...d, folderPath: movedPath(d.folderPath, from, to) } : d))
+  return to
+}
+
+beforeEach(() => {
+  folders = new Set(['Neuroscience', 'Neuroscience/Lectures', 'Spanish'])
+  files = new Map([
+    ['Neuroscience/Synapses.md', ''],
+    ['Neuroscience/Lectures/Week 1.md', '# Neurons\n\nThey **fire**.'],
+    ['Spanish/Verbs.md', ''],
+    ['Spanish/Nouns.md', ''],
+    ['Inbox.md', '']
+  ])
+  decks = [makeDeck(1, 'Cells'), makeDeck(2, 'Mitosis', 1), makeDeck(3, 'Organs', 1)]
+  moves = []
+  let nextId = 4
+  const api: Partial<BrainSpaceApi> = {
+    noteTree: () => Promise.resolve(tree('')),
+    readNote: (path) => Promise.resolve(files.get(path)!),
+    noteDates: () => Promise.resolve({ created: Date.UTC(2026, 10, 12, 9), modified: Date.UTC(2026, 10, 20, 14) }),
+    writeNote: (path, text) => Promise.resolve(void files.set(path, text)),
+    createNote: (folder, name) => {
+      const path = join(folder, name + NOTE_EXTENSION)
+      files.set(path, '')
+      return Promise.resolve(path)
+    },
+    createNoteFolder: (parent, name) => {
+      const path = join(parent, name)
+      folders.add(path)
+      return Promise.resolve(path)
+    },
+    renameNote: (path, name) => Promise.resolve(relocate(path, join(parentPath(path), files.has(path) ? name + NOTE_EXTENSION : name))),
+    moveNote: (path, folder) => Promise.resolve(relocate(path, join(folder, path.split('/').at(-1)!))),
+    noteBacklinks: (path) => {
+      const notes = allNotes(tree(''))
+      return Promise.resolve(
+        notes.flatMap((note) => {
+          const line = files.get(note.path)!.split('\n').find((l) => linkTargets(l).some((target) => linkedNote(notes, target)?.path === path))
+          return line === undefined || note.path === path ? [] : [{ path: note.path, name: note.name, line }]
+        })
+      )
+    },
+    saveNoteImage: (_path, mediaType) => Promise.resolve(`attachments/pasted.${mediaType.split('/')[1]}`),
+    deleteNote: (path) => {
+      for (const p of [...files.keys()]) if (isWithin(p, path)) files.delete(p)
+      for (const p of [...folders]) if (isWithin(p, path)) folders.delete(p)
+      decks = decks.map((d) => (d.folderPath && isWithin(d.folderPath, path) ? { ...d, folderPath: null } : d))
+      return Promise.resolve()
+    },
+    createDeck: (name, parentId) => {
+      const made = makeDeck(nextId++, name, parentId)
+      decks = [...decks, made]
+      return Promise.resolve(made)
+    },
+    moveDeck: (id, parentId) => {
+      moves.push([id, parentId])
+      decks = decks.map((d) => (d.id === id ? { ...d, parentId, folderPath: null } : d))
+      return Promise.resolve()
+    },
+    moveDeckToFolder: (id, folder) => {
+      moves.push([id, null])
+      decks = decks.map((d) => (d.id === id ? { ...d, parentId: null, folderPath: folder } : d))
+      return Promise.resolve()
+    },
+    setSetting: () => Promise.resolve()
+  }
+  window.api = api as BrainSpaceApi
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+})
+
+afterEach(() => {
+  act(() => {
+    root.unmount()
+  })
+  host.remove()
+})
+
+const settle = (): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+
+const treeRows = (): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')]
+const rows = (): string[] => treeRows().map((r) => r.querySelector('span[class*="name"]')?.textContent ?? r.textContent.trim())
+const row = (name: string): HTMLElement =>
+  treeRows().find((r) => r.querySelector('span[class*="name"]')?.textContent === name)!
+const contents = (): HTMLElement =>
+  [...host.querySelectorAll<HTMLElement>('div')].find((el) => el.firstElementChild?.textContent === 'Contents')!
+
+const typeInto = (input: HTMLInputElement | HTMLTextAreaElement, value: string): void => {
+  Reflect.set(Object.getPrototypeOf(input) as object, 'value', value, input)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+const key = (target: Element, k: string): void => {
+  act(() => {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
+  })
+}
+
+const drag = (target: Element, type: 'dragstart' | 'dragover' | 'drop'): void => {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.assign(event, { dataTransfer: { effectAllowed: '', dropEffect: '', setData: () => {} } })
+  act(() => {
+    target.dispatchEvent(event)
+  })
+}
+
+async function showTree(
+  opts: {
+    activeDeckId?: number | null
+    activeNote?: string | null
+    newDeckRequest?: number
+    newNoteRequest?: number
+    newFolderRequest?: number
+    onOpenFolder?: (path: string) => void
+  } = {}
+) {
+  const onOpenDeck = vi.fn()
+  const onOpenNote = vi.fn()
+  const onNoteMoved = vi.fn()
+  const render = (): void => {
+    act(() => {
+      root.render(
+        <ContentTree
+          decks={decks}
+          activeDeckId={opts.activeDeckId ?? null}
+          activeNote={opts.activeNote ?? null}
+          onOpenDeck={onOpenDeck}
+          onOpenNote={onOpenNote}
+          onNoteMoved={onNoteMoved}
+          onDeleteDeck={vi.fn()}
+          onForgetDeck={vi.fn()}
+          onPrintDeck={vi.fn()}
+          onShareDeck={vi.fn()}
+          reload={() => {
+            render()
+            return Promise.resolve()
+          }}
+          notify={vi.fn()}
+          newDeckRequest={opts.newDeckRequest ?? 0}
+          newNoteRequest={opts.newNoteRequest ?? 0}
+          newFolderRequest={opts.newFolderRequest ?? 0}
+          onOpenFolder={opts.onOpenFolder}
+        />
+      )
+    })
+  }
+  render()
+  await settle()
+  return { onOpenDeck, onOpenNote, onNoteMoved, rerender: render }
+}
+
+async function addToFolder(folder: string, item: string): Promise<void> {
+  key(host.querySelector(`[aria-label='Add to “${folder}”']`)!, 'Enter')
+  await settle()
+  const options = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+  expect(options.map((option) => option.textContent)).toEqual(['New deck', 'New note', 'New folder'])
+  act(() => options.find((option) => option.textContent === item)!.click())
+  await settle()
+  expect(document.activeElement).toBe(host.querySelector('form input'))
+}
+
+async function submitName(name: string): Promise<void> {
+  const input = host.querySelector<HTMLInputElement>('form input')!
+  act(() => typeInto(input, name))
+  act(() => {
+    input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  await settle()
+}
+
+describe('ContentTree', () => {
+  it('opens the page of a folder, and still expands it, when its row is clicked', async () => {
+    const onOpenFolder = vi.fn()
+    await showTree({ onOpenFolder })
+    expect(row('Spanish').getAttribute('aria-expanded')).toBe('false')
+    act(() => row('Spanish').click())
+    expect(onOpenFolder).toHaveBeenCalledWith('Spanish')
+    expect(row('Spanish').getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it.each(['newDeckRequest', 'newNoteRequest', 'newFolderRequest'] as const)('opens a name field at the top when %s goes up', async (request) => {
+    const opts: { newDeckRequest?: number; newNoteRequest?: number; newFolderRequest?: number } = { [request]: 0 }
+    const { rerender } = await showTree(opts)
+    expect(host.querySelector('form input')).toBeNull()
+    opts[request] = 1
+    rerender()
+    await settle()
+    expect(host.querySelector('form input')).not.toBeNull()
+  })
+
+  it('shows unfiled decks, folders and notes in one tree', async () => {
+    await showTree()
+    expect(rows()).toEqual(['Cells', 'Neuroscience', 'Spanish', 'Inbox'])
+    expect(treeRows().map((r) => r.getAttribute('aria-expanded'))).toEqual(['false', 'false', 'false', null])
+  })
+
+  it('moves a deck into a shared folder and back using the organize menu', async () => {
+    await showTree()
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Organize Cells"]')!.click())
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Move to Neuroscience')!.click())
+    await settle()
+    expect(decks.find((d) => d.id === 1)?.folderPath).toBe('Neuroscience')
+    expect(row('Cells').getAttribute('aria-level')).toBe('2')
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Organize Cells"]')!.click())
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Move to Contents')!.click())
+    await settle()
+    expect(row('Cells').getAttribute('aria-level')).toBe('1')
+  })
+
+  it('creates a deck inside a folder from its plus menu', async () => {
+    const { onOpenDeck, onOpenNote } = await showTree()
+    await addToFolder('Spanish', 'New deck')
+    expect(row('Spanish').getAttribute('aria-expanded')).toBe('true')
+    expect(onOpenDeck).not.toHaveBeenCalled()
+    expect(onOpenNote).not.toHaveBeenCalled()
+    await submitName('Grammar')
+    expect(decks.at(-1)).toMatchObject({ name: 'Grammar', parentId: null, folderPath: 'Spanish' })
+    expect(onOpenDeck).toHaveBeenCalledWith(4)
+  })
+
+  it('expands the shared folders around an active subdeck', async () => {
+    decks = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Neuroscience/Lectures' } : d))
+    await showTree({ activeDeckId: 2 })
+    expect(row('Mitosis').getAttribute('aria-level')).toBe('4')
+    expect(row('Mitosis').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('drops a deck into a shared folder alongside notes and moves it back out', async () => {
+    await showTree()
+    drag(row('Cells'), 'dragstart')
+    drag(row('Spanish'), 'dragover')
+    drag(row('Spanish'), 'drop')
+    await settle()
+    expect(row('Cells').getAttribute('aria-level')).toBe('2')
+    expect(row('Verbs').getAttribute('aria-level')).toBe('2')
+    drag(row('Cells'), 'dragstart')
+    drag(contents(), 'drop')
+    await settle()
+    expect(row('Cells').getAttribute('aria-level')).toBe('1')
+  })
+
+  it('does not nest a deck dropped on another deck: there are no subdecks', async () => {
+    decks = [...decks, makeDeck(4, 'Genetics')]
+    await showTree()
+    drag(row('Genetics'), 'dragstart')
+    drag(row('Cells'), 'dragover')
+    drag(row('Cells'), 'drop')
+    await settle()
+    expect(moves).toEqual([])
+  })
+
+  it('navigates and expands with keyboard arrows', async () => {
+    await showTree()
+    row('Cells').focus()
+    key(row('Cells'), 'ArrowRight')
+    expect(rows().slice(0, 3)).toEqual(['Cells', 'Mitosis', 'Organs'])
+    key(row('Cells'), 'ArrowRight')
+    expect(document.activeElement).toBe(row('Mitosis'))
+    key(row('Mitosis'), 'ArrowLeft')
+    expect(document.activeElement).toBe(row('Cells'))
+    key(row('Cells'), 'ArrowLeft')
+    expect(rows()).toEqual(['Cells', 'Neuroscience', 'Spanish', 'Inbox'])
+  })
+})
+
+const editorOf = (): EditorView => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+
+describe('Note integration with ContentTree', () => {
+  it('keeps what was just typed when another note is renamed, and follows the new name', async () => {
+    files.set('Inbox.md', 'About [[Synapses]].')
+    act(() => {
+      root.render(
+        <>
+          <ContentTree
+            decks={decks}
+            activeDeckId={null}
+            activeNote="Inbox.md"
+            onOpenDeck={vi.fn()}
+            onOpenNote={vi.fn()}
+            onNoteMoved={vi.fn()}
+            onDeleteDeck={vi.fn()}
+            onForgetDeck={vi.fn()}
+            onPrintDeck={vi.fn()}
+            onShareDeck={vi.fn()}
+            reload={async () => {}}
+            notify={vi.fn()}
+            newDeckRequest={0}
+          />
+          <Note path="Inbox.md" name="Inbox" notify={vi.fn()} onOpenNote={vi.fn()} />
+        </>
+      )
+    })
+    await settle()
+    const editor = editorOf()
+    act(() => editor.dispatch({ changes: { from: editor.state.doc.length, insert: ' Typed.' } }))
+    act(() => row('Neuroscience').click())
+    act(() => {
+      row('Synapses').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
+    })
+    act(() => {
+      ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Rename…')!.click()
+    })
+    const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
+    act(() => typeInto(input, 'Junctions'))
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await settle()
+    await settle()
+    expect(files.get('Inbox.md')).toBe('About [[Junctions]]. Typed.')
+    expect(editorOf().state.doc.toString()).toBe('About [[Junctions]]. Typed.')
+  })
+
+  it('renames the note from its title, in the tree too', async () => {
+    files.set('Inbox.md', 'See [[Synapses]]')
+    const onRenamed = vi.fn()
+    act(() => {
+      root.render(
+        <div className="content">
+          <ContentTree
+            decks={decks}
+            activeDeckId={null}
+            activeNote={null}
+            onOpenDeck={vi.fn()}
+            onOpenNote={vi.fn()}
+            onNoteMoved={vi.fn()}
+            onDeleteDeck={vi.fn()}
+            onForgetDeck={vi.fn()}
+            onPrintDeck={vi.fn()}
+            onShareDeck={vi.fn()}
+            reload={async () => {}}
+            notify={vi.fn()}
+            newDeckRequest={0}
+          />
+          <main>
+            <Note path="Neuroscience/Synapses.md" name="Synapses" notify={vi.fn()} onOpenNote={vi.fn()} onRenamed={onRenamed} />
+          </main>
+        </div>
+      )
+    })
+    await settle()
+    expect(host.querySelector('[role="status"]')!.parentElement!.className).toBe('content')
+    const title = host.querySelector<HTMLInputElement>('[aria-label="Note name"]')!
+    expect(title.value).toBe('Synapses')
+    act(() => typeInto(title, 'Junctions'))
+    act(() => {
+      title.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    })
+    await settle()
+    expect(onRenamed).toHaveBeenCalledWith('Neuroscience/Synapses.md', 'Neuroscience/Junctions.md')
+    expect(files.get('Inbox.md')).toBe('See [[Junctions]]')
+    act(() => row('Neuroscience').click())
+    expect(rows()).toContain('Junctions')
+  })
+
+  it('keeps a pasted image beside the note and shows it', async () => {
+    setMediaBase('http://media')
+    act(() => {
+      root.render(<Note path="Spanish/Verbs.md" name="Verbs" notify={vi.fn()} onOpenNote={vi.fn()} />)
+    })
+    await settle()
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.assign(paste, { clipboardData: { files: [new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' })], getData: () => '' } })
+    act(() => {
+      editorOf().contentDOM.dispatchEvent(paste)
+    })
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+    expect(editorOf().state.doc.toString()).toBe('![](attachments/pasted.png)\n')
+    act(() => editorOf().contentDOM.blur())
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+    expect(host.querySelector('img[alt]')?.getAttribute('src')).toBe('http://media/notes/Spanish/attachments/pasted.png')
+  })
+
+  it('shows when a note was created and last changed', async () => {
+    act(() => {
+      root.render(<Note path="Neuroscience/Lectures/Week 1.md" name="Week 1" notify={vi.fn()} onOpenNote={vi.fn()} />)
+    })
+    await settle()
+    expect(host.textContent).toMatch(/Created .*2026 · Last changed .*2026/)
+  })
+})

@@ -16,6 +16,7 @@ import { createHandlers, type Handlers } from './handlers'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
 import { currentNotes, notesHandlers } from './notesHandlers'
+import type { SubdeckMigrationProgress } from '../shared/api'
 import { startMediaServer } from './mediaServer'
 import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
@@ -126,7 +127,29 @@ const takeOpenedFile = (): string | null => {
   return path
 }
 
+// TODO(remove after v0.4): with Service.foldersFromSubdecks. How far the move from subdecks to folders is, for a
+// window that opens while it runs; null when there is none.
+let subdeckMigration: SubdeckMigrationProgress | null = null
+const migrateSubdecks = async (): Promise<void> => {
+  const report = (progress: SubdeckMigrationProgress): void => {
+    subdeckMigration = progress.phase === 'done' ? null : progress
+    emit('migration:progress', progress)
+  }
+  try {
+    report({ phase: 'folders', done: 0, total: 0 })
+    mkdirSync(join(dataDir, 'backups'), { recursive: true })
+    await store.backup(join(dataDir, 'backups', `brainspace-before-folders-${Date.now()}.db`))
+    const converted = await service.foldersFromSubdecks(currentNotes(service, notesFolder), report)
+    console.log(`turned ${converted} decks with subdecks into folders`)
+  } catch (error) {
+    console.error('turning subdecks into folders failed', error)
+    report({ phase: 'done', done: 0, total: 0 })
+  }
+  emit('data:changed')
+}
+
 const handlers: Handlers = {
+  'migration:progress': () => subdeckMigration,
   ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile }, emit),
   ...notesHandlers(service, notesFolder),
   // the buttons of the app's own title bar (Linux)
@@ -167,6 +190,7 @@ win = new BrowserWindow({
   rpc
 })
 if (smokeTest) watchSmokeTest(win.webview, databasePath)
+if (service.hasSubdecks()) void migrateSubdecks()
 // only the app's own window buttons (Linux) show the maximized state
 if (ownTitleBar(process.platform)) win.on('resize', maximizedWatcher(() => win, emit))
 

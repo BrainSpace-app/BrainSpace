@@ -1,0 +1,44 @@
+.bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  padding: 0.5333rem 0 0.2667rem;
+}
+
+.button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2667rem;
+  height: auto;
+  padding: 0.6rem 0.2rem;
+  border-radius: 0.6rem;
+}
+
+.icon {
+  position: relative;
+  display: inline-flex;
+}
+
+.icon > svg:first-child {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.plus {
+  position: absolute;
+  right: -0.4rem;
+  top: -0.35rem;
+  width: 0.8rem;
+  height: 0.8rem;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.label {
+  font-size: 0.8rem;
+  font-weight: 600;
+}

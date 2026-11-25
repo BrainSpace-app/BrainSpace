@@ -59,7 +59,7 @@ export const isSection = (kind: BlockKind): kind is SectionId => kind in TITLES
 
 /** Whether a built-in section belongs on this page. */
 export const belongsOn = (kind: BlockKind, deck: DeckInfo | null | undefined): boolean =>
-  kind === 'recent' || kind === 'notes' ? !deck : kind === 'about' ? !!deck : true
+  kind === 'recent' || kind === 'notes' || kind === 'subdecks' ? !deck : kind === 'about' ? !!deck : true
 
 export const titleOf = (block: Block, deck: DeckInfo | null | undefined): string =>
   block.kind === 'text' ? 'Text' : block.kind === 'image' ? 'Image' : block.kind === 'subdecks' && !deck ? 'Decks' : TITLES[block.kind]

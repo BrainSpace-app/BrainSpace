@@ -12,6 +12,7 @@ import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
+import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { NetworkIcon } from 'lucide-react'
@@ -24,6 +25,7 @@ import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
 import { CardGraph } from './views/CardGraph'
 import { Settings, type SettingsSectionId } from './views/Settings'
+import { FolderPage } from './views/FolderPage'
 import { Study } from './views/Study'
 import { Help } from './views/Help'
 import { Note } from './views/Note'
@@ -43,6 +45,8 @@ type Route =
   | { page: 'plugin'; pluginId: string; pageId: string; params: Record<string, unknown> }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
   | { page: 'note'; path: string; line?: number }
+  /** A folder of notes and decks, with everything in it. */
+  | { page: 'folder'; path: string }
   /** The card graph of a deck, or of all decks. */
   | { page: 'graph'; id: number | null }
 
@@ -54,7 +58,9 @@ interface Toast {
 }
 
 const mainKey = (route: Route): string =>
-  route.page === 'plugin' ? `plugin:${route.pluginId}/${route.pageId}` : route.page + ('id' in route ? route.id : '')
+  route.page === 'plugin'
+    ? `plugin:${route.pluginId}/${route.pageId}`
+    : route.page + ('id' in route ? route.id : route.page === 'folder' ? route.path : '')
 
 export function App() {
   const [appearance, setAppearance] = useAppearance()
@@ -306,12 +312,13 @@ export function App() {
   }
 
   const openNote = (path: string, line?: number): void => go(line ? { page: 'note', path, line } : { page: 'note', path })
+  const openFolder = (path: string): void => go({ page: 'folder', path })
 
   const noteMoved = (from: string, to: string | null): void =>
     setHistory(({ stack, at }) => ({
       at,
       stack: stack.map((r): Route => {
-        if (r.page !== 'note' || !isWithin(r.path, from)) return r
+        if ((r.page !== 'note' && r.page !== 'folder') || !isWithin(r.path, from)) return r
         return to === null ? { page: 'deck', id: null } : { ...r, path: movedPath(r.path, from, to) }
       })
     }))
@@ -342,9 +349,16 @@ export function App() {
   // where the page is: All decks › parent decks › the deck (› Study)
   const crumbs: Crumb[] = []
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
-  else if (route.page === 'note') {
+  else if (route.page === 'note' || route.page === 'folder') {
     const parts = route.path.split('/')
-    crumbs.push({ label: 'Notes', icon: <NoteIcon /> }, ...parts.map((part) => ({ label: noteName(part) })))
+    const last = route.page === 'folder' ? parts.length - 1 : parts.length
+    crumbs.push(
+      { label: 'Notes', icon: <NoteIcon /> },
+      ...parts.map((part, i) => ({
+        label: noteName(part),
+        onClick: i < last ? () => openFolder(parts.slice(0, i + 1).join('/')) : undefined
+      }))
+    )
   } else {
     const deck = deckOf(route.id)
     const path: DeckInfo[] = []
@@ -404,6 +418,10 @@ export function App() {
         notify={notify}
       />
     )
+  } else if (route.page === 'folder') {
+    content = (
+      <FolderPage key={route.path} decks={decks} path={route.path} onOpenDeck={open} onOpenNote={openNote} onOpenFolder={openFolder} />
+    )
   } else if (route.page === 'note') {
     const { path } = route
     content = (
@@ -434,7 +452,9 @@ export function App() {
           onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
           onHelp={() => openHelp('getting-started')}
           activeNote={route.page === 'note' ? route.path : null}
+          activeFolder={route.page === 'folder' ? route.path : null}
           onOpenNote={openNote}
+          onOpenFolder={openFolder}
           onNoteMoved={noteMoved}
           settingsOpen={settingsOpen}
           activePluginPage={route.page === 'plugin' ? { pluginId: route.pluginId, pageId: route.pageId } : null}
@@ -545,6 +565,7 @@ export function App() {
         {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
 
         <ImportProgressOverlay />
+        <SubdeckMigrationOverlay />
 
         {toast && (
           <div className={`toast ${toast.kind} ${styles.toast}`} role="status">

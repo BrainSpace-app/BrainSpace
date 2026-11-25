@@ -334,12 +334,15 @@ kbd {
 
 /* the three numbers in lists, like Anki's deck list: new, learning, due */
 .queue-counts { display: flex; flex-shrink: 0; font-size: 0.78rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.queue-counts > span { width: 2.2667rem; text-align: right; }
+.queue-counts > span { width: 2.4rem; text-align: right; }
 .queue-counts .new { color: var(--new); }
 .queue-counts .learning { color: var(--learning); }
 .queue-counts .review { color: var(--review); }
 .queue-counts .zero { color: var(--muted); opacity: 0.55; font-weight: 500; }
-.queue-counts.head { margin-left: auto; font-size: 0.58rem; letter-spacing: 0; color: var(--muted); }
+.queue-counts.head { margin-left: auto; font-size: 0.54rem; font-weight: 700; letter-spacing: 0; color: var(--muted); }
+.queue-counts.head .new { color: var(--new); }
+.queue-counts.head .learning { color: var(--learning); }
+.queue-counts.head .review { color: var(--review); }
 .queue-counts.head > span { overflow: hidden; }
 
 /* dashboard */

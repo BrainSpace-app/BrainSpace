@@ -641,6 +641,12 @@ export class Store {
     return this.db.prepare(`SELECT ${DECK_COLUMNS} FROM decks`).all() as DeckRow[]
   }
 
+  /** How many cards each deck holds itself, not counting its subdecks; decks without cards are left out. */
+  ownCardCounts(): Map<number, number> {
+    const rows = this.db.prepare(`SELECT deck_id AS id, COUNT(*) AS n FROM cards GROUP BY deck_id`).all() as { id: number; n: number }[]
+    return new Map(rows.map((r) => [r.id, r.n]))
+  }
+
   /** Sets the deck's icon and dashboard background; null removes them. */
   setDeckDashboard(id: number, layout: string | null): void {
     this.db.prepare(`UPDATE decks SET dashboard = ? WHERE id = ?`).run(layout, id)
