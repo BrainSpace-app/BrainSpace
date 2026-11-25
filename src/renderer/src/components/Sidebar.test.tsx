@@ -90,6 +90,61 @@ it('finds folders by name or path, and opens their page', async () => {
   expect(onOpenFolder).toHaveBeenCalledWith('Spanish/Verbs')
 })
 
+it('finds spaces apart from folders, and opens them', async () => {
+  const onOpenFolder = vi.fn()
+  act(() =>
+    root.render(
+      <Sidebar
+        decks={[]}
+        activeId={null}
+        onOpen={vi.fn()}
+        onOpenCard={vi.fn()}
+        onGraph={vi.fn()}
+        graphOpen={false}
+        onSettings={vi.fn()}
+        onHelp={vi.fn()}
+        onDeleteDeck={vi.fn()}
+        onForgetDeck={vi.fn()}
+        onPrintDeck={vi.fn()}
+        onShareDeck={vi.fn()}
+        activeNote={null}
+        onOpenNote={vi.fn()}
+        activeFolder={null}
+        onOpenFolder={onOpenFolder}
+        spaceFolders={new Set(['Spanish/Verbs'])}
+        onNoteMoved={vi.fn()}
+        settingsOpen={false}
+        activePluginPage={null}
+        onOpenPluginPage={vi.fn()}
+        helpOpen={false}
+        reload={() => Promise.resolve()}
+        notify={vi.fn()}
+        resizer={null}
+        newDeckRequest={0}
+        searchRequest={0}
+      />
+    )
+  )
+  const search = host.querySelector<HTMLInputElement>('input[type="search"]')!
+  expect(search.placeholder).toContain('spaces')
+  vi.useFakeTimers()
+  act(() => {
+    Reflect.set(Object.getPrototypeOf(search) as object, 'value', 'verb', search)
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300)
+  })
+  vi.useRealTimers()
+  const labels = [...host.querySelectorAll('.tree-label')].map((el) => el.textContent)
+  expect(labels).toContain('Spaces')
+  expect(labels).not.toContain('Folders')
+  const result = [...host.querySelectorAll<HTMLButtonElement>('button.result')].find((b) => b.title === 'Spanish/Verbs')!
+  expect(result.textContent).toContain('Verbs')
+  act(() => result.click())
+  expect(onOpenFolder).toHaveBeenCalledWith('Spanish/Verbs')
+})
+
 it('shows Spaces and the favorite spaces at the top', () => {
   const onOpenFolder = vi.fn()
   const onSpaces = vi.fn()
