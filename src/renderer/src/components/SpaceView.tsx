@@ -1,7 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
-  ChevronDown,
+  ExternalLink,
   Check,
   ChevronRight,
   File,
@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
-import { decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
+import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
@@ -61,7 +61,6 @@ import { plural, type Notify } from '../util'
 import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
 import { CardList } from './Cards'
-import { QueueCounts } from './CountChips'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
 import { FieldInput } from './FieldInput'
@@ -73,7 +72,6 @@ import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { Button } from './shadcn/button'
-import { ButtonGroup } from './shadcn/button-group'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
 import {
@@ -1013,13 +1011,6 @@ export function SpaceView({
   )
   const openFolders = new Set(openFolderList)
   const toggleFolder = (path: string): void => setOpenFolders((now) => (now.includes(path) ? now.filter((p) => p !== path) : [...now, path]))
-  /** What a folder module lists, in a few words: "1 folder · 4 files". */
-  const listed = (children: readonly ContentNode[], path: string): string => {
-    const count = (kind: ContentNode['kind']): number => children.filter((n) => n.kind === kind && (n.kind === 'deck' || !isLeaving(n.entry.path))).length
-    const fileCount = files.filter((f) => parentPath(f) === path && !isLeaving(f)).length
-    const parts = [plural(count('deck'), 'deck'), plural(count('folder'), 'folder'), plural(count('note'), 'note'), plural(fileCount, 'file')]
-    return parts.filter((part) => !part.startsWith('0 ')).join(' · ') || 'Empty'
-  }
   /** The decks, folders, notes and files of a folder in a folder module; folders fold open in place. */
   const folderList = (list: readonly ContentNode[], inPath: string): ReactNode => (
     <>
@@ -1094,7 +1085,6 @@ export function SpaceView({
                       <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
                     </Button>
                     {studyButton(n)}
-                    <QueueCounts counts={n.kind === 'deck' ? n.deck.counts : folderStats(n.children).counts} />
                     </div>
                     {n.kind === 'deck' && openDecks.has(n.deck.id) && (
                       <DeckCards deck={n.deck} decks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
@@ -1216,6 +1206,11 @@ export function SpaceView({
     }
   }
 
+  /** Opens or closes a folder module: its stored fold, or that of a module the space does not keep yet. */
+  const isLoose = (m: SpaceModule): boolean => m.id.startsWith(`${UNSORTED}:`)
+  const foldModule = (m: SpaceModule, collapsed: boolean): void =>
+    isLoose(m) ? foldLoose(m.id.slice(UNSORTED.length + 1), collapsed) : changeModule(m.id, { collapsed })
+
   const body = (m: SpaceModule): ReactNode => {
     switch (m.kind) {
       case 'deck': {
@@ -1254,47 +1249,61 @@ export function SpaceView({
               context.show(e, folderMenu(here))
             }}
           >
-            <div className={styles.folderHead}>
-              <span className="muted small">{listed(inner.children, here)}</span>
-              <span className={styles.folderActions}>
-                {studyButton(inner)}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-xs" aria-label={`New in ${inner.entry.name}`} title="New deck, folder or note in it" onPointerDown={notePoint}>
-                      <Plus />
+            {!isLoose(m) && (
+              <div className={`${styles.folderTitle} ${editing ? styles.toolsOnly : ''}`}>
+                {!editing && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-expanded={!m.collapsed}
+                      aria-label={m.collapsed ? `Open ${inner.entry.name}` : `Close ${inner.entry.name}`}
+                      title={m.collapsed ? 'Open the folder here' : 'Close the folder'}
+                      onClick={() => foldModule(m, !m.collapsed)}
+                    >
+                      <ChevronRight className={m.collapsed ? '' : styles.open} />
                     </Button>
-                  </DropdownMenuTrigger>
-                  {/* the name is asked for in a popover, which keeps the focus */}
-                  <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'deck', name: '' })}>
-                      <Layers /> New deck
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'folder', name: '' })}>
-                      <Folder /> New folder
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'note', name: '' })}>
-                      <FileText /> New note
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <ButtonGroup>
-                  <Button variant="outline" size="xs" title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
-                    {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />} Open
-                  </Button>
+                    <button type="button" className={styles.folderName} title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
+                      {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />}
+                      <span>{inner.entry.name}</span>
+                    </button>
+                  </>
+                )}
+                <span className={styles.folderActions}>
+                  {studyButton(inner)}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`New in ${inner.entry.name}`} title="New deck, folder or note in it" onPointerDown={notePoint}>
+                        <Plus />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    {/* the name is asked for in a popover, which keeps the focus */}
+                    <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'deck', name: '' })}>
+                        <Layers /> New deck
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'folder', name: '' })}>
+                        <Folder /> New folder
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'note', name: '' })}>
+                        <FileText /> New note
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   <OpenWithMenu path={here} folder opener={opener}>
                     <Button
-                      variant="outline"
-                      size="icon-xs"
+                      variant="ghost"
+                      size="icon-sm"
                       aria-label={`Open ${inner.entry.name} with`}
                       title={`Open in ${opener.chosen(here, true)?.name ?? FILE_MANAGER} or another app`}
                     >
-                      <ChevronDown />
+                      <ExternalLink />
                     </Button>
                   </OpenWithMenu>
-                </ButtonGroup>
-              </span>
-            </div>
-            <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>
+                </span>
+              </div>
+            )}
+            {(editing || isLoose(m) || !m.collapsed) && <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>}
           </div>
         )
       }
@@ -1528,7 +1537,8 @@ export function SpaceView({
               <div className={`dash-grid ${editing ? 'editing' : ''} ${styles.grid}`} {...(editing && stored ? groupDropProps(group.id) : {})}>
                 {group.modules.length === 0 && editing && <p className={styles.dropHere}>Drag modules here, or add one with +.</p>}
                 {group.modules.filter(present).map((m) => {
-                  const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.collapsed, hidden: false }
+                  // a folder keeps its own fold, in its heading
+                  const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.kind === 'folder' && stored ? false : m.collapsed, hidden: false }
                   return (
                     <div
                       key={m.id}
@@ -1563,7 +1573,7 @@ export function SpaceView({
                             </DropdownMenu>
                           )
                         }
-                        headless={stored && m.kind === 'text'}
+                        headless={stored && (m.kind === 'text' || m.kind === 'folder')}
                         bare={stored && (m.kind === 'image' || m.kind === 'deck' || m.kind === 'file')}
                         editing={editing && stored}
                         dragging={dragged === m.id}

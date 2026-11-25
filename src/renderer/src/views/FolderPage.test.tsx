@@ -441,7 +441,7 @@ it('opens a file with the app picked for its type, from then on also with a doub
   expect(openNoteFile).toHaveBeenCalledTimes(2)
 })
 
-it('says what a folder module lists: its own folders, notes, decks and files, not what is deeper down', async () => {
+it('lists in a folder module its own folders, notes, decks and files, not what is deeper down', async () => {
   const nested: NoteEntry[] = [
     {
       kind: 'folder',
@@ -466,7 +466,11 @@ it('says what a folder module lists: its own folders, notes, decks and files, no
     pattern: 'dots',
     groups: [{ id: 'g', title: 'Exercises', collapsed: false, modules: [{ id: 'e', kind: 'folder', path: 'Spanish/Exercise', w: 2, collapsed: false }] }]
   })
-  expect(host.querySelector('[data-module="e"]')?.textContent).toContain('1 folder · 2 files')
+  const listed = host.querySelector('[data-module="e"]')?.textContent ?? ''
+  expect(listed).toContain('libs')
+  expect(listed).toContain('Makefile')
+  expect(listed).toContain('Sensor.h')
+  expect(listed).not.toContain('deep.h')
 })
 
 it('saves a copy of a file out of the app from its right-click menu', async () => {
@@ -495,14 +499,15 @@ it('drops a file deleted in Finder from its folder module and its count when the
     groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'w', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }]
   })
   const module = (): string => host.querySelector('[data-module="w"]')?.textContent ?? ''
-  expect(module()).toContain('1 note · 2 files')
+  expect(module()).toContain('Verbs')
+  expect(module()).toContain('Makefile')
   expect(module()).toContain('Sensor.h')
   names = ['Makefile']
   act(() => {
     window.dispatchEvent(new Event('focus'))
   })
   await settle()
-  expect(module()).toContain('1 note · 1 file')
+  expect(module()).toContain('Makefile')
   expect(module()).not.toContain('Sensor.h')
 })
 
@@ -537,7 +542,7 @@ it('takes a file out of its folder module at once when it is deleted, and puts i
   remove('Sensor.h')
   expect(deleteNote).toHaveBeenCalledWith('Spanish/Week 1/Sensor.h')
   expect(module()).not.toContain('Sensor.h')
-  expect(module()).toContain('1 note · 1 file')
+  expect(module()).toContain('Makefile')
   act(() => finish(false))
   await settle()
   expect(module()).toContain('Sensor.h')
@@ -548,7 +553,7 @@ it('takes a file out of its folder module at once when it is deleted, and puts i
   await settle()
   await settle()
   expect(module()).not.toContain('Sensor.h')
-  expect(module()).toContain('1 note · 1 file')
+  expect(module()).toContain('Makefile')
 })
 
 it('opens a folder module in the file manager or another app from its Open with button', async () => {
@@ -1087,4 +1092,20 @@ it('studies the decks of a folder module from a small button at its top', async 
   )
   act(() => button('Study Week 1 (4)').click())
   expect(onStudyFolder).toHaveBeenCalledWith('Spanish/Week 1', [3])
+})
+
+it('closes a folder module from its heading and opens it again, remembering it in the space', async () => {
+  const space = await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'w', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }]
+  })
+  const module = (): string => host.querySelector('[data-module="w"]')?.textContent ?? ''
+  expect(module()).toContain('Verbs')
+  act(() => button('Close Week 1').click())
+  expect(module()).not.toContain('Verbs')
+  expect(module()).toContain('Week 1')
+  expect(space.get()!.groups[0].modules[0].collapsed).toBe(true)
+  act(() => button('Open Week 1').click())
+  expect(module()).toContain('Verbs')
 })
