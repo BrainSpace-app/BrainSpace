@@ -9,6 +9,37 @@ import { sha256 } from './transport'
 /** The server API this app speaks; a server with another one cannot be used. Abilities added later are features. */
 export const SERVER_API = 1
 
+/**
+ * The abilities this app needs from a sync server. A server without one of them is too old: connecting refuses it
+ * and says so.
+ */
+export const REQUIRED_FEATURES = [
+  'share',
+  'events',
+  'snapshot-owner',
+  'events-ticket',
+  'sessions',
+  'logout-all',
+  'login-hint',
+  'oidc-available',
+  'identities',
+  'account',
+  'registration-mode',
+  'collab',
+  'presence',
+  'write-limits',
+  'transfer-ownership'
+]
+
+/** The required abilities the server does not list. */
+export const missingFeatures = (features: readonly string[]): string[] => REQUIRED_FEATURES.filter((f) => !features.includes(f))
+
+/** The error for a server that lacks required abilities, or null when it has them all. */
+export function tooOld(features: readonly string[]): Error | null {
+  const missing = missingFeatures(features)
+  return missing.length ? new Error(`This sync server is too old for this BrainSpace (it lacks ${missing.join(', ')}). Ask whoever runs it to update it.`) : null
+}
+
 export interface Tokens {
   access: string
   refresh: string
@@ -389,21 +420,24 @@ export class ServerTransport implements SyncTransport {
 export interface Member {
   name: string
   role: 'owner' | 'write' | 'read'
+  /** With `collab`: `invited` until they answer the invitation. */
+  state?: 'member' | 'invited'
 }
 
 export const members = async (client: ServerClient, doc: string): Promise<Member[]> => (await client.json<Member[]>('GET', `/docs/${doc}/members`, undefined, [404])) ?? []
 
+/** What the server answers for a user name it will not give a key for: unknown, blocked, or no sync set up. */
+const noSyncUser = (name: string): Error =>
+  new Error(`There is no user "${name}" on this server, or they have not set up sync yet. Enter their user name, not their email address; to share, they need an account and to have signed in to this server once in BrainSpace (Settings › Sync server).`)
+
 /** Another user's public key and its short code, to compare with them before sharing. */
-export async function lookUp(client: ServerClient, name: string): Promise<{ name: string; publicKey: string; fingerprint: string }> {
+export async function lookUp(client: ServerClient, name: string): Promise<{ name: string; publicKey: string; keyVersion: number | null; fingerprint: string }> {
   const response = await client.call('GET', `/users/${encodeURIComponent(name.trim())}/key`)
-  if (response.status === 404) throw new Error(`There is no user "${name.trim()}" on this server. Enter their user name, not their email address.`)
-  // an account without a key: nothing can be encrypted for it yet
-  if (response.status === 409) {
-    throw new Error(`${name.trim()} has an account but has not set up sync yet. They need to sign in to this server in BrainSpace (Settings › Sync server) and choose a sync password once; then you can share with them.`)
-  }
+  // one 404 for an unknown name, a blocked account, one that blocked the caller and one without sync: the server does not tell them apart
+  if (response.status === 404) throw noSyncUser(name.trim())
   if (!response.ok) throw await problem(response)
-  const user = (await response.json()) as { name: string; publicKey: string }
-  return { ...user, fingerprint: await fingerprint(user.publicKey) }
+  const user = (await response.json()) as { name: string; publicKey: string; keyVersion?: number }
+  return { name: user.name, publicKey: user.publicKey, keyVersion: user.keyVersion ?? null, fingerprint: await fingerprint(user.publicKey) }
 }
 
 /** Checks a public key the server gave for a user before anything is encrypted for it; throws when it is not trusted. */
@@ -415,6 +449,7 @@ export async function share(client: ServerClient, codec: EncryptedCodec, doc: st
   await check?.(user.name, user.publicKey)
   const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: base64(await wrapForUser(user.publicKey, doc, id, raw)) })))
   const response = await client.call('PUT', `/docs/${doc}/members/${encodeURIComponent(user.name)}`, { body: JSON.stringify({ role, keys }), headers: { 'Content-Type': 'application/json' } })
+  if (response.status === 404) throw noSyncUser(user.name)
   if (response.status === 409) throw new Error(`${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
   if (!response.ok) throw await problem(response)
 }

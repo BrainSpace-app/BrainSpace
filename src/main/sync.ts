@@ -8,7 +8,7 @@ import { changePassword, createVault, EncryptedCodec, fingerprint, openWithVault
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
-import { account, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, share, startSignIn, unshare, type Tokens } from '../sync/server'
+import { account, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, share, startSignIn, tooOld, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
@@ -591,6 +591,8 @@ export class SyncController {
     if (input.target.kind === 'server') {
       const signedIn = this.signedIn
       if (!signedIn || signedIn.url !== input.target.url) throw new Error('Sign in to the sync server first.')
+      const old = tooOld((await serverInfo(signedIn.url, this.deps.fetch)).features)
+      if (old) throw old
       if (!input.password) throw new Error('Enter the sync password: everything on the server is encrypted with it.')
       const store = serverVault(this.client(signedIn.url, signedIn.tokens))
       const exists = !!(await store.read())
@@ -672,6 +674,8 @@ export class SyncController {
       const pair = await readKeyPair(serverVault(client), key)
       const codec = new EncryptedCodec(serverKeys(client, target.user), key, pair)
       const { features } = await serverInfo(target.url, this.deps.fetch)
+      const old = tooOld(features)
+      if (old) throw old
       live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null, features }
       live.transport = new ServerTransport(client, codec)
     } else {

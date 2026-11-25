@@ -169,7 +169,7 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
 
     // read only: bob gets the deck and its image, with his own progress; what he changes stays with him
     await share(ada.client, ada.codec, doc, 'bob', 'read')
-    expect(await members(ada.client, doc)).toEqual([{ name: 'ada', role: 'owner' }, { name: 'bob', role: 'read' }])
+    expect(await members(ada.client, doc)).toEqual([{ name: 'ada', role: 'owner', state: 'member' }, { name: 'bob', role: 'read', state: 'member' }])
     expect(await bob.sync()).toBe(true)
     expect(names(bob)).toContain('Shared biology')
     expect(bob.media.get('cell.png')).toEqual(new Uint8Array([1, 2, 3]))
@@ -198,7 +198,7 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
 
     // ended: bob keeps what he has and gets nothing new, and cannot open what is written from now on
     await unshare(ada.client, ada.codec, 'ada', doc, 'bob')
-    expect(await members(ada.client, doc)).toEqual([{ name: 'ada', role: 'owner' }])
+    expect(await members(ada.client, doc)).toEqual([{ name: 'ada', role: 'owner', state: 'member' }])
     ada.service.addCard({ deckId: deck.id, front: 'after bob left', back: 'secret', tags: '' })
     await ada.sync()
     await ada.transport.snapshot(doc, ada.engine.state(doc)!)
@@ -215,7 +215,7 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await bobs.sync()
     expect(fronts(bobs, 'Shared biology')).toEqual(before)
     expect(bobs.media.get('cell.png')).toEqual(new Uint8Array([1, 2, 3]))
-    expect(await members(bob.client, doc)).toEqual([{ name: 'bob', role: 'owner' }])
+    expect(await members(bob.client, doc)).toEqual([{ name: 'bob', role: 'owner', state: 'member' }])
     // a new device of ada still reads everything, under the new key
     const again = await device('s-ada-2', 'ada')
     await again.sync()

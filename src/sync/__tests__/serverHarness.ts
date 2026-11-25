@@ -4,10 +4,10 @@ import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// The real sync server (github.com/BrainSpace-app/BrainSpace-Server, the release in server-version.json) for tests.
-// They need its binary: BRAINSPACE_SYNC_SERVER names one (the CI job downloads it with scripts/sync-server.mjs), else
-// it is built with Go from a checkout of the server's repository that BRAINSPACE_SERVER_SRC names, else the tests are
-// skipped.
+// The real sync server (github.com/BrainSpace-app/BrainSpace-Server) for tests. They need its binary:
+// BRAINSPACE_SYNC_SERVER names one (the CI job gets it from scripts/sync-server.mjs, which builds the ref that
+// server-version.json names or downloads the newest release), else it is built with Go from a checkout of the
+// server's repository that BRAINSPACE_SERVER_SRC names, else the tests are skipped.
 
 const source = process.env.BRAINSPACE_SERVER_SRC
 const go = [process.env.GO, 'go', join(homedir(), 'sdk/go/bin/go')].find((candidate) => {
@@ -44,7 +44,11 @@ export interface TestServer {
 export async function startTestServer(users: string[]): Promise<TestServer> {
   const work = mkdtempSync(join(tmpdir(), 'brainspace-server-'))
   const binary = given && existsSync(given) ? given : join(work, 'brainspace-sync')
-  if (binary !== given) execFileSync(go!, ['build', '-o', binary, './cmd/brainspace-sync'], { cwd: source, stdio: 'inherit' })
+  if (binary !== given) {
+    const commit = execFileSync('git', ['-C', source!, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    console.log(`sync server: ${source} @ ${commit}`)
+    execFileSync(go!, ['build', '-o', binary, './cmd/brainspace-sync'], { cwd: source, stdio: 'inherit' })
+  }
   const url = `http://127.0.0.1:${await freePort()}`
   const env = { ...process.env, DATA_DIR: join(work, 'data'), PUBLIC_URL: url, PORT: new URL(url).port, CONFIG_FILE: '', RATE_LIMIT: '0' }
   for (const user of users) execFileSync(binary, ['user', 'add', user], { env: { ...env, PASSWORD: `password of ${user}` } })

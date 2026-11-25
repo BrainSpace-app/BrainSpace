@@ -140,7 +140,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     // a deck shared through the server, by a device that also syncs with the folder
     const bob = device('m-bob', 'bob')
     await bob.sync.connect({ target: (await bob.sync.signIn(server.url, 'browser')).target, password: "bob's sync password" })
-    expect((await both.sync.share(deck.id, 'bob', 'write', (await both.sync.sharePerson('bob')).fingerprint)).members).toEqual([{ name: 'ada', role: 'owner' }, { name: 'bob', role: 'write' }])
+    expect((await both.sync.share(deck.id, 'bob', 'write', (await both.sync.sharePerson('bob')).fingerprint)).members).toEqual([{ name: 'ada', role: 'owner', state: 'member' }, { name: 'bob', role: 'write', state: 'member' }])
     await bob.sync.now()
     bob.service.addCard({ deckId: bob.service.decks().find((d) => d.path === 'History')!.id, front: 'from bob', back: 'x', tags: '' })
     await bob.sync.now()
@@ -182,18 +182,18 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     ada.service.addCard({ deckId: sub.id, front: 'HCl', back: 'hydrochloric acid', tags: '' })
     expect(await ada.sync.shareInfo(sub.id)).toMatchObject({ available: false, reason: expect.stringMatching(/top-level/) as string })
     // asking is enough to send a new deck to the server
-    expect(await ada.sync.shareInfo(deck.id)).toEqual({ available: true, reason: null, me: 'ada', role: 'owner', members: [{ name: 'ada', role: 'owner' }] })
+    expect(await ada.sync.shareInfo(deck.id)).toEqual({ available: true, reason: null, me: 'ada', role: 'owner', members: [{ name: 'ada', role: 'owner', state: 'member' }] })
 
     await expect(ada.sync.sharePerson('nobody')).rejects.toThrow(/no user "nobody"/)
-    // an account that never connected an app has no key yet: that is said, with what to do
-    await expect(ada.sync.sharePerson('zoe')).rejects.toThrow(/zoe has an account but has not set up sync yet/)
+    // an account that never connected an app has no key yet: the server does not tell that apart from an unknown name
+    await expect(ada.sync.sharePerson('zoe')).rejects.toThrow(/not set up sync yet/)
     await expect(ada.sync.sharePerson('Ada')).rejects.toThrow(/That is you/)
     const bobs = await ada.sync.sharePerson(' Bob ')
     expect(bobs).toEqual({ name: 'bob', fingerprint: expect.stringMatching(/^([0-9A-F]{4}-){7}[0-9A-F]{4}$/) as string, previous: null })
     await expect(ada.sync.share(deck.id, 'bob', 'write', '0000-0000-0000-0000-0000-0000-0000-0000')).rejects.toThrow(/another key for bob than the one shown/)
 
     const shared = await ada.sync.share(deck.id, 'bob', 'write', bobs.fingerprint)
-    expect(shared.members).toEqual([{ name: 'ada', role: 'owner' }, { name: 'bob', role: 'write' }])
+    expect(shared.members).toEqual([{ name: 'ada', role: 'owner', state: 'member' }, { name: 'bob', role: 'write', state: 'member' }])
     await bob.sync.now()
     expect(names(bob)).toEqual(expect.arrayContaining(['Chemistry', 'Chemistry::Acids']))
     expect(fronts(bob, 'Chemistry')).toEqual(['HCl'])
@@ -205,7 +205,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     expect(fronts(ada, 'Chemistry')).toEqual(['HCl', 'NaOH'])
 
     const ended = await ada.sync.unshare(deck.id, 'bob')
-    expect(ended.members).toEqual([{ name: 'ada', role: 'owner' }])
+    expect(ended.members).toEqual([{ name: 'ada', role: 'owner', state: 'member' }])
     ada.service.addCard({ deckId: deck.id, front: 'after', back: 'x', tags: '' })
     await ada.sync.now()
     await bob.sync.now()
@@ -218,7 +218,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await bob.sync.now()
     const physics = bob.service.decks().find((d) => d.path === 'Physics')!
     expect(await bob.sync.unshare(physics.id, 'bob')).toMatchObject({ available: false, role: null })
-    expect((await ada.sync.shareInfo(second.id)).members).toEqual([{ name: 'ada', role: 'owner' }])
+    expect((await ada.sync.shareInfo(second.id)).members).toEqual([{ name: 'ada', role: 'owner', state: 'member' }])
     expect(names(bob)).toContain('Physics')
 
     // the server hands out another key for bob than the one ada shared with: it is shown, and not used

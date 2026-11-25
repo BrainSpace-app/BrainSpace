@@ -95,7 +95,7 @@ export interface SyncShare {
   /** This user's name on the server, and what they may do with the deck. */
   me: string
   role: SyncRole | null
-  members: { name: string; role: SyncRole }[]
+  members: { name: string; role: SyncRole; state?: 'member' | 'invited' }[]
 }
 
 /** Another user of the server, before a deck is shared with them. */

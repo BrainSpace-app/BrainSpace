@@ -239,8 +239,8 @@ jobs:
           fi
           gh release upload "$TAG" dist/release/* --clobber
 
-  # the app against the real sync server, in the release server-version.json names (its own repository, where its
-  # tests, licenses and Docker image are checked)
+  # the app against the real sync server, built from the ref server-version.json names (or downloaded from its newest
+  # release when there is no ref): its own repository, where its tests, licenses and Docker image are checked
   server:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -263,6 +263,11 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+
+      # building the server from a ref needs Go; keep the version in step with the server's go.mod
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
 
       - run: pnpm install --frozen-lockfile
 
