@@ -22,6 +22,7 @@ import type {
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
+import { isReservedName } from './notes'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
@@ -67,7 +68,10 @@ const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
 const UNDO_LIMIT = 50
 /** A deck's name as a folder name: without the characters a file name cannot have, and not starting with a dot. */
-const folderName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').trim() || 'Deck'
+const folderName = (name: string): string => {
+  const clean = name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').replace(/[. ]+$/, '').trim() || 'Deck'
+  return isReservedName(clean) ? `${clean} deck` : clean
+}
 const RECENT_DAYS = 3
 const DAY = 86_400_000
 

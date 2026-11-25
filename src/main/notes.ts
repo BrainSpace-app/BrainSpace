@@ -23,11 +23,17 @@ import {
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
+/** Names Windows keeps for devices: no file or folder can be called so there, with any extension. */
+export const isReservedName = (name: string): boolean => /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)
+
 function checkName(name: string): string {
   const trimmed = name.trim()
   if (!trimmed) throw new Error('Enter a name')
   if (/[/\\:*?"<>|]/.test(trimmed)) throw new Error('A name cannot contain / \\ : * ? " < > |')
   if (trimmed.startsWith('.')) throw new Error('A name cannot start with a dot')
+  // such names would not open on Windows, where the folder may be synced to
+  if (trimmed.endsWith('.')) throw new Error('A name cannot end with a dot')
+  if (isReservedName(trimmed)) throw new Error(`“${trimmed}” is a name Windows keeps for itself`)
   return trimmed
 }
 

@@ -254,3 +254,12 @@ describe('files that arrive as a stream', () => {
     expect(existsSync(join(root, 'Slides/half.pdf'))).toBe(false)
   })
 })
+
+describe('names that work on Windows too', () => {
+  it('refuses a name Windows keeps for devices, and one ending in a dot', () => {
+    expect(() => notes.createFolder('', 'NUL')).toThrow('Windows keeps')
+    expect(() => notes.createNote('', 'com1.txt')).toThrow('Windows keeps')
+    expect(() => notes.createFolder('', 'Week 1.')).toThrow('end with a dot')
+    expect(notes.createFolder('', 'Console')).toBe('Console')
+  })
+})
