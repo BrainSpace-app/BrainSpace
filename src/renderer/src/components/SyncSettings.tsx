@@ -38,7 +38,7 @@ function connectLabel(exists: boolean, plain: boolean): string {
   return plain ? 'Start syncing without encryption' : 'Start syncing'
 }
 
-/** The Settings section for syncing across devices: choose a folder or a WebDAV server, see the status, disconnect. */
+/** The Settings section for syncing across devices: choose a folder or a WebDAV server, see the status, stop syncing. */
 export function SyncSettings({ notify }: { notify: Notify }) {
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [kind, setKind] = useState<Kind>('folder')
@@ -275,7 +275,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
                   })
                 }
               >
-                Disconnect
+                Stop syncing
               </Button>
               <Button variant="outline" size="sm" onClick={() => setLeaving(false)}>
                 Cancel
@@ -283,7 +283,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             </>
           ) : (
             <Button variant="outline" size="sm" onClick={() => setLeaving(true)}>
-              Disconnect…
+              Stop syncing…
             </Button>
           )}
         </div>

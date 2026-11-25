@@ -15,6 +15,7 @@ import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
+import { NetworkIcon } from 'lucide-react'
 import { HomeIcon, NoteIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
@@ -368,7 +369,7 @@ export function App() {
       crumbs.push({ label: d.name, icon: d.icon ? <span className="crumb-emoji">{d.icon}</span> : undefined, onClick: i < last ? () => open(d.id) : undefined })
     )
     if (route.page === 'study') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
-    if (route.page === 'graph') crumbs.push({ label: 'Card graph' })
+    if (route.page === 'graph') crumbs.push({ label: 'Card graph', icon: <NetworkIcon size={18} strokeWidth={1.8} /> })
   }
 
   let content: ReactNode
@@ -399,6 +400,7 @@ export function App() {
       <CardGraph
         key={route.id ?? 'all'}
         deckId={route.id}
+        decks={decks}
         onEditCard={setEditingCard}
         onAnswered={() => void reload()}
         notify={notify}
@@ -437,9 +439,11 @@ export function App() {
       <div className="shell">
         <Sidebar
           decks={decks}
-          activeId={'id' in route ? route.id : undefined}
+          activeId={'id' in route && !(route.page === 'graph' && route.id === null) ? route.id : undefined}
           onOpen={open}
           onOpenCard={setEditingCard}
+          onGraph={() => go({ page: 'graph', id: null })}
+          graphOpen={route.page === 'graph' && route.id === null}
           onSettings={() => openSettings()}
           onDeleteDeck={askDelete}
           onForgetDeck={askForget}

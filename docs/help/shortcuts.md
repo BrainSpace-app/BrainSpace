@@ -74,6 +74,16 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 | [[→]] | Show the next card |
 | [[E]] | Edit the card |
 
+### In the card graph
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[+]] | Zoom in |
+| [[-]] | Zoom out |
+| [[0]] | Show everything |
+| [[←]] [[→]] [[↑]] [[↓]] | Move around |
+| [[⌥]]-drag | Move a topic or lobe right away, without holding still first |
+
 ### Dialogs and the mouse
 
 | Shortcut | What it does |
