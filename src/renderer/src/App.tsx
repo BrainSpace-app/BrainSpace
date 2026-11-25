@@ -6,6 +6,7 @@ import { SquareDashedMousePointer } from 'lucide-react'
 import { notesChanged } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
+import { readFolderDescriptions, relocateDescriptions } from '../../shared/folders'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
 import { SpaceIcon } from './components/SpaceIcon'
@@ -88,6 +89,7 @@ export function App() {
   // the folders' spaces by folder path, and what a new space starts with
   const [spaces, setSpaces] = useSetting('spaces', readSpaces)
   const [spaceDefaults, setSpaceDefaults] = useSetting('spaceDefaults', readSpaceDefaults)
+  const [folderDescriptions, setFolderDescriptions] = useSetting('folderDescriptions', readFolderDescriptions)
   const spaceFolders = useMemo(() => new Set(Object.keys(spaces)), [spaces])
   const spaceIcons = useMemo(() => Object.fromEntries(Object.entries(spaces).flatMap(([path, space]) => (space.icon ? [[path, space.icon]] : []))), [spaces])
   // the spaces kept at the top of the sidebar and the start page
@@ -420,6 +422,7 @@ export function App() {
       setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
     if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => (m.kind === 'note' || m.kind === 'folder') && isWithin(m.path, from)))))
       setSpaces((now) => relocateSpaces(now, from, to))
+    if (Object.keys(folderDescriptions).some((path) => isWithin(path, from))) setFolderDescriptions((now) => relocateDescriptions(now, from, to))
     followMove(from, to)
   }
   const followMove = (from: string, to: string | null): void =>
@@ -595,6 +598,15 @@ export function App() {
         onOpenNote={openNote}
         onOpenFolder={openFolder}
         onStudy={(id) => go({ page: 'study', id })}
+        description={folderDescriptions[route.path] ?? ''}
+        onDescription={(text) =>
+          setFolderDescriptions((now) => {
+            const next = { ...now }
+            if (text) next[route.path] = text
+            else delete next[route.path]
+            return next
+          })
+        }
         space={spaces[route.path] ?? null}
         spaceDefaults={spaceDefaults}
         onSpace={(space: Space | null) =>

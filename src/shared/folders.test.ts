@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
-import { contentTree, countContent, findFolder, findFolderNode, folderStats, type ContentNode } from './folders'
+import { contentTree, countContent, findFolder, findFolderNode, folderStats, readFolderDescriptions, relocateDescriptions, type ContentNode } from './folders'
 import type { NoteEntry } from './notes'
 
 const deck = (id: number, name: string, parentId: number | null = null, folderPath: string | null = null): DeckInfo => ({
@@ -134,5 +134,19 @@ describe('folders', () => {
   it('keeps decks visible at the top when their folder is missing', () => {
     const orphaned = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Missing/Folder' } : d))
     expect(shape(contentTree(orphaned, notes))).toEqual(shape(contentTree(decks, notes)))
+  })
+})
+
+describe('folder descriptions', () => {
+  it('reads what is stored and leaves out what is not text', () => {
+    expect(readFolderDescriptions({ A: 'About A', B: 3, C: '' })).toEqual({ A: 'About A' })
+    expect(readFolderDescriptions(null)).toEqual({})
+    expect(readFolderDescriptions(['x'])).toEqual({})
+  })
+
+  it('keeps them with their folders when a folder is moved, renamed or trashed', () => {
+    const all = { 'Uni/Math': 'Maths', 'Uni/Math/Week 1': 'First week', Other: 'x' }
+    expect(relocateDescriptions(all, 'Uni/Math', 'Old/Maths')).toEqual({ 'Old/Maths': 'Maths', 'Old/Maths/Week 1': 'First week', Other: 'x' })
+    expect(relocateDescriptions(all, 'Uni/Math', null)).toEqual({ Other: 'x' })
   })
 })

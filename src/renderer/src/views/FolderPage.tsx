@@ -1,7 +1,9 @@
 import { FileText, Folder, Sparkles } from 'lucide-react'
+import { FolderDescription } from '../components/FolderDescription'
+import { StudyIcon } from '../components/Icons'
 import { useCallback, useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { contentTree, countContent, findFolderNode, type ContentNode } from '../../../shared/folders'
+import { contentTree, countContent, decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { noteName, type NoteEntry } from '../../../shared/notes'
 import { QueueCounts, QueueCountsHeader } from '../components/CountChips'
 import { FolderStats } from '../components/FolderStats'
@@ -41,6 +43,8 @@ export function FolderPage({
   onUnspace = () => {},
   favorite = false,
   onFavorite = () => {},
+  description = '',
+  onDescription = () => {},
   onStudyAll = () => {},
   onStudyFolder = () => {},
   onGraph = () => {},
@@ -75,6 +79,9 @@ export function FolderPage({
   /** Whether the space is among the favorites. */
   favorite?: boolean
   onFavorite?: (favorite: boolean) => void
+  /** What the folder is about. */
+  description?: string
+  onDescription?: (text: string) => void
   /** Studies these decks together. */
   onStudyAll?: (deckIds: number[]) => void
   /** Studies the decks of a folder inside the space. */
@@ -135,6 +142,8 @@ export function FolderPage({
   const lines = flatten(folder.children)
 
   const showSpace = space !== null
+  const below = decksBelow(folder.children)
+  const due = below.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
   return (
     <div className="page wide">
       <header className="dash-header">
@@ -143,7 +152,13 @@ export function FolderPage({
             {showSpace ? <NamedIcon name={space.icon} size={28} /> : <Folder size={28} />} {name}
           </h1>
           <p className="muted">{summary.length ? summary.join(' · ') : 'Empty'}</p>
+          <FolderDescription value={description} onChange={onDescription} />
         </div>
+        {!showSpace && due > 0 && (
+          <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
+            <StudyIcon /> Study ({due})
+          </Button>
+        )}
         {!showSpace && spaceDefaults && (
           <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
             <Sparkles /> Make it a space

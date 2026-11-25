@@ -1043,3 +1043,35 @@ describe('undo', () => {
     expect(deleteDeck).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('a folder as a whole', () => {
+  it('studies all its decks together, with what is due', async () => {
+    const onStudyAll = vi.fn()
+    act(() => root.render(<FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} onStudyAll={onStudyAll} />))
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(host.textContent).toContain('Study (4)')
+    act(() => button('Study (4)').click())
+    expect(onStudyAll).toHaveBeenCalledWith([1])
+  })
+
+  it('shows what the folder is about, and writes it', async () => {
+    const onDescription = vi.fn()
+    act(() => root.render(<FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} description="Course notes" onDescription={onDescription} />))
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(host.textContent).toContain('Course notes')
+    act(() => (host.querySelector('[aria-label="Edit the description"]') as HTMLElement).click())
+    const field = host.querySelector<HTMLTextAreaElement>('textarea')!
+    act(() => {
+      Reflect.set(Object.getPrototypeOf(field) as object, 'value', ' Spanish, term 2 ', field)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => button('Save').click())
+    expect(onDescription).toHaveBeenCalledWith('Spanish, term 2')
+  })
+})
