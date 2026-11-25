@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FILE_MANAGER_TITLE } from '../openWith'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -561,7 +562,7 @@ it('opens a folder module in the file manager or another app from its Open with 
     button('Open Week 1 with').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
   })
   await settle()
-  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === 'File Explorer')!.click())
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === FILE_MANAGER_TITLE)!.click())
   expect(openNoteFile).toHaveBeenCalledWith('Spanish/Week 1')
 })
 
