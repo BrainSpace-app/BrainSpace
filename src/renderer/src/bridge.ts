@@ -1,5 +1,5 @@
 import { Electroview, type RPCSchema } from 'electrobun/view'
-import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand } from '../../shared/api'
+import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand, SubdeckMigrationProgress } from '../../shared/api'
 import type { PluginNotice } from '../../shared/plugins'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
 import { fromWire, toWire } from '../../shared/wire'
@@ -57,8 +57,8 @@ export const api: BrainSpaceApi = {
   createDeck: call('decks:create'),
   renameDeck: call('decks:rename'),
   moveDeck: call('decks:move'),
+  moveDeckToFolder: call('decks:moveToFolder'),
   setDeckLook: call('decks:setLook'),
-  setDeckDashboard: call('decks:setDashboard'),
   deleteDeck: call('decks:delete'),
   getDeckOptions: call('decks:getOptions'),
   setDeckOptions: call('decks:setOptions'),
@@ -89,6 +89,8 @@ export const api: BrainSpaceApi = {
   saveGraphPositions: call('cards:graphPositions'),
   getCard: call('cards:get'),
   cardIntervals: call('cards:intervals'),
+  cardStrengths: call('cards:strengths'),
+  recentAnswers: call('cards:recent'),
   settings: call('settings:get'),
   setSetting: call('settings:set'),
 
@@ -148,8 +150,24 @@ export const api: BrainSpaceApi = {
 
   notesFolder: call('notes:folder'),
   chooseNotesFolder: call('notes:chooseFolder'),
+  noteFiles: call('notes:files'),
+  addNoteFiles: call('notes:addFiles'),
+  openNoteFile: call('notes:openFile'),
+  noteApps: call('notes:apps'),
+  saveNoteCopy: call('notes:saveCopy'),
+  openNoteWith: call('notes:openWith'),
+  chooseApp: call('notes:chooseApp'),
+  noteFileIcons: call('notes:fileIcons'),
+  saveNoteFile: async (folder: string, name: string, file: Blob): Promise<string> => {
+    const base = (await call('app:mediaBase')()) as string
+    const query = new URLSearchParams({ folder, name }).toString()
+    const response = await fetch(`${base}/notes-upload?${query}`, { method: 'POST', body: file })
+    if (!response.ok) throw new Error((await response.text()) || 'Could not write the file')
+    return ((await response.json()) as { path: string }).path
+  },
   noteTree: call('notes:tree'),
   readNote: call('notes:read'),
+  noteDates: call('notes:dates'),
   writeNote: call('notes:write'),
   createNote: call('notes:createNote'),
   createNoteFolder: call('notes:createFolder'),
@@ -159,17 +177,21 @@ export const api: BrainSpaceApi = {
   searchNotes: call('notes:search'),
   saveNoteImage: call('notes:saveImage'),
   deleteNote: call('notes:delete'),
+  restoreNote: call('notes:restore'),
   revealNote: call('notes:reveal'),
 
   onPluginsChanged: on<void>('plugins:changed'),
   onPluginNotice: on<PluginNotice>('plugins:notice'),
   onPluginMessage: on<{ id: string; name: string; payload: unknown }>('plugins:message'),
+  setMenuSpaces: call('app:menuSpaces'),
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
   onExternalChange: on<ExternalChange>('mcp:changed'),
   onDeckFileOpened: on<void>('deckFile:opened'),
   onDeckFileProgress: on<ImportProgress>('deckFile:progress'),
   onImportProgress: on<ImportProgress>('import:progress'),
+  subdeckMigration: call('migration:progress'),
+  onSubdeckMigration: on<SubdeckMigrationProgress>('migration:progress'),
   onGraphProgress: on<GraphProgress>('graph:progress'),
 
   ownTitleBar: call('window:ownTitleBar'),

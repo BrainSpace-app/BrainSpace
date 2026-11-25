@@ -25,6 +25,34 @@ const item = (action: MenuCommand | WindowAction): ApplicationMenuItemConfig => 
  */
 export function buildMenu(dev: boolean, onAction: (action: string) => void): void {
   if (process.platform === 'linux') return
+  built = dev
+  setMenu()
+  ApplicationMenu.on('application-menu-clicked', (event) => {
+    const action = (event as { data?: { action?: string } }).data?.action
+    if (action) onAction(action)
+  })
+}
+
+/** A space in the Spaces menu: its folder path, and its name. */
+export interface MenuSpace {
+  path: string
+  name: string
+}
+
+/** The action of a space's item in the Spaces menu; the window opens the space. */
+export const SPACE_ACTION = 'space:'
+
+let built: boolean | null = null
+let spaces: MenuSpace[] = []
+
+/** Shows the favorite spaces in the Spaces menu. */
+export function setMenuSpaces(list: readonly MenuSpace[]): void {
+  spaces = list.slice(0, 30).map((s) => ({ path: String(s.path), name: String(s.name) }))
+  if (built !== null && process.platform !== 'linux') setMenu()
+}
+
+function setMenu(): void {
+  const dev = built === true
   const menu: ApplicationMenuItemConfig[] = [
     ...(isMac
       ? [
@@ -104,6 +132,13 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
       ]
     },
     {
+      label: 'Spaces',
+      submenu: [
+        item('allSpaces'),
+        ...(spaces.length ? [separator, ...spaces.map((space): Item => ({ label: space.name, action: `${SPACE_ACTION}${space.path}` }))] : [])
+      ]
+    },
+    {
       label: 'Window',
       submenu: [role('minimize'), role('zoom'), separator, role('bringAllToFront')]
     },
@@ -113,8 +148,4 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
     }
   ]
   ApplicationMenu.setApplicationMenu(menu)
-  ApplicationMenu.on('application-menu-clicked', (event) => {
-    const action = (event as { data?: { action?: string } }).data?.action
-    if (action) onAction(action)
-  })
 }

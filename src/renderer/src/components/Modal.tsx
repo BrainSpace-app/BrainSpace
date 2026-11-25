@@ -37,7 +37,15 @@ export function Modal({
       if (e.key === 'Escape' && ref.current === top) onClose()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // opened over a dialog of the UI kit (the settings), whose focus trap would pull the focus back from this modal:
+    // its focus events do not reach the document, where the trap listens
+    const stopFocus = (e: Event): void => e.stopPropagation()
+    const element = ref.current
+    element?.addEventListener('focusin', stopFocus)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      element?.removeEventListener('focusin', stopFocus)
+    }
   }, [onClose])
 
   return createPortal(

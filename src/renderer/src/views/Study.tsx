@@ -29,7 +29,8 @@ export function Study({
   onChanged,
   notify
 }: {
-  deckId: number
+  /** One deck, or the decks of a folder or a space together. */
+  deckId: number | readonly number[]
   deckName: string
   onDone: () => void
   /** Called after cards were answered so deck counts can be refreshed. */
@@ -57,8 +58,10 @@ export function Study({
   /** Answers given in this session, for the progress bar. */
   const answered = useRef(0)
 
+  // a list of decks is the same scope while it lists the same decks
+  const scope = JSON.stringify(deckId)
   const load = useCallback(async () => {
-    setSession(await window.api.study(deckId))
+    setSession(await window.api.study(JSON.parse(scope) as number | number[]))
     // a new attempt, also when the same card comes again the same way: its question starts empty
     setAttempt((n) => n + 1)
     setRevealed(false)
@@ -67,7 +70,7 @@ export function Study({
     judgement.current++
     early.current.clear()
     clearTimeout(draftTimer.current)
-  }, [deckId])
+  }, [scope])
 
   useEffect(() => {
     load().catch((e) => notify(errorMessage(e), 'error'))

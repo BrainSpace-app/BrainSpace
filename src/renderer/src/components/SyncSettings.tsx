@@ -316,7 +316,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                   })
                 }
               >
-                Disconnect
+                Stop syncing
               </Button>
               <Button variant="outline" size="sm" onClick={() => setLeaving(false)}>
                 Cancel
@@ -324,7 +324,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             </>
           ) : (
             <Button variant="outline" size="sm" onClick={() => setLeaving(true)}>
-              Disconnect…
+              Stop syncing…
             </Button>
           )}
         </div>

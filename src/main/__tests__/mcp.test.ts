@@ -12,6 +12,8 @@ import { MediaStore } from '../media'
 import { InternalMcp, McpController } from '../mcp'
 import type { PluginTool, PluginTools } from '../pluginTools'
 import { Service } from '../service'
+import type { NotesAccess } from '../mcpSpaces'
+import { Notes } from '../notes'
 
 let dir: string
 let store: Store
@@ -24,6 +26,7 @@ let reported: ExternalChange[]
 // a port per test: fetch keeps connections to a port open across tests
 const usedPorts = new Set<number>()
 let port: number
+const notesAccess = (): NotesAccess => ({ notes: () => new Notes(join(dir, 'notes')), trash: () => true })
 
 /** A port the system says is free: a port picked by hand can be reserved, as Windows does for whole ranges. */
 const freePort = (): Promise<number> =>
@@ -49,7 +52,7 @@ beforeEach(async () => {
   mcp = new McpController(service, media, (change) => {
     changes++
     reported.push(change)
-  })
+  }, undefined, notesAccess())
 })
 afterEach(async () => {
   await mcp.stop()
@@ -409,7 +412,7 @@ const fakePlugins = (calls: unknown[][] = []): PluginTools => ({
 
 it('offers the tools of plug-ins next to its own, runs them in the plug-in and turns their errors into tool errors', async () => {
   const calls: unknown[][] = []
-  mcp = new McpController(service, media, () => {}, fakePlugins(calls))
+  mcp = new McpController(service, media, () => {}, fakePlugins(calls), notesAccess())
   const { token } = await mcp.configure({ enabled: true, port })
   const client = await connect(token)
   const { tools } = await client.listTools()
@@ -426,7 +429,7 @@ it('offers the tools of plug-ins next to its own, runs them in the plug-in and t
 })
 
 it('has an internal server for plug-ins that starts on request, on its own port with its own token, without add_image', async () => {
-  const internal = new InternalMcp(service, media, () => {}, fakePlugins())
+  const internal = new InternalMcp(service, media, () => {}, fakePlugins(), notesAccess())
   try {
     const endpoint = (await internal.endpoint())!
     expect(endpoint.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
@@ -439,6 +442,7 @@ it('has an internal server for plug-ins that starts on request, on its own port 
     expect(names).toContain('add_cards')
     expect(names).toContain('quiz_ask')
     expect(names).not.toContain('add_image')
+    expect(names).not.toContain('add_files_to_folder')
     expect(mcp.status().running).toBe(false)
     await client.close()
   } finally {
@@ -447,7 +451,7 @@ it('has an internal server for plug-ins that starts on request, on its own port 
 })
 
 it('does not start the internal server until a plug-in asks, and starts it again after a stop', async () => {
-  const internal = new InternalMcp(service, media, () => {})
+  const internal = new InternalMcp(service, media, () => {}, undefined, notesAccess())
   await internal.stop()
   const first = (await internal.endpoint())!
   await internal.stop()

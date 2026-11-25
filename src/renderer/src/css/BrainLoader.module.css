@@ -1,0 +1,94 @@
+.loader {
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.small {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.brain {
+  width: 9rem;
+  height: auto;
+  overflow: visible;
+}
+
+.small .brain {
+  width: 1.7rem;
+}
+
+.tissue {
+  fill: var(--brain-tissue);
+}
+
+.done {
+  fill: color-mix(in srgb, var(--brain-impulse) 38%, var(--brain-tissue));
+}
+
+/* `pathLength` makes the outline's length 1 */
+.outline {
+  fill: none;
+  stroke: var(--brain-outline);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 2.6s ease-in-out infinite;
+}
+
+.small .outline {
+  stroke-width: 4;
+}
+
+@keyframes draw {
+  0% {
+    stroke-dashoffset: 1;
+  }
+
+  45%,
+  60% {
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    stroke-dashoffset: -1;
+  }
+}
+
+.spark {
+  fill: var(--brain-impulse);
+  opacity: 0.12;
+  animation: spark 1.6s ease-in-out infinite;
+}
+
+.small .spark {
+  display: none;
+}
+
+@keyframes spark {
+  0%,
+  100% {
+    opacity: 0.12;
+  }
+
+  30% {
+    opacity: 1;
+  }
+}
+
+/* styles.css stops all animations then: show the whole outline */
+@media (prefers-reduced-motion: reduce) {
+  .outline {
+    stroke-dashoffset: 0;
+  }
+
+  .spark {
+    opacity: 0.5;
+  }
+}

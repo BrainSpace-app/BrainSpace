@@ -1,3 +1,4 @@
+import type { GraphScope } from '../shared/api'
 import { WORDS_METHOD as WORDS_ID, type CardGraph, type CardGraphResult, type GraphMethod, type GraphProgress } from '../shared/api'
 
 /** A graph as made here: the service adds what it remembers of it (`Service.rememberGraph`). */
@@ -15,7 +16,7 @@ const WORDS_METHOD: GraphMethod = { id: WORDS, label: 'Words (TF-IDF)', ready: t
 
 /** Where the graph's cards come from and how it is built: the service. */
 export interface GraphSource {
-  graphCards(deckId: number | null): GraphCard[]
+  graphCards(deckId: GraphScope): GraphCard[]
   buildGraph(cards: readonly GraphCard[], options?: Partial<GraphOptions>, embeddings?: Embeddings, signal?: AbortSignal): Promise<CardGraph>
   /** All cards' ids, to forget the embeddings of cards that are gone. */
   allCardIds(): number[]
@@ -70,7 +71,7 @@ export class GraphMethods {
    */
   async graph(
     source: GraphSource,
-    deckId: number | null,
+    deckId: GraphScope,
     method: string,
     onProgress?: (progress: GraphProgress) => void,
     options: Partial<GraphOptions> = {}

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
+import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
 import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
@@ -22,7 +22,7 @@ import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
-import { serviceHandlers, type Handlers } from './serviceHandlers'
+import { graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import type { Service } from './service'
 import type { SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
@@ -80,7 +80,7 @@ let lastFolder: string | null = null
  * Where to save a file. There is no native save dialog: the user picks a folder, and the file gets this name
  * there (with a number added if it exists). Null when cancelled.
  */
-async function chooseSavePath(fileName: string): Promise<string | null> {
+export async function chooseSavePath(fileName: string): Promise<string | null> {
   const [folder] = await Utils.openFileDialog({
     startingFolder: lastFolder ?? Utils.paths.downloads,
     canChooseFiles: false,
@@ -153,17 +153,18 @@ export function createHandlers(
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
 
-  handle('cards:graph', (deckId: number | null, method: string = WORDS, request: GraphRequest = {}) =>
-    graphMethods
+  handle('cards:graph', (scope: GraphScope, method: string = WORDS, request: GraphRequest = {}) => {
+    const deckId = graphScope(scope)
+    return graphMethods
       .graph(service, deckId, method, (progress) => emit('graph:progress', progress), {
         resolution: topicResolution(request.topicSize),
         ignoredWords: Array.isArray(request.ignoredWords) ? request.ignoredWords.filter((w) => typeof w === 'string') : []
       })
       .then((graph) => service.rememberGraph(deckId, graph))
-  )
+  })
   handle('cards:graphMethods', () => graphMethods.list())
-  handle('cards:graphPositions', (deckId: number | null, method: string, positions: GraphPositions) =>
-    service.saveGraphPositions(deckId, method, positions)
+  handle('cards:graphPositions', (scope: GraphScope, method: string, view: string, positions: GraphPositions) =>
+    service.saveGraphPositions(graphScope(scope), method, view, positions)
   )
   handle('fsrs:fit', () => service.fsrsFit())
   handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))

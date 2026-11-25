@@ -7,7 +7,7 @@ import type { ExtensionPoint, PluginInfo } from '../../../shared/plugins'
 import { CardList } from '../components/Cards'
 import { CardTypeSettings } from '../components/CardTypeSettings'
 import { Settings } from '../views/Settings'
-import { Dashboard } from '../views/Dashboard'
+import { DeckPage } from '../views/DeckPage'
 import { DEFAULT_APPEARANCE } from '../appearance'
 import { setPluginInfos } from './info'
 import { registrationsFor, registry } from './registry'
@@ -113,12 +113,10 @@ const render = async (ui: React.ReactElement): Promise<string> => {
   return host.textContent ?? ''
 }
 const dashboard = (
-  <Dashboard
+  <DeckPage
+    deck={deck}
     decks={[deck]}
-    deckId={1}
     version={0}
-    layout="grid"
-    onOpen={vi.fn()}
     onStudy={vi.fn()}
     onGraph={vi.fn()}
     onAdd={vi.fn()}
@@ -127,8 +125,6 @@ const dashboard = (
     onPrintDeck={vi.fn()}
     onShareDeck={vi.fn()}
     onExportDeck={vi.fn()}
-    onImportDeckFile={vi.fn()}
-    onOpenNote={vi.fn()}
     reload={() => Promise.resolve()}
     notify={vi.fn()}
   />
@@ -142,7 +138,7 @@ const openMenu = (button: HTMLElement): void =>
 const AI_WORDS = /Ask AI|Talk|study assistant|Study assistant|Claude|Dialog|voice|OpenAI/
 
 describe('without plug-ins', () => {
-  it('the dashboard has no voice or AI buttons', async () => {
+  it('the deck page has no voice or AI buttons', async () => {
     const text = await render(dashboard)
     expect(text).toContain('Biology')
     expect(text).toContain('Add cards')

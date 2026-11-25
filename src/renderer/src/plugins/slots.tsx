@@ -93,6 +93,19 @@ export function PluginDashboardBlocks({ deck }: { deck: DeckInfo | null }) {
   )
 }
 
+/** The plug-ins' dashboard blocks that can be placed in a space, by plug-in and block. */
+export function usePluginBlocks(): { pluginId: string; id: string; title: string }[] {
+  return useContributions('dashboardBlock').map(({ pluginId, item }) => ({ pluginId, id: item.id, title: item.title }))
+}
+
+/** One plug-in dashboard block on its own, e.g. in a space; null while its plug-in is off. */
+export function PluginBlock({ pluginId, blockId, deck }: { pluginId: string; blockId: string; deck: DeckInfo | null }) {
+  const block = useContributions('dashboardBlock').find((b) => b.pluginId === pluginId && b.item.id === blockId)
+  const hostFor = useHostFor()
+  if (!block) return null
+  return <PluginView pluginId={pluginId} render={block.item.render} props={{ host: hostFor(pluginId), deck }} />
+}
+
 /** The plug-ins' settings sections, one panel each. */
 export function PluginSettingsSections() {
   const sections = useContributions('settings')

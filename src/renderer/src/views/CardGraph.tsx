@@ -1,45 +1,28 @@
-import { useEffect, useRef, useState } from 'react'
-import { WORDS_METHOD, type CardGraphResult, type CardRecord, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ScanIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
+import { WORDS_METHOD, type CardGraphResult, type CardRecord, type DeckInfo, type GraphMethod, type GraphProgress, type GraphScope, type TopicSize } from '../../../shared/api'
+import { BrainLoader } from '../components/BrainLoader'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
 import { Modal } from '../components/Modal'
-import { DialogButtons, Segmented } from '../components/ui'
+import { DialogButtons, IconButton, Segmented } from '../components/ui'
 import styles from '../css/CardGraph.module.css'
-import { BUNDLE_STRENGTH, bundledPath, linkMiddles, strandWidth, type Point } from '../edgeBundles'
-import {
-  CARD_RADIUS,
-  discPositions,
-  groupOpenness,
-  layoutCards,
-  layoutSteps,
-  LOOSE,
-  openness,
-  type Area,
-  type Box,
-  type Disc,
-  type GraphLayout
-} from '../graphLayout'
+import { deckLook } from '../graph/deckLook'
+import { topicColor } from '../graph/mapScene'
+import { GRAPH_VIEWS, readView, viewOf } from '../graph/registry'
+import type { DeckLook, GraphView, Recent, Scene, Strengths } from '../graph/scene'
+import { createStage, ZOOM_STEP, type Stage } from '../graph/stage'
 import { useLoad } from '../hooks'
 import { readWords } from '../ignoredWords'
 import { useSetting } from '../settings'
 import type { Notify } from '../util'
 
-// The card graph: similar cards close together and linked, colored by topic. Like a map, in levels: zoomed out,
-// each topic is a disc and the links between two topics one strand; a disc opens into its cards as it grows on
-// screen (graphLayout.ts). Clicking a disc zooms to it, clicking a card practises it and the rest of its topic.
-// Its design comes later.
 
-/** Topics with fewer cards get no name in the graph (they are still in the list). */
-const MIN_NAMED_TOPIC = 3
-/**
- * The scene is drawn this share of the view larger on each side, so that panning only moves it (see `frame`). Its
- * memory grows with the square: at 0.2, about twice the view's (some 47 MB for a large window on a Retina screen).
- */
-const LAYER_MARGIN = 0.2
+/** ms, as the fade in CardGraph.module.css */
+const FADE_MS = 120
 
-/** How many strands between topics are drawn at most: the ones in view with the most links. */
-const STRANDS = 200
 
+const progressShare = (progress: GraphProgress | null): number | undefined => (progress?.total ? progress.done / progress.total : undefined)
 
 const megabytes = (bytes: number): string => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${Math.round(bytes / 1e6)} MB`)
 
@@ -52,26 +35,15 @@ function progressText(progress: GraphProgress | null): string {
     : `Comparing cards… ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
 }
 
-/** A topic's color: hues spread by the golden angle, so neighbouring topic ids differ clearly. */
-export const topicColor = (topic: number | null, alpha = 1): string =>
-  topic === null || topic === LOOSE ? `hsla(0, 0%, 55%, ${alpha})` : `hsla(${(topic * 137.508) % 360}, 65%, 52%, ${alpha})`
-
-/** A group of topics' color: a soft hue of its own, for the area under its topics. */
-const groupColor = (group: number, alpha: number): string => `hsla(${(group * 137.508 + 200) % 360}, 35%, 55%, ${alpha})`
-
-/** Room around a group's discs in its area, in world units. */
-const AREA_PAD = 14
-
-const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
-const meets = (a: Box, b: Box): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
-
 export function CardGraph({
   deckId,
+  decks,
   onEditCard,
   onAnswered,
   notify
 }: {
-  deckId: number | null
+  deckId: GraphScope
+  decks: DeckInfo[]
   onEditCard: (card: CardRecord) => void
   /** After a card was answered in practice mode. */
   onAnswered: () => void
@@ -87,10 +59,12 @@ export function CardGraph({
   const [ignoredWords, setIgnoredWords] = useSetting('graphIgnoredWords', readWords)
   const [editingWords, setEditingWords] = useState(false)
   const ignoredKey = ignoredWords.join('\n')
+  // a list of decks is the same graph while it lists the same decks
+  const scopeKey = JSON.stringify(deckId)
   const graph = useLoad(
-    () => window.api.cardGraph(deckId, method, { topicSize, ignoredWords }),
+    () => window.api.cardGraph(JSON.parse(scopeKey) as GraphScope, method, { topicSize, ignoredWords }),
     // the words by their content, not the array
-    [deckId, method, topicSize, ignoredKey],
+    [scopeKey, method, topicSize, ignoredKey],
     notify
   )
   // again after each graph: making one may have downloaded a model, so that method no longer asks
@@ -103,6 +77,7 @@ export function CardGraph({
   // a method that downloads its model first, until the user agreed
   const [asking, setAsking] = useState<GraphMethod | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
+  const [colorOf, setColorOf] = useState<(topic: number) => string>(() => topicColor)
   useEffect(() => window.api.onGraphProgress(setProgress), [])
   useEffect(() => setProgress(null), [graph])
   useEffect(() => {
@@ -114,10 +89,29 @@ export function CardGraph({
   const [mode, setMode] = useState<StudyMode>('explore')
   // links between topics drawn together into strands (kept across openings)
   const [bundled, setBundled] = useSetting('graphBundled', (stored) => stored !== false)
-  // counts the times the user asked to lay the topics out anew
-  const [rearranged, setRearranged] = useState(0)
+  const [viewId, setViewId] = useSetting('graphView', readView)
+  const view = viewOf(viewId)
+  const [motion, setMotion] = useSetting('graphMotion', (stored) => stored !== false)
+  const [glow, setGlow] = useSetting('graphGlow', (stored) => stored !== false)
+  // strengths and recent answers are loaded again after each answer given here
+  const [answers, setAnswers] = useState(0)
+  const strengthsById = useLoad(() => window.api.cardStrengths(deckId), [deckId, answers], notify)
+  const strengths = useMemo(() => (strengthsById ? new Map(Object.entries(strengthsById).map(([id, strength]) => [Number(id), strength])) : null), [strengthsById])
+  const recentById = useLoad(() => window.api.recentAnswers(deckId), [deckId, answers], notify)
+  const recent = useMemo(() => (recentById ? new Map(Object.entries(recentById).map(([id, at]) => [Number(id), at])) : null), [recentById])
+  const [rearranged, setRearranged] = useState<Record<string, number>>({})
+  // anew only when an icon or the decks' tree changes, not with each count after an answer
+  const lookKey = decks.map((d) => `${d.id}:${d.parentId ?? ''}:${d.icon ?? ''}`).join('\n')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const look = useMemo(() => deckLook(decks, typeof deckId === 'number' ? deckId : null), [lookKey, deckId])
 
-  if (!graph) return <div className={styles.empty}>{progressText(progress)}</div>
+  if (!graph) {
+    return (
+      <div className={styles.empty}>
+        <BrainLoader text={progressText(progress)} share={progressShare(progress)} />
+      </div>
+    )
+  }
   if (graph.nodes.length === 0) return <div className={styles.empty}>No cards yet</div>
 
   const study = (id: number): void => {
@@ -136,8 +130,26 @@ export function CardGraph({
 
   return (
     <div className={styles.root}>
-      <GraphCanvas deckId={deckId} graph={graph} selected={selected} bundled={bundled} rearranged={rearranged} onOpenCard={study} />
-      {working && <div className={styles.working}>{progressText(progress)}</div>}
+      <GraphCanvas
+        deckId={deckId}
+        graph={graph}
+        view={view}
+        onView={setViewId}
+        selected={selected}
+        bundled={bundled}
+        motion={motion}
+        strengths={glow && view.strengths ? strengths : null}
+        recent={glow && view.strengths ? recent : null}
+        variant={rearranged[view.id] ?? 0}
+        look={look}
+        onOpenCard={study}
+        onColors={(color) => setColorOf(() => color)}
+      />
+      {working && (
+        <div className={styles.working}>
+          <BrainLoader small text={progressText(progress)} share={progressShare(progress)} />
+        </div>
+      )}
       {asking && (
         <Modal
           title={`Download ${asking.label}?`}
@@ -170,7 +182,17 @@ export function CardGraph({
         />
       )}
       {studying && (
-        <CardStudy ids={studying} mode={mode} onEdit={onEditCard} onAnswered={onAnswered} onClose={() => setStudying(null)} notify={notify} />
+        <CardStudy
+          ids={studying}
+          mode={mode}
+          onEdit={onEditCard}
+          onAnswered={() => {
+            setAnswers((count) => count + 1)
+            onAnswered()
+          }}
+          onClose={() => setStudying(null)}
+          notify={notify}
+        />
       )}
       <aside className={styles.topics}>
         {methods && methods.length > 1 && (
@@ -188,7 +210,7 @@ export function CardGraph({
         <div className={styles.mode} title="Explore: look at cards without recording anything. Practice: answer them, which sets when they are due next.">
           <Segmented<StudyMode> value={mode} options={[['explore', 'Explore'], ['practice', 'Practice']]} onChange={setMode} />
         </div>
-        <div className={styles.topicSize} title="How finely the cards are split into topics. Topics keep their colors and places as far as they stay the same.">
+        <div className={styles.setting} title="How finely the cards are split into topics. Topics keep their colors and places as far as they stay the same.">
           Topic size
           <Segmented<TopicSize>
             value={topicSize}
@@ -200,21 +222,57 @@ export function CardGraph({
             onChange={setTopicSize}
           />
         </div>
-        <label className={styles.bundle} title="Draw the links between two topics together, as one strand through both topics' middles">
-          <input type="checkbox" checked={bundled} onChange={(e) => setBundled(e.target.checked)} />
-          Bundle links
-        </label>
+        {view.bundling && (
+          <label className={styles.bundle} title="Draw the links between two topics together, as one strand through both topics' middles">
+            <input type="checkbox" checked={bundled} onChange={(e) => setBundled(e.target.checked)} />
+            Bundle links
+          </label>
+        )}
+        {view.motion && (
+          <label className={styles.bundle} title="Impulses travel along the links while the page is open. Without it the graph only moves when you move it.">
+            <input type="checkbox" checked={motion} onChange={(e) => setMotion(e.target.checked)} />
+            Animate
+          </label>
+        )}
+        {view.strengths && (
+          <label className={styles.bundle} title="Cards, topics and lobes are colored by how well you remember their cards now: the probability of recalling each, from your answers. What you know well is solid, what you do not is glassy, and the cards you answered in the last three days sparkle.">
+            <input type="checkbox" checked={glow} onChange={(e) => setGlow(e.target.checked)} />
+            Glow by memory
+          </label>
+        )}
+        {view.strengths && glow && (
+          <div className={styles.legend}>
+            <span className={styles.legendItem}>
+              <span className={`${styles.legendDot} ${styles.legendStrong}`} />
+              remembered
+            </span>
+            <span className={styles.legendItem}>
+              <span className={`${styles.legendDot} ${styles.legendFading}`} />
+              fading
+            </span>
+            <span className={styles.legendItem}>
+              <span className={`${styles.legendDot} ${styles.legendNew}`} />
+              new
+            </span>
+            <span className={styles.legendItem}>
+              <span className={styles.legendSpark} aria-hidden="true">
+                ✦
+              </span>
+              learned lately
+            </span>
+          </div>
+        )}
         <button
-          className={styles.rearrange}
+          className={styles.panelButton}
           onClick={() => setEditingWords(true)}
           title="Words left out of topic names and of comparing cards by words, e.g. course names"
         >
           Ignored words{ignoredWords.length ? ` (${ignoredWords.length})` : ''}…
         </button>
         <button
-          className={styles.rearrange}
-          onClick={() => setRearranged((n) => n + 1)}
-          title="The topics keep their places between openings. This lays them out anew, as if the graph were new."
+          className={styles.panelButton}
+          onClick={() => setRearranged((counts) => ({ ...counts, [view.id]: (counts[view.id] ?? 0) + 1 }))}
+          title="The topics keep their places between openings. This lays them out anew in this view, as if the graph were new."
         >
           Rearrange
         </button>
@@ -225,9 +283,9 @@ export function CardGraph({
             className={`${styles.topic} ${selected === t.id ? styles.topicActive : ''}`}
             onClick={() => setSelected(selected === t.id ? null : t.id)}
           >
-            <span className={styles.swatch} style={{ background: topicColor(t.id) }} />
+            <span className={styles.swatch} style={{ background: colorOf(t.id) }} />
             <span className={styles.topicWords}>{t.words.join(', ')}</span>
-            <span className={styles.topicSize}>{t.size}</span>
+            <span className={styles.topicCount}>{t.size}</span>
           </button>
         ))}
       </aside>
@@ -238,66 +296,137 @@ export function CardGraph({
 function GraphCanvas({
   deckId,
   graph,
+  view,
+  onView,
   selected,
   bundled,
-  rearranged,
-  onOpenCard
+  motion,
+  strengths,
+  recent,
+  variant,
+  look,
+  onOpenCard,
+  onColors
 }: {
-  deckId: number | null
+  deckId: GraphScope
   graph: CardGraphResult
+  view: GraphView
+  onView: (id: string) => void
   selected: number | null
   bundled: boolean
-  /** Changes when the user asks to lay the topics out anew, instead of from where they were. */
-  rearranged: number
+  motion: boolean
+  strengths: Strengths | null
+  recent: Recent | null
+  /** Changes when the user asks to lay this view out anew. */
+  variant: number
+  look: DeckLook
   onOpenCard: (id: number) => void
+  onColors: (color: (topic: number) => string) => void
 }) {
-  const laidOutFresh = useRef(rearranged)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const draw = useRef<() => void>(() => {})
-  const zoomTo = useRef<(topic: number) => void>(() => {})
-  const selectedRef = useRef(selected)
+  const overlayRef = useRef<HTMLCanvasElement>(null)
+  // the stage fills and moves the tooltip itself, without rendering this component
+  const tipRef = useRef<HTMLDivElement>(null)
+  const stage = useRef<Stage | null>(null)
   const bundledRef = useRef(bundled)
-  const [hover, setHover] = useState<{ text: string; x: number; y: number } | null>(null)
+  const strengthsRef = useRef(strengths)
+  const recentRef = useRef(recent)
+  // so that switching back to a view shows it at once
+  const layouts = useRef(new WeakMap<CardGraphResult, Map<string, { variant: number; layout: unknown }>>())
+  const lastVariant = useRef<Record<string, number>>({})
+  const shownView = useRef<string | null>(null)
+  const shown = useRef<{ view: GraphView; layout: unknown; graph: CardGraphResult; deckId: GraphScope; scene: Scene } | null>(null)
   // while a large graph is being laid out
   const [laying, setLaying] = useState(false)
+  const [fading, setFading] = useState(false)
   // the latest callback, so that a new one does not lay the graph out again
   const openCard = useRef(onOpenCard)
+  const colors = useRef(onColors)
   useEffect(() => {
     openCard.current = onOpenCard
+    colors.current = onColors
   })
 
   useEffect(() => {
+    const made = createStage(canvasRef.current!, {
+      onOpenCard: (id) => openCard.current(id),
+      tip: tipRef.current!,
+      overlay: overlayRef.current!,
+      onMoved: () => {
+        const now = shown.current
+        if (!now) return
+        window.api.saveGraphPositions(now.deckId, now.graph.method, now.view.id, now.view.positions(now.layout)).catch((e: unknown) => console.error('Card graph:', e))
+        // a lobe put elsewhere may have another color
+        colors.current((topic) => now.scene.topicColor(topic))
+      }
+    })
+    stage.current = made
+    return () => {
+      made.destroy()
+      stage.current = null
+    }
+  }, [])
+
+  useEffect(() => {
     bundledRef.current = bundled
-    draw.current()
+    stage.current?.invalidate()
   }, [bundled])
 
   useEffect(() => {
-    selectedRef.current = selected
-    if (selected !== null) zoomTo.current(selected)
-    draw.current()
+    stage.current?.setMotion(motion)
+  }, [motion])
+
+  useEffect(() => {
+    strengthsRef.current = strengths
+    recentRef.current = recent
+    stage.current?.invalidate()
+  }, [strengths, recent])
+
+  useEffect(() => {
+    stage.current?.focus(selected)
   }, [selected])
 
   useEffect(() => {
-    // from where the discs lay last time, unless the user asked to lay them out anew
-    const fresh = rearranged !== laidOutFresh.current
-    laidOutFresh.current = rearranged
-    const start = fresh ? {} : graph.positions
-    // a large graph is laid out a few milliseconds per frame, so the window stays responsive meanwhile
-    const steps = layoutSteps(graph, start, fresh ? rearranged : 0)
     let frame = 0
-    let stop = (): void => {}
+    let timer = 0
+    const began = performance.now()
+    const switching = shownView.current !== null && shownView.current !== view.id
+    if (switching) setFading(true)
+    const reveal = (layout: unknown): void => {
+      const show = (): void => {
+        shownView.current = view.id
+        const scene = view.scene(layout, graph, { bundled: () => bundledRef.current, strengths: () => strengthsRef.current, recent: () => recentRef.current, look })
+        shown.current = { view, layout, graph, deckId, scene }
+        stage.current?.show(scene)
+        colors.current((topic) => scene.topicColor(topic))
+        setFading(false)
+      }
+      if (switching) timer = window.setTimeout(show, Math.max(0, FADE_MS - (performance.now() - began)))
+      else show()
+    }
+    const known = layouts.current.get(graph)?.get(view.id)
+    if (known?.variant === variant) {
+      reveal(known.layout)
+      return () => clearTimeout(timer)
+    }
+    const fresh = variant !== (lastVariant.current[view.id] ?? 0)
+    lastVariant.current[view.id] = variant
+    const start = fresh ? {} : (graph.positions[view.id] ?? {})
+    // a few milliseconds per frame, so that the window stays responsive
+    const steps = view.layout(graph, start, fresh ? variant : 0)
     const work = (): void => {
       const until = performance.now() + 12
       for (;;) {
         const step = steps.next()
         if (step.done) {
           setLaying(false)
-          // remembered for the next time, when the discs moved
-          const positions = discPositions(step.value)
+          const ofGraph = layouts.current.get(graph) ?? new Map<string, { variant: number; layout: unknown }>()
+          layouts.current.set(graph, ofGraph.set(view.id, { variant, layout: step.value }))
+          const positions = view.positions(step.value)
           if (JSON.stringify(positions) !== JSON.stringify(start)) {
-            window.api.saveGraphPositions(deckId, graph.method, positions).catch((e: unknown) => console.error('Card graph:', e))
+            window.api.saveGraphPositions(deckId, graph.method, view.id, positions).catch((e: unknown) => console.error('Card graph:', e))
           }
-          stop = show(step.value)
+          reveal(step.value)
           return
         }
         if (performance.now() > until) {
@@ -307,474 +436,37 @@ function GraphCanvas({
         }
       }
     }
-
-    /** Draws the laid-out graph and handles pointer and wheel; returns what undoes that. */
-    function show(layout: GraphLayout): () => void {
-      const canvas = canvasRef.current!
-      const screenContext = canvas.getContext('2d')!
-      // the scene is drawn here, a margin larger than the view all round; the view shows a part of it (see `frame`)
-      const layer = document.createElement('canvas')
-      const context = layer.getContext('2d')!
-      const discs = [...layout.discs.values()]
-      const cardsById = new Map(graph.nodes.map((n) => [n.id, n]))
-      const topicsById = new Map(graph.topics.map((t) => [t.id, t]))
-      // larger topics are named first
-      const bySize = [...discs].sort((a, b) => b.cards.length - a.cards.length || a.key - b.key)
-      // where each disc's cards lie in it: laid out the first time the disc opens
-      const offsets = new Map<number, Map<number, Point>>()
-      const cardOffsets = (disc: Disc): Map<number, Point> => {
-        let m = offsets.get(disc.key)
-        if (!m) {
-          m = layoutCards(disc, layout.inner.get(disc.key) ?? [])
-          offsets.set(disc.key, m)
-        }
-        return m
-      }
-      /** A card's place: in its disc's middle while the disc is closed, moving out to its own as the disc opens. */
-      const cardPoint = (id: number, open: number): Point => {
-        const disc = layout.discs.get(layout.keyOf.get(id)!)!
-        if (open <= 0) return disc
-        return lerp(disc, { x: disc.x + cardOffsets(disc).get(id)!.x, y: disc.y + cardOffsets(disc).get(id)!.y }, open)
-      }
-      const topicName = (key: number): string => (key === LOOSE ? 'no similar cards' : (topicsById.get(key)?.words.slice(0, 2).join(' · ') ?? ''))
-      const groupsById = new Map(graph.groups.map((g) => [g.id, g]))
-      const groupsBySize = [...layout.groups.values()].sort((a, b) => (groupsById.get(b.id)?.size ?? 0) - (groupsById.get(a.id)?.size ?? 0) || a.id - b.id)
-      const groupName = (id: number): string => groupsById.get(id)?.words.slice(0, 2).join(' · ') ?? ''
-
-      // the view: pan and zoom, in CSS pixels; it fits the graph until the user pans or zooms
-      const view = { x: 0, y: 0, k: 1 }
-      let fitting = true
-      // the strands with the most links first: only the strongest in view are drawn
-      const byStrength = [...layout.pairs].sort((p, q) => q.edges.length - p.edges.length || p.a - q.a || p.b - q.b)
-      let animation = 0
-
-      /** Zooms and pans so that all discs are in view. */
-      const fit = (): void => {
-        const { width, height } = canvas.getBoundingClientRect()
-        if (!discs.length || !width || !height) return
-        const left = Math.min(...discs.map((d) => d.x - d.r))
-        const right = Math.max(...discs.map((d) => d.x + d.r))
-        const top = Math.min(...discs.map((d) => d.y - d.r))
-        const bottom = Math.max(...discs.map((d) => d.y + d.r))
-        // room for the names of the discs at the edges, which reach out beyond them
-        const margin = 48
-        view.k = Math.min(4, (width - 2 * margin) / Math.max(1, right - left), (height - 2 * margin) / Math.max(1, bottom - top))
-        view.x = -((left + right) / 2) * view.k
-        view.y = -((top + bottom) / 2) * view.k
-      }
-
-      /** Glides to a circle of the graph (world units), so that it fills most of the view, at most at zoom `most`. */
-      const glide = (target: { x: number; y: number; r: number }, most: number): void => {
-        const { width, height } = canvas.getBoundingClientRect()
-        fitting = false
-        cancelAnimationFrame(animation)
-        const from = { x: -view.x / view.k, y: -view.y / view.k, k: view.k }
-        const k = Math.min((0.8 * Math.min(width, height)) / (2 * target.r), most)
-        const start = performance.now()
-        const step = (now: number): void => {
-          const t = Math.min(1, (now - start) / 400)
-          const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
-          view.k = Math.exp(Math.log(from.k) + (Math.log(k) - Math.log(from.k)) * e)
-          view.x = -(from.x + (target.x - from.x) * e) * view.k
-          view.y = -(from.y + (target.y - from.y) * e) * view.k
-          render()
-          if (t < 1) animation = requestAnimationFrame(step)
-        }
-        animation = requestAnimationFrame(step)
-      }
-
-      /** Glides to a topic, so that it fills most of the view (and so is open). */
-      zoomTo.current = (topic: number): void => {
-        const disc = layout.discs.get(topic)
-        // not so close that the cards grow large (unless that is what it takes to open the disc)
-        if (disc) glide(disc, Math.max(2, 45 / disc.r))
-      }
-      /** Glides to a group, so that its topics show. */
-      const zoomToGroup = (area: Area): void => glide(area, 4)
-
-      const resize = (): void => {
-        const { width, height } = canvas.getBoundingClientRect()
-        canvas.width = Math.round(width * devicePixelRatio)
-        canvas.height = Math.round(height * devicePixelRatio)
-        redraw()
-      }
-
-      /** The links' paths: through their topics' and groups' middles when bundled, else straight. */
-      const path = (from: Point, to: Point, middles: Point[], strength: number): void => {
-        context.moveTo(from.x, from.y)
-        if (!bundledRef.current || !middles.length) context.lineTo(to.x, to.y)
-        else for (const { control, to: end } of bundledPath(from, to, middles, strength)) context.quadraticCurveTo(control.x, control.y, end.x, end.y)
-      }
-      const middlesOf = (a: Disc, b: Disc): Point[] =>
-        linkMiddles(
-          [
-            { topic: a.key, group: a.group },
-            { topic: b.key, group: b.group }
-          ],
-          (key) => layout.discs.get(key),
-          (group) => layout.groupMiddles.get(group)
-        )
-
-      // Drawing thousands of shapes on every move of the pointer made panning lag (in WebKit most). So the scene is
-      // drawn at most once a frame, and panning only moves what was drawn, until it leaves the margin; zooming, a
-      // chosen topic and the like draw it anew.
-      let scheduled = 0
-      /** The view the scene was drawn for (null: to be drawn anew). */
-      let drawn: { x: number; y: number; k: number } | null = null
-
-      /** Shows the view at the next frame (moving the drawn scene if only panned). */
-      function render(): void {
-        if (!scheduled) scheduled = requestAnimationFrame(frame)
-      }
-      /** Draws the scene anew at the next frame: something other than the pan changed. */
-      function redraw(): void {
-        drawn = null
-        render()
-      }
-
-      function frame(): void {
-        scheduled = 0
-        if (fitting) fit()
-        const { width, height } = canvas.getBoundingClientRect()
-        const ratio = devicePixelRatio
-        const marginX = Math.round(width * LAYER_MARGIN)
-        const marginY = Math.round(height * LAYER_MARGIN)
-        if (!drawn || drawn.k !== view.k || Math.abs(view.x - drawn.x) > marginX || Math.abs(view.y - drawn.y) > marginY) {
-          const [w, h] = [width + 2 * marginX, height + 2 * marginY]
-          if (layer.width !== Math.round(w * ratio) || layer.height !== Math.round(h * ratio)) {
-            layer.width = Math.round(w * ratio)
-            layer.height = Math.round(h * ratio)
-          }
-          drawScene(w, h, Math.min(width, height))
-          drawn = { x: view.x, y: view.y, k: view.k }
-        }
-        screenContext.setTransform(1, 0, 0, 1, 0, 0)
-        screenContext.clearRect(0, 0, canvas.width, canvas.height)
-        const sx = Math.round((marginX - (view.x - drawn.x)) * ratio)
-        const sy = Math.round((marginY - (view.y - drawn.y)) * ratio)
-        screenContext.drawImage(layer, sx, sy, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height)
-      }
-
-      /** The scene, on the layer `width` × `height` (CSS pixels) around the view; `viewSize`: the view's shorter side. */
-      function drawScene(width: number, height: number, viewSize: number): void {
-        const ratio = devicePixelRatio
-        const k = view.k
-        context.setTransform(ratio, 0, 0, ratio, 0, 0)
-        context.clearRect(0, 0, width, height)
-        context.translate(width / 2 + view.x, height / 2 + view.y)
-        context.scale(k, k)
-        // what is in view, in world units
-        const seen: Box = {
-          left: (-width / 2 - view.x) / k,
-          right: (width / 2 - view.x) / k,
-          top: (-height / 2 - view.y) / k,
-          bottom: (height / 2 - view.y) / k
-        }
-        const inView = (d: Disc): boolean => meets(seen, { left: d.x - d.r, right: d.x + d.r, top: d.y - d.r, bottom: d.y + d.r })
-        const open = new Map(discs.map((d) => [d.key, openness(d.r, k)]))
-        // the groups of topics: far out an area with a name each, opening into their topics as they grow on screen
-        const groupOpen = new Map([...layout.groups.values()].map((g) => [g.id, groupOpenness(g.r, k, viewSize, graph.topics.length)]))
-        /** How far a disc's group is open: 1 for a topic in no group. */
-        const level = (d: Disc): number => (d.group === null ? 1 : groupOpen.get(d.group)!)
-        const focus = selectedRef.current
-        const focusGroup = focus === null ? null : (layout.discs.get(focus)?.group ?? null)
-        const shown = (key: number): number => (focus === null || key === focus ? 1 : 0.15)
-        // like the roads of a map: the strongest strands in view, as many at any zoom
-        let strands = 0
-
-        // the groups' areas: each its discs and some room around them, filled as one shape
-        for (const area of layout.groups.values()) {
-          if (!meets(seen, { left: area.x - area.r, right: area.x + area.r, top: area.y - area.r, bottom: area.y + area.r })) continue
-          const dim = focusGroup !== null && area.id !== focusGroup
-          context.fillStyle = groupColor(area.id, (dim ? 0.04 : 0.12) * (1 - 0.5 * groupOpen.get(area.id)!))
-          context.beginPath()
-          for (const key of area.topics) {
-            const d = layout.discs.get(key)!
-            context.moveTo(d.x + d.r + AREA_PAD, d.y)
-            context.arc(d.x, d.y, d.r + AREA_PAD, 0, 2 * Math.PI)
-          }
-          context.fill()
-        }
-
-        // between groups, while they are closed: one strand each, the strongest in view
-        let groupStrands = 0
-        for (const pair of layout.groupPairs) {
-          const [a, b] = [layout.groups.get(pair.a)!, layout.groups.get(pair.b)!]
-          const closed = 1 - Math.min(groupOpen.get(a.id)!, groupOpen.get(b.id)!)
-          if (closed <= 0) continue
-          const box = { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) }
-          if (!meets(seen, box)) continue
-          const chosen = focusGroup !== null && (a.id === focusGroup || b.id === focusGroup)
-          const fade = chosen ? 1 : Math.min(1, Math.max(0, (STRANDS - groupStrands) / (0.3 * STRANDS)))
-          if (!chosen) groupStrands++
-          if (fade <= 0) continue
-          const dim = focusGroup !== null && !chosen
-          context.strokeStyle = `rgba(110, 110, 110, ${(closed * fade * (dim ? 0.05 : 0.15 + 0.25 * Math.min(1, pair.links / 10))).toFixed(3)})`
-          context.lineWidth = strandWidth(pair.links) / k
-          context.beginPath()
-          context.moveTo(a.x, a.y)
-          context.lineTo(b.x, b.y)
-          context.stroke()
-        }
-
-        // the discs: solid while closed, a faint ground under the cards once open
-        for (const disc of discs) {
-          if (!inView(disc)) continue
-          const o = open.get(disc.key)!
-          context.fillStyle = topicColor(disc.key, shown(disc.key) * (0.8 * (1 - o) + 0.08 * o))
-          context.beginPath()
-          context.arc(disc.x, disc.y, Math.max(disc.r, 2 / k), 0, 2 * Math.PI)
-          context.fill()
-        }
-
-        // between topics, over the discs: one strand while both are discs, the single links once one of them opens
-        context.lineCap = 'round'
-        for (const pair of byStrength) {
-          if (!meets(seen, pair.box)) continue
-          const [a, b] = [layout.discs.get(pair.a)!, layout.discs.get(pair.b)!]
-          // within a closed group, or between groups while they are closed, the links stay in the groups' strands
-          const shownHere = a.group !== null && a.group === b.group ? level(a) : Math.min(level(a), level(b))
-          if (shownHere <= 0) continue
-          // single links only between two open topics both in view: a link to a topic out of view stays in its strand
-          const opened = inView(a) && inView(b) ? Math.min(open.get(a.key)!, open.get(b.key)!) : 0
-          const dim = focus !== null && a.key !== focus && b.key !== focus
-          const middles = middlesOf(a, b)
-          const chosen = focus !== null && (a.key === focus || b.key === focus)
-          // fading out toward the last strands drawn
-          const fade = chosen ? 1 : Math.min(1, Math.max(0, (STRANDS - strands) / (0.3 * STRANDS)))
-          if (opened < 1 && !chosen) strands++
-          if (opened < 1 && fade > 0) {
-            // a strand of one link is faint, one of many clear
-            const strength = shownHere * fade * (dim ? 0.05 : 0.15 + 0.25 * Math.min(1, pair.edges.length / 5))
-            context.strokeStyle = `rgba(110, 110, 110, ${(strength * (1 - opened)).toFixed(3)})`
-            context.lineWidth = strandWidth(pair.edges.length) / k
-            context.beginPath()
-            // through the groups' middles only: the strand starts and ends in the discs' middles
-            path(a, b, middles.slice(1, -1), BUNDLE_STRENGTH.between)
-            context.stroke()
-          }
-          if (opened > 0 && fade > 0) {
-            context.lineWidth = 1 / k
-            for (const e of pair.edges) {
-              const [s, t] = [e.source, e.target]
-              const [ds, dt] = layout.keyOf.get(s) === a.key ? [a, b] : [b, a]
-              context.strokeStyle = `rgba(128, 128, 128, ${((dim ? 0.04 : 0.08 + 0.3 * e.similarity) * opened * fade).toFixed(3)})`
-              context.beginPath()
-              path(cardPoint(s, open.get(ds.key)!), cardPoint(t, open.get(dt.key)!), middlesOf(ds, dt), BUNDLE_STRENGTH.between)
-              context.stroke()
-            }
-          }
-        }
-
-        for (const disc of discs) {
-          if (!inView(disc)) continue
-          const o = open.get(disc.key)!
-          if (o <= 0) continue
-          // within the topic: its links and its cards
-          context.lineWidth = 1 / k
-          for (const e of layout.inner.get(disc.key) ?? []) {
-            const dim = focus !== null && disc.key !== focus
-            context.strokeStyle = `rgba(128, 128, 128, ${((dim ? 0.04 : 0.12 + 0.4 * e.similarity) * o).toFixed(3)})`
-            context.beginPath()
-            path(cardPoint(e.source, o), cardPoint(e.target, o), [disc], BUNDLE_STRENGTH.within)
-            context.stroke()
-          }
-          context.fillStyle = topicColor(disc.key, shown(disc.key) * o)
-          for (const id of disc.cards) {
-            const p = cardPoint(id, o)
-            context.beginPath()
-            context.arc(p.x, p.y, CARD_RADIUS, 0, 2 * Math.PI)
-            context.fill()
-          }
-        }
-        context.setTransform(ratio, 0, 0, ratio, 0, 0)
-        drawNames(width, height, focus, open, groupOpen)
-      }
-
-      /**
-       * The names, in screen pixels: of closed groups over their middles, then of topics, over a closed disc, above an
-       * open one. Larger ones come first, and a name that would overlap one already drawn is left out, so more names
-       * appear as you zoom in. A chosen topic always shows.
-       */
-      function drawNames(
-        width: number,
-        height: number,
-        focus: number | null,
-        open: ReadonlyMap<number, number>,
-        groupOpen: ReadonlyMap<number, number>
-      ): void {
-        const style = getComputedStyle(canvas)
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.lineJoin = 'round'
-        context.lineWidth = 3
-        const halo = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || 'white'
-        const placed: Box[] = []
-        /** Draws a name at (x, y) unless it would overlap one already drawn or lie out of view. */
-        const name = (text: string, x: number, y: number, alpha: number): void => {
-          const half = context.measureText(text).width / 2 + 4
-          const box = { left: x - half, top: y - 10, right: x + half, bottom: y + 10 }
-          if (alpha <= 0.05 || box.right < 0 || box.left > width || box.bottom < 0 || box.top > height) return
-          if (placed.some((p) => meets(box, p))) return
-          placed.push(box)
-          context.globalAlpha = alpha
-          context.strokeStyle = halo
-          context.strokeText(text, x, y)
-          context.fillStyle = style.color
-          context.fillText(text, x, y)
-        }
-        const screen = (p: Point): Point => ({ x: p.x * view.k + width / 2 + view.x, y: p.y * view.k + height / 2 + view.y })
-
-        context.font = `700 14px ${style.fontFamily}`
-        for (const area of groupsBySize) {
-          const at = screen(area)
-          name(groupName(area.id), at.x, at.y, 1 - groupOpen.get(area.id)!)
-        }
-        context.font = `600 12px ${style.fontFamily}`
-        const order = focus === null ? bySize : [...bySize.filter((d) => d.key === focus), ...bySize.filter((d) => d.key !== focus)]
-        for (const disc of order) {
-          if (disc.cards.length < MIN_NAMED_TOPIC && disc.key !== focus) continue
-          const o = open.get(disc.key)!
-          const at = screen({ x: disc.x, y: disc.y - disc.r * o })
-          // inside a closed group only the group is named
-          const inGroup = disc.group === null || disc.key === focus ? 1 : groupOpen.get(disc.group)!
-          name(topicName(disc.key), at.x, at.y - 10 * o, inGroup * (focus === null || disc.key === focus ? 1 : 0.35))
-        }
-        context.globalAlpha = 1
-      }
-      draw.current = redraw
-
-      /** What is under a point of the canvas (CSS pixels): a card of an open disc, a closed disc, or a closed group. */
-      const hit = (px: number, py: number): { card: number } | { disc: Disc } | { area: Area } | null => {
-        const { width, height } = canvas.getBoundingClientRect()
-        const x = (px - width / 2 - view.x) / view.k
-        const y = (py - height / 2 - view.y) / view.k
-        const disc = discs.find((d) => Math.hypot(d.x - x, d.y - y) <= Math.max(d.r, 4 / view.k))
-        if (!disc) {
-          // the room around a closed group's discs
-          const area = [...layout.groups.values()].find(
-            (g) =>
-              groupOpenness(g.r, view.k, Math.min(width, height), graph.topics.length) < 0.5 &&
-              g.topics.some((key) => {
-                const d = layout.discs.get(key)!
-                return Math.hypot(d.x - x, d.y - y) <= d.r + AREA_PAD
-              })
-          )
-          return area ? { area } : null
-        }
-        const o = openness(disc.r, view.k)
-        if (o < 0.5) return { disc }
-        let best: { card: number; distance: number } | null = null
-        for (const id of disc.cards) {
-          const p = cardPoint(id, o)
-          const distance = Math.hypot(p.x - x, p.y - y)
-          if (distance <= CARD_RADIUS + 3 / view.k && (!best || distance < best.distance)) best = { card: id, distance }
-        }
-        return best && { card: best.card }
-      }
-
-      let drag: { x: number; y: number; moved: boolean } | null = null
-      const onDown = (e: PointerEvent): void => {
-        cancelAnimationFrame(animation)
-        drag = { x: e.clientX, y: e.clientY, moved: false }
-        canvas.setPointerCapture(e.pointerId)
-      }
-      const onMove = (e: PointerEvent): void => {
-        const rect = canvas.getBoundingClientRect()
-        if (drag) {
-          const dx = e.clientX - drag.x
-          const dy = e.clientY - drag.y
-          if (Math.abs(dx) + Math.abs(dy) > 2) {
-            drag.moved = true
-            fitting = false
-          }
-          view.x += dx
-          view.y += dy
-          drag.x = e.clientX
-          drag.y = e.clientY
-          render()
-        }
-        const [x, y] = [e.clientX - rect.left, e.clientY - rect.top]
-        const under = hit(x, y)
-        const text =
-          under === null
-            ? null
-            : 'card' in under
-              ? cardsById.get(under.card)?.label || 'Card'
-              : 'area' in under
-                ? `${groupsById.get(under.area.id)?.words.join(', ') ?? ''} · ${under.area.topics.length} topics · ${groupsById.get(under.area.id)?.size ?? 0} cards`
-                : `${under.disc.key === LOOSE ? 'Cards like no other card' : (topicsById.get(under.disc.key)?.words.join(', ') ?? '')} · ${under.disc.cards.length} cards`
-        setHover(text === null ? null : { text, x, y })
-      }
-      const onUp = (e: PointerEvent): void => {
-        const rect = canvas.getBoundingClientRect()
-        if (drag && !drag.moved) {
-          const under = hit(e.clientX - rect.left, e.clientY - rect.top)
-          if (under && 'card' in under) openCard.current(under.card)
-          else if (under && 'area' in under) zoomToGroup(under.area)
-          else if (under) zoomTo.current(under.disc.key)
-        }
-        drag = null
-      }
-      const onWheel = (e: WheelEvent): void => {
-        e.preventDefault()
-        cancelAnimationFrame(animation)
-        const rect = canvas.getBoundingClientRect()
-        // zoom around the pointer
-        const px = e.clientX - rect.left - rect.width / 2
-        const py = e.clientY - rect.top - rect.height / 2
-        fitting = false
-        const k = Math.min(8, Math.max(0.02, view.k * Math.exp(-e.deltaY * 0.002)))
-        view.x = px - ((px - view.x) * k) / view.k
-        view.y = py - ((py - view.y) * k) / view.k
-        view.k = k
-        render()
-      }
-      const onLeave = (): void => setHover(null)
-
-      canvas.addEventListener('pointerdown', onDown)
-      canvas.addEventListener('pointermove', onMove)
-      canvas.addEventListener('pointerup', onUp)
-      canvas.addEventListener('pointerleave', onLeave)
-      canvas.addEventListener('wheel', onWheel, { passive: false })
-      const observer = new ResizeObserver(resize)
-      observer.observe(canvas)
-      resize()
-      return () => {
-        cancelAnimationFrame(animation)
-        cancelAnimationFrame(scheduled)
-        // the drawn scene's memory at once, not at the next garbage collection
-        layer.width = layer.height = 0
-        observer.disconnect()
-        canvas.removeEventListener('pointerdown', onDown)
-        canvas.removeEventListener('pointermove', onMove)
-        canvas.removeEventListener('pointerup', onUp)
-        canvas.removeEventListener('pointerleave', onLeave)
-        canvas.removeEventListener('wheel', onWheel)
-        draw.current = () => {}
-        zoomTo.current = () => {}
-      }
-    }
-
     work()
+    // the graph shown before stays until the new one is laid out
     return () => {
       cancelAnimationFrame(frame)
-      stop()
+      clearTimeout(timer)
     }
-  }, [graph, rearranged, deckId])
+  }, [graph, view, variant, deckId, look])
 
   return (
     <div className={styles.canvasArea}>
-      <canvas ref={canvasRef} className={styles.canvas} />
+      <canvas ref={canvasRef} className={`${styles.canvas} ${fading ? styles.canvasFading : ''}`} tabIndex={0} aria-label="Card graph" />
+      <canvas ref={overlayRef} className={`${styles.overlay} ${fading ? styles.canvasFading : ''}`} aria-hidden="true" />
+      <div className={styles.toolbar}>
+        {GRAPH_VIEWS.length > 1 && (
+          <Segmented small label="View" value={view.id} options={GRAPH_VIEWS.map((v): [string, string] => [v.id, v.label])} onChange={onView} />
+        )}
+        <div className={styles.tools}>
+          <IconButton className={styles.tool} icon={<ZoomOutIcon size={16} />} title="Zoom out (−)" onClick={() => stage.current?.zoomBy(1 / ZOOM_STEP)} />
+          <IconButton className={styles.tool} icon={<ZoomInIcon size={16} />} title="Zoom in (+)" onClick={() => stage.current?.zoomBy(ZOOM_STEP)} />
+          <IconButton className={styles.tool} icon={<ScanIcon size={16} />} title="Show all (0)" onClick={() => stage.current?.fit()} />
+        </div>
+      </div>
       <div className={styles.status}>
         {graph.nodes.length} cards · {graph.edges.length} links
       </div>
-      {laying && <div className={styles.working}>Laying out topics…</div>}
-      {hover && (
-        <div className={styles.tooltip} style={{ left: hover.x + 12, top: hover.y + 12 }}>
-          {hover.text}
+      {laying && (
+        <div className={styles.working}>
+          <BrainLoader small text="Laying out topics…" />
         </div>
       )}
+      <div ref={tipRef} className={styles.tooltip} hidden />
     </div>
   )
 }
