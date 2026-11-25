@@ -1063,23 +1063,6 @@ describe('a folder as a whole', () => {
     expect(onStudyAll).toHaveBeenCalledWith([1])
   })
 
-  it('shows what the folder is about, and writes it', async () => {
-    const onDescription = vi.fn()
-    act(() => root.render(<FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} description="Course notes" onDescription={onDescription} />))
-    await act(async () => {
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-    expect(host.textContent).toContain('Course notes')
-    act(() => (host.querySelector('[aria-label="Edit the description"]') as HTMLElement).click())
-    const field = host.querySelector<HTMLTextAreaElement>('textarea')!
-    act(() => {
-      Reflect.set(Object.getPrototypeOf(field) as object, 'value', ' Spanish, term 2 ', field)
-      field.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    act(() => button('Save').click())
-    expect(onDescription).toHaveBeenCalledWith('Spanish, term 2')
-  })
 })
 
 it('studies the decks of a folder module from a small button at its top', async () => {
@@ -1140,11 +1123,3 @@ describe('stat and action modules', () => {
   })
 })
 
-it('offers no empty description on a space, only on a plain folder', async () => {
-  await withSpace({ color: 'sky', pattern: 'dots', groups: [] })
-  expect(host.textContent).not.toContain('Add a description')
-  act(() => root.unmount())
-  root = createRoot(host)
-  await show('Spanish')
-  expect(host.textContent).toContain('Add a description')
-})

@@ -1,5 +1,4 @@
 import { FileText, Folder, Sparkles } from 'lucide-react'
-import { FolderDescription } from '../components/FolderDescription'
 import { StudyIcon } from '../components/Icons'
 import { useCallback, useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
@@ -43,8 +42,6 @@ export function FolderPage({
   onUnspace = () => {},
   favorite = false,
   onFavorite = () => {},
-  description = '',
-  onDescription = () => {},
   onStudyAll = () => {},
   onStudyFolder = () => {},
   onGraph = () => {},
@@ -79,9 +76,6 @@ export function FolderPage({
   /** Whether the space is among the favorites. */
   favorite?: boolean
   onFavorite?: (favorite: boolean) => void
-  /** What the folder is about. */
-  description?: string
-  onDescription?: (text: string) => void
   /** Studies these decks together. */
   onStudyAll?: (deckIds: number[]) => void
   /** Studies the decks of a folder inside the space. */
@@ -152,7 +146,6 @@ export function FolderPage({
             {showSpace ? <NamedIcon name={space.icon} size={28} /> : <Folder size={28} />} {name}
           </h1>
           <p className="muted">{summary.length ? summary.join(' · ') : 'Empty'}</p>
-          <FolderDescription value={description} onChange={onDescription} canAdd={!showSpace} />
         </div>
         {!showSpace && due > 0 && (
           <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">

@@ -164,19 +164,6 @@ it('lists the files of a folder and whether its space shows them', () => {
   expect(call('list_files', { folder: 'Math' }).items).toMatchObject([{ in_space: true }])
 })
 
-it('writes what a folder is about, shows it, and keeps it with the folder', () => {
-  call('create_folder', { parent: '', name: 'Math', description: ' Course notes ' })
-  expect(service.settings().folderDescriptions).toEqual({ Math: 'Course notes' })
-  call('set_folder_description', { path: 'Math', description: 'Term 2' })
-  expect(JSON.stringify(call('list_notes'))).toContain('Term 2')
-  call('create_space', { path: 'Math', empty: true })
-  expect(call('get_space', { path: 'Math' }).description).toBe('Term 2')
-  call('rename_item', { path: 'Math', name: 'Maths' })
-  expect(service.settings().folderDescriptions).toEqual({ Maths: 'Term 2' })
-  call('set_folder_description', { path: 'Maths', description: '' })
-  expect(service.settings().folderDescriptions).toEqual({})
-  expect(() => call('set_folder_description', { path: 'Ghost', description: 'x' })).toThrow('no folder')
-})
 
 it('puts the parts of the statistics and the study and forget buttons in a space', () => {
   notes.createFolder('', 'Math')

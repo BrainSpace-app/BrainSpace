@@ -1,5 +1,5 @@
 import type { CardProgress, Counts, DeckInfo } from './api'
-import { isWithin, movedPath, type NoteEntry, type NoteFile, type NoteFolder } from './notes'
+import type { NoteEntry, NoteFile, NoteFolder } from './notes'
 
 export type ContentNode =
   | { kind: 'deck'; deck: DeckInfo; children: ContentNode[] }
@@ -128,20 +128,4 @@ export function folderStats(nodes: readonly ContentNode[]): FolderStats {
 /** The decks below the nodes, in folders too; a deck's own subdecks are left out, its numbers include them. */
 export function decksBelow(nodes: readonly ContentNode[]): DeckInfo[] {
   return nodes.flatMap((node) => (node.kind === 'deck' ? [node.deck] : node.kind === 'folder' ? decksBelow(node.children) : []))
-}
-
-/** The setting `folderDescriptions`: what each folder is about, by folder path. */
-export function readFolderDescriptions(stored: unknown): Record<string, string> {
-  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
-  return Object.fromEntries(Object.entries(stored).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== ''))
-}
-
-/** Keeps the descriptions with their folders when a folder is moved or renamed; a trashed folder's goes with it. */
-export function relocateDescriptions(descriptions: Record<string, string>, from: string, to: string | null): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [path, text] of Object.entries(descriptions)) {
-    if (!isWithin(path, from)) out[path] = text
-    else if (to !== null) out[movedPath(path, from, to)] = text
-  }
-  return out
 }
