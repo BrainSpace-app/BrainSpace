@@ -1109,3 +1109,33 @@ it('closes a folder module from its heading and opens it again, remembering it i
   act(() => button('Open Week 1').click())
   expect(module()).toContain('Verbs')
 })
+
+describe('stat and action modules', () => {
+  const group = (modules: { id: string; kind: string; [key: string]: unknown }[]): Space =>
+    ({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: modules.map((m) => ({ w: 1, collapsed: false, ...m })) }] }) as Space
+
+  it('shows the parts of the statistics on their own', async () => {
+    await withSpace(group([{ id: 't', kind: 'tiles', w: 4 }, { id: 'c', kind: 'counts', w: 2 }, { id: 'p', kind: 'progress', w: 4 }]))
+    expect(host.querySelector('[data-module="t"]')?.textContent).toContain('Due today')
+    expect(host.querySelector('[data-module="c"]')?.textContent).toContain('New')
+    expect(host.querySelector('[data-module="p"]')?.textContent).toContain('Mature')
+  })
+
+  it('studies the decks of its group from a button in the group', async () => {
+    const onStudyAll = vi.fn()
+    await withSpace(group([{ id: 'd', kind: 'deck', deckId: 1 }, { id: 's', kind: 'study' }]), decks, { onStudyAll })
+    act(() => button('Study (4)').click())
+    expect(onStudyAll).toHaveBeenCalledWith([1])
+  })
+
+  it('makes the decks of its group new again, after asking', async () => {
+    const onForgetAll = vi.fn()
+    const started = decks.map((d) => ({ ...d, total: 5, progress: { ...d.progress, young: 5 } }))
+    await withSpace(group([{ id: 'd', kind: 'deck', deckId: 1 }, { id: 'f', kind: 'forget' }]), started, { onForgetAll })
+    act(() => button('Forget & relearn…').click())
+    expect(document.body.textContent).toContain('Forget & relearn “Weeks”?')
+    expect(onForgetAll).not.toHaveBeenCalled()
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Forget & relearn')!.click())
+    expect(onForgetAll).toHaveBeenCalledWith([started[0]])
+  })
+})

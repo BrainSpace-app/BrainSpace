@@ -6,6 +6,7 @@ import {
   ChevronRight,
   File,
   GraduationCap,
+  RotateCcw,
   Paperclip,
   FileText,
   Folder,
@@ -47,6 +48,7 @@ import {
   newModule,
   SPACE_COLORS,
   SPACE_PATTERNS,
+  decksOfGroup,
   unsorted,
   type Space,
   type SpaceColor,
@@ -64,7 +66,7 @@ import { CardList } from './Cards'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
 import { FieldInput } from './FieldInput'
-import { FolderStats } from './FolderStats'
+import { FolderStats, StatBar, StatCounts, StatTiles } from './FolderStats'
 import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
 import { ImageViewer } from './ImageViewer'
@@ -326,7 +328,8 @@ export function SpaceView({
 }) {
   const [editing, setEditing] = useState(false)
   const [settings, setSettings] = useState(false)
-  const [forgetting, setForgetting] = useState(false)
+  /** The decks asked about making new again, with what they are called; null when nothing is asked. */
+  const [forgetting, setForgetting] = useState<{ decks: DeckInfo[]; what: string } | null>(null)
   /** A note, file or folder asked about before it goes to the Trash. */
   const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module' | 'group'; id: string; title: string } | null>(null)
   /** The decks of folder modules folded open to show their cards. */
@@ -1199,6 +1202,16 @@ export function SpaceView({
         return m.title || 'To-do list'
       case 'stats':
         return 'Statistics'
+      case 'tiles':
+        return 'Numbers'
+      case 'counts':
+        return 'Today'
+      case 'progress':
+        return 'Progress'
+      case 'study':
+        return 'Study'
+      case 'forget':
+        return 'Forget & relearn'
       case 'heatmap':
         return 'Activity'
       case 'plugin':
@@ -1211,7 +1224,7 @@ export function SpaceView({
   const foldModule = (m: SpaceModule, collapsed: boolean): void =>
     isLoose(m) ? foldLoose(m.id.slice(UNSORTED.length + 1), collapsed) : changeModule(m.id, { collapsed })
 
-  const body = (m: SpaceModule): ReactNode => {
+  const body = (m: SpaceModule, group: SpaceGroup): ReactNode => {
     switch (m.kind) {
       case 'deck': {
         const deck = decks.find((d) => d.id === m.deckId)
@@ -1352,7 +1365,28 @@ export function SpaceView({
       case 'todo':
         return <TodoList module={m} editing={editing} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
       case 'stats':
-        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting(true)} />
+        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+      case 'tiles':
+        return <StatTiles nodes={nodes} />
+      case 'counts':
+        return <StatCounts nodes={nodes} celebrate={defaults.playful} />
+      case 'progress':
+        return <StatBar nodes={nodes} />
+      case 'study':
+      case 'forget': {
+        const list = decksOfGroup(group, nodes, decks)
+        const due = list.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+        const started = list.reduce((n, d) => n + d.total - d.progress.new, 0)
+        return m.kind === 'study' ? (
+          <Button disabled={due === 0} onClick={() => onStudyAll(list.map((d) => d.id))} title={`Study the cards due in the decks of ${group.title || 'this group'}`}>
+            <GraduationCap /> Study{due > 0 ? ` (${due})` : ''}
+          </Button>
+        ) : (
+          <Button variant="outline" disabled={started === 0} onClick={() => setForgetting({ decks: list, what: group.title || 'this group' })} title={`Make all cards of the decks of ${group.title || 'this group'} new again`}>
+            <RotateCcw /> Forget & relearn…
+          </Button>
+        )
+      }
       case 'heatmap':
         return <Heatmap deckId={null} version={version} notify={notify} />
       case 'plugin':
@@ -1574,7 +1608,7 @@ export function SpaceView({
                           )
                         }
                         headless={stored && (m.kind === 'text' || m.kind === 'folder')}
-                        bare={stored && (m.kind === 'image' || m.kind === 'deck' || m.kind === 'file')}
+                        bare={stored && (m.kind === 'image' || m.kind === 'deck' || m.kind === 'file' || m.kind === 'study' || m.kind === 'forget')}
                         editing={editing && stored}
                         dragging={dragged === m.id}
                         drop={
@@ -1598,7 +1632,7 @@ export function SpaceView({
                         onDragEnd={endDrag}
                         dropProps={dropProps(m, group.id)}
                       >
-                        {body(m)}
+                        {body(m, group)}
                       </DashboardBlock>
                     </div>
                   )
@@ -1719,24 +1753,25 @@ export function SpaceView({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={forgetting} onOpenChange={setForgetting}>
+      <Dialog open={forgetting !== null} onOpenChange={(open) => !open && setForgetting(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Forget & relearn “{name}”?</DialogTitle>
+            <DialogTitle>Forget & relearn “{forgetting?.what}”?</DialogTitle>
             <DialogDescription>
-              All {cards} cards of its {allDecks.length} decks start again as new cards. Their review history stays; you can undo this right after.
+              All {forgetting?.decks.reduce((n, d) => n + d.total, 0)} cards of its {forgetting?.decks.length} decks start again as new cards. Their review history stays; you can undo this right after.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setForgetting(false)}>
+            <Button variant="outline" onClick={() => setForgetting(null)}>
               Cancel
             </Button>
             <Button
               variant="destructive"
               onClick={() => {
-                setForgetting(false)
+                const decksToForget = forgetting?.decks ?? []
+                setForgetting(null)
                 setSettings(false)
-                onForgetAll(allDecks)
+                onForgetAll(decksToForget)
               }}
             >
               Forget & relearn
@@ -1757,7 +1792,7 @@ export function SpaceView({
         onFavorite={onFavorite}
         onStudy={() => onStudyAll(allDecks.map((d) => d.id))}
         onGraph={() => onGraph(allDecks.map((d) => d.id))}
-        onForget={() => setForgetting(true)}
+        onForget={() => setForgetting({ decks: allDecks, what: name })}
         onUnspace={onUnspace}
         onDelete={onDelete}
         onClose={() => setSettings(false)}
