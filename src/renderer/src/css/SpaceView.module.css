@@ -342,6 +342,12 @@
   color: var(--accent);
 }
 
+.study svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+
 .folderDecks li {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
@@ -405,7 +411,13 @@
 .folderActions {
   display: flex;
   flex-shrink: 0;
+  align-items: center;
   gap: 0.3rem;
+}
+
+.folderActions svg {
+  width: 1.35rem;
+  height: 1.35rem;
 }
 
 .creating {

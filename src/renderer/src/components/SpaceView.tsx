@@ -782,7 +782,7 @@ export function SpaceView({
   }
 
   /** A button to study a deck or a folder's decks, when something is due. */
-  const studyButton = (n: ContentNode): ReactNode => {
+  const studyButton = (n: ContentNode, size: 'icon-xs' | 'icon-sm' = 'icon-xs'): ReactNode => {
     if (n.kind === 'note') return <span />
     const list = n.kind === 'deck' ? [n.deck] : decksBelow(n.children)
     const due = list.reduce((sum, d) => sum + d.counts.new + d.counts.learning + d.counts.review, 0)
@@ -791,7 +791,7 @@ export function SpaceView({
     return (
       <Button
         variant="ghost"
-        size="icon-xs"
+        size={size}
         className={styles.study}
         aria-label={label}
         title={label}
@@ -1270,7 +1270,7 @@ export function SpaceView({
                   </>
                 )}
                 <span className={styles.folderActions}>
-                  {studyButton(inner)}
+                  {studyButton(inner, 'icon-sm')}
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="ghost" size="icon-sm" aria-label={`New in ${inner.entry.name}`} title="New deck, folder or note in it" onPointerDown={notePoint}>
