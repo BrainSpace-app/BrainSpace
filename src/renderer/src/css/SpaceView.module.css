@@ -94,9 +94,17 @@
   min-height: 2rem;
 }
 
+/* fine rows: a module takes as many as its height needs (rowSpan.ts), and the next ones go under a short one */
+.grid.grid {
+  grid-auto-rows: 4px;
+  row-gap: 0;
+  align-items: start;
+}
+
 .module {
   display: grid;
   min-width: 0;
+  padding-bottom: var(--gap);
 }
 
 .module > section {
@@ -119,6 +127,7 @@
 
 .dropHere {
   grid-column: span 4;
+  grid-row: span 20;
   margin: 0;
   padding: 1.2rem;
   border: 2px dashed var(--border);

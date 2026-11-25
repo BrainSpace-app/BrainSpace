@@ -177,3 +177,10 @@ it('writes what a folder is about, shows it, and keeps it with the folder', () =
   expect(service.settings().folderDescriptions).toEqual({})
   expect(() => call('set_folder_description', { path: 'Ghost', description: 'x' })).toThrow('no folder')
 })
+
+it('puts the parts of the statistics and the study and forget buttons in a space', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  for (const kind of ['tiles', 'counts', 'progress', 'study', 'forget']) call('add_space_module', { path: 'Math', group_title: 'Numbers', module: { kind } })
+  expect(groupsOf('Math').flatMap((g) => g.modules.map((m) => m.kind))).toEqual(['tiles', 'counts', 'progress', 'study', 'forget'])
+})

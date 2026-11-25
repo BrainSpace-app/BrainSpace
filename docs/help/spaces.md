@@ -13,6 +13,10 @@ mark as a favorite stays at the top of the sidebar and on the start page.
 
 - **Adding:** **Add** opens the things a space can hold: slides and files, a new note, folder or deck, what is in
   the folder but in no group yet, and modules such as texts, pictures, to-do lists, statistics and plug-in blocks.
+- **Statistics in parts:** besides the whole **Statistics** module, the four number tiles, today's counts and the
+  progress bar can each be a module of their own.
+- **Study and Forget buttons:** add a **Study button** or a **Forget button** to a group, and it studies the decks of that
+  group together (its deck modules and the decks in its folder modules), or makes their cards new again after asking.
 - **Arranging:** in **Edit space**, drag modules between places and groups, set their width, and name, order and
   delete groups. Click a group's arrow, or a module's, to fold it.
 - **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with
@@ -29,6 +33,12 @@ mark as a favorite stays at the top of the sidebar and on the start page.
   On macOS files show the same icons as in Finder.
 - **Taking out:** **Save a copy…** in the right-click menu copies a file, note or folder into a folder you choose.
   Dragging a file out of the window onto Finder does not copy it.
+
+## Finding spaces
+
+The sidebar's search lists matching spaces under their own heading, before the folders. On macOS and Windows the
+**Spaces** menu in the menu bar lists them all: the favorites first, then the spaces at the top level, then one submenu
+for each folder that holds spaces, by the folders' paths.
 
 ## Undo
 

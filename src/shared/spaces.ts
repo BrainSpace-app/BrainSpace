@@ -1,4 +1,5 @@
-import type { ContentNode } from './folders'
+import { decksBelow, findFolderNode, type ContentNode } from './folders'
+import type { DeckInfo } from './api'
 import { isWithin, movedPath } from './notes'
 
 // A space is what a folder becomes when it is made into one: a page that collects and sorts what is in it. Its
@@ -27,6 +28,13 @@ export type SpaceModuleKind =
   | { kind: 'image'; image: string | null; size: 'small' | 'medium' | 'large' }
   | { kind: 'todo'; title: string; items: TodoItem[] }
   | { kind: 'stats' }
+  /** The parts of the statistics on their own: the four tiles, today's counts, the progress bar. */
+  | { kind: 'tiles' }
+  | { kind: 'counts' }
+  | { kind: 'progress' }
+  /** A button that studies, or makes new again, the decks of its group. */
+  | { kind: 'study' }
+  | { kind: 'forget' }
   | { kind: 'heatmap' }
   | { kind: 'plugin'; pluginId: string; blockId: string }
 
@@ -69,6 +77,11 @@ const WIDTHS: Record<SpaceModuleKind['kind'], number> = {
   image: 2,
   todo: 1,
   stats: 4,
+  tiles: 4,
+  counts: 2,
+  progress: 4,
+  study: 1,
+  forget: 1,
   heatmap: 4,
   plugin: 2
 }
@@ -118,6 +131,11 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
       }
     }
     case 'stats':
+    case 'tiles':
+    case 'counts':
+    case 'progress':
+    case 'study':
+    case 'forget':
     case 'heatmap':
       return { kind: r.kind }
     // a plug-in's block stays while its plug-in is off, to come back with it
@@ -218,4 +236,14 @@ export function moveModule(space: Space, id: string, to: { group: string; before
       return { ...g, modules: [...g.modules.slice(0, Math.max(at, 0)), moving, ...g.modules.slice(Math.max(at, 0))] }
     })
   }
+}
+
+/** The decks a group stands for: its deck modules and the decks below its folder modules, each once. */
+export function decksOfGroup(group: SpaceGroup, nodes: readonly ContentNode[], decks: readonly DeckInfo[]): DeckInfo[] {
+  const found = group.modules.flatMap((m): DeckInfo[] => {
+    if (m.kind === 'deck') return decks.filter((d) => d.id === m.deckId)
+    if (m.kind === 'folder') return decksBelow(findFolderNode(nodes, m.path)?.children ?? [])
+    return []
+  })
+  return [...new Map(found.map((d) => [d.id, d])).values()]
 }
