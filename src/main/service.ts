@@ -1,4 +1,5 @@
 import type {
+  GraphScope,
   SubdeckMigrationProgress,
   CardGraph,
   CardGraphResult,
@@ -21,6 +22,7 @@ import type {
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
+import { isReservedName } from './notes'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
@@ -66,7 +68,10 @@ const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
 const UNDO_LIMIT = 50
 /** A deck's name as a folder name: without the characters a file name cannot have, and not starting with a dot. */
-const folderName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').trim() || 'Deck'
+const folderName = (name: string): string => {
+  const clean = name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').replace(/[. ]+$/, '').trim() || 'Deck'
+  return isReservedName(clean) ? `${clean} deck` : clean
+}
 const RECENT_DAYS = 3
 const DAY = 86_400_000
 
@@ -206,13 +211,6 @@ export class Service {
     this.store.setDeckLook(id, icon, look.cover || null, description)
   }
 
-  /** The deck's own dashboard layout; null goes back to the default one. */
-  setDeckDashboard(id: number, layout: unknown): void {
-    const json = layout === null || layout === undefined ? null : JSON.stringify(layout)
-    if (json && json.length > 1_000_000) throw new Error('The dashboard layout is too large')
-    this.store.setDeckDashboard(id, json)
-  }
-
   /** Moves a deck with everything in it below another deck, or to the top level. */
   moveDeck(id: number, parentId: number | null): void {
     this.guardDuplicate(() => this.store.moveDeck(id, parentId))
@@ -248,7 +246,7 @@ export class Service {
 
   /** Whether any deck has subdecks, which `foldersFromSubdecks` turns into folders. */
   hasSubdecks(): boolean {
-    return this.store.listDecks().some((d) => d.parentId !== null)
+    return this.store.hasSubdecks()
   }
 
   /**
@@ -295,6 +293,8 @@ export class Service {
       return made
     }
 
+    // the renames that make room come first: a subdeck moving to the top may take the name of a deck that is converted later
+    const renames: (() => void)[] = []
     const changes: (() => void)[] = []
     let converted = 0
     const convert = async (deck: DeckRow, parent: string): Promise<void> => {
@@ -302,8 +302,7 @@ export class Service {
       progress({ phase: 'folders', done: ++converted, total })
       // let the window draw the progress between folders
       await new Promise((resolve) => setTimeout(resolve, 0))
-      // out of the way first: a subdeck may take this name at the top
-      changes.push(() => this.store.renameDeck(deck.id, `${deck.name} (moving ${deck.id})`))
+      renames.push(() => this.store.renameDeck(deck.id, `${deck.name} (moving ${deck.id})`))
       if (own.get(deck.id)) {
         const name = freeName(`Default (${deck.name})`, deck.name)
         placed[deck.id] = folder
@@ -332,6 +331,7 @@ export class Service {
     for (const deck of tops) await convert(deck, placed[deck.id] ?? '')
     progress({ phase: 'decks', done: 0, total: 1 })
     this.store.transaction(() => {
+      for (const rename of renames) rename()
       for (const change of changes) change()
       this.setSetting('deckFolders', placed)
     })
@@ -779,9 +779,34 @@ export class Service {
     this.store.setCardStates(changed)
   }
 
-  study(deckId: number): StudySession {
+  /**
+   * The next card and what is left, of one deck or of several (a folder or a space). With several, their counts
+   * add up, and the next card is the first learning card that is due, else the first review, else the first new
+   * card, deck by deck in the order given; each deck keeps its own daily limits.
+   */
+  study(deckId: number | readonly number[]): StudySession {
+    if (typeof deckId === 'number') return this.studyDeck(deckId, true)
+    const sessions = deckId.map((id) => this.studyDeck(id, false))
+    if (sessions.length === 0) return { item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: true }
+    const pick = (['learning', 'review', 'new'] as const).map((queue) => sessions.find((s) => s.item?.queue === queue)).find(Boolean) ?? sessions[0]
+    const next = sessions.map((s) => s.nextLearningAt).filter((t): t is number => t !== null)
+    const chosen = pick.item ? this.store.getCard(pick.item.card.id)?.deckId : undefined
+    if (chosen !== undefined) this.noteStudied(chosen, this.clock())
+    return {
+      item: pick.item,
+      counts: sessions.reduce((sum, s) => ({ new: sum.new + s.counts.new, learning: sum.learning + s.counts.learning, review: sum.review + s.counts.review }), {
+        new: 0,
+        learning: 0,
+        review: 0
+      }),
+      nextLearningAt: next.length ? Math.min(...next) : null,
+      showQuestionWithAnswer: pick.showQuestionWithAnswer
+    }
+  }
+
+  private studyDeck(deckId: number, remember: boolean): StudySession {
     const now = this.clock()
-    this.noteStudied(deckId, now)
+    if (remember) this.noteStudied(deckId, now)
     const config = this.schedulingConfig(deckId)
     const todayStart = dayStart(now, config.rolloverHour)
     const { counts, card } = this.store.studyQueue(deckId, now, todayStart)
@@ -872,7 +897,7 @@ export class Service {
   }
 
   /** Which cards of the deck (with its subdecks), or of all decks, are alike, and the topics they form. */
-  cardGraph(deckId: number | null, options: Partial<GraphOptions> = {}): CardGraph {
+  cardGraph(deckId: GraphScope, options: Partial<GraphOptions> = {}): CardGraph {
     return buildCardGraph(this.store.cardsForExport(deckId), options)
   }
 
@@ -888,7 +913,7 @@ export class Service {
    * The graph as the window shows it: its topics keep the ids (and so the colors) they had the last time this graph
    * (deck and method) was shown, with where they lay then in each view.
    */
-  rememberGraph(deckId: number | null, graph: CardGraph & { method: string; notice: string | null }): CardGraphResult {
+  rememberGraph(deckId: GraphScope, graph: CardGraph & { method: string; notice: string | null }): CardGraphResult {
     const key = memoryKey(deckId, graph.method)
     // decks deleted since are forgotten here (not when deleting: that can be undone)
     this.store.pruneGraphMemory()
@@ -898,14 +923,14 @@ export class Service {
   }
 
   /** Remembers where the window laid out the topics in one of its views, for the next time this graph is shown in it. */
-  saveGraphPositions(deckId: number | null, method: string, view: string, positions: GraphPositions): void {
+  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions): void {
     if (!isViewId(view)) return
     const key = memoryKey(deckId, method)
     const memory = this.store.graphMemory(key)
     if (memory) this.store.setGraphMemory(key, { ...memory, positions: { ...memory.positions, [view]: positions } })
   }
 
-  cardStrengths(deckId: number | null): Record<number, number | null> {
+  cardStrengths(deckId: GraphScope): Record<number, number | null> {
     const now = this.clock()
     // each deck's own FSRS parameters
     const models = new Map<number, FSRS>()
@@ -922,7 +947,7 @@ export class Service {
     )
   }
 
-  recentAnswers(deckId: number | null): Record<number, number> {
+  recentAnswers(deckId: GraphScope): Record<number, number> {
     const since = this.clock() - RECENT_DAYS * DAY
     return Object.fromEntries(
       this.store
@@ -938,7 +963,7 @@ export class Service {
   }
 
   /** The cards of the graph, e.g. to embed them with a plug-in. */
-  graphCards(deckId: number | null): GraphCard[] {
+  graphCards(deckId: GraphScope): GraphCard[] {
     return this.store.cardsForExport(deckId).map(({ id, deckId, front, back, tags }) => ({ id, deckId, front, back, tags }))
   }
 

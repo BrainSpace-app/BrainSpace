@@ -1,11 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
+import { reloadSettings, useSetting } from './settings'
+import { SquareDashedMousePointer } from 'lucide-react'
+import { notesChanged } from './noteSession'
+import { Button } from './components/shadcn/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
+import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
+import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
+import { SpaceIcon } from './components/SpaceIcon'
+import { SpaceIconsContext } from './spaceIcons'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
 import { useRun } from './hooks'
-import { listenForShortcuts } from './windowShortcuts'
-import { hasOwnTitleBar, platform } from './platform'
+import { listenForShortcuts, listenForUndo } from './windowShortcuts'
+import { dropUndo, latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
+import { hasOwnTitleBar, isMac, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
@@ -13,6 +23,9 @@ import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
+import { SpacesPage } from './views/SpacesPage'
+import { spaceBackdrop } from './components/SpaceView'
+import { DeckPage } from './views/DeckPage'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { NetworkIcon } from 'lucide-react'
@@ -41,12 +54,18 @@ import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginPageTitle
 type Route =
   | { page: 'deck'; id: number | null }
   | { page: 'study'; id: number }
+  /** The decks of a folder or a space, studied together. */
+  | { page: 'studyFolder'; path: string; ids: number[] }
+  /** The card graph of a space's decks. */
+  | { page: 'graphFolder'; path: string; ids: number[] }
   /** A page of a plug-in (`register.page`). */
   | { page: 'plugin'; pluginId: string; pageId: string; params: Record<string, unknown> }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
   | { page: 'note'; path: string; line?: number }
   /** A folder of notes and decks, with everything in it. */
   | { page: 'folder'; path: string }
+  /** All spaces. */
+  | { page: 'spaces' }
   /** The card graph of a deck, or of all decks. */
   | { page: 'graph'; id: number | null }
 
@@ -54,16 +73,70 @@ interface Toast {
   id: number
   message: string
   kind: 'ok' | 'error'
-  undo?: () => Promise<void>
+  undo?: Undoable
 }
+
+const readShortcut = (stored: unknown): string => (typeof stored === 'string' && stored ? stored : DEFAULT_UNDO_SHORTCUT)
 
 const mainKey = (route: Route): string =>
   route.page === 'plugin'
     ? `plugin:${route.pluginId}/${route.pageId}`
-    : route.page + ('id' in route ? route.id : route.page === 'folder' ? route.path : '')
+    : route.page + ('id' in route ? route.id : 'path' in route ? route.path : '')
 
 export function App() {
   const [appearance, setAppearance] = useAppearance()
+  // the folders' spaces by folder path, and what a new space starts with
+  const [spaces, setSpaces] = useSetting('spaces', readSpaces)
+  const [spaceDefaults, setSpaceDefaults] = useSetting('spaceDefaults', readSpaceDefaults)
+  const spaceFolders = useMemo(() => new Set(Object.keys(spaces)), [spaces])
+  const spaceIcons = useMemo(() => Object.fromEntries(Object.entries(spaces).flatMap(([path, space]) => (space.icon ? [[path, space.icon]] : []))), [spaces])
+  // the spaces kept at the top of the sidebar and the start page
+  const [favorites, setFavorites] = useSetting('favoriteSpaces', (stored: unknown): string[] =>
+    Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
+  )
+  const favorite = (path: string, on: boolean): void =>
+    setFavorites((now) => (on ? [...now.filter((p) => p !== path), path] : now.filter((p) => p !== path)))
+  const shownFavorites = favorites.filter((path) => spaceFolders.has(path))
+  // the favorites in the menu bar's Spaces menu
+  const menuSpaces = shownFavorites.join('\n')
+  useEffect(() => {
+    const list = menuSpaces ? menuSpaces.split('\n') : []
+    void window.api.setMenuSpaces(list.map((path) => ({ path, name: noteName(path.split('/').at(-1)!) }))).catch(() => {})
+  }, [menuSpaces])
+  /** Makes a space a plain folder again; what is in it stays. */
+  const unspace = (path: string): void => {
+    setSpaces((now) => {
+      const next = { ...now }
+      delete next[path]
+      return next
+    })
+    setFavorites((now) => now.filter((p) => p !== path))
+    notify(`“${noteName(path.split('/').at(-1)!)}” is a folder again`)
+  }
+  const [deletingSpace, setDeletingSpace] = useState<string | null>(null)
+  /** Makes all cards of the decks of a space new again; one undo brings them all back. */
+  const forgetMany = (path: string, list: DeckInfo[]): void =>
+    void run(async () => {
+      const tokens: number[] = []
+      for (const deck of list) {
+        const token = await window.api.forgetDeck(deck.id)
+        if (token !== null) tokens.push(token)
+      }
+      await reload()
+      notify(`All cards of “${noteName(path.split('/').at(-1)!)}” start over as new`, 'ok', async () => {
+        for (const token of tokens.reverse()) await window.api.undoChange(token)
+        await reload()
+      })
+    })
+  const deleteSpace = (path: string): void =>
+    void run(async () => {
+      await window.api.deleteNote(path)
+      noteMoved(path, null)
+      setSpaces((now) => relocateSpaces(now, path, null))
+      await reload()
+      notesChanged()
+      notify(`Deleted the space “${noteName(path.split('/').at(-1)!)}”; its notes are in the Trash`)
+    })
   // pages visited, for back and forward
   const [history, setHistory] = useState<{ stack: Route[]; at: number }>({ stack: [{ page: 'deck', id: null }], at: 0 })
   const route = history.stack[history.at]
@@ -102,9 +175,13 @@ export function App() {
     // also where the start check (smoke.ts) sees errors that are handled by showing them
     if (kind === 'error') console.error(message)
     const id = ++toastId.current
-    setToast({ id, message, kind, undo })
-    // leave time to reach the Undo button
-    setTimeout(() => setToast((t) => (t?.id === id ? null : t)), undo ? 7000 : 3500)
+    const entry = undo && pushUndo({ label: message, undo })
+    setToast({ id, message, kind, undo: entry })
+    // leave time to reach the Undo button; the shortcut can undo it as long
+    setTimeout(() => {
+      setToast((t) => (t?.id === id ? null : t))
+      if (entry) dropUndo(entry)
+    }, undo ? 7000 : 3500)
   }, [])
 
   const reload = useCallback(async () => {
@@ -123,7 +200,7 @@ export function App() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = window.api.onDataChanged(() => {
       clearTimeout(timer)
-      timer = setTimeout(() => reload().catch(() => {}), 300)
+      timer = setTimeout(() => reloadSettings().then(reload).catch(() => {}), 300)
     })
     return () => {
       clearTimeout(timer)
@@ -236,6 +313,7 @@ export function App() {
       settings: () => openSettings(),
       toggleSidebar,
       allDecks: () => open(null),
+      allSpaces: () => go({ page: 'spaces' }),
       back: () => step(-1),
       forward: () => step(1),
       search: () => {
@@ -245,6 +323,8 @@ export function App() {
       study: () => (current === null ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
       help: () => openHelp('getting-started')
     }
+    // a favorite space, from the Spaces menu
+    if (command.startsWith('space:')) return openFolder(command.slice('space:'.length))
     actions[command]()
   }
   useEffect(() => window.api.onMenu((command) => onMenu.current(command)), [])
@@ -262,6 +342,27 @@ export function App() {
     if (platform === 'darwin') return
     return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
   }, [])
+
+  // the undo shortcut, set in the settings, takes back the newest change outside text fields (see undo.ts)
+  const [undoShortcut, setUndoShortcut] = useSetting('undoShortcut', readShortcut)
+  const undoKeys = useRef(undoShortcut)
+  undoKeys.current = undoShortcut
+  const shownPage = useRef(route)
+  shownPage.current = route
+  useEffect(
+    () =>
+      listenForUndo(window, () => undoKeys.current, isMac, () => {
+        const latest = latestUndo()
+        if (!latest) return false
+        const page = shownPage.current
+        // a change in a space is undone where it can be seen
+        if (latest.space !== undefined && !(page.page === 'folder' && page.path === latest.space))
+          notify(`The last change was in “${noteName(latest.space.split('/').at(-1)!)}”: open it there to undo it`)
+        else void undoLatest(notify)
+        return true
+      }),
+    [notify]
+  )
 
   // WebKitGTK's threaded scrolling can stop the window drawing on Linux (wheelScroll.ts): there the window scrolls
   // itself. The main process says whether this is Linux (the window with its own title bar, shared/windowChrome.ts),
@@ -314,7 +415,14 @@ export function App() {
   const openNote = (path: string, line?: number): void => go(line ? { page: 'note', path, line } : { page: 'note', path })
   const openFolder = (path: string): void => go({ page: 'folder', path })
 
-  const noteMoved = (from: string, to: string | null): void =>
+  const noteMoved = (from: string, to: string | null): void => {
+    if (favorites.some((path) => isWithin(path, from)))
+      setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
+    if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => (m.kind === 'note' || m.kind === 'folder') && isWithin(m.path, from)))))
+      setSpaces((now) => relocateSpaces(now, from, to))
+    followMove(from, to)
+  }
+  const followMove = (from: string, to: string | null): void =>
     setHistory(({ stack, at }) => ({
       at,
       stack: stack.map((r): Route => {
@@ -347,24 +455,35 @@ export function App() {
   const pluginPage = usePluginPageTitle(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
   // where the page is: All decks › parent decks › the deck (› Study)
+  /** The folders of a path as crumbs; spaces stand out. `linkLast` makes the last one a link too. */
+  const folderCrumbs = (parts: string[], linkLast: boolean): Crumb[] =>
+    parts.map((part, i) => {
+      const path = parts.slice(0, i + 1).join('/')
+      const space = spaceFolders.has(path)
+      return {
+        label: noteName(part),
+        icon: space ? <SpaceIcon path={path} size={16} /> : undefined,
+        space,
+        onClick: i < parts.length - 1 || linkLast ? () => openFolder(path) : undefined
+      }
+    })
   const crumbs: Crumb[] = []
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
-  else if (route.page === 'note' || route.page === 'folder') {
+  else if (route.page === 'spaces') crumbs.push({ label: 'Spaces', icon: <SquareDashedMousePointer size={16} /> })
+  else if (route.page === 'note' || route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder') {
     const parts = route.path.split('/')
-    const last = route.page === 'folder' ? parts.length - 1 : parts.length
-    crumbs.push(
-      { label: 'Notes', icon: <NoteIcon /> },
-      ...parts.map((part, i) => ({
-        label: noteName(part),
-        onClick: i < last ? () => openFolder(parts.slice(0, i + 1).join('/')) : undefined
-      }))
-    )
+    crumbs.push({ label: 'Notes', icon: <NoteIcon /> }, ...folderCrumbs(route.page === 'note' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
+    if (route.page === 'note') crumbs.push({ label: noteName(parts.at(-1)!) })
+    if (route.page === 'studyFolder') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
+    if (route.page === 'graphFolder') crumbs.push({ label: 'Card graph' })
   } else {
     const deck = deckOf(route.id)
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
     crumbs.push({ label: 'All decks', icon: <HomeIcon />, onClick: last >= 0 ? () => open(null) : undefined })
+    // where the deck is filed: its folders and spaces
+    if (deck?.folderPath) crumbs.push(...folderCrumbs(deck.folderPath.split('/'), true))
     path.forEach((d, i) =>
       crumbs.push({ label: d.name, icon: d.icon ? <span className="crumb-emoji">{d.icon}</span> : undefined, onClick: i < last ? () => open(d.id) : undefined })
     )
@@ -372,12 +491,43 @@ export function App() {
     if (route.page === 'graph') crumbs.push({ label: 'Card graph', icon: <NetworkIcon size={18} strokeWidth={1.8} /> })
   }
 
+  // the space the page is in (a folder, a note, a deck or what is studied there): the whole view takes its look
+  const spaceOf = (path: string | null | undefined): string | null => {
+    const parts = path ? path.split('/') : []
+    for (let i = 1; i <= parts.length; i++) {
+      const folder = parts.slice(0, i).join('/')
+      if (spaceFolders.has(folder)) return folder
+    }
+    return null
+  }
+  const pageSpace = spaceOf(
+    'path' in route ? route.path : (route.page === 'deck' || route.page === 'study' || route.page === 'graph') && route.id !== null ? deckOf(route.id)?.folderPath : null
+  )
+
   let content: ReactNode
-  if (route.page === 'deck') {
+  const openDeck = route.page === 'deck' && route.id !== null ? deckOf(route.id) : undefined
+  if (route.page === 'deck' && route.id !== null) {
+    content = openDeck ? (
+      <DeckPage
+        key={openDeck.id}
+        deck={openDeck}
+        decks={decks}
+        version={version}
+        onStudy={(id) => go({ page: 'study', id })}
+        onGraph={(id) => go({ page: 'graph', id })}
+        onAdd={setAddingTo}
+        onDeleteDeck={askDelete}
+        onForgetDeck={askForget}
+        onPrintDeck={setPrinting}
+        onShareDeck={setSharing}
+        reload={reload}
+        notify={notify}
+      />
+    ) : null
+  } else if (route.page === 'deck') {
     content = (
       <Dashboard
         decks={decks}
-        deckId={route.id}
         version={version}
         layout={appearance.subdecks}
         onOpen={open}
@@ -387,10 +537,11 @@ export function App() {
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
-        onPrintDeck={setPrinting}
-        onShareDeck={setSharing}
         onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
         onOpenNote={openNote}
+        favoriteSpaces={shownFavorites}
+        onOpenSpace={openFolder}
+        onFavorite={favorite}
         reload={reload}
         notify={notify}
       />
@@ -418,9 +569,60 @@ export function App() {
         notify={notify}
       />
     )
+  } else if (route.page === 'graphFolder') {
+    content = <CardGraph key={route.path} deckId={route.ids} decks={decks} onEditCard={setEditingCard} onAnswered={() => void reload()} notify={notify} />
+  } else if (route.page === 'studyFolder') {
+    const { path, ids } = route
+    content = (
+      <Study
+        key={path}
+        deckId={ids.filter((id) => deckOf(id))}
+        deckName={noteName(path.split('/').at(-1)!)}
+        onDone={() => openFolder(path)}
+        onChanged={() => void reload()}
+        notify={notify}
+      />
+    )
+  } else if (route.page === 'spaces') {
+    content = <SpacesPage spaces={Object.keys(spaces)} decks={decks} favorites={favorites} onOpen={openFolder} onFavorite={favorite} />
   } else if (route.page === 'folder') {
     content = (
-      <FolderPage key={route.path} decks={decks} path={route.path} onOpenDeck={open} onOpenNote={openNote} onOpenFolder={openFolder} />
+      <FolderPage
+        key={route.path}
+        decks={decks}
+        path={route.path}
+        onOpenDeck={open}
+        onOpenNote={openNote}
+        onOpenFolder={openFolder}
+        onStudy={(id) => go({ page: 'study', id })}
+        space={spaces[route.path] ?? null}
+        spaceDefaults={spaceDefaults}
+        onSpace={(space: Space | null) =>
+          setSpaces((now) => {
+            const next = { ...now }
+            if (space) next[route.path] = space
+            else delete next[route.path]
+            return next
+          })
+        }
+        onReviseSpace={(update) => setSpaces((now) => (now[route.path] ? { ...now, [route.path]: update(now[route.path]) } : now))}
+        undoShortcut={undoShortcut}
+        version={version}
+        notify={notify}
+        spaceFolders={spaceFolders}
+        onDeleteSpace={() => setDeletingSpace(route.path)}
+        onUnspace={() => unspace(route.path)}
+        favorite={favorites.includes(route.path)}
+        onStudyAll={(ids) => go({ page: 'studyFolder', path: route.path, ids })}
+        onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
+        onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
+        reloadDecks={reload}
+        onMoved={noteMoved}
+        onDeleteDeck={askDelete}
+        onShareDeck={setSharing}
+        onForgetAll={(list) => forgetMany(route.path, list)}
+        onFavorite={(on) => favorite(route.path, on)}
+      />
     )
   } else if (route.page === 'note') {
     const { path } = route
@@ -435,6 +637,7 @@ export function App() {
   return (
     // the "?" links (HelpLink) open the help from anywhere, dialogs included
     <HelpContext.Provider value={openHelp}>
+      <SpaceIconsContext.Provider value={spaceIcons}>
       <PluginHostProvider base={pluginHost}>
       <div className="shell">
         <Sidebar
@@ -449,12 +652,24 @@ export function App() {
           onForgetDeck={askForget}
           onPrintDeck={setPrinting}
           onShareDeck={setSharing}
-          onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
           onHelp={() => openHelp('getting-started')}
           activeNote={route.page === 'note' ? route.path : null}
           activeFolder={route.page === 'folder' ? route.path : null}
           onOpenNote={openNote}
           onOpenFolder={openFolder}
+          spaceFolders={spaceFolders}
+          onDeleteSpace={setDeletingSpace}
+          onUnspace={unspace}
+          favoriteSpaces={shownFavorites}
+          onStudyDeck={(id) => go({ page: 'study', id })}
+          onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
+          onGraphFolder={(path, ids) => go({ page: 'graphFolder', path, ids })}
+          onCreateSpace={(path) => {
+            setSpaces((now) => ({ ...now, [path]: generateSpace([], spaceDefaults) }))
+            openFolder(path)
+          }}
+          spacesOpen={route.page === 'spaces'}
+          onSpaces={() => go({ page: 'spaces' })}
           onNoteMoved={noteMoved}
           settingsOpen={settingsOpen}
           activePluginPage={route.page === 'plugin' ? { pluginId: route.pluginId, pageId: route.pageId } : null}
@@ -470,7 +685,7 @@ export function App() {
         />
 
         <div className="study-workspace">
-          <div className="content">
+          <div className={`content ${pageSpace ? spaceBackdrop(spaces[pageSpace]) : ''}`}>
             <TopBar
               crumbs={crumbs}
               canBack={history.at > 0}
@@ -557,12 +772,41 @@ export function App() {
             onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
             onClose={() => setSettingsOpen(false)}
             initialSection={settingsSection}
+            spaceDefaults={spaceDefaults}
+            onSpaceDefaults={setSpaceDefaults}
+            undoShortcut={undoShortcut}
+            onUndoShortcut={setUndoShortcut}
             reload={reload}
             notify={notify}
           />
         )}
 
         {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
+
+        <Dialog open={deletingSpace !== null} onOpenChange={(open) => !open && setDeletingSpace(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete the space “{deletingSpace ? noteName(deletingSpace.split('/').at(-1)!) : ''}”?</DialogTitle>
+              <DialogDescription>
+                Its notes, files and folders go to the Trash. Its decks stay, with their cards, at the top of the sidebar.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setDeletingSpace(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  if (deletingSpace) deleteSpace(deletingSpace)
+                  setDeletingSpace(null)
+                }}
+              >
+                Delete space
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <ImportProgressOverlay />
         <SubdeckMigrationOverlay />
@@ -574,9 +818,9 @@ export function App() {
               <button
                 className="toast-undo"
                 onClick={() => {
-                  const undo = toast.undo!
+                  const undo = toast.undo
                   setToast(null)
-                  undo().catch((e) => notify(errorMessage(e), 'error'))
+                  runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
                 }}
               >
                 Undo
@@ -586,6 +830,7 @@ export function App() {
         )}
       </div>
       </PluginHostProvider>
+      </SpaceIconsContext.Provider>
     </HelpContext.Provider>
   )
 }

@@ -21,6 +21,13 @@
   --easy: #2563eb;
   --shadow: 0 1px 0.1333rem #1b1f2a0d, 0 0.5333rem 1.8667rem #1b1f2a12;
   --radius: 0.9333rem;
+  --space-plain: var(--bg);
+  --space-sky: #e6f0ff;
+  --space-mint: #e3f6ec;
+  --space-sun: #fff6d6;
+  --space-peach: #ffe9dc;
+  --space-lilac: #efe8ff;
+  --space-ink: #1b1f2a1f;
   font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   /* 15px of the browser's 16px; every rem below is relative to it */
   font-size: 93.75%;
@@ -62,6 +69,13 @@
     --good: #4ade80;
     --easy: #60a5fa;
     --shadow: 0 1px 0.1333rem #0006, 0 0.6667rem 2rem #0005;
+    --space-plain: var(--bg);
+    --space-sky: #15233a;
+    --space-mint: #142a20;
+    --space-sun: #2e2914;
+    --space-peach: #2f1f17;
+    --space-lilac: #241d38;
+    --space-ink: #ffffff1a;
   }
 }
 :root[data-theme='dark'] {
@@ -81,6 +95,13 @@
   --good: #4ade80;
   --easy: #60a5fa;
   --shadow: 0 1px 0.1333rem #0006, 0 0.6667rem 2rem #0005;
+  --space-plain: var(--bg);
+  --space-sky: #15233a;
+  --space-mint: #142a20;
+  --space-sun: #2e2914;
+  --space-peach: #2f1f17;
+  --space-lilac: #241d38;
+  --space-ink: #ffffff1a;
 }
 /* the card graph's brain (graph/brainScene.ts); fibre, sulcus and ridge are "r g b" for alpha */
 :root {
@@ -221,7 +242,8 @@ button.chevron:hover:not(:disabled) { background: var(--border); color: var(--te
 .result:hover:not(:disabled) { background: var(--surface-2); }
 .result-text { display: grid; min-width: 0; }
 .result-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-foot { border-top: 1px solid var(--border); padding-top: 0.5333rem; }
+.sidebar-foot { border-top: 1px solid var(--border); padding-top: 0.5333rem; display: flex; gap: 0.2667rem; }
+.sidebar-foot .tree-row { flex: 1; min-width: 0; }
 .badge { background: var(--accent); color: var(--accent-text); border-radius: 66.6rem; font-size: 0.72rem; padding: 1px 0.5333rem; font-weight: 700; }
 .icon-button.small { width: 1.4667rem; height: 1.4667rem; border-radius: 0.4rem; }
 .icon-button.small svg { width: 0.9333rem; height: 0.9333rem; }
@@ -746,6 +768,9 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .crumb-link { border: 0; background: none; color: var(--muted); font-weight: 500; }
 .crumb-link:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .crumb-current { font-weight: 650; color: var(--text); }
+/* a space in the path: its own icon on an accent tint */
+.crumb-link.crumb-space, .crumb-current.crumb-space { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.crumb-link.crumb-space:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
 .crumb-link > span, .crumb-current > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb svg { width: 1rem; height: 1rem; flex-shrink: 0; }
 .crumb-emoji { font-size: 0.9333rem; line-height: 1; flex-shrink: 0; }

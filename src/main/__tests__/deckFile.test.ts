@@ -57,7 +57,8 @@ function biology(): { top: number; cells: number } {
   const cells = service.createDeck('Cells', top).id
   const image = media.saveImage('mitochondria.png', PNG)
   service.setDeckLook(top, { icon: '🧬', cover: image, description: 'All of biology' })
-  service.setDeckDashboard(top, [{ id: 'img1', kind: 'image', w: 2, collapsed: false, hidden: false, image }])
+  // a layout of the old deck dashboards, which deck files still carry
+  sharer.store.setDeckDashboard(top, JSON.stringify([{ id: 'img1', kind: 'image', w: 2, collapsed: false, hidden: false, image }]))
   service.setDeckOptions(top, { ...service.getDeckOptions(top), newPerDay: 7 })
   service.addCard({ deckId: top, front: 'What is DNA?', back: 'The genome', tags: 'basics' })
   service.addCard({ deckId: cells, front: 'Powerhouse?', back: `<img src="${image}"> Mitochondria`, tags: '' })

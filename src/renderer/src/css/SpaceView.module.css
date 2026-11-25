@@ -1,0 +1,427 @@
+.space {
+  display: grid;
+  gap: 1.2rem;
+  min-width: 0;
+}
+
+/* the whole view of a space (the bar on top too), filled with its color and pattern; its color is the
+   background the bar and the pages inside mix with */
+.backdrop {
+  min-height: 100%;
+  background-color: var(--space-plain);
+  background-attachment: local;
+  --grid: 24px;
+}
+
+.color-plain { background-color: var(--space-plain); }
+.color-sky { background-color: var(--space-sky); --bg: var(--space-sky); }
+.color-mint { background-color: var(--space-mint); --bg: var(--space-mint); }
+.color-sun { background-color: var(--space-sun); --bg: var(--space-sun); }
+.color-peach { background-color: var(--space-peach); --bg: var(--space-peach); }
+.color-lilac { background-color: var(--space-lilac); --bg: var(--space-lilac); }
+
+.pattern-dots {
+  background-image: radial-gradient(var(--space-ink) 1.5px, transparent 1.6px);
+  background-size: var(--grid) var(--grid);
+}
+.pattern-grid {
+  background-image:
+    linear-gradient(var(--space-ink) 1px, transparent 1px),
+    linear-gradient(90deg, var(--space-ink) 1px, transparent 1px);
+  background-size: var(--grid) var(--grid);
+}
+.pattern-lines {
+  background-image: linear-gradient(var(--space-ink) 1px, transparent 1px);
+  background-size: 100% var(--grid);
+}
+
+.swatch {
+  display: inline-block;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.group {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.groupHead svg {
+  transition: transform 0.15s ease;
+}
+
+.open {
+  transform: rotate(90deg);
+}
+
+.groupName {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.groupTitle {
+  max-width: 20rem;
+}
+
+.grid {
+  min-height: 2rem;
+}
+
+.module {
+  display: grid;
+  min-width: 0;
+}
+
+.module > section {
+  grid-column: auto;
+}
+
+.w1 { grid-column: span 1; }
+.w2 { grid-column: span 2; }
+.w3 { grid-column: span 3; }
+.w4 { grid-column: span 4; }
+
+/* phones and narrow windows: modules take the whole row; mid-size: quarter modules take half */
+@container (max-width: 52rem) {
+  .w1 { grid-column: span 2; }
+  .w3 { grid-column: span 4; }
+}
+@container (max-width: 32rem) {
+  .w1, .w2, .w3 { grid-column: span 4; }
+}
+
+.dropHere {
+  grid-column: span 4;
+  margin: 0;
+  padding: 1.2rem;
+  border: 2px dashed var(--border);
+  border-radius: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.note {
+  cursor: pointer;
+  max-height: 16rem;
+  overflow: hidden;
+  font-size: 0.9rem;
+}
+
+.folder {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.folderHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.folderHead > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folderDecks {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folderDecks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.folderDeck {
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-start;
+}
+
+.folderDeck span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.todoItems {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todoItems li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.todoItems label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.done span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.cheer {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--review);
+  font-weight: 600;
+}
+
+
+/* playful: a new module pops in */
+.playful .fresh {
+  animation: pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85) rotate(2deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .groupHead svg {
+    transition: none;
+  }
+  .playful .fresh {
+    animation: none;
+  }
+}
+
+
+
+.file {
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  padding: 0.6rem 0.4rem;
+  border-radius: 0.8rem;
+  cursor: default;
+  text-align: center;
+}
+
+.file:hover,
+.file:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.fileIcon {
+  width: 3rem;
+  height: 3rem;
+}
+
+.fileIcon svg {
+  width: 100%;
+  height: 100%;
+  stroke-width: 1.25;
+}
+
+.fileName {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.starred svg {
+  fill: var(--hard);
+  color: var(--hard);
+}
+
+.study {
+  color: var(--accent);
+}
+
+.folderDecks li {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: 0.6rem;
+  border-radius: 1rem;
+}
+
+.dropHint {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 5;
+  justify-self: center;
+  margin: 0;
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+/* in a space the bar on top lets its color and pattern through */
+.backdrop :global(.topbar) {
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+
+.folderDecks li {
+  display: block;
+}
+
+.folderRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.deckCards {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.2rem 0 0.6rem 1.6rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface-2);
+}
+
+.deckCardsHead {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.deckCardsList {
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.folderActions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.3rem;
+}
+
+.creating {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.creating input {
+  flex: 1;
+  min-width: 10rem;
+}
+
+/* a place something dragged would go into */
+.over {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.6rem;
+  background: var(--accent-soft);
+}
+
+.folderRow[draggable='true'] {
+  cursor: grab;
+}
+
+/* where a name is asked for: the point that was clicked */
+.anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+}
+
+.namePop {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+.rowFileIcon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.rowFileIcon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.nested {
+  margin-left: 1.2rem;
+  padding-left: 0.4rem;
+  border-left: 1px solid var(--border);
+}
+
+/* the module that is being carried stays behind faded */
+.lifted {
+  opacity: 0.4;
+}

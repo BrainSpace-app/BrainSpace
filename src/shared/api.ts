@@ -232,6 +232,9 @@ export interface FsrsFitStatus {
   } | null
 }
 
+/** What a card graph shows: a deck with its subdecks, several decks (a space), or all decks (null). */
+export type GraphScope = number | readonly number[] | null
+
 export interface StudySession {
   item: StudyItem | null
   counts: Counts
@@ -378,6 +381,7 @@ export type MenuCommand =
   | 'settings'
   | 'toggleSidebar'
   | 'allDecks'
+  | 'allSpaces'
   | 'back'
   | 'forward'
   | 'search'
@@ -385,6 +389,14 @@ export type MenuCommand =
   | 'help'
 
 /** The main process's API, as `window.api` in the window (see bridge.ts and handlers.ts). */
+/** An app on this computer: where it is, and its name as shown. */
+export interface AppInfo {
+  path: string
+  name: string
+  /** Its icon as a data URL, where the system gives one (macOS). */
+  icon?: string
+}
+
 export interface BrainSpaceApi {
   /** Where card images are served, see `mediaUrl`. */
   mediaBase(): Promise<string>
@@ -404,8 +416,6 @@ export interface BrainSpaceApi {
   moveDeckToFolder(id: number, folder: string | null): Promise<void>
   /** Icon and dashboard background image (a file name from `saveImage`). */
   setDeckLook(id: number, look: DeckLook): Promise<void>
-  /** Stores the deck's own dashboard layout; null goes back to the default one. */
-  setDeckDashboard(id: number, layout: unknown): Promise<void>
   /** Deletes the deck with its subdecks and cards. Returns a token for `undoChange`. */
   deleteDeck(id: number): Promise<number>
   getDeckOptions(id: number): Promise<DeckOptions>
@@ -433,7 +443,8 @@ export interface BrainSpaceApi {
   /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
   convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }>
 
-  study(deckId: number): Promise<StudySession>
+  /** One deck, or several together (a folder or a space). */
+  study(deckId: number | readonly number[]): Promise<StudySession>
   /** `takenMs`: time from showing the card to answering it. */
   /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
   answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>
@@ -448,9 +459,10 @@ export interface BrainSpaceApi {
    * method from `cardGraphMethods` (words by default). A plug-in method may download its model first, which the
    * window asks about before; `onGraphProgress` tells how far it is.
    */
-  cardGraph(deckId: number | null, method?: string, request?: GraphRequest): Promise<CardGraphResult>
+  /** `deckId`: a deck, the decks of a space (a list), or all decks (null). */
+  cardGraph(deckId: GraphScope, method?: string, request?: GraphRequest): Promise<CardGraphResult>
   /** Remembers where the topics lie in a view, for the next time this graph (deck and method) is shown in it. */
-  saveGraphPositions(deckId: number | null, method: string, view: string, positions: GraphPositions): Promise<void>
+  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions): Promise<void>
   /** The ways to compare cards: words, and those of installed plug-ins. */
   cardGraphMethods(): Promise<GraphMethod[]>
   /** One card, e.g. to edit it from the card graph. */
@@ -458,9 +470,9 @@ export interface BrainSpaceApi {
   /** When the card would be due next for each answer (Again, Hard, Good, Easy), e.g. "10m" or "4d". */
   cardIntervals(id: number): Promise<[string, string, string, string]>
   /** By card id: the probability of recalling it now, null for a card not studied yet. */
-  cardStrengths(deckId: number | null): Promise<Record<number, number | null>>
+  cardStrengths(deckId: GraphScope): Promise<Record<number, number | null>>
   /** By card id: when each card answered in the last three days was last answered. */
-  recentAnswers(deckId: number | null): Promise<Record<number, number>>
+  recentAnswers(deckId: GraphScope): Promise<Record<number, number>>
 
   /** Whether FSRS is fitted to the user's answers, and how the last fit went. */
   fsrsFit(): Promise<FsrsFitStatus>
@@ -530,6 +542,24 @@ export interface BrainSpaceApi {
   notesFolder(): Promise<string>
   /** Asks for another notes folder and uses it from now on; null when cancelled. */
   chooseNotesFolder(): Promise<string | null>
+  /** The files in a notes folder that are not notes, like slides or PDFs. */
+  noteFiles(folder: string): Promise<{ path: string; name: string; bytes: number }[]>
+  /** Asks for files and copies them into a notes folder; returns their paths. */
+  addNoteFiles(folder: string): Promise<string[]>
+  /** Writes a file dropped into the window into a notes folder, streamed over the local server; returns its path. */
+  saveNoteFile(folder: string, name: string, file: Blob): Promise<string>
+  /** Opens a file of the notes folder in the system's app for it. */
+  openNoteFile(path: string): Promise<void>
+  /** The apps that can open a file or folder of the notes folder, the system's default first; only macOS lists them. */
+  noteApps(path: string): Promise<AppInfo[]>
+  /** Copies a file or folder of the notes folder to a folder the user chooses and shows it there; null when cancelled. */
+  saveNoteCopy(path: string): Promise<string | null>
+  /** Opens a file or folder of the notes folder with an app from `noteApps` or `chooseApp`. */
+  openNoteWith(path: string, app: string): Promise<void>
+  /** Asks for an app to open files with; null when cancelled. */
+  chooseApp(): Promise<AppInfo | null>
+  /** The system's icons of files of the notes folder as data URLs, by path; only macOS gives them. */
+  noteFileIcons(paths: string[]): Promise<Record<string, string>>
   /** The notes folder's folders and `.md` files. */
   noteTree(): Promise<NoteEntry[]>
   readNote(path: string): Promise<string>
@@ -551,11 +581,18 @@ export interface BrainSpaceApi {
   searchNotes(query: string): Promise<NoteMatch[]>
   /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
   saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
-  /** Moves a note or folder to the system's Trash. */
-  deleteNote(path: string): Promise<void>
+  /**
+   * Moves a note, file or folder to the system's Trash. Returns a token for `restoreNote` where the system says where
+   * it went (macOS), else null.
+   */
+  deleteNote(path: string): Promise<number | null>
+  /** Puts what `deleteNote` moved to the Trash back where it was; returns its path. */
+  restoreNote(token: number): Promise<string>
   /** Shows a note or folder in Finder (Explorer, the file manager). */
   revealNote(path: string): Promise<void>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
+  /** The favorite spaces, for the Spaces menu of the menu bar. */
+  setMenuSpaces(spaces: { path: string; name: string }[]): Promise<void>
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
   onDataChanged(handler: () => void): () => void

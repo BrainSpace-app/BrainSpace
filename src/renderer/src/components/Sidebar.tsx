@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CircleHelpIcon, Folder as FolderIcon, NetworkIcon } from 'lucide-react'
+import { CircleHelpIcon, Folder as FolderIcon, NetworkIcon, SquareDashedMousePointer, Star } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
-import type { NoteEntry, NoteFolder, NoteMatch } from '../../../shared/notes'
+import { noteName, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import { displayPath, totals } from '../decks'
 import { keys } from '../platform'
 import { PluginNavSection } from '../plugins/slots'
@@ -9,8 +9,9 @@ import { errorMessage, previewText, type Notify } from '../util'
 import { ContentTree } from './ContentTree'
 import { CreateButtons } from './CreateButtons'
 import { QueueCounts } from './CountChips'
-import { GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, SearchIcon } from './Icons'
+import { GearIcon, HomeIcon, Logo, NoteIcon, SearchIcon } from './Icons'
 import { DeckIcon } from './ui'
+import { SpaceIcon } from './SpaceIcon'
 
 const FOLDER_RESULTS = 8
 const CARD_RESULTS = 12
@@ -33,11 +34,20 @@ export function Sidebar({
   onForgetDeck,
   onPrintDeck,
   onShareDeck,
-  onImportDeckFile,
   activeNote,
   onOpenNote,
   activeFolder,
   onOpenFolder,
+  spaceFolders,
+  onDeleteSpace,
+  onUnspace,
+  favoriteSpaces = [],
+  onStudyDeck,
+  onStudyFolder,
+  onGraphFolder,
+  onCreateSpace,
+  spacesOpen = false,
+  onSpaces = () => {},
   onNoteMoved,
   settingsOpen,
   activePluginPage,
@@ -66,13 +76,25 @@ export function Sidebar({
   onPrintDeck: (deck: DeckInfo) => void
   /** Opens the dialog to save a deck as a deck file, to share it. */
   onShareDeck: (deck: DeckInfo) => void
-  /** Asks for a deck file to import. */
-  onImportDeckFile: () => void
   activeNote: string | null
   onOpenNote: (path: string, line?: number) => void
   /** The folder whose page is open. */
   activeFolder: string | null
   onOpenFolder: (path: string) => void
+  /** The folders that have a space. */
+  spaceFolders?: ReadonlySet<string>
+  onDeleteSpace?: (path: string) => void
+  onUnspace?: (path: string) => void
+  onStudyDeck?: (id: number) => void
+  onStudyFolder?: (path: string, deckIds: number[]) => void
+  onGraphFolder?: (path: string, deckIds: number[]) => void
+  /** Makes a new folder a space and opens it. */
+  onCreateSpace?: (path: string) => void
+  /** The spaces kept at the top. */
+  favoriteSpaces?: readonly string[]
+  /** Whether the page of all spaces is open. */
+  spacesOpen?: boolean
+  onSpaces?: () => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
   settingsOpen: boolean
@@ -97,6 +119,7 @@ export function Sidebar({
   const [deckClicks, setDeckClicks] = useState(0)
   const [noteClicks, setNoteClicks] = useState(0)
   const [folderClicks, setFolderClicks] = useState(0)
+  const [spaceClicks, setSpaceClicks] = useState(0)
 
   useEffect(() => {
     if (!searchRequest) return
@@ -246,6 +269,27 @@ export function Sidebar({
             </span>
             <span className="tree-name">Card graph</span>
           </button>
+          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+            <span className="tree-icon">
+              <SquareDashedMousePointer size={16} />
+            </span>
+            <span className="tree-name">Spaces</span>
+          </button>
+          {favoriteSpaces.length > 0 && (
+            <div role="group" aria-label="Favorites">
+              <div className="tree-label">
+                <Star size={12} /> Favorites
+              </div>
+              {favoriteSpaces.map((path) => (
+                <button key={path} className={`tree-row ${activeFolder === path ? 'active' : ''}`} title={path} onClick={() => onOpenFolder(path)}>
+                  <span className="tree-icon">
+                    <SpaceIcon path={path} size={16} />
+                  </span>
+                  <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           <ContentTree
             decks={decks}
@@ -255,6 +299,12 @@ export function Sidebar({
             onOpenNote={onOpenNote}
             activeFolder={activeFolder}
             onOpenFolder={onOpenFolder}
+            spaceFolders={spaceFolders}
+            onDeleteSpace={onDeleteSpace}
+            onUnspace={onUnspace}
+            onStudyDeck={onStudyDeck}
+            onStudyFolder={onStudyFolder}
+            onGraphFolder={onGraphFolder}
             onNoteMoved={onNoteMoved}
             onDeleteDeck={onDeleteDeck}
             onForgetDeck={onForgetDeck}
@@ -265,6 +315,8 @@ export function Sidebar({
             newDeckRequest={newDeckRequest + deckClicks}
             newNoteRequest={noteClicks}
             newFolderRequest={folderClicks}
+            newSpaceRequest={spaceClicks}
+            onCreateSpace={onCreateSpace}
           />
         </nav>
       )}
@@ -276,16 +328,11 @@ export function Sidebar({
           onDeck={() => setDeckClicks((n) => n + 1)}
           onNote={() => setNoteClicks((n) => n + 1)}
           onFolder={() => setFolderClicks((n) => n + 1)}
+          onSpace={onCreateSpace && (() => setSpaceClicks((n) => n + 1))}
         />
       )}
 
       <div className="sidebar-foot">
-        <button className="tree-row" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
-          <span className="tree-icon">
-            <ImportIcon />
-          </span>
-          <span className="tree-name">Import deck file</span>
-        </button>
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
           <span className="tree-icon">
             <GearIcon />

@@ -23,7 +23,32 @@ export const MCP_TOOLS = [
   { name: 'undo_change', description: 'Undo deleting a deck or cards, moving or suspending cards, by the token it returned.' },
   { name: 'get_stats', description: 'Card counts, retention, reviews and streaks of a deck or all decks.' },
   { name: 'study_next', description: 'The next card to study in a deck, how the app shows it (its card type), and the intervals of the four answers.' },
-  { name: 'answer_card', description: 'Answer a card while studying: 1 Again, 2 Hard, 3 Good, 4 Easy.' }
+  { name: 'answer_card', description: 'Answer a card while studying: 1 Again, 2 Hard, 3 Good, 4 Easy.' },
+  { name: 'list_spaces', description: 'The spaces (folders made into pages) with color, pattern and favorite mark.' },
+  { name: 'get_space', description: 'A space in full: its groups and every module, and what its folder holds that no module shows yet.' },
+  { name: 'create_space', description: 'Make a folder a space, with a first page of its content or an empty one.' },
+  { name: 'update_space', description: "Change a space's color, pattern or favorite mark." },
+  { name: 'delete_space', description: 'Turn a space back into a plain folder; its content stays.' },
+  { name: 'add_space_group', description: 'Add a group with a heading to a space.' },
+  { name: 'update_space_group', description: 'Rename, fold or move a group of a space.' },
+  { name: 'delete_space_group', description: 'Remove a group and its modules from a space.' },
+  { name: 'add_space_module', description: 'Put a deck, folder, note, file, text, image, to-do list, statistics or plug-in block in a space.' },
+  { name: 'update_space_module', description: "Change a module's width, fold, content or place." },
+  { name: 'remove_space_module', description: 'Take a module off a space; what it shows stays.' },
+  { name: 'show_unsorted_in_space', description: 'Add modules for everything in the folder that no module shows yet.' },
+  { name: 'list_notes', description: 'The folders, notes and filed decks as a tree.' },
+  { name: 'list_files', description: 'The files of a folder that are not notes, with their size.' },
+  { name: 'read_note', description: "A note's text." },
+  { name: 'write_note', description: "Replace a note's text." },
+  { name: 'create_note', description: 'Create a note in a folder.' },
+  { name: 'create_folder', description: 'Create a folder.' },
+  { name: 'rename_item', description: 'Rename a note or folder; spaces and links follow.' },
+  { name: 'move_item', description: 'Move a note or folder; spaces and links follow.' },
+  { name: 'delete_item', description: 'Move a note, file or folder to the Trash, with its space.' },
+  { name: 'get_space_defaults', description: 'What new spaces start with.' },
+  { name: 'update_space_defaults', description: 'Change what new spaces start with.' },
+  { name: 'add_files_to_folder', description: 'Copy files from this computer into a folder, and show them in its space.' },
+  { name: 'file_deck', description: 'File a deck in a folder, or take it out.' }
 ] as const
 
 export type McpToolName = (typeof MCP_TOOLS)[number]['name']

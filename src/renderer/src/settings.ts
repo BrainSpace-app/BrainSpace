@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 // App-wide settings live in the database (see `window.api.settings`). They are read once at startup,
 // so the first render already uses them, and each change is written back right away.
@@ -13,9 +13,24 @@ export async function loadSettings(): Promise<void> {
   }
 }
 
+const watchers = new Set<() => void>()
+
+/** Reads the settings again, e.g. after an assistant changed a space through MCP, and updates what shows them. */
+export async function reloadSettings(): Promise<void> {
+  await loadSettings()
+  watchers.forEach((watch) => watch())
+}
+
 /** A stored setting; `read` turns what is stored (possibly from an older version, or nothing) into a value. */
 export function useSetting<T>(key: string, read: (stored: unknown) => T): [T, (update: T | ((current: T) => T)) => void] {
   const [value, setValue] = useState(() => read(loaded[key]))
+  useEffect(() => {
+    const watch = (): void => setValue(read(loaded[key]))
+    watchers.add(watch)
+    return () => void watchers.delete(watch)
+    // read is a stable parser, as in every call
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
   const set = (update: T | ((current: T) => T)): void =>
     setValue((current) => {
       const next = typeof update === 'function' ? (update as (current: T) => T)(current) : update

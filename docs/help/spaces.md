@@ -1,0 +1,46 @@
+# Spaces
+
+A space is a folder made into a page for a subject: its decks, notes, slides and other files, sorted into groups
+of modules, with to-do lists, texts, pictures and statistics next to them.
+
+## Making a space
+
+Open a folder from the sidebar and choose **Make it a space**. The space starts with a group for its statistics,
+its decks, its folders and its notes. **All Spaces** in the sidebar ([[⇧⌘J]]) lists every space, and a space you
+mark as a favorite stays at the top of the sidebar and on the start page.
+
+## Groups and modules
+
+- **Adding:** **Add** opens the things a space can hold: slides and files, a new note, folder or deck, what is in
+  the folder but in no group yet, and modules such as texts, pictures, to-do lists, statistics and plug-in blocks.
+- **Arranging:** in **Edit space**, drag modules between places and groups, set their width, and name, order and
+  delete groups. Click a group's arrow, or a module's, to fold it.
+- **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with
+  **Sort into…**.
+
+## Files and folders
+
+- **Copying in:** drop files or whole folders from Finder onto the space or onto a folder in it. A bar shows how far
+  the copy is; files that could not be copied are named afterwards.
+- **Moving:** drag a deck, note, file or folder onto a folder to put it there, or onto another one to put both into
+  a new folder.
+- **Opening:** double-click a file to open it. **Open with…** in its right-click menu, or the arrow next to a
+  folder's **Open**, lists the apps that can open it; the one you pick opens that kind of file from then on.
+  On macOS files show the same icons as in Finder.
+- **Taking out:** **Save a copy…** in the right-click menu copies a file, note or folder into a folder you choose.
+  Dragging a file out of the window onto Finder does not copy it.
+
+## Undo
+
+[[⌘Z]] or **Undo** in the space's bar takes back the last change in that space: a module added, moved or removed, a
+group renamed or deleted, something dragged into a folder, files copied in, a deck, note or folder made. What was
+made or copied in goes to the Trash again, but only while nothing was put into it since. A file, note or folder
+deleted in the space comes back out of the Trash on macOS and Linux, with its decks and modules, unless the Trash was emptied
+or something of that name is there again; on Windows, put it back from the Recycle Bin yourself. Set another shortcut in
+**Settings › Spaces › Undo**.
+
+## The look of a space
+
+**Space settings › Look** gives a space its icon, from Lucide's open-source set of about 2,000 (search for a word
+such as *flask* or *globe*), and its background color and pattern. New spaces start with the background set in
+**Settings › Spaces**.

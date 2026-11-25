@@ -29,3 +29,10 @@ it('has one button for a deck, a note and a folder', () => {
   click('New folder')
   expect([onDeck, onNote, onFolder].map((f) => f.mock.calls.length)).toEqual([1, 2, 1])
 })
+
+it('has a button for a new space when spaces can be made', () => {
+  const onSpace = vi.fn()
+  act(() => root.render(<CreateButtons onDeck={vi.fn()} onNote={vi.fn()} onFolder={vi.fn()} onSpace={onSpace} />))
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="New space"]')!.click())
+  expect(onSpace).toHaveBeenCalledTimes(1)
+})

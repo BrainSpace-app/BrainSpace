@@ -1,11 +1,10 @@
 import type { DragEvent, ReactNode } from 'react'
-import type { DeckInfo } from '../../../shared/api'
 import { ChevronIcon } from './Icons'
 
-// --- the dashboard layout: blocks on a grid of four columns, in order, each one to four columns wide ---
+// --- the start page's layout: blocks on a grid of four columns, in order, each one to four columns wide ---
 
-/** The built-in sections. "recent" and "notes" show on the All decks page only, "about" (the description) on decks only. */
-export type SectionId = 'recent' | 'about' | 'today' | 'progress' | 'subdecks' | 'notes' | 'heatmap' | 'stats' | 'cards'
+/** The built-in sections of the start page. */
+export type SectionId = 'favorites' | 'recent' | 'today' | 'progress' | 'subdecks' | 'notes' | 'heatmap' | 'stats' | 'cards'
 
 export type BlockKind = SectionId | 'text' | 'image'
 
@@ -32,8 +31,8 @@ export interface Block {
 const section = (id: SectionId, w: number, collapsed = false): Block => ({ id, kind: id, w, collapsed, hidden: false })
 
 export const DEFAULT_LAYOUT: Block[] = [
+  section('favorites', 4),
   section('recent', 4),
-  section('about', 4),
   section('today', 2),
   section('progress', 2),
   section('subdecks', 4),
@@ -44,8 +43,8 @@ export const DEFAULT_LAYOUT: Block[] = [
 ]
 
 const TITLES: Record<SectionId, string> = {
+  favorites: 'Favorite spaces',
   recent: 'Recently studied',
-  about: 'About',
   today: 'Today',
   progress: 'Progress',
   subdecks: 'Subdecks',
@@ -57,12 +56,8 @@ const TITLES: Record<SectionId, string> = {
 
 export const isSection = (kind: BlockKind): kind is SectionId => kind in TITLES
 
-/** Whether a built-in section belongs on this page. */
-export const belongsOn = (kind: BlockKind, deck: DeckInfo | null | undefined): boolean =>
-  kind === 'recent' || kind === 'notes' || kind === 'subdecks' ? !deck : kind === 'about' ? !!deck : true
-
-export const titleOf = (block: Block, deck: DeckInfo | null | undefined): string =>
-  block.kind === 'text' ? 'Text' : block.kind === 'image' ? 'Image' : block.kind === 'subdecks' && !deck ? 'Decks' : TITLES[block.kind]
+export const titleOf = (block: Block): string =>
+  block.kind === 'text' ? 'Text' : block.kind === 'image' ? 'Image' : block.kind === 'subdecks' ? 'Decks' : TITLES[block.kind]
 
 const clampWidth = (w: unknown): number => Math.min(Math.max(Math.round(Number(w)) || COLUMNS, 1), COLUMNS)
 

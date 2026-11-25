@@ -1,7 +1,7 @@
-import { ChevronRight, FileText, Folder, MoreHorizontal, Plus } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { contentTree, type ContentNode } from '../../../shared/folders'
+import { contentTree, decksBelow, type ContentNode } from '../../../shared/folders'
 import { isWithin, movedPath, parentPath, type NoteEntry } from '../../../shared/notes'
 import { displayPath } from '../decks'
 import { useRequest, useRun } from '../hooks'
@@ -10,9 +10,11 @@ import { useSetting } from '../settings'
 import type { Notify } from '../util'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { useContextMenu, type MenuItem } from './RowMenu'
+import { Button } from './shadcn/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 import { DeckIcon, NameForm } from './ui'
 import styles from '../css/ContentTree.module.css'
+import { SpaceIcon } from './SpaceIcon'
 
 const readDecks = (stored: unknown): Set<number> =>
   new Set(Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
@@ -21,7 +23,8 @@ const readNotes = (stored: unknown): Set<string> =>
 
 type Editing =
   | { kind: 'deck'; parentId: number | null; folder?: string }
-  | { kind: 'note' | 'folder'; folder: string }
+  /** `space`: the new folder becomes a space right away. */
+  | { kind: 'note' | 'folder'; folder: string; space?: boolean }
   | { kind: 'rename'; path: string }
   | null
 
@@ -33,6 +36,8 @@ interface Row {
   node: ContentNode
   depth: number
   parent: string | null
+  /** The open space this row is in (the outermost one), framed together in the tree. */
+  space: string | null
 }
 
 const indent = (depth: number): number => 6 + depth * 14
@@ -43,6 +48,12 @@ export function ContentTree({
   activeDeckId,
   activeNote,
   activeFolder = null,
+  spaceFolders,
+  onDeleteSpace,
+  onUnspace,
+  onStudyDeck,
+  onStudyFolder,
+  onGraphFolder,
   onOpenDeck,
   onOpenNote,
   onOpenFolder,
@@ -55,13 +66,27 @@ export function ContentTree({
   notify,
   newDeckRequest,
   newNoteRequest = 0,
-  newFolderRequest = 0
+  newFolderRequest = 0,
+  newSpaceRequest = 0,
+  onCreateSpace
 }: {
   decks: DeckInfo[]
   activeDeckId: number | null | undefined
   activeNote: string | null
   /** The folder whose page is open. */
   activeFolder?: string | null
+  /** The folders that have a space, marked with their own icon. */
+  spaceFolders?: ReadonlySet<string>
+  /** Asks to delete a space with its folder. */
+  onDeleteSpace?: (path: string) => void
+  /** Makes a space a plain folder again. */
+  onUnspace?: (path: string) => void
+  /** Studies a deck, from the button next to it. */
+  onStudyDeck?: (id: number) => void
+  /** Studies the decks of a folder or a space together. */
+  onStudyFolder?: (path: string, deckIds: number[]) => void
+  /** Opens the card graph of a space's decks. */
+  onGraphFolder?: (path: string, deckIds: number[]) => void
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
   /** Opens the page that lists everything in a folder. */
@@ -80,6 +105,10 @@ export function ContentTree({
   newNoteRequest?: number
   /** Bumped by the sidebar's New folder button. */
   newFolderRequest?: number
+  /** Bumped by the sidebar's New space button. */
+  newSpaceRequest?: number
+  /** Makes a new folder a space. */
+  onCreateSpace?: (path: string) => void
 }) {
   const [notes, setNotes] = useState<NoteEntry[]>([])
   const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
@@ -92,6 +121,33 @@ export function ContentTree({
   const context = useContextMenu()
   const run = useRun(notify)
   const picked = useRef<(() => void) | null>(null)
+
+  /** The button next to a deck, folder or space to study what is due in it; none when nothing is. */
+  const studyButton = (node: ContentNode): ReactNode => {
+    if (node.kind === 'note') return null
+    const decks = node.kind === 'deck' ? [node.deck] : decksBelow(node.children)
+    const due = decks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+    const study = node.kind === 'deck' ? onStudyDeck && (() => onStudyDeck(node.deck.id)) : onStudyFolder && (() => onStudyFolder(node.entry.path, decks.map((d) => d.id)))
+    if (!due || !study) return null
+    const label = `Study ${node.kind === 'deck' ? node.deck.name : node.entry.name} (${due})`
+    return (
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className={styles.study}
+        aria-label={label}
+        title={label}
+        onClick={(e) => {
+          e.stopPropagation()
+          study()
+        }}
+      >
+        <GraduationCap />
+      </Button>
+    )
+  }
+
+  const isSpace = (node: ContentNode): boolean => node.kind === 'folder' && !!spaceFolders?.has(node.entry.path)
 
   const reloadNotes = useCallback(async () => setNotes(await window.api.noteTree()), [])
 
@@ -112,6 +168,8 @@ export function ContentTree({
   useRequest(newNoteRequest, openTopNoteForm)
   const openTopFolderForm = useCallback(() => setEditing({ kind: 'folder', folder: '' }), [])
   useRequest(newFolderRequest, openTopFolderForm)
+  const openTopSpaceForm = useCallback(() => setEditing({ kind: 'folder', folder: '', space: true }), [])
+  useRequest(newSpaceRequest, openTopSpaceForm)
 
   const toggleDecks = useCallback(
     (ids: number[], open: boolean): void =>
@@ -171,14 +229,15 @@ export function ContentTree({
 
   const nodes = contentTree(decks, notes)
   const rows: Row[] = []
-  const flatten = (list: ContentNode[], depth: number, parent: string | null): void => {
+  const flatten = (list: ContentNode[], depth: number, parent: string | null, space: string | null): void => {
     for (const node of list) {
       const key = keyOf(node)
-      rows.push({ node, depth, parent })
-      if (node.kind !== 'note' && isOpen(node)) flatten(node.children, depth + 1, key)
+      const opensSpace = space === null && isSpace(node) && node.kind === 'folder' && isOpen(node) && node.children.length > 0
+      rows.push({ node, depth, parent, space: opensSpace && node.kind === 'folder' ? node.entry.path : space })
+      if (node.kind !== 'note' && isOpen(node)) flatten(node.children, depth + 1, key, opensSpace && node.kind === 'folder' ? node.entry.path : space)
     }
   }
-  flatten(nodes, 0, null)
+  flatten(nodes, 0, null, null)
 
   // --- creating, renaming, moving ---
 
@@ -202,12 +261,13 @@ export function ContentTree({
       onOpenDeck(deck.id)
     })
 
-  const createNote = (kind: 'note' | 'folder', folder: string, name: string): void =>
+  const createNote = (kind: 'note' | 'folder', folder: string, name: string, space = false): void =>
     void run(async () => {
       const path = kind === 'note' ? await window.api.createNote(folder, name) : await window.api.createNoteFolder(folder, name)
       setEditing(null)
       await reloadNotes()
       if (kind === 'note') onOpenNote(path)
+      else if (space && onCreateSpace) onCreateSpace(path)
       else toggleFolders([path], true)
     })
 
@@ -281,6 +341,14 @@ export function ContentTree({
       ]
     }
     const { entry } = node
+    // a space is no longer a folder: it is opened, or deleted with what is in it
+    if (isSpace(node))
+      return [
+        ['Open', () => onOpenFolder?.(entry.path)],
+        ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
+        ...(onUnspace ? [['Turn into a folder', () => onUnspace(entry.path)] satisfies MenuItem] : []),
+        ['Delete space…', () => onDeleteSpace?.(entry.path), true]
+      ]
     return [
       ...(entry.kind === 'folder'
         ? [
@@ -380,7 +448,7 @@ export function ContentTree({
     if (node.kind === 'deck') onOpenDeck(node.deck.id)
     else if (node.kind === 'note') onOpenNote(node.entry.path)
     else {
-      setOpen(node, !isOpen(node))
+      if (!isSpace(node)) setOpen(node, !isOpen(node))
       onOpenFolder?.(node.entry.path)
     }
   }
@@ -425,7 +493,9 @@ export function ContentTree({
         ? 'Deck name, Enter to add'
         : current.kind === 'note'
           ? 'Note name, Enter to add'
-          : 'Folder name, Enter to add'
+          : current.space
+            ? 'Space name, Enter to add'
+            : 'Folder name, Enter to add'
     return (
       <NameForm
         key={`new-${current.kind}`}
@@ -433,7 +503,7 @@ export function ContentTree({
         style={{ paddingLeft: indent(depth) + 20 }}
         placeholder={placeholder}
         onSubmit={(name) =>
-          current.kind === 'deck' ? createDeck(name, current.parentId, current.folder) : createNote(current.kind, current.folder, name)
+          current.kind === 'deck' ? createDeck(name, current.parentId, current.folder) : createNote(current.kind, current.folder, name, current.space)
         }
         onCancel={() => setEditing(null)}
       />
@@ -466,7 +536,19 @@ export function ContentTree({
           const title = node.kind === 'deck' ? displayPath(node.deck.path) : node.entry.path
 
           return (
-            <div key={key} role="none">
+            <div
+              key={key}
+              role="none"
+              className={
+                row.space === null
+                  ? ''
+                  : [
+                      styles.inSpace,
+                      isSpace(node) && node.kind === 'folder' && node.entry.path === row.space ? styles.spaceTop : '',
+                      rows[index + 1]?.space !== row.space ? styles.spaceEnd : ''
+                    ].join(' ')
+              }
+            >
               <div
                 role="treeitem"
                 tabIndex={0}
@@ -513,7 +595,15 @@ export function ContentTree({
                 {node.kind === 'deck' ? (
                   <DeckIcon deck={node.deck} className={styles.icon} />
                 ) : (
-                  <span className={styles.icon}>{node.kind === 'folder' ? <Folder /> : <FileText />}</span>
+                  <span className={styles.icon}>
+                    {node.kind === 'note' ? (
+                      <FileText />
+                    ) : spaceFolders?.has(node.entry.path) ? (
+                      <SpaceIcon path={node.entry.path} aria-label="Has a space" />
+                    ) : (
+                      <Folder />
+                    )}
+                  </span>
                 )}
                 {renaming ? (
                   <RenameField
@@ -572,10 +662,22 @@ export function ContentTree({
                     <MoreHorizontal />
                   </button>
                 )}
+                {studyButton(node)}
                 {node.kind === 'deck' && <QueueCounts counts={node.deck.counts} />}
               </div>
               {node.kind === 'deck' && open && newForm((e) => e.kind === 'deck' && e.parentId === node.deck.id, depth + 1)}
               {node.kind === 'folder' && open && newForm((e) => e.folder === node.entry.path, depth + 1)}
+              {isSpace(node) && open && onGraphFolder && node.kind === 'folder' && decksBelow(node.children).length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={styles.graphRow}
+                  style={{ paddingLeft: indent(depth + 1) + 20 }}
+                  onClick={() => onGraphFolder(node.entry.path, decksBelow(node.children).map((d) => d.id))}
+                >
+                  <Network /> Card graph
+                </Button>
+              )}
             </div>
           )
         })}

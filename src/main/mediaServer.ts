@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname } from 'node:path'
+import type { Readable } from 'node:stream'
 import type { MediaStore } from './media'
 
 // Card images are files in the media folder. The window loads them from this small server on 127.0.0.1,
@@ -118,14 +119,32 @@ function pluginRoute(req: IncomingMessage, res: ServerResponse, rest: string[], 
   res.writeHead(404).end()
 }
 
-/** `noteFile` gives where a path in the notes folder is on disk (it throws for a path outside it). */
-export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes): Promise<MediaServer> {
+/** Writes a file the window sends (a dropped one) into a folder of the notes folder; resolves with its path. */
+export type NoteUpload = (folder: string, name: string, body: Readable) => Promise<string>
+
+/** POST notes-upload?folder=…&name=…: the file's bytes as the body, streamed to disk, whatever its size. */
+function uploadNote(req: IncomingMessage, res: ServerResponse, upload: NoteUpload | undefined): void {
+  if (req.method === 'OPTIONS') return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' }).end()
+  if (req.method !== 'POST' || !upload) return void res.writeHead(404).end()
+  const query = new URL(req.url ?? '', 'http://127.0.0.1').searchParams
+  upload(query.get('folder') ?? '', query.get('name') ?? '', req).then(
+    (path) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ path })),
+    (e: unknown) => res.writeHead(400).end(errorText(e))
+  )
+}
+
+/**
+ * `noteFile` gives where a path in the notes folder is on disk (it throws for a path outside it); `noteUpload` takes
+ * the files dropped into the window.
+ */
+export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes, noteUpload?: NoteUpload): Promise<MediaServer> {
   const token = randomBytes(18).toString('base64url')
   const server: Server = createServer((req, res) => {
     // readable by the window's own scripts too, e.g. to scale images down for the study sheet
     res.setHeader('Access-Control-Allow-Origin', '*')
     const [, first, ...rest] = (req.url ?? '').split('?')[0].split('/')
     if (first === token && rest[0] === 'plugin' && rest.length >= 3) return pluginRoute(req, res, rest, plugins)
+    if (first === token && rest.length === 1 && rest[0] === 'notes-upload') return uploadNote(req, res, noteUpload)
     let file: string | null = null
     try {
       if (first === token && rest.length === 1) file = media.path(decodeURIComponent(rest[0]))

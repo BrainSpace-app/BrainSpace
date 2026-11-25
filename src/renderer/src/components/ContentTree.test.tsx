@@ -99,7 +99,7 @@ beforeEach(() => {
       for (const p of [...files.keys()]) if (isWithin(p, path)) files.delete(p)
       for (const p of [...folders]) if (isWithin(p, path)) folders.delete(p)
       decks = decks.map((d) => (d.folderPath && isWithin(d.folderPath, path) ? { ...d, folderPath: null } : d))
-      return Promise.resolve()
+      return Promise.resolve(null)
     },
     createDeck: (name, parentId) => {
       const made = makeDeck(nextId++, name, parentId)
@@ -167,6 +167,10 @@ async function showTree(
     newNoteRequest?: number
     newFolderRequest?: number
     onOpenFolder?: (path: string) => void
+    spaceFolders?: ReadonlySet<string>
+    newSpaceRequest?: number
+    onCreateSpace?: (path: string) => void
+    onGraphFolder?: (path: string, ids: number[]) => void
   } = {}
 ) {
   const onOpenDeck = vi.fn()
@@ -195,6 +199,10 @@ async function showTree(
           newNoteRequest={opts.newNoteRequest ?? 0}
           newFolderRequest={opts.newFolderRequest ?? 0}
           onOpenFolder={opts.onOpenFolder}
+          spaceFolders={opts.spaceFolders}
+          newSpaceRequest={opts.newSpaceRequest ?? 0}
+          onCreateSpace={opts.onCreateSpace}
+          onGraphFolder={opts.onGraphFolder}
         />
       )
     })
@@ -224,6 +232,40 @@ async function submitName(name: string): Promise<void> {
 }
 
 describe('ContentTree', () => {
+  it('has the card graph of an open space that has decks', async () => {
+    decks = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Neuroscience' } : d))
+    const onGraphFolder = vi.fn()
+    await showTree({ onGraphFolder, spaceFolders: new Set(['Neuroscience']) })
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Expand Neuroscience"]')!.click())
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === ' Card graph' || b.textContent?.trim() === 'Card graph')!.click())
+    expect(onGraphFolder).toHaveBeenCalledWith('Neuroscience', [1])
+  })
+
+  it('makes a new folder a space when it comes from the New space button', async () => {
+    const onCreateSpace = vi.fn()
+    const opts: { newSpaceRequest: number; onCreateSpace: (path: string) => void } = { newSpaceRequest: 0, onCreateSpace }
+    const { rerender } = await showTree(opts)
+    opts.newSpaceRequest = 1
+    rerender()
+    await settle()
+    expect(host.querySelector<HTMLInputElement>('form input')!.placeholder).toBe('Space name, Enter to add')
+    await submitName('Chemistry')
+    expect(onCreateSpace).toHaveBeenCalledWith('Chemistry')
+  })
+
+  it('frames an open space with what is in it, and opens its page on a click', async () => {
+    const onOpenFolder = vi.fn()
+    await showTree({ onOpenFolder, spaceFolders: new Set(['Neuroscience']) })
+    act(() => row('Neuroscience').click())
+    expect(onOpenFolder).toHaveBeenCalledWith('Neuroscience')
+    expect(row('Neuroscience').getAttribute('aria-expanded')).toBe('false')
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Expand Neuroscience"]')!.click())
+    const framed = [...host.querySelectorAll('[class*="inSpace"] > [role="treeitem"]')].map((r) => r.textContent)
+    expect(framed.length).toBeGreaterThan(1)
+    expect(framed[0]).toContain('Neuroscience')
+    expect(row('Spanish').parentElement!.className).not.toContain('inSpace')
+  })
+
   it('opens the page of a folder, and still expands it, when its row is clicked', async () => {
     const onOpenFolder = vi.fn()
     await showTree({ onOpenFolder })

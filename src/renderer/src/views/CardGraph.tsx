@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ScanIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
-import { WORDS_METHOD, type CardGraphResult, type CardRecord, type DeckInfo, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
+import { WORDS_METHOD, type CardGraphResult, type CardRecord, type DeckInfo, type GraphMethod, type GraphProgress, type GraphScope, type TopicSize } from '../../../shared/api'
 import { BrainLoader } from '../components/BrainLoader'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
@@ -42,7 +42,7 @@ export function CardGraph({
   onAnswered,
   notify
 }: {
-  deckId: number | null
+  deckId: GraphScope
   decks: DeckInfo[]
   onEditCard: (card: CardRecord) => void
   /** After a card was answered in practice mode. */
@@ -59,10 +59,12 @@ export function CardGraph({
   const [ignoredWords, setIgnoredWords] = useSetting('graphIgnoredWords', readWords)
   const [editingWords, setEditingWords] = useState(false)
   const ignoredKey = ignoredWords.join('\n')
+  // a list of decks is the same graph while it lists the same decks
+  const scopeKey = JSON.stringify(deckId)
   const graph = useLoad(
-    () => window.api.cardGraph(deckId, method, { topicSize, ignoredWords }),
+    () => window.api.cardGraph(JSON.parse(scopeKey) as GraphScope, method, { topicSize, ignoredWords }),
     // the words by their content, not the array
-    [deckId, method, topicSize, ignoredKey],
+    [scopeKey, method, topicSize, ignoredKey],
     notify
   )
   // again after each graph: making one may have downloaded a model, so that method no longer asks
@@ -101,7 +103,7 @@ export function CardGraph({
   // anew only when an icon or the decks' tree changes, not with each count after an answer
   const lookKey = decks.map((d) => `${d.id}:${d.parentId ?? ''}:${d.icon ?? ''}`).join('\n')
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const look = useMemo(() => deckLook(decks, deckId), [lookKey, deckId])
+  const look = useMemo(() => deckLook(decks, typeof deckId === 'number' ? deckId : null), [lookKey, deckId])
 
   if (!graph) {
     return (
@@ -306,7 +308,7 @@ function GraphCanvas({
   onOpenCard,
   onColors
 }: {
-  deckId: number | null
+  deckId: GraphScope
   graph: CardGraphResult
   view: GraphView
   onView: (id: string) => void
@@ -333,7 +335,7 @@ function GraphCanvas({
   const layouts = useRef(new WeakMap<CardGraphResult, Map<string, { variant: number; layout: unknown }>>())
   const lastVariant = useRef<Record<string, number>>({})
   const shownView = useRef<string | null>(null)
-  const shown = useRef<{ view: GraphView; layout: unknown; graph: CardGraphResult; deckId: number | null; scene: Scene } | null>(null)
+  const shown = useRef<{ view: GraphView; layout: unknown; graph: CardGraphResult; deckId: GraphScope; scene: Scene } | null>(null)
   // while a large graph is being laid out
   const [laying, setLaying] = useState(false)
   const [fading, setFading] = useState(false)
