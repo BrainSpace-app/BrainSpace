@@ -3,6 +3,7 @@ import type { Store } from '../main/db'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
+import { ServerTransport } from './server'
 import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
 
 // The sync engine. The database stays what the app reads and writes; next to it are Yjs documents that hold the
@@ -1097,11 +1098,13 @@ export class SyncEngine {
       const fetch: { name: string; as: string; hash: string }[] = []
       const renamed = new Map<string, string>()
       const referenced = known.size ? this.referenced(loaded) : new Set<string>()
+      // the server was found to hold other bytes under this image's id: the own copy goes again, under a new id
+      const corrupt = (hash: string): boolean => transport instanceof ServerTransport && transport.corrupt(loaded.id, hash)
       for (const [name, hash] of known.entries()) {
         if (!referenced.has(name)) continue
         if (!this.media.has(name)) fetch.push({ name, as: name, hash })
         else if ((await this.hash(name)) === hash) {
-          if (!this.uploaded.has(`${target}/${loaded.id}/${hash}`)) send.push([name, hash])
+          if (!this.uploaded.has(`${target}/${loaded.id}/${hash}`) || corrupt(hash)) send.push([name, hash])
         } else {
           const as = clashFreeName(name, hash)
           if (this.media.has(as) && (await this.hash(as)) === hash) renamed.set(name, as)
@@ -1114,7 +1117,7 @@ export class SyncEngine {
         const has = new Map(wanted.map((hash, i) => [hash, there[i]]))
         const writable = transport.canWrite?.(loaded.id) ?? true
         for (const [name, hash] of send) {
-          if (!has.get(hash)) {
+          if (!has.get(hash) || corrupt(hash)) {
             if (!writable) continue
             await transport.putMedia(loaded.id, hash, this.media.read(name)!)
             has.set(hash, true)

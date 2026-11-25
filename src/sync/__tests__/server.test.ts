@@ -7,7 +7,7 @@ import { Service } from '../../main/service'
 import { createVault, EncryptedCodec, readKeyPair, recoveryKey, unlockVault } from '../crypto'
 import { SyncEngine } from '../engine'
 import { account, changeAccountPassword, endSession, identities, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unshare, type Tokens } from '../server'
-import type { SyncMedia } from '../transport'
+import { sha256, type SyncMedia } from '../transport'
 import { available, fillInSignIn, startTestServer, type TestServer } from './serverHarness'
 
 const COST = { memory: 64, iterations: 1, parallelism: 1 }
@@ -256,6 +256,47 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     expect((await listSessions(client)).some((s) => s.id === other.id)).toBe(false)
     // the ended sign-in's tokens no longer work
     await expect(account(new ServerClient({ url, tokens: first, onTokens: () => {} }))).rejects.toBeInstanceOf(SignedOutError)
+  })
+
+  it('checks an image’s hash after decrypting: forged bytes are discarded, the own copy goes under a new id', async () => {
+    const ada = await device('g-ada', 'ada')
+    const bob = await device('g-bob', 'bob')
+    await settle(ada, bob)
+    const deck = ada.service.createDeck('Forged')
+    const image = new Uint8Array([1, 2, 3, 4])
+    ada.media.set('pic.png', image)
+    ada.service.addCard({ deckId: deck.id, front: 'pic <img src="pic.png">', back: 'x', tags: '' })
+    const doc = ada.engine.deckDoc(deck.id)!
+    const hash = await sha256(image)
+    // shared before anything was synced: bob gets the document's key and may write
+    await share(ada.client, ada.codec, doc, 'bob', 'write')
+    // bob stores other bytes under the image's id before the real image arrives (the server cannot check an id against the bytes)
+    const [id] = await bob.codec.mediaIds(doc, hash)
+    const forged = await bob.codec.seal(doc, 'media', new Uint8Array([9, 9, 9]))
+    await bob.client.call('PUT', `/docs/${doc}/media/${id}`, { body: forged })
+    await ada.sync()
+    // the server keeps what is under an id, so the real image did not get in under it; a device that fetches checks the
+    // hash after decrypting and discards the forged bytes
+    const eve = await device('g-eve', 'eve')
+    await share(ada.client, ada.codec, doc, 'eve', 'read')
+    await eve.sync()
+    expect(await eve.transport.getMedia(doc, hash)).toBeNull()
+    expect(eve.transport.corrupt(doc, hash)).toBe(true)
+    expect(eve.media.get('pic.png')).toBeUndefined()
+
+    // ada, which has the image, saw the forged bytes too, and uploads it under a new id (a new document key gives one)
+    expect(await ada.transport.getMedia(doc, hash)).toBeNull()
+    await unshare(ada.client, ada.codec, 'ada', doc, 'bob')
+    const ids = await ada.codec.mediaIds(doc, hash)
+    expect(ids).toHaveLength(2)
+    // the new key's id is first: the forged one is not used again
+    expect(ids[0]).not.toBe(id)
+    // a change goes out under the new key, so the others learn it, and the image with it under the new id
+    ada.service.addCard({ deckId: deck.id, front: 'after the rotation', back: 'x', tags: '' })
+    await ada.sync()
+    await eve.sync()
+    await eve.sync()
+    expect(eve.media.get('pic.png')).toEqual(image)
   })
 
   it('tells a listening device at once that something changed', async () => {

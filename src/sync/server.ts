@@ -462,21 +462,43 @@ export class ServerTransport implements SyncTransport {
     return ids.map((list) => list.some((id) => there.has(id)))
   }
 
+  /** Ids the server was found to hold other bytes under than the image's hash, per document. */
+  private readonly corruptMedia = new Map<string, Set<string>>()
+  /** The images (doc and hash) whose ids on the server were all found to hold other bytes. */
+  private readonly corruptHashes = new Set<string>()
+
   async getMedia(doc: string, hash: string): Promise<Uint8Array | null> {
+    let forged = false
     for (const id of await this.codec.imageIds(doc, hash, false)) {
       const response = await this.client.call('GET', `/docs/${doc}/media/${id}`)
       if (response.status === 404) continue
       if (!response.ok) throw await problem(response)
       const data = await this.codec.open(doc, 'media', new Uint8Array(await response.arrayBuffer()))
-      if (data) return data
+      // the id promises the image's hash: decrypted bytes that do not match are not the image, e.g. stored there by another member
+      if (!data || (await sha256(data)) !== hash) {
+        this.corruptMedia.set(doc, (this.corruptMedia.get(doc) ?? new Set()).add(id))
+        forged = true
+        continue
+      }
+      return data
     }
+    if (forged) this.corruptHashes.add(`${doc}/${hash}`)
     return null
   }
 
+  /** Whether the server's copies of this image were all found to hold other bytes than its hash. */
+  corrupt(doc: string, hash: string): boolean {
+    return this.corruptHashes.has(`${doc}/${hash}`)
+  }
+
   async putMedia(doc: string, hash: string, data: Uint8Array): Promise<void> {
-    const [id] = await this.codec.mediaIds(doc, hash)
+    const bad = this.corruptMedia.get(doc)
+    // under a new id when the server already holds other bytes under the usual one: an upload under an existing id changes nothing
+    const ids = await this.codec.mediaIds(doc, hash)
+    const id = ids.find((candidate) => !bad?.has(candidate)) ?? ids[0]
     const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body: await this.codec.seal(doc, 'media', data) })
     if (!response.ok) throw await problem(response)
+    this.corruptHashes.delete(`${doc}/${hash}`)
   }
 
   /** Listens to the server's events; `onChange` is called when a document of the user changed. */
