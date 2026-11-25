@@ -2,7 +2,7 @@
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
 import Electrobun, { BrowserView, BrowserWindow, Utils, type RPCSchema } from 'electrobun/main'
 import { mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, hostname, platform } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
@@ -135,7 +135,9 @@ const sync = new SyncController({
       open = false
     }
   },
-  openExternal: (url) => void Utils.openExternal(url)
+  openExternal: (url) => void Utils.openExternal(url),
+  // a readable name for this device in the server's list of sign-ins
+  deviceName: () => hostname() || platform()
 })
 
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe

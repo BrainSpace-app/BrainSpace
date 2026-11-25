@@ -172,6 +172,8 @@ export interface SyncDeps {
   openLogin?: (url: string, onClosed: () => void) => () => void
   /** Opens an address in the system's browser, to sign in there instead. */
   openExternal?: (url: string) => void
+  /** This device's name, sent to a sync server with the sign-in and its renewals, to name it in the account's sign-ins. */
+  deviceName?: () => string
   /** The system's keychain for the vault keys, sign-ins and WebDAV passwords; without one they stay in the settings. */
   secrets?: SecretStore | null
   clock?: () => number
@@ -431,7 +433,7 @@ export class SyncController {
 
   private client(url: string, tokens: Tokens): ServerClient {
     // renewed tokens are kept at once: the old refresh token no longer works
-    return new ServerClient({ url, tokens, fetch: this.deps.fetch, onTokens: (renewed) => this.config.server && this.save('server', { tokens: renewed }) })
+    return new ServerClient({ url, tokens, fetch: this.deps.fetch, deviceName: this.deps.deviceName?.(), onTokens: (renewed) => this.config.server && this.save('server', { tokens: renewed }) })
   }
 
   /** The place as the engine's target: a deck shared for reading only is not written to the server. */
@@ -544,7 +546,7 @@ export class SyncController {
         listener.once('error', reject)
         listener.listen(0, '127.0.0.1', resolve)
       })
-      const flow = await startSignIn(url, `http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`, this.deps.fetch)
+      const flow = await startSignIn(url, `http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`, this.deps.fetch, this.deps.deviceName?.())
       state = flow.state
       const code = await new Promise<string>((resolve, reject) => {
         answered = resolve

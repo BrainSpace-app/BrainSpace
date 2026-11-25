@@ -118,7 +118,7 @@ export interface SignIn {
 /** The client id the server knows BrainSpace apps by. */
 const CLIENT_ID = 'brainspace'
 
-export async function startSignIn(url: string, redirectUri: string, request: typeof fetch = fetch): Promise<SignIn> {
+export async function startSignIn(url: string, redirectUri: string, request: typeof fetch = fetch, deviceName?: string): Promise<SignIn> {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const state = base64url(crypto.getRandomValues(new Uint8Array(16)))
   const challenge = base64url(fromHex(await sha256(new TextEncoder().encode(verifier))))
@@ -126,14 +126,18 @@ export async function startSignIn(url: string, redirectUri: string, request: typ
   return {
     page: `${url}/authorize?${query.toString()}`,
     state,
-    finish: (code) => tokenRequest(url, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri }, request)
+    finish: (code) => tokenRequest(url, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri }, request, deviceName)
   }
 }
 
-async function tokenRequest(url: string, form: Record<string, string>, request: typeof fetch): Promise<Tokens> {
+async function tokenRequest(url: string, form: Record<string, string>, request: typeof fetch, deviceName?: string): Promise<Tokens> {
   let response: Response
   try {
-    response = await request(`${url}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: CLIENT_ID, ...form }).toString() })
+    response = await request(`${url}/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: CLIENT_ID, ...(deviceName ? { device_name: deviceName } : {}), ...form }).toString()
+    })
   } catch (e) {
     throw unreachable(e)
   }
@@ -150,6 +154,8 @@ export interface ClientOptions {
   tokens: Tokens
   /** Called with the new tokens whenever they were renewed, to keep them. */
   onTokens: (tokens: Tokens) => void
+  /** This device's name, sent when the tokens are renewed, so the server's list of sign-ins names it. */
+  deviceName?: string
   fetch?: typeof fetch
 }
 
@@ -169,7 +175,7 @@ export class ServerClient {
   }
 
   private renew(): Promise<void> {
-    this.renewing ??= tokenRequest(this.options.url, { grant_type: 'refresh_token', refresh_token: this.tokens.refresh }, this.request)
+    this.renewing ??= tokenRequest(this.options.url, { grant_type: 'refresh_token', refresh_token: this.tokens.refresh }, this.request, this.options.deviceName)
       .then((tokens) => {
         this.tokens = tokens
         this.options.onTokens(tokens)

@@ -19,9 +19,9 @@ let dir: string
 let now: number
 let closers: (() => void)[]
 
-/** Signs in as the app does, filling in the server's own form. */
+/** Signs in as the app does, filling in the server's own form; the device names itself `test <name>`. */
 async function signIn(name: string, password: string): Promise<Tokens> {
-  const flow = await startSignIn(url, REDIRECT)
+  const flow = await startSignIn(url, REDIRECT, fetch, `test ${name}`)
   const back = await fillInSignIn(flow.page, name, password)
   expect(back.searchParams.get('state')).toBe(flow.state)
   return flow.finish(back.searchParams.get('code')!)
@@ -133,10 +133,15 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
 
     // an access token that has run out is renewed with the refresh token
     const tokens = await signIn('bob', 'password of bob')
+    // the sign-in named the device, and a renewal renames it again
+    const sessions = async (client: ServerClient) => (await client.json<{ id: string; name: string; current: boolean }[]>('GET', '/sessions')) ?? []
+    const before = await sessions(new ServerClient({ url, tokens, onTokens: () => {} }))
+    expect(before.find((s) => s.current)?.name).toBe('test bob')
     const renewed: Tokens[] = []
-    const client = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, onTokens: (t) => renewed.push(t) })
+    const client = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, deviceName: 'renamed device', onTokens: (t) => renewed.push(t) })
     expect((await account(client)).name).toBe('bob')
     expect(renewed).toHaveLength(1)
+    expect((await sessions(client)).find((s) => s.current)?.name).toBe('renamed device')
     // right after, the same refresh token works once more, for an answer that got lost, in place of the first renewal
     const retry = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, onTokens: () => {} })
     expect((await account(retry)).name).toBe('bob')
