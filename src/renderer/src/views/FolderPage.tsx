@@ -152,7 +152,7 @@ export function FolderPage({
             {showSpace ? <NamedIcon name={space.icon} size={28} /> : <Folder size={28} />} {name}
           </h1>
           <p className="muted">{summary.length ? summary.join(' · ') : 'Empty'}</p>
-          <FolderDescription value={description} onChange={onDescription} />
+          <FolderDescription value={description} onChange={onDescription} canAdd={!showSpace} />
         </div>
         {!showSpace && due > 0 && (
           <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">

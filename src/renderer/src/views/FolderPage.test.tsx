@@ -1109,3 +1109,12 @@ it('closes a folder module from its heading and opens it again, remembering it i
   act(() => button('Open Week 1').click())
   expect(module()).toContain('Verbs')
 })
+
+it('offers no empty description on a space, only on a plain folder', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [] })
+  expect(host.textContent).not.toContain('Add a description')
+  act(() => root.unmount())
+  root = createRoot(host)
+  await show('Spanish')
+  expect(host.textContent).toContain('Add a description')
+})

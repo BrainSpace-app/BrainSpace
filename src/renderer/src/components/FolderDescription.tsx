@@ -4,8 +4,8 @@ import styles from '../css/FolderDescription.module.css'
 import { Button } from './shadcn/button'
 import { Textarea } from './shadcn/textarea'
 
-/** What a folder is about, shown under its name and written there; empty, it offers to add one. */
-export function FolderDescription({ value, onChange }: { value: string; onChange: (text: string) => void }) {
+/** What a folder is about, shown under its name and written there; empty, it offers to add one (`canAdd`). */
+export function FolderDescription({ value, onChange, canAdd = true }: { value: string; onChange: (text: string) => void; canAdd?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null)
   if (draft !== null) {
     const save = (): void => {
@@ -41,7 +41,7 @@ export function FolderDescription({ value, onChange }: { value: string; onChange
         <Pencil />
       </Button>
     </div>
-  ) : (
+  ) : !canAdd ? null : (
     <Button variant="ghost" size="sm" className={styles.empty} onClick={() => setDraft('')}>
       <Pencil /> Add a description
     </Button>
