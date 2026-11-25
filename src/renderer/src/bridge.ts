@@ -126,6 +126,7 @@ export const api: BrainSpaceApi = {
   syncUnshare: call('sync:unshare'),
   syncSessions: call('sync:sessions'),
   syncEndSession: call('sync:endSession'),
+  syncSignOutEverywhere: call('sync:signOutEverywhere'),
   onSyncStatus: on('sync:status'),
   setCardVariants: call('cards:setVariants'),
   addCardVariants: call('cards:addVariants'),

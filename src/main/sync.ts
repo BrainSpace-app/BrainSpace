@@ -8,7 +8,7 @@ import { changePassword, createVault, EncryptedCodec, fingerprint, openWithVault
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
-import { account, endSession, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, tooOld, unshare, type Tokens } from '../sync/server'
+import { account, endSession, lookUp, logoutAll, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, tooOld, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
@@ -841,6 +841,13 @@ export class SyncController {
     const side = await this.serverSide()
     await endSession(side.client, id)
     return sessions(side.client)
+  }
+
+  /** Signs the account out on the server on every device, this one too, and ends the sync with it here. */
+  async signOutEverywhere(): Promise<SyncStatus> {
+    const stored = this.config.server
+    if (stored?.target.kind === 'server' && stored.tokens) await logoutAll(this.client(stored.target.url, stored.tokens)).catch(() => {})
+    return this.disconnect('server')
   }
 
   private pin(name: string, publicKey: string): void {

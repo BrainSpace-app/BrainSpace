@@ -556,6 +556,8 @@ export interface BrainSpaceApi {
   syncSessions(): Promise<SyncSession[]>
   /** Ends one sign-in of the account, e.g. of a lost device; returns the rest. */
   syncEndSession(id: string): Promise<SyncSession[]>
+  /** Signs the account out on the server on every device, this one too, and ends the sync with it here. */
+  syncSignOutEverywhere(): Promise<SyncStatus>
   /** Called when the sync's status changes. Returns the unsubscribe function. */
   onSyncStatus(handler: (status: SyncStatus) => void): () => void
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */

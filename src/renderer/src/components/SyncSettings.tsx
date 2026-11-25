@@ -89,6 +89,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
   const [changing, setChanging] = useState(false)
   const [webdavAgain, setWebdavAgain] = useState('')
   const [leaving, setLeaving] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const run = useRun(notify)
 
   /** Runs an action that takes a while, with the buttons disabled meanwhile. */
@@ -329,6 +330,38 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
               Stop syncing…
             </Button>
           )}
+          {place === 'server' && status.target?.kind === 'server' &&
+            (signingOut ? (
+              <>
+                <span className="muted small">
+                  Signs you out of the server on every device, this one too, and stops the sync with it here. Your data here and on the server
+                  stays.
+                </span>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    work(async () => {
+                      setStatus(await window.api.syncSignOutEverywhere())
+                      setSigningOut(false)
+                      setLeaving(false)
+                      setRecoveryKey(null)
+                      reset()
+                    })
+                  }
+                >
+                  Sign out everywhere
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setSigningOut(false)}>
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => setSigningOut(true)}>
+                Sign out everywhere…
+              </Button>
+            ))}
         </div>
       </SettingsSection>
     )

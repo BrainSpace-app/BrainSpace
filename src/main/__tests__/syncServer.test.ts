@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { SyncStatus } from '../../shared/sync'
 import { available, fillInSignIn, startTestServer, type TestServer } from '../../sync/__tests__/serverHarness'
+import { account, ServerClient, type Tokens } from '../../sync/server'
 import { Store } from '../db'
 import { MediaStore } from '../media'
 import { Service } from '../service'
@@ -170,6 +171,25 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await onCloud.sync.now()
     expect(fronts(onCloud, 'History')).not.toContain('server only now')
   }, 90_000)
+
+  it('signs out everywhere on the server and ends the sync with it here', async () => {
+    const a = device('o-ada', 'ada')
+    await a.sync.connect({ target: (await a.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    // another device of the same account
+    const b = device('o-ada-2', 'ada')
+    await b.sync.connect({ target: (await b.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    const tokensOf = (d: Device) => (d.sync as unknown as { config: { server: { tokens: Tokens } } }).config.server.tokens
+    const tokensA = tokensOf(a)
+    const tokensB = tokensOf(b)
+
+    const status = await a.sync.signOutEverywhere()
+    expect(status.server).toMatchObject({ target: null, state: 'off' })
+    // every sign-in of the account is ended on the server, the other device's too
+    await expect(account(new ServerClient({ url: server.url, tokens: tokensA, onTokens: () => {} }))).rejects.toThrow(/signed out/i)
+    await expect(account(new ServerClient({ url: server.url, tokens: tokensB, onTokens: () => {} }))).rejects.toThrow(/signed out/i)
+    // and the sync with the server is off here
+    await expect(a.sync.shareInfo(1)).resolves.toMatchObject({ available: false })
+  })
 
   it('shares a deck with another user and ends it', async () => {
     const ada = device('s-ada', 'ada')

@@ -208,6 +208,7 @@ export function createHandlers(
   handle('sync:unshare', (deckId: number, name: string) => sync.unshare(deckId, name))
   handle('sync:sessions', () => sync.serverSessions())
   handle('sync:endSession', (id: string) => sync.endServerSession(id))
+  handle('sync:signOutEverywhere', () => sync.signOutEverywhere())
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:uiSources', () => plugins.uiSources())
