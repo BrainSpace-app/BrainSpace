@@ -83,7 +83,7 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
   })
 
   it('tells how one signs in, and refuses addresses that are not a sync server', async () => {
-    expect(await serverInfo(url)).toEqual({ url, local: true, registration: false, providers: [], features: expect.arrayContaining(['share']) as string[] })
+    expect(await serverInfo(url)).toEqual({ url, local: true, registration: false, registrationMode: 'closed', providers: [], features: expect.arrayContaining(['share']) as string[] })
     await expect(serverInfo('http://127.0.0.1:1')).rejects.toThrow(/cannot be reached/)
     expect(serverUrl('sync.example.org/')).toBe('https://sync.example.org')
     expect(() => serverUrl('http://sync.example.org')).toThrow(/https/)

@@ -51,6 +51,8 @@ export interface ServerInfo {
   url: string
   local: boolean
   registration: boolean
+  /** Who may create an account with a password: `open`, `invite`, `approval` or `closed`; null without the feature `registration-mode`. */
+  registrationMode: string | null
   /** The OpenID Connect providers users can sign in with. */
   providers: Provider[]
   /** What the server can do beyond its API version, e.g. `share`. */
@@ -102,7 +104,7 @@ export async function serverInfo(address: string, request: typeof fetch = fetch)
     name?: string
     api?: number
     features?: unknown
-    auth?: { local?: boolean; registration?: boolean; oidc?: { id?: string; name?: string; available?: boolean }[] }
+    auth?: { local?: boolean; registration?: boolean; registrationMode?: string; oidc?: { id?: string; name?: string; available?: boolean }[] }
   }
   const info = response.ok ? ((await response.json().catch(() => null)) as Info | null) : null
   if (info?.name !== 'brainspace-sync') throw new Error('There is no BrainSpace sync server at this address.')
@@ -110,7 +112,7 @@ export async function serverInfo(address: string, request: typeof fetch = fetch)
   if ((info.api ?? 0) < SERVER_API) throw new Error('This sync server is older than this BrainSpace. Ask whoever runs it to update it.')
   const features = Array.isArray(info.features) ? info.features.filter((f): f is string => typeof f === 'string') : []
   const providers = (info.auth?.oidc ?? []).map((p) => ({ id: p.id ?? p.name ?? '', name: p.name ?? p.id ?? '', available: p.available ?? true }))
-  return { url, local: !!info.auth?.local, registration: !!info.auth?.registration, providers, features }
+  return { url, local: !!info.auth?.local, registration: !!info.auth?.registration, registrationMode: info.auth?.registrationMode ?? null, providers, features }
 }
 
 // --- signing in (authorization code with PKCE) ---
@@ -321,6 +323,18 @@ export const changeAccountPassword = async (client: ServerClient, current: strin
 
 /** A link that sets a first password for an account without one, to open in a browser. */
 export const passwordLink = async (client: ServerClient): Promise<string> => ((await client.json<{ url: string }>('POST', '/account/password/link')) as { url: string }).url
+
+// --- the account's storage (feature `account`) ---
+
+/** What the account's own decks hold on the server, the total and the quota. */
+export interface Storage {
+  usedBytes: number
+  /** 0 for no limit. */
+  quotaBytes: number
+  decks: { id: string; bytes: number }[]
+}
+
+export const storage = async (client: ServerClient): Promise<Storage> => (await client.json<Storage>('GET', '/account/storage')) ?? { usedBytes: 0, quotaBytes: 0, decks: [] }
 
 // --- the user's keys and the documents' keys ---
 

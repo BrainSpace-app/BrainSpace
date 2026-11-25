@@ -214,6 +214,7 @@ export function createHandlers(
   handle('sync:unlinkIdentity', (id: string) => sync.serverUnlinkIdentity(id))
   handle('sync:changeAccountPassword', (current: string, password: string) => sync.serverChangePassword(current, password))
   handle('sync:passwordLink', () => sync.serverPasswordLink())
+  handle('sync:storage', () => sync.serverStorage())
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:uiSources', () => plugins.uiSources())

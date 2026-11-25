@@ -87,6 +87,8 @@ export interface SyncServerInfo {
   /** Whether one can sign in with a user name and password, and create an account. */
   local: boolean
   registration: boolean
+  /** Who may create an account with a password: `open`, `invite`, `approval` or `closed`; null when the server does not say. */
+  registrationMode: string | null
   /** The OpenID Connect providers one can sign in with. */
   providers: SyncProvider[]
   /** What the server can do beyond the API version, e.g. `share`: functions it lacks are switched off. */
@@ -141,4 +143,12 @@ export interface SyncIdentity {
 export interface SyncIdentities {
   password: boolean
   identities: SyncIdentity[]
+}
+
+/** What the account's own decks hold on the sync server (feature `account`). */
+export interface SyncStorage {
+  usedBytes: number
+  /** 0 for no limit. */
+  quotaBytes: number
+  decks: { id: string; bytes: number }[]
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
-import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus } from '../../../shared/sync'
+import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus, type SyncStorage } from '../../../shared/sync'
+import { formatSize } from './DeckFileDialogs'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -269,6 +270,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         </SettingRow>
         {place === 'server' && status.target?.kind === 'server' && <SignIns notify={notify} />}
         {place === 'server' && status.target?.kind === 'server' && <SignInMethods address={status.target.url} notify={notify} />}
+        {place === 'server' && status.target?.kind === 'server' && <ServerAccount address={status.target.url} notify={notify} />}
         {status.error && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.error}</AlertDescription>
@@ -481,6 +483,14 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
               )}
             </SettingRow>
           )}
+          {serverInfo?.registrationMode === 'invite' && (
+            <p className={`muted small ${styles.note}`}>This server makes accounts only with an invite link from an administrator.</p>
+          )}
+          {serverInfo?.registrationMode === 'approval' && (
+            <p className={`muted small ${styles.note}`}>
+              Anyone may create an account here, but it signs in only once an administrator approves it.
+            </p>
+          )}
           {found && found.target.kind === 'server' && (
             <SettingRow label="Account">
               <code className={`selectable ${styles.path}`}>{found.target.user}</code>
@@ -602,6 +612,28 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         </>
       )}
     </SettingsSection>
+  )
+}
+
+/** The account on the sync server: how much its decks hold there, and the account page in the browser. */
+function ServerAccount({ address, notify }: { address: string; notify: Notify }) {
+  const [store, setStore] = useState<SyncStorage | null>(null)
+  const run = useRun(notify)
+  useEffect(() => {
+    void run(async () => setStore(await window.api.syncStorage()))
+  }, [run])
+  return (
+    <>
+      <SettingRow label="Storage on the server">
+        <span>{store ? `${formatSize(store.usedBytes)}${store.quotaBytes ? ` of ${formatSize(store.quotaBytes)}` : ' (no limit)'}` : '…'}</span>
+      </SettingRow>
+      <SettingRow label="Account page">
+        <Button variant="outline" size="sm" onClick={() => void window.api.openExternal(`${address}/account`)}>
+          Manage account…
+        </Button>
+        <span className="muted small">Opens {address}/account in the browser: profile, devices, sign-in methods, storage and decks.</span>
+      </SettingRow>
+    </>
   )
 }
 

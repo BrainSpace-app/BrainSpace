@@ -3,12 +3,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
-import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncTarget } from '../shared/sync'
+import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, fingerprint, openWithVault, readKeyPair, recoveryKey, sealWithVault, unlockVault } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
-import { account, changeAccountPassword, endSession, identities, linkIdentity, lookUp, logoutAll, members, passwordLink, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, tooOld, unlinkIdentity, unshare, type Tokens } from '../sync/server'
+import { account, changeAccountPassword, endSession, identities, linkIdentity, lookUp, logoutAll, members, passwordLink, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unlinkIdentity, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
@@ -890,6 +890,11 @@ export class SyncController {
     const url = await passwordLink((await this.serverSide()).client)
     this.openLink(url)
     return url
+  }
+
+  /** What the account's own decks hold on the server, the total and the quota. */
+  async serverStorage(): Promise<SyncStorage> {
+    return storage((await this.serverSide()).client)
   }
 
   /** Opens a link of the server's account pages in the system's browser, or in a window of the app. */

@@ -1,7 +1,7 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
-import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncTarget } from './sync'
+import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -568,6 +568,8 @@ export interface BrainSpaceApi {
   syncChangeAccountPassword(current: string, password: string): Promise<void>
   /** Opens the server's link that sets a first password for the account; returns the link. */
   syncPasswordLink(): Promise<string>
+  /** What the account's own decks hold on the sync server, the total and the quota. */
+  syncStorage(): Promise<SyncStorage>
   /** Called when the sync's status changes. Returns the unsubscribe function. */
   onSyncStatus(handler: (status: SyncStatus) => void): () => void
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */

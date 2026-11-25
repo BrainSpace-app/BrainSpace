@@ -63,7 +63,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
 
   it('signs in, sets the sync password on the first device and asks for it on the next', async () => {
     const a = device('a1', 'eve')
-    expect(await a.sync.serverInfo(server.url)).toEqual({ url: server.url, local: true, registration: false, providers: [], features: expect.arrayContaining(['share']) as string[] })
+    expect(await a.sync.serverInfo(server.url)).toEqual({ url: server.url, local: true, registration: false, registrationMode: 'closed', providers: [], features: expect.arrayContaining(['share']) as string[] })
     await expect(a.sync.connect({ target: { kind: 'server', url: server.url, user: 'eve' }, password: 'x' })).rejects.toThrow(/Sign in/)
 
     const found = await a.sync.signIn(server.url, 'browser')
@@ -73,6 +73,11 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     const connected = await a.sync.connect({ target: found.target, password: 'the sync password' })
     expect(connected.recoveryKey).toMatch(/^([0-9A-Z]{4}-){12}[0-9A-Z]{4}$/)
     expect(connected.status.server).toMatchObject({ target: { kind: 'server', url: server.url, user: 'eve' }, encrypted: true, state: 'idle', error: null, pending: false })
+    // what the account's decks hold on the server
+    const store = await a.sync.serverStorage()
+    expect(store.usedBytes).toBeGreaterThan(0)
+    expect(store.quotaBytes).toBeGreaterThan(0)
+    expect(store.decks.length).toBeGreaterThan(0)
     // the tokens stay in the main process, and out of the database
     const { refresh } = (a.sync as unknown as { config: { server: { tokens: { refresh: string } } } }).config.server.tokens
     expect(JSON.stringify(connected.status)).not.toContain(refresh)

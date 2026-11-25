@@ -132,6 +132,7 @@ export const api: BrainSpaceApi = {
   syncUnlinkIdentity: call('sync:unlinkIdentity'),
   syncChangeAccountPassword: call('sync:changeAccountPassword'),
   syncPasswordLink: call('sync:passwordLink'),
+  syncStorage: call('sync:storage'),
   onSyncStatus: on('sync:status'),
   setCardVariants: call('cards:setVariants'),
   addCardVariants: call('cards:addVariants'),
