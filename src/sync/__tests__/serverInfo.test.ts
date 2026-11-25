@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { serverInfo } from '../server'
+import { serverInfo, startSignIn } from '../server'
 
 const answering = (info: unknown): typeof fetch => (() => Promise.resolve(new Response(JSON.stringify(info), { status: 200 }))) as unknown as typeof fetch
 
@@ -13,5 +13,26 @@ describe("a sync server's info", () => {
     await expect(serverInfo('https://sync.example.org', answering({ name: 'brainspace-sync', api: 2 }))).rejects.toThrow(/newer than this BrainSpace/)
     await expect(serverInfo('https://sync.example.org', answering({ name: 'brainspace-sync', api: 0 }))).rejects.toThrow(/older than this BrainSpace/)
     expect((await serverInfo('https://sync.example.org', answering({ name: 'brainspace-sync', api: 1 }))).features).toEqual([])
+  })
+
+  it('names each provider, and one the server cannot reach as unavailable (feature oidc-available)', async () => {
+    const info = await serverInfo('https://sync.example.org', answering({
+      name: 'brainspace-sync',
+      api: 1,
+      auth: { oidc: [{ id: 'company', name: 'Company', available: false }, { name: 'Other' }] }
+    }))
+    expect(info.providers).toEqual([
+      { id: 'company', name: 'Company', available: false },
+      { id: 'Other', name: 'Other', available: true }
+    ])
+  })
+})
+
+describe('starting a sign-in', () => {
+  it('sends the login hint of the account to sign in again (feature login-hint)', async () => {
+    const flow = await startSignIn('https://sync.example.org', 'http://127.0.0.1:1/callback', fetch, 'Laptop of Ada', 'ada@example.org')
+    expect(new URL(flow.page).searchParams.get('login_hint')).toBe('ada@example.org')
+    const plain = await startSignIn('https://sync.example.org', 'http://127.0.0.1:1/callback')
+    expect(new URL(plain.page).searchParams.get('login_hint')).toBeNull()
   })
 })

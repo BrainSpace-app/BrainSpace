@@ -68,6 +68,8 @@ interface Stored {
   device: string
   cloud: StoredPlace | null
   server: StoredPlace | null
+  /** The email of the account last signed in at each server address, sent as `login_hint` when signing in there again. */
+  hints?: Record<string, string>
   /** Whether the places' secrets are in the system's keychain rather than in the settings. */
   keychain?: boolean
 }
@@ -242,7 +244,7 @@ export class SyncController {
   constructor(private readonly deps: SyncDeps) {
     this.clock = deps.clock ?? Date.now
     const stored = deps.service.settings()[SYNC_SETTING] as (Partial<Stored> & StoredBefore) | undefined
-    this.config = { device: stored?.device ?? crypto.randomUUID(), cloud: stored?.cloud ?? null, server: stored?.server ?? null }
+    this.config = { device: stored?.device ?? crypto.randomUUID(), cloud: stored?.cloud ?? null, server: stored?.server ?? null, hints: stored?.hints ?? {} }
     // settings from when there was one target only
     const before = stored?.target
     if (before) {
@@ -319,7 +321,7 @@ export class SyncController {
 
   private writeSettings(): void {
     const strip = (place: StoredPlace | null): StoredPlace | null => place && withoutSecrets(place)
-    this.deps.service.setSetting(SYNC_SETTING, { device: this.config.device, cloud: strip(this.config.cloud), server: strip(this.config.server), keychain: this.keychain })
+    this.deps.service.setSetting(SYNC_SETTING, { device: this.config.device, cloud: strip(this.config.cloud), server: strip(this.config.server), hints: this.config.hints, keychain: this.keychain })
   }
 
   private queueKeychain(write: () => Promise<void>): void {
@@ -546,7 +548,7 @@ export class SyncController {
         listener.once('error', reject)
         listener.listen(0, '127.0.0.1', resolve)
       })
-      const flow = await startSignIn(url, `http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`, this.deps.fetch, this.deps.deviceName?.())
+      const flow = await startSignIn(url, `http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`, this.deps.fetch, this.deps.deviceName?.(), this.config.hints?.[url])
       state = flow.state
       const code = await new Promise<string>((resolve, reject) => {
         answered = resolve
@@ -561,9 +563,14 @@ export class SyncController {
       })
       const tokens = await flow.finish(code)
       const client = this.client(url, tokens)
-      const { name } = await account(client)
-      this.signedIn = { url, user: name, tokens }
-      return { target: { kind: 'server', url, user: name }, exists: (await serverVault(client).read()) !== null, encrypted: true }
+      const me = await account(client)
+      // the account's email, to name it when signing in to this server again
+      if (me.email) {
+        this.config.hints = { ...this.config.hints, [url]: me.email }
+        this.writeSettings()
+      }
+      this.signedIn = { url, user: me.name, tokens }
+      return { target: { kind: 'server', url, user: me.name }, exists: (await serverVault(client).read()) !== null, encrypted: true }
     } finally {
       this.cancelSignIn = null
       close?.()

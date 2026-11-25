@@ -471,7 +471,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                   <span className="muted small">
                     {[
                       serverInfo.local && (serverInfo.registration ? 'with your email and password, or create an account' : 'with your email and password'),
-                      ...serverInfo.providers.map((name) => `through ${name}`)
+                      ...serverInfo.providers.map((p) => `through ${p.name}${p.available ? '' : ' (the server cannot reach it just now)'}`)
                     ]
                       .filter(Boolean)
                       .join(', ')}

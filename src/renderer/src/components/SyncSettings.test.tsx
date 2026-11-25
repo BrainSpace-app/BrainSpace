@@ -114,7 +114,7 @@ describe('the Sync settings', () => {
   })
 
   it('signs in to a BrainSpace server and sets the sync password there', async () => {
-    api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: ['Company'] }))
+    api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: [{ id: 'company', name: 'Company', available: true }] }))
     api.syncSignIn = vi.fn(() => Promise.resolve({ target: SERVER, exists: false, encrypted: true }))
     api.syncConnect.mockResolvedValueOnce({ status: { ...OFF, server: { ...NONE, target: SERVER, encrypted: true, state: 'idle', lastSync: 1, fingerprint: '1A2B-3C4D-5E6F-7A8B' } }, recoveryKey: 'CCCC-DDDD' })
     // the server has a section of its own, next to the one for a folder or WebDAV

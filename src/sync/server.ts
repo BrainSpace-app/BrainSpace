@@ -51,10 +51,18 @@ export interface ServerInfo {
   url: string
   local: boolean
   registration: boolean
-  /** The names of the OpenID Connect providers users can sign in with. */
-  providers: string[]
+  /** The OpenID Connect providers users can sign in with. */
+  providers: Provider[]
   /** What the server can do beyond its API version, e.g. `share`. */
   features: string[]
+}
+
+/** An OpenID Connect provider one can sign in with. */
+export interface Provider {
+  id: string
+  name: string
+  /** False while the server could not reach the provider; without the feature `oidc-available` every provider counts as available. */
+  available: boolean
 }
 
 /** Thrown when the server no longer accepts this device's sign-in: the user has to sign in again. */
@@ -90,13 +98,19 @@ export async function serverInfo(address: string, request: typeof fetch = fetch)
   } catch (e) {
     throw unreachable(e)
   }
-  type Info = { name?: string; api?: number; features?: unknown; auth?: { local?: boolean; registration?: boolean; oidc?: { name: string }[] } }
+  type Info = {
+    name?: string
+    api?: number
+    features?: unknown
+    auth?: { local?: boolean; registration?: boolean; oidc?: { id?: string; name?: string; available?: boolean }[] }
+  }
   const info = response.ok ? ((await response.json().catch(() => null)) as Info | null) : null
   if (info?.name !== 'brainspace-sync') throw new Error('There is no BrainSpace sync server at this address.')
   if ((info.api ?? 0) > SERVER_API) throw new Error('This sync server is newer than this BrainSpace. Update BrainSpace to use it.')
   if ((info.api ?? 0) < SERVER_API) throw new Error('This sync server is older than this BrainSpace. Ask whoever runs it to update it.')
   const features = Array.isArray(info.features) ? info.features.filter((f): f is string => typeof f === 'string') : []
-  return { url, local: !!info.auth?.local, registration: !!info.auth?.registration, providers: (info.auth?.oidc ?? []).map((p) => p.name), features }
+  const providers = (info.auth?.oidc ?? []).map((p) => ({ id: p.id ?? p.name ?? '', name: p.name ?? p.id ?? '', available: p.available ?? true }))
+  return { url, local: !!info.auth?.local, registration: !!info.auth?.registration, providers, features }
 }
 
 // --- signing in (authorization code with PKCE) ---
@@ -118,11 +132,13 @@ export interface SignIn {
 /** The client id the server knows BrainSpace apps by. */
 const CLIENT_ID = 'brainspace'
 
-export async function startSignIn(url: string, redirectUri: string, request: typeof fetch = fetch, deviceName?: string): Promise<SignIn> {
+export async function startSignIn(url: string, redirectUri: string, request: typeof fetch = fetch, deviceName?: string, loginHint?: string): Promise<SignIn> {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const state = base64url(crypto.getRandomValues(new Uint8Array(16)))
   const challenge = base64url(fromHex(await sha256(new TextEncoder().encode(verifier))))
   const query = new URLSearchParams({ response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: 'S256' })
+  // the account to sign in again: the page shows it, and a provider gets it when it is an email address
+  if (loginHint) query.set('login_hint', loginHint)
   return {
     page: `${url}/authorize?${query.toString()}`,
     state,

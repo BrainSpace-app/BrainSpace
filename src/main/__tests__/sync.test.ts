@@ -404,7 +404,7 @@ describe('sync in the app', () => {
     open.push({ store: new Store(join(dir, 'unused.db')), sync: again })
     expect(again.status().cloud).toMatchObject({ target: folder(), state: 'idle', lastSync: place.lastSync, pending: false })
     expect(again.status().server.target).toBeNull()
-    expect(a.service.settings()[SYNC_SETTING]).toEqual({ device: id, cloud: { target: folder(), vault: null, tokens: null, lastSync: place.lastSync, encrypted: false }, server: null, keychain: false })
+    expect(a.service.settings()[SYNC_SETTING]).toEqual({ device: id, cloud: { target: folder(), vault: null, tokens: null, lastSync: place.lastSync, encrypted: false }, server: null, hints: {}, keychain: false })
     a.service.addCard({ deckId: 1, front: 'two', back: 'x', tags: '' })
     await again.now()
     const b = device('b')

@@ -72,6 +72,14 @@ export interface SyncConnected {
   recoveryKey: string | null
 }
 
+/** An OpenID Connect provider one can sign in with. */
+export interface SyncProvider {
+  id: string
+  name: string
+  /** False while the server could not reach the provider. */
+  available: boolean
+}
+
 /** What a sync server says about itself before anyone signs in. */
 export interface SyncServerInfo {
   /** The address as it is used. */
@@ -79,8 +87,8 @@ export interface SyncServerInfo {
   /** Whether one can sign in with a user name and password, and create an account. */
   local: boolean
   registration: boolean
-  /** The names of the OpenID Connect providers one can sign in with. */
-  providers: string[]
+  /** The OpenID Connect providers one can sign in with. */
+  providers: SyncProvider[]
   /** What the server can do beyond the API version, e.g. `share`: functions it lacks are switched off. */
   features: string[]
 }
