@@ -203,12 +203,12 @@ export class ServerClient {
   }
 
   /** A request to /api/v1; the answer whatever its status, except that a sign-in that ended is an error. */
-  async call(method: string, path: string, init: { body?: Uint8Array | string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
+  async call(method: string, path: string, init: { body?: Uint8Array | string; headers?: Record<string, string>; signal?: AbortSignal; /** Sends no Authorization header, for the event stream's ticket. */ noAuth?: boolean } = {}): Promise<Response> {
     const send = async (): Promise<Response> => {
       try {
         return await this.request(`${this.options.url}/api/v1${path}`, {
           method,
-          headers: { Authorization: `Bearer ${this.tokens.access}`, ...init.headers },
+          headers: init.noAuth ? { ...init.headers } : { Authorization: `Bearer ${this.tokens.access}`, ...init.headers },
           body: init.body as Uint8Array<ArrayBuffer> | string | undefined,
           signal: init.signal
         })
@@ -218,7 +218,7 @@ export class ServerClient {
       }
     }
     let response = await send()
-    if (response.status === 401) {
+    if (!init.noAuth && response.status === 401) {
       await this.renew()
       response = await send()
       if (response.status === 401) throw new SignedOutError()
@@ -485,7 +485,10 @@ export class ServerTransport implements SyncTransport {
     const listen = async (): Promise<void> => {
       for (let wait = 1000; !stop.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
         try {
-          const response = await this.client.call('GET', '/events', { signal: stop.signal })
+          // the stream opens with a one-time ticket instead of the Authorization header (feature events-ticket);
+          // a new ticket for each connection, also after the stream broke
+          const ticket = await this.client.json<{ ticket: string }>('POST', '/events/ticket')
+          const response = await this.client.call('GET', `/events?ticket=${encodeURIComponent(ticket?.ticket ?? '')}`, { signal: stop.signal, noAuth: true })
           const reader = response.ok ? response.body?.getReader() : undefined
           const decoder = new TextDecoder()
           for (let chunk = await reader?.read(); chunk && !chunk.done; chunk = await reader!.read()) {
