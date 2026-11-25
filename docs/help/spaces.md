@@ -34,6 +34,12 @@ mark as a favorite stays at the top of the sidebar and on the start page.
 - **Taking out:** **Save a copy…** in the right-click menu copies a file, note or folder into a folder you choose.
   Dragging a file out of the window onto Finder does not copy it.
 
+## Finding spaces
+
+The sidebar's search lists matching spaces under their own heading, before the folders. On macOS and Windows the
+**Spaces** menu in the menu bar lists them all: the favorites first, then the spaces at the top level, then one submenu
+for each folder that holds spaces, by the folders' paths.
+
 ## Undo
 
 [[⌘Z]] or **Undo** in the space's bar takes back the last change in that space: a module added, moved or removed, a
