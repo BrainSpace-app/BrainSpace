@@ -1486,6 +1486,25 @@ describe('studying several decks together', () => {
     expect(service.study([fresh, other]).item?.card.id).toBe(newCard.id)
     expect(service.study([]).item).toBeNull()
   })
+
+  it('gives the same answer as asking each deck on its own, in one read', () => {
+    const ids = ['A', 'B', 'C', 'D'].map((name) => service.createDeck(name, null).id)
+    ids.forEach((deckId, i) => {
+      for (let n = 0; n < 3; n++) service.addCard({ deckId, front: `${i}-${n}`, back: 'x', tags: '' })
+    })
+    const first = service.searchCards('1-0', null, 5)[0]
+    service.answer(first.id, 1)
+    const second = service.searchCards('2-0', null, 5)[0]
+    service.answer(second.id, 3)
+    now += 11 * 60_000
+    const each = (service as unknown as { studyEach(list: number[]): ReturnType<Service['study']> }).studyEach(ids)
+    const together = service.study(ids)
+    expect(together.counts).toEqual(each.counts)
+    expect(together.item?.card.id).toBe(each.item?.card.id)
+    expect(together.item?.intervals).toEqual(each.item?.intervals)
+    expect(together.nextLearningAt).toEqual(each.nextLearningAt)
+    expect(together.showQuestionWithAnswer).toBe(each.showQuestionWithAnswer)
+  })
 })
 
 describe('the card graph of a space', () => {

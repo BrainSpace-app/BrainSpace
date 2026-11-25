@@ -1166,6 +1166,17 @@ export class Store {
   }
 
   /** When the next learning card beyond the learn ahead limit becomes due, to wait for it. */
+  /** The soonest learning card that is not due yet in any of the decks (and the decks below them), in one query. */
+  nextLearningAtIn(deckIds: readonly number[], now: number): number | null {
+    const row = this.db
+      .prepare(
+        `SELECT MIN(due) AS due FROM cards
+         WHERE deck_id ${IN_SCOPE} AND suspended = 0 AND kind IN ${LEARNING} AND due > ?`
+      )
+      .get(JSON.stringify(deckIds), now + LEARN_AHEAD_MS) as { due: number | null }
+    return row.due
+  }
+
   nextLearningAt(deckId: number, now: number): number | null {
     const row = this.db
       .prepare(
