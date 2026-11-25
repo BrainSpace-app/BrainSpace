@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Store } from '../../main/db'
 import { layoutImages, readDeckFile, renameLayoutImages, writeDeckFile } from '../../main/deckFile'
 import { MediaStore } from '../../main/media'
+import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
 import { SyncEngine } from '../engine'
 import { MemoryTransport, sha256, type SyncMedia } from '../transport'
@@ -425,6 +426,28 @@ describe('decks', () => {
     await settle(a, b)
     expect(names(b)).toEqual(['Acids', 'Biology', 'Chemistry', 'Default'])
     expect(cards(b, 'Acids')[0]).toMatchObject({ front: 'HCl', reps: 1 })
+  })
+})
+
+describe('turning subdecks into folders on synced devices', () => {
+  it('makes the same decks when both devices do it, without duplicates', async () => {
+    const [a, b] = await pair()
+    const chemistry = a.service.createDeck('Chemistry')
+    a.service.addCard({ deckId: chemistry.id, front: 'own', back: 'x', tags: '' })
+    const acids = a.service.createDeck('Acids', chemistry.id)
+    a.service.addCard({ deckId: acids.id, front: 'HCl', back: 'hydrochloric acid', tags: '' })
+    await settle(a, b)
+
+    await a.service.foldersFromSubdecks(new Notes(join(dir, 'notes-a')))
+    await b.service.foldersFromSubdecks(new Notes(join(dir, 'notes-b')))
+    await settle(a, b)
+
+    const expected = ['Acids', 'Biology', 'Default', 'Default (Chemistry)']
+    expect(names(a).sort()).toEqual(expected)
+    expect(names(b).sort()).toEqual(expected)
+    expect(cards(a)).toEqual(cards(b))
+    expect(a.service.hasSubdecks()).toBe(false)
+    expect(b.service.hasSubdecks()).toBe(false)
   })
 })
 

@@ -242,7 +242,7 @@ export class Service {
 
   /** Whether any deck has subdecks, which `foldersFromSubdecks` turns into folders. */
   hasSubdecks(): boolean {
-    return this.store.listDecks().some((d) => d.parentId !== null)
+    return this.store.hasSubdecks()
   }
 
   /**
