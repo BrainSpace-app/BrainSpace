@@ -18,6 +18,17 @@ export interface Writer {
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
+/** A dropped folder whose name is taken is made as "Name 2", "Name 3", like a file; any other failure stays one. */
+async function createNumbered(writer: Writer, parent: string, name: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    try {
+      return await writer.createFolder(parent, n === 1 ? name : `${name} ${n}`)
+    } catch (e) {
+      if (n >= 100 || !/already exists/.test(message(e))) throw e
+    }
+  }
+}
+
 async function readFolder(entry: FileSystemDirectoryEntry): Promise<DroppedFolder> {
   const reader = entry.createReader()
   const children: Dropped[] = []
@@ -77,7 +88,7 @@ export async function writeDropped(item: Dropped, into: string, writer: Writer, 
   const makeFolder = async (folder: DroppedFolder, parent: string): Promise<string | null> => {
     let made: string
     try {
-      made = await writer.createFolder(parent, folder.name)
+      made = await createNumbered(writer, parent, folder.name)
     } catch (e) {
       failed.push({ name: folder.name, error: message(e) })
       onFiles(countFiles(folder.children))
