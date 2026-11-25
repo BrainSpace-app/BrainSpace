@@ -1137,7 +1137,7 @@ export function SpaceView({
   /**
    * Moves a note, file or folder to the Trash and takes its modules out of the space, as one step of the undo
    * history: undo puts it back out of the Trash with its decks and modules where the system said where it went
-   * (macOS), and elsewhere stops there, saying that it is in the Trash, rather than take back something older.
+   * (macOS and Linux), and on Windows stops there, saying that it is in the Trash, rather than take back something older.
    */
   const trash = async (path: string): Promise<void> => {
     setLeaving((now) => [...now, path])
