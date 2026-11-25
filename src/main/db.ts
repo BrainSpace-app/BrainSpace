@@ -1385,14 +1385,16 @@ export class Store {
   }
 
   /** Every answer ever given in the deck and its subdecks, or in all decks. */
-  heatmapRows(deckId: number | null): HeatmapRow[] {
+  /** The reviews of a deck, of several decks (each with its subdecks, as for a space), or of all (null). */
+  heatmapRows(deckId: number | readonly number[] | null): HeatmapRow[] {
+    const scope = Array.isArray(deckId) ? JSON.stringify([...new Set((deckId as readonly number[]).flatMap((id) => this.subtree(id)))]) : this.scopeOrNull(deckId as number | null)
     return this.db
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.taken_ms AS takenMs
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})`
       )
-      .all(deckId, this.scopeOrNull(deckId)) as HeatmapRow[]
+      .all(scope, scope) as HeatmapRow[]
   }
 
   // --- the card graph's memory ---

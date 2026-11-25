@@ -950,7 +950,7 @@ export class Service {
     )
   }
 
-  heatmap(deckId: number | null): Heatmap {
+  heatmap(deckId: GraphScope): Heatmap {
     return computeHeatmap(this.store.heatmapRows(deckId), this.clock(), DEFAULT_CONFIG.rolloverHour)
   }
 

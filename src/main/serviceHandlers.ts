@@ -54,7 +54,7 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('study:answer', (cardId: number, rating: Rating, takenMs: number) => answerCard(service, hooks, cardId, rating, takenMs))
   handle('study:undo', () => service.undo())
   handle('stats:get', (deckId: number | null) => service.stats(deckId))
-  handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
+  handle('stats:heatmap', (scope: GraphScope) => service.heatmap(graphScope(scope)))
 
   handle('settings:get', () => service.settings())
   handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))

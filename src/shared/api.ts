@@ -453,7 +453,7 @@ export interface BrainSpaceApi {
 
   stats(deckId: number | null): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */
-  heatmap(deckId: number | null): Promise<Heatmap>
+  heatmap(deckId: GraphScope): Promise<Heatmap>
   /**
    * Which cards of the deck (with subdecks) or of all decks are alike, and the topics they form, compared with a
    * method from `cardGraphMethods` (words by default). A plug-in method may download its model first, which the
