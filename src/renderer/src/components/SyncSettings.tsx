@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
-import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncPlace, type SyncPlaceStatus, type SyncServerInfo, type SyncSession, type SyncStatus } from '../../../shared/sync'
+import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -268,6 +268,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           </Button>
         </SettingRow>
         {place === 'server' && status.target?.kind === 'server' && <SignIns notify={notify} />}
+        {place === 'server' && status.target?.kind === 'server' && <SignInMethods address={status.target.url} notify={notify} />}
         {status.error && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.error}</AlertDescription>
@@ -601,6 +602,136 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         </>
       )}
     </SettingsSection>
+  )
+}
+
+/** The account's ways to sign in on the server: the password, the linked providers, and links to change them. */
+function SignInMethods({ address, notify }: { address: string; notify: Notify }) {
+  const [ways, setWays] = useState<SyncIdentities | null>(null)
+  const [providers, setProviders] = useState<SyncProvider[]>([])
+  const [changing, setChanging] = useState(false)
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const run = useRun(notify)
+  useEffect(() => {
+    void run(async () => {
+      setWays(await window.api.syncIdentities())
+      setProviders((await window.api.syncServerInfo(address)).providers)
+    })
+  }, [run, address])
+  if (!ways) return null
+  const linked = new Set(ways.identities.map((i) => i.provider))
+  return (
+    <SettingRow label="Sign-in methods">
+      <ul className={styles.sessions}>
+        <li className={styles.session}>
+          <span className={styles.sessionInfo}>
+            <span>Password</span>
+            <span className="muted small">{ways.password ? 'set' : 'not set yet'}</span>
+          </span>
+          {ways.password ? (
+            changing ? (
+              <span className={styles.actions}>
+                <PasswordInput className={styles.input} value={current} placeholder="Current password" onChange={(e) => setCurrent(e.target.value)} />
+                <PasswordInput className={styles.input} value={next} placeholder="New password" onChange={(e) => setNext(e.target.value)} />
+                <PasswordInput className={styles.input} value={repeat} placeholder="Repeat it" onChange={(e) => setRepeat(e.target.value)} />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!current || next.length < MIN_SYNC_PASSWORD || next !== repeat}
+                  onClick={() =>
+                    void run(async () => {
+                      await window.api.syncChangeAccountPassword(current, next)
+                      setWays(await window.api.syncIdentities())
+                      setChanging(false)
+                      setCurrent('')
+                      setNext('')
+                      setRepeat('')
+                      notify('Password changed. Your other devices were signed out.')
+                    })
+                  }
+                >
+                  Save
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setChanging(false)
+                    setCurrent('')
+                    setNext('')
+                    setRepeat('')
+                  }}
+                >
+                  Cancel
+                </Button>
+              </span>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
+                Change password…
+              </Button>
+            )
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void run(async () => {
+                  await window.api.syncPasswordLink()
+                  notify('Opened in the browser: set a password there.')
+                })
+              }
+            >
+              Set password…
+            </Button>
+          )}
+        </li>
+        {ways.identities.map((i) => (
+          <li key={i.id} className={styles.session}>
+            <span className={styles.sessionInfo}>
+              <span>{i.name}</span>
+              <span className="muted small">linked through {i.provider || 'a provider the server no longer has'}</span>
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void run(async () => {
+                  await window.api.syncUnlinkIdentity(i.id)
+                  setWays(await window.api.syncIdentities())
+                  notify('Opened in the browser: unlink it there.')
+                })
+              }
+            >
+              Unlink…
+            </Button>
+          </li>
+        ))}
+        {providers
+          .filter((p) => p.available && !linked.has(p.id))
+          .map((p) => (
+            <li key={p.id} className={styles.session}>
+              <span className={styles.sessionInfo}>
+                <span>{p.name}</span>
+                <span className="muted small">not linked yet</span>
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  void run(async () => {
+                    await window.api.syncLinkIdentity(p.id)
+                    notify('Opened in the browser: sign in there to link it.')
+                  })
+                }
+              >
+                Link…
+              </Button>
+            </li>
+          ))}
+      </ul>
+    </SettingRow>
   )
 }
 

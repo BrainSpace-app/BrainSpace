@@ -209,6 +209,11 @@ export function createHandlers(
   handle('sync:sessions', () => sync.serverSessions())
   handle('sync:endSession', (id: string) => sync.endServerSession(id))
   handle('sync:signOutEverywhere', () => sync.signOutEverywhere())
+  handle('sync:identities', () => sync.serverIdentities())
+  handle('sync:linkIdentity', (provider: string) => sync.serverLinkIdentity(provider))
+  handle('sync:unlinkIdentity', (id: string) => sync.serverUnlinkIdentity(id))
+  handle('sync:changeAccountPassword', (current: string, password: string) => sync.serverChangePassword(current, password))
+  handle('sync:passwordLink', () => sync.serverPasswordLink())
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:uiSources', () => plugins.uiSources())

@@ -285,6 +285,43 @@ export const logoutAll = async (client: ServerClient): Promise<void> => {
   await client.json('POST', '/logout/all')
 }
 
+// --- the account's ways to sign in (feature `identities`) ---
+
+/** A provider identity linked to the account. */
+export interface Identity {
+  /** Names the identity for DELETE; it does not show the provider's subject. */
+  id: string
+  provider: string
+  name: string
+  issuer: string
+}
+
+/** How the account signs in: whether it has a password, and the linked provider identities. */
+export const identities = async (client: ServerClient): Promise<{ password: boolean; identities: Identity[] }> =>
+  (await client.json<{ password: boolean; identities: Identity[] }>('GET', '/account/identities')) ?? { password: false, identities: [] }
+
+/** A link that ties an identity at `provider` to this account, to open in a browser; it works once, for 10 minutes. */
+export const linkIdentity = async (client: ServerClient, provider: string): Promise<string> => ((await client.json<{ url: string }>('POST', `/account/identities/${encodeURIComponent(provider)}`)) as { url: string }).url
+
+/** A link that unlinks the identity `id`, to open in a browser; 409 when it is the account's last way to sign in. */
+export const unlinkIdentity = async (client: ServerClient, id: string): Promise<string> => {
+  const response = await client.call('DELETE', `/account/identities/${encodeURIComponent(id)}`)
+  if (response.status === 409) throw new Error(`That is the account's last way to sign in. Set a password or link another provider first.`)
+  if (!response.ok && response.status !== 404) throw await problem(response)
+  return ((await response.json()) as { url: string }).url
+}
+
+/** Changes the account's password; its other sign-ins end. */
+export const changeAccountPassword = async (client: ServerClient, current: string, password: string): Promise<void> => {
+  const response = await client.call('PUT', '/account/password', { body: JSON.stringify({ current, password }), headers: { 'Content-Type': 'application/json' } })
+  if (response.status === 403) throw new Error('The current password is wrong.')
+  if (response.status === 409) throw new Error('The account has no password yet. Set one through a link first (POST /api/v1/account/password/link).')
+  if (!response.ok) throw await problem(response)
+}
+
+/** A link that sets a first password for an account without one, to open in a browser. */
+export const passwordLink = async (client: ServerClient): Promise<string> => ((await client.json<{ url: string }>('POST', '/account/password/link')) as { url: string }).url
+
 // --- the user's keys and the documents' keys ---
 
 /** The user's keys on the server: replaced only by who has read the current ones, so two devices setting up at once cannot overwrite each other. */

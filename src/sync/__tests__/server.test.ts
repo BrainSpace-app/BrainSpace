@@ -6,7 +6,7 @@ import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { createVault, EncryptedCodec, readKeyPair, recoveryKey, unlockVault } from '../crypto'
 import { SyncEngine } from '../engine'
-import { account, endSession, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unshare, type Tokens } from '../server'
+import { account, changeAccountPassword, endSession, identities, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unshare, type Tokens } from '../server'
 import type { SyncMedia } from '../transport'
 import { available, fillInSignIn, startTestServer, type TestServer } from './serverHarness'
 
@@ -226,6 +226,22 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     const again = await device('s-ada-2', 'ada')
     await again.sync()
     expect(fronts(again, 'Shared biology')).toEqual(fronts(ada, 'Shared biology'))
+  })
+
+  it('lists how the account signs in, and changes its password (the other sign-ins end)', async () => {
+    const changer = await signIn('ada', 'password of ada', 'the changer')
+    const other = await signIn('ada', 'password of ada', 'the other device')
+    const client = new ServerClient({ url, tokens: changer, onTokens: () => {} })
+    expect(await identities(client)).toEqual({ password: true, identities: [] })
+    await expect(changeAccountPassword(client, 'wrong current password', 'a new long password')).rejects.toThrow(/current password is wrong/)
+    await changeAccountPassword(client, 'password of ada', 'a new long password')
+    // the other sign-in of the account ended; the one that changed the password stays
+    await expect(account(new ServerClient({ url, tokens: { access: 'run-out', refresh: other.refresh }, onTokens: () => {} }))).rejects.toBeInstanceOf(SignedOutError)
+    expect((await account(new ServerClient({ url, tokens: { access: 'run-out', refresh: changer.refresh }, onTokens: () => {} }))).name).toBe('ada')
+    // the new password signs in
+    const again = await signIn('ada', 'a new long password', 'after the change')
+    expect((await account(new ServerClient({ url, tokens: again, onTokens: () => {} }))).name).toBe('ada')
+    await changeAccountPassword(new ServerClient({ url, tokens: again, onTokens: () => {} }), 'a new long password', 'password of ada')
   })
 
   it('lists the account’s sign-ins and ends one of them', async () => {

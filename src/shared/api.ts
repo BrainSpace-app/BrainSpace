@@ -1,7 +1,7 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
-import type { SyncConnect, SyncConnected, SyncInspect, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncTarget } from './sync'
+import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncTarget } from './sync'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -558,6 +558,16 @@ export interface BrainSpaceApi {
   syncEndSession(id: string): Promise<SyncSession[]>
   /** Signs the account out on the server on every device, this one too, and ends the sync with it here. */
   syncSignOutEverywhere(): Promise<SyncStatus>
+  /** How the account signs in on the sync server: whether it has a password, and the linked provider identities. */
+  syncIdentities(): Promise<SyncIdentities>
+  /** Opens the server's link that ties an identity at `provider` to the account; returns the link. */
+  syncLinkIdentity(provider: string): Promise<string>
+  /** Opens the server's link that unlinks the identity; returns the link. */
+  syncUnlinkIdentity(id: string): Promise<string>
+  /** Changes the account's password on the server; the other sign-ins end. */
+  syncChangeAccountPassword(current: string, password: string): Promise<void>
+  /** Opens the server's link that sets a first password for the account; returns the link. */
+  syncPasswordLink(): Promise<string>
   /** Called when the sync's status changes. Returns the unsubscribe function. */
   onSyncStatus(handler: (status: SyncStatus) => void): () => void
   /** Zoom, reload or developer tools (the last two while developing), for the window's own shortcuts on Linux. */

@@ -3,12 +3,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
-import type { SyncConnect, SyncConnected, SyncInspect, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncTarget } from '../shared/sync'
+import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, fingerprint, openWithVault, readKeyPair, recoveryKey, sealWithVault, unlockVault } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
-import { account, endSession, lookUp, logoutAll, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, tooOld, unshare, type Tokens } from '../sync/server'
+import { account, changeAccountPassword, endSession, identities, linkIdentity, lookUp, logoutAll, members, passwordLink, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, tooOld, unlinkIdentity, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
@@ -855,6 +855,47 @@ export class SyncController {
     const stored = this.config.server
     if (stored?.target.kind === 'server' && stored.tokens) await logoutAll(this.client(stored.target.url, stored.tokens)).catch(() => {})
     return this.disconnect('server')
+  }
+
+  // --- the account's ways to sign in on the server ---
+
+  /** How the account signs in: whether it has a password, and the linked provider identities. */
+  async serverIdentities(): Promise<SyncIdentities> {
+    const { password, identities: linked } = await identities((await this.serverSide()).client)
+    return { password, identities: linked.map(({ id, provider, name }) => ({ id, provider, name })) }
+  }
+
+  /** Opens the server's link that ties an identity at `provider` to this account, in the browser like the sign-in. */
+  async serverLinkIdentity(provider: string): Promise<string> {
+    const url = await linkIdentity((await this.serverSide()).client, provider)
+    this.openLink(url)
+    return url
+  }
+
+  /** Opens the server's link that unlinks the identity; its 409 (the last way to sign in) is said. */
+  async serverUnlinkIdentity(id: string): Promise<string> {
+    const url = await unlinkIdentity((await this.serverSide()).client, id)
+    this.openLink(url)
+    return url
+  }
+
+  /** Changes the account's password on the server; the other sign-ins end. */
+  async serverChangePassword(current: string, password: string): Promise<void> {
+    checkNewPassword(password)
+    await changeAccountPassword((await this.serverSide()).client, current, password)
+  }
+
+  /** Opens the server's link that sets a first password for the account. */
+  async serverPasswordLink(): Promise<string> {
+    const url = await passwordLink((await this.serverSide()).client)
+    this.openLink(url)
+    return url
+  }
+
+  /** Opens a link of the server's account pages in the system's browser, or in a window of the app. */
+  private openLink(url: string): void {
+    if (this.deps.openExternal) this.deps.openExternal(url)
+    else this.deps.openLogin?.(url, () => {})
   }
 
   private pin(name: string, publicKey: string): void {

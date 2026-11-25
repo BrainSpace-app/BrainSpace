@@ -129,3 +129,16 @@ export interface SyncSession {
   /** The sign-in the asking device is on. */
   current: boolean
 }
+
+/** A provider identity linked to the account on the sync server (feature `identities`). */
+export interface SyncIdentity {
+  id: string
+  provider: string
+  name: string
+}
+
+/** How the account signs in on the sync server. */
+export interface SyncIdentities {
+  password: boolean
+  identities: SyncIdentity[]
+}
