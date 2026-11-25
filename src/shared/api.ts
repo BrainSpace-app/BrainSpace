@@ -1,7 +1,7 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
-import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
+import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -548,10 +548,22 @@ export interface BrainSpaceApi {
   syncShareInfo(deckId: number): Promise<SyncShare>
   /** Finds another user of the server and the short code of their key. */
   syncSharePerson(name: string): Promise<SyncPerson>
-  /** `confirmed` is the code of the key the user was shown (SyncPerson.fingerprint). */
-  syncShare(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string): Promise<SyncShare>
+  /** `confirmed` is the code of the key the user was shown (SyncPerson.fingerprint). With `invite`, the user is invited first and gets nothing until they accept. */
+  syncShare(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean): Promise<SyncShare>
   /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
   syncUnshare(deckId: number, name: string): Promise<SyncShare>
+  /** The decks offered to this account on the server, not answered yet. */
+  syncInvitations(): Promise<SyncInvitation[]>
+  /** Accepts an invitation; the deck comes with the next sync. Returns the rest. */
+  syncAcceptInvitation(owner: string, doc: string): Promise<SyncInvitation[]>
+  /** Declines an invitation; returns the rest. */
+  syncDeclineInvitation(owner: string, doc: string): Promise<SyncInvitation[]>
+  /** Blocks a user on the server; returns the blocked names. */
+  syncBlockUser(name: string): Promise<string[]>
+  /** Lifts a block; returns the blocked names. */
+  syncUnblockUser(name: string): Promise<string[]>
+  /** The names this account blocked on the server. */
+  syncBlocked(): Promise<string[]>
   /** The account's sign-ins on the sync server, the most recently used first. */
   syncSessions(): Promise<SyncSession[]>
   /** Ends one sign-in of the account, e.g. of a lost device; returns the rest. */

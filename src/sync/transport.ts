@@ -30,8 +30,8 @@ export interface SyncTransport {
   hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]>
   getMedia(doc: string, hash: string): Promise<Uint8Array | null>
   putMedia(doc: string, hash: string, data: Uint8Array): Promise<void>
-  /** Calls `onChange` when the target may have something new; returns how to stop. */
-  watch?(onChange: () => void): () => void
+  /** Calls `onEvent` with the event's kind (`doc` when the target may have something new); returns how to stop. */
+  watch?(onEvent: (kind: string) => void): () => void
 }
 
 /** The image files on this device, by name (the app's MediaStore). */

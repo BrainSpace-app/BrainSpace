@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
-import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus, type SyncStorage } from '../../../shared/sync'
+import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncInvitation, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus, type SyncStorage } from '../../../shared/sync'
 import { formatSize } from './DeckFileDialogs'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
@@ -269,6 +269,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
           </Button>
         </SettingRow>
         {place === 'server' && status.target?.kind === 'server' && <SignIns notify={notify} />}
+        {place === 'server' && status.target?.kind === 'server' && <Invitations status={status} notify={notify} />}
         {place === 'server' && status.target?.kind === 'server' && <SignInMethods address={status.target.url} notify={notify} />}
         {place === 'server' && status.target?.kind === 'server' && <ServerAccount address={status.target.url} notify={notify} />}
         {status.error && (
@@ -612,6 +613,91 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         </>
       )}
     </SettingsSection>
+  )
+}
+
+/** The decks offered to this account on the server: accept or decline, and block the one who offered. */
+function Invitations({ status, notify }: { status: SyncPlaceStatus; notify: Notify }) {
+  const [list, setList] = useState<SyncInvitation[] | null>(null)
+  const [blocked, setBlocked] = useState<string[]>([])
+  const run = useRun(notify)
+  useEffect(() => {
+    void run(async () => {
+      setList(await window.api.syncInvitations())
+      setBlocked(await window.api.syncBlocked())
+    })
+  }, [run, status])
+  if (!list) return null
+  const role = (r: string): string => (r === 'write' ? 'can edit' : r === 'read' ? 'can read' : 'take over')
+  return (
+    <SettingRow label="Invitations">
+      {list.length === 0 && blocked.length === 0 ? (
+        <span className="muted small">None waiting.</span>
+      ) : (
+        <ul className={styles.sessions}>
+          {list.map((i) => (
+            <li key={`${i.owner}/${i.doc}`} className={styles.session}>
+              <span className={styles.sessionInfo}>
+                <span>A deck from {i.owner}</span>
+                <span className="muted small">
+                  {role(i.role)}, offered {when(new Date(i.invitedAt).toISOString())}
+                </span>
+              </span>
+              <span className={styles.actions}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    void run(async () => {
+                      setList(await window.api.syncAcceptInvitation(i.owner, i.doc))
+                      notify(`Accepted the deck from ${i.owner}. It syncs now.`)
+                    })
+                  }
+                >
+                  Accept
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void run(async () => setList(await window.api.syncDeclineInvitation(i.owner, i.doc)))}
+                >
+                  Decline
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title={`They then answer like a name without an account when they look you up, invite or share with you`}
+                  onClick={() =>
+                    void run(async () => {
+                      setBlocked(await window.api.syncBlockUser(i.owner))
+                      setList(await window.api.syncInvitations())
+                      notify(`Blocked ${i.owner}`)
+                    })
+                  }
+                >
+                  Block
+                </Button>
+              </span>
+            </li>
+          ))}
+          {blocked.map((name) => (
+            <li key={name} className={styles.session}>
+              <span className={styles.sessionInfo}>
+                <span>{name}</span>
+                <span className="muted small">blocked</span>
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void run(async () => setBlocked(await window.api.syncUnblockUser(name)))}
+              >
+                Unblock
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SettingRow>
   )
 }
 

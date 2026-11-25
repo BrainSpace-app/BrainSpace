@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
 import { Spinner } from './shadcn/spinner'
+import { Switch } from './shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 
 const ROLES: Record<SyncRole, string> = { owner: 'Owner', write: 'Can edit', read: 'Can read' }
@@ -33,6 +34,7 @@ export function ShareDialog({
   const [name, setName] = useState('')
   const [role, setRole] = useState<Exclude<SyncRole, 'owner'>>('read')
   const [person, setPerson] = useState<SyncPerson | null>(null)
+  const [invite, setInvite] = useState(false)
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
 
@@ -76,7 +78,10 @@ export function ShareDialog({
                   {member.name}
                   {member.name === info.me && ' (you)'}
                 </span>
-                <span className={styles.role}>{ROLES[member.role]}</span>
+                <span className={styles.role}>
+                  {ROLES[member.role]}
+                  {member.state === 'invited' && ' (invited, not answered yet)'}
+                </span>
                 {member.role !== 'owner' && (owner || member.name === info.me) && (
                   <Button
                     variant="outline"
@@ -145,20 +150,28 @@ export function ShareDialog({
                     To be sure the deck goes to the right person, compare this code with the one {person.name} sees for you
                     (Settings › Sync on their device shows theirs). A server that cannot be trusted could put another key here.
                   </p>
+                  <label className={styles.invite}>
+                    <Switch checked={invite} onCheckedChange={setInvite} />
+                    <span className="muted small">
+                      Invite them first: they see the deck under Settings › Sync server › Invitations and get nothing until they
+                      accept.
+                    </span>
+                  </label>
                   <div className={styles.actions}>
                     <Button
                       disabled={busy}
                       onClick={() =>
                         work(async () => {
-                          setInfo(await window.api.syncShare(deck.id, person.name, role, person.fingerprint))
-                          notify(`Shared with ${person.name}`)
+                          setInfo(await window.api.syncShare(deck.id, person.name, role, person.fingerprint, invite))
+                          notify(invite ? `Invited ${person.name}` : `Shared with ${person.name}`)
                           setPerson(null)
                           setName('')
+                          setInvite(false)
                         })
                       }
                     >
                       {busy && <Spinner />}
-                      {busy ? 'Sharing…' : `Share with ${person.name}`}
+                      {busy ? 'Sharing…' : invite ? `Invite ${person.name}` : `Share with ${person.name}`}
                     </Button>
                   </div>
                 </div>

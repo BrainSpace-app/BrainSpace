@@ -3,12 +3,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
-import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
+import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, fingerprint, openWithVault, readKeyPair, recoveryKey, sealWithVault, unlockVault } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
-import { account, changeAccountPassword, endSession, identities, linkIdentity, lookUp, logoutAll, members, passwordLink, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unlinkIdentity, unshare, type Tokens } from '../sync/server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, passwordLink, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
@@ -694,8 +694,9 @@ export class SyncController {
       if (!vault) transport.canWrite = (doc) => !this.config.server?.othersDocs?.includes(doc)
       live.transport = transport
     }
-    live.unwatch = live.transport.watch(() => {
-      live.poked = true
+    live.unwatch = live.transport.watch((kind) => {
+      // presence says who edits what right now, not that a document changed: it does not start a sync
+      if (kind === 'doc' || kind === 'invitations') live.poked = true
     })
     return live.transport
   }
@@ -903,6 +904,47 @@ export class SyncController {
     else this.deps.openLogin?.(url, () => {})
   }
 
+  // --- invitations and blocking (feature `collab`) ---
+
+  /** The decks offered to this account who have not answered yet, oldest first. */
+  async serverInvitations(): Promise<SyncInvitation[]> {
+    return invitations((await this.serverSide()).client)
+  }
+
+  /** Accepts an invitation; the deck comes with the next sync. */
+  async acceptServerInvitation(owner: string, doc: string): Promise<SyncInvitation[]> {
+    const side = await this.serverSide()
+    await acceptInvitation(side.client, owner, doc)
+    await this.now(['server'])
+    return invitations(side.client)
+  }
+
+  /** Declines an invitation. */
+  async declineServerInvitation(owner: string, doc: string): Promise<SyncInvitation[]> {
+    const side = await this.serverSide()
+    await declineInvitation(side.client, owner, doc)
+    return invitations(side.client)
+  }
+
+  /** Blocks a user on the server: to them, this account then answers like a name without one. */
+  async blockServerUser(name: string): Promise<string[]> {
+    const side = await this.serverSide()
+    await blockUser(side.client, name)
+    return blockedUsers(side.client)
+  }
+
+  /** Lifts a block. */
+  async unblockServerUser(name: string): Promise<string[]> {
+    const side = await this.serverSide()
+    await unblockUser(side.client, name)
+    return blockedUsers(side.client)
+  }
+
+  /** The names this account blocked on the server. */
+  async serverBlocked(): Promise<string[]> {
+    return blockedUsers((await this.serverSide()).client)
+  }
+
   private pin(name: string, publicKey: string): void {
     const pins = this.config.server?.pins ?? {}
     if (pins[name] !== publicKey) this.save('server', { pins: { ...pins, [name]: publicKey } })
@@ -918,8 +960,8 @@ export class SyncController {
     return Promise.resolve()
   }
 
-  /** Shares a deck with the user whose key has the code `confirmed`, the one the user was shown and compared. */
-  async share(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string): Promise<SyncShare> {
+  /** Shares a deck with the user whose key has the code `confirmed`, the one the user was shown and compared. With `invite`, they are invited first and get nothing until they accept. */
+  async share(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite = false): Promise<SyncShare> {
     const found = await this.sharing(deckId)
     if (typeof found === 'string') throw new Error(found)
     // what is here goes to the server first, so the other user gets all of it
@@ -927,7 +969,7 @@ export class SyncController {
     await share(found.side.client, found.side.codec, found.doc, name, role, async (user, publicKey) => {
       if ((await fingerprint(publicKey)) !== confirmed) throw new Error(`The sync server gave another key for ${user} than the one shown. Look them up again.`)
       this.pin(user, publicKey)
-    })
+    }, invite)
     return this.shareInfo(deckId)
   }
 

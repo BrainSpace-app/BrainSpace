@@ -31,7 +31,7 @@ export interface Files {
   /** Writes the whole file, creating its folders; a reader never finds half of it under that name. */
   write(path: string, data: Uint8Array, options?: WriteOptions): Promise<void>
   remove(path: string): Promise<void>
-  watch?(onChange: () => void): () => void
+  watch?(onEvent: (kind: string) => void): () => void
 }
 
 /** A file that is written only once exists already. */
@@ -277,7 +277,7 @@ export class FileTransport implements SyncTransport {
     }
   }
 
-  watch(onChange: () => void): () => void {
-    return this.files.watch?.(onChange) ?? (() => {})
+  watch(onEvent: (kind: string) => void): () => void {
+    return this.files.watch?.(() => onEvent('doc')) ?? (() => {})
   }
 }

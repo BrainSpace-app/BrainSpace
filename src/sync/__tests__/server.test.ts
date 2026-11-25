@@ -6,7 +6,7 @@ import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { createVault, EncryptedCodec, readKeyPair, recoveryKey, unlockVault } from '../crypto'
 import { SyncEngine } from '../engine'
-import { account, changeAccountPassword, endSession, identities, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unshare, type Tokens } from '../server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unblockUser, unshare, type Tokens } from '../server'
 import { sha256, type SyncMedia } from '../transport'
 import { available, fillInSignIn, startTestServer, type TestServer } from './serverHarness'
 
@@ -258,6 +258,70 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await expect(account(new ServerClient({ url, tokens: first, onTokens: () => {} }))).rejects.toBeInstanceOf(SignedOutError)
   })
 
+  it('invites another user: they get nothing until they accept, then the deck; they can decline or be blocked', async () => {
+    const ada = await device('i-ada', 'ada')
+    const bob = await device('i-bob', 'bob')
+    await settle(ada, bob)
+    const deck = ada.service.createDeck('Invited')
+    ada.service.addCard({ deckId: deck.id, front: 'secret card', back: 'x', tags: '' })
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+
+    // shared as an invitation: bob is invited, but gets neither updates nor keys
+    await share(ada.client, ada.codec, doc, 'bob', 'write', undefined, true)
+    expect(await members(ada.client, doc)).toEqual([
+      { name: 'ada', role: 'owner', state: 'member' },
+      { name: 'bob', role: 'write', state: 'invited' }
+    ])
+    const invite = await invitations(bob.client)
+    expect(invite.length).toBe(1)
+    expect(invite[0].doc).toBe(doc)
+    expect(invite[0].owner).toBe('ada')
+    expect(invite[0].role).toBe('write')
+    expect(typeof invite[0].invitedAt).toBe('number')
+    await bob.sync()
+    expect(names(bob)).not.toContain('Invited')
+    const raw = await ada.client.call('GET', `/docs/${doc}/updates?after=0`)
+    expect(raw.status).toBe(200)
+    const blob = new Uint8Array(await raw.arrayBuffer())
+    // bob cannot open the update: he has no key for the document
+    expect(await bob.codec.open(doc, 'update', blob.subarray(12, 12 + new DataView(blob.buffer).getUint32(8)))).toBeNull()
+
+    // accepting gives him the deck at the next sync
+    await acceptInvitation(bob.client, 'ada', doc)
+    expect(await invitations(bob.client)).toEqual([])
+    await bob.sync()
+    expect(fronts(bob, 'Invited')).toEqual(['secret card'])
+    expect(await members(ada.client, doc)).toContainEqual({ name: 'bob', role: 'write', state: 'member' })
+
+    // a declined invitation gives nothing either
+    const second = ada.service.createDeck('Declined')
+    ada.service.addCard({ deckId: second.id, front: 'no', back: 'x', tags: '' })
+    await ada.sync()
+    const doc2 = ada.engine.deckDoc(second.id)!
+    await share(ada.client, ada.codec, doc2, 'bob', 'read', undefined, true)
+    await declineInvitation(bob.client, 'ada', doc2)
+    await bob.sync()
+    expect(names(bob)).not.toContain('Declined')
+
+    // the one who is blocked gets the same answer as for an unknown name when they look up or invite the blocker,
+    // and their open invitations to the blocker are removed
+    const eve = await device('i-eve', 'eve')
+    const eves = eve.service.createDeck('Eves own')
+    await eve.sync()
+    const docEve = eve.engine.deckDoc(eves.id)!
+    await share(eve.client, eve.codec, docEve, 'bob', 'read', undefined, true)
+    expect((await invitations(bob.client)).map((i) => i.owner)).toEqual(['eve'])
+    await blockUser(bob.client, 'eve')
+    expect(await blockedUsers(bob.client)).toEqual(['eve'])
+    expect(await invitations(bob.client)).toEqual([])
+    await expect(lookUp(eve.client, 'bob')).rejects.toThrow(/no user "bob"/)
+    await expect(share(eve.client, eve.codec, docEve, 'bob', 'read', undefined, true)).rejects.toThrow(/no user "bob"/)
+    await unblockUser(bob.client, 'eve')
+    expect(await blockedUsers(bob.client)).toEqual([])
+    expect((await lookUp(eve.client, 'bob')).name).toBe('bob')
+  })
+
   it('checks an image’s hash after decrypting: forged bytes are discarded, the own copy goes under a new id', async () => {
     const ada = await device('g-ada', 'ada')
     const bob = await device('g-bob', 'bob')
@@ -305,7 +369,9 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await settle(a, b)
     let stop = (): void => {}
     const changed = new Promise<void>((resolve) => {
-      stop = b.transport.watch(resolve)
+      stop = b.transport.watch((kind) => {
+        if (kind === 'doc') resolve()
+      })
     })
     await new Promise((resolve) => setTimeout(resolve, 200))
     a.service.addCard({ deckId: a.service.decks()[0].id, front: 'live', back: 'x', tags: '' })

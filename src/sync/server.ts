@@ -515,8 +515,8 @@ export class ServerTransport implements SyncTransport {
     this.corruptHashes.delete(`${doc}/${hash}`)
   }
 
-  /** Listens to the server's events; `onChange` is called when a document of the user changed. */
-  watch(onChange: () => void): () => void {
+  /** Listens to the server's events; `onEvent` is called with each event's kind (`doc`, `presence`, `invitations`). */
+  watch(onEvent: (kind: string) => void): () => void {
     const stop = new AbortController()
     const listen = async (): Promise<void> => {
       for (let wait = 1000; !stop.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
@@ -527,9 +527,17 @@ export class ServerTransport implements SyncTransport {
           const response = await this.client.call('GET', `/events?ticket=${encodeURIComponent(ticket?.ticket ?? '')}`, { signal: stop.signal, noAuth: true })
           const reader = response.ok ? response.body?.getReader() : undefined
           const decoder = new TextDecoder()
+          let buffer = ''
           for (let chunk = await reader?.read(); chunk && !chunk.done; chunk = await reader!.read()) {
             wait = 1000
-            if (decoder.decode(chunk.value as Uint8Array, { stream: true }).includes('event: doc')) onChange()
+            buffer += decoder.decode(chunk.value as Uint8Array, { stream: true })
+            let at: number
+            while ((at = buffer.indexOf('\n\n')) >= 0) {
+              const raw = buffer.slice(0, at)
+              buffer = buffer.slice(at + 2)
+              const kind = /^event: (\S+)/m.exec(raw)?.[1]
+              if (kind) onEvent(kind)
+            }
           }
         } catch {
           // not reachable, or signed out: the regular sync says so
@@ -570,12 +578,13 @@ export async function lookUp(client: ServerClient, name: string): Promise<{ name
 /** Checks a public key the server gave for a user before anything is encrypted for it; throws when it is not trusted. */
 export type KeyCheck = (name: string, publicKey: string) => Promise<void>
 
-/** Shares a document: the user becomes a member and gets the document's keys, wrapped for their public key. */
-export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write', check?: KeyCheck): Promise<void> {
+/** Shares a document: the user becomes a member and gets the document's keys, wrapped for their public key. With `invite`, they are invited first and get nothing until they accept. */
+export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write', check?: KeyCheck, invite = false): Promise<void> {
   const user = await lookUp(client, name)
   await check?.(user.name, user.publicKey)
   const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: base64(await wrapForUser(user.publicKey, doc, id, raw)) })))
-  const response = await client.call('PUT', `/docs/${doc}/members/${encodeURIComponent(user.name)}`, { body: JSON.stringify({ role, keys }), headers: { 'Content-Type': 'application/json' } })
+  const response = await client.call('PUT', `/docs/${doc}/members/${encodeURIComponent(user.name)}${invite ? '?invite=1' : ''}`, { body: JSON.stringify({ role, keys }), headers: { 'Content-Type': 'application/json' } })
+  // 202: invited, they answer first; 204: member at once
   if (response.status === 404) throw noSyncUser(user.name)
   if (response.status === 409) throw new Error(`${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
   if (!response.ok) throw await problem(response)
@@ -599,3 +608,42 @@ export async function unshare(client: ServerClient, codec: EncryptedCodec, me: s
   await client.json('PUT', `/docs/${doc}/keys/${key.id}`, copies)
   codec.forget(doc)
 }
+
+// --- invitations and blocking (feature `collab`) ---
+
+/** A deck offered to this user who has not answered yet. */
+export interface Invitation {
+  doc: string
+  owner: string
+  role: 'read' | 'write' | 'owner'
+  /** Milliseconds since 1970. */
+  invitedAt: number
+}
+
+/** The decks offered to this user who has not answered yet, oldest first. */
+export const invitations = async (client: ServerClient): Promise<Invitation[]> => (await client.json<Invitation[]>('GET', '/invitations')) ?? []
+
+/** Accepts an invitation: the caller becomes a member and may read the deck's updates and keys now. */
+export const acceptInvitation = async (client: ServerClient, owner: string, doc: string): Promise<void> => {
+  const response = await client.call('POST', `/invitations/${encodeURIComponent(owner)}/${encodeURIComponent(doc)}/accept`)
+  if (response.status === 409) throw new Error('You already have a deck of your own with the same contents (e.g. from the same deck file), so you cannot take this one. The invitation stays.')
+  if (!response.ok && response.status !== 404) throw await problem(response)
+}
+
+/** Declines an invitation; the caller's copies of the deck's keys are removed. */
+export const declineInvitation = async (client: ServerClient, owner: string, doc: string): Promise<void> => {
+  await client.json('POST', `/invitations/${encodeURIComponent(owner)}/${encodeURIComponent(doc)}/decline`, undefined, [404])
+}
+
+/** Blocks a user: to them, this account then answers like a name without one. */
+export const blockUser = async (client: ServerClient, name: string): Promise<void> => {
+  await client.json('PUT', `/users/me/blocked/${encodeURIComponent(name.trim())}`)
+}
+
+/** Lifts a block. */
+export const unblockUser = async (client: ServerClient, name: string): Promise<void> => {
+  await client.json('DELETE', `/users/me/blocked/${encodeURIComponent(name.trim())}`, undefined, [404])
+}
+
+/** The names this account blocked. */
+export const blockedUsers = async (client: ServerClient): Promise<string[]> => (await client.json<string[]>('GET', '/users/me/blocked')) ?? []

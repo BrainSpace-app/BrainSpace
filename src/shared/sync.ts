@@ -145,6 +145,15 @@ export interface SyncIdentities {
   identities: SyncIdentity[]
 }
 
+/** A deck offered to this account on the sync server, not answered yet (feature `collab`). */
+export interface SyncInvitation {
+  doc: string
+  owner: string
+  role: SyncRole
+  /** Milliseconds since 1970. */
+  invitedAt: number
+}
+
 /** What the account's own decks hold on the sync server (feature `account`). */
 export interface SyncStorage {
   usedBytes: number
