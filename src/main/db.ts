@@ -1,7 +1,7 @@
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
-import { VARIANT_TYPES, type Variant, type VariantType } from '../shared/cardTypes'
+import { parseVariant, type Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { readMemory, type GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
@@ -99,19 +99,33 @@ export interface CardFields {
 }
 
 /** Stored as JSON, or NULL for none. */
-const variantsColumn = (variants: Variant[] | undefined): string | null => (variants?.length ? JSON.stringify(variants) : null)
+const variantsColumn = (variants: unknown[]): string | null => (variants.length ? JSON.stringify(variants) : null)
 
-function readVariants(json: string | null): Variant[] {
-  if (!json) return []
+/**
+ * The variants of a card's stored JSON that this version can read, and the entries it cannot (a type or shape
+ * written by another version, or damaged), which stay in the column as they are.
+ */
+function splitVariants(json: string | null): { known: Variant[]; unread: unknown[] } {
+  const known: Variant[] = []
+  const unread: unknown[] = []
+  if (!json) return { known, unread }
   try {
     const parsed = JSON.parse(json) as unknown
-    if (!Array.isArray(parsed)) return []
-    // a type this version does not know (written by another version) would crash the window
-    return parsed.filter((v) => VARIANT_TYPES.includes((v as { type?: unknown } | null)?.type as VariantType)) as Variant[]
+    if (!Array.isArray(parsed)) return { known, unread }
+    for (const entry of parsed) {
+      try {
+        known.push(parseVariant(entry))
+      } catch {
+        unread.push(entry)
+      }
+    }
   } catch {
-    return []
+    // not JSON: nothing to read, and nothing to keep
   }
+  return { known, unread }
 }
+
+const readVariants = (json: string | null): Variant[] => splitVariants(json).known
 
 const toCard = (row: CardRow): StoredCard => ({
   id: row.id,
@@ -768,7 +782,7 @@ export class Store {
       .prepare(
         `INSERT INTO cards (deck_id, front, back, tags, state, due, created_at, variants) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(fields.deckId, fields.front, fields.back, fields.tags, JSON.stringify(state), now, now, variantsColumn(fields.variants))
+      .run(fields.deckId, fields.front, fields.back, fields.tags, JSON.stringify(state), now, now, variantsColumn(fields.variants ?? []))
     return this.getCard(Number(lastInsertRowid))!
   }
 
@@ -777,11 +791,18 @@ export class Store {
     return row ? toCard(row) : null
   }
 
+  /** Replaces a card's variants; entries this version cannot read stay (another device's, or a newer version's). */
+  private setVariants(id: number, variants: Variant[]): void {
+    const row = this.db.prepare(`SELECT variants FROM cards WHERE id = ?`).get(id) as { variants: string | null } | undefined
+    const { unread } = splitVariants(row?.variants ?? null)
+    this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn([...variants, ...unread]), id)
+  }
+
   updateCard(id: number, fields: CardFields): void {
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, id)
-    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
+    if (fields.variants) this.setVariants(id, fields.variants)
   }
 
   /**
@@ -1494,7 +1515,7 @@ export class Store {
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, origin = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, origin, id)
-    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
+    if (fields.variants) this.setVariants(id, fields.variants)
   }
 
   setCardOrigin(id: number, origin: string): void {

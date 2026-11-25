@@ -1227,11 +1227,36 @@ describe('card types', () => {
     expect(() => service.setCardVariants(card.id, [{ type: 'typed', question: '', answer: '' }])).toThrow(/empty/)
   })
 
-  it('leaves out a stored variant of a type this version does not know', () => {
-    const card = service.addCard({ deckId: 1, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
-    const stored = JSON.stringify([{ type: 'plugin', plugin: 'demo-cardtype', kind: 'colour', data: {} }, quiz, null])
-    store.connection().prepare('UPDATE cards SET variants = ? WHERE id = ?').run(stored, card.id)
-    expect(service.getCard(card.id).variants).toEqual([quiz])
+  describe('a stored variant this version cannot read', () => {
+    const plugin = { type: 'plugin', plugin: 'demo-cardtype', kind: 'colour', data: {} }
+    const stored = (id: number): unknown[] => {
+      const row = store.connection().prepare('SELECT variants FROM cards WHERE id = ?').get(id) as { variants: string }
+      return JSON.parse(row.variants) as unknown[]
+    }
+    const withStored = (entries: unknown[]) => {
+      const card = service.addCard({ deckId: 1, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+      store.connection().prepare('UPDATE cards SET variants = ? WHERE id = ?').run(JSON.stringify(entries), card.id)
+      return card
+    }
+
+    it('is left out of the card: an unknown type, a known type of the wrong shape, an entry that is no object', () => {
+      const card = withStored([plugin, quiz, { type: 'choice', question: 'q' }, null])
+      expect(service.getCard(card.id).variants).toEqual([quiz])
+    })
+
+    it('stays stored when the card gets other variants, e.g. from AI', () => {
+      const card = withStored([plugin, quiz])
+      const cloze = { type: 'cloze' as const, text: 'The {{mitochondrion}} makes ATP.' }
+      expect(service.addCardVariants(card.id, [cloze])).toEqual([quiz, cloze])
+      expect(stored(card.id)).toEqual([quiz, cloze, plugin])
+    })
+
+    it('stays stored when all the variants are removed', () => {
+      const card = withStored([plugin, quiz])
+      service.setCardVariants(card.id, [])
+      expect(stored(card.id)).toEqual([plugin])
+      expect(service.getCard(card.id).variants).toEqual([])
+    })
   })
 
   it("adds AI's types to the ones a card has by then, keeping changes made meanwhile", () => {
