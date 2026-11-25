@@ -1434,6 +1434,18 @@ describe('subdecks become folders', () => {
     expect(service.decks().find((d) => d.id === again)).toMatchObject({ name: 'Term', parentId: null, folderPath: 'Term' })
   })
 
+  it('makes room for a subdeck that takes the name of a top-level deck converted later', async () => {
+    const notes = new Notes(join(dir, 'notes'))
+    const first = deckIn('First', null)
+    card(deckIn('Hallo', first))
+    const hallo = deckIn('Hallo', null)
+    card(deckIn('Test', hallo))
+    await service.foldersFromSubdecks(notes)
+    expect(service.hasSubdecks()).toBe(false)
+    expect(find('Hallo')).toMatchObject({ parentId: null, folderPath: 'First', total: 1 })
+    expect(find('Test')).toMatchObject({ parentId: null, folderPath: 'Hallo', total: 1 })
+  })
+
   it('reuses a folder of the same name, puts the folder where the deck was filed, and leaves decks without subdecks', async () => {
     const notes = new Notes(join(dir, 'notes'))
     notes.createFolder('', 'Study')

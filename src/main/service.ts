@@ -289,6 +289,8 @@ export class Service {
       return made
     }
 
+    // the renames that make room come first: a subdeck moving to the top may take the name of a deck that is converted later
+    const renames: (() => void)[] = []
     const changes: (() => void)[] = []
     let converted = 0
     const convert = async (deck: DeckRow, parent: string): Promise<void> => {
@@ -296,8 +298,7 @@ export class Service {
       progress({ phase: 'folders', done: ++converted, total })
       // let the window draw the progress between folders
       await new Promise((resolve) => setTimeout(resolve, 0))
-      // out of the way first: a subdeck may take this name at the top
-      changes.push(() => this.store.renameDeck(deck.id, `${deck.name} (moving ${deck.id})`))
+      renames.push(() => this.store.renameDeck(deck.id, `${deck.name} (moving ${deck.id})`))
       if (own.get(deck.id)) {
         const name = freeName(`Default (${deck.name})`, deck.name)
         placed[deck.id] = folder
@@ -326,6 +327,7 @@ export class Service {
     for (const deck of tops) await convert(deck, placed[deck.id] ?? '')
     progress({ phase: 'decks', done: 0, total: 1 })
     this.store.transaction(() => {
+      for (const rename of renames) rename()
       for (const change of changes) change()
       this.setSetting('deckFolders', placed)
     })
