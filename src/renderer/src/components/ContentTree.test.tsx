@@ -71,6 +71,7 @@ beforeEach(() => {
   const api: Partial<BrainSpaceApi> = {
     noteTree: () => Promise.resolve(tree('')),
     readNote: (path) => Promise.resolve(files.get(path)!),
+    noteDates: () => Promise.resolve({ created: Date.UTC(2026, 10, 12, 9), modified: Date.UTC(2026, 10, 20, 14) }),
     writeNote: (path, text) => Promise.resolve(void files.set(path, text)),
     createNote: (folder, name) => {
       const path = join(folder, name + NOTE_EXTENSION)
@@ -465,5 +466,13 @@ describe('Note integration with ContentTree', () => {
     act(() => editorOf().contentDOM.blur())
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
     expect(host.querySelector('img[alt]')?.getAttribute('src')).toBe('http://media/notes/Spanish/attachments/pasted.png')
+  })
+
+  it('shows when a note was created and last changed', async () => {
+    act(() => {
+      root.render(<Note path="Neuroscience/Lectures/Week 1.md" name="Week 1" notify={vi.fn()} onOpenNote={vi.fn()} />)
+    })
+    await settle()
+    expect(host.textContent).toMatch(/Created .*2026 · Last changed .*2026/)
   })
 })
