@@ -1257,6 +1257,7 @@ export function SpaceView({
             <div className={styles.folderHead}>
               <span className="muted small">{listed(inner.children, here)}</span>
               <span className={styles.folderActions}>
+                {studyButton(inner)}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon-xs" aria-label={`New in ${inner.entry.name}`} title="New deck, folder or note in it" onPointerDown={notePoint}>

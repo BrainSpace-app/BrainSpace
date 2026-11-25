@@ -121,7 +121,7 @@ const settle = (): Promise<void> =>
   })
 
 /** Shows the folder page with its space kept in a variable, as App keeps it in the settings. */
-async function withSpace(start: Space | null, all = decks) {
+async function withSpace(start: Space | null, all = decks, extra: Partial<Parameters<typeof FolderPage>[0]> = {}) {
   let space = start
   const render = (): void =>
     act(() =>
@@ -143,6 +143,7 @@ async function withSpace(start: Space | null, all = decks) {
             space = update(space)
             render()
           }}
+          {...extra}
         />
       )
     )
@@ -1074,4 +1075,16 @@ describe('a folder as a whole', () => {
     act(() => button('Save').click())
     expect(onDescription).toHaveBeenCalledWith('Spanish, term 2')
   })
+})
+
+it('studies the decks of a folder module from a small button at its top', async () => {
+  const onStudyFolder = vi.fn()
+  const verbs = { ...decks[0], id: 3, name: 'Verbs', folderPath: 'Spanish/Week 1', total: 2 }
+  await withSpace(
+    { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] },
+    [...decks, verbs],
+    { onStudyFolder }
+  )
+  act(() => button('Study Week 1 (4)').click())
+  expect(onStudyFolder).toHaveBeenCalledWith('Spanish/Week 1', [3])
 })

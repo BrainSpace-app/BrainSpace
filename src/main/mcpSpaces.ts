@@ -3,7 +3,7 @@ import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import type { ExternalChange } from '../shared/api'
-import { contentTree, findFolderNode } from '../shared/folders'
+import { contentTree, findFolderNode, readFolderDescriptions, relocateDescriptions } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import {
   DEFAULT_SPACE_DEFAULTS,
@@ -38,6 +38,7 @@ export interface NotesAccess {
 const SPACES = 'spaces'
 const FAVORITES = 'favoriteSpaces'
 const DEFAULTS = 'spaceDefaults'
+const DESCRIPTIONS = 'folderDescriptions'
 
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
@@ -90,6 +91,11 @@ export function registerSpaceTools(
     changed({ summary })
     return describeSpace(path, next)
   }
+  const descriptions = (): Record<string, string> => readFolderDescriptions(service.settings()[DESCRIPTIONS])
+  const describeFolder = (path: string, text: string): void => {
+    const { [path]: _old, ...rest } = descriptions()
+    service.setSetting(DESCRIPTIONS, text.trim() ? { ...rest, [path]: text.trim() } : rest)
+  }
   const tree = () => contentTree(service.decks(), access.notes().tree())
   const folderExists = (path: string): boolean => path !== '' && findFolderNode(tree(), path) !== undefined
   const onDisk = (path: string): boolean => existsSync(access.notes().absolute(path))
@@ -118,6 +124,7 @@ export function registerSpaceTools(
     color: space.color,
     pattern: space.pattern,
     favorite: favorites().includes(path),
+    description: descriptions()[path] ?? '',
     groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map(describeModule) }))
   })
 
@@ -403,6 +410,7 @@ export function registerSpaceTools(
   const relocate = (from: string, to: string | null): void => {
     service.relocateDeckFolders(from, to)
     saveSpaces(relocateSpaces(spaces(), from, to))
+    service.setSetting(DESCRIPTIONS, relocateDescriptions(descriptions(), from, to))
     const moved = favorites().flatMap((f) => (!isWithin(f, from) ? [f] : to === null ? [] : [movedPath(f, from, to)]))
     service.setSetting(FAVORITES, moved)
   }
@@ -421,7 +429,7 @@ export function registerSpaceTools(
         n.kind === 'deck'
           ? { kind: 'deck', deck_id: n.deck.id, name: n.deck.name }
           : n.kind === 'folder'
-            ? { kind: 'folder', path: n.entry.path, name: n.entry.name, space: spaces()[n.entry.path] !== undefined, children: n.children.map(plain) }
+            ? { kind: 'folder', path: n.entry.path, name: n.entry.name, description: descriptions()[n.entry.path] ?? '', space: spaces()[n.entry.path] !== undefined, children: n.children.map(plain) }
             : { kind: 'note', path: n.entry.path, name: n.entry.name }
       return text(tree().map(plain))
     }
@@ -468,11 +476,30 @@ export function registerSpaceTools(
 
   server.registerTool(
     'create_folder',
-    { description: 'Create a folder, inside another one or at the top level. Returns its path; make it a space with create_space.', inputSchema: { parent: folderPath, name: z.string().min(1) } },
-    ({ parent, name }) => {
+    {
+      description: 'Create a folder, inside another one or at the top level, with a description of what it is about if you like. Returns its path; make it a space with create_space.',
+      inputSchema: { parent: folderPath, name: z.string().min(1), description: z.string().max(5000).optional() }
+    },
+    ({ parent, name, description: about }) => {
       const made = access.notes().createFolder(parent, name)
+      if (about) describeFolder(made, about)
       changed({ summary: `Created the folder "${made}"` })
       return text({ path: made })
+    }
+  )
+
+  server.registerTool(
+    'set_folder_description',
+    {
+      description: "What a folder is about, shown under its name on its page (and on its space). An empty text removes it. get_space and list_notes show it.",
+      inputSchema: { path: z.string().min(1).describe('A folder of the notes folder'), description: z.string().max(5000) },
+      annotations: { idempotentHint: true }
+    },
+    ({ path: p, description: about }) => {
+      if (!folderExists(p)) throw new Error(`There is no folder "${p}"`)
+      describeFolder(p, about)
+      changed({ summary: `Changed the description of "${p}"` })
+      return text({ path: p, description: about.trim() })
     }
   )
 
