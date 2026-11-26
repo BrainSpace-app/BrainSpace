@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { GraphCard } from '../cardGraph'
-import { EmbeddingCache, embedCards, embeddingText, passageHash, type Embedder } from '../embeddings'
+import { EmbeddingCache, embedCards, embeddingText, hashOf, passageHash, type Embedder } from '../embeddings'
 
 let dir: string
 let cache: EmbeddingCache
@@ -168,6 +168,13 @@ describe('passage embeddings', () => {
     expect(cache.passageCount()).toBe(0)
   })
 
+  it('forgets only those of methods no plug-in has when the notes are not known', () => {
+    cache.putPassages('m', [{ hash: passageHash('a'), vector: vector(1) }])
+    cache.putPassages('removed', [{ hash: passageHash('a'), vector: vector(2) }])
+    expect(cache.prunePassages(null, ['m'])).toBe(1)
+    expect(cache.passages('m').size).toBe(1)
+  })
+
   it('reads all card embeddings of a method at once, with their hashes', () => {
     cache.put('m', [
       { id: 1, hash: 'a', vector: vector(1) },
@@ -180,5 +187,22 @@ describe('passage embeddings', () => {
         [2, { hash: 'b', vector: vector(2) }]
       ])
     )
+  })
+})
+
+describe('embedding cards while search embeds them too', () => {
+  it('does not embed again a card the cache got meanwhile', async () => {
+    const cards = Array.from({ length: 100 }, (_, i) => card(i + 1, `card ${i}`))
+    let calls = 0
+    const embedder: Embedder = {
+      embed: (method, texts) => {
+        // after the first batch, another embedder (search) puts all the other cards into the cache
+        if (++calls === 1) cache.put(method, cards.slice(64).map((c) => ({ id: c.id, hash: hashOf(method, embeddingText(c)), vector: Float32Array.from([1, 0]) })))
+        return Promise.resolve(texts.map(() => Float32Array.from([1, 0])))
+      }
+    }
+    const result = await embedCards(cards, 'm', embedder, cache)
+    expect(calls).toBe(1)
+    expect(result.size).toBe(100)
   })
 })

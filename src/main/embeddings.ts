@@ -102,13 +102,16 @@ export class EmbeddingCache {
   }
 
   /**
-   * Forgets the passage embeddings no note has any more and those of methods no installed plug-in has; how many.
-   * Card embeddings stay, as `prune` leaves passages alone.
+   * Forgets the passage embeddings of methods no installed plug-in has and, unless `hashes` is null, those no note has
+   * any more; how many. Card embeddings stay, as `prune` leaves passages alone.
    */
-  prunePassages(hashes: Iterable<string>, methods: readonly string[]): number {
+  prunePassages(hashes: Iterable<string> | null, methods: readonly string[]): number {
     const { changes } = this.db
-      .prepare(`DELETE FROM passage_embeddings WHERE hash NOT IN (SELECT value FROM json_each(?)) OR method NOT IN (SELECT value FROM json_each(?))`)
-      .run(JSON.stringify([...hashes]), JSON.stringify(methods))
+      .prepare(
+        `DELETE FROM passage_embeddings
+         WHERE (? IS NOT NULL AND hash NOT IN (SELECT value FROM json_each(?))) OR method NOT IN (SELECT value FROM json_each(?))`
+      )
+      .run(hashes === null ? null : 1, JSON.stringify(hashes ? [...hashes] : []), JSON.stringify(methods))
     if (changes >= COMPACT_AFTER) this.db.exec('VACUUM')
     return Number(changes)
   }
@@ -201,12 +204,17 @@ export async function embedCards(
   for (let i = 0; i < missing.length; i += BATCH) {
     // stopped between batches when a newer request came (what is embedded so far is kept)
     signal?.throwIfAborted()
-    const batch = missing.slice(i, i + BATCH)
-    const vectors = (await untilAborted(embedder.embed(method, batch.map((item) => item.text)), signal)).map(normalized)
-    const made = batch.map((item, k) => ({ id: item.id, hash: item.hash, vector: vectors[k] }))
-    cache.put(method, made)
-    for (const m of made) result.set(m.id, m.vector)
-    onProgress?.({ done: items.length - missing.length + i + batch.length, total: items.length })
+    // search embeds cards with the same plug-in in the background: those it made meanwhile are not made again
+    const madeMeanwhile = cache.get(method, missing.slice(i, i + BATCH))
+    for (const [id, vector] of madeMeanwhile) result.set(id, vector)
+    const batch = missing.slice(i, i + BATCH).filter((item) => !madeMeanwhile.has(item.id))
+    if (batch.length) {
+      const vectors = (await untilAborted(embedder.embed(method, batch.map((item) => item.text)), signal)).map(normalized)
+      const made = batch.map((item, k) => ({ id: item.id, hash: item.hash, vector: vectors[k] }))
+      cache.put(method, made)
+      for (const m of made) result.set(m.id, m.vector)
+    }
+    onProgress?.({ done: items.length - missing.length + Math.min(i + BATCH, missing.length), total: items.length })
   }
   return result
 }
