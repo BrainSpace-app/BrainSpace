@@ -162,8 +162,8 @@ export class Notes {
 
   rename(path: string, name: string): string {
     const from = this.absolute(path)
-    const isNote = statSync(from).isFile()
-    const fileName = checkName(name) + (isNote ? NOTE_EXTENSION : '')
+    const extension = statSync(from).isFile() ? (/\.[^./]+$/.exec(path)?.[0] ?? '') : ''
+    const fileName = checkName(name) + extension
     const folder = parentPath(path)
     const next = folder ? `${folder}/${fileName}` : fileName
     if (next === path) return path

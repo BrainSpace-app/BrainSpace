@@ -146,17 +146,25 @@ export function startMediaServer(media: MediaStore, noteFile?: (path: string) =>
     if (first === token && rest[0] === 'plugin' && rest.length >= 3) return pluginRoute(req, res, rest, plugins)
     if (first === token && rest.length === 1 && rest[0] === 'notes-upload') return uploadNote(req, res, noteUpload)
     let file: string | null = null
+    let contentType: string | null = null
     try {
       if (first === token && rest.length === 1) file = media.path(decodeURIComponent(rest[0]))
       // only the images of the notes folder, never the notes themselves
       if (first === token && rest.length >= 2 && rest[0] === 'notes' && noteFile && TYPES[extname(rest.at(-1)!).toLowerCase()])
         file = noteFile(rest.slice(1).map(decodeURIComponent).join('/'))
+      // PDFs inside the notes / spaces folder, for the built-in PDF viewer
+      if (first === token && rest.length >= 2 && rest[0] === 'pdfs' && noteFile && extname(rest.at(-1)!).toLowerCase() === '.pdf') {
+        file = noteFile(rest.slice(1).map(decodeURIComponent).join('/'))
+        contentType = 'application/pdf'
+      }
     } catch {
       // malformed escape sequence, or a path outside the notes folder
     }
     if (req.method !== 'GET' || !file || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end()
+    const size = statSync(file).size
     res.writeHead(200, {
-      'Content-Type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'Content-Type': contentType ?? TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'Content-Length': size,
       'Cache-Control': 'private, max-age=3600'
     })
     createReadStream(file).pipe(res)

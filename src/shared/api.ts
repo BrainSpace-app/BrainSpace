@@ -1,6 +1,7 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
+import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, PdfMatch } from './pdfs'
 import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
@@ -16,6 +17,8 @@ export const setMediaBase = (base: string): void => {
 export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURIComponent(name)}`
 /** An image in the notes folder, by its path there. */
 export const noteFileUrl = (path: string): string => `${mediaBase}/notes/${path.split('/').map(encodeURIComponent).join('/')}`
+/** A PDF in the notes / spaces folder, by its path there. */
+export const pdfFileUrl = (path: string): string => `${mediaBase}/pdfs/${path.split('/').map(encodeURIComponent).join('/')}`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
 
@@ -590,6 +593,15 @@ export interface BrainSpaceApi {
   restoreNote(token: number): Promise<string>
   /** Shows a note or folder in Finder (Explorer, the file manager). */
   revealNote(path: string): Promise<void>
+  /** All `.pdf` files in the notes / spaces folder (or a subfolder of it). */
+  pdfList(folder?: string): Promise<PdfFile[]>
+  /** Asks for one or more PDF files and copies them into `folder` ('' for top level). Returns their paths. */
+  importPdfs(folder: string): Promise<string[]>
+  pdfAnnotations(path: string): Promise<PdfAnnotation[]>
+  addPdfAnnotation(path: string, input: PdfAnnotationInput): Promise<PdfAnnotation>
+  updatePdfAnnotation(path: string, id: string, patch: PdfAnnotationPatch): Promise<PdfAnnotation>
+  deletePdfAnnotation(path: string, id: string): Promise<void>
+  searchPdfs(query: string): Promise<PdfMatch[]>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   /** The favorite spaces, for the Spaces menu of the menu bar. */
   setMenuSpaces(spaces: { path: string; name: string; favorite?: boolean }[]): Promise<void>
