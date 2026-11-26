@@ -40,4 +40,4 @@ system (#9).
 ## Out of scope
 
 - A general plug-in manager, and plug-ins that change other parts of the app (#9).
-- Images (CLIP), and using embeddings for anything but the card graph.
+- Images (CLIP). Search by meaning for assistants uses the same embeddings: see specs/semantic-search.md.

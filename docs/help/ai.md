@@ -20,6 +20,8 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 | `delete_deck` | Deletes a deck with its subdecks and cards. Can be undone. |
 | `list_cards` | Lists all cards of a deck (with subdecks) or of all decks, page by page. |
 | `search_cards` | Finds cards by text or tag. |
+| `find_material` | Finds your cards and passages of your notes on a topic, by meaning and by words, best first. |
+| `read_note` | Reads a note, or some of its lines with their numbers, e.g. around a passage `find_material` found. |
 | `add_cards` | Adds cards to a deck, with their [card types](help:card-types), and creates the deck if needed. Duplicates are skipped. |
 | `add_image` | Stores an image from a web address, a file on this computer, or base64, to show on cards. |
 | `get_card` | Shows one card. |
@@ -41,6 +43,12 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 When an assistant connects, BrainSpace tells it how cards can be designed: headings, highlights, colors,
 tables, foldable hints, formulas and code. Cards written by an assistant may only use the formatting the card
 editor knows. Anything else is removed.
+
+`find_material` finds what you learned even when you ask in other words or another language than your cards: "Wie
+lernt ein Netz?" finds the cards on backpropagation. It searches by meaning with the **Meaning** plug-in, once its
+model is downloaded from the card graph's **Compare by** menu; without it, it searches by words. It never downloads
+the model itself. The first search after the plug-in has been idle can take a few seconds while the model loads; until
+then, and while the cards and notes are being prepared in the background, it searches by words and says so.
 
 Changes made by an assistant show up in the BrainSpace window right away, with a note at the bottom that says
 what changed and an **Undo** where it can be undone.
@@ -100,6 +108,8 @@ installed on your computer.
 - Every request needs the token. The setups you copy contain it, so keep them to yourself.
 - An assistant can change and delete cards. Deleting, moving and suspending can be undone, so you can ask it
   to take a change back.
+- An assistant can read your notes and search them with your cards. The search itself runs on this computer, but
+  what the assistant finds and reads goes to the assistant's provider, as everything it reads does.
 
 ## Dialog mode
 

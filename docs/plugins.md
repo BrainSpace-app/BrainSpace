@@ -51,7 +51,7 @@ address and token of an internal MCP server. Section 5 says what this allowlist 
 | `study.judgeTypedAnswer`, `cards.suggestVariants` | script | AI help for typed answers and card types |
 | `import.format`, `export.format` | script | file formats, offered in menus and Settings › Your data |
 | `mcp.tool` | script | extra tools on the external MCP server and the internal one |
-| `graph.method` | script | embeddings for the card graph (the older protocol) |
+| `graph.method` | script | embeddings for the card graph and for `find_material`'s search by meaning (the older protocol) |
 
 A window module may only register for points it declared in `extends`; anything else makes the load fail.
 
