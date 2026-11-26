@@ -977,8 +977,16 @@ export class SyncController {
   // --- invitations and blocking (feature `collab`) ---
 
   /** The decks offered to this account who have not answered yet, oldest first. */
+  /** The decks offered to this account, with the deck's name opened when the inviting app sent it along. */
   async serverInvitations(): Promise<SyncInvitation[]> {
-    return invitations((await this.serverSide()).client)
+    const side = await this.serverSide()
+    return Promise.all(
+      (await invitations(side.client)).map(async ({ doc, deckName, ...rest }) => ({
+        ...rest,
+        doc,
+        deckName: deckName ? await side.codec.openName(doc, fromBase64(deckName)) : null
+      }))
+    )
   }
 
   /** Accepts an invitation; the deck comes with the next sync. */
@@ -1036,10 +1044,12 @@ export class SyncController {
     if (typeof found === 'string') throw new Error(found)
     // what is here goes to the server first, so the other user gets all of it
     await this.now(['server'])
+    // the deck's name goes with the invitation, wrapped for the one invited
+    const deckName = this.deps.store.listDecks().find((d) => d.id === deckId)?.name
     await share(found.side.client, found.side.codec, found.doc, name, role, async (user, publicKey) => {
       if ((await fingerprint(publicKey)) !== confirmed) throw new Error(`The sync server gave another key for ${user} than the one shown. Look them up again.`)
       this.pin(user, publicKey)
-    }, invite)
+    }, invite, deckName)
     return this.shareInfo(deckId)
   }
 
@@ -1068,7 +1078,8 @@ export class SyncController {
     if (typeof found === 'string') throw new Error(found)
     const list = await members(found.side.client, found.doc)
     if (list.find((m) => m.name === found.side.user)?.role !== 'owner') throw new Error('Only the owner of a deck can give it away.')
-    await offerOwnership(found.side.client, found.doc, name)
+    const deckName = this.deps.store.listDecks().find((d) => d.id === deckId)?.name
+    await offerOwnership(found.side.client, found.doc, name, deckName)
     return this.shareInfo(deckId)
   }
 

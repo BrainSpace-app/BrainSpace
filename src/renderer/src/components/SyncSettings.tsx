@@ -660,7 +660,7 @@ function Invitations({ status, notify }: { status: SyncPlaceStatus; notify: Noti
           {list.map((i) => (
             <li key={`${i.owner}/${i.doc}`} className={styles.session}>
               <span className={styles.sessionInfo}>
-                <span>A deck from {i.owner}</span>
+                <span>{i.deckName ? `“${i.deckName}” from ${i.owner}` : `A deck from ${i.owner}`}</span>
                 <span className="muted small">
                   {role(i.role)}, offered {when(new Date(i.invitedAt).toISOString())}
                 </span>
@@ -672,7 +672,7 @@ function Invitations({ status, notify }: { status: SyncPlaceStatus; notify: Noti
                   onClick={() =>
                     void run(async () => {
                       setList(await window.api.syncAcceptInvitation(i.owner, i.doc))
-                      notify(`Accepted the deck from ${i.owner}. It syncs now.`)
+                      notify(`Accepted ${i.deckName ? `“${i.deckName}” ` : 'the deck '}from ${i.owner}. It syncs now.`)
                     })
                   }
                 >

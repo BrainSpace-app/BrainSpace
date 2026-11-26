@@ -180,8 +180,8 @@ through a link the server mails), the providers linked to the account (unlink, u
 and the ones the server offers that are not linked yet (link). **Storage on the server** — how much your own decks
 hold there, of the quota when the server has one. **Account page** ("Manage account…") opens the server's own page
 for the account (`https://…/account`) in the browser: profile, devices, sign-in methods, storage and decks.
-**Invitations** — the decks other people offered you (see below): Accept, Decline, or Block the one who offered;
-below them, the names you blocked, with Unblock.
+**Invitations** — the decks other people offered you (see below): each with its name, when the one who offered sent
+it along, and Accept, Decline, or Block the one who offered; below them, the names you blocked, with Unblock.
 
 **Cloud storage and a server at once.** Setting up the server does not replace the folder or WebDAV sync, and the
 other way round: with both, both get all decks, cards, images, progress and reviews, and each has its own status,
@@ -254,8 +254,9 @@ use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they im
   another key (or key version) for a verified member, the list warns that it is not the verified key — compare the
   words again before sharing more.
 - With "Invite them first", the other person is invited and gets nothing yet: they see the deck under Settings ›
-  Sync server › Invitations — what they may do and when it was offered — and Accept, Decline or Block you there.
-  Until they accept, they are listed in the share dialog as "invited, not answered yet".
+  Sync server › Invitations — its name (sent along wrapped for their key, so the server cannot read it), what they
+  may do and when it was offered — and Accept, Decline or Block you there. Until they accept, they are listed in the
+  share dialog as "invited, not answered yet".
 - A deck someone else shares with you goes to your devices through the server only, not into a folder or WebDAV
   target that is not encrypted, where the cloud provider could read it.
 - "Can read" is enforced by the server: someone who can read the deck holds its keys too, so a server you do not

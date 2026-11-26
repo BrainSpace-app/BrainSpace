@@ -279,8 +279,8 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await ada.sync()
     const doc = ada.engine.deckDoc(deck.id)!
 
-    // shared as an invitation: bob is invited, but gets neither updates nor keys
-    await share(ada.client, ada.codec, doc, 'bob', 'write', undefined, true)
+    // shared as an invitation, with the deck's name wrapped for bob: bob is invited, but gets neither updates nor keys
+    await share(ada.client, ada.codec, doc, 'bob', 'write', undefined, true, 'Invited')
     expect(await members(ada.client, doc)).toEqual([
       { name: 'ada', role: 'owner', state: 'member' },
       { name: 'bob', role: 'write', state: 'invited' }
@@ -291,6 +291,9 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     expect(invite[0].owner).toBe('ada')
     expect(invite[0].role).toBe('write')
     expect(typeof invite[0].invitedAt).toBe('number')
+    // the invitation carries the deck's name, wrapped for bob's key: only his codec opens it
+    expect(invite[0].deckName).not.toBe('')
+    expect(await bob.codec.openName(doc, Uint8Array.from(Buffer.from(invite[0].deckName, 'base64')))).toBe('Invited')
     await bob.sync()
     expect(names(bob)).not.toContain('Invited')
     const raw = await ada.client.call('GET', `/docs/${doc}/updates?after=0`)
@@ -637,12 +640,14 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await expect(offerOwnership(ada.client, doc, 'eve')).rejects.toThrow(/must be a member who can edit/)
     await expect(offerOwnership(ada.client, doc, 'zoe')).rejects.toThrow(/no user "zoe"/)
 
-    await offerOwnership(ada.client, doc, 'bob')
+    await offerOwnership(ada.client, doc, 'bob', 'Handover')
     const invites = await invitations(bob.client)
     expect(invites.length).toBe(1)
     expect(invites[0].doc).toBe(doc)
     expect(invites[0].owner).toBe('ada')
     expect(invites[0].role).toBe('owner')
+    // the offer names the deck, wrapped for bob
+    expect(await bob.codec.openName(doc, Uint8Array.from(Buffer.from(invites[0].deckName, 'base64')))).toBe('Handover')
     // until bob accepts, ada is still the owner
     expect((await members(ada.client, doc)).find((m) => m.name === 'ada')?.role).toBe('owner')
 

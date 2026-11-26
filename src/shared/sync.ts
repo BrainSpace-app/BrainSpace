@@ -193,6 +193,8 @@ export interface SyncInvitation {
   role: SyncRole
   /** Milliseconds since 1970. */
   invitedAt: number
+  /** The deck's name, when the inviting app could wrap it for this account's key; null otherwise. */
+  deckName: string | null
 }
 
 /** What the account's own decks hold on the sync server (feature `account`). */

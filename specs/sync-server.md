@@ -68,7 +68,9 @@ App:
 - [ ] A top-level deck can be shared with another user of the server, to read or to edit, at once or as an invitation
       (`PUT /docs/{doc}/members/{name}?invite=1`: they are listed as `invited` and get neither keys nor updates until
       they accept under Settings › Sync server › Invitations, where they can also decline or block the one who
-      offered). They get the deck, its subdecks and images, and keep their own learning progress: progress and reviews
+      offered). The invitation carries the deck's name wrapped for the invited user's public key (feature
+      `invitation-name`), so the server never sees it and the invitation names the deck. They get the deck, its
+      subdecks and images, and keep their own learning progress: progress and reviews
       stay in their own `user` document and never enter a shared deck's document. The document's keys are wrapped for
       the other user's public key (ECDH P-256) on the sharing device; before that, the dialog shows that key as a short
       code and as eleven words to compare with the other person by phone or in person, and sharing sends the code that

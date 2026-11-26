@@ -1,4 +1,4 @@
-import { EncryptedCodec, fingerprint, wrapForUser, type KeyStore, type VaultStore } from './crypto'
+import { EncryptedCodec, fingerprint, wrapForUser, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
 
@@ -28,7 +28,8 @@ export const REQUIRED_FEATURES = [
   'collab',
   'presence',
   'write-limits',
-  'transfer-ownership'
+  'transfer-ownership',
+  'invitation-name'
 ]
 
 /** The required abilities the server does not list. */
@@ -644,12 +645,19 @@ export async function lookUp(client: ServerClient, name: string): Promise<{ name
 /** Checks a public key the server gave for a user before anything is encrypted for it; throws when it is not trusted. */
 export type KeyCheck = (name: string, publicKey: string) => Promise<void>
 
-/** Shares a document: the user becomes a member and gets the document's keys, wrapped for their public key. With `invite`, they are invited first and get nothing until they accept. */
-export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write', check?: KeyCheck, invite = false): Promise<void> {
+/**
+ * Shares a document: the user becomes a member and gets the document's keys, wrapped for their public key. With
+ * `invite`, they are invited first and get nothing until they accept; the invitation carries the deck's `deckName`,
+ * wrapped for their public key so the server cannot read it.
+ */
+export async function share(client: ServerClient, codec: EncryptedCodec, doc: string, name: string, role: 'read' | 'write', check?: KeyCheck, invite = false, deckName?: string): Promise<void> {
   const user = await lookUp(client, name)
   await check?.(user.name, user.publicKey)
   const keys = await Promise.all((await codec.rawKeys(doc)).map(async ({ id, raw }) => ({ id, wrapped: base64(await wrapForUser(user.publicKey, doc, id, raw)) })))
-  const response = await client.call('PUT', `/docs/${doc}/members/${encodeURIComponent(user.name)}${invite ? '?invite=1' : ''}`, { body: JSON.stringify({ role, keys }), headers: { 'Content-Type': 'application/json' } })
+  const response = await client.call('PUT', `/docs/${doc}/members/${encodeURIComponent(user.name)}${invite ? '?invite=1' : ''}`, {
+    body: JSON.stringify({ role, keys, ...(invite && deckName ? { deckName: base64(await wrapNameForUser(user.publicKey, doc, deckName)) } : {}) }),
+    headers: { 'Content-Type': 'application/json' }
+  })
   // 202: invited, they answer first; 204: member at once
   if (response.status === 404) throw noSyncUser(user.name)
   if (response.status === 409) throw new Error(`${user.name} already has this deck as their own (e.g. from the same deck file), so it cannot be shared with them.`)
@@ -660,9 +668,13 @@ export async function share(client: ServerClient, codec: EncryptedCodec, doc: st
  * Ends sharing with a user. They keep what they have fetched; so that they cannot read what comes after, the
  * document gets a new key, which the remaining members receive.
  */
-/** Offers the deck to a member with `write`; they become its owner when they accept the invitation (feature `transfer-ownership`). */
-export async function offerOwnership(client: ServerClient, doc: string, name: string): Promise<void> {
-  const response = await client.call('POST', `/docs/${doc}/owner`, { body: JSON.stringify({ name }), headers: { 'Content-Type': 'application/json' } })
+/** Offers the deck to a member with `write`; they become its owner when they accept the invitation (feature `transfer-ownership`), which carries the deck's `deckName` wrapped for their public key. */
+export async function offerOwnership(client: ServerClient, doc: string, name: string, deckName?: string): Promise<void> {
+  const wrapped = deckName ? await wrapNameForUser((await lookUp(client, name)).publicKey, doc, deckName) : null
+  const response = await client.call('POST', `/docs/${doc}/owner`, {
+    body: JSON.stringify({ name, ...(wrapped ? { deckName: base64(wrapped) } : {}) }),
+    headers: { 'Content-Type': 'application/json' }
+  })
   if (response.status === 404) throw noSyncUser(name)
   if (response.status === 409) throw new Error(`${name} must be a member who can edit before they can own the deck.`)
   if (!response.ok) throw await problem(response)
@@ -692,6 +704,8 @@ export interface Invitation {
   role: 'read' | 'write' | 'owner'
   /** Milliseconds since 1970. */
   invitedAt: number
+  /** The deck's name wrapped for this user's public key, base64; empty when the inviting app sent none. */
+  deckName: string
 }
 
 /** The decks offered to this user who has not answered yet, oldest first. */

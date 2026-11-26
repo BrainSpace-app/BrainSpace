@@ -310,14 +310,14 @@ const keyAad = (doc: string, id: string): Uint8Array => text.encode(`key|${doc}|
 const startsWith = (data: Uint8Array, magic: Uint8Array): boolean => data.length > magic.length && magic.every((b, i) => data[i] === b)
 
 /**
- * The key two parties agree on from one's private and the other's public key, bound to the document key it wraps
- * and, as in HPKE, to both public keys: the one made for this wrapping and the recipient's.
+ * The key two parties agree on from one's private and the other's public key, bound to what it protects and, as in
+ * HPKE, to both public keys: the one made for this wrapping and the recipient's.
  */
-async function agreed(privateKey: CryptoKey, publicKey: Uint8Array, doc: string, id: string, keys: { once: Uint8Array; recipient: Uint8Array }): Promise<CryptoKey> {
+async function agreed(privateKey: CryptoKey, publicKey: Uint8Array, aad: Uint8Array, keys: { once: Uint8Array; recipient: Uint8Array }): Promise<CryptoKey> {
   const theirs = await crypto.subtle.importKey('raw', own(publicKey), ECDH, false, [])
   const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: theirs }, privateKey, 256)
   const material = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey'])
-  const info = concat(keyAad(doc, id), keys.once, keys.recipient)
+  const info = concat(aad, keys.once, keys.recipient)
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: own(info) }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
 
@@ -329,7 +329,21 @@ export async function wrapForUser(publicKey: string, doc: string, id: string, ra
   const once = await crypto.subtle.generateKey(ECDH, true, ['deriveBits'])
   const point = new Uint8Array(await crypto.subtle.exportKey('raw', once.publicKey))
   const recipient = fromBase64(publicKey)
-  const sealed = await encrypt(await agreed(once.privateKey, recipient, doc, id, { once: point, recipient }), raw, keyAad(doc, id))
+  const sealed = await encrypt(await agreed(once.privateKey, recipient, keyAad(doc, id), { once: point, recipient }), raw, keyAad(doc, id))
+  return concat(SHARED_MAGIC, point, sealed.nonce, sealed.data)
+}
+
+const nameAad = (doc: string): Uint8Array => text.encode(`name|${doc}`)
+
+/**
+ * Wraps a deck's name for another user's public key, to go with an invitation: only their private key opens it, so
+ * the server that passes it on cannot read it. Like a wrapped document key, but bound to the name.
+ */
+export async function wrapNameForUser(publicKey: string, doc: string, name: string): Promise<Uint8Array> {
+  const once = await crypto.subtle.generateKey(ECDH, true, ['deriveBits'])
+  const point = new Uint8Array(await crypto.subtle.exportKey('raw', once.publicKey))
+  const recipient = fromBase64(publicKey)
+  const sealed = await encrypt(await agreed(once.privateKey, recipient, nameAad(doc), { once: point, recipient }), text.encode(name), nameAad(doc))
   return concat(SHARED_MAGIC, point, sealed.nonce, sealed.data)
 }
 
@@ -362,13 +376,27 @@ export class EncryptedCodec implements Codec {
       const point = blob.subarray(SHARED_MAGIC.length, SHARED_MAGIC.length + POINT_BYTES)
       const rest = blob.subarray(SHARED_MAGIC.length + POINT_BYTES)
       try {
-        const key = await agreed(this.keyPair.privateKey, point, doc, id, { once: point, recipient: fromBase64(this.keyPair.publicKey) })
+        const key = await agreed(this.keyPair.privateKey, point, keyAad(doc, id), { once: point, recipient: fromBase64(this.keyPair.publicKey) })
         return await decrypt(key, rest.subarray(0, NONCE_BYTES), rest.subarray(NONCE_BYTES), keyAad(doc, id))
       } catch {
         return null
       }
     }
     return null
+  }
+
+  /** The deck's name another user's app wrapped for this one with an invitation, or null when it cannot be opened. */
+  async openName(doc: string, blob: Uint8Array): Promise<string | null> {
+    if (!this.keyPair || !startsWith(blob, SHARED_MAGIC) || blob.length <= SHARED_MAGIC.length + POINT_BYTES + NONCE_BYTES) return null
+    const point = blob.subarray(SHARED_MAGIC.length, SHARED_MAGIC.length + POINT_BYTES)
+    const rest = blob.subarray(SHARED_MAGIC.length + POINT_BYTES)
+    try {
+      const key = await agreed(this.keyPair.privateKey, point, nameAad(doc), { once: point, recipient: fromBase64(this.keyPair.publicKey) })
+      const opened = await decrypt(key, rest.subarray(0, NONCE_BYTES), rest.subarray(NONCE_BYTES), nameAad(doc))
+      return opened ? new TextDecoder().decode(opened) : null
+    } catch {
+      return null
+    }
   }
 
   private async load(doc: string, id: string): Promise<DocKey | null> {
