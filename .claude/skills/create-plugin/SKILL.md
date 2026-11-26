@@ -94,4 +94,3 @@ use the `run` skill.
 - Add the plug-in to the plug-in lists in `README.md` and the first paragraph of `docs/plugins.md`.
 - Commit in small steps with Conventional Commits, for example `feat(plugins): add the <name> plug-in`.
 - For the pull request: describe everything the plug-in reads, writes, runs and sends (`CONTRIBUTING.md`).
-- Offer to run the `plugin-reviewer` agent on the new folder.
