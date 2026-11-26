@@ -1251,6 +1251,30 @@ describe('card types', () => {
       expect(stored(card.id)).toEqual([quiz, cloze, plugin])
     })
 
+    it('keeps its place when nothing else changed', () => {
+      const cloze = { type: 'cloze' as const, text: 'The {{mitochondrion}} makes ATP.' }
+      const card = withStored([quiz, plugin, cloze])
+      expect(service.addCardVariants(card.id, [cloze])).toEqual([quiz, cloze])
+      expect(stored(card.id)).toEqual([quiz, plugin, cloze])
+    })
+
+    it('does not include damaged entries, which the next change drops', () => {
+      const card = withStored([{ type: 'choice', question: 'q' }, quiz, null, plugin])
+      service.setCardVariants(card.id, [quiz])
+      expect(stored(card.id)).toEqual([quiz, plugin])
+      const damaged = withStored([{ type: 'choice', question: 'q' }])
+      service.setCardVariants(damaged.id, [])
+      expect(store.connection().prepare('SELECT variants FROM cards WHERE id = ?').get(damaged.id)).toEqual({ variants: null })
+    })
+
+    it('counts toward the most variants a card can have', () => {
+      const card = withStored([plugin])
+      const typed = Array.from({ length: 20 }, (_, i) => ({ type: 'typed' as const, question: '', answer: `answer ${i}` }))
+      expect(() => service.setCardVariants(card.id, typed)).toThrow(/at most 20/)
+      service.setCardVariants(card.id, typed.slice(0, 19))
+      expect(stored(card.id)).toHaveLength(20)
+    })
+
     it('stays stored when all the variants are removed', () => {
       const card = withStored([plugin, quiz])
       service.setCardVariants(card.id, [])

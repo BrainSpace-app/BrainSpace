@@ -18,7 +18,7 @@ import type {
   StudySession
 } from '../shared/api'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
-import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
+import { CARD_TYPE_SETTING, MAX_VARIANTS, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
@@ -394,7 +394,7 @@ export class Service {
     if (!card) return null
     const has = new Set(card.variants.map((v) => JSON.stringify(v)))
     const added = parseVariants(variants).filter((v) => !has.has(JSON.stringify(v)))
-    const all = parseVariants([...card.variants, ...added].slice(0, 20))
+    const all = parseVariants([...card.variants, ...added].slice(0, MAX_VARIANTS))
     this.store.updateCard(id, { deckId: card.deckId, front: card.front, back: card.back, tags: card.tags, variants: all })
     return all
   }

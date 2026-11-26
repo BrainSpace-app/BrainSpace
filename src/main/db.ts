@@ -1,7 +1,7 @@
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
-import { parseVariant, type Variant } from '../shared/cardTypes'
+import { MAX_VARIANTS, splitVariants, type Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { readMemory, type GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
@@ -101,31 +101,18 @@ export interface CardFields {
 /** Stored as JSON, or NULL for none. */
 const variantsColumn = (variants: unknown[]): string | null => (variants.length ? JSON.stringify(variants) : null)
 
-/**
- * The variants of a card's stored JSON that this version can read, and the entries it cannot (a type or shape
- * written by another version, or damaged), which stay in the column as they are.
- */
-function splitVariants(json: string | null): { known: Variant[]; unread: unknown[] } {
-  const known: Variant[] = []
-  const unread: unknown[] = []
-  if (!json) return { known, unread }
+/** A card's stored variants: those this version can read, the entries of a type it does not know, and how many entries are stored. */
+function storedVariants(json: string | null): { known: Variant[]; unread: unknown[]; size: number } {
+  let parsed: unknown
   try {
-    const parsed = JSON.parse(json) as unknown
-    if (!Array.isArray(parsed)) return { known, unread }
-    for (const entry of parsed) {
-      try {
-        known.push(parseVariant(entry))
-      } catch {
-        unread.push(entry)
-      }
-    }
+    parsed = json ? JSON.parse(json) : []
   } catch {
-    // not JSON: nothing to read, and nothing to keep
+    return { known: [], unread: [], size: 0 }
   }
-  return { known, unread }
+  return { ...splitVariants(parsed), size: Array.isArray(parsed) ? parsed.length : 0 }
 }
 
-const readVariants = (json: string | null): Variant[] => splitVariants(json).known
+const readVariants = (json: string | null): Variant[] => storedVariants(json).known
 
 const toCard = (row: CardRow): StoredCard => ({
   id: row.id,
@@ -791,10 +778,19 @@ export class Store {
     return row ? toCard(row) : null
   }
 
-  /** Replaces a card's variants; entries this version cannot read stay (another device's, or a newer version's). */
+  /**
+   * Replaces a card's variants. Entries of a type this version does not know stay, after the new ones: they are
+   * another device's or a newer version's. Nothing is written when the readable variants did not change and no
+   * damaged entry is left to drop.
+   */
   private setVariants(id: number, variants: Variant[]): void {
     const row = this.db.prepare(`SELECT variants FROM cards WHERE id = ?`).get(id) as { variants: string | null } | undefined
-    const { unread } = splitVariants(row?.variants ?? null)
+    const { known, unread, size } = storedVariants(row?.variants ?? null)
+    const damaged = size - known.length - unread.length
+    if (damaged === 0 && JSON.stringify(known) === JSON.stringify(variants)) return
+    if (variants.length + unread.length > MAX_VARIANTS) {
+      throw new Error(`A card can have at most ${MAX_VARIANTS} variants, and ${unread.length} stored on it that this version cannot show count too`)
+    }
     this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn([...variants, ...unread]), id)
   }
 
