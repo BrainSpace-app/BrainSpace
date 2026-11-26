@@ -289,6 +289,17 @@ describe('the embeddings of the material', () => {
     expect(asked).toEqual([])
   })
 
+  it('reach the notes after a start of the app when the only cards left are ones the plug-in fails on', async () => {
+    const model = fakeModel()
+    const bad: SearchCard = { id: 9, deckId: 1, front: 'BAD card', back: 'x' }
+    await embedCards(cards.map((c) => ({ ...c, tags: '' })), model.method, { embed: (_m, texts) => model.embed(texts) }, cache)
+    const picky: SearchEmbedder = { method: 'fake@1', embed: (texts) => (texts.some((t) => t.startsWith('BAD')) ? Promise.reject(new Error('cannot embed it')) : model.embed(texts)) }
+    // a new search, as after a start of the app: it does not know yet which text the plug-in fails on
+    await indexed({ cards: () => [...cards, bad], embedder: () => Promise.resolve(picky) })
+    expect(cache.passageCount()).toBe(2)
+    expect(cache.count()).toBe(4)
+  })
+
   it('try everything again when the plug-in fails as a whole', async () => {
     let broken = true
     const model = fakeModel()
