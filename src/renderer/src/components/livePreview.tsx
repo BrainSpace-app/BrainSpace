@@ -8,6 +8,8 @@ import { safeHref } from '../markdown'
 import { parsePdfRef } from '../../../shared/pdfs'
 import { openPdfReference } from '../pdfSession'
 import { Markdown } from './Markdown'
+
+type SyntaxNode = ReturnType<typeof syntaxTree>['topNode']
 import styles from '../css/MarkdownEditor.module.css'
 
 export const wikiLinks: MarkdownConfig = {
@@ -126,17 +128,24 @@ class Rule extends WidgetType {
   }
 }
 
+/** An image; with `pdfRef`, a crop of a PDF page that opens the page on a click. */
 class Image extends WidgetType {
-  constructor(readonly src: string, readonly alt: string) { super() }
-  eq(other: Image): boolean { return other.src === this.src && other.alt === this.alt }
+  constructor(readonly src: string, readonly alt: string, readonly pdfRef: string | null = null) { super() }
+  eq(other: Image): boolean { return other.src === this.src && other.alt === this.alt && other.pdfRef === this.pdfRef }
   toDOM(view: EditorView): HTMLElement {
     const image = document.createElement('img')
-    image.className = styles.image
+    image.className = this.pdfRef ? `${styles.image} ${styles.pdfImage}` : styles.image
     image.src = this.src
     image.alt = this.alt
+    if (this.pdfRef) {
+      image.dataset.pdfRef = this.pdfRef
+      image.title = `Open ${this.alt}`
+    }
     image.addEventListener('load', () => view.requestMeasure())
     return image
   }
+  // a crop's click goes to the editor's handler, which opens its page
+  ignoreEvent(): boolean { return !this.pdfRef }
 }
 
 class Table extends WidgetType {
@@ -163,15 +172,6 @@ class Table extends WidgetType {
 const bullet = Decoration.replace({ widget: new Bullet() })
 const rule = Decoration.replace({ widget: new Rule() })
 const hidden = Decoration.replace({})
-const captionLine = Decoration.line({ class: styles.captionLine })
-const IMAGE_LINE = /^\s*!\[[^\]]*\]\([^)]*\)\s*$/
-
-/** A link alone on the line right below an image is that image's caption, as a pasted PDF snippet writes it. */
-function isImageCaption(state: EditorState, from: number, to: number): boolean {
-  const line = state.doc.lineAt(from)
-  return line.number > 1 && line.text.trim() === state.sliceDoc(from, to) && IMAGE_LINE.test(state.doc.line(line.number - 1).text)
-}
-
 const headingLines = [1, 2, 3, 4, 5, 6].map((level) => Decoration.line({ class: styles[`h${level}`] }))
 
 /**
@@ -196,6 +196,12 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
       decorations.push(decoration.range(line.from))
       pos = line.to + 1
     }
+  }
+  const imageOf = (node: SyntaxNode): { src: string; alt: string } | null => {
+    const url = node.getChild('URL')
+    const src = url ? imageSrc(state.sliceDoc(url.from, url.to)) : ''
+    const marks = node.getChildren('LinkMark')
+    return src ? { src, alt: marks.length >= 2 ? state.sliceDoc(marks[0].to, marks[1].from) : '' } : null
   }
   const spaceAfter = (pos: number): number => (state.sliceDoc(pos, pos + 1) === ' ' ? pos + 1 : pos)
 
@@ -231,6 +237,14 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
         case 'Link': {
           const marks = node.getChildren('LinkMark')
           const url = node.getChild('URL')
+          const image = node.getChild('Image')
+          const pdfRef = url ? state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1') : ''
+          if (image && parsePdfRef(pdfRef)) {
+            const shown = imageOf(image)
+            if (!shown || touches(node.from, node.to)) return
+            decorations.push(Decoration.replace({ widget: new Image(shown.src, shown.alt, pdfRef) }).range(node.from, node.to))
+            return false
+          }
           if (marks.length < 2) return
           const textFrom = marks[0].to
           const textTo = marks[1].from
@@ -242,12 +256,9 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           return false
         }
         case 'Image': {
-          const url = node.getChild('URL')
-          const src = url ? imageSrc(state.sliceDoc(url.from, url.to)) : ''
-          if (!src || touches(node.from, node.to)) return false
-          const marks = node.getChildren('LinkMark')
-          const alt = marks.length >= 2 ? state.sliceDoc(marks[0].to, marks[1].from) : ''
-          decorations.push(Decoration.replace({ widget: new Image(src, alt) }).range(node.from, node.to))
+          const shown = imageOf(node)
+          if (!shown || touches(node.from, node.to)) return false
+          decorations.push(Decoration.replace({ widget: new Image(shown.src, shown.alt) }).range(node.from, node.to))
           return false
         }
         case 'URL': {
@@ -265,10 +276,8 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           const shownFrom = bar < 0 ? node.from + 2 : node.from + 3 + bar
           const active = touches(node.from, node.to)
           if (parsePdfRef(rawTarget)) {
-            const caption = isImageCaption(state, node.from, node.to)
-            if (caption) decorations.push(captionLine.range(state.doc.lineAt(node.from).from))
             mark(active ? node.from + 2 : shownFrom, node.to - 2, {
-              class: caption ? styles.pdfCaption : styles.pdfLink,
+              class: styles.pdfLink,
               attributes: { 'data-pdf-ref': rawTarget }
             })
           } else {

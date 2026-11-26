@@ -15,9 +15,6 @@ export interface PdfClipboardSnippet {
 
 let current: PdfClipboardSnippet | null = null
 
-export const formatSnippetPlainText = (quote: string, comment: string, wikiLink: string): string =>
-  pdfSnippetMarkdown({ image: null, quote, comment, link: wikiLink })
-
 export async function copyPdfSnippet(input: {
   pdfPath: string
   page: number
@@ -29,7 +26,7 @@ export async function copyPdfSnippet(input: {
   const label = pdfRefLabel(input.pdfPath, input.page)
   const ref = formatPdfRef(input.pdfPath, input.page, input.annotationId)
   const wikiLink = formatPdfWikiLink(input.pdfPath, input.page, input.annotationId, label)
-  const plainText = formatSnippetPlainText(input.quote, input.comment, wikiLink)
+  const plainText = pdfSnippetMarkdown({ path: input.pdfPath, page: input.page, annotationId: input.annotationId, image: null, quote: input.quote, comment: input.comment })
 
   const snippet: PdfClipboardSnippet = {
     pdfPath: input.pdfPath,

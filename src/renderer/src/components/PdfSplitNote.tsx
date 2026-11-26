@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { ExternalLinkIcon, FilePlus2Icon, XIcon } from 'lucide-react'
 import { noteFileUrl } from '../../../shared/api'
 import { allNotes, isWithin, linkedNote, noteName, parentPath, resolveNotePath, wordCount, type NoteFile } from '../../../shared/notes'
-import { formatPdfWikiLink, pdfName, pdfRefLabel, pdfSnippetMarkdown } from '../../../shared/pdfs'
+import { pdfName, pdfSnippetMarkdown } from '../../../shared/pdfs'
 import { safeHref } from '../markdown'
 import { notesChanged } from '../noteSession'
 import { errorMessage, type Notify } from '../util'
@@ -139,8 +139,7 @@ export const PdfSplitNote = forwardRef<
         await save(target, true)
         const existing = target === notePath && latest.current !== null ? latest.current : await window.api.readNote(target)
         const image = payload.image ? await window.api.saveNoteImage(target, 'image/png', payload.image.base64) : null
-        const link = formatPdfWikiLink(payload.pdfPath, payload.page, payload.annotationId, pdfRefLabel(payload.pdfPath, payload.page))
-        const block = pdfSnippetMarkdown({ image, quote: payload.quote, comment: payload.comment, link })
+        const block = pdfSnippetMarkdown({ path: payload.pdfPath, page: payload.page, annotationId: payload.annotationId, image, quote: payload.quote, comment: payload.comment })
         const sep = existing.trim().length === 0 ? '' : existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n'
         const next = `${existing}${sep}${block}\n`
         await window.api.writeNote(target, next)

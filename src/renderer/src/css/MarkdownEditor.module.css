@@ -42,6 +42,8 @@
 .done { color: var(--muted); text-decoration: line-through; }
 .rule { display: inline-block; width: 100%; height: 0; border-top: 1px solid var(--border); vertical-align: middle; }
 .image { display: block; max-width: 100%; max-height: 70vh; margin: 0.3rem 0; border-radius: 0.4rem; }
+.pdfImage { cursor: pointer; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 0.12s; }
+.pdfImage:hover { outline-color: var(--accent); }
 
 .link, .wikiLink { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 0.18em; cursor: pointer; }
 .pdfLink {
@@ -54,9 +56,6 @@
   font-weight: 500;
   cursor: pointer;
 }
-.captionLine { line-height: 1.4; }
-.pdfCaption { color: var(--muted); font-size: 0.8em; cursor: pointer; }
-.pdfCaption:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 0.18em; }
 .pdfLink:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .link :global(.tok-url) { color: inherit; }
 .inlineCode { padding: 0.1em 0.3em; border-radius: 0.3em; background: var(--code-bg); color: var(--code-text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; }

@@ -236,7 +236,7 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
                     image = (await latest.current.onImage(file)) ?? null
                   }
                   if (!v.dom.isConnected) return
-                  const insert = `${pdfSnippetMarkdown({ image, quote: pdfSnippet.quote, comment: pdfSnippet.comment, link: pdfSnippet.wikiLink })}\n`
+                  const insert = `${pdfSnippetMarkdown({ path: pdfSnippet.pdfPath, page: pdfSnippet.page, annotationId: pdfSnippet.annotationId, image, quote: pdfSnippet.quote, comment: pdfSnippet.comment })}\n`
                   const safeFrom = Math.min(at, v.state.doc.length)
                   const safeTo = Math.min(to, v.state.doc.length)
                   v.dispatch({

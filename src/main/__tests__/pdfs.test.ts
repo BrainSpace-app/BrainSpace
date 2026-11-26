@@ -110,12 +110,18 @@ describe('PdfAnnotations inside Notes / Spaces folders', () => {
 })
 
 describe('PDF reference helpers', () => {
-  it('writes a snippet with its link right below the crop, and the link last without one', () => {
-    const link = '[[pdf:Week 1.pdf#page=2|Week 1 · p. 2]]'
-    expect(pdfSnippetMarkdown({ image: 'attachments/pdf p2.png', quote: 'Line one\nLine two', comment: 'Why', link })).toBe(
-      `![](<attachments/pdf p2.png>)\n${link}\n\n> Line one\n> Line two\n\nWhy`
+  it('writes a snippet whose crop links to the page, and a link after the text without a crop', () => {
+    const snippet = { path: 'Math/Week 1.pdf', page: 2, annotationId: 'a1', quote: 'Line one\nLine two', comment: 'Why' }
+    expect(pdfSnippetMarkdown({ ...snippet, image: 'attachments/pdf p2.png' })).toBe(
+      '[![Week 1 · p. 2](<attachments/pdf p2.png>)](<pdf:Math/Week 1.pdf#page=2&ann=a1>)\n\n> Line one\n> Line two\n\nWhy'
     )
-    expect(pdfSnippetMarkdown({ image: null, quote: 'Quote', comment: '', link })).toBe(`> Quote\n\n${link}`)
+    expect(pdfSnippetMarkdown({ ...snippet, image: null, comment: '' })).toBe('> Line one\n> Line two\n\n[[pdf:Math/Week 1.pdf#page=2&ann=a1|Week 1 · p. 2]]')
+  })
+
+  it('relinks a crop that links to a moved PDF', () => {
+    const before = [{ kind: 'pdf' as const, path: 'Math/Week 1.pdf', name: 'Week 1' }]
+    const crop = (path: string) => `[![Week 1 · p. 2](crop.png)](<pdf:${path}#page=2>)`
+    expect(relinkPdfRefs(crop('Math/Week 1.pdf'), before, () => 'Archive/Week 1.pdf')).toBe(crop('Archive/Week 1.pdf'))
   })
 
   it('points the PDF chips in card HTML at the moved PDF', () => {

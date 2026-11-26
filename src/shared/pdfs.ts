@@ -121,17 +121,19 @@ export function formatPdfWikiLink(path: string, page: number, annotationId?: str
   return `[[${ref}|${shown}]]`
 }
 
-const PDF_WIKI_LINK = /\[\[pdf:([^[\]|#\n]+)((?:#[^[\]|\n]*)?(?:\|[^[\]\n]*)?)\]\]/gi
+const PDF_WIKI_LINK = /(\[\[pdf:)([^[\]|#\n]+)((?:#[^[\]|\n]*)?(?:\|[^[\]\n]*)?\]\])/gi
+// a Markdown link to a page, such as a crop that links to it: [![…](crop.png)](<pdf:Week 1.pdf#page=2>)
+const PDF_MARKDOWN_LINK = /(\]\(<pdf:)([^#>\n]+)((?:#[^>\n]*)?>\))/gi
 
 export function relinkPdfRefs(text: string, before: PdfFile[], moved: (path: string) => string): string {
-  return text.replace(PDF_WIKI_LINK, (link, target: string, rest: string) => {
+  const relink = (link: string, start: string, target: string, rest: string): string => {
     const wanted = target.trim().toLowerCase()
     const file = before.find((f) => f.path.toLowerCase() === wanted || pdfName(f.path).toLowerCase() === wanted)
     if (!file) return link
     const to = moved(file.path)
-    if (to === file.path) return link
-    return `[[pdf:${to}${rest}]]`
-  })
+    return to === file.path ? link : `${start}${to}${rest}`
+  }
+  return text.replace(PDF_WIKI_LINK, relink).replace(PDF_MARKDOWN_LINK, relink)
 }
 
 const PDF_REF_ATTR = /(\bdata-pdf-ref\s*=\s*)"([^"]*)"/gi
@@ -146,11 +148,22 @@ export function relinkPdfCardRefs(html: string, moved: (path: string) => string)
   })
 }
 
-const markdownImage = (address: string): string => `![](${/\s/.test(address) ? `<${address}>` : address})`
+const markdownImage = (address: string): string => (/\s/.test(address) ? `<${address}>` : address)
 
-/** A PDF snippet as Markdown: the page's crop with its link right below it as one block, then the quote and the comment. */
-export function pdfSnippetMarkdown({ image, quote, comment, link }: { image: string | null; quote: string; comment: string; link: string }): string {
+export interface PdfSnippet {
+  path: string
+  page: number
+  annotationId: string | null
+  /** Where the crop of the page was saved, or null without one. */
+  image: string | null
+  quote: string
+  comment: string
+}
+
+/** A PDF snippet as Markdown: the crop itself links to its page, else a link follows the quote and the comment. */
+export function pdfSnippetMarkdown({ path, page, annotationId, image, quote, comment }: PdfSnippet): string {
   const quoted = quote.trim() ? quote.trim().split('\n').map((line) => `> ${line}`).join('\n') : ''
-  const parts = image ? [`${markdownImage(image)}\n${link}`, quoted, comment.trim()] : [quoted, comment.trim(), link]
-  return parts.filter(Boolean).join('\n\n')
+  if (!image) return [quoted, comment.trim(), formatPdfWikiLink(path, page, annotationId)].filter(Boolean).join('\n\n')
+  const alt = pdfRefLabel(path, page).replace(/[[\]]/g, '')
+  return [`[![${alt}](${markdownImage(image)})](<${formatPdfRef(path, page, annotationId)}>)`, quoted, comment.trim()].filter(Boolean).join('\n\n')
 }
