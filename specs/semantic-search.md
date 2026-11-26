@@ -23,9 +23,12 @@ plug-in (specs/embedding-plugin.md). Without the plug-in, it searches by words.
       reciprocal rank fusion (k = 60). Exact terms, names and formulas that the small model misses are still found by
       words.
 - [ ] Words are compared without stop words, using the card graph's filters (`STOP_WORDS` and the rules in
-      `cardGraph.ts`), so "wie" or "the" match nothing. A result needs a word score of at least `minSimilarity`, as in
-      `similar.ts`, or a meaning similarity above a threshold. Tune the threshold on a real collection and keep it as a
-      named constant.
+      `cardGraph.ts`), so "wie" or "the" match nothing; a query also leaves out the words a question is asked with
+      ("ich", "help"). A result needs a meaning similarity of at least `MEANING_THRESHOLD`, or a word similarity of at
+      least `WORD_THRESHOLD`. Where its meaning is known, a result found only by its words also needs both together to
+      reach `TOGETHER_THRESHOLD`: on a real collection, shared words alone were often a homonym or a word of the
+      question, while exact names and terms still had words enough. An exact name among many unrelated words can fall
+      below it. The thresholds are tuned on a real collection and kept as named constants in `materialSearch.ts`.
 - [ ] With `deck_id`, only that deck and its subdecks are searched for cards; notes are always searched as a whole.
 - [ ] The result says how it searched: `method` is `meaning` or `words`. A `notice` says one of these:
       - why it used words: the plug-in is missing or turned off, its model is not downloaded, or it failed;
