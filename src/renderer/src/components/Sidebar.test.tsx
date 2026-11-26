@@ -108,6 +108,7 @@ it('finds spaces apart from folders, and opens them', async () => {
         onForgetDeck={vi.fn()}
         onPrintDeck={vi.fn()}
         onShareDeck={vi.fn()}
+        onExportDeck={vi.fn()}
         activeNote={null}
         onOpenNote={vi.fn()}
         activeFolder={null}
