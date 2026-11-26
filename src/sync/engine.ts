@@ -3,7 +3,7 @@ import type { Store } from '../main/db'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
-import { ServerTransport } from './server'
+import { ServerTransport, WriteLimited } from './server'
 import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
 
 // The sync engine. The database stays what the app reads and writes; next to it are Yjs documents that hold the
@@ -406,6 +406,18 @@ export class SyncEngine {
   private from: string | null = null
   /** The envelope of the update being applied from a target, while it is applied. */
   private incoming: Uint8Array | null = null
+  /** Until when a target refused writes into a document (429 with Retry-After), by `target/doc`. */
+  private readonly limitedUntil = new Map<string, number>()
+
+  /** Whether the target refused writes into the document for now; the time passed, it is tried again. */
+  private limited(target: string, doc: string): boolean {
+    const until = this.limitedUntil.get(`${target}/${doc}`) ?? 0
+    if (until <= this.clock()) {
+      this.limitedUntil.delete(`${target}/${doc}`)
+      return false
+    }
+    return true
+  }
 
   constructor(options: EngineOptions) {
     this.rows = new SyncRows(options.store)
@@ -639,7 +651,7 @@ export class SyncEngine {
   }
 
   private waiting(target: string, canWrite?: (doc: string) => boolean): boolean {
-    return this.rows.pendingDocs(target).some((doc) => canWrite?.(doc) ?? true)
+    return this.rows.pendingDocs(target).some((doc) => (canWrite?.(doc) ?? true) && !this.limited(target, doc))
   }
 
   private guarded<R>(fn: () => R): R {
@@ -1064,22 +1076,32 @@ export class SyncEngine {
       // shared for reading only: what was changed here stays here, and waits. It is not dropped, as later
       // updates of this device build on it, should the user be allowed to write one day
       if (transport.canWrite && !transport.canWrite(docId)) continue
-      if (pending.whole) {
-        const loaded = this.docs.get(docId)
-        if (!loaded) continue
-        const lastId = this.rows.lastLogId()
-        const update = this.lacking(loaded.doc, theirs.get(docId) ?? [])
-        if (update) {
-          await transport.push(docId, wrapUpdate(this.author, update))
-          pushed++
+      // the target limited this member's writes (429 with Retry-After): what waits stays, until the time passes
+      if (this.limited(target, docId)) continue
+      try {
+        if (pending.whole) {
+          const loaded = this.docs.get(docId)
+          if (!loaded) continue
+          const lastId = this.rows.lastLogId()
+          const update = this.lacking(loaded.doc, theirs.get(docId) ?? [])
+          if (update) {
+            await transport.push(docId, wrapUpdate(this.author, update))
+            pushed++
+          }
+          this.rows.setSent(target, docId, lastId)
+          continue
         }
-        this.rows.setSent(target, docId, lastId)
-        continue
+        // each batch goes as one update, with the author of the changes in it
+        for (const batch of mergeEnvelopes(pending.updates)) await transport.push(docId, batch)
+        this.rows.setSent(target, docId, pending.lastId)
+        pushed += pending.updates.length
+      } catch (e) {
+        if (e instanceof WriteLimited) {
+          this.limitedUntil.set(`${target}/${docId}`, this.clock() + e.retryAfter * 1000)
+          continue
+        }
+        throw e
       }
-      // each batch goes as one update, with the author of the changes in it
-      for (const batch of mergeEnvelopes(pending.updates)) await transport.push(docId, batch)
-      this.rows.setSent(target, docId, pending.lastId)
-      pushed += pending.updates.length
     }
     const fetched = await this.transferMedia(transport, target)
     for (const loaded of this.docs.values()) {

@@ -1062,6 +1062,16 @@ export class SyncController {
     return this.shareInfo(deckId)
   }
 
+  /** Deletes one update of the deck on the server (the owner only), e.g. one that does not apply for a member. */
+  async deleteUpdate(deckId: number, seq: number): Promise<void> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    const { transport } = this.live.server
+    if (!(transport instanceof ServerTransport) || !transport.deleteUpdate) throw new Error('Only a sync server deletes single updates.')
+    await transport.deleteUpdate(found.doc, seq)
+    await this.now(['server'])
+  }
+
   // --- presence: who edits what right now (feature `presence`) ---
 
   /** How often presence is sent per document; the server allows 120 a minute per document. */

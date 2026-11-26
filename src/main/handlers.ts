@@ -209,6 +209,7 @@ export function createHandlers(
   handle('sync:cardVersions', (cardId: number) => sync.cardVersions(cardId))
   handle('sync:restoreCardVersion', (cardId: number, index: number) => sync.restoreCardVersion(cardId, index))
   handle('sync:presence', (cardId: number) => sync.sendPresence(cardId))
+  handle('sync:deleteUpdate', (deckId: number, seq: number) => sync.deleteUpdate(deckId, seq))
   handle('sync:invitations', () => sync.serverInvitations())
   handle('sync:acceptInvitation', (owner: string, doc: string) => sync.acceptServerInvitation(owner, doc))
   handle('sync:declineInvitation', (owner: string, doc: string) => sync.declineServerInvitation(owner, doc))

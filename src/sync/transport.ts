@@ -34,6 +34,8 @@ export interface SyncTransport {
   watch?(onEvent: (kind: string, data?: string) => void): () => void
   /** Tells the document's other members something about the caller, encrypted (a sync server's presence). */
   sendPresence?(doc: string, data: Uint8Array): Promise<void>
+  /** Deletes one update of the document, e.g. one that does not apply for a member (the owner, on a sync server). */
+  deleteUpdate?(doc: string, seq: number): Promise<void>
 }
 
 /** The image files on this device, by name (the app's MediaStore). */

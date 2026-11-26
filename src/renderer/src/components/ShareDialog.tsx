@@ -36,6 +36,7 @@ export function ShareDialog({
   const [role, setRole] = useState<Exclude<SyncRole, 'owner'>>('read')
   const [person, setPerson] = useState<SyncPerson | null>(null)
   const [invite, setInvite] = useState(false)
+  const [seq, setSeq] = useState('')
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
 
@@ -209,6 +210,30 @@ export function ShareDialog({
                 Removing someone gives the deck a new key, so they cannot read what is added later. What they have already
                 fetched stays with them — removing cannot take that back.
               </p>
+              <div className={styles.add}>
+                <Input
+                  className={styles.user}
+                  value={seq}
+                  placeholder="Number of an update to delete, e.g. one a member cannot use"
+                  inputMode="numeric"
+                  onChange={(e) => setSeq(e.target.value.replace(/[^0-9]/g, ''))}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || !seq}
+                  title="Delete this update on the server: the members' apps are told the deck changed, and the server no longer hands it out"
+                  onClick={() =>
+                    work(async () => {
+                      await window.api.syncDeleteUpdate(deck.id, Number(seq))
+                      notify(`Update #${seq} deleted`)
+                      setSeq('')
+                    })
+                  }
+                >
+                  Delete update
+                </Button>
+              </div>
             </>
           ) : (
             <p className="muted small">

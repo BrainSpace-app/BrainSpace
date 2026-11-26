@@ -420,13 +420,14 @@ export class ServerTransport implements SyncTransport {
   async pull(doc: string, cursor: string | null): Promise<Pulled> {
     let seq = Number(cursor ?? 0)
     const updates: Uint8Array[] = []
+    const sources: string[] = []
     for (let more = true; more; ) {
       const response = await this.client.call('GET', `/docs/${doc}/updates?after=${seq}`)
       // not on the server yet; or, when it was read before, no longer shared with this user
       if (response.status === 404) {
         // its keys were the sharer's: the user's own copy gets its own
         if (cursor !== null) this.codec.forget(doc)
-        return { updates, cursor, gone: cursor !== null }
+        return { updates, cursor, gone: cursor !== null, sources }
       }
       if (!response.ok) throw await problem(response)
       const data = new Uint8Array(await response.arrayBuffer())
@@ -438,22 +439,31 @@ export class ServerTransport implements SyncTransport {
         if (!opened) {
           // unreadable for now (its key may not have arrived): the later ones wait
           this.problems.push(`${doc} #${number}`)
-          return { updates, cursor: seq ? String(seq) : cursor }
+          return { updates, cursor: seq ? String(seq) : cursor, sources }
         }
         updates.push(opened)
+        sources.push(`#${number}`)
         seq = number
         at += 12 + size
       }
       more = response.headers.get('X-More') === '1' && data.length > 0
       this.read.set(doc, { seq, count: Number(response.headers.get('X-Update-Count') ?? 0) })
     }
-    return { updates, cursor: seq ? String(seq) : cursor }
+    return { updates, cursor: seq ? String(seq) : cursor, sources }
   }
 
   async push(doc: string, update: Uint8Array): Promise<void> {
     const response = await this.client.call('POST', `/docs/${doc}/updates`, { body: await this.codec.seal(doc, 'update', update) })
+    if (response.status === 429) throw new WriteLimited(Number(response.headers.get('Retry-After') ?? 60))
     if (!response.ok) throw await problem(response)
     this.roles.set(doc, this.roles.get(doc) ?? 'owner')
+  }
+
+  /** Deletes one update of the document (the owner only): the server no longer hands it out. */
+  async deleteUpdate(doc: string, seq: number): Promise<void> {
+    const response = await this.client.call('DELETE', `/docs/${doc}/updates/${seq}`)
+    if (response.status === 409) throw new Error('A snapshot stands for that update already; it cannot be deleted on its own.')
+    if (!response.ok && response.status !== 404) throw await problem(response)
   }
 
   /** Only the owner replaces a document's updates: the server refuses a snapshot from anyone else. */
@@ -511,6 +521,7 @@ export class ServerTransport implements SyncTransport {
     const ids = await this.codec.mediaIds(doc, hash)
     const id = ids.find((candidate) => !bad?.has(candidate)) ?? ids[0]
     const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body: await this.codec.seal(doc, 'media', data) })
+    if (response.status === 429) throw new WriteLimited(Number(response.headers.get('Retry-After') ?? 60))
     if (!response.ok) throw await problem(response)
     this.corruptHashes.delete(`${doc}/${hash}`)
   }
@@ -578,6 +589,14 @@ export class PresenceLimited extends Error {
   constructor(readonly retryAfter: number) {
     super(`Too much presence; try again in ${retryAfter} seconds.`)
     this.name = 'PresenceLimited'
+  }
+}
+
+/** The server limited this member's writes for now (429); `retryAfter` is the seconds to wait. */
+export class WriteLimited extends Error {
+  constructor(readonly retryAfter: number) {
+    super(`Too many writes; try again in ${retryAfter} seconds.`)
+    this.name = 'WriteLimited'
   }
 }
 

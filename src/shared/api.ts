@@ -560,6 +560,8 @@ export interface BrainSpaceApi {
   syncPresence(cardId: number): Promise<void>
   /** Another member's presence in a shared deck, as it arrives. */
   onSyncPresence(handler: (presence: SyncPresence) => void): () => void
+  /** Deletes one update of the deck on the server (the owner only), e.g. one that does not apply for a member. */
+  syncDeleteUpdate(deckId: number, seq: number): Promise<void>
   /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
   syncUnshare(deckId: number, name: string): Promise<SyncShare>
   /** The decks offered to this account on the server, not answered yet. */

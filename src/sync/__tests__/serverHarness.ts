@@ -40,8 +40,8 @@ export interface TestServer {
   stop(): void
 }
 
-/** Starts a server with accounts for `users`, each with the password `password of <name>`. */
-export async function startTestServer(users: string[]): Promise<TestServer> {
+/** Starts a server with accounts for `users`, each with the password `password of <name>`; `extraEnv` sets more of its configuration. */
+export async function startTestServer(users: string[], extraEnv: Record<string, string> = {}): Promise<TestServer> {
   const work = mkdtempSync(join(tmpdir(), 'brainspace-server-'))
   const binary = given && existsSync(given) ? given : join(work, 'brainspace-sync')
   if (binary !== given) {
@@ -50,7 +50,7 @@ export async function startTestServer(users: string[]): Promise<TestServer> {
     execFileSync(go!, ['build', '-o', binary, './cmd/brainspace-sync'], { cwd: source, stdio: 'inherit' })
   }
   const url = `http://127.0.0.1:${await freePort()}`
-  const env = { ...process.env, DATA_DIR: join(work, 'data'), PUBLIC_URL: url, PORT: new URL(url).port, CONFIG_FILE: '', RATE_LIMIT: '0' }
+  const env = { ...process.env, DATA_DIR: join(work, 'data'), PUBLIC_URL: url, PORT: new URL(url).port, CONFIG_FILE: '', RATE_LIMIT: '0', ...extraEnv }
   for (const user of users) execFileSync(binary, ['user', 'add', user], { env: { ...env, PASSWORD: `password of ${user}` } })
   const server: ChildProcess = spawn(binary, [], { env, stdio: 'ignore' })
   for (let tries = 0; ; tries++) {

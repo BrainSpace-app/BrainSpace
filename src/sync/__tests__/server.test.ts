@@ -7,7 +7,7 @@ import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { createVault, EncryptedCodec, fingerprintWords, readKeyPair, readVerified, recoveryKey, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VaultStore } from '../crypto'
 import { SyncEngine, unwrapUpdate } from '../engine'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unblockUser, unshare, type Tokens } from '../server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unblockUser, unshare, WriteLimited, type Tokens } from '../server'
 import { sha256, type SyncMedia } from '../transport'
 import { available, fillInSignIn, startTestServer, type TestServer } from './serverHarness'
 
@@ -518,6 +518,67 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     expect(bobsDocs).toContain(doc)
     expect(((await eve.client.json<{ id: string }[]>('GET', '/docs')) ?? []).map((d) => d.id)).not.toContain(doc)
     expect((await members(ada.client, doc)).map((m) => m.name).sort()).toEqual(['ada', 'bob'])
+  })
+
+  it('respects the write limit (429 with Retry-After), sets a broken update aside by its number, and lets the owner delete it', async () => {
+    // a server that lets a member write twice a minute into a deck of another user
+    const limited = await startTestServer(['ada', 'bob'], { MEMBER_WRITES_PER_MINUTE: '2' })
+    const outer = url
+    url = limited.url
+    try {
+      const ada = await device('w-ada', 'ada')
+      const bob = await device('w-bob', 'bob')
+      await settle(ada, bob)
+      const deck = ada.service.createDeck('Limited')
+      ada.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+      await ada.sync()
+      const doc = ada.engine.deckDoc(deck.id)!
+      await share(ada.client, ada.codec, doc, 'bob', 'write')
+      await bob.sync()
+      const seqsOf = async (): Promise<number[]> => {
+        const raw = await ada.client.call('GET', `/docs/${doc}/updates?after=0`)
+        const data = new Uint8Array(await raw.arrayBuffer())
+        const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+        const out: number[] = []
+        for (let at = 0; at + 12 <= data.length; ) {
+          out.push(Number(view.getBigUint64(at)))
+          at += 12 + view.getUint32(at + 8)
+        }
+        return out
+      }
+
+      // bob's third write within the minute is refused, with the seconds to wait
+      const change = (n: number): Uint8Array => {
+        const d = new Y.Doc()
+        d.getMap('n').set('x', n)
+        return Y.encodeStateAsUpdate(d)
+      }
+      await bob.transport.push(doc, change(1))
+      await bob.transport.push(doc, change(2))
+      const refused = await bob.transport.push(doc, change(3)).catch((e: unknown) => e)
+      expect(refused).toBeInstanceOf(WriteLimited)
+      expect((refused as WriteLimited).retryAfter).toBeGreaterThan(0)
+
+      // the engine waits the limit out instead of failing the sync: the change stays pending, not lost
+      const before = await seqsOf()
+      bob.service.addCard({ deckId: deckId(bob, 'Limited'), front: 'while limited', back: 'x', tags: '' })
+      await expect(bob.sync()).resolves.toBeDefined()
+      expect(await seqsOf()).toEqual(before)
+
+      // a broken update (well encrypted, no Yjs update inside) is set aside where it fails, named by its number
+      await ada.client.call('POST', `/docs/${doc}/updates`, { body: await bob.codec.seal(doc, 'update', new Uint8Array([1, 2, 3])) })
+      const broken = (await seqsOf()).at(-1)!
+      await bob.sync()
+      expect(bob.engine.skipped().some((line) => line.includes(`#${broken}`))).toBe(true)
+
+      // the owner deletes it by its number; a member may not; the server no longer hands it out
+      await ada.transport.deleteUpdate(doc, broken)
+      await expect(bob.transport.deleteUpdate(doc, broken)).rejects.toThrow()
+      expect(await seqsOf()).not.toContain(broken)
+    } finally {
+      url = outer
+      limited.stop()
+    }
   })
 
   it('passes presence between the members of a deck, encrypted with the deck’s key', async () => {
