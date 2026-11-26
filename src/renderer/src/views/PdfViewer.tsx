@@ -66,6 +66,7 @@ import { ToggleGroup, ToggleGroupItem } from '../components/shadcn/toggle-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/shadcn/tooltip'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
+import { PDF_STUDY_PREFS, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/PdfViewer.module.css'
 
@@ -105,16 +106,6 @@ interface PendingTextSelection {
   quote: string
   rects: PdfRect[]
 }
-
-interface PdfStudyPref {
-  page?: number
-  notePath?: string | null
-  deckId?: number | null
-  tags?: string
-}
-
-const readStudyPrefs = (stored: unknown): Record<string, PdfStudyPref> =>
-  stored && typeof stored === 'object' && !Array.isArray(stored) ? (stored as Record<string, PdfStudyPref>) : {}
 
 const INK_CLASS: Record<PdfAnnotationColor, string> = {
   yellow: styles.inkYellow,
@@ -250,7 +241,7 @@ export function PdfViewer({
   onCardsChanged: () => void
   notify: Notify
 }) {
-  const [studyPrefs, setStudyPrefs] = useSetting('pdfStudyPrefs', readStudyPrefs)
+  const [studyPrefs, setStudyPrefs] = useSetting(PDF_STUDY_PREFS, readStudyPrefs)
   const pref = studyPrefs[path] ?? {}
   const updatePref = useCallback(
     (patch: Partial<PdfStudyPref>) =>

@@ -45,6 +45,7 @@ import { Note } from './views/Note'
 import { isWithin, movedPath, noteName } from '../../shared/notes'
 import { pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
+import { movePdfStudyPrefs } from './pdfStudyPrefs'
 import { Spinner } from './components/shadcn/spinner'
 import { errorMessage, type Notify } from './util'
 import { useContributions } from './plugins/registry'
@@ -431,6 +432,7 @@ export function App() {
       setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
     if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
       setSpaces((now) => relocateSpaces(now, from, to))
+    movePdfStudyPrefs(from, to)
     followMove(from, to)
   }
   const followMove = (from: string, to: string | null): void =>
