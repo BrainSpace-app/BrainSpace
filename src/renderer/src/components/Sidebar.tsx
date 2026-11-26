@@ -27,9 +27,9 @@ import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { CreateButtons } from './CreateButtons'
 import { QueueCounts } from './CountChips'
 import { GearIcon, HomeIcon, Logo, NoteIcon, SearchIcon } from './Icons'
-import { DeckIcon } from './ui'
 import { SpaceIcon } from './SpaceIcon'
 import styles from '../css/Sidebar.module.css'
+import { DeckIcon } from './ui'
 
 const FOLDER_RESULTS = 8
 const CARD_RESULTS = 12
@@ -297,7 +297,9 @@ export function Sidebar({
 
   const q = query.trim().toLowerCase()
   const deckResults = q ? decks.filter((d) => d.path.toLowerCase().includes(q)) : []
-  const folderResults = q ? folders.filter((f) => f.path.toLowerCase().includes(q)) : []
+  const matching = q ? folders.filter((f) => f.path.toLowerCase().includes(q)) : []
+  const spaceResults = matching.filter((f) => spaceFolders?.has(f.path))
+  const folderResults = matching.filter((f) => !spaceFolders?.has(f.path))
   const all = totals(decks)
 
   return (
@@ -313,7 +315,7 @@ export function Sidebar({
         <input
           ref={searchInput}
           type="search"
-          placeholder="Search decks, folders, cards & notes"
+          placeholder="Search decks, spaces, folders, cards & notes"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -344,6 +346,26 @@ export function Sidebar({
               <span className="result-text">
                 <span>{d.name}</span>
                 {d.parentId !== null && <span className="muted small">{displayPath(d.path)}</span>}
+              </span>
+            </button>
+          ))}
+          {spaceResults.length > 0 && <div className="tree-label">Spaces</div>}
+          {spaceResults.slice(0, FOLDER_RESULTS).map((f) => (
+            <button
+              key={f.path}
+              className="result"
+              title={f.path}
+              onClick={() => {
+                onOpenFolder(f.path)
+                setQuery('')
+              }}
+            >
+              <span className="tree-icon">
+                <SpaceIcon path={f.path} size={16} />
+              </span>
+              <span className="result-text">
+                <span>{f.name}</span>
+                {f.path !== f.name && <span className="muted small">{f.path}</span>}
               </span>
             </button>
           ))}

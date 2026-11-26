@@ -1,11 +1,12 @@
 import {
   ArrowDown,
   ArrowUp,
-  ChevronDown,
+  ExternalLink,
   Check,
   ChevronRight,
   File,
   GraduationCap,
+  RotateCcw,
   Paperclip,
   FileText,
   Folder,
@@ -24,7 +25,7 @@ import {
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
 import { isPdfPath } from '../../../shared/pdfs'
-import { decksBelow, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
+import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
@@ -49,6 +50,7 @@ import {
   newModule,
   SPACE_COLORS,
   SPACE_PATTERNS,
+  decksOfGroup,
   unsorted,
   type Space,
   type SpaceColor,
@@ -63,11 +65,11 @@ import { plural, type Notify } from '../util'
 import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
 import { CardList } from './Cards'
-import { QueueCounts } from './CountChips'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
 import { FieldInput } from './FieldInput'
-import { FolderStats } from './FolderStats'
+import { fitRows } from './rowSpan'
+import { FolderStats, StatBar, StatCounts, StatTiles } from './FolderStats'
 import { Heatmap } from './Heatmap'
 import { ImageBlock } from './ImageBlock'
 import { ImageViewer } from './ImageViewer'
@@ -75,7 +77,6 @@ import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
 import { Button } from './shadcn/button'
-import { ButtonGroup } from './shadcn/button-group'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
 import {
@@ -332,7 +333,8 @@ export function SpaceView({
 }) {
   const [editing, setEditing] = useState(false)
   const [settings, setSettings] = useState(false)
-  const [forgetting, setForgetting] = useState(false)
+  /** The decks asked about making new again, with what they are called; null when nothing is asked. */
+  const [forgetting, setForgetting] = useState<{ decks: DeckInfo[]; what: string } | null>(null)
   /** A note, file or folder asked about before it goes to the Trash. */
   const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module' | 'group'; id: string; title: string } | null>(null)
   /** The decks of folder modules folded open to show their cards. */
@@ -792,7 +794,7 @@ export function SpaceView({
   }
 
   /** A button to study a deck or a folder's decks, when something is due. */
-  const studyButton = (n: ContentNode): ReactNode => {
+  const studyButton = (n: ContentNode, size: 'icon-xs' | 'icon-sm' = 'icon-xs'): ReactNode => {
     if (n.kind !== 'deck' && n.kind !== 'folder') return <span />
     const list = n.kind === 'deck' ? [n.deck] : decksBelow(n.children)
     const due = list.reduce((sum, d) => sum + d.counts.new + d.counts.learning + d.counts.review, 0)
@@ -801,7 +803,7 @@ export function SpaceView({
     return (
       <Button
         variant="ghost"
-        size="icon-xs"
+        size={size}
         className={styles.study}
         aria-label={label}
         title={label}
@@ -1021,13 +1023,6 @@ export function SpaceView({
   )
   const openFolders = new Set(openFolderList)
   const toggleFolder = (path: string): void => setOpenFolders((now) => (now.includes(path) ? now.filter((p) => p !== path) : [...now, path]))
-  /** What a folder module lists, in a few words: "1 folder · 4 files". */
-  const listed = (children: readonly ContentNode[], path: string): string => {
-    const count = (kind: ContentNode['kind']): number => children.filter((n) => n.kind === kind && (n.kind === 'deck' || !isLeaving(n.entry.path))).length
-    const fileCount = files.filter((f) => parentPath(f) === path && !isLeaving(f)).length
-    const parts = [plural(count('deck'), 'deck'), plural(count('folder'), 'folder'), plural(count('note'), 'note'), plural(fileCount, 'file')]
-    return parts.filter((part) => !part.startsWith('0 ')).join(' · ') || 'Empty'
-  }
   /** The decks, folders, notes and files of a folder in a folder module; folders fold open in place. */
   const folderList = (list: readonly ContentNode[], inPath: string): ReactNode => (
     <>
@@ -1102,7 +1097,6 @@ export function SpaceView({
                       <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
                     </Button>
                     {studyButton(n)}
-                    <QueueCounts counts={n.kind === 'deck' ? n.deck.counts : folderStats(n.children).counts} />
                     </div>
                     {n.kind === 'deck' && openDecks.has(n.deck.id) && (
                       <DeckCards deck={n.deck} decks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
@@ -1218,6 +1212,16 @@ export function SpaceView({
         return m.title || 'To-do list'
       case 'stats':
         return 'Statistics'
+      case 'tiles':
+        return 'Numbers'
+      case 'counts':
+        return 'Today'
+      case 'progress':
+        return 'Progress'
+      case 'study':
+        return 'Study'
+      case 'forget':
+        return 'Forget & relearn'
       case 'heatmap':
         return 'Activity'
       case 'plugin':
@@ -1225,7 +1229,12 @@ export function SpaceView({
     }
   }
 
-  const body = (m: SpaceModule): ReactNode => {
+  /** Opens or closes a folder module: its stored fold, or that of a module the space does not keep yet. */
+  const isLoose = (m: SpaceModule): boolean => m.id.startsWith(`${UNSORTED}:`)
+  const foldModule = (m: SpaceModule, collapsed: boolean): void =>
+    isLoose(m) ? foldLoose(m.id.slice(UNSORTED.length + 1), collapsed) : changeModule(m.id, { collapsed })
+
+  const body = (m: SpaceModule, group: SpaceGroup): ReactNode => {
     switch (m.kind) {
       case 'deck': {
         const deck = decks.find((d) => d.id === m.deckId)
@@ -1263,46 +1272,61 @@ export function SpaceView({
               context.show(e, folderMenu(here))
             }}
           >
-            <div className={styles.folderHead}>
-              <span className="muted small">{listed(inner.children, here)}</span>
-              <span className={styles.folderActions}>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-xs" aria-label={`New in ${inner.entry.name}`} title="New deck, folder or note in it" onPointerDown={notePoint}>
-                      <Plus />
+            {!isLoose(m) && (
+              <div className={`${styles.folderTitle} ${editing ? styles.toolsOnly : ''}`}>
+                {!editing && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-expanded={!m.collapsed}
+                      aria-label={m.collapsed ? `Open ${inner.entry.name}` : `Close ${inner.entry.name}`}
+                      title={m.collapsed ? 'Open the folder here' : 'Close the folder'}
+                      onClick={() => foldModule(m, !m.collapsed)}
+                    >
+                      <ChevronRight className={m.collapsed ? '' : styles.open} />
                     </Button>
-                  </DropdownMenuTrigger>
-                  {/* the name is asked for in a popover, which keeps the focus */}
-                  <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'deck', name: '' })}>
-                      <Layers /> New deck
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'folder', name: '' })}>
-                      <Folder /> New folder
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'note', name: '' })}>
-                      <FileText /> New note
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <ButtonGroup>
-                  <Button variant="outline" size="xs" title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
-                    {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />} Open
-                  </Button>
+                    <button type="button" className={styles.folderName} title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
+                      {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />}
+                      <span>{inner.entry.name}</span>
+                    </button>
+                  </>
+                )}
+                <span className={styles.folderActions}>
+                  {studyButton(inner, 'icon-sm')}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`New in ${inner.entry.name}`} title="New deck, folder or note in it" onPointerDown={notePoint}>
+                        <Plus />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    {/* the name is asked for in a popover, which keeps the focus */}
+                    <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'deck', name: '' })}>
+                        <Layers /> New deck
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'folder', name: '' })}>
+                        <Folder /> New folder
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'note', name: '' })}>
+                        <FileText /> New note
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   <OpenWithMenu path={here} folder opener={opener}>
                     <Button
-                      variant="outline"
-                      size="icon-xs"
+                      variant="ghost"
+                      size="icon-sm"
                       aria-label={`Open ${inner.entry.name} with`}
                       title={`Open in ${opener.chosen(here, true)?.name ?? FILE_MANAGER} or another app`}
                     >
-                      <ChevronDown />
+                      <ExternalLink />
                     </Button>
                   </OpenWithMenu>
-                </ButtonGroup>
-              </span>
-            </div>
-            <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>
+                </span>
+              </div>
+            )}
+            {(editing || isLoose(m) || !m.collapsed) && <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>}
           </div>
         )
       }
@@ -1351,7 +1375,28 @@ export function SpaceView({
       case 'todo':
         return <TodoList module={m} editing={editing} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
       case 'stats':
-        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting(true)} />
+        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+      case 'tiles':
+        return <StatTiles nodes={nodes} />
+      case 'counts':
+        return <StatCounts nodes={nodes} celebrate={defaults.playful} />
+      case 'progress':
+        return <StatBar nodes={nodes} />
+      case 'study':
+      case 'forget': {
+        const list = decksOfGroup(group, nodes, decks)
+        const due = list.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+        const started = list.reduce((n, d) => n + d.total - d.progress.new, 0)
+        return m.kind === 'study' ? (
+          <Button disabled={due === 0} onClick={() => onStudyAll(list.map((d) => d.id))} title={`Study the cards due in the decks of ${group.title || 'this group'}`}>
+            <GraduationCap /> Study{due > 0 ? ` (${due})` : ''}
+          </Button>
+        ) : (
+          <Button variant="outline" disabled={started === 0} onClick={() => setForgetting({ decks: list, what: group.title || 'this group' })} title={`Make all cards of the decks of ${group.title || 'this group'} new again`}>
+            <RotateCcw /> Forget & relearn…
+          </Button>
+        )
+      }
       case 'heatmap':
         return <Heatmap deckId={null} version={version} notify={notify} />
       case 'plugin':
@@ -1536,10 +1581,12 @@ export function SpaceView({
               <div className={`dash-grid ${editing ? 'editing' : ''} ${styles.grid}`} {...(editing && stored ? groupDropProps(group.id) : {})}>
                 {group.modules.length === 0 && editing && <p className={styles.dropHere}>Drag modules here, or add one with +.</p>}
                 {group.modules.filter(present).map((m) => {
-                  const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.collapsed, hidden: false }
+                  // a folder keeps its own fold, in its heading
+                  const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.kind === 'folder' && stored ? false : m.collapsed, hidden: false }
                   return (
                     <div
                       key={m.id}
+                      ref={fitRows}
                       data-module={m.id}
                       {...(editing ? {} : moduleMoves(m))}
                       className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : '', editing ? '' : moduleMoves(m).className].join(' ')}
@@ -1571,8 +1618,8 @@ export function SpaceView({
                             </DropdownMenu>
                           )
                         }
-                        headless={stored && m.kind === 'text'}
-                        bare={stored && (m.kind === 'image' || m.kind === 'deck' || m.kind === 'file')}
+                        headless={stored && (m.kind === 'text' || m.kind === 'folder')}
+                        bare={stored && (m.kind === 'image' || m.kind === 'deck' || m.kind === 'file' || m.kind === 'study' || m.kind === 'forget')}
                         editing={editing && stored}
                         dragging={dragged === m.id}
                         drop={
@@ -1596,7 +1643,7 @@ export function SpaceView({
                         onDragEnd={endDrag}
                         dropProps={dropProps(m, group.id)}
                       >
-                        {body(m)}
+                        {body(m, group)}
                       </DashboardBlock>
                     </div>
                   )
@@ -1717,24 +1764,25 @@ export function SpaceView({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={forgetting} onOpenChange={setForgetting}>
+      <Dialog open={forgetting !== null} onOpenChange={(open) => !open && setForgetting(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Forget & relearn “{name}”?</DialogTitle>
+            <DialogTitle>Forget & relearn “{forgetting?.what}”?</DialogTitle>
             <DialogDescription>
-              All {cards} cards of its {allDecks.length} decks start again as new cards. Their review history stays; you can undo this right after.
+              All {forgetting?.decks.reduce((n, d) => n + d.total, 0)} cards of its {forgetting?.decks.length} decks start again as new cards. Their review history stays; you can undo this right after.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setForgetting(false)}>
+            <Button variant="outline" onClick={() => setForgetting(null)}>
               Cancel
             </Button>
             <Button
               variant="destructive"
               onClick={() => {
-                setForgetting(false)
+                const decksToForget = forgetting?.decks ?? []
+                setForgetting(null)
                 setSettings(false)
-                onForgetAll(allDecks)
+                onForgetAll(decksToForget)
               }}
             >
               Forget & relearn
@@ -1755,7 +1803,7 @@ export function SpaceView({
         onFavorite={onFavorite}
         onStudy={() => onStudyAll(allDecks.map((d) => d.id))}
         onGraph={() => onGraph(allDecks.map((d) => d.id))}
-        onForget={() => setForgetting(true)}
+        onForget={() => setForgetting({ decks: allDecks, what: name })}
         onUnspace={onUnspace}
         onDelete={onDelete}
         onClose={() => setSettings(false)}

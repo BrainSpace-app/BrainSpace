@@ -5,6 +5,41 @@ import { knownShare, ProgressBar, Tile } from './Charts'
 import { CountChips } from './CountChips'
 import { Button } from './shadcn/button'
 
+const numbersOf = (nodes: readonly ContentNode[]) => {
+  const stats = folderStats(nodes)
+  return { counts: countContent(nodes), stats, due: stats.counts.new + stats.counts.learning + stats.counts.review }
+}
+
+/** The four tiles: decks, cards, due today and how much is known. */
+export function StatTiles({ nodes }: { nodes: readonly ContentNode[] }) {
+  const { counts, stats, due } = numbersOf(nodes)
+  return (
+    <div className="tiles">
+      <Tile label="Decks" value={counts.decks} />
+      <Tile label="Cards" value={stats.cards} />
+      <Tile label="Due today" value={due} hint="new, learning and due cards together" />
+      <Tile label="Known" value={`${knownShare(stats.progress)}%`} tone="review" hint="share of cards that are young or mature" />
+    </div>
+  )
+}
+
+/** Today's new, learning and due cards, or a cheer when nothing is due. */
+export function StatCounts({ nodes, celebrate }: { nodes: readonly ContentNode[]; celebrate?: boolean }) {
+  const { stats, due } = numbersOf(nodes)
+  return celebrate && due === 0 && stats.cards > 0 ? (
+    <p className={styles.cheer}>
+      <PartyPopper size={18} /> Nothing due here. Well done!
+    </p>
+  ) : (
+    <CountChips counts={stats.counts} />
+  )
+}
+
+/** How the cards are spread over new, learning, young and mature. */
+export function StatBar({ nodes }: { nodes: readonly ContentNode[] }) {
+  return <ProgressBar progress={numbersOf(nodes).stats.progress} legend />
+}
+
 /** The numbers of all the decks below a folder: tiles, today's counts and the progress bar. */
 export function FolderStats({
   nodes,
@@ -19,26 +54,13 @@ export function FolderStats({
   /** Asks to make all these cards new again. */
   onForget?: () => void
 }) {
-  const counts = countContent(nodes)
-  const stats = folderStats(nodes)
-  const due = stats.counts.new + stats.counts.learning + stats.counts.review
+  const { stats } = numbersOf(nodes)
   return (
     <section className={bare ? styles.bareStats : styles.stats} aria-label="Statistics">
       {!bare && <h2>Statistics</h2>}
-      <div className="tiles">
-        <Tile label="Decks" value={counts.decks} />
-        <Tile label="Cards" value={stats.cards} />
-        <Tile label="Due today" value={due} hint="new, learning and due cards together" />
-        <Tile label="Known" value={`${knownShare(stats.progress)}%`} tone="review" hint="share of cards that are young or mature" />
-      </div>
-      {celebrate && due === 0 && stats.cards > 0 ? (
-        <p className={styles.cheer}>
-          <PartyPopper size={18} /> Nothing due here. Well done!
-        </p>
-      ) : (
-        <CountChips counts={stats.counts} />
-      )}
-      <ProgressBar progress={stats.progress} legend />
+      <StatTiles nodes={nodes} />
+      <StatCounts nodes={nodes} celebrate={celebrate} />
+      <StatBar nodes={nodes} />
       {onForget && stats.cards > stats.progress.new && (
         <div>
           <Button variant="outline" size="sm" onClick={onForget} title="Make all cards of these decks new again">

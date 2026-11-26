@@ -104,11 +104,11 @@ export function App() {
   const favorite = (path: string, on: boolean): void =>
     setFavorites((now) => (on ? [...now.filter((p) => p !== path), path] : now.filter((p) => p !== path)))
   const shownFavorites = favorites.filter((path) => spaceFolders.has(path))
-  // the favorites in the menu bar's Spaces menu
-  const menuSpaces = shownFavorites.join('\n')
+  // all spaces in the menu bar's Spaces menu, the favorites marked
+  const menuSpaces = JSON.stringify([...spaceFolders].sort().map((path) => [path, shownFavorites.includes(path)]))
   useEffect(() => {
-    const list = menuSpaces ? menuSpaces.split('\n') : []
-    void window.api.setMenuSpaces(list.map((path) => ({ path, name: noteName(path.split('/').at(-1)!) }))).catch(() => {})
+    const list = JSON.parse(menuSpaces) as [string, boolean][]
+    void window.api.setMenuSpaces(list.map(([path, favorite]) => ({ path, name: noteName(path.split('/').at(-1)!), favorite }))).catch(() => {})
   }, [menuSpaces])
   /** Makes a space a plain folder again; what is in it stays. */
   const unspace = (path: string): void => {

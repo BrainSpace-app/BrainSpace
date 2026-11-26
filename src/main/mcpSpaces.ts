@@ -61,6 +61,11 @@ const moduleKind = z.discriminatedUnion('kind', [
     items: z.array(z.object({ text: z.string(), done: z.boolean().optional() })).optional()
   }),
   z.object({ kind: z.literal('stats') }).describe('The numbers of the folder'),
+  z.object({ kind: z.literal('tiles') }).describe('The four number tiles of the statistics, on their own'),
+  z.object({ kind: z.literal('counts') }).describe('Today\'s new, learning and due cards, on their own'),
+  z.object({ kind: z.literal('progress') }).describe('The progress bar, on its own'),
+  z.object({ kind: z.literal('study') }).describe('A button that studies the decks of its group'),
+  z.object({ kind: z.literal('forget') }).describe('A button that makes the cards of the decks of its group new again, after asking the user'),
   z.object({ kind: z.literal('heatmap') }).describe('The activity of the last weeks'),
   z.object({ kind: z.literal('plugin'), plugin_id: z.string(), block_id: z.string() })
 ])

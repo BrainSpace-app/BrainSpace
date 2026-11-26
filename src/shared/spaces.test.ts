@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
 import { contentTree } from './folders'
 import type { NoteEntry } from './notes'
-import { DEFAULT_SPACE_DEFAULTS, generateSpace, moveModule, newGroup, newModule, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
+import { DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, newGroup, newModule, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
 
 const deck = (id: number, name: string, folderPath: string | null): DeckInfo => ({
   id,
@@ -115,4 +115,20 @@ it('keeps the icon of a space by its name in Lucide, and leaves out one that is 
   const read = readSpaces({ A: { color: 'sky', pattern: 'dots', icon: 'FlaskConical', groups: [] }, B: { icon: '<svg>', groups: [] } })
   expect(read.A.icon).toBe('FlaskConical')
   expect(read.B).not.toHaveProperty('icon')
+})
+
+describe('the new modules', () => {
+  it('reads the parts of the statistics and the buttons back, at their usual widths', () => {
+    const made = ['tiles', 'counts', 'progress', 'study', 'forget'].map((kind) => newModule({ kind } as never))
+    const space = readSpaces({ A: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'G', collapsed: false, modules: made }] } }).A
+    expect(space.groups[0].modules.map((m) => [m.kind, m.w])).toEqual([['tiles', 4], ['counts', 2], ['progress', 4], ['study', 1], ['forget', 1]])
+  })
+
+  it('finds the decks of a group: its deck modules and what is below its folder modules, each once', () => {
+    const decks = [deck(1, 'A', 'Spanish'), deck(2, 'B', 'Spanish/Week 1'), deck(3, 'C', null)]
+    const nodes = contentTree(decks, notes)
+    const group = newGroup('Study', [newModule({ kind: 'deck', deckId: 3 }), newModule({ kind: 'folder', path: 'Spanish' }), newModule({ kind: 'deck', deckId: 1 }), newModule({ kind: 'stats' })])
+    expect(decksOfGroup(group, nodes, decks).map((d) => d.id).sort()).toEqual([1, 2, 3])
+    expect(decksOfGroup(newGroup('Empty'), nodes, decks)).toEqual([])
+  })
 })
