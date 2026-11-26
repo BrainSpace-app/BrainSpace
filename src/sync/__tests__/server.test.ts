@@ -214,9 +214,17 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await bob.sync()
     expect(fronts(bob, 'Shared biology')).toEqual(before)
     expect(fronts(bob, 'Shared biology')).not.toContain('after bob left')
+    // the deck got a new key id for the members that stay
+    expect(((await ada.client.json<{ id: string }[]>('GET', `/docs/${doc}/keys`)) ?? []).length).toBe(2)
+    // every stored ciphertext from now on — updates and the snapshot that replaces them — is sealed with the new key:
+    // bob, with the old one, cannot open any of them
     const raw = await ada.client.call('GET', `/docs/${doc}/updates?after=0`)
     const blob = new Uint8Array(await raw.arrayBuffer())
-    expect(await bob.codec.open(doc, 'update', blob.subarray(12, 12 + new DataView(blob.buffer).getUint32(8)))).toBeNull()
+    for (let at = 0; at < blob.length; ) {
+      const size = new DataView(blob.buffer).getUint32(at + 8)
+      expect(await bob.codec.open(doc, 'update', blob.subarray(at + 12, at + 12 + size))).toBeNull()
+      at += 12 + size
+    }
     // what bob has is his own copy now, also on his other devices
     await bob.sync()
     const bobs = await device('s-bob-2', 'bob')

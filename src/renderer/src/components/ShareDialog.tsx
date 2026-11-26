@@ -206,8 +206,8 @@ export function ShareDialog({
                 </div>
               )}
               <p className="muted small">
-                Removing someone gives the deck a new key, so they cannot read what is added later. What they already have stays
-                with them.
+                Removing someone gives the deck a new key, so they cannot read what is added later. What they have already
+                fetched stays with them — removing cannot take that back.
               </p>
             </>
           ) : (
