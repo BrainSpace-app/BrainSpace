@@ -471,11 +471,19 @@ export class ServerTransport implements SyncTransport {
     return this.roles.get(doc) === 'owner' && (this.read.get(doc)?.count ?? 0) >= SNAPSHOT_AFTER
   }
 
-  /** `state` holds everything read from the server so far: it replaces those updates. */
+  /**
+   * `state` holds everything read from the server so far: it replaces those updates. `X-Seq` tells the server the
+   * last update this app had read when it built the state; a 409 means the snapshot would replace updates not read
+   * yet, so the caller reads them all first and tries again.
+   */
   async snapshot(doc: string, state: Uint8Array): Promise<void> {
     const read = this.read.get(doc)
     if (!read?.seq) return
-    const response = await this.client.call('PUT', `/docs/${doc}/snapshot?upto=${read.seq}`, { body: await this.codec.seal(doc, 'update', state) })
+    const response = await this.client.call('PUT', `/docs/${doc}/snapshot?upto=${read.seq}`, {
+      body: await this.codec.seal(doc, 'update', state),
+      headers: { 'X-Seq': String(read.seq) }
+    })
+    if (response.status === 409) throw new SnapshotConflict()
     if (!response.ok && response.status !== 404) throw await problem(response)
     read.count = 1
   }
@@ -597,6 +605,14 @@ export class WriteLimited extends Error {
   constructor(readonly retryAfter: number) {
     super(`Too many writes; try again in ${retryAfter} seconds.`)
     this.name = 'WriteLimited'
+  }
+}
+
+/** A snapshot would replace updates the app has not read (409); read them all first, then try again. */
+export class SnapshotConflict extends Error {
+  constructor() {
+    super('The snapshot would replace updates that were not read yet.')
+    this.name = 'SnapshotConflict'
   }
 }
 

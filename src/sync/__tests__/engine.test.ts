@@ -10,6 +10,7 @@ import { MediaStore } from '../../main/media'
 import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
 import { SyncEngine } from '../engine'
+import { SnapshotConflict } from '../server'
 import { MemoryTransport, sha256, type SyncMedia } from '../transport'
 
 const MIN = 60_000
@@ -686,6 +687,40 @@ describe('what cannot be used', () => {
     a.service.updateCard(cardId(a, 'boom'), { deckId: deckId(a, 'Biology'), front: 'boom', back: 'changed', tags: '' })
     await settle(a, b)
     expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA', 'boom'])
+  })
+
+  it('on a snapshot the target refuses (409), reads everything first and tries again', async () => {
+    class Conflicting extends MemoryTransport {
+      readonly refusedDocs = new Set<string>()
+      pulledAll = false
+      snapped = 0
+      wantsSnapshot(doc: string): boolean {
+        return doc.startsWith('d-')
+      }
+      snapshot(doc: string, state: Uint8Array): Promise<void> {
+        if (!this.refusedDocs.has(doc)) {
+          this.refusedDocs.add(doc)
+          return Promise.reject(new SnapshotConflict())
+        }
+        this.snapped++
+        this.docs.set(doc, [state])
+        return Promise.resolve()
+      }
+      override async pull(doc: string, cursor: string | null) {
+        if (cursor === null) this.pulledAll = true
+        return super.pull(doc, cursor)
+      }
+    }
+    const t = new Conflicting()
+    const a = device('a')
+    const deck = a.service.createDeck('Snap')
+    a.service.addCard({ deckId: deck.id, front: 'one', back: '1', tags: '' })
+    await a.engine.sync(t)
+    // each first snapshot was refused: everything was read from the start, then the snapshot went through
+    expect(t.pulledAll).toBe(true)
+    expect(t.snapped).toBe(t.refusedDocs.size)
+    expect(t.snapped).toBeGreaterThan(0)
+    expect(cards(a).map((c) => c.front)).toEqual(['one'])
   })
 })
 

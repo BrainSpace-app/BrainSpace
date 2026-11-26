@@ -581,6 +581,44 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     }
   })
 
+  it('sends X-Seq with a snapshot: accepted when it covers what was read, refused (409) when it would replace unread updates', async () => {
+    const ada = await device('x-ada', 'ada')
+    const bob = await device('x-bob', 'bob')
+    await settle(ada, bob)
+    const deck = ada.service.createDeck('Snap')
+    ada.service.addCard({ deckId: deck.id, front: 'x', back: 'y', tags: '' })
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+    await share(ada.client, ada.codec, doc, 'bob', 'write')
+    await bob.sync()
+    bob.service.addCard({ deckId: deckId(bob, 'Snap'), front: 'from bob', back: 'z', tags: '' })
+    await bob.sync()
+    await ada.sync()
+    const seqsOf = async (): Promise<number[]> => {
+      const raw = await ada.client.call('GET', `/docs/${doc}/updates?after=0`)
+      const data = new Uint8Array(await raw.arrayBuffer())
+      const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+      const out: number[] = []
+      for (let at = 0; at + 12 <= data.length; ) {
+        out.push(Number(view.getBigUint64(at)))
+        at += 12 + view.getUint32(at + 8)
+      }
+      return out
+    }
+    const last = (await seqsOf()).at(-1)!
+
+    // the snapshot with X-Seq = the last update read is accepted, and replaces the updates by one
+    await ada.transport.snapshot(doc, ada.engine.state(doc)!)
+    expect(await seqsOf()).toEqual([last])
+
+    // one that would replace an update the app has not read is refused
+    const response = await ada.client.call('PUT', `/docs/${doc}/snapshot?upto=${last}`, {
+      body: await ada.codec.seal(doc, 'update', ada.engine.state(doc)!),
+      headers: { 'X-Seq': '1' }
+    })
+    expect(response.status).toBe(409)
+  })
+
   it('passes presence between the members of a deck, encrypted with the deck’s key', async () => {
     const ada = await device('p-ada', 'ada')
     const bob = await device('p-bob', 'bob')

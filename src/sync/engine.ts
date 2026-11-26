@@ -3,7 +3,7 @@ import type { Store } from '../main/db'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
-import { ServerTransport, WriteLimited } from './server'
+import { ServerTransport, SnapshotConflict, WriteLimited } from './server'
 import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
 
 // The sync engine. The database stays what the app reads and writes; next to it are Yjs documents that hold the
@@ -1105,7 +1105,29 @@ export class SyncEngine {
     }
     const fetched = await this.transferMedia(transport, target)
     for (const loaded of this.docs.values()) {
-      if (transport.wantsSnapshot?.(loaded.id)) await transport.snapshot?.(loaded.id, Y.encodeStateAsUpdate(loaded.doc))
+      if (!transport.wantsSnapshot?.(loaded.id) || !transport.snapshot) continue
+      try {
+        await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(loaded.doc))
+      } catch (e) {
+        if (!(e instanceof SnapshotConflict)) throw e
+        // the snapshot would replace updates this device has not read: read them all, then replace them all by one
+        this.changed = noChanges()
+        this.from = target
+        try {
+          const all = await transport.pull(loaded.id, null)
+          all.updates.forEach((update, i) => this.integrate(loaded.doc, update, all.sources?.[i] ?? `an update of ${loaded.id}`))
+          if (all.cursor !== (cursors.get(loaded.id) ?? null)) this.rows.setCursor(target, loaded.id, all.cursor)
+        } finally {
+          this.from = null
+        }
+        this.guarded(() =>
+          this.rows.transaction(() => {
+            this.rows.applying(() => this.apply(this.changed))
+            this.write(this.rows.takeDirty())
+          })
+        )
+        await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(loaded.doc))
+      }
     }
     this.compact(false)
     return { changed: changed || fetched, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
