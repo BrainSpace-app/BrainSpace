@@ -193,6 +193,15 @@ describe('deck files', () => {
     expect(planImport(receiver.store, receiver.media, update)).toMatchObject({ cards: { add: 0, update: 0, unchanged: 5 }, removed: [], conflicts: [] })
   })
 
+  it('leaves out only the card type this version cannot read, not all of the card\'s', () => {
+    const top = sharer.service.createDeck('Cells').id
+    const quiz = { type: 'trueFalse' as const, statement: 'Ribosomes make ATP', correct: false }
+    const card = sharer.service.addCard({ deckId: top, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    const stored = JSON.stringify([{ type: 'plugin', plugin: 'demo-cardtype', kind: 'colour', data: {} }, quiz])
+    sharer.store.connection().prepare('UPDATE cards SET variants = ? WHERE id = ?').run(stored, card.id)
+    expect(exportDeck(sharer, top).cards[0].variants).toEqual([quiz])
+  })
+
   it('carry card types, and bring changes to them', async () => {
     const top = sharer.service.createDeck('Cells').id
     const quiz = { type: 'trueFalse' as const, statement: 'Ribosomes make ATP', correct: false }
