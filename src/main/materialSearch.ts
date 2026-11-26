@@ -45,7 +45,6 @@ export interface SearchCard {
   back: string
 }
 
-/** The notes folder as search reads it. */
 export interface NotesReader {
   tree(): NoteEntry[]
   read(path: string): string

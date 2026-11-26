@@ -116,7 +116,6 @@ export class EmbeddingCache {
     return Number(changes)
   }
 
-  /** How many passage embeddings it keeps. */
   passageCount(): number {
     return (this.db.prepare('SELECT COUNT(*) AS n FROM passage_embeddings').get() as { n: number }).n
   }
