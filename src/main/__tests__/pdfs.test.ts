@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Notes } from '../notes'
 import { PdfAnnotations } from '../pdfAnnotations'
-import { formatPdfRef, formatPdfWikiLink, isPdfPath, parsePdfRef, relinkPdfRefs } from '../../shared/pdfs'
+import { movedPath } from '../../shared/notes'
+import { formatPdfRef, formatPdfWikiLink, isPdfPath, parsePdfRef, relinkPdfCardRefs, relinkPdfRefs } from '../../shared/pdfs'
 
 let root: string
 let notes: Notes
@@ -83,9 +84,18 @@ describe('PdfAnnotations inside Notes / Spaces folders', () => {
     pdfs.delete(movedPdf, ann.id)
     expect(pdfs.list(movedPdf)).toEqual([])
   })
+
 })
 
 describe('PDF reference helpers', () => {
+  it('points the PDF chips in card HTML at the moved PDF', () => {
+    const html = '<p><span data-pdf-ref="pdf:Math/Week 1.pdf#page=4&amp;ann=a1">Week 1 · p. 4</span></p>'
+    expect(relinkPdfCardRefs(html, (path) => movedPath(path, 'Math', 'Archive/Math'))).toBe(
+      '<p><span data-pdf-ref="pdf:Archive/Math/Week 1.pdf#page=4&amp;ann=a1">Week 1 · p. 4</span></p>'
+    )
+    expect(relinkPdfCardRefs(html, (path) => movedPath(path, 'Biology', 'Archive'))).toBe(html)
+  })
+
   it('formats, parses and relinks PDF references', () => {
     expect(isPdfPath('Course/Slides.PDF')).toBe(true)
     expect(isPdfPath('Course/Notes.md')).toBe(false)

@@ -1,3 +1,5 @@
+import { decodeEntities, escapeAttr } from './cardHtml'
+
 export interface PdfFile {
   kind: 'pdf'
   path: string
@@ -129,5 +131,17 @@ export function relinkPdfRefs(text: string, before: PdfFile[], moved: (path: str
     const to = moved(file.path)
     if (to === file.path) return link
     return `[[pdf:${to}${rest}]]`
+  })
+}
+
+const PDF_REF_ATTR = /(\bdata-pdf-ref\s*=\s*)"([^"]*)"/gi
+
+/** Points the `data-pdf-ref` chips in a card's HTML at where their PDFs are now. */
+export function relinkPdfCardRefs(html: string, moved: (path: string) => string): string {
+  return html.replace(PDF_REF_ATTR, (attr, prefix: string, value: string) => {
+    const ref = parsePdfRef(decodeEntities(value))
+    if (!ref) return attr
+    const to = moved(ref.path)
+    return to === ref.path ? attr : `${prefix}"${escapeAttr(formatPdfRef(to, ref.page, ref.annotationId))}"`
   })
 }

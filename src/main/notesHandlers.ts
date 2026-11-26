@@ -61,6 +61,7 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       const to = store.rename(path, name)
       ann.relocate(before, path, to)
       service.relocateDeckFolders(path, to)
+      service.relocatePdfRefs(path, to)
       return to
     },
     'notes:move': (path: string, folder: string) => {
@@ -70,6 +71,7 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       const to = store.move(path, folder)
       ann.relocate(before, path, to)
       service.relocateDeckFolders(path, to)
+      service.relocatePdfRefs(path, to)
       return to
     },
     'notes:backlinks': (path: string) => notes().backlinks(path),
