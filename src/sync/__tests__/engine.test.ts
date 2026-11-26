@@ -9,7 +9,7 @@ import { layoutImages, readDeckFile, renameLayoutImages, writeDeckFile } from '.
 import { MediaStore } from '../../main/media'
 import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
-import { SyncEngine } from '../engine'
+import { SyncEngine, unwrapUpdate, wrapUpdate } from '../engine'
 import { SnapshotConflict } from '../server'
 import { MemoryTransport, sha256, type SyncMedia } from '../transport'
 
@@ -886,5 +886,18 @@ describe('several targets', () => {
     const b = device('b')
     await b.sync()
     expect(cards(b).map((c) => c.front)).toEqual(['sent', 'waiting'])
+  })
+})
+
+describe('updates with their author', () => {
+  it('wraps an update larger than the arguments of one call and reads it back', () => {
+    // a whole deck's state, larger than the ~128 KiB of arguments one call may take
+    const update = new Uint8Array(300_000).map(() => 'abcdefghijklmnopqrstuvwxyz'.charCodeAt(Math.floor(Math.random() * 26)))
+    const wrapped = wrapUpdate({ user: 'ada', device: 'laptop', at: 1234 }, update)
+    const { author, update: read } = unwrapUpdate(wrapped)
+    expect(author).toEqual({ user: 'ada', device: 'laptop', at: 1234 })
+    expect(read).toEqual(update)
+
+    expect(unwrapUpdate(update)).toEqual({ author: null, update })
   })
 })

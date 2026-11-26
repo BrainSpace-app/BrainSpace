@@ -71,7 +71,12 @@ export interface CardVersion {
   variants: string | null
 }
 
-const base64 = (data: Uint8Array): string => btoa(String.fromCharCode(...data))
+const base64 = (data: Uint8Array): string => {
+  // in chunks: a whole deck's update can be larger than the arguments one call may take
+  let binary = ''
+  for (let at = 0; at < data.length; at += 0x8000) binary += String.fromCharCode(...data.subarray(at, at + 0x8000))
+  return btoa(binary)
+}
 const fromBase64 = (value: string): Uint8Array => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
 const startsWith = (data: Uint8Array, magic: Uint8Array): boolean => magic.every((b, i) => data[i] === b)
 
