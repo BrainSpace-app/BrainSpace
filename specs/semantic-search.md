@@ -45,16 +45,11 @@ plug-in (specs/embedding-plugin.md). Without the plug-in, it searches by words.
 - [ ] Each passage is embedded with its heading path in front ("Neural nets › Training: …"); the heading counts towards
       the passage's size. Check with the plug-in's tokenizer that passages of the chosen size stay under 128 tokens for
       German and English text.
-- [ ] A new read-only MCP tool `read_note` takes a path and an optional first and last line. It returns the note's text
-      with line numbers, at most 30,000 characters. An assistant uses it to read around a passage it found.
-- [ ] Assistants reach notes only when "Assistants may search my notes" is on. The switch is in the MCP server's section
-      of Settings and applies to both servers. It is off by default. While it is off:
-      - `find_material` returns cards only;
-      - `read_note` refuses with a message that says where to switch it on;
-      - passages are not indexed.
-
-      Both tools are always registered and read the switch on each call. The tool list stays the same, so a client that
-      keeps it does not miss a tool after the switch changes.
+- [ ] The `read_note` tool (added with spaces in #142) also takes an optional first and last line. With them, it
+      returns those lines with their numbers, at most 30,000 characters, so an assistant reads around a passage it
+      found. Without them it returns the whole text as before, unnumbered, since `write_note` may write it back.
+- [ ] `find_material` searches the notes with no switch of its own: since #142, assistants read and write every note
+      through `list_notes`, `read_note` and `write_note`, so a switch over search alone would protect nothing.
 
 ### Index
 
@@ -95,14 +90,13 @@ plug-in (specs/embedding-plugin.md). Without the plug-in, it searches by words.
       - The thresholds that return no results for an unrelated question, by meaning and by words.
       - Fallback to words: no plug-in, plug-in turned off, model not ready, crashing or hanging plug-in
         (`fixtures/plugins/fake-embeddings`), query over its time budget.
-      - The notes switch: cards only and `read_note` refused while it is off, on both servers.
+      - `read_note` with a line range, and unchanged without one.
 
       For meaning without shared words, use a fake `Embedder` with chosen vectors. Build the test data in code, with
       no binary fixtures.
 - [ ] Update the docs:
-      - `docs/help/ai.md`: the two tools in the table, and the notes switch under "Safety". Search runs locally, but
-        what an assistant finds and reads goes to its provider.
-      - The Settings text of the MCP server.
+      - `docs/help/ai.md`: `find_material` and the line range of `read_note` in the table, and under "Safety" that
+        search runs locally, but what an assistant finds and reads goes to its provider.
       - The `graph.method` row in `docs/plugins.md`.
       - `specs/embedding-plugin.md`: drop "using embeddings for anything but the card graph" from its out-of-scope
         list and point to this spec.
@@ -120,11 +114,10 @@ plug-in (specs/embedding-plugin.md). Without the plug-in, it searches by words.
   compares it with the vectors of the cards and passages by brute force, as dot products of unit vectors. It ranks by
   words with the TF-IDF of `src/main/similar.ts`, generalized from cards to any text items, and merges both rankings.
   A few thousand vectors of 384 numbers need no vector index: add no SQLite extension or vector database.
-- `src/main/mcp.ts`: register both tools in `registerTools`, so the external and the internal server get them. The
-  HTTP transport builds a fresh server for each request (`buildServer`), so the switch can be read at each call.
-  Notes come from `currentNotes` (`src/main/notesHandlers.ts`), so a newly chosen notes folder is searched.
-- `src/shared/mcpTools.ts`: both tools with their descriptions. `src/main/index.ts`: pass the search to both servers.
-- `src/renderer/src/components/McpSettings.tsx`: the notes switch.
+- `src/main/mcp.ts`: register `find_material` in `buildServer`, so the external and the internal server get it; the
+  line range goes on `read_note` in `src/main/mcpSpaces.ts`. Notes come from `NotesAccess.notes()`, which reads the
+  chosen folder each time, so a newly chosen notes folder is searched (`currentNotes` imports Electrobun).
+- `src/shared/mcpTools.ts`: `find_material` with its description. `src/main/index.ts`: one search for both servers.
 
 ## Out of scope
 
