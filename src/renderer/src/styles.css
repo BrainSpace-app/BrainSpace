@@ -201,11 +201,11 @@ h2:where(:not(.chat-ui *)) { margin: 0 0 0.6667rem; font-size: 1.05rem; letter-s
 /* layout */
 .shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); height: 100vh; }
 :root[data-sidebar='right'] .shell { grid-template-columns: minmax(0, 1fr) var(--sidebar-w); }
-:root[data-sidebar='right'] .sidebar { order: 2; border-right: 0; border-left: 1px solid var(--border); }
+:root[data-sidebar='right'] .app-sidebar { order: 2; border-right: 0; border-left: 1px solid var(--border); }
 main { overflow-y: auto; overflow-x: hidden; min-width: 0; min-height: 0; flex: 1; position: relative; }
 .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 :root[data-sidebar-hidden] .shell { grid-template-columns: minmax(0, 1fr); }
-:root[data-sidebar-hidden] .sidebar { display: none; }
+:root[data-sidebar-hidden] .app-sidebar { display: none; }
 /* widths are shares of the window; on small windows a page takes all of it */
 .page { max-width: max(80%, 45rem); margin: 0 auto; padding: 2rem 3rem 4rem; display: grid; gap: var(--gap); align-content: start; animation: fade-in 0.18s ease-out; }
 .page.wide { max-width: max(92%, 45rem); }
@@ -215,12 +215,12 @@ main { overflow-y: auto; overflow-x: hidden; min-width: 0; min-height: 0; flex: 
 @keyframes fade-in { from { opacity: 0; transform: translateY(0.2667rem); } }
 
 /* sidebar: brand, search, deck tree, settings */
-.sidebar {
+.app-sidebar {
   position: relative; display: flex; flex-direction: column; gap: 0.8rem; min-height: 0;
   padding: 0.8rem 0.6667rem; background: var(--sidebar-bg); border-right: 1px solid var(--border);
   -webkit-app-region: drag;
 }
-.sidebar > * { -webkit-app-region: no-drag; }
+.app-sidebar > * { -webkit-app-region: no-drag; }
 .brand { display: flex; align-items: center; gap: 0.6667rem; font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; padding: 0 0.5333rem; -webkit-app-region: drag; }
 .brand svg { flex-shrink: 0; }
 .search { display: flex; align-items: center; gap: 0.4rem; padding: 0 0.6667rem; border: 1px solid var(--border); border-radius: 0.6rem; background: var(--surface); color: var(--muted); }
@@ -1085,7 +1085,7 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .block-text .face { font-size: 1.05rem; line-height: 1.55; }
 
 /* on macOS the window's buttons sit in the sidebar's top left corner; elsewhere the window has its own title bar */
-:root[data-mac] .sidebar { padding-top: 3.0667rem; }
+:root[data-mac] .app-sidebar { padding-top: 3.0667rem; }
 
 /* answers: typography close to what people know from other chat tools */
 .md { font-size: 0.95rem; line-height: 1.7; overflow-wrap: anywhere; color: var(--text); }

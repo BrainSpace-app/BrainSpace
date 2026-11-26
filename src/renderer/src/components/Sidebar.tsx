@@ -303,7 +303,7 @@ export function Sidebar({
   const all = totals(decks)
 
   return (
-    <aside className="sidebar">
+    <aside className="app-sidebar">
       {resizer}
       <div className="brand">
         <Logo />
