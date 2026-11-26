@@ -57,7 +57,7 @@ export const PdfSplitNote = forwardRef<
       })
       setNotes(list)
     }, () => {})
-    void window.api.pdfList?.('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
+    void window.api.pdfList('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
   }, [pdfFolder])
 
   useEffect(() => {

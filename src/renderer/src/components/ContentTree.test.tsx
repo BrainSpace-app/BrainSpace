@@ -129,7 +129,8 @@ beforeEach(() => {
       decks = decks.map((d) => (d.id === id ? { ...d, parentId: null, folderPath: folder } : d))
       return Promise.resolve()
     },
-    setSetting: () => Promise.resolve()
+    setSetting: () => Promise.resolve(),
+    pdfList: () => Promise.resolve([])
   }
   window.api = api as BrainSpaceApi
   host = document.createElement('div')

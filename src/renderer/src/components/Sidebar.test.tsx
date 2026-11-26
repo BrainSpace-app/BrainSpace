@@ -22,6 +22,7 @@ let host: HTMLElement
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
+    searchPdfs: () => Promise.resolve([]),
     noteTree: () => Promise.resolve(notes),
     searchCards: () => Promise.resolve([]),
     searchNotes: () => Promise.resolve([]),

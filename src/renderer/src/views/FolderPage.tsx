@@ -111,7 +111,7 @@ export function FolderPage({
       (tree) => setNotes(unlessSame<NoteEntry[] | null>(tree)),
       () => setNotes([])
     )
-    void window.api.pdfList?.('').then(
+    void window.api.pdfList('').then(
       (list) => setPdfs(unlessSame<PdfFile[]>(list)),
       () => setPdfs([])
     )

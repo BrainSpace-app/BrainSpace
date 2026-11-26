@@ -74,7 +74,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     load().catch((e) => notify(errorMessage(e), 'error'))
     const look = (): void => {
       void window.api.noteTree().then((tree) => setNotes(allNotes(tree)), () => {})
-      void window.api.pdfList?.('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
+      void window.api.pdfList('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
       void window.api.noteBacklinks(path).then(setBacklinks, () => {})
     }
     look()

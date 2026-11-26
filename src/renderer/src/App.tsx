@@ -46,14 +46,14 @@ import { isWithin, movedPath, noteName } from '../../shared/notes'
 import { pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { Spinner } from './components/shadcn/spinner'
-
-const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
 import { errorMessage, type Notify } from './util'
 import { useContributions } from './plugins/registry'
 import { PluginHostProvider, type HostBase } from './plugins/host'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
 import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginPageTitle, type OpenPanel } from './plugins/slots'
+
+const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
 
 /** What the main area shows. A null deck id stands for "All decks". */
 type Route =

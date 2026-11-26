@@ -289,7 +289,7 @@ export function Sidebar({
         .then(setCards)
         .catch((e) => notify(errorMessage(e), 'error'))
       window.api.searchNotes(query).then(setNotes, () => setNotes([]))
-      window.api.searchPdfs?.(query).then(setPdfs, () => setPdfs([]))
+      window.api.searchPdfs(query).then(setPdfs, () => setPdfs([]))
       window.api.noteTree().then((tree) => setFolders(foldersIn(tree)), () => setFolders([]))
     }, 150)
     return () => clearTimeout(timer)
