@@ -1,6 +1,6 @@
 // Cards that say alike, by their words: TF-IDF vectors compared by cosine, through an index from words to cards so
-// only cards that share a word are compared. For the MCP tools similar_cards and find_duplicates (mcp.ts). Pure: no
-// database, no Electrobun.
+// only cards that share a word are compared. For the MCP tools similar_cards and find_duplicates (mcp.ts), and for
+// any texts in `similarTexts` (search, materialSearch.ts). Pure: no database, no Electrobun.
 import { plainText } from '../shared/cardTypes'
 
 export interface TextCard {
@@ -26,10 +26,9 @@ interface Vector {
   weights: number[]
 }
 
-/** The cards as weighted word vectors, and a way to turn another text into one with the same weights. */
-function vectorize(cards: readonly TextCard[]): { vectors: Vector[]; of: (html: string) => Vector } {
+/** The texts (each as its words) as weighted word vectors, and a way to turn other words into one with the same weights. */
+function vectorize(docs: readonly (readonly string[])[]): { vectors: Vector[]; of: (words: readonly string[]) => Vector } {
   const ids = new Map<string, number>()
-  const docs = cards.map((c) => terms(`${c.front} ${c.back}`))
   const df: number[] = []
   for (const words of docs)
     for (const word of new Set(words)) {
@@ -37,8 +36,8 @@ function vectorize(cards: readonly TextCard[]): { vectors: Vector[]; of: (html: 
       if (id === undefined) ids.set(word, (id = ids.size))
       df[id] = (df[id] ?? 0) + 1
     }
-  const n = cards.length
-  const weigh = (words: string[]): Vector => {
+  const n = docs.length
+  const weigh = (words: readonly string[]): Vector => {
     const counts = new Map<number, number>()
     for (const word of words) {
       const id = ids.get(word)
@@ -49,8 +48,10 @@ function vectorize(cards: readonly TextCard[]): { vectors: Vector[]; of: (html: 
     const length = Math.hypot(...raw) || 1
     return { terms, weights: raw.map((w) => w / length) }
   }
-  return { vectors: docs.map(weigh), of: (html) => weigh(terms(html)) }
+  return { vectors: docs.map(weigh), of: weigh }
 }
+
+const cardTerms = (cards: readonly TextCard[]): string[][] => cards.map((c) => terms(`${c.front} ${c.back}`))
 
 /** For each word, the cards that have it and its weight there. */
 function postings(vectors: readonly Vector[]): Map<number, { doc: number; weight: number }[]> {
@@ -85,12 +86,29 @@ export function similarCards(
   text: string,
   { limit = 10, minSimilarity = 0.1, exclude }: { limit?: number; minSimilarity?: number; exclude?: number } = {}
 ): { id: number; similarity: number }[] {
-  const { vectors, of } = vectorize(cards)
-  return [...scores(of(text), postings(vectors))]
+  const { vectors, of } = vectorize(cardTerms(cards))
+  return [...scores(of(terms(text)), postings(vectors))]
     .filter(([doc, s]) => cards[doc].id !== exclude && s >= minSimilarity)
     .sort((a, b) => b[1] - a[1] || cards[a[0]].id - cards[b[0]].id)
     .slice(0, limit)
     .map(([doc, s]) => ({ id: cards[doc].id, similarity: round(s) }))
+}
+
+/**
+ * The texts most like a query by their words, most similar first and at least `minSimilarity`: each text and the
+ * query given as their words, so the caller chooses which words count. By position in `docs`.
+ */
+export function similarTexts(
+  docs: readonly (readonly string[])[],
+  query: readonly string[],
+  { limit = Infinity, minSimilarity = 0.1 }: { limit?: number; minSimilarity?: number } = {}
+): { index: number; similarity: number }[] {
+  const { vectors, of } = vectorize(docs)
+  return [...scores(of(query), postings(vectors))]
+    .filter(([, s]) => s >= minSimilarity)
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    .slice(0, limit)
+    .map(([index, s]) => ({ index, similarity: round(s) }))
 }
 
 export interface DuplicatePair {
@@ -148,7 +166,7 @@ class BestPairs {
  * equal cards (millions of pairs) take little memory. Yields after each card, for `duplicatePairsAsync` to pause.
  */
 function* duplicateSteps(cards: readonly TextCard[], minSimilarity: number, limit: number): Generator<void, DuplicatePair[]> {
-  const { vectors } = vectorize(cards)
+  const { vectors } = vectorize(cardTerms(cards))
   const index = postings(vectors)
   const scores = new Float64Array(cards.length)
   const best = new BestPairs(limit)

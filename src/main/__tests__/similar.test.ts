@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duplicatePairs, duplicatePairsAsync, similarCards, terms } from '../similar'
+import { duplicatePairs, duplicatePairsAsync, similarCards, similarTexts, terms } from '../similar'
 
 const cards = [
   { id: 1, front: '<p>What makes <b>ATP</b> in the cell?</p>', back: '<p>The mitochondria</p>' },
@@ -41,5 +41,29 @@ describe('similar cards', () => {
       { a: 1, b: 3, similarity: 1 },
       { a: 1, b: 4, similarity: 1 }
     ])
+  })
+})
+
+describe('similar texts', () => {
+  const docs = [['backpropagation', 'error', 'gradient'], ['paris', 'capital'], ['gradient', 'descent'], []]
+
+  it('ranks texts given as their words by the query, most similar first, by position', () => {
+    const found = similarTexts(docs, ['gradient', 'descent'])
+    expect(found.map((f) => f.index)).toEqual([2, 0])
+    expect(found[0].similarity).toBeGreaterThan(found[1].similarity)
+  })
+
+  it('finds nothing for words no text has, or for no words', () => {
+    expect(similarTexts(docs, ['ribosome'])).toEqual([])
+    expect(similarTexts(docs, [])).toEqual([])
+  })
+
+  it('keeps texts above the least similarity, up to the limit, ties by position', () => {
+    expect(similarTexts([['a1'], ['a1']], ['a1'])).toEqual([
+      { index: 0, similarity: 1 },
+      { index: 1, similarity: 1 }
+    ])
+    expect(similarTexts([['a1'], ['a1']], ['a1'], { limit: 1 })).toHaveLength(1)
+    expect(similarTexts(docs, ['backpropagation'], { minSimilarity: 0.9 })).toEqual([])
   })
 })
