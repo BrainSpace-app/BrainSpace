@@ -35,6 +35,27 @@ export interface NotesAccess {
   trash: (absolutePath: string) => boolean
 }
 
+/** At most this much of a note comes back with its line numbers. */
+const NOTE_LINES_CHARS = 30_000
+
+/** Lines `first` to `last` of a note, numbered, cut after the last whole line that fits in `NOTE_LINES_CHARS`. */
+export function noteLines(body: string, first: number, last?: number): { first_line: number; last_line: number; lines: number; text: string; cut: boolean } {
+  const lines = body.split(/\r?\n/)
+  if (first > lines.length) throw new Error(`The note has ${lines.length} lines`)
+  const end = Math.min(last ?? lines.length, lines.length)
+  if (end < first) throw new Error('last_line comes before first_line')
+  const numbered: string[] = []
+  let size = 0
+  for (let n = first; n <= end; n++) {
+    const line = `${n}\t${lines[n - 1]}`
+    if (size + line.length + 1 > NOTE_LINES_CHARS && numbered.length) break
+    numbered.push(line.slice(0, NOTE_LINES_CHARS))
+    size += line.length + 1
+  }
+  const shownLast = first + numbered.length - 1
+  return { first_line: first, last_line: shownLast, lines: lines.length, text: numbered.join('\n'), cut: shownLast < end }
+}
+
 const SPACES = 'spaces'
 const FAVORITES = 'favoriteSpaces'
 const DEFAULTS = 'spaceDefaults'
@@ -446,8 +467,22 @@ export function registerSpaceTools(
     }
   )
 
-  server.registerTool('read_note', { description: "A note's text (Markdown).", inputSchema: { path: notePath }, annotations: read.annotations }, ({ path: p }) =>
-    text({ path: p, text: access.notes().read(p) })
+  server.registerTool(
+    'read_note',
+    {
+      description: `A note's text (Markdown). With first_line or last_line, only those lines, each with its number, at most ${NOTE_LINES_CHARS.toLocaleString('en-US')} characters: to read around a passage find_material found.`,
+      inputSchema: {
+        path: notePath,
+        first_line: z.number().int().min(1).optional().describe('The first line to read, from 1'),
+        last_line: z.number().int().min(1).optional().describe('The last line to read')
+      },
+      annotations: read.annotations
+    },
+    ({ path: p, first_line, last_line }) => {
+      const body = access.notes().read(p)
+      if (first_line === undefined && last_line === undefined) return text({ path: p, text: body })
+      return text({ path: p, ...noteLines(body, first_line ?? 1, last_line) })
+    }
   )
 
   server.registerTool(

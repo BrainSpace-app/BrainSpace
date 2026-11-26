@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { ExternalChange } from '../../shared/api'
 import { readSpaces } from '../../shared/spaces'
 import { Store } from '../db'
-import { registerSpaceTools } from '../mcpSpaces'
+import { noteLines, registerSpaceTools } from '../mcpSpaces'
 import { Notes } from '../notes'
 import { Service } from '../service'
 
@@ -125,6 +125,25 @@ it('reads, writes and creates notes', () => {
   expect(call('write_note', { path: 'Math/Intro.md', text: '# Hello' })).toEqual({ path: 'Math/Intro.md', written: true })
   expect(call('read_note', { path: 'Math/Intro.md' })).toEqual({ path: 'Math/Intro.md', text: '# Hello' })
   expect(JSON.stringify(call('list_notes'))).toContain('Intro')
+})
+
+it('reads some lines of a note with their numbers, and the whole text unnumbered without them', () => {
+  const made = notes.createNote('', 'Nets')
+  notes.write(made, '# Nets\n\nLayers.\nWeights.\nGradients.')
+  expect(call('read_note', { path: made, first_line: 3, last_line: 4 })).toEqual({ path: made, first_line: 3, last_line: 4, lines: 5, text: '3\tLayers.\n4\tWeights.', cut: false })
+  expect(call('read_note', { path: made, first_line: 4 })).toMatchObject({ first_line: 4, last_line: 5, text: '4\tWeights.\n5\tGradients.' })
+  expect(call('read_note', { path: made, last_line: 99 })).toMatchObject({ first_line: 1, last_line: 5 })
+  expect(() => call('read_note', { path: made, first_line: 9 })).toThrow('5 lines')
+  expect(() => call('read_note', { path: made, first_line: 4, last_line: 2 })).toThrow('before')
+  expect(call('read_note', { path: made })).toEqual({ path: made, text: '# Nets\n\nLayers.\nWeights.\nGradients.' })
+})
+
+it('cuts a long range of lines after the last whole line that fits', () => {
+  const body = Array.from({ length: 1000 }, (_, n) => `line ${n + 1} ${'x'.repeat(60)}`).join('\n')
+  const read = noteLines(body, 1)
+  expect(read.cut).toBe(true)
+  expect(read.text.length).toBeLessThanOrEqual(30_000)
+  expect(read.text.split('\n').at(-1)).toBe(`${read.last_line}\tline ${read.last_line} ${'x'.repeat(60)}`)
 })
 
 it('copies files from this computer into a folder and shows them in its space', () => {

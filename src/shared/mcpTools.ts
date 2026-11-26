@@ -38,7 +38,7 @@ export const MCP_TOOLS = [
   { name: 'show_unsorted_in_space', description: 'Add modules for everything in the folder that no module shows yet.' },
   { name: 'list_notes', description: 'The folders, notes and filed decks as a tree.' },
   { name: 'list_files', description: 'The files of a folder that are not notes, with their size.' },
-  { name: 'read_note', description: "A note's text." },
+  { name: 'read_note', description: "A note's text, or some of its lines with their numbers." },
   { name: 'write_note', description: "Replace a note's text." },
   { name: 'create_note', description: 'Create a note in a folder.' },
   { name: 'create_folder', description: 'Create a folder.' },
