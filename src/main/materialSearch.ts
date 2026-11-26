@@ -147,6 +147,10 @@ export class MaterialSearch {
   private wordsOfText = new Map<string, string[]>()
   private passagesOfNote = new Map<string, { body: string; passages: NotePassage[] }>()
   private words: { docs: readonly string[][]; search: TextIndex } | null = null
+  /** Texts the plug-in failed on while it embedded others, by method and hash: not tried again until the app starts again. */
+  private unembeddable = new Set<string>()
+  /** Whether the plug-in embedded anything in this pass, so that it fails on a text, not as a whole. */
+  private embeddedInPass = false
 
   constructor(
     private readonly source: MaterialSource,
@@ -218,6 +222,8 @@ export class MaterialSearch {
    * why there are none.
    */
   private async byMeaning(query: string, items: readonly Item[]): Promise<{ ranking: Ranking; all: Map<number, number>; notice: string | null } | { notice: string }> {
+    // quitting: the plug-in processes are stopped, and asking would start one again
+    if (this.stopped.signal.aborted) return { notice: 'Searched by words: the app is quitting' }
     const embedded = await within(
       this.source.embedder().then(async (embedder) => ('reason' in embedder ? embedder : { embedder, vector: (await embedder.embed([query]))[0] })),
       this.budgetMs
@@ -282,10 +288,9 @@ export class MaterialSearch {
     })
   }
 
-  /** Every note's passages; `complete` is false when the folder or a note could not be read. */
+  /** Every note's passages that could be read; `complete` is false when the folder could not be read. */
   private notePassages(): { passages: NotePassage[]; complete: boolean } {
     const passages: NotePassage[] = []
-    let complete = true
     let reader: NotesReader
     let tree: NoteEntry[]
     try {
@@ -313,13 +318,13 @@ export class MaterialSearch {
           now.set(entry.path, { body, passages: split })
           passages.push(...split)
         } catch {
-          complete = false
+          // unreadable, for now or for good: it is not searched, nor are its embeddings kept
         }
       }
     }
     visit(tree)
     this.passagesOfNote = now
-    return { passages, complete }
+    return { passages, complete: true }
   }
 
   private passageItems(): { items: Item[]; complete: boolean } {
@@ -334,34 +339,91 @@ export class MaterialSearch {
     return { items, complete }
   }
 
-  /** One pass: the cards not embedded yet or changed, then the passages; then forgets the passages no note has. */
+  /**
+   * One pass: the cards not embedded yet or changed, then the passages; then forgets the passage embeddings no note and
+   * no installed plug-in has. It ends early when the plug-in is turned off or another method is to be used.
+   */
   private async index(): Promise<void> {
     const signal = this.stopped.signal
+    const methods = this.source.installedMethods()
     const embedder = await untilStopped(this.source.embedder(), signal)
-    if ('reason' in embedder) return
+    if ('reason' in embedder) {
+      if (methods) this.cache.prunePassages(null, methods)
+      return
+    }
     const { method } = embedder
+    this.embeddedInPass = false
+    const stillUsed = async (): Promise<boolean> => {
+      const now = await untilStopped(this.source.embedder(), signal)
+      return !('reason' in now) && now.method === method
+    }
+    const tried = (hash: string): boolean => this.unembeddable.has(`${method}\n${hash}`)
 
     const kept = this.cache.all(method)
     const cards = this.cardItems(null)
       .map((item) => ({ id: item.found.kind === 'card' ? item.found.id : 0, text: item.text, hash: item.hash(method) }))
-      .filter((card) => kept.get(card.id)?.hash !== card.hash)
-    for (let i = 0; i < cards.length && !signal.aborted; i += BATCH) {
-      const batch = cards.slice(i, i + BATCH)
-      const vectors = await untilStopped(embedder.embed(batch.map((c) => c.text)), signal)
-      this.cache.put(method, batch.map((c, k) => ({ id: c.id, hash: c.hash, vector: normalized(vectors[k]) })))
+      .filter((card) => kept.get(card.id)?.hash !== card.hash && !tried(card.hash))
+    for (let i = 0; i < cards.length; i += BATCH) {
+      if (!(await stillUsed())) return
+      // the card graph embeds cards with the same plug-in: those it made meanwhile are not made again
+      const meanwhile = this.cache.get(method, cards.slice(i, i + BATCH))
+      const batch = cards.slice(i, i + BATCH).filter((c) => !meanwhile.has(c.id))
+      const vectors = await this.embedEach(embedder, method, batch)
+      this.cache.put(method, batch.flatMap((c, k) => (vectors[k] ? [{ id: c.id, hash: c.hash, vector: vectors[k] }] : [])))
     }
 
     const { items, complete } = this.passageItems()
     const have = this.cache.passages(method)
-    const missing = [...new Map(items.map((item) => [item.hash(method), item.text])).entries()].filter(([hash]) => !have.has(hash))
-    for (let i = 0; i < missing.length && !signal.aborted; i += BATCH) {
+    const missing = [...new Map(items.map((item) => [item.hash(method), item.text])).entries()]
+      .filter(([hash]) => !have.has(hash) && !tried(hash))
+      .map(([hash, text]) => ({ hash, text }))
+    for (let i = 0; i < missing.length; i += BATCH) {
+      if (!(await stillUsed())) return
       const batch = missing.slice(i, i + BATCH)
-      const vectors = await untilStopped(embedder.embed(batch.map(([, text]) => text)), signal)
-      this.cache.putPassages(method, batch.map(([hash], k) => ({ hash, vector: normalized(vectors[k]) })))
+      const vectors = await this.embedEach(embedder, method, batch)
+      this.cache.putPassages(method, batch.flatMap((p, k) => (vectors[k] ? [{ hash: p.hash, vector: vectors[k] }] : [])))
     }
 
-    // only after a full pass over notes that could all be read: a folder that is gone for a moment forgets nothing
-    const methods = this.source.installedMethods()
-    if (complete && items.length > 0 && methods) this.cache.prunePassages(new Set(items.map((item) => item.hash(method))), methods)
+    if (!methods) return
+    // a folder that is gone for a moment, or empty, forgets nothing of what its notes had
+    this.cache.prunePassages(complete && items.length > 0 ? new Set(items.map((item) => item.hash(method))) : null, methods)
+  }
+
+  /**
+   * The texts' vectors, null for a text the plug-in failed on: a batch that fails is tried again a text at a time, so
+   * one bad text does not hold up the others. When it embedded nothing in this pass, the plug-in itself is failing:
+   * it throws, and the next pass tries all again.
+   */
+  private async embedEach(embedder: SearchEmbedder, method: string, batch: readonly { hash: string; text: string }[]): Promise<(Float32Array | null)[]> {
+    if (!batch.length) return []
+    const signal = this.stopped.signal
+    const embed = async (texts: string[]): Promise<Float32Array[]> => {
+      const vectors = (await untilStopped(embedder.embed(texts), signal)).map(normalized)
+      this.embeddedInPass = true
+      return vectors
+    }
+    let failure: unknown
+    try {
+      return await embed(batch.map((b) => b.text))
+    } catch (e) {
+      if (signal.aborted) throw e
+      failure = e
+    }
+    const vectors: (Float32Array | null)[] = []
+    for (const item of batch.length > 1 ? batch : []) {
+      try {
+        vectors.push((await embed([item.text]))[0])
+      } catch (e) {
+        if (signal.aborted) throw e
+        failure = e
+        vectors.push(null)
+      }
+    }
+    if (!this.embeddedInPass) throw failure instanceof Error ? failure : new Error(String(failure))
+    if (batch.length === 1) vectors.push(null)
+    batch.forEach((item, k) => {
+      if (!vectors[k]) this.unembeddable.add(`${method}\n${item.hash}`)
+    })
+    return vectors
   }
 }

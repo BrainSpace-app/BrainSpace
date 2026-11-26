@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } fro
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { EmbeddingCache } from '../embeddings'
+import { EmbeddingCache, embedCards } from '../embeddings'
 import { GraphMethods, type SearchEmbedder } from '../graphMethods'
 import { MaterialSearch, type MaterialSource, type SearchCard } from '../materialSearch'
 import { Notes } from '../notes'
@@ -149,11 +149,16 @@ describe('finding material', () => {
     expect(results.slice(1).every((r) => r.score < 1)).toBe(true)
   })
 
-  it('gives the same order for results that score the same', async () => {
-    const s = await indexed()
-    const first = await s.find('Paris France')
-    const second = await s.find('Paris France')
-    expect(second).toEqual(first)
+  it('orders results that are as similar by their place in the material, cards before passages', async () => {
+    const twins: SearchCard[] = [
+      { id: 8, deckId: 1, front: 'Capital of France?', back: 'Paris' },
+      { id: 7, deckId: 1, front: 'Capital of France?', back: 'Paris' }
+    ]
+    const s = await indexed({ cards: () => twins })
+    const { results } = await s.find('Paris France')
+    expect(results.map((r) => (r.kind === 'card' ? r.id : r.path))).toEqual([8, 7, 'Travel.md'])
+    expect(results[0]).toMatchObject({ meaning: results[1].meaning, words: results[1].words })
+    expect(await s.find('Paris France')).toEqual({ method: 'meaning', notice: null, results })
   })
 
   it('searches only the cards of a deck with deck_id, and all notes', async () => {
@@ -250,10 +255,102 @@ describe('the embeddings of the material', () => {
     gone.stop()
   })
 
+  it('are not made again for cards the card graph embedded, and the other way round', async () => {
+    const asked: string[][] = []
+    const model = fakeModel(asked)
+    const graphCards = cards.map((c) => ({ ...c, tags: '' }))
+    await embedCards(graphCards, model.method, { embed: (_m, texts) => model.embed(texts) }, cache)
+    asked.length = 0
+    await indexed({ embedder: () => Promise.resolve(model) })
+    // only the two passages: the cards were there
+    expect(asked.flat()).toHaveLength(2)
+    asked.length = 0
+    await embedCards(graphCards, model.method, { embed: (_m, texts) => model.embed(texts) }, cache)
+    expect(asked).toEqual([])
+  })
+
+  it('go on past a text the plug-in fails on, and do not try it again', async () => {
+    const many: SearchCard[] = Array.from({ length: 40 }, (_, n) => ({ id: n + 1, deckId: 1, front: n === 3 ? 'BAD card' : `card ${n}`, back: 'x' }))
+    const asked: string[][] = []
+    const model = fakeModel()
+    const picky: SearchEmbedder = {
+      method: 'fake@1',
+      embed: (texts) => {
+        asked.push([...texts])
+        return texts.some((t) => t.startsWith('BAD')) ? Promise.reject(new Error('cannot embed it')) : model.embed(texts)
+      }
+    }
+    const s = await indexed({ cards: () => many, embedder: () => Promise.resolve(picky) })
+    expect(cache.count()).toBe(39)
+    expect(cache.passageCount()).toBe(2)
+    asked.length = 0
+    s.refresh()
+    await s.settled()
+    expect(asked).toEqual([])
+  })
+
+  it('try everything again when the plug-in fails as a whole', async () => {
+    let broken = true
+    const model = fakeModel()
+    const flaky: SearchEmbedder = { method: 'fake@1', embed: (texts) => (broken ? Promise.reject(new Error('it ended')) : model.embed(texts)) }
+    const s = await indexed({ embedder: () => Promise.resolve(flaky) })
+    expect(cache.count()).toBe(0)
+    broken = false
+    s.refresh()
+    await s.settled()
+    expect(cache.count()).toBe(4)
+  })
+
+  it('stop being made when the plug-in is turned off', async () => {
+    const many: SearchCard[] = Array.from({ length: 100 }, (_, n) => ({ id: n + 1, deckId: 1, front: `card ${n}`, back: 'x' }))
+    let on = true
+    const model = fakeModel()
+    const turningOff: SearchEmbedder = {
+      method: 'fake@1',
+      embed: (texts) => {
+        on = false
+        return model.embed(texts)
+      }
+    }
+    await indexed({ cards: () => many, embedder: () => Promise.resolve(on ? turningOff : { reason: 'the plug-in Meaning is turned off' }) })
+    expect(cache.count()).toBe(16)
+  })
+
+  it('of methods no plug-in has are forgotten even while no plug-in is ready', async () => {
+    await indexed()
+    expect(cache.passageCount()).toBe(2)
+    await indexed({ embedder: () => Promise.resolve({ reason: 'no plug-in' }), installedMethods: () => [] })
+    expect(cache.passageCount()).toBe(0)
+  })
+
+  it('of a note that cannot be read are forgotten, and the others pruned as usual', async () => {
+    await indexed()
+    const notes = new Notes(notesDir())
+    await indexed({
+      notes: () => ({
+        tree: () => notes.tree(),
+        read: (path) => {
+          if (path === 'Travel.md') throw new Error('no permission')
+          return notes.read(path)
+        }
+      })
+    })
+    expect(cache.passageCount()).toBe(1)
+  })
+
   it('are not made without a plug-in that is ready', async () => {
     await indexed({ embedder: () => Promise.resolve({ reason: 'none' }) })
     expect(cache.count()).toBe(0)
     expect(cache.passageCount()).toBe(0)
+  })
+
+  it('are not asked for once the search is stopped, as when the app quits', async () => {
+    const asked: string[][] = []
+    const s = make({ embedder: () => Promise.resolve(fakeModel(asked)) })
+    s.stop()
+    const found = await s.find('backpropagation')
+    expect(found.method).toBe('words')
+    expect(asked).toEqual([])
   })
 
   it('stop being made when the search is stopped', async () => {
