@@ -10,6 +10,7 @@ import { classHighlighter } from '@lezer/highlight'
 import { useEffect, useRef } from 'react'
 import { safeHref } from '../markdown'
 import { matchPdfClipboard } from '../pdfClipboard'
+import { pdfSnippetMarkdown } from '../../../shared/pdfs'
 import { livePreview, mathSyntax, wikiLinks } from './livePreview'
 import styles from '../css/MarkdownEditor.module.css'
 
@@ -229,25 +230,13 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
                 const at = v.state.selection.main.from
                 const to = v.state.selection.main.to
                 void (async () => {
-                  const parts: string[] = []
+                  let image: string | null = null
                   if (pdfSnippet.image && latest.current.onImage) {
                     const file = new File([new Uint8Array(pdfSnippet.image.bytes)], `pdf-p${pdfSnippet.page}.png`, { type: 'image/png' })
-                    const address = await latest.current.onImage(file)
-                    if (address) parts.push(`![](${/\s/.test(address) ? `<${address}>` : address})`)
+                    image = (await latest.current.onImage(file)) ?? null
                   }
-                  if (pdfSnippet.quote.trim()) {
-                    parts.push(
-                      pdfSnippet.quote
-                        .trim()
-                        .split('\n')
-                        .map((line) => `> ${line}`)
-                        .join('\n')
-                    )
-                  }
-                  if (pdfSnippet.comment.trim()) parts.push(pdfSnippet.comment.trim())
-                  parts.push(pdfSnippet.wikiLink)
                   if (!v.dom.isConnected) return
-                  const insert = `${parts.join('\n\n')}\n`
+                  const insert = `${pdfSnippetMarkdown({ image, quote: pdfSnippet.quote, comment: pdfSnippet.comment, link: pdfSnippet.wikiLink })}\n`
                   const safeFrom = Math.min(at, v.state.doc.length)
                   const safeTo = Math.min(to, v.state.doc.length)
                   v.dispatch({

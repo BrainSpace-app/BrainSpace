@@ -145,3 +145,12 @@ export function relinkPdfCardRefs(html: string, moved: (path: string) => string)
     return to === ref.path ? attr : `${prefix}"${escapeAttr(formatPdfRef(to, ref.page, ref.annotationId))}"`
   })
 }
+
+const markdownImage = (address: string): string => `![](${/\s/.test(address) ? `<${address}>` : address})`
+
+/** A PDF snippet as Markdown: the page's crop with its link right below it as one block, then the quote and the comment. */
+export function pdfSnippetMarkdown({ image, quote, comment, link }: { image: string | null; quote: string; comment: string; link: string }): string {
+  const quoted = quote.trim() ? quote.trim().split('\n').map((line) => `> ${line}`).join('\n') : ''
+  const parts = image ? [`${markdownImage(image)}\n${link}`, quoted, comment.trim()] : [quoted, comment.trim(), link]
+  return parts.filter(Boolean).join('\n\n')
+}

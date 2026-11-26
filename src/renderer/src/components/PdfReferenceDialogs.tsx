@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from
 import { ArrowUpDownIcon, FileTextIcon } from 'lucide-react'
 import type { DeckInfo } from '../../../shared/api'
 import { allNotes, isWithin, noteName, parentPath, type NoteFile } from '../../../shared/notes'
-import { formatPdfRef, formatPdfWikiLink, pdfRefLabel } from '../../../shared/pdfs'
+import { formatPdfRef, formatPdfWikiLink, pdfRefLabel, pdfSnippetMarkdown } from '../../../shared/pdfs'
 import { useRun } from '../hooks'
 import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import type { Notify } from '../util'
@@ -107,23 +107,8 @@ export function SendToNoteDialog({
 
       await saveOpenNote()
       const existing = await window.api.readNote(targetPath)
-      const parts: string[] = []
-      if (includeImage && payload.image) {
-        const address = await window.api.saveNoteImage(targetPath, 'image/png', payload.image.base64)
-        parts.push(`![](${/\s/.test(address) ? `<${address}>` : address})`)
-      }
-      if (includeText && payload.quote.trim()) {
-        const quoted = payload.quote
-          .trim()
-          .split('\n')
-          .map((line) => `> ${line}`)
-          .join('\n')
-        parts.push(quoted)
-      }
-      if (extraNote.trim()) parts.push(extraNote.trim())
-      parts.push(wikiLink)
-
-      const block = parts.join('\n\n')
+      const image = includeImage && payload.image ? await window.api.saveNoteImage(targetPath, 'image/png', payload.image.base64) : null
+      const block = pdfSnippetMarkdown({ image, quote: includeText ? payload.quote : '', comment: extraNote, link: wikiLink })
       const separator = existing.trim().length === 0 ? '' : existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n'
       await window.api.writeNote(targetPath, `${existing}${separator}${block}\n`)
       await rereadOpenNote()

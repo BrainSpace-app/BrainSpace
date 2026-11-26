@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { ExternalLinkIcon, FilePlus2Icon, XIcon } from 'lucide-react'
 import { noteFileUrl } from '../../../shared/api'
 import { allNotes, isWithin, linkedNote, noteName, parentPath, resolveNotePath, wordCount, type NoteFile } from '../../../shared/notes'
-import { formatPdfWikiLink, pdfName, pdfRefLabel } from '../../../shared/pdfs'
+import { formatPdfWikiLink, pdfName, pdfRefLabel, pdfSnippetMarkdown } from '../../../shared/pdfs'
 import { safeHref } from '../markdown'
 import { notesChanged } from '../noteSession'
 import { errorMessage, type Notify } from '../util'
@@ -138,24 +138,9 @@ export const PdfSplitNote = forwardRef<
         }
         await save(target, true)
         const existing = target === notePath && latest.current !== null ? latest.current : await window.api.readNote(target)
-        const parts: string[] = []
-        if (payload.image) {
-          const address = await window.api.saveNoteImage(target, 'image/png', payload.image.base64)
-          parts.push(`![](${/\s/.test(address) ? `<${address}>` : address})`)
-        }
-        if (payload.quote.trim()) {
-          parts.push(
-            payload.quote
-              .trim()
-              .split('\n')
-              .map((line) => `> ${line}`)
-              .join('\n')
-          )
-        }
-        if (payload.comment.trim()) parts.push(payload.comment.trim())
-        parts.push(formatPdfWikiLink(payload.pdfPath, payload.page, payload.annotationId, pdfRefLabel(payload.pdfPath, payload.page)))
-
-        const block = parts.join('\n\n')
+        const image = payload.image ? await window.api.saveNoteImage(target, 'image/png', payload.image.base64) : null
+        const link = formatPdfWikiLink(payload.pdfPath, payload.page, payload.annotationId, pdfRefLabel(payload.pdfPath, payload.page))
+        const block = pdfSnippetMarkdown({ image, quote: payload.quote, comment: payload.comment, link })
         const sep = existing.trim().length === 0 ? '' : existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n'
         const next = `${existing}${sep}${block}\n`
         await window.api.writeNote(target, next)

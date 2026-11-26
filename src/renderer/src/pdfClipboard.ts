@@ -1,4 +1,4 @@
-import { formatPdfRef, formatPdfWikiLink, pdfRefLabel } from '../../shared/pdfs'
+import { formatPdfRef, formatPdfWikiLink, pdfRefLabel, pdfSnippetMarkdown } from '../../shared/pdfs'
 
 export interface PdfClipboardSnippet {
   pdfPath: string
@@ -15,21 +15,8 @@ export interface PdfClipboardSnippet {
 
 let current: PdfClipboardSnippet | null = null
 
-export function formatSnippetPlainText(quote: string, comment: string, wikiLink: string): string {
-  const parts: string[] = []
-  if (quote.trim()) {
-    parts.push(
-      quote
-        .trim()
-        .split('\n')
-        .map((line) => `> ${line}`)
-        .join('\n')
-    )
-  }
-  if (comment.trim()) parts.push(comment.trim())
-  parts.push(wikiLink)
-  return parts.join('\n\n')
-}
+export const formatSnippetPlainText = (quote: string, comment: string, wikiLink: string): string =>
+  pdfSnippetMarkdown({ image: null, quote, comment, link: wikiLink })
 
 export async function copyPdfSnippet(input: {
   pdfPath: string

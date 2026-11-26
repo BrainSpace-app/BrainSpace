@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Notes } from '../notes'
 import { PdfAnnotations } from '../pdfAnnotations'
 import { movedPath } from '../../shared/notes'
-import { formatPdfRef, formatPdfWikiLink, isPdfPath, parsePdfRef, relinkPdfCardRefs, relinkPdfRefs } from '../../shared/pdfs'
+import { formatPdfRef, formatPdfWikiLink, isPdfPath, parsePdfRef, pdfSnippetMarkdown, relinkPdfCardRefs, relinkPdfRefs } from '../../shared/pdfs'
 
 let root: string
 let notes: Notes
@@ -110,6 +110,14 @@ describe('PdfAnnotations inside Notes / Spaces folders', () => {
 })
 
 describe('PDF reference helpers', () => {
+  it('writes a snippet with its link right below the crop, and the link last without one', () => {
+    const link = '[[pdf:Week 1.pdf#page=2|Week 1 · p. 2]]'
+    expect(pdfSnippetMarkdown({ image: 'attachments/pdf p2.png', quote: 'Line one\nLine two', comment: 'Why', link })).toBe(
+      `![](<attachments/pdf p2.png>)\n${link}\n\n> Line one\n> Line two\n\nWhy`
+    )
+    expect(pdfSnippetMarkdown({ image: null, quote: 'Quote', comment: '', link })).toBe(`> Quote\n\n${link}`)
+  })
+
   it('points the PDF chips in card HTML at the moved PDF', () => {
     const html = '<p><span data-pdf-ref="pdf:Math/Week 1.pdf#page=4&amp;ann=a1">Week 1 · p. 4</span></p>'
     expect(relinkPdfCardRefs(html, (path) => movedPath(path, 'Math', 'Archive/Math'))).toBe(
