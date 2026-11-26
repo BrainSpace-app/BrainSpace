@@ -404,6 +404,8 @@ export function CardViewer({
   // the versions of the card that the sync recorded, newest last
   const [versions, setVersions] = useState<SyncCardVersion[]>([])
   const [showHistory, setShowHistory] = useState(false)
+  // who else is editing this card right now, by name; presence older than 30 seconds is dropped
+  const [editors, setEditors] = useState<string[]>([])
   // the card shown; after it was deleted, the one that took its place
   const lastIndex = useRef(0)
   const found = cards.findIndex((c) => c.id === id)
@@ -441,6 +443,28 @@ export function CardViewer({
     if (!card) return
     void run(async () => setVersions(await window.api.syncCardVersions(card.id)))
   }, [card, run])
+  useEffect(() => {
+    if (!card) return
+    const seen = new Map<string, number>()
+    const off = window.api.onSyncPresence((p) => {
+      if (p.cardId !== card.id) return
+      seen.set(p.from, Date.now())
+      setEditors([...seen.keys()])
+    })
+    const timer = setInterval(() => {
+      const now = Date.now()
+      for (const [from, at] of seen) if (now - at > 30_000) seen.delete(from)
+      setEditors([...seen.keys()])
+    }, 5_000)
+    return () => {
+      off()
+      clearInterval(timer)
+    }
+  }, [card])
+  // tell the deck's other members that this card is being edited now (never while studying)
+  useEffect(() => {
+    if (editing && card) void window.api.syncPresence(card.id)
+  }, [editing, card])
   // the card is being changed: a click next to the dialog keeps it, Escape and Cancel ask first (#90)
   const unsaved = editing && formDirty
   const { close, question } = useDiscardQuestion(unsaved, onClose, 'your changes to this card')
@@ -486,6 +510,11 @@ export function CardViewer({
         )
       }
     >
+      {editors.length > 0 && (
+        <p className="muted small">
+          {editors.join(', ')} {editors.length === 1 ? 'is' : 'are'} editing this card right now
+        </p>
+      )}
       {editing ? (
         <CardForm
           key={card.id}
@@ -494,6 +523,7 @@ export function CardViewer({
           notify={notify}
           onCancel={() => (editOnly ? close() : close(() => setEditing(false)))}
           onSaved={async () => {
+            void window.api.syncPresence(card.id)
             await onChanged()
             if (editOnly) onClose()
             else setEditing(false)

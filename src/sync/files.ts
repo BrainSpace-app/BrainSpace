@@ -31,7 +31,7 @@ export interface Files {
   /** Writes the whole file, creating its folders; a reader never finds half of it under that name. */
   write(path: string, data: Uint8Array, options?: WriteOptions): Promise<void>
   remove(path: string): Promise<void>
-  watch?(onEvent: (kind: string) => void): () => void
+  watch?(onEvent: (kind: string, data?: string) => void): () => void
 }
 
 /** A file that is written only once exists already. */
@@ -50,7 +50,7 @@ export class DeviceIdTaken extends Error {
   }
 }
 
-export type BlobKind = 'update' | 'snapshot' | 'media'
+export type BlobKind = 'update' | 'snapshot' | 'media' | 'presence'
 
 /** How blobs are stored: as they are, or encrypted (crypto.ts). */
 export interface Codec {
@@ -277,7 +277,7 @@ export class FileTransport implements SyncTransport {
     }
   }
 
-  watch(onEvent: (kind: string) => void): () => void {
+  watch(onEvent: (kind: string, data?: string) => void): () => void {
     return this.files.watch?.(() => onEvent('doc')) ?? (() => {})
   }
 }

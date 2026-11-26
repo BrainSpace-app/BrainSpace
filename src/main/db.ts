@@ -823,6 +823,18 @@ export class Store {
     return row?.uid ?? null
   }
 
+  /** The id a card has here, by the uid it has on every device; null when there is none. */
+  cardIdByUid(uid: string): number | null {
+    const row = this.db.prepare('SELECT id FROM cards WHERE uid = ?').get(uid) as { id: number } | undefined
+    return row?.id ?? null
+  }
+
+  /** The id a deck has here, by the uid it has on every device; null when there is none. */
+  deckIdByUid(uid: string): number | null {
+    const row = this.db.prepare('SELECT id FROM decks WHERE uid = ?').get(uid) as { id: number } | undefined
+    return row?.id ?? null
+  }
+
   updateCard(id: number, fields: CardFields): void {
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ? WHERE id = ?`)

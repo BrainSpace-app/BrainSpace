@@ -3,12 +3,12 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
-import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
+import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, openWithVault, readKeyPair, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VerifiedUser } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, passwordLink, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from '../sync/server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, passwordLink, PresenceLimited, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
@@ -167,6 +167,8 @@ export interface SyncDeps {
   emit: (status: SyncStatus) => void
   /** Tells the window that data changed. */
   changed: () => void
+  /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
+  onPresence?: (presence: SyncPresence) => void
   /**
    * Shows a sync server's sign-in page in a window of the app; `onClosed` is called when the user closes it.
    * Returns how to close it.
@@ -698,9 +700,10 @@ export class SyncController {
       if (!vault) transport.canWrite = (doc) => !this.config.server?.othersDocs?.includes(doc)
       live.transport = transport
     }
-    live.unwatch = live.transport.watch((kind) => {
+    live.unwatch = live.transport.watch((kind, data) => {
       // presence says who edits what right now, not that a document changed: it does not start a sync
       if (kind === 'doc' || kind === 'invitations') live.poked = true
+      if (kind === 'presence' && data) this.receivedPresence(data)
     })
     return live.transport
   }
@@ -1057,6 +1060,49 @@ export class SyncController {
     const { transport } = this.live.server
     if (state && transport instanceof ServerTransport) await transport.snapshot(doc, state)
     return this.shareInfo(deckId)
+  }
+
+  // --- presence: who edits what right now (feature `presence`) ---
+
+  /** How often presence is sent per document; the server allows 120 a minute per document. */
+  private static readonly PRESENCE_EVERY_MS = 10_000
+  /** When presence was last sent, and until when the server refused it (429), by document. */
+  private readonly presenceSent = new Map<string, number>()
+  private readonly presenceRefused = new Map<string, number>()
+
+  /**
+   * Tells the deck's other members that this user is editing the card now. Only ever called from the editor, never
+   * while studying: learning stays private. Throttled, and a refusal (429) is waited out.
+   */
+  async sendPresence(cardId: number): Promise<void> {
+    const uid = this.deps.store.cardUid(cardId)
+    if (!uid) return
+    const doc = this.engine.docOfCard(uid)
+    const live = this.live.server
+    if (!doc || !live.server || !live.server.features.includes('presence') || !(live.transport instanceof ServerTransport)) return
+    const now = Date.now()
+    if (now < (this.presenceRefused.get(doc) ?? 0) || now - (this.presenceSent.get(doc) ?? 0) < SyncController.PRESENCE_EVERY_MS) return
+    try {
+      await live.transport.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ card: uid })))
+      this.presenceSent.set(doc, now)
+    } catch (e) {
+      if (e instanceof PresenceLimited) this.presenceRefused.set(doc, now + e.retryAfter * 1000)
+    }
+  }
+
+  /** A presence event from the server, opened by the transport: told to the window as card and deck ids. */
+  private receivedPresence(data: string): void {
+    try {
+      const parsed = JSON.parse(data) as { doc: string; from: string; card?: string | null }
+      const deckUid = parsed.doc.startsWith('d-') ? parsed.doc.slice(2) : null
+      this.deps.onPresence?.({
+        cardId: parsed.card ? this.deps.store.cardIdByUid(parsed.card) : null,
+        deckId: deckUid ? this.deps.store.deckIdByUid(deckUid) : null,
+        from: parsed.from
+      })
+    } catch {
+      // not a presence event this device can use
+    }
   }
 
   // --- the versions of a card in a shared deck ---

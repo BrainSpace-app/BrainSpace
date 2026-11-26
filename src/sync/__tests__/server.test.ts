@@ -476,4 +476,48 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await b.sync()
     expect(fronts(b)).toContain('live')
   })
+
+  it('passes presence between the members of a deck, encrypted with the deck’s key', async () => {
+    const ada = await device('p-ada', 'ada')
+    const bob = await device('p-bob', 'bob')
+    const eve = await device('p-eve', 'eve')
+    await settle(ada, bob, eve)
+    const deck = ada.service.createDeck('Presence')
+    ada.service.addCard({ deckId: deck.id, front: 'card', back: 'x', tags: '' })
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+    await share(ada.client, ada.codec, doc, 'bob', 'write')
+    await bob.sync()
+    const cardUid = bob.store.cardUid(cardId(bob, 'card'))!
+
+    // bob tells the deck that he is editing the card; ada's listening device gets it opened with the deck's key
+    const got = new Promise<string>((resolve) => {
+      const stop = ada.transport.watch((kind, data) => {
+        if (kind === 'presence' && data) {
+          stop()
+          resolve(data)
+        }
+      })
+    })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    await bob.transport.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ card: cardUid })))
+    const event = JSON.parse(await got) as { doc: string; from: string; card: string }
+    expect(event).toEqual({ doc, from: 'bob', card: cardUid })
+
+    // eve, not a member, gets nothing: the server passes presence only to the document's other members
+    const eavesdropped = new Promise<string>((resolve) => {
+      const stop = eve.transport.watch((kind, data) => {
+        if (kind === 'presence' && data) {
+          stop()
+          resolve(data)
+        }
+      })
+      setTimeout(() => {
+        stop()
+        resolve('')
+      }, 1500)
+    })
+    await bob.transport.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ card: cardUid })))
+    expect(await eavesdropped).toBe('')
+  })
 })

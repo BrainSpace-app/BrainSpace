@@ -118,6 +118,7 @@ const sync = new SyncController({
   backupDir: join(dataDir, 'backups'),
   secrets: systemSecrets(),
   emit: (status) => emit('sync:status', status),
+  onPresence: (presence) => emit('sync:presence', presence),
   changed: () => {
     emit('data:changed')
     void settleSubdecks()

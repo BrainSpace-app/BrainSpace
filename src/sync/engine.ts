@@ -581,6 +581,12 @@ export class SyncEngine {
     history.set(cardUid, JSON.stringify(list))
   }
 
+  /** The document that holds the card, by its uid; null when no document has it. */
+  docOfCard(cardUid: string): string | null {
+    this.open()
+    return this.find('cards', cardUid)?.loaded.id ?? null
+  }
+
   /** The versions of a card that were recorded, oldest first; empty for a card no document holds. */
   versionsOf(cardUid: string): CardVersion[] {
     this.open()

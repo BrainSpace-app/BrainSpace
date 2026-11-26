@@ -515,8 +515,18 @@ export class ServerTransport implements SyncTransport {
     this.corruptHashes.delete(`${doc}/${hash}`)
   }
 
-  /** Listens to the server's events; `onEvent` is called with each event's kind (`doc`, `presence`, `invitations`). */
-  watch(onEvent: (kind: string) => void): () => void {
+  /** Tells the document's other members this one's presence, encrypted with the document's key (feature `presence`). */
+  async sendPresence(doc: string, data: Uint8Array): Promise<void> {
+    const response = await this.client.call('POST', `/docs/${doc}/presence`, {
+      body: await this.codec.seal(doc, 'presence', data),
+      headers: { 'Content-Type': 'application/octet-stream' }
+    })
+    if (response.status === 429) throw new PresenceLimited(Number(response.headers.get('Retry-After') ?? 60))
+    if (!response.ok && response.status !== 404) throw await problem(response)
+  }
+
+  /** Listens to the server's events; `onEvent` is called with each event's kind (`doc`, `invitations`), and `presence` with its data. */
+  watch(onEvent: (kind: string, data?: string) => void): () => void {
     const stop = new AbortController()
     const listen = async (): Promise<void> => {
       for (let wait = 1000; !stop.signal.aborted; wait = Math.min(wait * 2, 60_000)) {
@@ -536,7 +546,9 @@ export class ServerTransport implements SyncTransport {
               const raw = buffer.slice(0, at)
               buffer = buffer.slice(at + 2)
               const kind = /^event: (\S+)/m.exec(raw)?.[1]
-              if (kind) onEvent(kind)
+              const data = /^data: (.*)$/m.exec(raw)?.[1]
+              if (kind === 'presence' && data) await this.presenceEvent(data, onEvent)
+              else if (kind) onEvent(kind)
             }
           }
         } catch {
@@ -547,6 +559,25 @@ export class ServerTransport implements SyncTransport {
     }
     void listen()
     return () => stop.abort()
+  }
+
+  /** Opens a presence event's data (`{"doc","from","data" base64}`) with the document's key and passes it on. */
+  private async presenceEvent(data: string, onEvent: (kind: string, data?: string) => void): Promise<void> {
+    try {
+      const parsed = JSON.parse(data) as { doc: string; from: string; data: string }
+      const opened = await this.codec.open(parsed.doc, 'presence', fromBase64(parsed.data))
+      if (opened) onEvent('presence', JSON.stringify({ doc: parsed.doc, from: parsed.from, ...(JSON.parse(new TextDecoder().decode(opened)) as object) }))
+    } catch {
+      // not for a document this device has, or not readable: not ours
+    }
+  }
+}
+
+/** The server refused presence for now (429); `retryAfter` is the seconds to wait. */
+export class PresenceLimited extends Error {
+  constructor(readonly retryAfter: number) {
+    super(`Too much presence; try again in ${retryAfter} seconds.`)
+    this.name = 'PresenceLimited'
   }
 }
 

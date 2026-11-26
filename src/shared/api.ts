@@ -1,7 +1,7 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
-import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
+import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -556,6 +556,10 @@ export interface BrainSpaceApi {
   syncCardVersions(cardId: number): Promise<SyncCardVersion[]>
   /** Restores an old version of a card; the restored content is a new change by this device. */
   syncRestoreCardVersion(cardId: number, index: number): Promise<void>
+  /** Tells the deck's other members that this user is editing the card now; never called while studying. */
+  syncPresence(cardId: number): Promise<void>
+  /** Another member's presence in a shared deck, as it arrives. */
+  onSyncPresence(handler: (presence: SyncPresence) => void): () => void
   /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
   syncUnshare(deckId: number, name: string): Promise<SyncShare>
   /** The decks offered to this account on the server, not answered yet. */

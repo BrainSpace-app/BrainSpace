@@ -137,6 +137,15 @@ export interface SyncPerson {
   changed: boolean
 }
 
+/** Another member's presence in a shared deck: who edits what right now (feature `presence`). */
+export interface SyncPresence {
+  /** The card they are editing, null when it is only the deck. */
+  cardId: number | null
+  deckId: number | null
+  /** Their user name on the server. */
+  from: string
+}
+
 /** One recorded version of a card in a shared deck: what it was, and who changed it then. */
 export interface SyncCardVersion {
   /** Who made the change, e.g. `ada@laptop`. */
