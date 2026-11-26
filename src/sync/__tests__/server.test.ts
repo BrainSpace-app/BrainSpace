@@ -6,7 +6,7 @@ import * as Y from 'yjs'
 import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { createVault, EncryptedCodec, fingerprintWords, readKeyPair, readVerified, recoveryKey, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VaultStore } from '../crypto'
-import { SyncEngine } from '../engine'
+import { SyncEngine, unwrapUpdate } from '../engine'
 import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unblockUser, unshare, type Tokens } from '../server'
 import { sha256, type SyncMedia } from '../transport'
 import { available, fillInSignIn, startTestServer, type TestServer } from './serverHarness'
@@ -475,6 +475,49 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     stop()
     await b.sync()
     expect(fronts(b)).toContain('live')
+  })
+
+  it('keeps learning progress out of shared decks: it goes only to the user’s own document', async () => {
+    const ada = await device('l-ada', 'ada')
+    const bob = await device('l-bob', 'bob')
+    const eve = await device('l-eve', 'eve')
+    await settle(ada, bob, eve)
+    const deck = ada.service.createDeck('Progress')
+    ada.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+    now += 60_000
+    ada.service.answer(cardId(ada, 'q'), 3)
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+    await share(ada.client, ada.codec, doc, 'bob', 'write')
+    await bob.sync()
+    now += 60_000
+    bob.service.answer(cardId(bob, 'q'), 4)
+    await settle(bob, ada)
+    // each keeps their own progress
+    expect(ada.service.searchCards('q', null, 1)[0].reps).toBe(1)
+    expect(bob.service.searchCards('q', null, 1)[0].reps).toBe(1)
+
+    // what the server stores for the deck decrypts to decks, cards and their versions — no progress, no reviews
+    const raw = await ada.client.call('GET', `/docs/${doc}/updates?after=0`)
+    const blob = new Uint8Array(await raw.arrayBuffer())
+    const there = new Y.Doc()
+    for (let at = 0; at < blob.length; ) {
+      const size = new DataView(blob.buffer).getUint32(at + 8)
+      const opened = await bob.codec.open(doc, 'update', blob.subarray(at + 12, at + 12 + size))
+      if (opened) Y.applyUpdate(there, unwrapUpdate(opened).update)
+      at += 12 + size
+    }
+    expect(there.getMap('decks').size).toBeGreaterThan(0)
+    expect(there.getMap('cards').size).toBeGreaterThan(0)
+    expect(there.getMap('progress').size).toBe(0)
+    expect(there.getMap('reviews').size).toBe(0)
+
+    // the progress lives in the user's own document, which the server keeps per user; a non-member sees neither
+    const bobsDocs = ((await bob.client.json<{ id: string }[]>('GET', '/docs')) ?? []).map((d) => d.id)
+    expect(bobsDocs).toContain('user')
+    expect(bobsDocs).toContain(doc)
+    expect(((await eve.client.json<{ id: string }[]>('GET', '/docs')) ?? []).map((d) => d.id)).not.toContain(doc)
+    expect((await members(ada.client, doc)).map((m) => m.name).sort()).toEqual(['ada', 'bob'])
   })
 
   it('passes presence between the members of a deck, encrypted with the deck’s key', async () => {
