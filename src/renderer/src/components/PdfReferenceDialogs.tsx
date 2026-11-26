@@ -9,6 +9,7 @@ import type { Notify } from '../util'
 import { DeckSelect } from './DeckSelect'
 import { Modal } from './Modal'
 import { Button } from './shadcn/button'
+import { Checkbox } from './shadcn/checkbox'
 import { Input } from './shadcn/input'
 import { TagInput } from './TagInput'
 import styles from '../css/PdfReferenceDialogs.module.css'
@@ -208,18 +209,18 @@ export function SendToNoteDialog({
         <div className={styles.row}>
           {payload.image && (
             <label className={styles.check}>
-              <input type="checkbox" checked={includeImage} onChange={(e) => setIncludeImage(e.target.checked)} />
+              <Checkbox checked={includeImage} onCheckedChange={(checked) => setIncludeImage(checked === true)} />
               Include slide crop
             </label>
           )}
           {payload.quote && (
             <label className={styles.check}>
-              <input type="checkbox" checked={includeText} onChange={(e) => setIncludeText(e.target.checked)} />
+              <Checkbox checked={includeText} onCheckedChange={(checked) => setIncludeText(checked === true)} />
               Include quote
             </label>
           )}
           <label className={styles.check}>
-            <input type="checkbox" checked={openAfter} onChange={(e) => setOpenAfter(e.target.checked)} />
+            <Checkbox checked={openAfter} onCheckedChange={(checked) => setOpenAfter(checked === true)} />
             Open note after adding
           </label>
         </div>
@@ -374,7 +375,7 @@ export function SendToDeckDialog({
           {payload.image && (
             <>
               <label className={styles.check}>
-                <input type="checkbox" checked={includeImage} onChange={(e) => setIncludeImage(e.target.checked)} />
+                <Checkbox checked={includeImage} onCheckedChange={(checked) => setIncludeImage(checked === true)} />
                 Include slide crop on
               </label>
               <Button
@@ -398,7 +399,7 @@ export function SendToDeckDialog({
             </>
           )}
           <label className={styles.check}>
-            <input type="checkbox" checked={includeRef} onChange={(e) => setIncludeRef(e.target.checked)} />
+            <Checkbox checked={includeRef} onCheckedChange={(checked) => setIncludeRef(checked === true)} />
             Link back to slide
           </label>
         </div>
