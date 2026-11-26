@@ -189,7 +189,7 @@ export function ContentTree({
   const reloadNotes = useCallback(async () => {
     const [tree, pdfFiles, files] = await Promise.all([
       window.api.noteTree(),
-      window.api.pdfList ? window.api.pdfList('').catch(() => []) : Promise.resolve([]),
+      window.api.pdfList('').catch(() => []),
       window.api.noteFiles ? window.api.noteFiles('').catch(() => []) : Promise.resolve([])
     ])
     setNotes(tree)
