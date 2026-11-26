@@ -165,8 +165,7 @@ export const PdfSplitNote = forwardRef<
         notify(`Inserted into “${noteName(target.split('/').at(-1)!)}”`)
         return true
       }
-    }),
-    [notePath, save, notify]
+    })
   )
 
   const handleChange = (value: string): void => {
