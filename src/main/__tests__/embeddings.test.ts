@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { GraphCard } from '../cardGraph'
-import { EmbeddingCache, embedCards, embeddingText, type Embedder } from '../embeddings'
+import { EmbeddingCache, embedCards, embeddingText, passageHash, type Embedder } from '../embeddings'
 
 let dir: string
 let cache: EmbeddingCache
@@ -129,5 +129,56 @@ describe('embedCards', () => {
     const rest = counting()
     await embedCards(cards, 'm', rest, cache)
     expect(rest.asked.map((b) => b.length)).toEqual([36])
+  })
+})
+
+describe('passage embeddings', () => {
+  const vector = (x: number): Float32Array => Float32Array.from([x, 1, 0])
+  const text = 'Neural nets › Training: gradients go down.'
+
+  it('are found by their text, whatever note they are in, and not after the text changed', () => {
+    cache.putPassages('m', [{ hash: passageHash(text), vector: vector(1) }])
+    // a renamed or moved note, or another notes folder with the same note: the same text, the same hash
+    expect(cache.passages('m').get(passageHash(text))).toEqual(vector(1))
+    expect(cache.passages('m').has(passageHash(`${text} Edited.`))).toBe(false)
+    expect(cache.passages('other').size).toBe(0)
+  })
+
+  it('forgets those no note has and those of methods no plug-in has', () => {
+    const kept = passageHash('kept')
+    const gone = passageHash('gone')
+    cache.putPassages('m', [
+      { hash: kept, vector: vector(1) },
+      { hash: gone, vector: vector(2) }
+    ])
+    cache.putPassages('removed', [{ hash: kept, vector: vector(3) }])
+    expect(cache.prunePassages([kept], ['m'])).toBe(2)
+    expect([...cache.passages('m').keys()]).toEqual([kept])
+    expect(cache.passages('removed').size).toBe(0)
+  })
+
+  it('stay when card embeddings are pruned, and card embeddings stay when passages are', () => {
+    cache.put('m', [{ id: 1, hash: 'h', vector: vector(1) }])
+    cache.putPassages('m', [{ hash: passageHash(text), vector: vector(2) }])
+    cache.prune([], [])
+    expect(cache.passageCount()).toBe(1)
+    cache.put('m', [{ id: 1, hash: 'h', vector: vector(1) }])
+    cache.prunePassages([], [])
+    expect(cache.count()).toBe(1)
+    expect(cache.passageCount()).toBe(0)
+  })
+
+  it('reads all card embeddings of a method at once, with their hashes', () => {
+    cache.put('m', [
+      { id: 1, hash: 'a', vector: vector(1) },
+      { id: 2, hash: 'b', vector: vector(2) }
+    ])
+    cache.put('other', [{ id: 3, hash: 'c', vector: vector(3) }])
+    expect(cache.all('m')).toEqual(
+      new Map([
+        [1, { hash: 'a', vector: vector(1) }],
+        [2, { hash: 'b', vector: vector(2) }]
+      ])
+    )
   })
 })

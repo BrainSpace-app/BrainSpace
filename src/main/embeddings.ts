@@ -20,10 +20,17 @@ export function embeddingText(card: Pick<GraphCard, 'front' | 'back'>): string {
   return `${fieldText(card.front)}\n${fieldText(card.back)}`.replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, MAX_TEXT)
 }
 
-const hashOf = (method: string, text: string): string => createHash('sha256').update(`${method}\n${text}`).digest('base64')
+/** A card's embedding is kept with this hash of the method and the text it was made from. */
+export const hashOf = (method: string, text: string): string => createHash('sha256').update(`${method}\n${text}`).digest('base64')
+
+/** A passage's embedding is kept by this hash of its text alone, so it is found again in whatever note it is. */
+export const passageHash = (text: string): string => createHash('sha256').update(text).digest('base64')
+
+const vectorOf = (bytes: Uint8Array): Float32Array => new Float32Array(new Uint8Array(bytes).buffer)
+const blobOf = (vector: Float32Array): Buffer => Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength)
 
 /** A copy with length 1 (or the vector itself if it is 0), whatever the plug-in sent. */
-function normalized(v: Float32Array): Float32Array {
+export function normalized(v: Float32Array): Float32Array {
   let sum = 0
   for (const x of v) sum += x * x
   const norm = Math.sqrt(sum)
@@ -42,6 +49,12 @@ export class EmbeddingCache {
         hash    TEXT    NOT NULL,
         vector  BLOB    NOT NULL,
         PRIMARY KEY (card_id, method)
+      );
+      CREATE TABLE IF NOT EXISTS passage_embeddings (
+        method TEXT NOT NULL,
+        hash   TEXT NOT NULL,
+        vector BLOB NOT NULL,
+        PRIMARY KEY (method, hash)
       )`)
   }
 
@@ -52,9 +65,15 @@ export class EmbeddingCache {
     for (const { id, hash } of items) {
       const row = select.get(id, method) as { hash: string; vector: Uint8Array } | undefined
       // a copy: the bytes from the database may not start at a multiple of 4
-      if (row?.hash === hash) found.set(id, new Float32Array(new Uint8Array(row.vector).buffer))
+      if (row?.hash === hash) found.set(id, vectorOf(row.vector))
     }
     return found
+  }
+
+  /** All kept card embeddings of a method in one read, with the hash each was made from, by card id. */
+  all(method: string): Map<number, { hash: string; vector: Float32Array }> {
+    const rows = this.db.prepare('SELECT card_id AS id, hash, vector FROM embeddings WHERE method = ?').all(method) as { id: number; hash: string; vector: Uint8Array }[]
+    return new Map(rows.map((r) => [r.id, { hash: r.hash, vector: vectorOf(r.vector) }]))
   }
 
   put(method: string, items: readonly { id: number; hash: string; vector: Float32Array }[]): void {
@@ -63,8 +82,40 @@ export class EmbeddingCache {
        ON CONFLICT (card_id, method) DO UPDATE SET hash = excluded.hash, vector = excluded.vector`
     )
     this.db.transaction(() => {
-      for (const { id, hash, vector } of items) upsert.run(id, method, hash, Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength))
+      for (const { id, hash, vector } of items) upsert.run(id, method, hash, blobOf(vector))
     })()
+  }
+
+  /** All kept passage embeddings of a method, by the hash of their text (`passageHash`). */
+  passages(method: string): Map<string, Float32Array> {
+    const rows = this.db.prepare('SELECT hash, vector FROM passage_embeddings WHERE method = ?').all(method) as { hash: string; vector: Uint8Array }[]
+    return new Map(rows.map((r) => [r.hash, vectorOf(r.vector)]))
+  }
+
+  putPassages(method: string, items: readonly { hash: string; vector: Float32Array }[]): void {
+    const upsert = this.db.prepare(
+      `INSERT INTO passage_embeddings (method, hash, vector) VALUES (?, ?, ?) ON CONFLICT (method, hash) DO UPDATE SET vector = excluded.vector`
+    )
+    this.db.transaction(() => {
+      for (const { hash, vector } of items) upsert.run(method, hash, blobOf(vector))
+    })()
+  }
+
+  /**
+   * Forgets the passage embeddings no note has any more and those of methods no installed plug-in has; how many.
+   * Card embeddings stay, as `prune` leaves passages alone.
+   */
+  prunePassages(hashes: Iterable<string>, methods: readonly string[]): number {
+    const { changes } = this.db
+      .prepare(`DELETE FROM passage_embeddings WHERE hash NOT IN (SELECT value FROM json_each(?)) OR method NOT IN (SELECT value FROM json_each(?))`)
+      .run(JSON.stringify([...hashes]), JSON.stringify(methods))
+    if (changes >= COMPACT_AFTER) this.db.exec('VACUUM')
+    return Number(changes)
+  }
+
+  /** How many passage embeddings it keeps. */
+  passageCount(): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM passage_embeddings').get() as { n: number }).n
   }
 
   /**
