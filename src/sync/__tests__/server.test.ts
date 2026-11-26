@@ -7,7 +7,7 @@ import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { createVault, EncryptedCodec, fingerprintWords, readKeyPair, readVerified, recoveryKey, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VaultStore } from '../crypto'
 import { SyncEngine, unwrapUpdate } from '../engine'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unblockUser, unshare, WriteLimited, type Tokens } from '../server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, lookUp, members, offerOwnership, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unblockUser, unshare, WriteLimited, type Tokens } from '../server'
 import { sha256, type SyncMedia } from '../transport'
 import { available, fillInSignIn, startTestServer, type TestServer } from './serverHarness'
 
@@ -72,7 +72,7 @@ const cardId = (d: Device, front: string): number => d.service.searchCards(front
 
 describe.skipIf(!available)('BrainSpace\'s sync server', () => {
   beforeAll(async () => {
-    server = await startTestServer(['ada', 'bob', 'eve'])
+    server = await startTestServer(['ada', 'bob', 'eve', 'zoe'])
     url = server.url
   }, 180_000)
   afterAll(() => server?.stop())
@@ -617,6 +617,43 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
       headers: { 'X-Seq': '1' }
     })
     expect(response.status).toBe(409)
+  })
+
+  it('offers the deck to a member: they accept as owner under invitations, and the old owner becomes a member with write', async () => {
+    const ada = await device('o-ada', 'ada')
+    const bob = await device('o-bob', 'bob')
+    const eve = await device('o-eve', 'eve')
+    const zoe = await device('o-zoe', 'zoe')
+    await settle(ada, bob, eve, zoe)
+    const deck = ada.service.createDeck('Handover')
+    ada.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+    await share(ada.client, ada.codec, doc, 'bob', 'write')
+    await share(ada.client, ada.codec, doc, 'eve', 'read')
+    await bob.sync()
+
+    // only a member who can edit can take over; a user without sync cannot
+    await expect(offerOwnership(ada.client, doc, 'eve')).rejects.toThrow(/must be a member who can edit/)
+    await expect(offerOwnership(ada.client, doc, 'zoe')).rejects.toThrow(/no user "zoe"/)
+
+    await offerOwnership(ada.client, doc, 'bob')
+    const invites = await invitations(bob.client)
+    expect(invites.length).toBe(1)
+    expect(invites[0].doc).toBe(doc)
+    expect(invites[0].owner).toBe('ada')
+    expect(invites[0].role).toBe('owner')
+    // until bob accepts, ada is still the owner
+    expect((await members(ada.client, doc)).find((m) => m.name === 'ada')?.role).toBe('owner')
+
+    await acceptInvitation(bob.client, 'ada', doc)
+    await bob.sync()
+    const list = await members(ada.client, doc)
+    expect(list.find((m) => m.name === 'bob')?.role).toBe('owner')
+    expect(list.find((m) => m.name === 'ada')?.role).toBe('write')
+    // the new owner can share the deck further
+    await share(bob.client, bob.codec, doc, 'zoe', 'read', undefined, true)
+    expect((await invitations(zoe.client)).map((i) => i.owner)).toContain('bob')
   })
 
   it('passes presence between the members of a deck, encrypted with the deck’s key', async () => {

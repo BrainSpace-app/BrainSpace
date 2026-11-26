@@ -660,6 +660,14 @@ export async function share(client: ServerClient, codec: EncryptedCodec, doc: st
  * Ends sharing with a user. They keep what they have fetched; so that they cannot read what comes after, the
  * document gets a new key, which the remaining members receive.
  */
+/** Offers the deck to a member with `write`; they become its owner when they accept the invitation (feature `transfer-ownership`). */
+export async function offerOwnership(client: ServerClient, doc: string, name: string): Promise<void> {
+  const response = await client.call('POST', `/docs/${doc}/owner`, { body: JSON.stringify({ name }), headers: { 'Content-Type': 'application/json' } })
+  if (response.status === 404) throw noSyncUser(name)
+  if (response.status === 409) throw new Error(`${name} must be a member who can edit before they can own the deck.`)
+  if (!response.ok) throw await problem(response)
+}
+
 export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string, check?: KeyCheck): Promise<void> {
   const response = await client.call('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`)
   if (!response.ok && response.status !== 404) throw await problem(response)

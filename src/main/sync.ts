@@ -8,7 +8,7 @@ import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWo
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
-import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, passwordLink, PresenceLimited, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from '../sync/server'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
 import { LEGACY_SYNC_TARGET, type Store } from './db'
@@ -1059,6 +1059,16 @@ export class SyncController {
     const state = this.engine.state(doc)
     const { transport } = this.live.server
     if (state && transport instanceof ServerTransport) await transport.snapshot(doc, state)
+    return this.shareInfo(deckId)
+  }
+
+  /** Offers the deck to a member with write; they become its owner when they accept, under Settings › Sync server › Invitations. */
+  async offerOwnership(deckId: number, name: string): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    const list = await members(found.side.client, found.doc)
+    if (list.find((m) => m.name === found.side.user)?.role !== 'owner') throw new Error('Only the owner of a deck can give it away.')
+    await offerOwnership(found.side.client, found.doc, name)
     return this.shareInfo(deckId)
   }
 

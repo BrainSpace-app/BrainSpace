@@ -102,6 +102,22 @@ export function ShareDialog({
                       {member.verified ? 'Verified' : 'Verify'}
                     </Button>
                   )}
+                  {owner && member.role === 'write' && member.state !== 'invited' && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={busy}
+                      title={`Offer the deck to ${member.name}: they become its owner when they accept, under Settings › Sync server › Invitations`}
+                      onClick={() =>
+                        work(async () => {
+                          setInfo(await window.api.syncOfferOwnership(deck.id, member.name))
+                          notify(`Offered the deck to ${member.name}`)
+                        })
+                      }
+                    >
+                      Make owner
+                    </Button>
+                  )}
                   {member.role !== 'owner' && (owner || member.name === info.me) && (
                     <Button
                       variant="outline"

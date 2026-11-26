@@ -564,6 +564,8 @@ export interface BrainSpaceApi {
   onSyncPresence(handler: (presence: SyncPresence) => void): () => void
   /** Deletes one update of the deck on the server (the owner only), e.g. one that does not apply for a member. */
   syncDeleteUpdate(deckId: number, seq: number): Promise<void>
+  /** Offers the deck to a member with write (owner only); they become its owner when they accept the invitation. */
+  syncOfferOwnership(deckId: number, name: string): Promise<SyncShare>
   /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
   syncUnshare(deckId: number, name: string): Promise<SyncShare>
   /** The decks offered to this account on the server, not answered yet. */
