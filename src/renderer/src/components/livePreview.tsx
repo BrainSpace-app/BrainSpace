@@ -163,6 +163,15 @@ class Table extends WidgetType {
 const bullet = Decoration.replace({ widget: new Bullet() })
 const rule = Decoration.replace({ widget: new Rule() })
 const hidden = Decoration.replace({})
+const captionLine = Decoration.line({ class: styles.captionLine })
+const IMAGE_LINE = /^\s*!\[[^\]]*\]\([^)]*\)\s*$/
+
+/** A link alone on the line right below an image is that image's caption, as a pasted PDF snippet writes it. */
+function isImageCaption(state: EditorState, from: number, to: number): boolean {
+  const line = state.doc.lineAt(from)
+  return line.number > 1 && line.text.trim() === state.sliceDoc(from, to) && IMAGE_LINE.test(state.doc.line(line.number - 1).text)
+}
+
 const headingLines = [1, 2, 3, 4, 5, 6].map((level) => Decoration.line({ class: styles[`h${level}`] }))
 
 /**
@@ -256,8 +265,10 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           const shownFrom = bar < 0 ? node.from + 2 : node.from + 3 + bar
           const active = touches(node.from, node.to)
           if (parsePdfRef(rawTarget)) {
+            const caption = isImageCaption(state, node.from, node.to)
+            if (caption) decorations.push(captionLine.range(state.doc.lineAt(node.from).from))
             mark(active ? node.from + 2 : shownFrom, node.to - 2, {
-              class: styles.pdfLink,
+              class: caption ? styles.pdfCaption : styles.pdfLink,
               attributes: { 'data-pdf-ref': rawTarget }
             })
           } else {
