@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { allNotes, isWithin, movedPath } from '../shared/notes'
 import {
@@ -16,8 +16,14 @@ import type { Notes } from './notes'
 
 const META_DIR = '.pdf-annotations'
 
+export type PdfAnnotationBackup = { path: string; annotations: PdfAnnotation[] }[]
+
 function encodeMetaKey(path: string): string {
   return Buffer.from(path, 'utf8').toString('base64url') + '.json'
+}
+
+function decodeMetaKey(file: string): string | null {
+  return file.endsWith('.json') ? Buffer.from(file.slice(0, -'.json'.length), 'base64url').toString('utf8') : null
 }
 
 /**
@@ -114,13 +120,17 @@ export class PdfAnnotations {
     }
   }
 
-  /** Removes annotation metadata for a deleted PDF or folder. */
-  remove(path: string): void {
-    const affected = this.listPdfs('').filter((pdf) => isWithin(pdf.path, path))
-    for (const pdf of affected) {
-      const meta = this.metaPath(pdf.path)
-      if (existsSync(meta)) rmSync(meta, { force: true })
-    }
+  /** Removes the annotations of a deleted PDF or folder and returns them, so `restore` can put them back. */
+  remove(path: string): PdfAnnotationBackup {
+    const folder = join(this.notes.root, META_DIR)
+    const stored = existsSync(folder) ? readdirSync(folder).flatMap((file) => decodeMetaKey(file) ?? []) : []
+    const removed = stored.filter((pdfPath) => isWithin(pdfPath, path)).map((pdfPath) => ({ path: pdfPath, annotations: this.list(pdfPath) }))
+    for (const pdf of removed) this.save(pdf.path, [])
+    return removed
+  }
+
+  restore(backup: PdfAnnotationBackup): void {
+    for (const pdf of backup) this.save(pdf.path, pdf.annotations)
   }
 
   search(query: string, limit = 30): PdfMatch[] {

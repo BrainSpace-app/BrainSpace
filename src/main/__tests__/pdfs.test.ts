@@ -85,6 +85,22 @@ describe('PdfAnnotations inside Notes / Spaces folders', () => {
     expect(pdfs.list(movedPdf)).toEqual([])
   })
 
+  it('removes the annotations of a deleted folder and restores them for undo', () => {
+    const path = notes.saveFile('Math', 'Linear Algebra.pdf', new Uint8Array([37, 80, 68, 70]))
+    const other = notes.saveFile('Biology', 'Cells.pdf', new Uint8Array([37, 80, 68, 70]))
+    const input = { page: 1, kind: 'highlight' as const, color: 'yellow' as const, rects: [], quote: 'x', comment: '' }
+    pdfs.add(path, input)
+    pdfs.add(other, input)
+    rmSync(join(root, 'Math'), { recursive: true })
+
+    const backup = pdfs.remove('Math')
+    notes.saveFile('Math', 'Linear Algebra.pdf', new Uint8Array([37, 80, 68, 70]))
+    expect(pdfs.list(path)).toEqual([])
+    expect(pdfs.list(other)).toHaveLength(1)
+
+    pdfs.restore(backup)
+    expect(pdfs.list(path)).toHaveLength(1)
+  })
 })
 
 describe('PDF reference helpers', () => {

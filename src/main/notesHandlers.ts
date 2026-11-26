@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
 import { dialogFileTypes } from './fileDialog'
 import { Notes } from './notes'
-import { PdfAnnotations } from './pdfAnnotations'
+import { PdfAnnotations, type PdfAnnotationBackup } from './pdfAnnotations'
 import { systemIcons } from './fileIcons'
 import { appName, appsFor, displayName, isApp, openWith } from './openWith'
 import { moveToTrash, putBack } from './trash'
@@ -32,7 +32,7 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
   const notes = (): Notes => currentNotes(service, defaultFolder)
   const pdfs = (): PdfAnnotations => new PdfAnnotations(notes())
   /** What was moved to the Trash and where it is there, by the token `notes:delete` gave, for undo. */
-  const trashed = new Map<number, { path: string; at: string }>()
+  const trashed = new Map<number, { path: string; at: string; annotations: PdfAnnotationBackup }>()
   let lastToken = 0
   return {
     'notes:folder': () => notes().root,
@@ -84,14 +84,16 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       // gone already (deleted in Finder): nothing to move, only what points at it goes
       const at = existsSync(file) ? await moveToTrash(file, (f) => Utils.moveToTrash(f)) : null
       service.relocateDeckFolders(path, null)
+      const annotations = pdfs().remove(path)
       if (at === null) return null
-      trashed.set(++lastToken, { path, at })
+      trashed.set(++lastToken, { path, at, annotations })
       return lastToken
     },
     'notes:restore': (token: number): string => {
       const item = trashed.get(token)
       if (!item) throw new Error('This can no longer be undone')
       putBack(item.at, notes().absolute(item.path))
+      pdfs().restore(item.annotations)
       trashed.delete(token)
       return item.path
     },
