@@ -28,6 +28,12 @@ export interface GraphSource {
  */
 const cacheKey = (plugin: InstalledPlugin, method: string): string => `${plugin.manifest.id}/${method}@${plugin.manifest.version}`
 
+/** A plug-in method as search uses it: the cache's name for its embeddings, and a way to embed texts with it. */
+export interface SearchEmbedder {
+  method: string
+  embed(texts: readonly string[]): Promise<Float32Array[]>
+}
+
 /** A graph request stopped because a newer one came: the window no longer waits for it. */
 export class GraphReplaced extends Error {
   constructor() {
@@ -112,15 +118,46 @@ export class GraphMethods {
    */
   prune(source: GraphSource): void {
     try {
-      const { plugins, problems } = findPlugins(this.pluginsDir)
-      // while a plug-in's folder has a problem, its embeddings may still be wanted once it is fixed: keep them all
-      const methods = problems.length ? null : plugins.flatMap((p) => p.manifest.methods.map((m) => cacheKey(p, m.id)))
+      const methods = this.installedMethods()
       const cards = source.allCardIds()
       if (methods) this.cache.prune(cards, methods)
       else this.cache.prune(cards, this.cache.methods())
     } catch (e) {
       console.error('Card graph: forgetting old embeddings failed:', e)
     }
+  }
+
+  /**
+   * The cache's names of the methods the installed plug-ins have, on or off; null while a plug-in's folder has a
+   * problem, as its embeddings may still be wanted once it is fixed.
+   */
+  installedMethods(): string[] | null {
+    const { plugins, problems } = findPlugins(this.pluginsDir)
+    return problems.length ? null : plugins.flatMap((p) => p.manifest.methods.map((m) => cacheKey(p, m.id)))
+  }
+
+  /**
+   * The first method of a plug-in that is on and has its model, for search; else why there is none. Search never
+   * downloads a model, and embedding for it leaves a running graph alone: both use the same plug-in process.
+   */
+  async searchEmbedder(): Promise<SearchEmbedder | { reason: string }> {
+    const offering = findPlugins(this.pluginsDir).plugins.filter((p) => p.manifest.methods.length > 0)
+    if (!offering.length) return { reason: 'no plug-in that compares by meaning is installed' }
+    const enabled = offering.filter((p) => this.isEnabled(p.manifest.id))
+    if (!enabled.length) return { reason: `the plug-in ${offering[0].manifest.name} is turned off` }
+    let failure: string | null = null
+    for (const plugin of enabled)
+      for (const { id } of plugin.manifest.methods) {
+        try {
+          if (!(await this.isReady(plugin, id))) continue
+        } catch (e) {
+          failure ??= `the plug-in ${plugin.manifest.name} failed (${e instanceof Error ? e.message : String(e)})`
+          continue
+        }
+        const process = this.process(plugin)
+        return { method: cacheKey(plugin, id), embed: (texts) => process.embed(id, texts) }
+      }
+    return { reason: failure ?? `the model of ${enabled[0].manifest.name} is not downloaded yet: download it from the card graph's "Compare by" menu` }
   }
 
   /** Stops the running plug-ins, e.g. when the app quits. */

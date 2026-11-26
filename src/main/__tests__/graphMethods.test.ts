@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -149,5 +149,60 @@ describe('GraphMethods', () => {
     expect(progress.find((p) => p.phase === 'cards')).toEqual({ phase: 'cards', done: 0, total: 2 })
     expect(cache.methods()).toEqual(['fake-embeddings/fake@1.1.0'])
     expect(cache.count()).toBe(2)
+  })
+
+  describe('for search', () => {
+    const modelReady = (): void => {
+      mkdirSync(join(dir, 'plugins', 'fake-embeddings', 'models'), { recursive: true })
+      writeFileSync(join(dir, 'plugins', 'fake-embeddings', 'models', 'ready'), 'ok')
+    }
+
+    const reason = async (): Promise<string> => {
+      const found = await methods.searchEmbedder()
+      return 'reason' in found ? found.reason : `ready: ${found.method}`
+    }
+
+    it('says why there is no method: no plug-in, a plug-in turned off, a model not downloaded', async () => {
+      expect(await reason()).toContain('no plug-in')
+      install()
+      methods = new GraphMethods(join(dir, 'plugins'), cache, {}, () => false)
+      expect(await reason()).toContain('turned off')
+      methods = new GraphMethods(join(dir, 'plugins'), cache)
+      expect(await reason()).toContain('"Compare by" menu')
+      // and it did not download the model
+      expect(existsSync(join(dir, 'plugins', 'fake-embeddings', 'models', 'ready'))).toBe(false)
+    })
+
+    it('embeds with a method whose model is there, under the name the card graph keeps its embeddings by', async () => {
+      install()
+      modelReady()
+      const embedder = await methods.searchEmbedder()
+      if ('reason' in embedder) throw new Error(embedder.reason)
+      expect(embedder.method).toBe('fake-embeddings/fake@1.0.0')
+      const [v] = await embedder.embed(['java iterator'])
+      expect(v).toHaveLength(32)
+    })
+
+    it('leaves a running graph alone, and a graph leaves its embedding alone', async () => {
+      install()
+      modelReady()
+      add('java iterator next', 'iterator')
+      add('java iterator remove', 'iterator')
+      const embedder = await methods.searchEmbedder()
+      if ('reason' in embedder) throw new Error(embedder.reason)
+      const before = embedder.embed(['a query'])
+      const graph = methods.graph(service, null, 'fake-embeddings/fake')
+      const during = embedder.embed(['another query'])
+      expect((await graph).method).toBe('fake-embeddings/fake')
+      expect(await before).toHaveLength(1)
+      expect(await during).toHaveLength(1)
+    })
+
+    it('names the methods of the installed plug-ins, on or off', () => {
+      expect(methods.installedMethods()).toEqual([])
+      install()
+      methods = new GraphMethods(join(dir, 'plugins'), cache, {}, () => false)
+      expect(methods.installedMethods()).toEqual(['fake-embeddings/fake@1.0.0'])
+    })
   })
 })
