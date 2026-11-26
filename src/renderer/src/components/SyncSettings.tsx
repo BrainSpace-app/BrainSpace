@@ -13,6 +13,7 @@ import { Spinner } from './shadcn/spinner'
 import { Switch } from './shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 import { SettingRow, SettingsSection } from './SettingsFields'
+import { Modal } from './Modal'
 
 type Kind = 'folder' | 'webdav'
 
@@ -618,6 +619,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
 
 /** The decks offered to this account on the server: accept or decline, and block the one who offered. */
 function Invitations({ status, notify }: { status: SyncPlaceStatus; notify: Notify }) {
+  const [open, setOpen] = useState(false)
   const [list, setList] = useState<SyncInvitation[] | null>(null)
   const [blocked, setBlocked] = useState<string[]>([])
   const run = useRun(notify)
@@ -631,10 +633,30 @@ function Invitations({ status, notify }: { status: SyncPlaceStatus; notify: Noti
   const role = (r: string): string => (r === 'write' ? 'can edit' : r === 'read' ? 'can read' : 'take over')
   return (
     <SettingRow label="Invitations">
-      {list.length === 0 && blocked.length === 0 ? (
+      {list.length + blocked.length === 0 ? (
         <span className="muted small">None waiting.</span>
       ) : (
-        <ul className={styles.sessions}>
+        <>
+          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+            {list.length > 0 ? `${list.length} waiting…` : `${blocked.length} blocked…`}
+          </Button>
+          {open && (
+            <Modal
+              title="Invitations"
+              onClose={() => setOpen(false)}
+              footer={
+                <>
+                  <span className="spacer" />
+                  <Button variant="outline" onClick={() => setOpen(false)}>
+                    Done
+                  </Button>
+                </>
+              }
+            >
+              {list.length === 0 && blocked.length === 0 ? (
+                <span className="muted small">None waiting.</span>
+              ) : (
+                <ul className={styles.sessions}>
           {list.map((i) => (
             <li key={`${i.owner}/${i.doc}`} className={styles.session}>
               <span className={styles.sessionInfo}>
@@ -695,7 +717,11 @@ function Invitations({ status, notify }: { status: SyncPlaceStatus; notify: Noti
               </Button>
             </li>
           ))}
-        </ul>
+                </ul>
+              )}
+            </Modal>
+          )}
+        </>
       )}
     </SettingRow>
   )
@@ -855,6 +881,7 @@ function SignInMethods({ address, notify }: { address: string; notify: Notify })
 
 /** The account's sign-ins on the sync server: each device with when it began and was last used, and how to end one. */
 function SignIns({ notify }: { notify: Notify }) {
+  const [open, setOpen] = useState(false)
   const [list, setList] = useState<SyncSession[] | null>(null)
   const run = useRun(notify)
   useEffect(() => {
@@ -863,31 +890,49 @@ function SignIns({ notify }: { notify: Notify }) {
   if (!list) return null
   return (
     <SettingRow label="Sign-ins">
-      <ul className={styles.sessions}>
-        {list.map((s) => (
-          <li key={s.id} className={styles.session}>
-            <span className={styles.sessionInfo}>
-              <span>{s.name || 'Unnamed device'}</span>
-              {s.current && <span className={styles.current}>This device</span>}
-              <span className="muted small">
-                began {s.createdAt ? when(s.createdAt) : 'a while ago'}, last used {s.lastUsedAt ? when(s.lastUsedAt) : 'a while ago'}
-              </span>
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                void run(async () => {
-                  setList(await window.api.syncEndSession(s.id))
-                  notify(s.current ? 'This device was signed out. Disconnect and sign in again to sync with the server.' : `Signed out ${s.name || 'that device'}.`)
-                })
-              }
-            >
-              Sign out
-            </Button>
-          </li>
-        ))}
-      </ul>
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        {list.length} {list.length === 1 ? 'device' : 'devices'}…
+      </Button>
+      {open && (
+        <Modal
+          title="Sign-ins"
+          onClose={() => setOpen(false)}
+          footer={
+            <>
+              <span className="spacer" />
+              <Button variant="outline" onClick={() => setOpen(false)}>
+                Done
+              </Button>
+            </>
+          }
+        >
+          <ul className={styles.sessions}>
+            {list.map((s) => (
+              <li key={s.id} className={styles.session}>
+                <span className={styles.sessionInfo}>
+                  <span>{s.name || 'Unnamed device'}</span>
+                  {s.current && <span className={styles.current}>This device</span>}
+                  <span className="muted small">
+                    began {s.createdAt ? when(s.createdAt) : 'a while ago'}, last used {s.lastUsedAt ? when(s.lastUsedAt) : 'a while ago'}
+                  </span>
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    void run(async () => {
+                      setList(await window.api.syncEndSession(s.id))
+                      notify(s.current ? 'This device was signed out. Disconnect and sign in again to sync with the server.' : `Signed out ${s.name || 'that device'}.`)
+                    })
+                  }
+                >
+                  Sign out
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      )}
     </SettingRow>
   )
 }
