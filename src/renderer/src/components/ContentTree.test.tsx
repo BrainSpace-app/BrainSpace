@@ -130,7 +130,8 @@ beforeEach(() => {
       return Promise.resolve()
     },
     setSetting: () => Promise.resolve(),
-    pdfList: () => Promise.resolve([])
+    pdfList: () =>
+      Promise.resolve([...otherFiles.keys()].filter((path) => path.endsWith('.pdf')).map((path) => ({ kind: 'pdf' as const, path, name: noteName(path.split('/').at(-1)!).replace(/\.pdf$/, '') })))
   }
   window.api = api as BrainSpaceApi
   host = document.createElement('div')
@@ -562,4 +563,27 @@ describe('Note integration with ContentTree', () => {
     await settle()
     expect(host.textContent).toMatch(/Created .*2026 · Last changed .*2026/)
   })
+})
+
+it('renames a PDF from its right-click menu', async () => {
+  otherFiles.set('Neuroscience/Lecture 1.pdf', '')
+  const renameNote = vi.fn((path: string, name: string) => Promise.resolve(join(parentPath(path), `${name}.pdf`)))
+  Object.assign(window.api, { renameNote })
+  await showTree()
+  act(() => row('Neuroscience').click())
+  await settle()
+  act(() => {
+    row('Lecture 1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
+  })
+  act(() => {
+    ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Rename…')!.click()
+  })
+  const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
+  expect(input.value).toBe('Lecture 1')
+  act(() => typeInto(input, 'Lecture 2'))
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  await settle()
+  expect(renameNote).toHaveBeenCalledWith('Neuroscience/Lecture 1.pdf', 'Lecture 2')
 })
