@@ -42,6 +42,88 @@ const LOCAL = 'local'
 const REMOTE = 'remote'
 /** The name of the target when there is only one. */
 export const DEFAULT_TARGET = 'main'
+
+// --- updates with their author ---
+
+// An update that was made here carries who made it, inside the encrypted blob: a magic, then JSON with the user's
+// name on the sync server (folder sync has none), the device, the time, and the Yjs update itself. An update
+// without the magic is an older one without an author, and is read as it is.
+const UPDATE_MAGIC = new TextEncoder().encode('BSU1')
+
+/** Who made an update. */
+export interface UpdateAuthor {
+  /** The user's name on the sync server, null when syncing with a folder only. */
+  user: string | null
+  device: string
+  /** Epoch ms. */
+  at: number
+}
+
+/** One recorded version of a card: what it was, and who changed it then. */
+export interface CardVersion {
+  /** Who made the change, e.g. `ada@laptop`. */
+  by: string
+  /** Epoch ms. */
+  at: number
+  front: string
+  back: string
+  tags: string
+  variants: string | null
+}
+
+const base64 = (data: Uint8Array): string => btoa(String.fromCharCode(...data))
+const fromBase64 = (value: string): Uint8Array => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
+const startsWith = (data: Uint8Array, magic: Uint8Array): boolean => magic.every((b, i) => data[i] === b)
+
+/** Wraps a Yjs update with its author. */
+export const wrapUpdate = (author: UpdateAuthor, update: Uint8Array): Uint8Array => {
+  const body = new TextEncoder().encode(JSON.stringify({ u: author.user, d: author.device, t: author.at, x: base64(update) }))
+  const out = new Uint8Array(UPDATE_MAGIC.length + body.length)
+  out.set(UPDATE_MAGIC)
+  out.set(body, UPDATE_MAGIC.length)
+  return out
+}
+
+/** Splits an update into its author (null for one from before authors were noted) and the Yjs update itself. */
+export const unwrapUpdate = (data: Uint8Array): { author: UpdateAuthor | null; update: Uint8Array } => {
+  if (!startsWith(data, UPDATE_MAGIC)) return { author: null, update: data }
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(data.subarray(UPDATE_MAGIC.length))) as { u?: string; d?: string; t?: number; x?: string }
+    if (typeof parsed.x !== 'string') return { author: null, update: data }
+    return { author: { user: parsed.u ?? null, device: String(parsed.d ?? ''), at: Number(parsed.t ?? 0) }, update: fromBase64(parsed.x) }
+  } catch {
+    return { author: null, update: data }
+  }
+}
+
+/** Batches log entries for one push: consecutive ones by the same author merge into a single update. */
+export const mergeEnvelopes = (entries: readonly Uint8Array[]): Uint8Array[] => {
+  const out: Uint8Array[] = []
+  let key: string | null = null
+  let author: UpdateAuthor | null = null
+  let parts: Uint8Array[] = []
+  const flush = (): void => {
+    if (!parts.length) return
+    const merged = parts.length === 1 ? parts[0] : Y.mergeUpdates(parts)
+    out.push(author ? wrapUpdate(author, merged) : merged)
+    parts = []
+  }
+  for (const entry of entries) {
+    const parsed = unwrapUpdate(entry)
+    const next = parsed.author ? `${parsed.author.user}\n${parsed.author.device}` : ''
+    if (next !== key) {
+      flush()
+      key = next
+      author = parsed.author
+    }
+    parts.push(parsed.update)
+  }
+  flush()
+  return out
+}
+
+/** How many versions of a card are kept. */
+const HISTORY_LIMIT = 50
 /** A document's log is folded into its state when it has this many entries. */
 const LOG_LIMIT = 200
 /** How often an entry from another device that cannot be written here is tried before it is set aside. */
@@ -112,6 +194,8 @@ export interface EngineOptions {
   store: Store
   /** This installation's id; it names the device's progress entries. */
   device: string
+  /** The user's name on the sync server, to name them as the author of changes; folder sync has none. */
+  user?: string
   media?: SyncMedia
   /** The image names of a deck's dashboard layout (deckFile.ts knows the layout). */
   layoutImages?: (layout: unknown) => string[]
@@ -298,6 +382,7 @@ export class SyncEngine {
   private readonly rows: SyncRows
   private readonly docs = new Map<string, Loaded>()
   private readonly device: string
+  private userName: string | null
   private readonly clock: () => number
   private readonly media: SyncMedia | undefined
   private readonly layoutImages: (layout: unknown) => string[]
@@ -319,10 +404,13 @@ export class SyncEngine {
   private mediaWaiting = true
   /** The target whose updates are being applied. */
   private from: string | null = null
+  /** The envelope of the update being applied from a target, while it is applied. */
+  private incoming: Uint8Array | null = null
 
   constructor(options: EngineOptions) {
     this.rows = new SyncRows(options.store)
     this.device = options.device
+    this.userName = options.user ?? null
     this.clock = options.clock ?? Date.now
     this.media = options.media
     this.layoutImages = options.layoutImages ?? (() => [])
@@ -338,11 +426,31 @@ export class SyncEngine {
     for (const stored of this.rows.docs()) {
       const doc = new Y.Doc()
       Y.applyUpdate(doc, stored.state, REMOTE)
-      for (const entry of stored.log) Y.applyUpdate(doc, entry.data, REMOTE)
+      for (const entry of stored.log) this.applyLogged(doc, entry.data)
       this.attach({ id: stored.docId, doc, logged: stored.log.length, lastLog: stored.log.at(-1)?.id ?? 0 })
     }
     for (const id of this.docs.keys()) if (isDeckDoc(id)) this.mediaStale.add(id)
     this.live = true
+  }
+
+  /** This device's author of a change made now. */
+  private get author(): UpdateAuthor {
+    return { user: this.userName, device: this.device, at: this.clock() }
+  }
+
+  /** Sets the user's name on the sync server, which names them as the author of changes from now on. */
+  setUser(user: string | null): void {
+    this.userName = user
+  }
+
+  /** Applies a logged update (an envelope with its author, or an older one without) and keeps the envelope in the log. */
+  private applyLogged(doc: Y.Doc, data: Uint8Array): void {
+    this.incoming = data
+    try {
+      Y.applyUpdate(doc, unwrapUpdate(data).update, REMOTE)
+    } finally {
+      this.incoming = null
+    }
   }
 
   private open(): void {
@@ -361,7 +469,9 @@ export class SyncEngine {
     const { doc, id } = loaded
     this.docs.set(id, loaded)
     doc.on('update', (update: Uint8Array, origin: unknown) => {
-      loaded.lastLog = this.rows.logUpdate(id, update, origin === REMOTE ? this.from : null)
+      // a change made here is logged with its author; one from a target is logged as the envelope it came in
+      const logged = origin === REMOTE ? this.incoming ?? update : wrapUpdate(this.author, update)
+      loaded.lastLog = this.rows.logUpdate(id, logged, origin === REMOTE ? this.from : null)
       loaded.logged++
     })
     if (id === USER_DOC) {
@@ -376,6 +486,8 @@ export class SyncEngine {
     const watch = (name: 'decks' | 'cards'): void =>
       doc.getMap(name).observeDeep((events, tx) => {
         this.mediaStale.add(id)
+        // an update from before versions were noted records them here; one that carries them skips (they match)
+        if (name === 'cards' && tx.origin === REMOTE) this.noteVersions(id, events)
         if (tx.origin !== REMOTE) return
         for (const event of events) {
           if (event.path.length) this.changed[name].add(String(event.path[0]))
@@ -426,6 +538,61 @@ export class SyncEngine {
       else docs[i].doc.transact(() => open(i + 1), origin)
     }
     open(0)
+  }
+
+  /**
+   * Records the versions of cards an update changed, with who changed them. An update from a target that carries
+   * no versions (from before they were noted) is recorded here; one that carries them skips, they match.
+   */
+  private noteVersions(docId: string, events: readonly Y.YEvent<Y.AbstractType<unknown>>[]): void {
+    const author = unwrapUpdate(this.incoming ?? new Uint8Array(0)).author
+    if (!author) return
+    for (const event of events) {
+      const uids = event.path.length ? [String(event.path[0])] : [...event.keys.keys()].map(String)
+      for (const uid of uids) this.noteVersion(docId, uid, author)
+    }
+  }
+
+  /** Records one version of a card in the deck's document, when it differs from the last one recorded. */
+  private noteVersion(docId: string, cardUid: string, author: UpdateAuthor): void {
+    const loaded = this.docs.get(docId)
+    if (!loaded) return
+    const entry = loaded.doc.getMap<Entry>('cards').get(cardUid)
+    if (!entry) return
+    const version: CardVersion = {
+      by: author.user ? `${author.user}@${author.device}` : author.device,
+      at: author.at,
+      front: str(entry.get('front'), ''),
+      back: str(entry.get('back'), ''),
+      tags: str(entry.get('tags'), ''),
+      variants: strOrNull(entry.get('variants'))
+    }
+    const history = loaded.doc.getMap<string>('history')
+    let list: CardVersion[]
+    try {
+      list = JSON.parse(history.get(cardUid) ?? '[]') as CardVersion[]
+    } catch {
+      list = []
+    }
+    const last = list.at(-1)
+    if (last && last.front === version.front && last.back === version.back && last.tags === version.tags && last.variants === version.variants) return
+    list.push(version)
+    while (list.length > HISTORY_LIMIT) list.shift()
+    history.set(cardUid, JSON.stringify(list))
+  }
+
+  /** The versions of a card that were recorded, oldest first; empty for a card no document holds. */
+  versionsOf(cardUid: string): CardVersion[] {
+    this.open()
+    const found = this.find('cards', cardUid)
+    if (!found) return []
+    const raw = found.loaded.doc.getMap<string>('history').get(cardUid)
+    if (!raw) return []
+    try {
+      return JSON.parse(raw) as CardVersion[]
+    } catch {
+      return []
+    }
   }
 
   /** The card's progress entries by card, newest first; entries that are not progress are left out. */
@@ -552,6 +719,8 @@ export class SyncEngine {
           variants: row.variants,
           createdAt: row.created_at
         })
+        // the version goes into the same transaction, so one change is one update that carries it
+        this.noteVersion(target, uid, this.author)
       }
 
       const reviews = this.user.getMap('reviews')
@@ -895,13 +1064,14 @@ export class SyncEngine {
         const lastId = this.rows.lastLogId()
         const update = this.lacking(loaded.doc, theirs.get(docId) ?? [])
         if (update) {
-          await transport.push(docId, update)
+          await transport.push(docId, wrapUpdate(this.author, update))
           pushed++
         }
         this.rows.setSent(target, docId, lastId)
         continue
       }
-      await transport.push(docId, pending.updates.length === 1 ? pending.updates[0] : Y.mergeUpdates(pending.updates))
+      // each batch goes as one update, with the author of the changes in it
+      for (const batch of mergeEnvelopes(pending.updates)) await transport.push(docId, batch)
       this.rows.setSent(target, docId, pending.lastId)
       pushed += pending.updates.length
     }
@@ -920,7 +1090,7 @@ export class SyncEngine {
     try {
       for (const update of theirs) {
         try {
-          Y.applyUpdate(there, update)
+          Y.applyUpdate(there, unwrapUpdate(update).update)
         } catch {
           // set aside when it was merged here (integrate)
         }
@@ -939,9 +1109,9 @@ export class SyncEngine {
   }
 
   /** Merges an update from the target; one that Yjs cannot read is set aside, it would fail every time. */
-  private integrate(doc: Y.Doc, update: Uint8Array, source: string): void {
+  private integrate(doc: Y.Doc, logged: Uint8Array, source: string): void {
     try {
-      Y.applyUpdate(doc, update, REMOTE)
+      this.applyLogged(doc, logged)
     } catch (e) {
       this.setAside.add(`${source}: ${e instanceof Error ? e.message : String(e)}`)
     }

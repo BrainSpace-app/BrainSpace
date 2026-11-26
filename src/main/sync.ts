@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
-import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
+import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, openWithVault, readKeyPair, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VerifiedUser } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
@@ -271,7 +271,8 @@ export class SyncController {
   }
 
   private makeEngine(): SyncEngine {
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, media: mediaFiles(this.deps.media), layoutImages, renameLayoutImages, clock: this.clock })
+    const server = this.config.server?.target.kind === 'server' ? this.config.server.target.user : undefined
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: mediaFiles(this.deps.media), layoutImages, renameLayoutImages, clock: this.clock })
   }
 
   /**
@@ -296,6 +297,7 @@ export class SyncController {
   private save(place: SyncPlace, change: Partial<StoredPlace> | null): void {
     const current = this.config[place]
     this.config = { ...this.config, [place]: change && current ? { ...current, ...change } : (change as StoredPlace | null) }
+    if (place === 'server') this.engine.setUser(this.config.server?.target.kind === 'server' ? this.config.server.target.user : null)
     this.persist()
   }
 
@@ -1055,6 +1057,26 @@ export class SyncController {
     const { transport } = this.live.server
     if (state && transport instanceof ServerTransport) await transport.snapshot(doc, state)
     return this.shareInfo(deckId)
+  }
+
+  // --- the versions of a card in a shared deck ---
+
+  /** The versions of a card that the sync recorded, oldest first; empty when it is in no synced deck. */
+  cardVersions(cardId: number): SyncCardVersion[] {
+    const uid = this.deps.store.cardUid(cardId)
+    if (!uid) throw new Error('There is no such card.')
+    return this.engine.versionsOf(uid)
+  }
+
+  /** Restores an old version of a card; the restored content is a new change by this device. */
+  restoreCardVersion(cardId: number, index: number): void {
+    const uid = this.deps.store.cardUid(cardId)
+    const card = this.deps.store.getCard(cardId)
+    if (!uid || !card) throw new Error('There is no such card.')
+    const version = this.engine.versionsOf(uid)[index]
+    if (!version) throw new Error('There is no such version of this card.')
+    this.deps.service.updateCard(cardId, { deckId: card.deckId, front: version.front, back: version.back, tags: version.tags, variants: version.variants ? (JSON.parse(version.variants) as never) : undefined })
+    this.engine.flush()
   }
 
   // --- in the background ---

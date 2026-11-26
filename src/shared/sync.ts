@@ -137,6 +137,18 @@ export interface SyncPerson {
   changed: boolean
 }
 
+/** One recorded version of a card in a shared deck: what it was, and who changed it then. */
+export interface SyncCardVersion {
+  /** Who made the change, e.g. `ada@laptop`. */
+  by: string
+  /** Epoch ms. */
+  at: number
+  front: string
+  back: string
+  tags: string
+  variants: string | null
+}
+
 /** One of the account's sign-ins on the sync server (feature `sessions`). */
 export interface SyncSession {
   id: string

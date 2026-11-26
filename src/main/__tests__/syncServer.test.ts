@@ -255,6 +255,24 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await ada.sync.now()
     expect(fronts(ada, 'Chemistry')).toEqual(['HCl', 'NaOH'])
 
+    // the sync notes who changed a card, and an old version restores as a new change by this device
+    const naoh = ada.service.searchCards('NaOH', null, 10)[0]
+    expect(ada.sync.cardVersions(naoh.id).map((v) => v.front)).toEqual(['NaOH'])
+    bob.service.updateCard(bob.service.searchCards('NaOH', null, 10)[0].id, { deckId: there.id, front: 'NaOH', back: 'a base, edited', tags: '' })
+    await bob.sync.now()
+    await ada.sync.now()
+    const versions = ada.sync.cardVersions(naoh.id)
+    expect(versions.length).toBe(2)
+    expect(versions[1]).toMatchObject({ back: 'a base, edited' })
+    expect(versions[1].by).toContain('bob')
+    ada.sync.restoreCardVersion(naoh.id, 0)
+    await ada.sync.now()
+    await bob.sync.now()
+    expect(ada.service.searchCards('NaOH', null, 10)[0].back).toBe('a base')
+    expect(bob.service.searchCards('NaOH', null, 10)[0].back).toBe('a base')
+    expect(ada.sync.cardVersions(naoh.id).at(-1)).toMatchObject({ back: 'a base' })
+    expect(ada.sync.cardVersions(naoh.id).at(-1)!.by).toContain('ada')
+
     const ended = await ada.sync.unshare(deck.id, 'bob')
     expect(ended.members).toEqual([{ name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, verified: false, keyChanged: false }])
     ada.service.addCard({ deckId: deck.id, front: 'after', back: 'x', tags: '' })

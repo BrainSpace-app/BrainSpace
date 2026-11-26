@@ -2,6 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import * as Y from 'yjs'
 import { Store } from '../../main/db'
 import { Service } from '../../main/service'
 import { createVault, EncryptedCodec, fingerprintWords, readKeyPair, readVerified, recoveryKey, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VaultStore } from '../crypto'
@@ -31,6 +32,7 @@ const listSessions = async (client: ServerClient) => (await sessions(client)) ??
 
 interface Device {
   user: string
+  store: Store
   service: Service
   engine: SyncEngine
   media: Map<string, Uint8Array>
@@ -49,13 +51,13 @@ async function device(id: string, user: string, password = `password of ${user}`
   const service = new Service(store, () => now)
   const images = new Map<string, Uint8Array>()
   const media: SyncMedia = { has: (n) => images.has(n), read: (n) => images.get(n) ?? null, write: (n, d) => void images.set(n, d) }
-  const engine = new SyncEngine({ store, device: id, clock: () => now, media })
+  const engine = new SyncEngine({ store, device: id, user, clock: () => now, media })
   const client = new ServerClient({ url, tokens: await signIn(user, password), onTokens: () => {} })
   const vaultStore = serverVault(client)
   const vault = (await vaultStore.read()) ? await unlockVault(vaultStore, secret) : await createVault(vaultStore, secret, COST, { keyPair: true })
   const codec = new EncryptedCodec(serverKeys(client, user), vault, await readKeyPair(vaultStore, vault))
   const transport = new ServerTransport(client, codec)
-  return { user, service, engine, media: images, client, codec, transport, vault, vaultStore, sync: async () => (await engine.sync(transport)).changed }
+  return { user, store, service, engine, media: images, client, codec, transport, vault, vaultStore, sync: async () => (await engine.sync(transport)).changed }
 }
 
 const settle = async (...devices: Device[]): Promise<void> => {
@@ -370,6 +372,49 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     // another key or key version is not covered by the signature any more, so the app can tell the change
     const other = await lookUp(ada.client, 'ada')
     expect(await verifySignature(pair.publicKey, verifiedMessage('bob', other.publicKey, 2), signature)).toBe(false)
+  })
+
+  it('notes the author inside the encrypted update, records a card’s versions, and still reads updates without one', async () => {
+    const ada = await device('h-ada', 'ada')
+    const bob = await device('h-bob', 'bob')
+    await settle(ada, bob)
+    const deck = ada.service.createDeck('Authors')
+    ada.service.addCard({ deckId: deck.id, front: 'one', back: '1', tags: '' })
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+    await share(ada.client, ada.codec, doc, 'bob', 'write')
+    await bob.sync()
+
+    // bob edits the card: the update carries him as its author, and the version is recorded on both devices
+    const bobCard = cardId(bob, 'one')
+    now += 60_000
+    bob.service.updateCard(bobCard, { deckId: deckId(bob, 'Authors'), front: 'one, edited by bob', back: '1', tags: 'bob' })
+    await settle(bob, ada)
+    expect(fronts(ada, 'Authors')).toEqual(['one, edited by bob'])
+    const cardUid = bob.store.cardUid(bobCard)!
+    const versionsAda = ada.engine.versionsOf(cardUid)
+    expect(versionsAda.at(-1)).toMatchObject({ by: 'bob@h-bob', front: 'one, edited by bob', back: '1', tags: 'bob' })
+    expect(versionsAda.at(-1)!.at).toBe(now)
+    expect(bob.engine.versionsOf(cardUid).at(-1)).toMatchObject({ by: 'bob@h-bob', front: 'one, edited by bob' })
+    // the author is inside the encrypted blob: the stored update opens to an envelope, not a plain Yjs update
+    const raw = await ada.client.call('GET', `/docs/${doc}/updates?after=0`)
+    const blob = new Uint8Array(await raw.arrayBuffer())
+    const authors: { u: string; d: string }[] = []
+    for (let at = 0; at < blob.length; ) {
+      const size = new DataView(blob.buffer).getUint32(at + 8)
+      const opened = await ada.codec.open(doc, 'update', blob.subarray(at + 12, at + 12 + size))
+      expect(new TextDecoder().decode(opened!.subarray(0, 4))).toBe('BSU1')
+      authors.push(JSON.parse(new TextDecoder().decode(opened!.subarray(4))) as { u: string; d: string })
+      at += 12 + size
+    }
+    expect(authors).toContainEqual({ u: 'bob', d: 'h-bob', t: now, x: expect.any(String) as string })
+
+    // an update from before authors were noted (a plain Yjs update, no envelope) is still read
+    const old = new Y.Doc()
+    old.getMap('cards').set('legacy-uid', new Y.Map([['front', 'from before'], ['back', '0'], ['tags', ''], ['deck', ''], ['variants', null], ['createdAt', now]]))
+    await bob.transport.push(doc, Y.encodeStateAsUpdate(old))
+    await ada.sync()
+    expect(ada.engine.versionsOf('legacy-uid').at(-1)).toMatchObject({ front: 'from before', back: '0' })
   })
 
   it('checks an image’s hash after decrypting: forged bytes are discarded, the own copy goes under a new id', async () => {

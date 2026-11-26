@@ -3,6 +3,8 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { TagChip, TagInput, TagList } from './TagInput'
 import { parseTags } from '../tags'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
+import type { SyncCardVersion } from '../../../shared/sync'
+import historyStyles from '../css/CardHistory.module.css'
 import { useRun } from '../hooks'
 import { changeCards } from '../data'
 import { KIND_LABEL, errorMessage, formatDue, plural, previewText, type Notify } from '../util'
@@ -20,6 +22,7 @@ import { useCardTypeSettings } from './CardTypeSettings'
 import { ChevronRightIcon } from 'lucide-react'
 import typeStyles from '../css/CardTypes.module.css'
 import { DialogButtons, IconButton } from './ui'
+import { Button } from './shadcn/button'
 import { usePluginCardMenu } from '../plugins/slots'
 
 const PAGE = 200
@@ -398,6 +401,9 @@ export function CardViewer({
   const [cardTypes] = useCardTypeSettings()
   const pluginCardMenu = usePluginCardMenu(notify)
   const run = useRun(notify)
+  // the versions of the card that the sync recorded, newest last
+  const [versions, setVersions] = useState<SyncCardVersion[]>([])
+  const [showHistory, setShowHistory] = useState(false)
   // the card shown; after it was deleted, the one that took its place
   const lastIndex = useRef(0)
   const found = cards.findIndex((c) => c.id === id)
@@ -430,6 +436,11 @@ export function CardViewer({
   useEffect(() => {
     if (!card) onClose()
   }, [card, onClose])
+  useEffect(() => {
+    setShowHistory(false)
+    if (!card) return
+    void run(async () => setVersions(await window.api.syncCardVersions(card.id)))
+  }, [card, run])
   // the card is being changed: a click next to the dialog keeps it, Escape and Cancel ask first (#90)
   const unsaved = editing && formDirty
   const { close, question } = useDiscardQuestion(unsaved, onClose, 'your changes to this card')
@@ -503,6 +514,46 @@ export function CardViewer({
           {cardTypes.on && card.variants.length > 0 && <TypePreview key={card.id} card={card} />}
           {!!parseTags(card.tags).length && (
             <div className={tagStyles.cardTags}>{parseTags(card.tags).map((tag) => <TagChip key={tag} tag={tag} />)}</div>
+          )}
+        </div>
+      )}
+      {!editing && versions.length > 0 && (
+        <div className={historyStyles.box}>
+          <button className={historyStyles.toggle} onClick={() => setShowHistory((s) => !s)}>
+            {showHistory ? 'Hide history' : `History (${versions.length})`}
+          </button>
+          <p className="muted small">
+            Last edited by {versions.at(-1)!.by} · {new Date(versions.at(-1)!.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+          </p>
+          {showHistory && (
+            <ul className={historyStyles.list}>
+              {[...versions].reverse().map((version, shown) => {
+                const index = versions.length - 1 - shown
+                return (
+                  <li key={`${index}-${version.at}`} className={historyStyles.item}>
+                    <span className={historyStyles.front}>{previewText(version.front)}</span>
+                    <span className={historyStyles.who}>
+                      {version.by} · {new Date(version.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={index === versions.length - 1}
+                      title={index === versions.length - 1 ? 'This is the current version' : 'Make this version the card again, as a new change'}
+                      onClick={() =>
+                        run(async () => {
+                          await window.api.syncRestoreCardVersion(card.id, index)
+                          notify('Version restored')
+                          await onChanged()
+                        })
+                      }
+                    >
+                      Restore this version
+                    </Button>
+                  </li>
+                )
+              })}
+            </ul>
           )}
         </div>
       )}

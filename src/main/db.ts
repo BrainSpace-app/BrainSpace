@@ -817,6 +817,12 @@ export class Store {
     return row ? toCard(row) : null
   }
 
+  /** The uid a card has on every device, by its id here. */
+  cardUid(id: number): string | null {
+    const row = this.db.prepare('SELECT uid FROM cards WHERE id = ?').get(id) as { uid: string | null } | undefined
+    return row?.uid ?? null
+  }
+
   updateCard(id: number, fields: CardFields): void {
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ? WHERE id = ?`)

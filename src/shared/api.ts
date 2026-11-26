@@ -1,7 +1,7 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
-import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
+import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -552,6 +552,10 @@ export interface BrainSpaceApi {
   syncShare(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean): Promise<SyncShare>
   /** Marks a member of the deck as verified (owner only); returns the refreshed share info. */
   syncVerifyMember(deckId: number, name: string, verified: boolean): Promise<SyncShare>
+  /** The versions of a card in a shared deck that the sync recorded, oldest first. */
+  syncCardVersions(cardId: number): Promise<SyncCardVersion[]>
+  /** Restores an old version of a card; the restored content is a new change by this device. */
+  syncRestoreCardVersion(cardId: number, index: number): Promise<void>
   /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
   syncUnshare(deckId: number, name: string): Promise<SyncShare>
   /** The decks offered to this account on the server, not answered yet. */

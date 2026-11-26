@@ -124,6 +124,8 @@ export const api: BrainSpaceApi = {
   syncSharePerson: call('sync:sharePerson'),
   syncShare: call('sync:share'),
   syncVerifyMember: call('sync:verifyMember'),
+  syncCardVersions: call('sync:cardVersions'),
+  syncRestoreCardVersion: call('sync:restoreCardVersion'),
   syncUnshare: call('sync:unshare'),
   syncInvitations: call('sync:invitations'),
   syncAcceptInvitation: call('sync:acceptInvitation'),
