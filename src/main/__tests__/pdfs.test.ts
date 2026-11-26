@@ -85,6 +85,12 @@ describe('PdfAnnotations inside Notes / Spaces folders', () => {
     expect(pdfs.list(movedPdf)).toEqual([])
   })
 
+  it('keeps the .pdf extension when a PDF is renamed', () => {
+    const path = notes.saveFile('Math', 'Linear Algebra.pdf', new Uint8Array([37, 80, 68, 70]))
+    expect(notes.rename(path, 'Lineare Algebra')).toBe('Math/Lineare Algebra.pdf')
+    expect(pdfs.listPdfs('Math')).toEqual([{ kind: 'pdf', path: 'Math/Lineare Algebra.pdf', name: 'Lineare Algebra' }])
+  })
+
   it('removes the annotations of a deleted folder and restores them for undo', () => {
     const path = notes.saveFile('Math', 'Linear Algebra.pdf', new Uint8Array([37, 80, 68, 70]))
     const other = notes.saveFile('Biology', 'Cells.pdf', new Uint8Array([37, 80, 68, 70]))

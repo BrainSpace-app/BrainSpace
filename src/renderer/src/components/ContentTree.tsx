@@ -421,7 +421,7 @@ export function ContentTree({
             ? [['Open', () => void run(() => window.api.openNoteFile(entry.path))] satisfies MenuItem]
             : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem]),
       ...moveItems(node),
-      ...(entry.kind !== 'pdf' && entry.kind !== 'file' ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
+      ...(entry.kind !== 'file' ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
       ['Move to Trash', () => trash(entry), true]
     ]
