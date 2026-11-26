@@ -110,7 +110,6 @@ const onMcpChange = (change: ExternalChange): void => {
 const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
 
 const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path) }
-// cards and notes by meaning for assistants, with the card graph's embeddings and plug-in processes
 const materialSearch = new MaterialSearch(
   {
     cards: (deckId) => service.graphCards(deckId),
@@ -263,8 +262,11 @@ handlers['window:action'] = (action: WindowAction) => {
   if (allowedWindowAction(action, dev)) windowActions[action]()
 }
 
-// never waited for and never throws: the app starts without a plug-in that is slow or fails
-void plugins.start()
+// never waited for and never throws: the app starts without a plug-in that is slow or fails. Search embeds for the
+// MCP server once the plug-ins are checked: before, the embedding plug-in counts as off
+void plugins.start().then(() => {
+  if (mcp.status().running) materialSearch.refresh()
+})
 // a plug-in whose files change (a rebuild while developing it) is loaded again, without uninstalling it
 plugins.watch()
 
