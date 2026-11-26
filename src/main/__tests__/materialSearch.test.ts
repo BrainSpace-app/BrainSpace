@@ -98,7 +98,9 @@ describe('finding material', () => {
       firstLine: 5,
       lastLine: 5,
       text: 'Gradient descent changes the weights a little at a time.',
-      score: results[1].score
+      score: results[1].score,
+      meaning: 1,
+      words: null
     })
     expect(results[0].score).toBeGreaterThan(0)
     expect(results[0].score).toBeLessThanOrEqual(1)
@@ -123,10 +125,27 @@ describe('finding material', () => {
     expect(results.map((r) => r.kind === 'card' && r.id)).toEqual([4])
   })
 
+  it('leaves out a card that shares only a word with the question while its meaning is far off, and keeps an exact term', async () => {
+    const cups: SearchCard = { id: 5, deckId: 2, front: 'What is CUPS?', back: 'CUPS (5G)' }
+    const s = await indexed({ cards: () => [...cards, cups] })
+    expect((await s.find('Who won the football world cup?')).results).toEqual([])
+    expect((await s.find('CUPS')).results.map((r) => r.kind === 'card' && r.id)).toEqual([5])
+    const words = make({ cards: () => [...cards, cups], embedder: () => Promise.resolve({ reason: 'none' }) })
+    expect((await words.find('Who won the football world cup?')).results.map((r) => r.kind === 'card' && r.id)).toEqual([5])
+  })
+
+  it('leaves the words a question is asked with out of it', async () => {
+    const hunger: SearchCard = { id: 6, deckId: 2, front: 'Wie sagt man „Ich habe Hunger“?', back: 'Wǒ è le.' }
+    const words = make({ cards: () => [...cards, hunger], embedder: () => Promise.resolve({ reason: 'none' }) })
+    expect((await words.find('Ich brauche bitte Hilfe')).results).toEqual([])
+    expect((await words.find('Hunger')).results.map((r) => r.kind === 'card' && r.id)).toEqual([6])
+  })
+
   it('ranks what both find above what one finds', async () => {
     const s = await indexed()
     const { results } = await s.find('backpropagation')
-    expect(results[0]).toMatchObject({ kind: 'card', id: 1, score: 1 })
+    expect(results[0]).toMatchObject({ kind: 'card', id: 1, score: 1, meaning: 1 })
+    expect(results[0].words).toBeGreaterThan(0)
     expect(results.slice(1).every((r) => r.score < 1)).toBe(true)
   })
 

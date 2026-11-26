@@ -490,11 +490,11 @@ it('finds cards and note passages for an assistant, says how it searched, and ke
   expect(found.method).toBe('words')
   expect(found.notice).toBe('Searched by words: no plug-in that compares by meaning is installed')
   const atp = service.searchCards('ATP', null, 5)[0]
-  expect(found.results.map(({ score: _score, ...rest }) => rest)).toEqual([
-    { kind: 'card', id: atp.id, deck: 'Biology', front: 'What makes ATP?', back: 'The mitochondria' },
-    { kind: 'passage', path: 'Cells.md', note: 'Cells', heading: 'Cells › Energy', first_line: 5, last_line: 5, text: 'The mitochondria make ATP for the cell.' }
+  expect(found.results.map(({ score: _score, by_words: _words, ...rest }) => rest)).toEqual([
+    { kind: 'card', id: atp.id, deck: 'Biology', front: 'What makes ATP?', back: 'The mitochondria', by_meaning: null },
+    { kind: 'passage', path: 'Cells.md', note: 'Cells', heading: 'Cells › Energy', first_line: 5, last_line: 5, text: 'The mitochondria make ATP for the cell.', by_meaning: null }
   ])
-  expect(found.results.every((r) => typeof r.score === 'number')).toBe(true)
+  expect(found.results.every((r) => typeof r.score === 'number' && typeof r.by_words === 'number')).toBe(true)
   const travel = service.decks().find((d) => d.path === 'Travel')!.id
   const inTravel = (await call(client, 'find_material', { query: 'mitochondria', deck_id: travel })) as { results: { kind: string }[] }
   expect(inTravel.results.map((r) => r.kind)).toEqual(['passage'])

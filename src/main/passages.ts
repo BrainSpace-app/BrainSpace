@@ -2,8 +2,11 @@
 // paragraphs, each small enough for a sentence model, which reads only its first 128 tokens and ignores the rest.
 // Pure: no file system, no Electrobun.
 
-/** About this many characters fit in the 128 tokens the model reads, the heading path in front included. */
-export const PASSAGE_CHARS = 500
+/**
+ * About this many characters fit in the 128 tokens the model reads, the heading path in front included: with the
+ * Sentence-BERT plug-in's tokenizer, 99 % of German passages of this size had 112 tokens or fewer, English ones 101.
+ */
+export const PASSAGE_CHARS = 320
 /** What is left for the text at least, however deep the headings above it are. */
 const LEAST_TEXT = 200
 

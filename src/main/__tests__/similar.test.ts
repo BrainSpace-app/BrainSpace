@@ -53,6 +53,12 @@ describe('similar texts', () => {
     expect(found[0].similarity).toBeGreaterThan(found[1].similarity)
   })
 
+  it('finds a text less like a query that has words no text has', () => {
+    const alone = similarTexts(docs, ['paris'])[0].similarity
+    const withOthers = similarTexts(docs, ['paris', 'football', 'world'])[0].similarity
+    expect(withOthers).toBeLessThan(alone)
+  })
+
   it('finds nothing for words no text has, or for no words', () => {
     expect(similarTexts(docs, ['ribosome'])).toEqual([])
     expect(similarTexts(docs, [])).toEqual([])

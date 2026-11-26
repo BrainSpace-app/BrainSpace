@@ -26,8 +26,12 @@ interface Vector {
   weights: number[]
 }
 
-/** The texts (each as its words) as weighted word vectors, and a way to turn other words into one with the same weights. */
-function vectorize(docs: readonly (readonly string[])[]): { vectors: Vector[]; of: (words: readonly string[]) => Vector } {
+/**
+ * The texts (each as its words) as weighted word vectors, and a way to turn other words into one with the same
+ * weights. With `unknown`, words no text has count towards that vector's length, as words only one text has: a query
+ * that shares one word of four with a text is less like it than one that shares its only word.
+ */
+function vectorize(docs: readonly (readonly string[])[]): { vectors: Vector[]; of: (words: readonly string[], unknown?: boolean) => Vector } {
   const ids = new Map<string, number>()
   const df: number[] = []
   for (const words of docs)
@@ -37,18 +41,21 @@ function vectorize(docs: readonly (readonly string[])[]): { vectors: Vector[]; o
       df[id] = (df[id] ?? 0) + 1
     }
   const n = docs.length
-  const weigh = (words: readonly string[]): Vector => {
+  const weigh = (words: readonly string[], unknown = false): Vector => {
     const counts = new Map<number, number>()
+    const missing = new Map<string, number>()
     for (const word of words) {
       const id = ids.get(word)
       if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1)
+      else if (unknown) missing.set(word, (missing.get(word) ?? 0) + 1)
     }
     const terms = [...counts.keys()]
     const raw = terms.map((t) => (1 + Math.log(counts.get(t)!)) * Math.log(1 + n / df[t]))
-    const length = Math.hypot(...raw) || 1
+    const absent = [...missing.values()].map((c) => (1 + Math.log(c)) * Math.log(1 + n))
+    const length = Math.hypot(...raw, ...absent) || 1
     return { terms, weights: raw.map((w) => w / length) }
   }
-  return { vectors: docs.map(weigh), of: weigh }
+  return { vectors: docs.map((words) => weigh(words)), of: weigh }
 }
 
 const cardTerms = (cards: readonly TextCard[]): string[][] => cards.map((c) => terms(`${c.front} ${c.back}`))
@@ -96,7 +103,8 @@ export function similarCards(
 
 /**
  * The texts most like a query by their words, most similar first and at least `minSimilarity`: each text and the
- * query given as their words, so the caller chooses which words count. By position in `docs`.
+ * query given as their words, so the caller chooses which words count. Query words no text has make the query less
+ * like every text. By position in `docs`.
  */
 export function similarTexts(
   docs: readonly (readonly string[])[],
@@ -104,7 +112,7 @@ export function similarTexts(
   { limit = Infinity, minSimilarity = 0.1 }: { limit?: number; minSimilarity?: number } = {}
 ): { index: number; similarity: number }[] {
   const { vectors, of } = vectorize(docs)
-  return [...scores(of(query), postings(vectors))]
+  return [...scores(of(query, true), postings(vectors))]
     .filter(([, s]) => s >= minSimilarity)
     .sort((a, b) => b[1] - a[1] || a[0] - b[0])
     .slice(0, limit)

@@ -12,10 +12,24 @@ import { similarTexts } from './similar'
 
 /** How long embedding the query may take, starting the plug-in and loading its model included. */
 export const QUERY_BUDGET_MS = 5000
-/** The least cosine similarity of meaning for a result: below it, the multilingual model finds unrelated texts alike. */
-export const MEANING_THRESHOLD = 0.45
-/** The least word similarity for a result, as `similar_cards` has. */
-export const WORD_THRESHOLD = 0.1
+/**
+ * The least cosine similarity of meaning for a result. Tuned on a real collection (7,375 cards, German and English)
+ * with the Sentence-BERT plug-in: questions on its topics found their best card at 0.57 or more, questions on topics
+ * it does not cover at 0.44 or less.
+ */
+export const MEANING_THRESHOLD = 0.5
+/**
+ * The least word similarity for a result. Higher than `similar_cards`' 0.1, as a query's words that no text has count
+ * against it here: on a real collection (7,375 cards), questions on topics it covers found their cards above 0.19, and
+ * at 0.1 a question it does not cover still found cards by one common word.
+ */
+export const WORD_THRESHOLD = 0.15
+/**
+ * What a result found by its words but not by its meaning needs of both together, where its meaning is known: shared
+ * words alone are often a homonym or a word the question is asked with ("CUPS" for "cup"), and then the meaning is far
+ * off, while an exact name or term the model misses still has words enough.
+ */
+export const TOGETHER_THRESHOLD = 0.55
 /** Reciprocal rank fusion: a result's score is the sum of 1 / (k + rank) over the rankings it is in. */
 const FUSION_K = 60
 /** Texts per request to the plug-in in the background: it answers one request at a time, and a query waits behind one. */
@@ -47,9 +61,21 @@ export interface MaterialSource {
   installedMethods(): string[] | null
 }
 
-export type FoundCard = { kind: 'card'; id: number; deckId: number; front: string; back: string; score: number }
-export type FoundPassage = { kind: 'passage'; path: string; note: string; heading: string; firstLine: number; lastLine: number; text: string; score: number }
+/**
+ * How well a result matches: `score` from its ranks (1 when it is first by meaning and by words), and its similarity
+ * by meaning and by words, null where it was not found that way.
+ */
+export interface Match {
+  score: number
+  meaning: number | null
+  words: number | null
+}
+export type FoundCard = { kind: 'card'; id: number; deckId: number; front: string; back: string } & Match
+export type FoundPassage = { kind: 'passage'; path: string; note: string; heading: string; firstLine: number; lastLine: number; text: string } & Match
 export type Found = FoundCard | FoundPassage
+
+/** Results by position in the items, best first, with their similarity. */
+type Ranking = { index: number; similarity: number }[]
 
 export interface FindResult {
   method: 'meaning' | 'words'
@@ -58,7 +84,7 @@ export interface FindResult {
 }
 
 interface Item {
-  found: Omit<FoundCard, 'score'> | Omit<FoundPassage, 'score'>
+  found: Omit<FoundCard, keyof Match> | Omit<FoundPassage, keyof Match>
   /** What is compared: the text that is embedded, and whose words count. */
   text: string
   /** The cache's hash of the embedding made from `text`. */
@@ -75,10 +101,21 @@ interface NotePassage extends Passage {
 /** The words that say what a text is about, as the card graph counts them: no stop words, each as its stem. */
 const topicWords = (text: string): string[] => words(text).map(stem)
 
+/** Words a question is asked with that the card graph's stop words leave in, as they say little in a card's text. */
+const QUESTION_WORDS = new Set(
+  `ich du mich mir dich dir mein meine meinem meinen meiner dein deine deinem deinen uns euch unser unsere
+  brauche braucht brauchen bitte möchte möchten will wollen weiß wissen help need needs please tell against`.split(/\s+/)
+)
+
+/** A query's topic words: also without the words it is asked with. */
+const queryWords = (text: string): string[] => words(text).filter((w) => !QUESTION_WORDS.has(w)).map(stem)
+
 const cardSide = (html: string): string => {
   const text = fieldText(html).replace(/\s+/g, ' ').trim()
   return text.length > SIDE_CHARS ? `${text.slice(0, SIDE_CHARS)}…` : text
 }
+
+const round = (x: number): number => Math.round(x * 1000) / 1000
 
 const plural = (n: number, word: string): string => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
 
@@ -116,22 +153,33 @@ export class MaterialSearch {
   async find(query: string, { deckId = null, limit = 10 }: { deckId?: number | null; limit?: number } = {}): Promise<FindResult> {
     this.refresh()
     const items = [...this.cardItems(deckId), ...this.passageItems().items]
-    const wordRanking = similarTexts(
+    const wordMatches: Ranking = similarTexts(
       items.map((item) => topicWords(item.text)),
-      topicWords(query),
+      queryWords(query),
       { minSimilarity: WORD_THRESHOLD }
-    ).map((r) => r.index)
-
+    )
     const meaning = await this.byMeaning(query, items)
-    const rankings = 'ranking' in meaning ? [meaning.ranking, wordRanking] : [wordRanking]
+    const byMeaning: Ranking = 'ranking' in meaning ? meaning.ranking : []
+    const known = 'ranking' in meaning ? meaning.all : new Map<number, number>()
+    const meant = new Set(byMeaning.map((r) => r.index))
+    const byWords = wordMatches.filter(
+      ({ index, similarity }) => meant.has(index) || !known.has(index) || similarity + known.get(index)! >= TOGETHER_THRESHOLD
+    )
+    const rankings = 'ranking' in meaning ? [byMeaning, byWords] : [byWords]
     const fused = new Map<number, number>()
-    for (const ranking of rankings) ranking.forEach((index, rank) => fused.set(index, (fused.get(index) ?? 0) + 1 / (FUSION_K + rank + 1)))
+    for (const ranking of rankings) ranking.forEach(({ index }, rank) => fused.set(index, (fused.get(index) ?? 0) + 1 / (FUSION_K + rank + 1)))
     // the best a result can score, first in every ranking, is 1
     const best = rankings.length / (FUSION_K + 1)
+    const wordings = new Map(byWords.map((r) => [r.index, r.similarity]))
     const results = [...fused]
       .sort((a, b) => b[1] - a[1] || a[0] - b[0])
       .slice(0, Math.min(Math.max(1, limit), MAX_RESULTS))
-      .map(([index, score]) => ({ ...items[index].found, score: Math.round((score / best) * 1000) / 1000 }))
+      .map(([index, score]): Found => ({
+        ...items[index].found,
+        score: round(score / best),
+        meaning: known.has(index) ? round(known.get(index)!) : null,
+        words: wordings.get(index) ?? null
+      }))
     return { method: 'ranking' in meaning ? 'meaning' : 'words', notice: meaning.notice, results }
   }
 
@@ -164,7 +212,11 @@ export class MaterialSearch {
     this.stopped.abort()
   }
 
-  private async byMeaning(query: string, items: readonly Item[]): Promise<{ ranking: number[]; notice: string | null } | { notice: string }> {
+  /**
+   * The results by meaning, at least `MEANING_THRESHOLD`, and the similarity of every item that has an embedding; or
+   * why there are none.
+   */
+  private async byMeaning(query: string, items: readonly Item[]): Promise<{ ranking: Ranking; all: Map<number, number>; notice: string | null } | { notice: string }> {
     const embedded = await within(
       this.source.embedder().then(async (embedder) => ('reason' in embedder ? embedder : { embedder, vector: (await embedder.embed([query]))[0] })),
       this.budgetMs
@@ -175,7 +227,7 @@ export class MaterialSearch {
     const asked = normalized(embedded.vector)
     const cards = this.cache.all(method)
     const passages = this.cache.passages(method)
-    const scored: [number, number][] = []
+    const all = new Map<number, number>()
     let cardCount = 0
     let cardsEmbedded = 0
     let passageCount = 0
@@ -196,15 +248,18 @@ export class MaterialSearch {
       if (!vector || vector.length !== asked.length) return
       let dot = 0
       for (let i = 0; i < vector.length; i++) dot += vector[i] * asked[i]
-      if (dot >= MEANING_THRESHOLD) scored.push([index, dot])
+      all.set(index, dot)
     })
-    const ranking = scored.sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([index]) => index)
+    const ranking = [...all]
+      .filter(([, dot]) => dot >= MEANING_THRESHOLD)
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+      .map(([index, dot]) => ({ index, similarity: round(dot) }))
     const complete = cardsEmbedded === cardCount && passagesEmbedded === passageCount
     const parts = [
       cardCount ? `${cardsEmbedded.toLocaleString('en-US')} of ${plural(cardCount, 'card')}` : null,
       passageCount ? `${passagesEmbedded.toLocaleString('en-US')} of ${plural(passageCount, 'note passage')}` : null
     ].filter(Boolean)
-    return { ranking, notice: complete ? null : `${parts.join(' and ')} by meaning so far, the rest by words` }
+    return { ranking, all, notice: complete ? null : `${parts.join(' and ')} by meaning so far, the rest by words` }
   }
 
   private cardItems(deckId: number | null): Item[] {
