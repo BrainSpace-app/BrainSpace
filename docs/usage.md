@@ -162,11 +162,26 @@ WebDAV server) and a **BrainSpace sync server** ("Sync server"). Use either, or 
   after a change here.
 - **A BrainSpace sync server** that you or someone you know runs ([how to run one](https://github.com/BrainSpace-app/BrainSpace-Server/blob/main/docs/self-hosting.md)): enter its
   address and sign in on the server's page, which opens in your browser (where your password manager and passkeys
-  work), with your email address and password or through a provider the server offers. Where the server allows it,
-  you can create an account or have a link to set a new password sent to you on that page. "or in a window of
-  BrainSpace" shows the same page in a window of the app instead. Then choose a sync password (on the first
-  device) or enter it (on the others). Changes arrive within seconds. A server always encrypts, and it is the only
-  target through which decks can be shared with other people (see below).
+  work), with your email address and password or through a provider the server offers (a provider the server cannot
+  reach just now is marked as such). Where the server allows it, you can create an account or have a link to set a
+  new password sent to you on that page; when the address is checked, the server's account-creation mode is said
+  (open, only with an invite link, or only once an administrator approves). When you sign in again, the account's
+  email is already named on the page. "or in a window of BrainSpace" shows the same page in a window of the app
+  instead. Then choose a sync password (on the first device) or enter it (on the others). Changes arrive within
+  seconds. A server always encrypts, and it is the only target through which decks can be shared with other people
+  (see below).
+
+**The account on the server.** Once signed in, Settings › Sync server also shows the account on the server:
+**Sign-ins** — every device signed in on the server, each named (the app sends this device's name with the sign-in),
+with when it began and was last used and a Sign out for each, this device marked; and "Sign out everywhere…", which
+signs the account out on the server on every device, this one too, and stops the sync with it here. **Sign-in
+methods** — whether the account has a password (change it there; the account's other sign-ins end — or set a first one
+through a link the server mails), the providers linked to the account (unlink, unless it is the last way to sign in)
+and the ones the server offers that are not linked yet (link). **Storage on the server** — how much your own decks
+hold there, of the quota when the server has one. **Account page** ("Manage account…") opens the server's own page
+for the account (`https://…/account`) in the browser: profile, devices, sign-in methods, storage and decks.
+**Invitations** — the decks other people offered you (see below): Accept, Decline, or Block the one who offered;
+below them, the names you blocked, with Unblock.
 
 **Cloud storage and a server at once.** Setting up the server does not replace the folder or WebDAV sync, and the
 other way round: with both, both get all decks, cards, images, progress and reviews, and each has its own status,
@@ -226,12 +241,21 @@ and sends everything again.
 **Sharing decks with people.** With a sync server, choose Share on a top-level deck (the button on its
 page, its context menu in the sidebar, or File › Share Current Deck…), enter the other person's user name on the
 server and choose whether they can read or edit. They get the deck with its subdecks and images on their next sync,
-and every change after that. Everyone keeps their own learning progress. To give someone a copy without a server,
+and every change after that. Everyone keeps their own learning progress: progress and reviews stay in each user's
+own document on the server and never enter the shared deck. To give someone a copy without a server,
 use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they import.
 
-- Before you share, the dialog shows a short code of the other person's key. The same code is in their Settings ›
-  Sync ("Your key"). Compare the two, by phone or in person, to be sure the server gave you the right person's key.
-  BrainSpace remembers the key and warns when the server gives another one for that person later.
+- Before you share, the dialog shows the other person's key as a short code and as eleven words (the dialog also
+  shows the words they see for your key). Read the words to each other by phone or in person, to be sure the server
+  gave you the right person's key; your own key's code is in Settings › Sync server ("Your key"). BrainSpace remembers
+  the key and warns when the server gives another one for that person later.
+- As the owner you can mark a member's key as **verified** (Verify, after comparing the words with them): a verified
+  mark shows next to them in the share dialog's member list, together with their words. If the server later gives
+  another key (or key version) for a verified member, the list warns that it is not the verified key — compare the
+  words again before sharing more.
+- With "Invite them first", the other person is invited and gets nothing yet: they see the deck under Settings ›
+  Sync server › Invitations — what they may do and when it was offered — and Accept, Decline or Block you there.
+  Until they accept, they are listed in the share dialog as "invited, not answered yet".
 - A deck someone else shares with you goes to your devices through the server only, not into a folder or WebDAV
   target that is not encrypted, where the cloud provider could read it.
 - "Can read" is enforced by the server: someone who can read the deck holds its keys too, so a server you do not
@@ -239,10 +263,23 @@ use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they im
 - The server only passes on what your device encrypted for the other person; it cannot read the deck.
 - "Can edit" means everything: adding, changing, deleting cards and subdecks, for everyone. Changes made to a deck
   that is shared for reading stay on that device (and are sent should the owner allow editing later).
-- Removing someone stops what they receive and gives the deck a new key. What they already have stays with them.
-  They can also leave a shared deck themselves; it then stays on their device as their own copy.
+- While you edit a card of a shared deck, the others editing it see "name is editing this card right now" in the
+  card view (nothing is sent while studying). In the card view you also see who last edited the card
+  ("Last edited by name@device · time") and its History: every recorded version with who and when, each of which can
+  be restored ("Restore this version" makes it the card again, as a new change). If two people changed the same card
+  while offline and the merge combined their edits, the card says "Changed offline by two people (…)": the merge
+  kept one side of each field, and the history shows both.
+- Removing someone stops what they receive and gives the deck a new key: everything stored on the server from then on
+  is sealed with the new key, so they cannot read what comes later. What they already fetched stays with them —
+  removing cannot take that back. They can also leave a shared deck themselves; it then stays on their device as
+  their own copy.
+- As the owner you can also "Make owner" a member who can edit: they become the deck's owner when they accept under
+  Invitations, and you become a member who can edit.
+- As the owner you can delete a single update of the deck on the server: enter its number in the share dialog
+  (e.g. one a member's app cannot use); the members are told the deck changed, and the server no longer hands that
+  update out. An update a snapshot already stands for cannot be deleted on its own.
 - A deck cannot be shared with someone who already has the same deck as their own, for example from the same deck
-  file.
+  file (the same holds when they are invited: accepting then fails and the invitation stays).
 - If a shared deck has the same name as one of yours, the newer of the two gets a number, as with your own devices.
   With "Can edit" that new name is the deck's name for everyone.
 

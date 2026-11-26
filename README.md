@@ -21,7 +21,9 @@ once there are enough of them (it can be switched off in Settings).
 - Optional sync across devices through a cloud folder (iCloud Drive, Dropbox, …), WebDAV or a
   [sync server you run yourself](https://github.com/BrainSpace-app/BrainSpace-Server/blob/main/docs/self-hosting.md), end-to-end encrypted with a sync password
   ([how it works](docs/usage.md#sync-across-devices))
-- Share decks with other people on a sync server; everyone keeps their own progress
+- Share decks with other people on a sync server: at once or as an invitation they accept, with each other's key
+  verified by comparing words, presence while editing, a restorable card history, and ownership that can be handed
+  over; everyone keeps their own progress
 
 Not yet supported: filtered decks, preview mode and the load balancer.
 

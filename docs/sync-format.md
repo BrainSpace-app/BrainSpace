@@ -50,14 +50,21 @@ snapshot of that device covers the gap.
 ## Documents
 
 Updates and snapshots are [Yjs](https://yjs.dev) updates (`Y.encodeStateAsUpdate`, update format 1). Applying them
-in any order, any number of times, gives the same document.
+in any order, any number of times, gives the same document. On a sync server, what an update holds after decrypting
+can also be a `BSU1` envelope that names the author — the Yjs update is inside it (see below).
 
-- `d-<uid of a top-level deck>`: that deck with its subdecks and their cards.
+- `d-<uid of a top-level deck>`: that deck with its subdecks and their cards. A deck document never holds progress
+  or reviews — those are only in the `user` document.
   - `decks`: map of deck uid → map `name`, `parent` (uid or null), `description`, `icon`, `cover`, `dashboard`
     (JSON text or null), `config` (JSON text of the study options that differ from the defaults), `createdAt`.
   - `cards`: map of card uid → map `deck` (uid), `front`, `back`, `tags`, `variants` (the card's
     variants as a JSON array in a string, or null), `createdAt`.
   - `media`: map of image file name → SHA-256 of its content (hex).
+  - `history`: map of card uid → JSON text of the card's recorded versions, oldest first, at most 50 entries:
+    `{ by, at, front, back, tags, variants }`, where `by` is `user@device` on a server (just the device in a
+    folder), and `at` is epoch milliseconds. Written when an update that carries an author changes the card.
+  - `conflicts`: map of card uid → the two authors whose offline edits of the card merged, as `"them and me"`;
+    removed when one of them edits the card again.
 - `user`: what is the user's own.
   - `docs`: map of document id → 1, the deck documents this user has.
   - `reviews`: map of review uid → `{ c: card uid, r: rating, t: reviewed at, b: state before, a: state after, d: due,
@@ -92,9 +99,9 @@ file is recognised. Images are stored as they are, under the SHA-256 of their co
 - **Document keys**: 32 random bytes, id 8 random bytes (hex). `docs/<doc>/keys/<id>.key` is `BSK1`, a 12-byte
   nonce, and the key encrypted with the vault key (additional data `key|<doc>|<id>`). Writers use the document's
   first key by id; readers use the key a blob names.
-- **Blobs** (updates, snapshots, images): `BSE1`, the key id (8 bytes), a 12-byte nonce, and the content encrypted
+- **Blobs** (updates, snapshots, images, presence): `BSE1`, the key id (8 bytes), a 12-byte nonce, and the content encrypted
   with AES-256-GCM under the document key, with `<kind>|<doc>` as additional data (`kind`: `update`, `snapshot`,
-  `media`). A blob moved to another document or kind does not decrypt.
+  `media`, and `presence` on a server). A blob moved to another document or kind does not decrypt.
 - **Image names**: HMAC-SHA-256 of the content's SHA-256 (hex text) under the document key, in hex.
 
 Not hidden from whoever can read the target: the number of documents (top-level decks) and devices, the sizes of
@@ -124,24 +131,66 @@ Not protected:
 A sync server ([BrainSpace-Server](https://github.com/BrainSpace-app/BrainSpace-Server), API in its `openapi.yaml`) holds the same documents with the
 same encrypted blobs, always encrypted. What differs from a folder:
 
-- Updates are kept per document in the order they arrive, each with a number; a device remembers the last number it
-  read. A snapshot is an update like any other (kind `update`) that replaces the ones up to its number.
+- Updates are kept per document in the order they arrive, each with a number. `GET /docs/{doc}/updates?after=n`
+  answers a sequence of records — an 8-byte big-endian number, a 4-byte big-endian size, the blob — with the headers
+  `X-More: 1` while more follow and `X-Update-Count` with how many the document holds; a device remembers the last
+  number it read. A snapshot is an update like any other (kind `update`) that replaces the ones up to its number.
+- **Update envelope**: after the blob is opened, what an update holds is either a plain Yjs update — one from before
+  authors were noted, read as it is — or an envelope: the magic `BSU1` followed by UTF-8 JSON
+  `{ "u": <user name on the server, or null>, "d": <device id>, "t": <epoch ms>, "x": <the Yjs update, base64> }`.
+  Consecutive changes by the same author are merged into one update with one envelope.
 - The user's keys (`/api/v1/keys`) are the `keys.json` above plus a key pair: `publicKey` (ECDH P-256, the raw point
   in base64), which the server hands to other users, and `privateKey` (PKCS #8, encrypted with the vault key,
-  additional data `brainspace-private-key`).
+  additional data `brainspace-private-key`). The same file can also hold `verified`: the members the owner marked as
+  verified, encrypted with the vault key (additional data `brainspace-verified`), as JSON
+  `{ <name>: { publicKey, keyVersion, signature } }`, where `signature` is ECDSA P-256/SHA-256 (base64) with the
+  owner's key pair over the text `brainspace-verify-v1\n<name>\n<publicKey>\n<keyVersion>`. A key or keyVersion that
+  differs is not covered by the signature any more, so the app can tell the change.
 - Every member of a document has their own copies of its keys. The owner's and their devices' are wrapped with the
   vault key (`BSK1`, as above). A copy for someone the document is shared with is `BSK3`: a public key made for this
   one wrapping (65 bytes), a 12-byte nonce, and the document key encrypted with AES-256-GCM under
   HKDF-SHA-256(ECDH(that key, the member's key), salt of 32 zero bytes, info `key|<doc>|<key id>` followed by the
   raw points of the key made for this wrapping and of the member's key), with `key|<doc>|<key id>` as additional
   data.
-- The key to write with is the document's newest. When sharing ends, the owner makes a new key, gives the remaining
-  members their copies, and replaces the document's updates by a snapshot under it.
+- **Document key ids** are 8 random bytes in hex; a blob names the id of the key it was sealed with (the 8 bytes after
+  `BSE1`). The key to write with is the document's first in the list every device sees. When sharing ends, the owner
+  makes a new key, gives the remaining members their copies (PUT `/docs/{doc}/keys/{id}` with one wrapped copy per
+  member), and replaces the document's updates by a snapshot under it — so every stored ciphertext from then on names
+  the new id, and the removed member, who has only the old keys, cannot open any of them.
 - A key's short code, shown to compare before sharing, is the first 16 bytes of the SHA-256 of the public key, in hex,
-  in groups of four.
+  in groups of four (128 bits). As words to read out, it is the first 128 bits of that hash, 11 bits per word in the
+  BIP39 English wordlist: eleven words.
 - A device remembers the public key of each user it shared with. When the server later gives another key for that
   user, the device shows it before sharing again and does not use it to give that user a new key when sharing ends
   for someone else.
+- **Members and invitations**: `PUT /docs/{doc}/members/{name}` with `{ role, keys }` makes a member at once (204);
+  with `?invite=1` it invites (202) — the member is listed with state `invited` and gets no keys and no updates until
+  they accept. `GET /docs/{doc}/members` lists them with `role` (`owner`, `write`, `read`) and `state` (`member`,
+  `invited`); `DELETE` ends a share (or a leave). `GET /invitations` lists the decks offered to this user;
+  `POST /invitations/{owner}/{doc}/accept` (409 when the user already has a deck of their own with the same
+  contents) and `/decline` answer one. `PUT/DELETE/GET /users/me/blocked[/{name}]` block and unblock a user: to them,
+  the account then answers like a name without one, and their open invitations to the blocker are removed.
+  `POST /docs/{doc}/owner` with `{ name }` offers the deck to a member who can edit (409 otherwise); they become its
+  owner when they accept the invitation with role `owner`.
+- **Snapshots**: `PUT /docs/{doc}/snapshot?upto=n` with the header `X-Seq: n`, where `n` is the last update the app
+  had read when it built the state; the body is a blob sealed as an update under the document's key. The server
+  accepts it only when `X-Seq` covers everything (409 otherwise); the app then reads all the updates first and tries
+  the snapshot again. Only the owner's snapshot is accepted. The app writes one when the server holds 100 updates of
+  a document.
+- **Events**: `POST /events/ticket` gives a one-time ticket; `GET /events?ticket=…` (server-sent events, without the
+  Authorization header) then streams `event: doc` when a document may have something new, `event: invitations`, and
+  `event: presence` with data `{"doc", "from", "data"}`.
+- **Presence**: `POST /docs/{doc}/presence` carries a blob sealed like any other with the document's key, kind
+  `presence` (additional data `presence|<doc>`) — the content is e.g. JSON `{ "card": <card uid> }`. The server
+  passes it only to the document's other members, as the `presence` event above, where each opens `data` with the
+  document key. Too often is answered 429 with `Retry-After`.
+- **Write limits**: `POST /docs/{doc}/updates`, `PUT /docs/{doc}/media/{id}` and `POST /docs/{doc}/presence` answer
+  429 with a `Retry-After` header when the member writes too often; the app waits that out per document. An update
+  that cannot be applied is set aside by its number, and the owner can delete one update of a document
+  (`DELETE /docs/{doc}/updates/{n}`; 409 when a snapshot already stands for it).
+- **Images**: after decrypting, the app checks the content's SHA-256 against the hash the id promises; bytes that do
+  not match are discarded (remembered per document), and the own copy is uploaded again under another id — each
+  document key gives the image another id.
 - Trusted to the server: who is a member, and the "read" role. Readers hold the same document keys as writers and
   updates are not signed, so a server that ignores the role could let a reader's changes through. The server also
   tells signed-in users whether a user name exists (`GET /users/<name>/key`).

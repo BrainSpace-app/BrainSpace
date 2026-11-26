@@ -6,7 +6,8 @@ through a folder or WebDAV (`specs/sync-cloud.md`) and adds a third target with 
 The server was built in `server/` and then moved, with its history, to its own repository
 (https://github.com/BrainSpace-app/BrainSpace-Server), where its own criteria below are checked. This repository keeps
 the app's side and tests it against the server version in `server-version.json`. The app speaks the server's API
-version and switches off what the server does not list in `features` (`/api/v1/info`).
+version, switches off what the server does not list in `features` (`/api/v1/info`), and refuses to connect to a
+server that lacks one of the features it needs (`REQUIRED_FEATURES` in `src/sync/server.ts`, checked at connect).
 
 ## Goal
 
@@ -64,12 +65,68 @@ App:
 - [ ] "Share" on a deck (its page, the sidebar's context menu, File > Share Current Deck…) opens sharing with people
       through the server. Saving a deck as a file, which was called Share, is "Export deck…"; the share dialog points
       to it where sharing is not possible.
-- [ ] A top-level deck can be shared with another user of the server, to read or to edit. They get the deck, its
-      subdecks and images, and keep their own learning progress. The document's keys are wrapped for the other user's
-      public key (ECDH P-256) on the sharing device; the dialog shows a short code of that key to compare.
-- [ ] Ending a share stops what the other user receives and gives the document a new key; the document's updates on
-      the server are replaced by a snapshot under it. A member can leave a deck.
+- [ ] A top-level deck can be shared with another user of the server, to read or to edit, at once or as an invitation
+      (`PUT /docs/{doc}/members/{name}?invite=1`: they are listed as `invited` and get neither keys nor updates until
+      they accept under Settings › Sync server › Invitations, where they can also decline or block the one who
+      offered). They get the deck, its subdecks and images, and keep their own learning progress: progress and reviews
+      stay in their own `user` document and never enter a shared deck's document. The document's keys are wrapped for
+      the other user's public key (ECDH P-256) on the sharing device; before that, the dialog shows that key as a short
+      code and as eleven words to compare with the other person by phone or in person, and sharing sends the code that
+      was compared.
+- [ ] Ending a share stops what the other user receives and gives the document a new key: a new key id, wrapped copies
+      (BSK3) for the remaining members, and a snapshot under the new key in place of the updates, so that every stored
+      ciphertext from then on names the new id and the removed member cannot open any of them. What they already
+      fetched stays with them; the dialog says that removing cannot take that back. A member can leave a deck
+      themselves. The owner can also offer the deck to a member who can edit (`POST /docs/{doc}/owner`): they become
+      its owner when they accept the invitation (role `owner` under Invitations), and the old owner becomes a member
+      with write.
 - [ ] Changes to a deck shared for reading are not sent.
+
+App, the server's newer functions (each a `features` entry at `/api/v1/info`):
+
+- [ ] The account on the server: the app sends the device's name with the sign-in and its renewals (`device_name` at
+      `/token`), so the server's list of the account's sign-ins names it; the list is shown (GET /sessions), one sign-in
+      can be ended (DELETE /sessions/{id}), and "Sign out everywhere" (POST /logout/all) ends them all, this one too,
+      and ends the sync with the server here. Signing in again sends the account's email as `login_hint`; the providers
+      at `/api/v1/info` carry `available: false` when the server cannot reach them, and the settings say the server's
+      registration mode (`open`, `invite`, `approval`, `closed`) when the address is checked.
+- [ ] The account's ways to sign in are managed from the app: GET /account/identities (whether a password is set, the
+      linked providers), links to link or unlink a provider (POST /account/identities/{provider}, DELETE
+      /account/identities/{id} — a 409 when it is the last way to sign in) and to set a first password or change it
+      (PUT /account/password, whose other sign-ins end; POST /account/password/link for a first one). "Manage
+      account…" opens the server's account page ({address}/account) in the browser; the settings show what the
+      account's own decks hold (GET /account/storage: total and quota, per deck).
+- [ ] The event stream opens with a one-time ticket (POST /events/ticket, then GET /events?ticket=… without the
+      Authorization header, a new ticket for each connection); the events are `doc`, `invitations` and `presence`.
+- [ ] Every update an app makes carries its author inside the encrypted blob: the magic `BSU1` and JSON `{u, d, t,
+      x}` — the user's name on the server (null when syncing with a folder only), the device id, epoch milliseconds,
+      and the Yjs update in base64 in `x`; consecutive changes by the same author go as one update. An update without
+      the magic is an older one without an author, and is read as it is.
+- [ ] The card viewer of a synced deck shows "Last edited by user@device · time" and a history of the card's versions
+      (front, back, tags, variants, who and when; up to 50, kept in the deck's document under `history`), each of
+      which can be restored as a new change. When offline edits of two authors to a card merge, the card is marked
+      "changed by two people" (the document's `conflicts` map, naming both), until one of them edits it again.
+- [ ] Key verification: the share dialog and the member list show a member's key as eleven words (the first 128 bits
+      of the SHA-256 of the public key, 11 bits per word, BIP39 English words). The owner can mark a member as
+      verified: the record (public key, keyVersion, and a signature over `brainspace-verify-v1\nname\nkey\nversion`
+      with the owner's key pair) is stored in the vault, encrypted with the vault key, and is read by the owner's other
+      devices too. A member whose key or keyVersion changed since the verified record is warned about, to compare the
+      words again before sharing more.
+- [ ] Presence: while a card of a shared deck is open for editing (never while studying), the app tells the deck's
+      other members: POST /docs/{doc}/presence with a blob sealed under the document key (kind `presence`), at most
+      every 10 seconds per document (the server allows 120 a minute per document; a 429 with Retry-After is waited
+      out). It arrives as `event: presence`, opened with the document key, and the editing view shows who edits the
+      card right now (dropped after 30 seconds of silence).
+- [ ] Write limits: a 429 with Retry-After on an update or an image is waited out per document — what waits stays
+      pending, it is not lost. An update that cannot be applied is set aside named by its number (`#n`, listed in the
+      settings), and the owner can delete one update of a deck on the server (DELETE /docs/{doc}/updates/{n}; 409 when
+      a snapshot already stands for it), from the share dialog.
+- [ ] Snapshots carry X-Seq, the last update the app had read when it built the state: PUT
+      /docs/{doc}/snapshot?upto=n with the header `X-Seq: n`, the body a blob sealed as an update. A 409 means the
+      snapshot would replace updates not read yet: the app then reads everything first and tries the snapshot again.
+- [ ] An image's hash is checked after decrypting it (the id promises the hash): bytes that do not match are
+      discarded and remembered per document, and the own copy is uploaded again under another id — a new document key
+      gives one.
 
 Review of #96 (app):
 
@@ -99,10 +156,14 @@ General:
   gets what it lacks of the document, computed against what was just read from it.
 - A document id exists once per owner, so two users who imported the same deck file do not collide; a user has at
   most one document of an id, so such a deck cannot also be shared with them.
+- Learning progress and reviews live only in the `user` document, which the server keeps per user and which is not
+  shared; a deck document holds decks, cards, images, and — with authors noted — the cards' `history` and
+  `conflicts` maps, never progress or reviews.
 
 ## Out of scope
 
 - A web interface for the server, server-side search or statistics (the server cannot read the data).
 - Sharing through a folder or WebDAV (there are no users there; deck files remain).
 - The mobile app.
-- Signing updates, so that a member with write access cannot be told apart from another by the server.
+- Signing updates at the server, so that a member with write access cannot be told apart from another by the server
+  (the apps do note each update's author inside the encrypted update, which the server cannot read).
