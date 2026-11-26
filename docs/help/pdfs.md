@@ -34,9 +34,9 @@ Pick a tool in the toolbar:
 - **Cards:** **Make card** turns a highlight or region into a flashcard. The card can show the crop of the page, and
   its link opens the PDF on that page.
 - **Copy and paste:** **Copy image & reference** copies a crop of the page and a link to it. Paste it into a note or a
-  card field.
-- **Links:** a link to a page looks like `[[pdf:Biology/Lecture 1.pdf#page=4|Lecture 1 · p. 4]]` in a note. Click it
-  to open the PDF on that page.
+  card field. In a note the crop itself is the link: click it to open the PDF on that page.
+- **Links:** without a crop, a link to a page looks like `[[pdf:Biology/Lecture 1.pdf#page=4|Lecture 1 · p. 4]]` in a
+  note. Click it to open the PDF on that page.
 
 ## Things to know
 
