@@ -19,8 +19,21 @@ export interface Passage {
   text: string
 }
 
+/**
+ * The heading path put in front of a passage's text: its innermost headings that leave `LEAST_TEXT` of `size` for the
+ * text, a heading too long for that cut short.
+ */
+function headingPrefix(headings: readonly string[], size: number): string {
+  const room = size - LEAST_TEXT
+  for (let from = 0; from < headings.length; from++) {
+    const path = `${headings.slice(from).join(' › ')}: `
+    if (path.length <= room) return path
+  }
+  return headings.length ? `${headings.at(-1)!.slice(0, room - 3)}…: ` : ''
+}
+
 /** What is embedded of a passage: its heading path in front of its text, "Neural nets › Training: …". */
-export const passageText = (p: Pick<Passage, 'headings' | 'text'>): string => (p.headings.length ? `${p.headings.join(' › ')}: ${p.text}` : p.text)
+export const passageText = (p: Pick<Passage, 'headings' | 'text'>, size = PASSAGE_CHARS): string => `${headingPrefix(p.headings, size)}${p.text}`
 
 interface Block {
   firstLine: number
@@ -47,7 +60,7 @@ function cleaned(markdown: string, whole: boolean): string {
 
 /** The note's paragraphs, code blocks and formulas, each with the headings above it. */
 function blocksOf(text: string): { headings: string[]; block: Block }[] {
-  const lines = text.split(/\r?\n/)
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
   const found: { headings: string[]; block: Block }[] = []
   const stack: { level: number; title: string }[] = []
   let paragraph: Block | null = null
@@ -56,22 +69,30 @@ function blocksOf(text: string): { headings: string[]; block: Block }[] {
     if (paragraph) found.push({ headings: headings(), block: paragraph })
     paragraph = null
   }
+  /** The last line of a code block: its closing fence, else the note's end, as Markdown reads an open fence. */
+  const fenceEnd = (from: number, marker: string): number => {
+    const close = lines.findIndex((l, n) => n > from && l.trim().startsWith(marker))
+    return close < 0 ? lines.length - 1 : close
+  }
+  /** The last line of a formula: the line with its closing `$$`; null when it has none, and so is no formula. */
+  const mathEnd = (from: number): number | null => {
+    if (lines[from].trim().slice(2).includes('$$')) return from
+    const close = lines.findIndex((l, n) => n > from && l.includes('$$'))
+    return close < 0 ? null : close
+  }
   let i = 0
-  // a front matter block says how the note is kept, not what it is about
+  // a front matter block says how the note is kept, not what it is about; a rule (---) at the top is no front matter
   if (lines[0]?.trim() === '---') {
     const end = lines.findIndex((line, n) => n > 0 && line.trim() === '---')
-    if (end > 0) i = end + 1
+    const first = lines.slice(1, end).find((line) => line.trim())
+    if (end > 0 && (first === undefined || /^[\w-]+\s*:/.test(first))) i = end + 1
   }
   for (; i < lines.length; i++) {
     const line = lines[i]
     const fence = FENCE.exec(line)
-    const math = line.trim().startsWith('$$')
-    if (fence || math) {
+    const end = fence ? fenceEnd(i, fence[1]) : line.trim().startsWith('$$') ? mathEnd(i) : null
+    if (end !== null) {
       endParagraph()
-      const closes = (l: string, n: number): boolean =>
-        fence ? n > i && l.trim().startsWith(fence[1]) : (n > i || line.trim().length > 2) && l.trim().endsWith('$$')
-      let end = i
-      while (end < lines.length - 1 && !closes(lines[end], end)) end++
       found.push({ headings: headings(), block: { firstLine: i + 1, lastLine: end + 1, lines: lines.slice(i, end + 1), whole: true } })
       i = end
       continue
@@ -163,7 +184,7 @@ export function passagesOf(text: string, size = PASSAGE_CHARS): Passage[] {
   }
   for (const { headings, block } of blocksOf(text)) {
     const key = headings.join('\n')
-    const budget = Math.max(LEAST_TEXT, size - passageText({ headings, text: '' }).length)
+    const budget = size - headingPrefix(headings, size).length
     if (open && open.key !== key) close()
     const whole = cleaned(block.lines.join('\n'), block.whole)
     if (!whole) continue

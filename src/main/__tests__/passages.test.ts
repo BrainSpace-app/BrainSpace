@@ -96,4 +96,39 @@ describe('passages of a note', () => {
   it('reads Windows line ends', () => {
     expect(passagesOf('# A\r\nOne.\r\n\r\nTwo.')).toEqual([{ headings: ['A'], firstLine: 2, lastLine: 4, text: 'One.\nTwo.' }])
   })
+
+  it('ends a formula at the line with its closing $$, also with text after it', () => {
+    const note = ['# Energy', '$$', 'E = mc^2', '$$,', 'where m is the mass.', '', '# Momentum', 'p = mv'].join('\n')
+    expect(passagesOf(note).map((p) => [p.headings, p.text])).toEqual([
+      [['Energy'], '$$\nE = mc^2\n$$,\nwhere m is the mass.'],
+      [['Momentum'], 'p = mv']
+    ])
+    expect(passagesOf('$$x$$ is the energy.\n# Next\nText.').map((p) => p.headings)).toEqual([[], ['Next']])
+  })
+
+  it('takes a $$ without a closing one for text', () => {
+    expect(passagesOf('Costs $$ a lot.\n\n# Next\nText.').map((p) => [p.headings, p.text])).toEqual([
+      [[], 'Costs $$ a lot.'],
+      [['Next'], 'Text.']
+    ])
+  })
+
+  it('reads a note that starts with a byte order mark', () => {
+    expect(passagesOf('\uFEFF# Title\nText.')).toEqual([{ headings: ['Title'], firstLine: 2, lastLine: 2, text: 'Text.' }])
+  })
+
+  it('takes a rule at the top for a rule, not for front matter', () => {
+    expect(passagesOf(['---', 'Intro text.', '---', 'More.'].join('\n')).map((p) => p.text)).toEqual(['--- Intro text. --- More.'])
+  })
+
+  it('puts only the innermost headings in front when the whole path would leave too little room', () => {
+    const long = 'A heading that goes on and on for quite a while, much longer'
+    const headings = [long, `${long} again`, 'Inner']
+    const passage = { headings, text: 'Text.' }
+    expect(passageText(passage)).toBe(`${long} again › Inner: Text.`)
+    const huge = { headings: ['x'.repeat(500)], text: 'Text.' }
+    expect(passageText(huge).length).toBeLessThanOrEqual(PASSAGE_CHARS)
+    const note = ['# ' + 'y'.repeat(400), '', ...Array.from({ length: 10 }, (_, n) => `Sentence number ${n} about the topic.`)].join('\n')
+    for (const p of passagesOf(note)) expect(passageText(p).length).toBeLessThanOrEqual(PASSAGE_CHARS)
+  })
 })
