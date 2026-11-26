@@ -105,7 +105,19 @@ export interface SyncShare {
   /** This user's name on the server, and what they may do with the deck. */
   me: string
   role: SyncRole | null
-  members: { name: string; role: SyncRole; state?: 'member' | 'invited' }[]
+  members: {
+    name: string
+    role: SyncRole
+    state?: 'member' | 'invited'
+    /** Their key as words, when this device knows their key; compare it with them by another way than the server. */
+    fingerprintWords: string | null
+    /** Whether this user marked their key as verified. */
+    verified: boolean
+    /** A verified member whose key changed since: it may not be them any more. */
+    keyChanged: boolean
+  }[]
+  /** This user's own key as words, which others compare with the one they see for them. */
+  meFingerprintWords: string | null
 }
 
 /** Another user of the server, before a deck is shared with them. */
@@ -113,8 +125,16 @@ export interface SyncPerson {
   name: string
   /** A short code of their key: comparing it with them (by phone, in person) shows that the server names the right key. */
   fingerprint: string
+  /** Their key as words, to read out and compare with them. */
+  fingerprintWords: string
   /** The code of the key this device knew for them before, when the server now gives another one. */
   previous: string | null
+  /** That earlier key as words. */
+  previousWords: string | null
+  /** Whether this user marked their key as verified. */
+  verified: boolean
+  /** A verified user whose key or key version changed since: it may not be them any more. */
+  changed: boolean
 }
 
 /** One of the account's sign-ins on the sync server (feature `sessions`). */

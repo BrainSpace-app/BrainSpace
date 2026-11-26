@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { Store } from '../../main/db'
 import { Service } from '../../main/service'
-import { createVault, EncryptedCodec, readKeyPair, recoveryKey, unlockVault } from '../crypto'
+import { createVault, EncryptedCodec, fingerprintWords, readKeyPair, readVerified, recoveryKey, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VaultStore } from '../crypto'
 import { SyncEngine } from '../engine'
 import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, lookUp, members, ServerClient, serverInfo, serverKeys, ServerTransport, serverUrl, serverVault, sessions, share, SignedOutError, startSignIn, unblockUser, unshare, type Tokens } from '../server'
 import { sha256, type SyncMedia } from '../transport'
@@ -37,6 +37,8 @@ interface Device {
   client: ServerClient
   codec: EncryptedCodec
   transport: ServerTransport
+  vault: Uint8Array
+  vaultStore: VaultStore
   sync(): Promise<boolean>
 }
 
@@ -53,7 +55,7 @@ async function device(id: string, user: string, password = `password of ${user}`
   const vault = (await vaultStore.read()) ? await unlockVault(vaultStore, secret) : await createVault(vaultStore, secret, COST, { keyPair: true })
   const codec = new EncryptedCodec(serverKeys(client, user), vault, await readKeyPair(vaultStore, vault))
   const transport = new ServerTransport(client, codec)
-  return { user, service, engine, media: images, client, codec, transport, sync: async () => (await engine.sync(transport)).changed }
+  return { user, service, engine, media: images, client, codec, transport, vault, vaultStore, sync: async () => (await engine.sync(transport)).changed }
 }
 
 const settle = async (...devices: Device[]): Promise<void> => {
@@ -320,6 +322,46 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await unblockUser(bob.client, 'eve')
     expect(await blockedUsers(bob.client)).toEqual([])
     expect((await lookUp(eve.client, 'bob')).name).toBe('bob')
+  })
+
+  it('marks a member as verified: the key as words, the record signed with the owner’s key and kept encrypted in the vault', async () => {
+    const ada = await device('v-ada', 'ada')
+    const bob = await device('v-bob', 'bob')
+    await settle(ada, bob)
+    const deck = ada.service.createDeck('Verified')
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+    await share(ada.client, ada.codec, doc, 'bob', 'write')
+
+    // a key as words: stable, eleven of them, different per key
+    const bobUser = await lookUp(ada.client, 'bob')
+    const pair = (await readKeyPair(ada.vaultStore, ada.vault))!
+    const words = await fingerprintWords(bobUser.publicKey)
+    expect(words.split(' ')).toHaveLength(11)
+    expect(await fingerprintWords(bobUser.publicKey)).toBe(words)
+    expect(await fingerprintWords(pair.publicKey)).not.toBe(words)
+
+    // the owner marks bob as verified: the record is signed with the owner's key, stored encrypted in the vault
+    expect(bobUser.keyVersion).toBe(1)
+    const message = verifiedMessage('bob', bobUser.publicKey, bobUser.keyVersion ?? 0)
+    const signature = await signWithKeyPair(ada.vaultStore, ada.vault, message)
+    expect(await verifySignature(pair.publicKey, message, signature)).toBe(true)
+    expect(await verifySignature(pair.publicKey, `${message}x`, signature)).toBe(false)
+    const record = { publicKey: bobUser.publicKey, keyVersion: bobUser.keyVersion ?? 0, signature }
+    await writeVerified(ada.vaultStore, ada.vault, { bob: record })
+    expect(await readVerified(ada.vaultStore, ada.vault)).toEqual({ bob: record })
+
+    // the server holds the record only encrypted, and another device of the owner reads it
+    const raw = await ada.client.call('GET', '/keys')
+    const body = new TextDecoder().decode(new Uint8Array(await raw.arrayBuffer()))
+    expect(body).not.toContain('bob')
+    expect(body).not.toContain(bobUser.publicKey)
+    const ada2 = await device('v-ada2', 'ada')
+    expect(await readVerified(ada2.vaultStore, ada2.vault)).toEqual({ bob: record })
+
+    // another key or key version is not covered by the signature any more, so the app can tell the change
+    const other = await lookUp(ada.client, 'ada')
+    expect(await verifySignature(pair.publicKey, verifiedMessage('bob', other.publicKey, 2), signature)).toBe(false)
   })
 
   it('checks an image’s hash after decrypting: forged bytes are discarded, the own copy goes under a new id', async () => {

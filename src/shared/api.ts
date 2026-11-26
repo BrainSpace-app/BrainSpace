@@ -550,6 +550,8 @@ export interface BrainSpaceApi {
   syncSharePerson(name: string): Promise<SyncPerson>
   /** `confirmed` is the code of the key the user was shown (SyncPerson.fingerprint). With `invite`, the user is invited first and gets nothing until they accept. */
   syncShare(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean): Promise<SyncShare>
+  /** Marks a member of the deck as verified (owner only); returns the refreshed share info. */
+  syncVerifyMember(deckId: number, name: string, verified: boolean): Promise<SyncShare>
   /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
   syncUnshare(deckId: number, name: string): Promise<SyncShare>
   /** The decks offered to this account on the server, not answered yet. */

@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
-import { changePassword, createVault, EncryptedCodec, fingerprint, openWithVault, readKeyPair, recoveryKey, sealWithVault, unlockVault } from '../sync/crypto'
+import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, openWithVault, readKeyPair, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VerifiedUser } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
 import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
@@ -192,6 +192,8 @@ interface ServerSide {
   user: string
   /** The short code of the user's own key. */
   fingerprint: string | null
+  /** The user's own public key, base64. */
+  publicKey: string | null
   /** What the server can do beyond its API version (SyncServerInfo.features). */
   features: string[]
 }
@@ -685,7 +687,7 @@ export class SyncController {
       const { features } = await serverInfo(target.url, this.deps.fetch)
       const old = tooOld(features)
       if (old) throw old
-      live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null, features }
+      live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null, publicKey: pair?.publicKey ?? null, features }
       live.transport = new ServerTransport(client, codec)
     } else {
       const files = this.files(target)
@@ -809,7 +811,7 @@ export class SyncController {
   async shareInfo(deckId: number): Promise<SyncShare> {
     const found = await this.sharing(deckId)
     const me = this.config.server?.target.kind === 'server' ? this.config.server.target.user : ''
-    if (typeof found === 'string') return { available: false, reason: found, me, role: null, members: [] }
+    if (typeof found === 'string') return { available: false, reason: found, me, role: null, members: [], meFingerprintWords: null }
     let list = await members(found.side.client, found.doc)
     if (!list.length) {
       // a deck the server has not got yet
@@ -817,8 +819,20 @@ export class SyncController {
       list = await members(found.side.client, found.doc)
     }
     const role = list.find((m) => m.name === me)?.role ?? null
-    if (!role) return { available: false, reason: this.live.server.error ?? 'This deck has not reached the sync server yet.', me, role, members: list }
-    return { available: true, reason: null, me, role, members: list }
+    if (!role) return { available: false, reason: this.live.server.error ?? 'This deck has not reached the sync server yet.', me, role, members: [], meFingerprintWords: null }
+    const verified = await this.verifiedUsers(found.side)
+    const pins = this.config.server?.pins ?? {}
+    const enriched = await Promise.all(list.map(async (member) => {
+      const pin = pins[member.name]
+      const record = await this.validVerified(found.side, member.name, verified[member.name])
+      return {
+        ...member,
+        fingerprintWords: pin ? await fingerprintWords(pin) : null,
+        verified: !!record,
+        keyChanged: !!record && !!pin && pin !== record.publicKey
+      }
+    }))
+    return { available: true, reason: null, me, role, members: enriched, meFingerprintWords: found.side.publicKey ? await fingerprintWords(found.side.publicKey) : null }
   }
 
   /** Looks another user up before sharing with them. */
@@ -827,7 +841,58 @@ export class SyncController {
     if (name.trim().toLowerCase() === side.user) throw new Error('That is you.')
     const person = await lookUp(side.client, name)
     const pinned = this.config.server?.pins?.[person.name]
-    return { name: person.name, fingerprint: person.fingerprint, previous: pinned && pinned !== person.publicKey ? await fingerprint(pinned) : null }
+    const record = await this.validVerified(side, person.name, (await this.verifiedUsers(side))[person.name])
+    const changed = !!record && (person.publicKey !== record.publicKey || (person.keyVersion ?? 0) !== record.keyVersion)
+    return {
+      name: person.name,
+      fingerprint: person.fingerprint,
+      fingerprintWords: await fingerprintWords(person.publicKey),
+      previous: pinned && pinned !== person.publicKey ? await fingerprint(pinned) : null,
+      previousWords: pinned && pinned !== person.publicKey ? await fingerprintWords(pinned) : null,
+      verified: !!record,
+      changed
+    }
+  }
+
+  /** The members this user marked as verified, kept in the vault on the server, encrypted with the vault key. */
+  private async verifiedUsers(side: ServerSide): Promise<Record<string, VerifiedUser>> {
+    const vault = this.config.server?.vault
+    if (!vault) return {}
+    try {
+      return await readVerified(serverVault(side.client), fromBase64(vault))
+    } catch {
+      return {}
+    }
+  }
+
+  /** The record when its signature still matches this user's key, null otherwise. */
+  private async validVerified(side: ServerSide, name: string, record: VerifiedUser | undefined): Promise<VerifiedUser | null> {
+    if (!record || !side.publicKey) return null
+    return (await verifySignature(side.publicKey, verifiedMessage(name, record.publicKey, record.keyVersion), record.signature)) ? record : null
+  }
+
+  /** Marks a member of the deck as verified (only the owner): their key then, signed with the owner's key, in the vault. */
+  async verifyMember(deckId: number, name: string, verified: boolean): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    const { side } = found
+    const list = await members(side.client, found.doc)
+    if (list.find((m) => m.name === side.user)?.role !== 'owner') throw new Error('Only the owner of a deck can mark a member as verified.')
+    const vault = this.config.server?.vault
+    if (!vault) throw new Error('Unlock the sync server in Settings › Sync first.')
+    const where = serverVault(side.client)
+    const key = fromBase64(vault)
+    const person = await lookUp(side.client, name)
+    const records = await readVerified(where, key)
+    if (verified) {
+      const keyVersion = person.keyVersion ?? 0
+      records[person.name] = { publicKey: person.publicKey, keyVersion, signature: await signWithKeyPair(where, key, verifiedMessage(person.name, person.publicKey, keyVersion)) }
+    } else {
+      delete records[person.name]
+    }
+    await writeVerified(where, key, records)
+    this.pin(person.name, person.publicKey)
+    return this.shareInfo(deckId)
   }
 
   /** The open connection to the sync server. */
@@ -981,7 +1046,7 @@ export class SyncController {
     if (name === side.user) {
       await side.client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
       await this.now(['server'])
-      return { available: false, reason: 'You left this deck. What you have of it stays on this device as your own copy.', me: side.user, role: null, members: [] }
+      return { available: false, reason: 'You left this deck. What you have of it stays on this device as your own copy.', me: side.user, role: null, members: [], meFingerprintWords: null }
     }
     await unshare(side.client, side.codec, side.user, doc, name, this.samePin)
     // everything again under the new key, in place of what the removed user could read

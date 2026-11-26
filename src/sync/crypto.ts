@@ -1,3 +1,4 @@
+import { wordlist } from '@scure/bip39/wordlists/english.js'
 import { argon2id } from 'hash-wasm'
 import type { BlobKind, Codec, Files } from './files'
 import { sha256 } from './transport'
@@ -80,6 +81,8 @@ interface KeysFile {
   publicKey?: string
   /** Its private key (PKCS #8), encrypted with the vault key. */
   privateKey?: { nonce: string; data: string }
+  /** The members this user marked as verified, encrypted with the vault key. */
+  verified?: { nonce: string; data: string }
 }
 
 const VAULT_AAD = text.encode('brainspace-vault')
@@ -191,9 +194,66 @@ export async function readKeyPair(where: Files | VaultStore, vault: Uint8Array):
   return { publicKey: keys.publicKey, privateKey: await crypto.subtle.importKey('pkcs8', raw, ECDH, false, ['deriveBits']) }
 }
 
+// --- marking a member's key as verified ---
+
+const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const
+const VERIFIED_AAD = text.encode('brainspace-verified')
+
+/** A member whose key the owner marked as verified: the key then, signed with the owner's key. */
+export interface VerifiedUser {
+  publicKey: string
+  keyVersion: number
+  signature: string
+}
+
+/** What the owner's signature over a verified member stands for. */
+export const verifiedMessage = (name: string, publicKey: string, keyVersion: number): string => `brainspace-verify-v1\n${name}\n${publicKey}\n${keyVersion}`
+
+/** Signs with the user's key pair on the server (the same P-256 key, used as ECDSA). */
+export async function signWithKeyPair(where: Files | VaultStore, vault: Uint8Array, message: string): Promise<string> {
+  const keys = await readKeys(where)
+  if (!keys.privateKey) throw new Error('This device has no key pair on the sync target.')
+  const raw = await decrypt(await aesKey(vault), fromBase64(keys.privateKey.nonce), fromBase64(keys.privateKey.data), PRIVATE_AAD)
+  if (!raw) throw new Error('The key pair on the sync target cannot be opened with this vault key.')
+  const signing = await crypto.subtle.importKey('pkcs8', raw, ECDSA, false, ['sign'])
+  return base64(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signing, text.encode(message))))
+}
+
+/** Whether `signature` is a signature of `message` under the public key (a raw P-256 point, base64). */
+export async function verifySignature(publicKey: string, message: string, signature: string): Promise<boolean> {
+  const key = await crypto.subtle.importKey('raw', fromBase64(publicKey), ECDSA, false, ['verify'])
+  return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromBase64(signature), text.encode(message))
+}
+
+/** The members marked as verified, from the vault; empty when there are none. */
+export async function readVerified(where: Files | VaultStore, vault: Uint8Array): Promise<Record<string, VerifiedUser>> {
+  const keys = await readKeys(where)
+  if (!keys.verified) return {}
+  const raw = await decrypt(await aesKey(vault), fromBase64(keys.verified.nonce), fromBase64(keys.verified.data), VERIFIED_AAD)
+  return raw ? (JSON.parse(new TextDecoder().decode(raw)) as Record<string, VerifiedUser>) : {}
+}
+
+/** Stores the verified members in the vault, encrypted with the vault key. */
+export async function writeVerified(where: Files | VaultStore, vault: Uint8Array, verified: Record<string, VerifiedUser>): Promise<void> {
+  const keys = await readKeys(where)
+  const wrapped = await encrypt(await aesKey(vault), text.encode(JSON.stringify(verified)), VERIFIED_AAD)
+  await writeKeys(where, { ...keys, verified: { nonce: base64(wrapped.nonce), data: base64(wrapped.data) } })
+}
+
 /** A short code of a public key, to compare with its owner by another way than the server. */
 export async function fingerprint(publicKey: string): Promise<string> {
   return (await sha256(fromBase64(publicKey))).slice(0, 32).toUpperCase().match(/.{4}/g)!.join('-')
+}
+
+/** A public key as words, to read out and compare with its owner by phone or in person. */
+export async function fingerprintWords(publicKey: string): Promise<string> {
+  const hash = fromHex(await sha256(fromBase64(publicKey)))
+  let bits = ''
+  for (let i = 0; i < 16; i++) bits += hash[i].toString(2).padStart(8, '0')
+  const words: string[] = []
+  // 11 bits per word, as in a sync password: the first 128 bits of the hash, eleven words
+  for (let i = 0; i + 11 <= bits.length; i += 11) words.push(wordlist[parseInt(bits.slice(i, i + 11), 2)])
+  return words.join(' ')
 }
 
 /** Sets up encryption on a new target; returns its vault key. With `keyPair` the user gets a key pair too (servers). */

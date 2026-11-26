@@ -1,3 +1,4 @@
+import { Shield, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import type { SyncPerson, SyncRole, SyncShare } from '../../../shared/sync'
@@ -74,31 +75,52 @@ export function ShareDialog({
           <ul className={styles.members}>
             {info.members.map((member) => (
               <li key={member.name} className={styles.member}>
-                <span className={styles.name}>
-                  {member.name}
-                  {member.name === info.me && ' (you)'}
-                </span>
-                <span className={styles.role}>
-                  {ROLES[member.role]}
-                  {member.state === 'invited' && ' (invited, not answered yet)'}
-                </span>
-                {member.role !== 'owner' && (owner || member.name === info.me) && (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    className={styles.remove}
-                    disabled={busy}
-                    title={member.name === info.me ? 'You keep what you have as your own copy' : 'They keep what they have; they get nothing new'}
-                    onClick={() =>
-                      work(async () => {
-                        setInfo(await window.api.syncUnshare(deck.id, member.name))
-                        notify(member.name === info.me ? 'You left the deck' : `No longer shared with ${member.name}`)
-                      })
-                    }
-                  >
-                    {member.name === info.me ? 'Leave' : 'Remove'}
-                  </Button>
-                )}
+                <div className={styles.who}>
+                  <span className={styles.name}>
+                    {member.name}
+                    {member.name === info.me && ' (you)'}
+                  </span>
+                  <span className={styles.role}>
+                    {ROLES[member.role]}
+                    {member.state === 'invited' && ' (invited, not answered yet)'}
+                  </span>
+                  {member.verified && (
+                    <span className={styles.verified} title="You compared this key with them and marked it as verified">
+                      <ShieldCheck size={14} /> verified
+                    </span>
+                  )}
+                  {owner && member.role !== 'owner' && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={busy}
+                      title={member.verified ? 'No longer mark their key as verified' : 'Mark their key as verified, after comparing the words with them'}
+                      onClick={() => work(async () => setInfo(await window.api.syncVerifyMember(deck.id, member.name, !member.verified)))}
+                    >
+                      {member.verified ? <ShieldCheck size={14} /> : <Shield size={14} />}
+                      {member.verified ? 'Verified' : 'Verify'}
+                    </Button>
+                  )}
+                  {member.role !== 'owner' && (owner || member.name === info.me) && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      className={styles.remove}
+                      disabled={busy}
+                      title={member.name === info.me ? 'You keep what you have as your own copy' : 'They keep what they have; they get nothing new'}
+                      onClick={() =>
+                        work(async () => {
+                          setInfo(await window.api.syncUnshare(deck.id, member.name))
+                          notify(member.name === info.me ? 'You left the deck' : `No longer shared with ${member.name}`)
+                        })
+                      }
+                    >
+                      {member.name === info.me ? 'Leave' : 'Remove'}
+                    </Button>
+                  )}
+                </div>
+                {member.fingerprintWords && <span className={`selectable ${styles.words}`}>{member.fingerprintWords}</span>}
+                {member.keyChanged && <span className={styles.changed}>This is not the key you verified for {member.name}. Compare the words with them again before sharing more.</span>}
               </li>
             ))}
           </ul>
@@ -137,18 +159,25 @@ export function ShareDialog({
                   <p>
                     <b>{person.name}</b> · key <span className={`selectable ${styles.code}`}>{person.fingerprint}</span>
                   </p>
+                  <p className={`selectable ${styles.words}`}>{person.fingerprintWords}</p>
+                  {info.meFingerprintWords && (
+                    <p className="muted small">
+                      The words {person.name} sees for you: <span className={`selectable ${styles.code}`}>{info.meFingerprintWords}</span>
+                    </p>
+                  )}
                   {person.previous && (
                     <Alert variant="destructive">
                       <AlertDescription>
-                        This is not the key this device knew for {person.name} ({person.previous}). It changes when they set up sync
-                        anew, but a server that cannot be trusted could also have swapped it. Share only after comparing the code
-                        with {person.name}.
+                        {person.changed
+                          ? `You verified the key of ${person.name}, but the server now gives another one (earlier: ${person.previousWords ?? person.previous}). It changes when they set up sync anew, but a server that cannot be trusted could also have swapped it.`
+                          : `This is not the key this device knew for ${person.name} (${person.previous}). It changes when they set up sync anew, but a server that cannot be trusted could also have swapped it.`}{' '}
+                        Share only after comparing the words with {person.name}.
                       </AlertDescription>
                     </Alert>
                   )}
                   <p className="muted small">
-                    To be sure the deck goes to the right person, compare this code with the one {person.name} sees for you
-                    (Settings › Sync on their device shows theirs). A server that cannot be trusted could put another key here.
+                    To be sure the deck goes to the right person, read the words to each other by phone or in person and compare
+                    them. A server that cannot be trusted could put another key here.
                   </p>
                   <label className={styles.invite}>
                     <Switch checked={invite} onCheckedChange={setInvite} />
