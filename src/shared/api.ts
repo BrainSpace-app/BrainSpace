@@ -554,6 +554,8 @@ export interface BrainSpaceApi {
   syncVerifyMember(deckId: number, name: string, verified: boolean): Promise<SyncShare>
   /** The versions of a card in a shared deck that the sync recorded, oldest first. */
   syncCardVersions(cardId: number): Promise<SyncCardVersion[]>
+  /** When offline changes of two authors to the card were merged, who they were; null otherwise. */
+  syncCardConflict(cardId: number): Promise<string | null>
   /** Restores an old version of a card; the restored content is a new change by this device. */
   syncRestoreCardVersion(cardId: number, index: number): Promise<void>
   /** Tells the deck's other members that this user is editing the card now; never called while studying. */

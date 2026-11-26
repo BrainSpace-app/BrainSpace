@@ -689,6 +689,31 @@ describe('what cannot be used', () => {
     expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA', 'boom'])
   })
 
+  it('marks a card that two authors changed offline as changed by two people', async () => {
+    const a = device('a')
+    const b = device('b')
+    const deck = a.service.createDeck('Both')
+    a.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+    await settle(a, b)
+    const qa = cardId(a, 'q')
+    const qb = cardId(b, 'q')
+    const uid = a.store.cardUid(qa)!
+
+    // both change the same card while offline, then the syncs merge the two
+    a.service.updateCard(qa, { deckId: deckId(a, 'Both'), front: 'q by a', back: 'a', tags: '' })
+    b.service.updateCard(qb, { deckId: deckId(b, 'Both'), front: 'q', back: 'a by b', tags: '' })
+    await settle(a, b)
+    for (const d of [a, b]) {
+      const conflict = d.engine.conflictOf(uid)
+      expect(['a and b', 'b and a']).toContain(conflict)
+    }
+    // a later edit of one of them clears the marker again
+    a.service.updateCard(qa, { deckId: deckId(a, 'Both'), front: 'q by a', back: 'answered', tags: '' })
+    await settle(a, b)
+    expect(a.engine.conflictOf(uid)).toBeNull()
+    expect(b.engine.conflictOf(uid)).toBeNull()
+  })
+
   it('on a snapshot the target refuses (409), reads everything first and tries again', async () => {
     class Conflicting extends MemoryTransport {
       readonly refusedDocs = new Set<string>()

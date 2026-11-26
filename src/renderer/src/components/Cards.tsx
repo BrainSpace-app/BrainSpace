@@ -404,6 +404,8 @@ export function CardViewer({
   // the versions of the card that the sync recorded, newest last
   const [versions, setVersions] = useState<SyncCardVersion[]>([])
   const [showHistory, setShowHistory] = useState(false)
+  // when offline changes of two authors to this card were merged, who they were
+  const [conflict, setConflict] = useState<string | null>(null)
   // who else is editing this card right now, by name; presence older than 30 seconds is dropped
   const [editors, setEditors] = useState<string[]>([])
   // the card shown; after it was deleted, the one that took its place
@@ -441,7 +443,10 @@ export function CardViewer({
   useEffect(() => {
     setShowHistory(false)
     if (!card) return
-    void run(async () => setVersions(await window.api.syncCardVersions(card.id)))
+    void run(async () => {
+      setVersions(await window.api.syncCardVersions(card.id))
+      setConflict(await window.api.syncCardConflict(card.id))
+    })
   }, [card, run])
   useEffect(() => {
     if (!card) return
@@ -513,6 +518,11 @@ export function CardViewer({
       {editors.length > 0 && (
         <p className="muted small">
           {editors.join(', ')} {editors.length === 1 ? 'is' : 'are'} editing this card right now
+        </p>
+      )}
+      {conflict && (
+        <p className={historyStyles.conflict}>
+          Changed offline by two people ({conflict}): the merge kept one side of each field. The history below shows both.
         </p>
       )}
       {editing ? (

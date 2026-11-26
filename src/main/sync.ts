@@ -1124,6 +1124,13 @@ export class SyncController {
     return this.engine.versionsOf(uid)
   }
 
+  /** When offline changes of two authors to the card were merged, who they were; null otherwise. */
+  cardConflict(cardId: number): string | null {
+    const uid = this.deps.store.cardUid(cardId)
+    if (!uid) throw new Error('There is no such card.')
+    return this.engine.conflictOf(uid)
+  }
+
   /** Restores an old version of a card; the restored content is a new change by this device. */
   restoreCardVersion(cardId: number, index: number): void {
     const uid = this.deps.store.cardUid(cardId)

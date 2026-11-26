@@ -207,6 +207,7 @@ export function createHandlers(
   handle('sync:share', (deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean) => sync.share(deckId, name, role, confirmed, invite))
   handle('sync:verifyMember', (deckId: number, name: string, verified: boolean) => sync.verifyMember(deckId, name, verified))
   handle('sync:cardVersions', (cardId: number) => sync.cardVersions(cardId))
+  handle('sync:cardConflict', (cardId: number) => sync.cardConflict(cardId))
   handle('sync:restoreCardVersion', (cardId: number, index: number) => sync.restoreCardVersion(cardId, index))
   handle('sync:presence', (cardId: number) => sync.sendPresence(cardId))
   handle('sync:deleteUpdate', (deckId: number, seq: number) => sync.deleteUpdate(deckId, seq))

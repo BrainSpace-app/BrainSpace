@@ -6,3 +6,4 @@
 .item { display: flex; align-items: center; gap: 0.6667rem; padding: 0.3333rem 0.5333rem; border: 1px solid var(--border); border-radius: 0.5rem; }
 .front { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
 .who { color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
+.conflict { color: var(--again); font-size: 0.85rem; margin: 0; }

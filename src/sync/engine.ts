@@ -408,6 +408,8 @@ export class SyncEngine {
   private incoming: Uint8Array | null = null
   /** Until when a target refused writes into a document (429 with Retry-After), by `target/doc`. */
   private readonly limitedUntil = new Map<string, number>()
+  /** Cards with changes made here that no target has yet, by document: merged with another author's offline changes, that is a conflict. */
+  private readonly unsent = new Map<string, Set<string>>()
 
   /** Whether the target refused writes into the document for now; the time passed, it is tried again. */
   private limited(target: string, doc: string): boolean {
@@ -499,7 +501,7 @@ export class SyncEngine {
       doc.getMap(name).observeDeep((events, tx) => {
         this.mediaStale.add(id)
         // an update from before versions were noted records them here; one that carries them skips (they match)
-        if (name === 'cards' && tx.origin === REMOTE) this.noteVersions(id, events)
+        if (name === 'cards' && tx.origin === REMOTE) this.noteRemote(id, events)
         if (tx.origin !== REMOTE) return
         for (const event of events) {
           if (event.path.length) this.changed[name].add(String(event.path[0]))
@@ -553,6 +555,25 @@ export class SyncEngine {
   }
 
   /**
+   * A remote update's changes to cards: versions are recorded, and a card this device also changed offline (not
+   * sent yet) is marked as changed by the two of them, since the merge keeps one side of each field.
+   */
+  private noteRemote(docId: string, events: readonly Y.YEvent<Y.AbstractType<unknown>>[]): void {
+    this.noteVersions(docId, events)
+    const author = unwrapUpdate(this.incoming ?? new Uint8Array(0)).author
+    const loaded = this.docs.get(docId)
+    const pending = this.unsent.get(docId)
+    if (!author || !loaded || !pending?.size) return
+    const me = this.author.user ? `${this.author.user}@${this.author.device}` : this.author.device
+    const them = author.user ? `${author.user}@${author.device}` : author.device
+    const conflicts = loaded.doc.getMap<string>('conflicts')
+    for (const event of events) {
+      const uids = event.path.length ? [String(event.path[0])] : [...event.keys.keys()].map(String)
+      for (const uid of uids) if (pending.has(uid)) conflicts.set(uid, `${them} and ${me}`)
+    }
+  }
+
+  /**
    * Records the versions of cards an update changed, with who changed them. An update from a target that carries
    * no versions (from before they were noted) is recorded here; one that carries them skips, they match.
    */
@@ -597,6 +618,13 @@ export class SyncEngine {
   docOfCard(cardUid: string): string | null {
     this.open()
     return this.find('cards', cardUid)?.loaded.id ?? null
+  }
+
+  /** When offline changes of two authors to the card were merged, who they were; null otherwise. */
+  conflictOf(cardUid: string): string | null {
+    this.open()
+    const found = this.find('cards', cardUid)
+    return found ? found.loaded.doc.getMap<string>('conflicts').get(cardUid) ?? null : null
   }
 
   /** The versions of a card that were recorded, oldest first; empty for a card no document holds. */
@@ -739,6 +767,11 @@ export class SyncEngine {
         })
         // the version goes into the same transaction, so one change is one update that carries it
         this.noteVersion(target, uid, this.author)
+        // a change made here clears a conflict marker: this edit answers it
+        this.docs.get(target)?.doc.getMap('conflicts').delete(uid)
+        const pending = this.unsent.get(target) ?? new Set<string>()
+        pending.add(uid)
+        this.unsent.set(target, pending)
       }
 
       const reviews = this.user.getMap('reviews')
@@ -1089,11 +1122,13 @@ export class SyncEngine {
             pushed++
           }
           this.rows.setSent(target, docId, lastId)
+          this.unsent.delete(docId)
           continue
         }
         // each batch goes as one update, with the author of the changes in it
         for (const batch of mergeEnvelopes(pending.updates)) await transport.push(docId, batch)
         this.rows.setSent(target, docId, pending.lastId)
+        this.unsent.delete(docId)
         pushed += pending.updates.length
       } catch (e) {
         if (e instanceof WriteLimited) {
