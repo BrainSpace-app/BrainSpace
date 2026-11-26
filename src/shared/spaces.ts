@@ -201,23 +201,35 @@ export function unsorted(space: Space, children: readonly ContentNode[], files: 
   const has = (test: (m: SpaceModule) => boolean): boolean => shown.some(test)
   const showsPath = (path: string): boolean => has((m) => 'path' in m && m.path === path)
   const content = children.flatMap((n): SpaceModuleKind[] => {
+    if (n.kind === 'pdf' || n.kind === 'file') return []
     if (n.kind === 'deck') return has((m) => m.kind === 'deck' && m.deckId === n.deck.id) ? [] : [{ kind: 'deck', deckId: n.deck.id }]
     return showsPath(n.entry.path) ? [] : [{ kind: n.kind, path: n.entry.path }]
   })
   return [...content, ...files.filter((path) => !showsPath(path)).map((path): SpaceModuleKind => ({ kind: 'file', path }))]
 }
 
-/** A first space for a folder: an overview with its statistics, then its decks, folders and notes, each in a group. */
+/** A first space for a folder: an overview with its statistics, then its decks, folders, notes and PDFs, each in a group. */
 export function generateSpace(children: readonly ContentNode[], defaults: SpaceDefaults): Space {
   const of = (kind: ContentNode['kind']): SpaceModule[] =>
     children.flatMap((n): SpaceModule[] =>
-      n.kind !== kind ? [] : [newModule(n.kind === 'deck' ? { kind: 'deck', deckId: n.deck.id } : { kind: n.kind, path: n.entry.path })]
+      n.kind !== kind
+        ? []
+        : [
+            newModule(
+              n.kind === 'deck'
+                ? { kind: 'deck', deckId: n.deck.id }
+                : n.kind === 'pdf'
+                  ? { kind: 'file', path: n.entry.path }
+                  : { kind: n.kind, path: n.entry.path }
+            )
+          ]
     )
   const groups = [
     newGroup('Overview', [newModule({ kind: 'stats' })]),
     newGroup('Decks', of('deck')),
     newGroup('Folders', of('folder')),
-    newGroup('Notes', of('note'))
+    newGroup('Notes', of('note')),
+    newGroup('PDFs', of('pdf'))
   ].filter((g) => g.modules.length > 0)
   return { color: defaults.color, pattern: defaults.pattern, groups }
 }

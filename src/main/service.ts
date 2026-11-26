@@ -23,6 +23,7 @@ import type {
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
+import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from './notes'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
@@ -361,6 +362,11 @@ export class Service {
       else folders[id] = movedPath(path, from, to)
     }
     this.setSetting('deckFolders', folders)
+  }
+
+  /** Keeps the PDF references in cards pointing at a PDF or folder that was moved or renamed. */
+  relocatePdfRefs(from: string, to: string): void {
+    this.store.rewritePdfRefFields((html) => relinkPdfCardRefs(html, (path) => movedPath(path, from, to)))
   }
 
   /** Deletes the deck with its subdecks and cards; returns a token for `undoChange`. */

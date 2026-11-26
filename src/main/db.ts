@@ -866,6 +866,21 @@ export class Store {
     if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
   }
 
+  /** Rewrites the fronts and backs of the cards that hold a PDF reference. */
+  rewritePdfRefFields(rewrite: (html: string) => string): void {
+    const rows = this.db
+      .prepare(`SELECT id, front, back FROM cards WHERE front LIKE '%data-pdf-ref%' OR back LIKE '%data-pdf-ref%'`)
+      .all() as { id: number; front: string; back: string }[]
+    const update = this.db.prepare(`UPDATE cards SET front = ?, back = ? WHERE id = ?`)
+    this.transaction(() => {
+      for (const row of rows) {
+        const front = rewrite(row.front)
+        const back = rewrite(row.back)
+        if (front !== row.front || back !== row.back) update.run(front, back, row.id)
+      }
+    })
+  }
+
   /**
    * The stored rows of these cards and of their reviews, to undo a change with `restoreCards`.
    * The reviews are needed because deleting a card deletes them too (ON DELETE CASCADE).
