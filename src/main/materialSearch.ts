@@ -3,7 +3,7 @@ import { fieldText, stem, words } from './cardGraph'
 import { embeddingText, hashOf, normalized, passageHash, type EmbeddingCache } from './embeddings'
 import type { SearchEmbedder } from './graphMethods'
 import { passageText, passagesOf, type Passage } from './passages'
-import { similarTexts } from './similar'
+import { textIndex, type TextIndex } from './similar'
 
 // Finding the learner's cards and note passages on a topic for an AI assistant (specs/semantic-search.md): by
 // meaning with an embedding plug-in, and by words, the two rankings merged. The embeddings are brought up to date in
@@ -96,6 +96,7 @@ interface NotePassage extends Passage {
   path: string
   note: string
   embedded: string
+  hash: string
 }
 
 /** The words that say what a text is about, as the card graph counts them: no stop words, each as its stem. */
@@ -142,6 +143,10 @@ export class MaterialSearch {
   private indexing: Promise<void> | null = null
   private again = false
   private stopped = new AbortController()
+  // kept from one search to the next, for what did not change: a search reads every card and note
+  private wordsOfText = new Map<string, string[]>()
+  private passagesOfNote = new Map<string, { body: string; passages: NotePassage[] }>()
+  private words: { docs: readonly string[][]; search: TextIndex } | null = null
 
   constructor(
     private readonly source: MaterialSource,
@@ -153,11 +158,7 @@ export class MaterialSearch {
   async find(query: string, { deckId = null, limit = 10 }: { deckId?: number | null; limit?: number } = {}): Promise<FindResult> {
     this.refresh()
     const items = [...this.cardItems(deckId), ...this.passageItems().items]
-    const wordMatches: Ranking = similarTexts(
-      items.map((item) => topicWords(item.text)),
-      queryWords(query),
-      { minSimilarity: WORD_THRESHOLD }
-    )
+    const wordMatches: Ranking = this.wordIndex(items)(queryWords(query), { minSimilarity: WORD_THRESHOLD })
     const meaning = await this.byMeaning(query, items)
     const byMeaning: Ranking = 'ranking' in meaning ? meaning.ranking : []
     const known = 'ranking' in meaning ? meaning.all : new Map<number, number>()
@@ -262,6 +263,17 @@ export class MaterialSearch {
     return { ranking, all, notice: complete ? null : `${parts.join(' and ')} by meaning so far, the rest by words` }
   }
 
+  /** The items' word index, made again only when an item's text changed. */
+  private wordIndex(items: readonly Item[]): TextIndex {
+    const known = this.wordsOfText
+    const docs = items.map((item) => known.get(item.text) ?? topicWords(item.text))
+    this.wordsOfText = new Map(items.map((item, i) => [item.text, docs[i]]))
+    const kept = this.words
+    if (kept && kept.docs.length === docs.length && kept.docs.every((d, i) => d === docs[i])) return kept.search
+    this.words = { docs, search: textIndex(docs) }
+    return this.words.search
+  }
+
   private cardItems(deckId: number | null): Item[] {
     return this.source.cards(deckId).flatMap((card) => {
       const text = embeddingText(card)
@@ -282,31 +294,43 @@ export class MaterialSearch {
     } catch {
       return { passages, complete: false }
     }
+    const before = this.passagesOfNote
+    const now = new Map<string, { body: string; passages: NotePassage[] }>()
     const visit = (entries: readonly NoteEntry[]): void => {
       for (const entry of entries) {
         if (entry.kind === 'folder') visit(entry.children)
         if (entry.kind !== 'note') continue
         try {
-          for (const p of passagesOf(reader.read(entry.path))) passages.push({ ...p, path: entry.path, note: entry.name, embedded: passageText(p) })
+          const body = reader.read(entry.path)
+          const kept = before.get(entry.path)
+          const split =
+            kept?.body === body
+              ? kept.passages
+              : passagesOf(body).map((p) => {
+                  const embedded = passageText(p)
+                  return { ...p, path: entry.path, note: entry.name, embedded, hash: passageHash(embedded) }
+                })
+          now.set(entry.path, { body, passages: split })
+          passages.push(...split)
         } catch {
           complete = false
         }
       }
     }
     visit(tree)
+    this.passagesOfNote = now
     return { passages, complete }
   }
 
   private passageItems(): { items: Item[]; complete: boolean } {
     const { passages, complete } = this.notePassages()
-    const items = passages.map((p): Item => {
-      const hash = passageHash(p.embedded)
-      return {
+    const items = passages.map(
+      (p): Item => ({
         found: { kind: 'passage', path: p.path, note: p.note, heading: p.headings.join(' › '), firstLine: p.firstLine, lastLine: p.lastLine, text: p.text },
         text: p.embedded,
-        hash: () => hash
-      }
-    })
+        hash: () => p.hash
+      })
+    )
     return { items, complete }
   }
 

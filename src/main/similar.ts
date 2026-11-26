@@ -101,22 +101,33 @@ export function similarCards(
     .map(([doc, s]) => ({ id: cards[doc].id, similarity: round(s) }))
 }
 
+export interface TextQuery {
+  limit?: number
+  minSimilarity?: number
+}
+
+/** Texts made ready once to be searched by their words many times (see `similarTexts`). */
+export type TextIndex = (query: readonly string[], options?: TextQuery) => { index: number; similarity: number }[]
+
 /**
- * The texts most like a query by their words, most similar first and at least `minSimilarity`: each text and the
- * query given as their words, so the caller chooses which words count. Query words no text has make the query less
- * like every text. By position in `docs`.
+ * The texts, each given as its words, ready to be searched by the words of a query: the caller chooses which words
+ * count. A search gives the texts most like the query, most similar first and at least `minSimilarity`, by position
+ * in `docs`. Query words no text has make the query less like every text.
  */
-export function similarTexts(
-  docs: readonly (readonly string[])[],
-  query: readonly string[],
-  { limit = Infinity, minSimilarity = 0.1 }: { limit?: number; minSimilarity?: number } = {}
-): { index: number; similarity: number }[] {
+export function textIndex(docs: readonly (readonly string[])[]): TextIndex {
   const { vectors, of } = vectorize(docs)
-  return [...scores(of(query, true), postings(vectors))]
-    .filter(([, s]) => s >= minSimilarity)
-    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
-    .slice(0, limit)
-    .map(([index, s]) => ({ index, similarity: round(s) }))
+  const index = postings(vectors)
+  return (query, { limit = Infinity, minSimilarity = 0.1 } = {}) =>
+    [...scores(of(query, true), index)]
+      .filter(([, s]) => s >= minSimilarity)
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+      .slice(0, limit)
+      .map(([index, s]) => ({ index, similarity: round(s) }))
+}
+
+/** The texts most like a query by their words, once (see `textIndex`). */
+export function similarTexts(docs: readonly (readonly string[])[], query: readonly string[], options: TextQuery = {}): { index: number; similarity: number }[] {
+  return textIndex(docs)(query, options)
 }
 
 export interface DuplicatePair {
