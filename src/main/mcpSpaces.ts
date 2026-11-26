@@ -46,14 +46,16 @@ export function noteLines(body: string, first: number, last?: number): { first_l
   if (end < first) throw new Error('last_line comes before first_line')
   const numbered: string[] = []
   let size = 0
+  let cutLine = false
   for (let n = first; n <= end; n++) {
     const line = `${n}\t${lines[n - 1]}`
     if (size + line.length + 1 > NOTE_LINES_CHARS && numbered.length) break
+    cutLine ||= line.length > NOTE_LINES_CHARS
     numbered.push(line.slice(0, NOTE_LINES_CHARS))
     size += line.length + 1
   }
   const shownLast = first + numbered.length - 1
-  return { first_line: first, last_line: shownLast, lines: lines.length, text: numbered.join('\n'), cut: shownLast < end }
+  return { first_line: first, last_line: shownLast, lines: lines.length, text: numbered.join('\n'), cut: cutLine || shownLast < end }
 }
 
 const SPACES = 'spaces'

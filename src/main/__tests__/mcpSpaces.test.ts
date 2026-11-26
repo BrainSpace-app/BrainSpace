@@ -144,6 +144,9 @@ it('cuts a long range of lines after the last whole line that fits', () => {
   expect(read.cut).toBe(true)
   expect(read.text.length).toBeLessThanOrEqual(30_000)
   expect(read.text.split('\n').at(-1)).toBe(`${read.last_line}\tline ${read.last_line} ${'x'.repeat(60)}`)
+  const one = noteLines('y'.repeat(40_000), 1, 1)
+  expect(one).toMatchObject({ first_line: 1, last_line: 1, cut: true })
+  expect(one.text.length).toBe(30_000)
 })
 
 it('copies files from this computer into a folder and shows them in its space', () => {
