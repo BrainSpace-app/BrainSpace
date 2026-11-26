@@ -163,3 +163,11 @@ it('lists the files of a folder and whether its space shows them', () => {
   call('show_unsorted_in_space', { path: 'Math' })
   expect(call('list_files', { folder: 'Math' }).items).toMatchObject([{ in_space: true }])
 })
+
+
+it('puts the parts of the statistics and the study and forget buttons in a space', () => {
+  notes.createFolder('', 'Math')
+  call('create_space', { path: 'Math', empty: true })
+  for (const kind of ['tiles', 'counts', 'progress', 'study', 'forget']) call('add_space_module', { path: 'Math', group_title: 'Numbers', module: { kind } })
+  expect(groupsOf('Math').flatMap((g) => g.modules.map((m) => m.kind))).toEqual(['tiles', 'counts', 'progress', 'study', 'forget'])
+})

@@ -105,7 +105,6 @@ export function DeckPage({
         </div>
       </header>
 
-      {deck.description && <p className="deck-description">{deck.description}</p>}
       <CountChips counts={deck.counts} />
 
       <section className="dash-section w4">

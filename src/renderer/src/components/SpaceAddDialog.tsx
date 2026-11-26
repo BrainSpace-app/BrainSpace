@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, FileText, Folder, Image, Layers, ListTodo, Paperclip, Puzzle, Type, X, type LucideIcon } from 'lucide-react'
+import { BarChart3, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hash, Image, Layers, ListTodo, Paperclip, Puzzle, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { SpaceGroup, SpaceModuleKind } from '../../../shared/spaces'
 import styles from '../css/SpaceAddDialog.module.css'
@@ -38,6 +38,11 @@ export const BUILT_IN: Record<'material' | 'modules', SpaceElement[]> = {
     { key: 'image', icon: Image, title: 'Image', description: 'A picture, small, medium or large.', add: { kind: 'image', image: null, size: 'medium' } },
     { key: 'todo', icon: ListTodo, title: 'To-do list', description: 'Things to do for this subject, ticked off one by one.', add: { kind: 'todo', title: '', items: [] } },
     { key: 'stats', icon: BarChart3, title: 'Statistics', description: 'Cards, what is due and how much is known, for all decks here.', add: { kind: 'stats' } },
+    { key: 'tiles', icon: Hash, title: 'Numbers', description: 'The four tiles on their own: decks, cards, due today, known.', add: { kind: 'tiles' } },
+    { key: 'counts', icon: Gauge, title: 'Today', description: 'How many cards are new, learning and due, on their own.', add: { kind: 'counts' } },
+    { key: 'progress', icon: BarChart3, title: 'Progress', description: 'The bar of new, learning, young and mature cards, on its own.', add: { kind: 'progress' } },
+    { key: 'study', icon: GraduationCap, title: 'Study button', description: 'A button that studies the decks of its group together.', add: { kind: 'study' } },
+    { key: 'forget', icon: RotateCcw, title: 'Forget button', description: 'A button that makes the cards of the decks of its group new again, after asking.', add: { kind: 'forget' } },
     { key: 'heatmap', icon: CalendarDays, title: 'Activity', description: 'The days you studied, as a calendar.', add: { kind: 'heatmap' } }
   ]
 }

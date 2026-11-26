@@ -1,3 +1,4 @@
+import { spaceMenu, type MenuSpace, type SpaceMenuItem } from '../shared/menuSpaces'
 import { ApplicationMenu, type ApplicationMenuItemConfig } from 'electrobun/main'
 import type { MenuCommand } from '../shared/api'
 import { MENU_LABELS, roleShortcut, shortcutFor, type WindowAction } from '../shared/shortcuts'
@@ -33,22 +34,25 @@ export function buildMenu(dev: boolean, onAction: (action: string) => void): voi
   })
 }
 
-/** A space in the Spaces menu: its folder path, and its name. */
-export interface MenuSpace {
-  path: string
-  name: string
-}
-
 /** The action of a space's item in the Spaces menu; the window opens the space. */
 export const SPACE_ACTION = 'space:'
 
 let built: boolean | null = null
 let spaces: MenuSpace[] = []
 
-/** Shows the favorite spaces in the Spaces menu. */
+/** Shows the spaces in the Spaces menu: the favorites, then all, by the folders they are in. */
 export function setMenuSpaces(list: readonly MenuSpace[]): void {
-  spaces = list.slice(0, 30).map((s) => ({ path: String(s.path), name: String(s.name) }))
+  spaces = list.slice(0, 300).map((s) => ({ path: String(s.path), name: String(s.name), favorite: s.favorite === true }))
   if (built !== null && process.platform !== 'linux') setMenu()
+}
+
+const toItem = (entry: SpaceMenuItem): Item =>
+  'submenu' in entry ? { label: entry.label, submenu: entry.submenu.map(toItem) } : { label: entry.label, action: `${SPACE_ACTION}${entry.path}` }
+
+/** What follows "All Spaces": the favorites, then the spaces by the folders above them. */
+function spaceItems(): Item[] {
+  const { favorites, others } = spaceMenu(spaces)
+  return [...(favorites.length ? [separator, ...favorites.map(toItem)] : []), ...(others.length ? [separator, ...others.map(toItem)] : [])]
 }
 
 function setMenu(): void {
@@ -135,7 +139,7 @@ function setMenu(): void {
       label: 'Spaces',
       submenu: [
         item('allSpaces'),
-        ...(spaces.length ? [separator, ...spaces.map((space): Item => ({ label: space.name, action: `${SPACE_ACTION}${space.path}` }))] : [])
+        ...spaceItems()
       ]
     },
     {
