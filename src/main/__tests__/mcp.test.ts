@@ -14,6 +14,8 @@ import type { PluginTool, PluginTools } from '../pluginTools'
 import { Service } from '../service'
 import type { NotesAccess } from '../mcpSpaces'
 import { Notes } from '../notes'
+import { EmbeddingCache } from '../embeddings'
+import { MaterialSearch } from '../materialSearch'
 
 let dir: string
 let store: Store
@@ -27,6 +29,18 @@ let reported: ExternalChange[]
 const usedPorts = new Set<number>()
 let port: number
 const notesAccess = (): NotesAccess => ({ notes: () => new Notes(join(dir, 'notes')), trash: () => true })
+let cache: EmbeddingCache
+/** Search by words, as without the embedding plug-in. */
+const wordSearch = (): MaterialSearch =>
+  new MaterialSearch(
+    {
+      cards: (deckId) => service.graphCards(deckId),
+      notes: () => notesAccess().notes(),
+      embedder: () => Promise.resolve({ reason: 'no plug-in that compares by meaning is installed' }),
+      installedMethods: () => []
+    },
+    cache
+  )
 
 /** A port the system says is free: a port picked by hand can be reserved, as Windows does for whole ranges. */
 const freePort = (): Promise<number> =>
@@ -48,14 +62,16 @@ beforeEach(async () => {
   service = new Service(store)
   changes = 0
   media = new MediaStore(join(dir, 'media'))
+  cache = new EmbeddingCache(join(dir, 'embeddings.db'))
   reported = []
   mcp = new McpController(service, media, (change) => {
     changes++
     reported.push(change)
-  }, undefined, notesAccess())
+  }, undefined, notesAccess(), wordSearch())
 })
 afterEach(async () => {
   await mcp.stop()
+  cache.close()
   store.close()
   rmSync(dir, { recursive: true, force: true })
 })
@@ -412,7 +428,7 @@ const fakePlugins = (calls: unknown[][] = []): PluginTools => ({
 
 it('offers the tools of plug-ins next to its own, runs them in the plug-in and turns their errors into tool errors', async () => {
   const calls: unknown[][] = []
-  mcp = new McpController(service, media, () => {}, fakePlugins(calls), notesAccess())
+  mcp = new McpController(service, media, () => {}, fakePlugins(calls), notesAccess(), wordSearch())
   const { token } = await mcp.configure({ enabled: true, port })
   const client = await connect(token)
   const { tools } = await client.listTools()
@@ -429,7 +445,7 @@ it('offers the tools of plug-ins next to its own, runs them in the plug-in and t
 })
 
 it('has an internal server for plug-ins that starts on request, on its own port with its own token, without add_image', async () => {
-  const internal = new InternalMcp(service, media, () => {}, fakePlugins(), notesAccess())
+  const internal = new InternalMcp(service, media, () => {}, fakePlugins(), notesAccess(), wordSearch())
   try {
     const endpoint = (await internal.endpoint())!
     expect(endpoint.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
@@ -441,6 +457,7 @@ it('has an internal server for plug-ins that starts on request, on its own port 
     const names = (await client.listTools()).tools.map((t) => t.name)
     expect(names).toContain('add_cards')
     expect(names).toContain('quiz_ask')
+    expect(names).toContain('find_material')
     expect(names).not.toContain('add_image')
     expect(names).not.toContain('add_files_to_folder')
     expect(mcp.status().running).toBe(false)
@@ -459,4 +476,28 @@ it('does not start the internal server until a plug-in asks, and starts it again
   const second = (await internal.endpoint())!
   expect(second.token).not.toBe(first.token)
   await internal.stop()
+})
+
+it('finds cards and note passages for an assistant, says how it searched, and keeps to a deck when asked', async () => {
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  await call(client, 'add_cards', { deck: 'Biology', cards: [{ front: 'What makes ATP?', back: 'The <b>mitochondria</b>' }] })
+  await call(client, 'add_cards', { deck: 'Travel', cards: [{ front: 'Capital of France?', back: 'Paris' }] })
+  const notes = new Notes(join(dir, 'notes'))
+  notes.write(notes.createNote('', 'Cells'), '# Cells\n\n## Energy\n\nThe mitochondria make ATP for the cell.\n')
+
+  const found = (await call(client, 'find_material', { query: 'mitochondria ATP' })) as { method: string; notice: string; results: Record<string, unknown>[] }
+  expect(found.method).toBe('words')
+  expect(found.notice).toBe('Searched by words: no plug-in that compares by meaning is installed')
+  const atp = service.searchCards('ATP', null, 5)[0]
+  expect(found.results.map(({ score: _score, ...rest }) => rest)).toEqual([
+    { kind: 'card', id: atp.id, deck: 'Biology', front: 'What makes ATP?', back: 'The mitochondria' },
+    { kind: 'passage', path: 'Cells.md', note: 'Cells', heading: 'Cells › Energy', first_line: 5, last_line: 5, text: 'The mitochondria make ATP for the cell.' }
+  ])
+  expect(found.results.every((r) => typeof r.score === 'number')).toBe(true)
+  const travel = service.decks().find((d) => d.path === 'Travel')!.id
+  const inTravel = (await call(client, 'find_material', { query: 'mitochondria', deck_id: travel })) as { results: { kind: string }[] }
+  expect(inTravel.results.map((r) => r.kind)).toEqual(['passage'])
+  expect(((await call(client, 'find_material', { query: 'Wie kocht man Reis?' })) as { results: unknown[] }).results).toEqual([])
+  await client.close()
 })

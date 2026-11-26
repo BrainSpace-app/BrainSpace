@@ -28,6 +28,7 @@ import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
+import { MaterialSearch } from './materialSearch'
 import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
 import { maximizedWatcher, windowHandlers } from './windowControls'
@@ -92,7 +93,8 @@ const mediaServer = await startMediaServer(
   (folder, name, body) => currentNotes(service, notesFolder).saveStream(folder, name, body)
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
-const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id))
+const embeddings = new EmbeddingCache(join(dataDir, 'embeddings.db'))
+const graphMethods = new GraphMethods(join(dataDir, 'plugins'), embeddings, {}, (id): boolean => plugins.isUsable(id))
 // embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
 setTimeout(() => graphMethods.prune(service), 10_000)
 
@@ -108,8 +110,18 @@ const onMcpChange = (change: ExternalChange): void => {
 const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
 
 const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path) }
-const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess)
-const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess)
+// cards and notes by meaning for assistants, with the card graph's embeddings and plug-in processes
+const materialSearch = new MaterialSearch(
+  {
+    cards: (deckId) => service.graphCards(deckId),
+    notes: () => notesAccess.notes(),
+    embedder: () => graphMethods.searchEmbedder(),
+    installedMethods: () => graphMethods.installedMethods()
+  },
+  embeddings
+)
+const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess, materialSearch)
+const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, materialSearch)
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
 const sync = new SyncController({
@@ -262,6 +274,7 @@ if (!smokeTest) sync.start()
 Electrobun.events.on('before-quit', () => {
   void sync.stop()
   plugins.stop()
+  materialSearch.stop()
   graphMethods.stop()
   void mcp.stop()
   void internalMcp.stop()
