@@ -13,6 +13,8 @@ once there are enough of them (it can be switched off in Settings).
 - Card types: a card can also be studied as multiple choice, true/false, matching, cloze, ordering, typed answer or reversed (back to front),
   written by hand or suggested by an AI plug-in, with typed answers optionally checked by it
 - Share decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)); on macOS they open with a double-click
+- Export a whole folder or space, with its decks, notes, files and page, as a space file (`.bsspace`, see
+  [docs/space-format.md](docs/space-format.md)); import it, a deck file or an Anki package into any folder by dropping it there
 - Anki `.apkg` and CSV/TSV import, export, database backup and PDF study sheets
 - Plug-ins that extend almost every part of the app, installed, updated, switched off and removed in the plug-in manager;
   each one is checked every time it loads, so a faulty plug-in is turned off and never stops the app or its core features

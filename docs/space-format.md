@@ -1,0 +1,113 @@
+# BrainSpace space files (`.bsspace`)
+
+A space file holds a folder, or a space, with everything in it:
+- its decks, as deck files;
+- its notes, PDFs and other files;
+- its subfolders;
+- when the folder is a space, its page.
+
+Use it to share a whole course, or to move it to another device. The code is in:
+- `src/main/spaceFile.ts`: packing and unpacking;
+- `src/shared/spaceFile.ts`: the manifest, and converting a space's page.
+
+This document describes **format version 1**.
+
+## The file
+
+A zip archive:
+
+| Entry             | Required | Content                                                                         |
+| ----------------- | -------- | ------------------------------------------------------------------------------- |
+| `manifest.json`   | yes      | What the file is: format version, name, folder or space, counts, date           |
+| `decks.json`      | no       | The deck files in `decks/` and the folder each one was filed in                 |
+| `decks/<n>.bsdeck` | no       | Each deck of the folder as a [deck file](deck-format.md), with its progress     |
+| `dirs.json`       | no       | The folder's subfolders, also the empty ones                                    |
+| `files/<path>`    | no       | The notes (`.md`) and other files of the folder, at their paths below it        |
+| `space.json`      | no       | The space's page, only when the folder is a space                               |
+| `media/<name>`    | no       | The pictures of the page's image modules                                        |
+
+Paths in the file are relative to the exported folder and use `/`. Hidden files and folders, those whose names start
+with a dot, are left out.
+
+## `manifest.json`
+
+```json
+{
+  "format": "brainspace-space",
+  "version": 1,
+  "compatible": 1,
+  "app": "0.1.0",
+  "exportedAt": 1795000000000,
+  "name": "Analysis II",
+  "kind": "space",
+  "decks": 3,
+  "notes": 12,
+  "files": 4
+}
+```
+
+| Field        | Meaning                                                                            |
+| ------------ | ---------------------------------------------------------------------------------- |
+| `format`     | Always `brainspace-space`                                                          |
+| `version`    | The format version the file was written in                                         |
+| `compatible` | The oldest format version that can import the file correctly                       |
+| `app`        | The BrainSpace version that wrote it                                               |
+| `exportedAt` | When it was written, in epoch milliseconds                                         |
+| `name`       | The folder's name; the import makes a folder of this name                          |
+| `kind`       | `space` when the file has a page in `space.json`, otherwise `folder`               |
+| `decks`      | Number of decks in `decks/`                                                        |
+| `notes`      | Number of notes (`.md` files) in `files/`                                          |
+| `files`      | Number of other files in `files/`                                                  |
+
+## `decks.json`
+
+```json
+[
+  { "file": "decks/0.bsdeck", "folder": "" },
+  { "file": "decks/1.bsdeck", "folder": "Week 1" }
+]
+```
+
+`folder` is the subfolder the deck was filed in, relative to the exported folder. `""` is the exported folder itself.
+Each deck file holds the cards' learning progress, because a space file is meant to move a whole course.
+
+## `space.json`
+
+The space's page, as BrainSpace keeps it (see `src/shared/spaces.ts`), with references made independent of the
+computer it came from:
+
+- **A deck module** names its deck by its index in `decks.json` (`"deck": 0`), not by a database id.
+- **A folder, note or file module** names its target by its path below the exported folder.
+- **An image module** names its picture by its file name in `media/`.
+
+Modules that point at something that is not in the file are left out when it is written.
+
+## Importing
+
+- The import makes a new folder, named after `name`, in the folder the user chose. If that name is taken, a number
+  is added: `Name 2`, `Name 3`, … It never writes into an existing folder.
+- Subfolders, notes and files are written below it. A file that cannot be written is skipped, and the message after
+  the import names it.
+- Each deck is imported like a deck file with its progress. It is filed in its folder, or in the new folder itself
+  when its folder did not come in.
+- The page is converted back: deck indexes become the new decks' ids, paths are put below the new folder, and
+  pictures are saved to the app's media. Modules that point at something that did not come in are left out.
+- The import of the decks can be undone afterwards.
+
+## Safety
+
+A space file can come from anyone, so the import checks what it reads:
+
+- Paths must be relative, use `/`, and contain no `.` or `..` parts and no hidden names. Entries with other paths
+  are skipped and named in the message.
+- A file over 1 GB, a JSON entry over 50 MB, or more than 100,000 entries is refused.
+- Nothing is written before the manifest has been read and checked.
+
+## Compatibility
+
+The rules are the same as for [deck files](deck-format.md#compatibility):
+
+- **Every later BrainSpace imports every earlier file.** Changes to the format only add fields; existing fields keep
+  their meaning. If a change cannot be made that way, raise `version`, and make the importer convert the old form.
+- **Older BrainSpace versions import newer files** as far as they understand them. They skip what they do not know.
+  A file they cannot import correctly raises `compatible`; such a file is refused with a message to update the app.
