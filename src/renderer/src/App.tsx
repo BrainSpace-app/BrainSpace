@@ -29,7 +29,7 @@ import { DeckPage } from './views/DeckPage'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { NetworkIcon } from 'lucide-react'
-import { HomeIcon, NoteIcon, StudyIcon } from './components/Icons'
+import { HomeIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
@@ -499,13 +499,14 @@ export function App() {
         onClick: i < parts.length - 1 || linkLast ? () => openFolder(path) : undefined
       }
     })
+  const home = (link: boolean): Crumb => ({ label: 'All decks', icon: <HomeIcon />, onClick: link ? () => open(null) : undefined })
   const crumbs: Crumb[] = []
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'spaces') crumbs.push({ label: 'Spaces', icon: <SquareDashedMousePointer size={16} /> })
   else if (route.page === 'note' || route.page === 'pdf' || route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder') {
     const parts = route.path.split('/')
     crumbs.push(
-      { label: 'Notes', icon: <NoteIcon /> },
+      home(true),
       ...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder')
     )
     if (route.page === 'note') crumbs.push({ label: noteName(parts.at(-1)!) })
@@ -517,7 +518,7 @@ export function App() {
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
-    crumbs.push({ label: 'All decks', icon: <HomeIcon />, onClick: last >= 0 ? () => open(null) : undefined })
+    crumbs.push(home(last >= 0))
     // where the deck is filed: its folders and spaces
     if (deck?.folderPath) crumbs.push(...folderCrumbs(deck.folderPath.split('/'), true))
     path.forEach((d, i) =>
