@@ -394,7 +394,8 @@ html.js [data-reveal].is-visible {
 .tour { padding-top: 112px; padding-bottom: 40px; }
 .tour > p { margin-top: 14px; font-size: 16px; color: var(--body); }
 .feature { margin-top: 64px; gap: 40px 64px; align-items: center; }
-.feature + .feature { margin-top: 88px; flex-wrap: wrap-reverse; }
+.feature + .feature { margin-top: 88px; }
+.feature:nth-of-type(even) { flex-wrap: wrap-reverse; }
 .feature > div { flex: 1 1 340px; min-width: 0; }
 .feature > img { flex: 1.4 1 440px; min-width: 0; }
 .feature h3 { margin-bottom: 14px; font: 500 31px/1.15 var(--serif); color: var(--cream); }
