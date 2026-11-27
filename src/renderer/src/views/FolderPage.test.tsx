@@ -46,6 +46,7 @@ beforeEach(() => {
   clearUndo()
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
+    pdfList: () => Promise.resolve([]),
     noteTree: () => Promise.resolve(notes),
     readNote: () => Promise.resolve('# Nouns'),
     createNote: (folder: string, name: string) => Promise.resolve(`${folder}/${name}.md`),

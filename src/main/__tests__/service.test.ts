@@ -1365,6 +1365,15 @@ describe('shared content folders', () => {
     expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Basics')
   })
 
+  it('points PDF references in cards at a moved PDF', () => {
+    const chip = (path: string) => `<p><span data-pdf-ref="pdf:${path}#page=2">Week 1 · p. 2</span></p>`
+    const card = service.addCard({ deckId: 1, front: 'Q', back: chip('Chemistry/Week 1.pdf'), tags: '' })
+    const other = service.addCard({ deckId: 1, front: 'Q', back: chip('Physics/Week 1.pdf'), tags: '' })
+    service.relocatePdfRefs('Chemistry', 'Archive/Chemistry')
+    expect(service.getCard(card.id)?.back).toBe(chip('Archive/Chemistry/Week 1.pdf'))
+    expect(service.getCard(other.id)?.back).toBe(chip('Physics/Week 1.pdf'))
+  })
+
   it('tracks folder renames and moves, and returns decks to top level after trashing a folder', () => {
     const deck = service.createDeck('Bonding', null)
     service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)

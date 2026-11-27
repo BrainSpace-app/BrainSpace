@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
@@ -43,12 +43,18 @@ import { Study } from './views/Study'
 import { Help } from './views/Help'
 import { Note } from './views/Note'
 import { isWithin, movedPath, noteName } from '../../shared/notes'
+import { pdfName } from '../../shared/pdfs'
+import { onOpenPdfReference } from './pdfSession'
+import { movePdfStudyPrefs } from './pdfStudyPrefs'
+import { Spinner } from './components/shadcn/spinner'
 import { errorMessage, type Notify } from './util'
 import { useContributions } from './plugins/registry'
 import { PluginHostProvider, type HostBase } from './plugins/host'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
 import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageTitle, type OpenPanel } from './plugins/slots'
+
+const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
 
 /** What the main area shows. A null deck id stands for "All decks". */
 type Route =
@@ -62,6 +68,8 @@ type Route =
   | { page: 'plugin'; pluginId: string; pageId: string; params: Record<string, unknown> }
   /** `line`: where to start in the note (from 1), e.g. a search result's. */
   | { page: 'note'; path: string; line?: number }
+  /** A PDF inside the notes / spaces folder, optionally opened to a specific slide and annotation. */
+  | { page: 'pdf'; path: string; pageNumber?: number; annotationId?: string | null }
   /** A folder of notes and decks, with everything in it. */
   | { page: 'folder'; path: string }
   /** All spaces. */
@@ -432,20 +440,25 @@ export function App() {
   }
 
   const openNote = (path: string, line?: number): void => go(line ? { page: 'note', path, line } : { page: 'note', path })
+  const openPdf = (path: string, pageNumber?: number, annotationId?: string | null): void =>
+    go({ page: 'pdf', path, ...(pageNumber ? { pageNumber } : {}), ...(annotationId ? { annotationId } : {}) })
   const openFolder = (path: string): void => go({ page: 'folder', path })
+
+  useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
 
   const noteMoved = (from: string, to: string | null): void => {
     if (favorites.some((path) => isWithin(path, from)))
       setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
-    if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => (m.kind === 'note' || m.kind === 'folder') && isWithin(m.path, from)))))
+    if (Object.keys(spaces).some((path) => isWithin(path, from) || spaces[path].groups.some((g) => g.modules.some((m) => 'path' in m && isWithin(m.path, from)))))
       setSpaces((now) => relocateSpaces(now, from, to))
+    movePdfStudyPrefs(from, to)
     followMove(from, to)
   }
   const followMove = (from: string, to: string | null): void =>
     setHistory(({ stack, at }) => ({
       at,
       stack: stack.map((r): Route => {
-        if ((r.page !== 'note' && r.page !== 'folder') || !isWithin(r.path, from)) return r
+        if ((r.page !== 'note' && r.page !== 'folder' && r.page !== 'pdf') || !isWithin(r.path, from)) return r
         return to === null ? { page: 'deck', id: null } : { ...r, path: movedPath(r.path, from, to) }
       })
     }))
@@ -489,10 +502,14 @@ export function App() {
   const crumbs: Crumb[] = []
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'spaces') crumbs.push({ label: 'Spaces', icon: <SquareDashedMousePointer size={16} /> })
-  else if (route.page === 'note' || route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder') {
+  else if (route.page === 'note' || route.page === 'pdf' || route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder') {
     const parts = route.path.split('/')
-    crumbs.push({ label: 'Notes', icon: <NoteIcon /> }, ...folderCrumbs(route.page === 'note' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
+    crumbs.push(
+      { label: 'Notes', icon: <NoteIcon /> },
+      ...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder')
+    )
     if (route.page === 'note') crumbs.push({ label: noteName(parts.at(-1)!) })
+    if (route.page === 'pdf') crumbs.push({ label: pdfName(parts.at(-1)!) })
     if (route.page === 'studyFolder') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
     if (route.page === 'graphFolder') crumbs.push({ label: 'Card graph' })
   } else {
@@ -612,6 +629,7 @@ export function App() {
         path={route.path}
         onOpenDeck={open}
         onOpenNote={openNote}
+        onOpenPdf={openPdf}
         onOpenFolder={openFolder}
         onStudy={(id) => go({ page: 'study', id })}
         space={spaces[route.path] ?? null}
@@ -649,6 +667,21 @@ export function App() {
       <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={route.line} notify={notify} onOpenNote={openNote}
         onRenamed={noteMoved} />
     )
+  } else if (route.page === 'pdf') {
+    content = (
+      <Suspense fallback={<div className="page"><Spinner /></div>}>
+        <PdfViewer
+          key={route.path}
+          path={route.path}
+          initialPage={route.pageNumber}
+          initialAnnotationId={route.annotationId ?? null}
+          decks={decks}
+          onOpenNote={openNote}
+          onCardsChanged={() => void reload()}
+          notify={notify}
+        />
+      </Suspense>
+    )
   } else {
     content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={() => open(null)} />
   }
@@ -673,13 +706,17 @@ export function App() {
           onShareDeck={setSharing}
           onHelp={() => openHelp('getting-started')}
           activeNote={route.page === 'note' ? route.path : null}
+          activePdf={route.page === 'pdf' ? route.path : null}
           activeFolder={route.page === 'folder' ? route.path : null}
           onOpenNote={openNote}
+          onOpenPdf={openPdf}
           onOpenFolder={openFolder}
           spaceFolders={spaceFolders}
           onDeleteSpace={setDeletingSpace}
           onUnspace={unspace}
           favoriteSpaces={shownFavorites}
+          onReorderFavorites={setFavorites}
+          onFavoriteSpace={favorite}
           onStudyDeck={(id) => go({ page: 'study', id })}
           onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
           onGraphFolder={(path, ids) => go({ page: 'graphFolder', path, ids })}

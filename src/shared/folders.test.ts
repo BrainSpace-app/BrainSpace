@@ -135,4 +135,23 @@ describe('folders', () => {
     const orphaned = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Missing/Folder' } : d))
     expect(shape(contentTree(orphaned, notes))).toEqual(shape(contentTree(decks, notes)))
   })
+
+  it('places other files in their folders and does not duplicate PDFs', () => {
+    const pdfs = [{ kind: 'pdf' as const, path: 'Chemistry/Lecture.pdf', name: 'Lecture' }]
+    const otherFiles = [
+      { path: 'Chemistry/Lecture.pdf', name: 'Lecture.pdf' },
+      { path: 'Chemistry/Diagram.png', name: 'Diagram.png' },
+      { path: 'Syllabus.pptx', name: 'Syllabus.pptx' }
+    ]
+    const tree = contentTree(decks, notes, pdfs, otherFiles)
+    const chem = findFolderNode(tree, 'Chemistry')!
+    expect(chem.children.map((n) => `${n.kind}:${n.kind === 'deck' ? n.deck.name : n.entry.name}`)).toEqual([
+      'folder:Week 1',
+      'note:Cheat sheet',
+      'pdf:Lecture',
+      'file:Diagram.png'
+    ])
+    expect(tree.at(-1)).toEqual({ kind: 'file', entry: { kind: 'file', path: 'Syllabus.pptx', name: 'Syllabus.pptx' } })
+    expect(countContent(chem.children)).toEqual({ decks: 0, notes: 2, folders: 1, pdfs: 1, files: 1 })
+  })
 })

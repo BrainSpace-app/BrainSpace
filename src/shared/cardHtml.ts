@@ -83,6 +83,7 @@ export function cleanStyle(style: string, tag: string): string {
 const ATTRIBUTES: Record<string, string[]> = {
   img: ['src', 'width', 'alt'],
   pre: ['data-language'],
+  span: ['data-pdf-ref'],
   td: ['colspan', 'rowspan'],
   th: ['colspan', 'rowspan']
 }
