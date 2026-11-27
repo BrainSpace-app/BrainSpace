@@ -830,10 +830,11 @@ export class Store {
   }
 
   updateCard(id: number, fields: CardFields): void {
+    // first, as it refuses too many variants before anything is written
+    if (fields.variants) this.setVariants(id, fields.variants)
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, id)
-    if (fields.variants) this.setVariants(id, fields.variants)
   }
 
   /** Rewrites the fronts and backs of the cards that hold a PDF reference. */
@@ -1571,10 +1572,10 @@ export class Store {
 
   /** Changes a card's content and deck; its schedule stays. */
   updateCardContent(id: number, fields: CardFields, origin: string): void {
+    if (fields.variants) this.setVariants(id, fields.variants)
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, origin = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, origin, id)
-    if (fields.variants) this.setVariants(id, fields.variants)
   }
 
   setCardOrigin(id: number, origin: string): void {

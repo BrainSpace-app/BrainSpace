@@ -1276,6 +1276,13 @@ describe('card types', () => {
       expect(stored(card.id)).toHaveLength(20)
     })
 
+    it('leaves the whole card as it was when an edit has too many variants', () => {
+      const card = withStored([plugin])
+      const typed = Array.from({ length: 20 }, (_, i) => ({ type: 'typed' as const, question: '', answer: `answer ${i}` }))
+      expect(() => service.updateCard(card.id, { deckId: 1, front: 'Changed', back: 'Changed', tags: '', variants: typed })).toThrow(/at most 20/)
+      expect(service.getCard(card.id)).toMatchObject({ front: 'What makes ATP?', back: 'Mitochondria' })
+    })
+
     it('stays stored when all the variants are removed', () => {
       const card = withStored([plugin, quiz])
       service.setCardVariants(card.id, [])
