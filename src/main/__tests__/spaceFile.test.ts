@@ -1,0 +1,154 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { strToU8, zipSync } from 'fflate'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { readSpaces, type Space } from '../../shared/spaces'
+import { Store } from '../db'
+import { MediaStore } from '../media'
+import { Notes } from '../notes'
+import { Service } from '../service'
+import { applySpaceFile, packFolder, readSpaceFile } from '../spaceFile'
+
+let dir: string
+interface Side {
+  service: Service
+  notes: Notes
+  media: MediaStore
+}
+const side = (name: string): Side => ({
+  service: new Service(new Store(join(dir, `${name}.db`))),
+  notes: new Notes(join(dir, `${name}-notes`)),
+  media: new MediaStore(join(dir, `${name}-media`))
+})
+let a: Side
+let b: Side
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'brainspace-space-file-'))
+  a = side('a')
+  b = side('b')
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+/** A space "Italian" with a deck, a note, a file, a picture module and an empty folder. */
+function build(): { deckId: number } {
+  a.notes.createFolder('', 'Italian')
+  a.notes.createFolder('Italian', 'Week 1')
+  a.notes.createFolder('Italian', 'Empty')
+  a.notes.createNote('Italian/Week 1', 'Verbs')
+  a.notes.write('Italian/Week 1/Verbs.md', '# Verbs\nessere')
+  writeFileSync(a.notes.absolute('Italian/Week 1/Slides.pdf'), 'pdf bytes')
+  writeFileSync(a.notes.absolute('Italian/.hidden'), 'secret')
+  const deck = a.service.createDeck('Verbs').id
+  a.service.addCard({ deckId: deck, front: 'essere', back: 'to be', tags: 'verb' })
+  a.service.moveDeckToFolder(deck, 'Italian/Week 1', a.notes.tree())
+  const picture = a.media.saveImage('map.png', new Uint8Array([1, 2, 3]))
+  const space: Space = {
+    color: 'mint',
+    pattern: 'grid',
+    icon: 'Languages',
+    groups: [
+      {
+        id: 'g',
+        title: 'Lessons',
+        collapsed: false,
+        modules: [
+          { id: 'm1', kind: 'deck', deckId: deck, w: 1, collapsed: false },
+          { id: 'm2', kind: 'note', path: 'Italian/Week 1/Verbs.md', w: 2, collapsed: false },
+          { id: 'm3', kind: 'file', path: 'Italian/Week 1/Slides.pdf', w: 1, collapsed: true },
+          { id: 'm4', kind: 'image', image: picture, size: 'large', w: 2, collapsed: false },
+          { id: 'm5', kind: 'text', html: '<p>hi</p>', w: 2, collapsed: false },
+          { id: 'm6', kind: 'folder', path: 'Other/Elsewhere', w: 2, collapsed: false }
+        ]
+      }
+    ]
+  }
+  a.service.setSetting('spaces', { Italian: space })
+  return { deckId: deck }
+}
+
+describe('packing and unpacking a space', () => {
+  it('moves a space with its decks, notes, files, empty folders, pictures and page to another install', async () => {
+    build()
+    const { bytes, manifest } = packFolder({ ...a, root: 'Italian', app: '1.2.3', now: () => 5 })
+    expect(manifest).toMatchObject({ kind: 'space', name: 'Italian', decks: 1, notes: 1, files: 1, app: '1.2.3', exportedAt: 5 })
+
+    const result = await applySpaceFile({ file: readSpaceFile(bytes), into: 'Courses', ...b })
+    expect(result).toMatchObject({ folder: 'Courses/Italian', isSpace: true, cards: 1, skipped: [] })
+    expect(b.notes.read('Courses/Italian/Week 1/Verbs.md')).toBe('# Verbs\nessere')
+    expect(readFileSync(b.notes.absolute('Courses/Italian/Week 1/Slides.pdf'), 'utf8')).toBe('pdf bytes')
+    expect(() => b.notes.read('Courses/Italian/.hidden')).toThrow()
+    expect(b.notes.tree().length).toBe(1)
+    const empty = b.notes.absolute('Courses/Italian/Empty')
+    expect(readdirSync(empty)).toEqual([])
+
+    const deck = b.service.decks().find((d) => d.name === 'Verbs')!
+    expect(deck.folderPath).toBe('Courses/Italian/Week 1')
+    expect(b.service.searchCards('essere', deck.id, 5)).toHaveLength(1)
+
+    const space = readSpaces(b.service.settings().spaces)['Courses/Italian']
+    expect(space).toMatchObject({ color: 'mint', pattern: 'grid', icon: 'Languages' })
+    const modules = space.groups[0].modules
+    expect(modules.map((m) => m.kind)).toEqual(['deck', 'note', 'file', 'image', 'text'])
+    expect(modules[0]).toMatchObject({ deckId: deck.id })
+    expect(modules[1]).toMatchObject({ path: 'Courses/Italian/Week 1/Verbs.md', w: 2 })
+    expect(modules[2]).toMatchObject({ path: 'Courses/Italian/Week 1/Slides.pdf', collapsed: true })
+    const image = modules[3] as { image: string | null }
+    expect(image.image).toBeTruthy()
+    expect(readFileSync(b.media.path(image.image!)!)).toEqual(Buffer.from([1, 2, 3]))
+  })
+
+  it('imports twice side by side, the second under a free name', async () => {
+    build()
+    const { bytes } = packFolder({ ...a, root: 'Italian', app: '' })
+    await applySpaceFile({ file: readSpaceFile(bytes), into: '', ...b })
+    const again = await applySpaceFile({ file: readSpaceFile(bytes), into: '', ...b })
+    expect(again.folder).toBe('Italian 2')
+    expect(again.undoTokens).toHaveLength(1)
+  })
+
+  it('packs a plain folder without a page, and refuses the notes folder itself or a missing folder', async () => {
+    a.notes.createFolder('', 'Plain')
+    a.notes.createNote('Plain', 'One')
+    const { bytes, manifest } = packFolder({ ...a, root: 'Plain', app: '' })
+    expect(manifest.kind).toBe('folder')
+    const result = await applySpaceFile({ file: readSpaceFile(bytes), into: '', ...b })
+    expect(result).toMatchObject({ isSpace: false, folder: 'Plain' })
+    expect(() => packFolder({ ...a, root: '', app: '' })).toThrow('notes folder itself')
+    expect(() => packFolder({ ...a, root: 'Ghost', app: '' })).toThrow('no folder')
+  })
+
+  it('refuses what is not a space file, a newer one, and leaves out unsafe paths', async () => {
+    expect(() => readSpaceFile(new Uint8Array([1, 2, 3]))).toThrow('not a zip')
+    expect(() => readSpaceFile(zipSync({ 'a.txt': strToU8('x') }))).toThrow('manifest.json is missing')
+    expect(() => readSpaceFile(zipSync({ 'manifest.json': strToU8('{"format":"other"}') }))).toThrow('not a BrainSpace space file')
+    expect(() => readSpaceFile(zipSync({ 'manifest.json': strToU8(JSON.stringify({ format: 'brainspace-space', version: 9, compatible: 9 })) }))).toThrow('newer BrainSpace')
+    const hostile = zipSync({
+      'manifest.json': strToU8(JSON.stringify({ format: 'brainspace-space', version: 1, compatible: 1, name: '../Evil' })),
+      'files/../escape.txt': strToU8('x'),
+      'files/ok.txt': strToU8('fine'),
+      'dirs.json': strToU8(JSON.stringify(['../up', 'good']))
+    })
+    const parsed = readSpaceFile(hostile)
+    expect([...parsed.files.keys()]).toEqual(['ok.txt'])
+    expect(parsed.dirs).toEqual(['good'])
+    expect(parsed.skipped.length).toBe(2)
+    const result = await applySpaceFile({ file: parsed, into: '', ...b })
+    expect(result.folder).toBe('-Evil')
+    expect(readFileSync(b.notes.absolute('-Evil/ok.txt'), 'utf8')).toBe('fine')
+  })
+
+  it('keeps going past a deck that cannot be read', async () => {
+    build()
+    const { bytes } = packFolder({ ...a, root: 'Italian', app: '' })
+    const zip = readSpaceFile(bytes)
+    zip.decks[0].bytes = new Uint8Array([9, 9, 9])
+    const result = await applySpaceFile({ file: zip, into: '', ...b })
+    expect(result.deckIds).toEqual([])
+    expect(result.skipped.join(' ')).toContain('decks/0.bsdeck')
+    expect(b.notes.read('Italian/Week 1/Verbs.md')).toContain('essere')
+    const space = readSpaces(b.service.settings().spaces).Italian
+    expect(space.groups[0].modules.map((m) => m.kind)).not.toContain('deck')
+  })
+})

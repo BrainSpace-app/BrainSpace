@@ -1,0 +1,295 @@
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
+import type { DeckInfo } from '../shared/api'
+import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
+import {
+  SPACE_FORMAT,
+  SPACE_FORMAT_VERSION,
+  below,
+  fromFileSpace,
+  toFileSpace,
+  type ImportedIntoFolder,
+  type SpaceFileDeck,
+  type SpaceFileManifest
+} from '../shared/spaceFile'
+import { readSpaces } from '../shared/spaces'
+import { readDeckFile, writeDeckFile } from './deckFile'
+import type { MediaStore } from './media'
+import type { Notes } from './notes'
+import type { Service } from './service'
+
+// Packing a folder or a space into a .bsspace file and unpacking one into a folder. The format: shared/spaceFile.ts and
+// docs/space-format.md. No Electrobun import.
+
+/** Larger files are refused, so that a broken or hostile file cannot fill the memory. */
+const MAX_FILE_BYTES = 1024 * 1024 * 1024
+const MAX_JSON_BYTES = 50 * 1024 * 1024
+const MAX_ENTRIES = 100_000
+
+const joinPath = (root: string, rel: string): string => (rel ? (root ? `${root}/${rel}` : rel) : root)
+
+/** A path inside the file: relative, with `/`, no `.` or `..`, nothing hidden. */
+function safeRelative(path: unknown): string | null {
+  if (typeof path !== 'string' || !path || path.length > 400 || path.includes('\\') || path.includes('\0') || path.startsWith('/')) return null
+  const parts = path.split('/')
+  return parts.some((part) => !part || part === '.' || part === '..' || part.startsWith('.')) ? null : path
+}
+
+export interface PackArguments {
+  service: Service
+  media: MediaStore
+  notes: Notes
+  /** The folder (or space) to pack, by its path in the notes folder. */
+  root: string
+  /** The BrainSpace version, written into the file. */
+  app: string
+  /** Include the learning progress of the cards; default true: the file is for moving a whole space. */
+  progress?: boolean
+  now?: () => number
+}
+
+/** The folder with its decks, notes, files and, when it is a space, its page, as the bytes of a .bsspace file. */
+export function packFolder({ service, media, notes, root, app, progress = true, now = Date.now }: PackArguments): { bytes: Uint8Array; manifest: SpaceFileManifest } {
+  if (!root) throw new Error('Choose a folder: the notes folder itself cannot be exported')
+  const node = findFolderNode(contentTree(service.decks(), notes.tree()), root)
+  if (!node) throw new Error(`There is no folder “${root}”`)
+
+  const zip: Zippable = {}
+  const decks: DeckInfo[] = decksBelow(node.children)
+  const deckEntries: SpaceFileDeck[] = []
+  decks.forEach((deck, i) => {
+    zip[`decks/${i}.bsdeck`] = writeDeckFile(service.packDeck(media, deck.id, { progress }, app))
+    deckEntries.push({ file: `decks/${i}.bsdeck`, folder: below(root, deck.folderPath ?? root) ?? '' })
+  })
+
+  // the folders and files on disk, hidden ones left out
+  const dirs: string[] = []
+  let files = 0
+  let notesCount = 0
+  let bytes = 0
+  const walk = (rel: string): void => {
+    for (const item of readdirSync(notes.absolute(joinPath(root, rel)), { withFileTypes: true })) {
+      if (item.name.startsWith('.')) continue
+      const child = rel ? `${rel}/${item.name}` : item.name
+      if (item.isDirectory()) {
+        dirs.push(child)
+        walk(child)
+      } else if (item.isFile()) {
+        const data = readFileSync(notes.absolute(joinPath(root, child)))
+        bytes += data.length
+        if (bytes > MAX_FILE_BYTES) throw new Error('This folder is too large to export as one file (over 1 GB)')
+        zip[`files/${child}`] = data
+        if (item.name.toLowerCase().endsWith('.md')) notesCount++
+        else files++
+      }
+    }
+  }
+  walk('')
+
+  const space = readSpaces(service.settings().spaces)[root]
+  const imageKeys = new Map<string, string>()
+  const fileSpace = space
+    ? toFileSpace(space, root, new Map(decks.map((d, i) => [d.id, i])), (image) => {
+        if (imageKeys.has(image)) return imageKeys.get(image)!
+        const path = media.path(image)
+        if (!path || !existsSync(path)) return null
+        zip[`media/${image}`] = readFileSync(path)
+        imageKeys.set(image, image)
+        return image
+      })
+    : null
+
+  const manifest: SpaceFileManifest = {
+    format: SPACE_FORMAT,
+    version: SPACE_FORMAT_VERSION,
+    compatible: 1,
+    app,
+    exportedAt: now(),
+    name: root.split('/').at(-1) ?? root,
+    kind: space ? 'space' : 'folder',
+    decks: decks.length,
+    notes: notesCount,
+    files
+  }
+  zip['manifest.json'] = strToU8(JSON.stringify(manifest, null, 2))
+  zip['decks.json'] = strToU8(JSON.stringify(deckEntries))
+  zip['dirs.json'] = strToU8(JSON.stringify(dirs))
+  if (fileSpace) zip['space.json'] = strToU8(JSON.stringify(fileSpace))
+  return { bytes: zipSync(zip, { level: 1 }), manifest }
+}
+
+export interface ParsedSpaceFile {
+  manifest: SpaceFileManifest
+  space: unknown
+  decks: { entry: SpaceFileDeck; bytes: Uint8Array }[]
+  dirs: string[]
+  files: Map<string, Uint8Array>
+  media: Map<string, Uint8Array>
+  /** Entries that were left out because their paths are not safe. */
+  skipped: string[]
+}
+
+const json = (zip: Record<string, Uint8Array>, name: string, required: boolean): unknown => {
+  const data = zip[name]
+  if (!data) {
+    if (required) throw new Error(`This is not a space file: ${name} is missing`)
+    return null
+  }
+  if (data.length > MAX_JSON_BYTES) throw new Error(`${name} is too large`)
+  try {
+    return JSON.parse(strFromU8(data))
+  } catch {
+    throw new Error(`This space file is damaged: ${name} cannot be read`)
+  }
+}
+
+/** Reads a .bsspace file; an error says what is wrong with it. Nothing is written. */
+export function readSpaceFile(bytes: Uint8Array): ParsedSpaceFile {
+  if (bytes.length > MAX_FILE_BYTES) throw new Error('This file is too large to import')
+  let zip: Record<string, Uint8Array>
+  try {
+    zip = unzipSync(bytes)
+  } catch {
+    throw new Error('This is not a space file (it is not a zip)')
+  }
+  if (Object.keys(zip).length > MAX_ENTRIES) throw new Error('This space file holds too many files')
+  const raw = json(zip, 'manifest.json', true) as Partial<SpaceFileManifest> | null
+  if (!raw || raw.format !== SPACE_FORMAT) throw new Error('This is not a BrainSpace space file')
+  if (typeof raw.compatible === 'number' && raw.compatible > SPACE_FORMAT_VERSION) {
+    throw new Error('This space file was made by a newer BrainSpace: update the app to import it')
+  }
+  const manifest: SpaceFileManifest = {
+    format: SPACE_FORMAT,
+    version: typeof raw.version === 'number' ? raw.version : 1,
+    compatible: typeof raw.compatible === 'number' ? raw.compatible : 1,
+    app: typeof raw.app === 'string' ? raw.app : '',
+    exportedAt: typeof raw.exportedAt === 'number' ? raw.exportedAt : 0,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Imported space',
+    kind: raw.kind === 'space' ? 'space' : 'folder',
+    decks: typeof raw.decks === 'number' ? raw.decks : 0,
+    notes: typeof raw.notes === 'number' ? raw.notes : 0,
+    files: typeof raw.files === 'number' ? raw.files : 0
+  }
+  const skipped: string[] = []
+  const listed = json(zip, 'decks.json', false)
+  const decks = (Array.isArray(listed) ? listed : []).flatMap((item: unknown) => {
+    const entry = item as Partial<SpaceFileDeck> | null
+    const file = typeof entry?.file === 'string' ? entry.file : ''
+    const folder = typeof entry?.folder === 'string' ? entry.folder : ''
+    const data = zip[file]
+    if (!file.startsWith('decks/') || !data || (folder && !safeRelative(folder))) {
+      skipped.push(file || 'a deck')
+      return []
+    }
+    return [{ entry: { file, folder }, bytes: data }]
+  })
+  const dirsList = json(zip, 'dirs.json', false)
+  const dirs = (Array.isArray(dirsList) ? dirsList : []).flatMap((d: unknown) => {
+    const safe = safeRelative(d)
+    if (safe === null) skipped.push(String(d))
+    return safe === null ? [] : [safe]
+  })
+  const files = new Map<string, Uint8Array>()
+  const media = new Map<string, Uint8Array>()
+  for (const [name, data] of Object.entries(zip)) {
+    if (name.startsWith('files/') && !name.endsWith('/')) {
+      const rel = safeRelative(name.slice('files/'.length))
+      if (rel === null) skipped.push(name)
+      else files.set(rel, data)
+    } else if (name.startsWith('media/') && !name.endsWith('/')) media.set(name.slice('media/'.length), data)
+  }
+  return { manifest, space: json(zip, 'space.json', false), decks, dirs, files, media, skipped }
+}
+
+export interface ApplyArguments {
+  file: ParsedSpaceFile
+  /** The folder to put it in ('' for the top level): the file makes a folder of its own name there. */
+  into: string
+  service: Service
+  media: MediaStore
+  notes: Notes
+}
+
+/** A folder name that is free in `into`, made from `name` ("Name", "Name 2", …). */
+function freeFolder(notes: Notes, into: string, name: string): string {
+  const clean = name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').replace(/[. ]+$/, '').trim() || 'Imported space'
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? clean : `${clean} ${n}`
+    const path = joinPath(into, candidate)
+    if (!existsSync(notes.absolute(path))) return path
+  }
+}
+
+/** Unpacks the file into a new folder in `into`: its folders, notes and files, its decks filed in them, and its page. */
+export async function applySpaceFile({ file, into, service, media, notes }: ApplyArguments): Promise<ImportedIntoFolder> {
+  if (into) notes.ensureFolder(into)
+  const target = notes.ensureFolder(freeFolder(notes, into, file.manifest.name))
+  const skipped = [...file.skipped]
+
+  for (const dir of file.dirs) {
+    try {
+      notes.ensureFolder(joinPath(target, dir))
+    } catch (e) {
+      skipped.push(`${dir}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  for (const [rel, data] of file.files) {
+    try {
+      const parent = rel.split('/').slice(0, -1).join('/')
+      if (parent) notes.ensureFolder(joinPath(target, parent))
+      writeFileSync(notes.absolute(joinPath(target, rel)), data, { flag: 'wx' })
+    } catch (e) {
+      skipped.push(`${rel}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  const deckIds: (number | null)[] = []
+  const undoTokens: number[] = []
+  let cards = 0
+  for (const { entry, bytes } of file.decks) {
+    try {
+      const { file: deckFile } = readDeckFile(bytes)
+      const result = await service.importDeckFile(media, deckFile, { progress: true, deleteRemoved: [], takeTheirs: [] })
+      const wanted = joinPath(target, entry.folder)
+      service.moveDeckToFolder(result.deckId, existsSync(notes.absolute(wanted)) ? wanted : target, notes.tree())
+      deckIds.push(result.deckId)
+      undoTokens.push(result.undoToken)
+      cards += result.added
+    } catch (e) {
+      deckIds.push(null)
+      skipped.push(`${entry.file}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  let isSpace = false
+  if (file.space) {
+    const images = new Map<string, string | null>()
+    const space = fromFileSpace(
+      file.space,
+      target,
+      (index) => deckIds[index] ?? null,
+      (key) => {
+        if (!images.has(key)) {
+          const data = file.media.get(key)
+          images.set(key, data ? media.saveImage(key, data) : null)
+        }
+        return images.get(key) ?? null
+      }
+    )
+    if (space) {
+      service.setSetting('spaces', { ...readSpaces(service.settings().spaces), [target]: space })
+      isSpace = true
+    }
+  }
+  return {
+    kind: 'space',
+    name: file.manifest.name,
+    into,
+    folder: target,
+    isSpace,
+    deckIds: deckIds.filter((id): id is number => id !== null),
+    cards,
+    undoTokens,
+    skipped
+  }
+}
