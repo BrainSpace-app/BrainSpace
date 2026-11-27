@@ -469,9 +469,9 @@ kbd {
 .heatmap-today { margin: 0; }
 .heatmap-nav { display: flex; align-items: center; gap: 0.2667rem; }
 .heatmap-nav .year { padding: 0.2rem 0.8rem; font-variant-numeric: tabular-nums; }
-.heatmap-grid { display: grid; gap: 0.2rem; align-items: center; }
+.heatmap-grid { display: grid; gap: 0.2rem; align-items: center; overflow-x: auto; padding-bottom: 0.2rem; }
 .heatmap-month, .heatmap-weekday { font-size: 0.66rem; color: var(--muted); white-space: nowrap; line-height: 1; }
-.heatmap-weekday { padding-right: 0.4rem; }
+.heatmap-weekday { position: sticky; left: 0; z-index: 1; align-self: stretch; display: flex; align-items: center; padding-right: 0.4rem; background: var(--surface); }
 .heatmap-cell { aspect-ratio: 1; border-radius: 0.2rem; background: var(--surface-2); min-width: 0; }
 .heatmap-cell.future { opacity: 0.45; }
 .heatmap-cell.today { outline: 0.1333rem solid var(--text); outline-offset: -1px; }
