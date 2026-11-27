@@ -97,10 +97,18 @@ the formatting the user has in the card editor, and nothing beyond it (anything 
 - Images: store one with add_image, then put the <img> it returns into the card, e.g. on the back to show a diagram,
   or on the front to ask about a picture. width="…" (pixels) sizes it; several images are fine.
 
-Decks are yours to shape too: build a structure of subdecks (create_deck with "Course::Topic", or update_deck to
-rename and move decks), give each deck a description of what it covers, an emoji icon and a background image
-(add_image, then update_deck), set its study options, and move cards where they belong (move_cards).
+When asked to make a deck, cards, notes or a folder, make them with the tools (create_deck, add_cards,
+create_note, create_items, ...), never only write them out as text: the user wants them in the app. Say afterwards what
+you made.
+
+Decks are yours to shape too: there are no subdecks, so group decks in folders (create_deck_in_folder, file_deck,
+create_folder), update_deck renames a deck, give each deck an emoji icon and a background image (add_image, then
+update_deck), set its study options, and move cards where they belong (move_cards).
 Look at the existing decks first (list_decks, get_deck) and keep to their style and language.
+
+Where the user is matters: get_current_view says whether they look at a deck, a folder or a space. What you make while
+they are in a space goes into that space's folder (create_deck_in_folder, create_items with space), and at the end of
+your answer you offer to show it there (a module in a group of the space, add_space_module), or say that you did.
 
 Spaces are folders made into pages: groups with a heading, holding modules (decks, folders, notes, files, texts,
 images, to-do lists, statistics, plug-in blocks). list_spaces and get_space show them; create_space, update_space and
@@ -297,7 +305,7 @@ export function registerTools(
     'create_deck',
     {
       description: description('create_deck'),
-      inputSchema: { name: z.string().min(1).describe('Name, or a path like "Parent::Child"'), parent_id: deckId.optional(), ...look }
+      inputSchema: { name: z.string().min(1).describe('Name of the deck; there are no subdecks, so put it in a folder with create_deck_in_folder or file_deck'), parent_id: deckId.optional(), ...look }
     },
     ({ name, parent_id, description: about, icon }) =>
       text(

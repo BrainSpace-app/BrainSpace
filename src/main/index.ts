@@ -109,7 +109,9 @@ const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'
 
 // what the window tells of the blocks that plug-ins offer for a space, for the MCP tool that lists them
 let pluginBlocks: { pluginId: string; id: string; title: string }[] = []
-const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks }
+// and of what the window shows now
+let currentView: { kind: string; deckId?: number | null; path?: string } | null = null
+const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks, currentView: () => currentView }
 const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess)
 const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess)
 
@@ -248,6 +250,9 @@ buildMenu(dev, (action) => {
   else emit('menu', action)
 })
 // the same from the window's own shortcuts, on Linux, which has no application menu
+handlers['app:currentView'] = (view: typeof currentView) => {
+  currentView = view && typeof view.kind === 'string' ? { kind: view.kind, ...(typeof view.deckId === 'number' || view.deckId === null ? { deckId: view.deckId } : {}), ...(typeof view.path === 'string' ? { path: view.path } : {}) } : null
+}
 handlers['app:pluginBlocks'] = (list: typeof pluginBlocks) => {
   pluginBlocks = Array.isArray(list) ? list.map((b) => ({ pluginId: String(b.pluginId), id: String(b.id), title: String(b.title) })) : []
 }

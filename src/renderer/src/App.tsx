@@ -145,6 +145,19 @@ export function App() {
   // pages visited, for back and forward
   const [history, setHistory] = useState<{ stack: Route[]; at: number }>({ stack: [{ page: 'deck', id: null }], at: 0 })
   const route = history.stack[history.at]
+  // what the window shows, for an assistant that asks through MCP where the user is
+  const viewKey = JSON.stringify(
+    route.page === 'deck' || route.page === 'study' || route.page === 'graph'
+      ? { kind: route.page, deckId: route.id }
+      : route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder'
+        ? { kind: spaceFolders.has(route.path) ? 'space' : 'folder', path: route.path, ...(route.page === 'folder' ? {} : { doing: route.page === 'studyFolder' ? 'studying' : 'card graph' }) }
+        : route.page === 'note'
+          ? { kind: 'note', path: route.path }
+          : { kind: route.page }
+  )
+  useEffect(() => {
+    void window.api.setCurrentView(JSON.parse(viewKey) as { kind: string }).catch(() => {})
+  }, [viewKey])
   const [decks, setDecks] = useState<DeckInfo[]>([])
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)

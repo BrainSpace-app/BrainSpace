@@ -1,7 +1,7 @@
 /** The tools BrainSpace's MCP server offers; the Settings page lists them too. */
 export const MCP_TOOLS = [
   { name: 'list_decks', description: 'All decks as a tree, with what is due today and how much is learned.' },
-  { name: 'create_deck', description: 'Create a deck, with a description and icon if you like; "Semester 1::Math" creates both levels.' },
+  { name: 'create_deck', description: 'Create a deck, with a description and icon if you like. To put it in a folder or space right away, use create_deck_in_folder.' },
   { name: 'get_deck', description: "A deck's details: description, icon, background image, study options and subdecks." },
   { name: 'update_deck', description: 'Change a deck: name, place in the tree, description, icon, background image and study options.' },
   { name: 'delete_deck', description: 'Delete a deck with its subdecks and cards; can be undone with undo_change.' },
@@ -57,6 +57,7 @@ export const MCP_TOOLS = [
   { name: 'undo_space_change', description: 'Take back a change of spaces by its undo token.' },
   { name: 'move_space_module', description: 'Move or copy a module to another space.' },
   { name: 'list_plugin_blocks', description: 'The plug-in blocks that can be put in a space.' },
+  { name: 'get_current_view', description: 'Where the user is in the app: a deck, a folder, a space, a note.' },
   { name: 'search_notes', description: 'Find notes by name or by a line in them.' },
   { name: 'create_deck_in_folder', description: 'Create a deck and file it in a folder.' }
 ] as const

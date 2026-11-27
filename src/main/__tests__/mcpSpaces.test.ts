@@ -266,3 +266,21 @@ it('moves or copies a module to another space, lists plug-in blocks, finds notes
   expect(service.decks().find((d) => d.id === made.deck_id)?.folderPath).toBe('A')
   expect(() => call('create_deck_in_folder', { name: 'X::Y', folder: 'A' })).toThrow('::')
 })
+
+it('tells an assistant where the user is, so that what it makes goes into that space', () => {
+  expect(call('get_current_view')).toMatchObject({ kind: 'unknown' })
+  notes.createFolder('', 'Italian')
+  call('create_space', { path: 'Italian', empty: true })
+  const deck = call('create_deck_in_folder', { name: 'Verbs 2', folder: 'Italian' })
+  let view: { kind: string; deckId?: number | null; path?: string } | null = { kind: 'space', path: 'Italian' }
+  const seen: Record<string, Handler> = {}
+  registerSpaceTools(
+    { registerTool: ((name: string, _config: unknown, handler: Handler) => void (seen[name] = handler)) as never },
+    service,
+    { notes: () => notes, trash: () => true, currentView: () => view },
+    () => {}
+  )
+  expect(seen.get_current_view({}).structuredContent).toMatchObject({ kind: 'space', path: 'Italian', is_space: true })
+  view = { kind: 'deck', deckId: deck.deck_id as number }
+  expect(seen.get_current_view({}).structuredContent).toMatchObject({ kind: 'deck', deck: 'Verbs 2', folder: 'Italian', space: 'Italian' })
+})

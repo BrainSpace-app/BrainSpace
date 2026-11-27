@@ -36,6 +36,8 @@ export interface NotesAccess {
   trash: (absolutePath: string) => boolean
   /** The blocks the plug-ins that are on offer for a space, as the window last told. */
   pluginBlocks?: () => { pluginId: string; id: string; title: string }[]
+  /** What the window shows now: a deck, a folder or space (by path), a note, or another page. */
+  currentView?: () => { kind: string; deckId?: number | null; path?: string; doing?: string } | null
 }
 
 const SPACES = 'spaces'
@@ -822,6 +824,28 @@ export function registerSpaceTools(
       annotations: read.annotations
     },
     () => text((access.pluginBlocks?.() ?? []).map((b) => ({ plugin_id: b.pluginId, block_id: b.id, title: b.title })))
+  )
+
+  server.registerTool(
+    'get_current_view',
+    {
+      description:
+        'Where the user is in the app right now: a deck (deck_id), a folder or a space (path; kind "space" when the folder is a space), a note, or another page. Use it to file what you make where the user is looking: a deck made while they are in a space goes in that space\'s folder (create_deck_in_folder), and you then offer to show it there.',
+      annotations: read.annotations
+    },
+    () => {
+      const view = access.currentView?.() ?? null
+      if (!view) return text({ kind: 'unknown', note: 'The window is not open or has not said yet.' })
+      const deck = typeof view.deckId === 'number' ? service.decks().find((d) => d.id === view.deckId) : undefined
+      const isSpace = view.path !== undefined && spaces()[view.path] !== undefined
+      return text({
+        ...view,
+        ...(deck && { deck: deck.name, folder: deck.folderPath }),
+        // a deck inside a space's folder is in that space
+        ...(deck?.folderPath && spaces()[deck.folderPath] ? { space: deck.folderPath } : {}),
+        ...(view.path !== undefined && { is_space: isSpace })
+      })
+    }
   )
 
   server.registerTool(
