@@ -8,6 +8,8 @@ import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
+import type { ImportedIntoFolder } from '../../shared/spaceFile'
+import { importedMessage } from './importFiles'
 import { SpaceIcon } from './components/SpaceIcon'
 import { SpaceIconsContext } from './spaceIcons'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
@@ -446,6 +448,27 @@ export function App() {
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
 
+  /** Something was imported into a folder: reload, say what came in, and offer to take it back (not for an Anki package). */
+  const imported = (result: ImportedIntoFolder): void => {
+    void (async () => {
+      await reload()
+      notesChanged()
+      const undo = result.undoTokens.length || result.folder
+        ? async (): Promise<void> => {
+            for (const token of [...result.undoTokens].reverse()) await window.api.undoChange(token)
+            if (result.folder) {
+              await window.api.deleteNote(result.folder)
+              noteMoved(result.folder, null)
+              setSpaces((now) => relocateSpaces(now, result.folder!, null))
+            }
+            await reload()
+            notesChanged()
+          }
+        : undefined
+      notify(importedMessage(result), 'ok', undo)
+    })()
+  }
+
   const noteMoved = (from: string, to: string | null): void => {
     if (favorites.some((path) => isWithin(path, from)))
       setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
@@ -655,6 +678,7 @@ export function App() {
         onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
         reloadDecks={reload}
         onMoved={noteMoved}
+        onImported={imported}
         onDeleteDeck={askDelete}
         onShareDeck={setSharing}
         onForgetAll={(list) => forgetMany(route.path, list)}
@@ -727,6 +751,7 @@ export function App() {
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
           onNoteMoved={noteMoved}
+          onImported={imported}
           settingsOpen={settingsOpen}
           activePluginPage={route.page === 'plugin' ? { pluginId: route.pluginId, pageId: route.pageId } : null}
           onOpenPluginPage={(pluginId, pageId, params) => go({ page: 'plugin', pluginId, pageId, params: params ?? {} })}
