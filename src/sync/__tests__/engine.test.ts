@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Store } from '../../main/db'
 import { layoutImages, readDeckFile, renameLayoutImages, writeDeckFile } from '../../main/deckFile'
 import { MediaStore } from '../../main/media'
+import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
 import { SyncEngine } from '../engine'
 import { MemoryTransport, sha256, type SyncMedia } from '../transport'
@@ -428,6 +429,28 @@ describe('decks', () => {
   })
 })
 
+describe('turning subdecks into folders on synced devices', () => {
+  it('makes the same decks when both devices do it, without duplicates', async () => {
+    const [a, b] = await pair()
+    const chemistry = a.service.createDeck('Chemistry')
+    a.service.addCard({ deckId: chemistry.id, front: 'own', back: 'x', tags: '' })
+    const acids = a.service.createDeck('Acids', chemistry.id)
+    a.service.addCard({ deckId: acids.id, front: 'HCl', back: 'hydrochloric acid', tags: '' })
+    await settle(a, b)
+
+    await a.service.foldersFromSubdecks(new Notes(join(dir, 'notes-a')))
+    await b.service.foldersFromSubdecks(new Notes(join(dir, 'notes-b')))
+    await settle(a, b)
+
+    const expected = ['Acids', 'Biology', 'Default', 'Default (Chemistry)']
+    expect(names(a).sort()).toEqual(expected)
+    expect(names(b).sort()).toEqual(expected)
+    expect(cards(a)).toEqual(cards(b))
+    expect(a.service.hasSubdecks()).toBe(false)
+    expect(b.service.hasSubdecks()).toBe(false)
+  })
+})
+
 describe('other ways of writing', () => {
   it('sends an imported text file and three devices agree', async () => {
     const [a, b] = await pair()
@@ -572,7 +595,8 @@ describe('images', () => {
     const chart = new Uint8Array([3, 3, 3])
     const photo = new Uint8Array([4, 4, 4])
     a.media.set('chart.png', chart)
-    a.service.setDeckDashboard(deckId(a, 'Biology'), [{ id: 'img', kind: 'image', image: 'chart.png' }])
+    // a layout of the old deck dashboards, which still syncs
+    a.store.setDeckDashboard(deckId(a, 'Biology'), JSON.stringify([{ id: 'img', kind: 'image', image: 'chart.png' }]))
     b.media.set('chart.png', photo)
     const chemistry = b.service.createDeck('Chemistry')
     b.service.addCard({ deckId: chemistry.id, front: '<img src="chart.png">', back: 'photo', tags: '' })

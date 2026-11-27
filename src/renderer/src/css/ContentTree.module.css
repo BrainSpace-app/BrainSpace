@@ -1,0 +1,285 @@
+.contents {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  border-radius: 0.5333rem;
+  transition: background 0.12s, box-shadow 0.12s;
+}
+
+.dropRoot {
+  background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+  box-shadow: inset 0 0 0 0.1333rem var(--accent);
+}
+
+.dropBanner {
+  position: sticky;
+  bottom: 0.4rem;
+  z-index: 3;
+  margin: 0.2667rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px dashed var(--accent);
+  border-radius: 0.5333rem;
+  background: color-mix(in srgb, var(--accent) 14%, var(--sidebar-bg));
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-align: center;
+  pointer-events: none;
+}
+
+.copyWrap {
+  margin: 0.2667rem 0.2667rem 0.4rem;
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.9333rem 0.4rem 0.4rem 0.5333rem;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sidebar-bg);
+}
+
+.dropTop {
+  background: color-mix(in srgb, var(--accent) 14%, var(--sidebar-bg));
+  color: var(--accent);
+}
+
+.labelActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.empty {
+  margin: 0.2667rem 0.5333rem;
+  color: var(--muted);
+  font-size: 0.8667rem;
+  line-height: 1.4;
+}
+
+.tree {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 0.5333rem;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.1333rem;
+  padding-right: 0.4rem;
+  border-radius: 0.5333rem;
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.1s;
+}
+
+.row:hover {
+  background: var(--surface-2);
+}
+
+.row:focus-visible {
+  outline: 0.1333rem solid var(--accent);
+  outline-offset: -0.1333rem;
+}
+
+.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.active:hover {
+  background: var(--accent-soft);
+}
+
+.dragging {
+  opacity: 0.4;
+}
+
+.dropInto {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 0.1333rem var(--accent);
+}
+
+.chevron {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.3333rem;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chevron svg {
+  width: 0.8667rem;
+  height: 0.8667rem;
+  transition: transform 0.15s;
+}
+
+.open svg {
+  transform: rotate(90deg);
+}
+
+button.chevron:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.2rem;
+  font-size: 1rem;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.active .icon {
+  color: inherit;
+}
+
+.icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.folderRow {
+  font-weight: 600;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowAdd,
+.more {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.4667rem;
+  height: 1.4667rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.4rem;
+  background: none;
+  color: var(--muted);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.rowAdd svg,
+.more svg {
+  width: 0.9333rem;
+  height: 0.9333rem;
+}
+
+.row:hover .rowAdd,
+.row:focus-within .rowAdd,
+.rowAdd[data-state='open'],
+.row:hover .more,
+.row:focus-within .more {
+  opacity: 1;
+}
+
+.rowAdd:hover,
+.more:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
+.rowAdd:focus-visible,
+.more:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.newForm {
+  padding: 0.1333rem 0.2667rem 0.2667rem;
+}
+
+.newForm input {
+  width: 100%;
+  padding: 0.3333rem 0.6rem;
+  font-size: 0.9rem;
+}
+
+.rename {
+  flex: 1;
+  min-width: 0;
+  padding: 0.1333rem 0.4rem;
+  font-size: 0.9rem;
+}
+
+.hint {
+  margin: 0.6667rem 0.5333rem 0.2667rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  opacity: 0.8;
+}
+
+.study {
+  flex: none;
+  color: var(--accent);
+}
+
+/* an open space: its row and what is in it, framed together */
+.inSpace {
+  margin-inline: 0.1333rem;
+  border-inline: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+/* the tree's 1px gap between rows would cut through the frame: inside a space it is inside the frame instead */
+.inSpace:not(.spaceTop) {
+  margin-top: -1px;
+  padding-top: 1px;
+}
+
+.spaceTop {
+  margin-top: 0.2667rem;
+  border-top: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 0.6667rem 0.6667rem 0 0;
+}
+
+.spaceEnd {
+  margin-bottom: 0.2667rem;
+  padding-bottom: 0.1333rem;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 0 0 0.6667rem 0.6667rem;
+}
+
+.spaceTop.spaceEnd {
+  border-radius: 0.6667rem;
+}
+
+.graphRow {
+  justify-content: flex-start;
+  width: 100%;
+  color: var(--muted);
+}

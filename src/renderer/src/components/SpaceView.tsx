@@ -1,0 +1,1813 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  ExternalLink,
+  Check,
+  ChevronRight,
+  File,
+  GraduationCap,
+  RotateCcw,
+  Paperclip,
+  FileText,
+  Folder,
+  Layers,
+  Network,
+  Pencil,
+  Plus,
+  Puzzle,
+  Settings2,
+  Star,
+  Trash2,
+  Undo2,
+  PartyPopper,
+  X
+} from 'lucide-react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
+import { isPdfPath } from '../../../shared/pdfs'
+import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
+import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
+import { useSetting } from '../settings'
+import { readImage, shrinkImage } from '../images'
+import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
+import { CARRY_TYPE, setActiveCarried } from '../dragItem'
+import { CopyProgress, useCopyProgress } from './CopyProgress'
+import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
+import { DEFAULT_UNDO_SHORTCUT, acceleratorLabel } from '../../../shared/shortcuts'
+import { latestUndo, pushUndo, undoLatest, useLatestUndo, type Undoable } from '../undo'
+import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '../undoFiles'
+import { isMac } from '../platform'
+import { OpenWithMenu } from './OpenWithMenu'
+import { FileIcon } from './FileIcon'
+import { SpaceIcon } from './SpaceIcon'
+import { FILE_MANAGER, useOpener } from '../openWith'
+import { isWithin, parentPath } from '../../../shared/notes'
+import { useContextMenu, type MenuItem } from './RowMenu'
+import {
+  moveModule,
+  newGroup,
+  newId,
+  newModule,
+  SPACE_COLORS,
+  SPACE_PATTERNS,
+  decksOfGroup,
+  unsorted,
+  type Space,
+  type SpaceColor,
+  type SpaceDefaults,
+  type SpaceGroup,
+  type SpaceModule,
+  type SpaceModuleKind,
+  type SpacePattern
+} from '../../../shared/spaces'
+import { PluginBlock, usePluginBlocks } from '../plugins/slots'
+import { plural, type Notify } from '../util'
+import styles from '../css/SpaceView.module.css'
+import { CardContent as CardHtml } from './CardContent'
+import { CardList } from './Cards'
+import { DashboardBlock, type Block } from './DashboardSection'
+import { DeckTile } from './DeckTiles'
+import { FieldInput } from './FieldInput'
+import { fitRows } from './rowSpan'
+import { FolderStats, StatBar, StatCounts, StatTiles } from './FolderStats'
+import { Heatmap } from './Heatmap'
+import { ImageBlock } from './ImageBlock'
+import { ImageViewer } from './ImageViewer'
+import { SpaceAddDialog } from './SpaceAddDialog'
+import { SpaceSettingsDialog } from './SpaceSettingsDialog'
+import { Markdown } from './Markdown'
+import { Button } from './shadcn/button'
+import { Checkbox } from './shadcn/checkbox'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from './shadcn/dropdown-menu'
+import { Input } from './shadcn/input'
+import { Popover, PopoverAnchor, PopoverContent } from './shadcn/popover'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
+import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
+
+const COLOR_NAMES: Record<SpaceColor, string> = { plain: 'Plain', sky: 'Sky', mint: 'Mint', sun: 'Sun', peach: 'Peach', lilac: 'Lilac' }
+const PATTERN_NAMES: Record<SpacePattern, string> = { none: 'None', dots: 'Dots', grid: 'Grid', lines: 'Lines' }
+
+const hasNote = (list: readonly ContentNode[], path: string): boolean =>
+  list.some((n) => (n.kind === 'note' && n.entry.path === path) || (n.kind === 'folder' && isWithin(path, n.entry.path) && hasNote(n.children, path)))
+
+/** Something dragged around a space. */
+type Carried = { kind: 'deck'; id: number } | { kind: 'image'; id: string; image: string } | { kind: 'note' | 'file' | 'folder'; path: string }
+
+/** Whether a module shows the thing carried: its deck, its image module, or its path. */
+const showsItem = (m: SpaceModule, what: Carried): boolean =>
+  what.kind === 'deck' ? m.kind === 'deck' && m.deckId === what.id : what.kind === 'image' ? m.id === what.id : 'path' in m && m.path === what.path
+
+const sameItem = (a: Carried, b: Carried): boolean =>
+  a.kind === b.kind && (a.kind === 'deck' ? a.id === (b as typeof a).id : a.kind === 'image' ? a.id === (b as typeof a).id : a.path === (b as typeof a).path)
+
+/** The group that shows what is in the folder but in no group yet; it is not stored. */
+const UNSORTED = 'unsorted'
+
+/** What a module of the unsorted group shows, which names it while its id is not stored. */
+const looseKey = (kind: SpaceModuleKind): string => (kind.kind === 'deck' ? `deck:${kind.deckId}` : 'path' in kind ? `${kind.kind}:${kind.path}` : kind.kind)
+
+/** Key presses this close together in one text or heading are undone together. */
+const TYPING_MS = 1500
+
+const readStrings = (stored: unknown): string[] => (Array.isArray(stored) ? stored.filter((s): s is string => typeof s === 'string') : [])
+
+/** The class names that give the page behind a space its color and pattern. */
+export const spaceBackdrop = (space: Pick<Space, 'color' | 'pattern'>): string =>
+  [styles.backdrop, styles[`color-${space.color}`], styles[`pattern-${space.pattern}`]].join(' ')
+
+/** The background swatches and patterns, as a toggle group each; also used in the settings for every space. */
+export function SpaceLookFields({
+  color,
+  pattern,
+  onColor,
+  onPattern
+}: {
+  color: SpaceColor
+  pattern: SpacePattern
+  onColor: (color: SpaceColor) => void
+  onPattern: (pattern: SpacePattern) => void
+}) {
+  return (
+    <>
+      <ToggleGroup type="single" value={color} onValueChange={(v) => v && onColor(v as SpaceColor)} aria-label="Background color">
+        {SPACE_COLORS.map((c) => (
+          <ToggleGroupItem key={c} value={c} aria-label={COLOR_NAMES[c]} title={COLOR_NAMES[c]}>
+            <span className={`${styles.swatch} ${styles[`color-${c}`]}`} />
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <ToggleGroup type="single" value={pattern} onValueChange={(v) => v && onPattern(v as SpacePattern)} aria-label="Pattern">
+        {SPACE_PATTERNS.map((p) => (
+          <ToggleGroupItem key={p} value={p}>
+            {PATTERN_NAMES[p]}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </>
+  )
+}
+
+/** A deck's cards in a module: searched, scrolled through and edited without leaving the space. */
+function DeckCards({ deck, decks, version, notify, onChanged }: { deck: DeckInfo; decks: DeckInfo[]; version: number; notify: Notify; onChanged: () => void }) {
+  const [query, setQuery] = useState('')
+  const [count, setCount] = useState({ count: deck.total, more: false })
+  return (
+    <div className={styles.deckCards}>
+      <div className={styles.deckCardsHead}>
+        <Input type="search" value={query} placeholder="Filter front, back or tags" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
+        <span className="muted small">{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
+      </div>
+      <div className={styles.deckCardsList}>
+        <CardList decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
+      </div>
+    </div>
+  )
+}
+
+function NotePreview({ path }: { path: string }) {
+  const [text, setText] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    window.api.readNote(path).then(
+      (t) => live && setText(t.slice(0, 1500)),
+      () => live && setText(null)
+    )
+    return () => {
+      live = false
+    }
+  }, [path])
+  if (text === null) return <p className="muted small">This note is gone.</p>
+  return text.trim() ? <Markdown text={text} /> : <p className="muted small">Empty note. Open it to write.</p>
+}
+
+/** A to-do list: tick items off, add them with Enter, take them out. */
+function TodoList({
+  module,
+  editing,
+  playful,
+  onChange
+}: {
+  module: Extract<SpaceModule, { kind: 'todo' }>
+  editing: boolean
+  playful: boolean
+  onChange: (patch: Partial<Extract<SpaceModule, { kind: 'todo' }>>) => void
+}) {
+  const [draft, setDraft] = useState('')
+  const done = module.items.filter((i) => i.done).length
+  const add = (): void => {
+    const text = draft.trim()
+    if (!text) return
+    onChange({ items: [...module.items, { id: newId(), text, done: false }] })
+    setDraft('')
+  }
+  return (
+    <div className={styles.todo}>
+      {editing && <Input value={module.title} placeholder="Title of the list" aria-label="Title of the list" onChange={(e) => onChange({ title: e.target.value })} />}
+      <ul className={styles.todoItems}>
+        {module.items.map((item) => (
+          <li key={item.id} className={item.done ? styles.done : ''}>
+            <label>
+              <Checkbox
+                checked={item.done}
+                onCheckedChange={(checked) => onChange({ items: module.items.map((i) => (i.id === item.id ? { ...i, done: checked === true } : i)) })}
+              />
+              <span>{item.text}</span>
+            </label>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Remove “${item.text}”`}
+              onClick={() => onChange({ items: module.items.filter((i) => i.id !== item.id) })}
+            >
+              <X />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {playful && module.items.length > 0 && done === module.items.length && (
+        <p className={styles.cheer}>
+          <PartyPopper size={16} /> All done!
+        </p>
+      )}
+      <Input
+        value={draft}
+        placeholder="Add a to-do and press Enter"
+        aria-label="New to-do"
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') add()
+        }}
+      />
+    </div>
+  )
+}
+
+/**
+ * The space of a folder: groups with a heading that fold, each with modules on a grid of four columns. In the edit
+ * mode the modules are dragged between places and groups, sized and taken out, and groups are named and ordered.
+ * What is in the folder but in no group yet shows at the end, to be sorted in.
+ */
+export function SpaceView({
+  folder,
+  name,
+  nodes,
+  decks,
+  space,
+  defaults,
+  version,
+  notify,
+  spaceFolders,
+  onChange,
+  onRevise = () => {},
+  undoShortcut = DEFAULT_UNDO_SHORTCUT,
+  onDelete,
+  onUnspace = () => {},
+  favorite = false,
+  onFavorite = () => {},
+  onStudyAll = () => {},
+  onForgetAll = () => {},
+  onStudyDeck = () => {},
+  onStudyFolder = () => {},
+  onGraph = () => {},
+  onCardsChanged = () => {},
+  onDeleteDeck = () => {},
+  onShareDeck = () => {},
+  onMoved = () => {},
+  onOpenDeck,
+  onStudy,
+  onOpenNote,
+  onOpenPdf,
+  onOpenFolder
+}: {
+  folder: string
+  name: string
+  /** What is in the folder. */
+  nodes: readonly ContentNode[]
+  decks: DeckInfo[]
+  space: Space
+  defaults: SpaceDefaults
+  version: number
+  notify: Notify
+  /** The folders that are spaces. */
+  spaceFolders?: ReadonlySet<string>
+  onChange: (space: Space) => void
+  /** Changes the space as it is stored now, also once this view is gone: how a change made here is undone. */
+  onRevise?: (update: (space: Space) => Space) => void
+  /** The shortcut that undoes, as the settings have it. */
+  undoShortcut?: string
+  /** Asks to delete the space with its folder. */
+  onDelete: () => void
+  /** Makes the space a plain folder again; what is in it stays. */
+  onUnspace?: () => void
+  /** Whether the space is among the favorites, at the top of the sidebar and the start page. */
+  favorite?: boolean
+  onFavorite?: (favorite: boolean) => void
+  /** Studies all decks of the space together. */
+  onStudyAll?: (deckIds: number[]) => void
+  /** Makes all cards of the space's decks new again. */
+  onForgetAll?: (decks: DeckInfo[]) => void
+  onStudyDeck?: (id: number) => void
+  /** Studies the decks of a folder inside the space. */
+  onStudyFolder?: (path: string, deckIds: number[]) => void
+  /** Opens the card graph of the space's decks. */
+  onGraph?: (deckIds: number[]) => void
+  /** Cards were changed in a module; the decks' numbers are read again. */
+  onCardsChanged?: () => void
+  /** Asks to delete a deck, with its cards. */
+  onDeleteDeck?: (deck: DeckInfo) => void
+  /** Saves a deck as a deck file, to take it out of the app. */
+  onShareDeck?: (deck: DeckInfo) => void
+  /** A note, file or folder got a new path. */
+  onMoved?: (from: string, to: string | null) => void
+  onOpenDeck: (id: number) => void
+  onStudy: (id: number) => void
+  onOpenNote: (path: string) => void
+  onOpenPdf?: (path: string) => void
+  onOpenFolder: (path: string) => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [settings, setSettings] = useState(false)
+  /** The decks asked about making new again, with what they are called; null when nothing is asked. */
+  const [forgetting, setForgetting] = useState<{ decks: DeckInfo[]; what: string } | null>(null)
+  /** A note, file or folder asked about before it goes to the Trash. */
+  const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module' | 'group'; id: string; title: string } | null>(null)
+  /** The decks of folder modules folded open to show their cards. */
+  const [openDeckList, setOpenDecks] = useSetting('spaceOpenDecks', (stored: unknown): number[] =>
+    Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : []
+  )
+  const openDecks = new Set(openDeckList)
+  const toggleDeck = (id: number): void => setOpenDecks((now) => (now.includes(id) ? now.filter((d) => d !== id) : [...now, id]))
+  const allDecks = decksBelow(nodes)
+  const due = allDecks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+  const cards = allDecks.reduce((n, d) => n + d.total, 0)
+  const [dragged, setDragged] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
+  const [fresh, setFresh] = useState<string | null>(null)
+  const pluginBlocks = usePluginBlocks()
+  const [adding, setAdding] = useState<{ group: string } | null>(null)
+  const openAdd = (group?: string): void => setAdding({ group: group ?? space.groups[0]?.id ?? '' })
+
+  /** The files in the space's folder and the folders inside it; null until they are read. */
+  const [read, setFiles] = useState<string[] | null>(null)
+  const files = read ?? []
+  const [filesVersion, setFilesVersion] = useState(0)
+  useEffect(() => {
+    let live = true
+    const look = (): void =>
+      void window.api.noteFiles(folder).then(
+        (list) => live && setFiles(unlessSame<string[] | null>(list.map((f) => f.path))),
+        () => live && setFiles([])
+      )
+    look()
+    const stop = onNotesMaybeChanged(look)
+    return () => {
+      live = false
+      stop()
+    }
+  }, [folder, filesVersion])
+  /** Whether what a module shows is still there; a module of something deleted or moved away is left out. */
+  /** What was sent to the Trash: hidden at once, until the folder is read again without it. */
+  const [leaving, setLeaving] = useState<readonly string[]>([])
+  const isLeaving = (path: string): boolean => leaving.some((gone) => isWithin(path, gone))
+  useEffect(() => {
+    const shown = (path: string): boolean => (read ?? []).some((f) => isWithin(f, path)) || hasNote(nodes, path) || !!findFolderNode(nodes, path)
+    setLeaving((now) => (now.every(shown) ? now : now.filter(shown)))
+  }, [read, nodes])
+  const present = (m: SpaceModule): boolean => {
+    if ('path' in m && isLeaving(m.path)) return false
+    if (m.kind === 'deck') return decks.some((d) => d.id === m.deckId)
+    if (m.kind === 'folder') return !!findFolderNode(nodes, m.path)
+    if (m.kind === 'note') return hasNote(nodes, m.path)
+    if (m.kind === 'file') return read === null || files.includes(m.path)
+    return true
+  }
+  /** What is folded in the unsorted group: the group by its space's folder, its modules by what they show. */
+  const [foldedLoose, setFoldedLoose] = useSetting('spaceFoldedLoose', readStrings)
+  const folded = new Set(foldedLoose)
+  const foldLoose = (key: string, fold: boolean): void => setFoldedLoose((now) => [...now.filter((k) => k !== key), ...(fold ? [key] : [])])
+  const looseGroupKey = `space:${folder}`
+  const loose = unsorted(space, nodes, files.filter((path) => parentPath(path) === folder))
+    .filter((kind) => !('path' in kind) || !isLeaving(kind.path))
+    .map((kind) => ({
+    ...newModule(kind),
+    id: `${UNSORTED}:${looseKey(kind)}`,
+    collapsed: folded.has(looseKey(kind))
+  }))
+  const groups: SpaceGroup[] = [
+    ...space.groups,
+    ...(loose.length ? [{ id: UNSORTED, title: 'New in this space', collapsed: folded.has(looseGroupKey), modules: loose }] : [])
+  ]
+
+  /** The space as it is now: as shown, or as last changed here while that is not shown yet. */
+  const known = useRef(space)
+  const shown = useRef(space)
+  if (shown.current !== space) {
+    shown.current = space
+    known.current = space
+  }
+
+  // the undo history (undo.ts): every change of the layout is a step of its own, a run of typing in one text or
+  // heading a single one, and a change of files together with the space's a single one too
+  type Step = () => Promise<void> | void
+  const batch = useRef<Step[] | null>(null)
+  const typed = useRef<{ key: string; at: number; entry: Undoable; span: { before: Space; after: Space } } | null>(null)
+  const record = (before: Space, after: Space): void => {
+    if (!changesLayout(before, after)) return
+    if (batch.current) {
+      batch.current.push(() => onRevise((now) => revert(now, before, after)))
+      return
+    }
+    const key = typingKey(before, after)
+    const last = typed.current
+    if (key && last && last.key === key && Date.now() - last.at < TYPING_MS && latestUndo() === last.entry) {
+      last.span.after = after
+      last.at = Date.now()
+      return
+    }
+    const span = { before, after }
+    const entry = pushUndo({ label: describeChange(before, after, titleOf), space: folder, undo: () => onRevise((now) => revert(now, span.before, span.after)) })
+    typed.current = key ? { key, at: Date.now(), entry, span } : null
+  }
+  /** Saves a change of the space; one that cannot be taken back (what it showed went to the Trash) stays out of the history. */
+  const change = (next: Space, undoable = true): void => {
+    const before = known.current
+    known.current = next
+    onChange(next)
+    if (undoable) record(before, next)
+  }
+  /**
+   * Runs a change of files and of the space as one step of the history, named by `label` from its result (null:
+   * nothing happened). `also` adds how a change of files is taken back. Inside another such change it is part of it.
+   */
+  const asOneStep = async <T,>(label: (result: T) => string | null, work: (also: (step: Step) => void) => Promise<T> | T): Promise<T> => {
+    const outer = batch.current
+    const steps: Step[] = outer ?? []
+    if (!outer) batch.current = steps
+    let named: string | null = 'Changed the space'
+    try {
+      const result = await work((step) => steps.push(step))
+      named = label(result)
+      return result
+    } finally {
+      if (!outer) {
+        batch.current = null
+        if (steps.length && named !== null)
+          pushUndo({
+            label: named,
+            space: folder,
+            undo: async () => {
+              const failed: unknown[] = []
+              for (const step of [...steps].reverse()) await Promise.resolve(step()).catch((e: unknown) => failed.push(e))
+              if (failed.length) throw failed[0]
+            }
+          })
+      }
+    }
+  }
+  const latest = useLatestUndo()
+  /** What the Undo button takes back: the newest change, when it was made here or offered by a toast. */
+  const latestChange = latest && (latest.space === undefined || latest.space === folder) ? latest : undefined
+
+  const setGroups = (update: (groups: SpaceGroup[]) => SpaceGroup[]): void => change({ ...known.current, groups: update(known.current.groups) })
+  const changeGroup = (id: string, patch: Partial<SpaceGroup>): void => setGroups((all) => all.map((g) => (g.id === id ? { ...g, ...patch } : g)))
+  const changeModule = (id: string, patch: Partial<SpaceModule>): void =>
+    setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === id ? ({ ...m, ...patch } as SpaceModule) : m)) })))
+  const removeModule = (id: string): void => setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== id) })))
+  const firstGroup = (of: Space = space): { space: Space; id: string } => {
+    if (of.groups.length) return { space: of, id: of.groups[0].id }
+    const group = newGroup('Things')
+    return { space: { ...of, groups: [group] }, id: group.id }
+  }
+  /** Puts modules into a group before a module of it, else at its end; into the first group when it is gone. */
+  const insertModules = (modules: SpaceModule[], place: { group?: string; before?: string }): void => {
+    const now = known.current
+    const target = place.group && now.groups.some((g) => g.id === place.group) ? { space: now, id: place.group } : firstGroup(now)
+    const insert = (list: SpaceModule[]): SpaceModule[] => {
+      const at = place.before ? list.findIndex((m) => m.id === place.before) : -1
+      return at < 0 ? [...list, ...modules] : [...list.slice(0, at), ...modules, ...list.slice(at)]
+    }
+    change({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, collapsed: false, modules: insert(g.modules) } : g)) })
+  }
+  /** Adds a module to a group (the first one by default) and lets it pop in. */
+  const add = (kind: SpaceModuleKind, group?: string): void => {
+    const target = group ? { space: known.current, id: group } : firstGroup(known.current)
+    const module = newModule(kind)
+    change({ ...target.space, groups: target.space.groups.map((g) => (g.id === target.id ? { ...g, collapsed: false, modules: [...g.modules, module] } : g)) })
+    setFresh(module.id)
+    setTimeout(() => setFresh((now) => (now === module.id ? null : now)), 700)
+  }
+  /** A module of the unsorted group, kept in a group. */
+  const keep = (module: SpaceModule, group: string): void => add(module, group)
+  const moveGroup = (id: string, by: -1 | 1): void =>
+    setGroups((all) => {
+      const at = all.findIndex((g) => g.id === id)
+      const to = at + by
+      if (to < 0 || to >= all.length) return all
+      const next = [...all]
+      ;[next[at], next[to]] = [next[to], next[at]]
+      return next
+    })
+
+  // --- moving what is in the space: drag a deck, note, file or folder onto a folder to put it there, or onto
+  // another deck, note or file to put both into a new folder, as apps on a phone
+
+  const CARRY = CARRY_TYPE
+  const [over, setOver] = useState<string | null>(null)
+  /** The module being carried, drawn faded where it was. */
+  const [lifted, setLifted] = useState<string | null>(null)
+  const carrying = (e: DragEvent): boolean => [...e.dataTransfer.types].includes(CARRY)
+  const carry = (item: Carried) => ({
+    draggable: true,
+    onDragEnd: (): void => {
+      setLifted(null)
+      setActiveCarried(null)
+    },
+    onDragStart: (e: DragEvent<HTMLElement>): void => {
+      e.stopPropagation()
+      setActiveCarried(item)
+      e.dataTransfer.effectAllowed = 'copyMove'
+      e.dataTransfer.setData(CARRY, JSON.stringify(item))
+      // the whole module, not just its body, hangs under the pointer
+      const module = e.currentTarget.closest<HTMLElement>('[data-module]') ?? e.currentTarget
+      const box = module.getBoundingClientRect()
+      e.dataTransfer.setDragImage(module, Math.min(e.clientX - box.left, box.width), Math.min(e.clientY - box.top, box.height))
+      setLifted(module.dataset.module ?? null)
+      // out of the window onto the desktop or into a folder: Chromium-based views (Windows) take a download URL;
+      // WebKit (macOS, Linux) does not, and "Show in folder" is the way there
+      if (item.kind === 'note' || item.kind === 'file') {
+        e.dataTransfer.setData('DownloadURL', `application/octet-stream:${item.path.split('/').at(-1)}:${noteFileUrl(item.path)}`)
+      }
+    }
+  })
+  const landing = (key: string, land: (item: Carried) => Promise<unknown>) => ({
+    onDragOver: (e: DragEvent<HTMLElement>): void => {
+      if (!carrying(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer.dropEffect = 'move'
+      if (over !== key) setOver(key)
+    },
+    onDragLeave: (e: DragEvent<HTMLElement>): void => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver((now) => (now === key ? null : now))
+    },
+    onDrop: (e: DragEvent<HTMLElement>): void => {
+      if (!carrying(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      setOver(null)
+      void land(JSON.parse(e.dataTransfer.getData(CARRY)) as Carried)
+    }
+  })
+  const moved = (): void => {
+    notesChanged()
+    onCardsChanged()
+    setFilesVersion((v) => v + 1)
+  }
+  /** Moves a copied or made file or folder to the Trash again, for undo. */
+  const unmade = async (take: () => Promise<void>): Promise<void> => {
+    await take()
+    moved()
+  }
+  const carriedName = (item: Carried): string =>
+    item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'the deck') : item.kind === 'image' ? 'the picture' : nameOf(item.path)
+  /** Puts a deck, note, file or folder into a folder. */
+  const moveInto = (item: Carried, into: string): Promise<Carried | null> =>
+    asOneStep(
+      (done) => (done && done !== item ? `Moved “${carriedName(item)}” into “${nameOf(into)}”` : null),
+      async (also): Promise<Carried | null> => {
+        // what goes into a folder is shown in that folder's module from now on: its own module in the space goes
+        const own = (m: SpaceModule): boolean => showsItem(m, item)
+        const before = known.current
+        const hadModule = into !== folder && before.groups.some((g) => g.modules.some(own))
+        if (hadModule) change({ ...before, groups: before.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !own(m)) })) })
+        const undo = (): void => {
+          if (hadModule) change(before)
+        }
+        try {
+          if (item.kind === 'image') {
+            // a picture of the space becomes a file in the folder
+            if (into === folder) return item
+            const bytes = new Uint8Array(await (await fetch(mediaUrl(item.image))).arrayBuffer())
+            const path = await writeBytes(into, decodeURIComponent(item.image.split('/').at(-1) ?? 'image'), bytes)
+            also(() => unmade(() => removeCopies([path])))
+            moved()
+            return { kind: 'file', path }
+          }
+          if (item.kind === 'deck') {
+            const from = decks.find((d) => d.id === item.id)?.folderPath ?? null
+            if (from === into) {
+              undo()
+              return item
+            }
+            await window.api.moveDeckToFolder(item.id, into)
+            also(async () => {
+              await window.api.moveDeckToFolder(item.id, from)
+              moved()
+            })
+            moved()
+            return { ...item }
+          } else {
+            if (item.path === into || isWithin(into, item.path)) {
+              undo()
+              return null
+            }
+            if (parentPath(item.path) === into) {
+              undo()
+              return item
+            }
+            const to = await window.api.moveNote(item.path, into)
+            also(async () => {
+              const back = await window.api.moveNote(to, parentPath(item.path))
+              onMoved(to, back)
+              moved()
+            })
+            onMoved(item.path, to)
+            moved()
+            return { ...item, path: to }
+          }
+        } catch (e) {
+          undo()
+          notify(e instanceof Error ? e.message : String(e), 'error')
+          return null
+        }
+      }
+    )
+  /**
+   * Something dragged out of a folder onto the space: it moves into the space's own folder and gets a module where
+   * it was dropped; one that has a module in the space already is only moved there.
+   */
+  const placeInSpace = async (item: Carried, place: { group?: string; before?: string }): Promise<void> => {
+    const existing = known.current.groups.flatMap((g) => g.modules).find((m) => showsItem(m, item))
+    if (existing && place.group) {
+      change(moveModule(known.current, existing.id, { group: place.group, before: place.before }))
+      return
+    }
+    await asOneStep(
+      (done) => (done ? `Moved “${carriedName(item)}” into the space` : null),
+      async () => {
+        const here = await moveInto(item, folder)
+        if (!here || here.kind === 'image' || !place.group) return here !== null
+        const module = newModule(here.kind === 'deck' ? { kind: 'deck', deckId: here.id } : { kind: here.kind, path: here.path })
+        insertModules([module], place)
+        return true
+      }
+    )
+  }
+  /** Puts two things into a new folder next to the one they were dropped on. */
+  const combine = async (item: Carried, target: Carried, where: string): Promise<void> => {
+    if (sameItem(item, target)) return
+    await asOneStep<string | null>(
+      (made) => made && `Put “${carriedName(target)}” and “${carriedName(item)}” into “${nameOf(made)}”`,
+      async (also): Promise<string | null> => {
+        try {
+          let made: string | null = null
+          for (let n = 1; made === null && n < 50; n++) {
+            try {
+              made = await window.api.createNoteFolder(where, n === 1 ? 'New folder' : `New folder ${n}`)
+            } catch (e) {
+              if (!(e instanceof Error) || !e.message.includes('already exists')) throw e
+            }
+          }
+          if (made === null) return null
+          const folderPath = made
+          also(() => unmade(() => removeMadeFolder(folderPath)))
+          await moveInto(target, made)
+          await moveInto(item, made)
+          // in the space the new folder stands where the one dropped on was; the other one is in it now
+          const targetModule = space.groups.flatMap((g) => g.modules).find((m) => showsItem(m, target))
+          if (targetModule) {
+            const folderModule = { ...newModule({ kind: 'folder', path: made }), w: Math.max(targetModule.w, 2) }
+            change({
+              ...space,
+              groups: space.groups.map((g) => ({
+                ...g,
+                modules: g.modules.flatMap((m) => (m.id === targetModule.id ? [folderModule] : showsItem(m, item) ? [] : [m]))
+              }))
+            })
+          }
+          notify(`Put both into “${made.split('/').at(-1)}”; rename it in the sidebar`)
+          return made
+        } catch (e) {
+          notify(e instanceof Error ? e.message : String(e), 'error')
+          return null
+        }
+      }
+    )
+  }
+  const context = useContextMenu()
+  const rowKey = (n: ContentNode): string => (n.kind === 'deck' ? `on:d${n.deck.id}` : `in:${n.entry.path}`)
+  const newMenu = (where: string): MenuItem[] => [
+    ['New deck', () => setCreating({ folder: where, kind: 'deck', name: '' })],
+    ['New folder', () => setCreating({ folder: where, kind: 'folder', name: '' })],
+    ['New note', () => setCreating({ folder: where, kind: 'note', name: '' })]
+  ]
+
+  /** A deck, folder or note being named, to be made inside a folder of the space. */
+  const [creating, setCreatingState] = useState<{ folder: string; kind: 'deck' | 'folder' | 'note'; name: string; x: number; y: number } | null>(null)
+  /** Where the pointer last was when a menu opened: the name is asked for there. */
+  const point = useRef({ x: 0, y: 0 })
+  const notePoint = (e: { clientX: number; clientY: number }): void => {
+    point.current = { x: e.clientX, y: e.clientY }
+  }
+  const setCreating = (next: { folder: string; kind: 'deck' | 'folder' | 'note'; name: string } | null): void =>
+    setCreatingState(next && { ...next, ...point.current })
+  /** Makes a deck, folder or note in `inFolder`; undoing it takes it away again while nothing was put into it. */
+  const makeThing = async (kind: 'deck' | 'folder' | 'note', name: string, inFolder: string, also: (step: () => Promise<void>) => void): Promise<SpaceModuleKind> => {
+    if (kind === 'deck') {
+      const deck = await window.api.createDeck(name, null)
+      also(() => unmade(() => removeMadeDeck(deck.id)))
+      await window.api.moveDeckToFolder(deck.id, inFolder)
+      onCardsChanged()
+      return { kind: 'deck', deckId: deck.id }
+    }
+    const path = kind === 'folder' ? await window.api.createNoteFolder(inFolder, name) : await window.api.createNote(inFolder, name)
+    also(() => unmade(() => (kind === 'folder' ? removeMadeFolder(path) : removeMadeNote(path))))
+    notesChanged()
+    return { kind, path }
+  }
+  const createIn = async ({ folder: inFolder, kind, name }: { folder: string; kind: 'deck' | 'folder' | 'note'; name: string }): Promise<void> => {
+    if (!name.trim()) return
+    await asOneStep(
+      (made) => (made ? `Made the ${kind} “${name.trim()}”` : null),
+      async (also) => {
+        try {
+          await makeThing(kind, name.trim(), inFolder, also)
+          setCreating(null)
+          return true
+        } catch (e) {
+          notify(e instanceof Error ? e.message : String(e), 'error')
+          return false
+        }
+      }
+    )
+  }
+
+  /** Makes a folder, a deck or a note in the space's folder, and a module for it. */
+  const make = async (kind: 'folder' | 'deck' | 'note', name: string, group?: string): Promise<void> => {
+    await asOneStep(
+      (made) => (made ? `Made the ${kind} “${name}”` : null),
+      async (also) => {
+        try {
+          add(await makeThing(kind, name, folder, also), group)
+          return true
+        } catch (e) {
+          notify(e instanceof Error ? e.message : String(e), 'error')
+          return false
+        }
+      }
+    )
+  }
+
+  const newNote = async (group?: string): Promise<void> => {
+    const taken = new Set(nodes.filter((n) => n.kind === 'note').map((n) => n.entry.name.toLowerCase()))
+    let title = 'New note'
+    for (let n = 2; taken.has(title.toLowerCase()); n++) title = `New note ${n}`
+    await make('note', title, group)
+  }
+
+  /** Copies chosen files (slides, PDFs, …) into the space's folder and adds a module for each. */
+  const addFiles = async (group?: string): Promise<void> => {
+    try {
+      const paths = await window.api.addNoteFiles(folder)
+      if (!paths.length) return
+      setFilesVersion((v) => v + 1)
+      await asOneStep(
+        () => (paths.length === 1 ? `Added “${nameOf(paths[0])}”` : `Added ${paths.length} files`),
+        (also) => {
+          also(() => unmade(() => removeCopies(paths)))
+          insertModules(
+            paths.map((path) => newModule({ kind: 'file', path })),
+            { group }
+          )
+        }
+      )
+      setFiles((now) => [...(now ?? []), ...paths])
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+
+  /** A button to study a deck or a folder's decks, when something is due. */
+  const studyButton = (n: ContentNode, size: 'icon-xs' | 'icon-sm' = 'icon-xs'): ReactNode => {
+    if (n.kind !== 'deck' && n.kind !== 'folder') return <span />
+    const list = n.kind === 'deck' ? [n.deck] : decksBelow(n.children)
+    const due = list.reduce((sum, d) => sum + d.counts.new + d.counts.learning + d.counts.review, 0)
+    if (!due) return <span />
+    const label = `Study ${n.kind === 'deck' ? n.deck.name : n.entry.name} (${due})`
+    return (
+      <Button
+        variant="ghost"
+        size={size}
+        className={styles.study}
+        aria-label={label}
+        title={label}
+        onClick={() => (n.kind === 'deck' ? onStudyDeck(n.deck.id) : onStudyFolder(n.entry.path, list.map((d) => d.id)))}
+      >
+        <GraduationCap />
+      </Button>
+    )
+  }
+
+  /** Files dragged in from the computer: written into the space's folder, each a module of the group it landed on. */
+  const [dropping, setDropping] = useState(false)
+  const carriesFiles = (e: DragEvent): boolean => !dragged && [...e.dataTransfer.types].includes('Files')
+  /**
+   * Where a drop at the pointer goes: into the folder under it, or into the group under it, before the module the
+   * pointer is ahead of (left of the middle of a module in its row, or above a row), else at the group's end.
+   */
+  const dropPlace = (target: HTMLElement, x: number, y: number): { into?: string; group?: string; before?: string } => {
+    const into = target.closest<HTMLElement>('[data-folder]')?.dataset.folder
+    if (into !== undefined) return { into }
+    const groupEl = target.closest<HTMLElement>('[data-group]')
+    const group = groupEl?.dataset.group
+    if (!groupEl || !group || group === UNSORTED) return {}
+    for (const el of groupEl.querySelectorAll<HTMLElement>('[data-module]')) {
+      const box = el.getBoundingClientRect()
+      if (y < box.top || (y <= box.bottom && x < box.left + box.width / 2)) return { group, before: el.dataset.module }
+    }
+    return { group }
+  }
+  /** Where dropped files would go, shown while they are dragged over the space. */
+  const [filesAt, setFilesAt] = useState<{ group?: string; before?: string } | null>(null)
+  // whichever way a drag ends (dropped anywhere, cancelled, left the window), its marks go
+  useEffect(() => {
+    const clear = (): void => {
+      setFilesAt(null)
+      setDropping(false)
+      setOver(null)
+      setLifted(null)
+    }
+    window.addEventListener('dragend', clear, true)
+    window.addEventListener('drop', clear, true)
+    return () => {
+      window.removeEventListener('dragend', clear, true)
+      window.removeEventListener('drop', clear, true)
+    }
+  }, [])
+
+  /** Writes a dropped file into a folder of the notes folder; returns its path. */
+  const writeBytes = async (into: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
+    window.api.saveNoteFile(into, name, new Blob([bytes]))
+  const writer: Writer = { createFolder: (parent, name) => window.api.createNoteFolder(parent, name), saveFile: (into, name, file) => window.api.saveNoteFile(into, name, file) }
+  const { copying, start: startCopy } = useCopyProgress()
+  /** Says which files did not come in, after a copy. */
+  const reportFailed = (failed: readonly Failed[]): void => {
+    if (!failed.length) return
+    const first = `${failed[0].name}: ${failed[0].error}`
+    notify(failed.length === 1 ? first : `${plural(failed.length, 'file')} could not be copied, e.g. ${first}`, 'error')
+  }
+  /**
+   * What was dropped from the computer: pictures become image modules, folders come in with all that is in them,
+   * Markdown files become notes, and other files stay files, each in the space's folder and a module of the group.
+   * A bar shows how far the copy is.
+   */
+  const dropFiles = async (
+    dropped: { file: File | null; entry: FileSystemEntry | null }[],
+    place: { group?: string; before?: string; into?: string }
+  ): Promise<void> => {
+    let items: Dropped[]
+    try {
+      items = await readDropped(dropped)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), 'error')
+      return
+    }
+    if (!items.length) return
+    const copy = startCopy(items.length === 1 ? items[0].name : `${items.length} things`, countFiles(items))
+    const failed: Failed[] = []
+    try {
+      // dropped on a folder: everything goes into it, pictures too, and shows there
+      if (place.into !== undefined) {
+        const made: string[] = []
+        for (const item of items) {
+          const path = await writeDropped(item, place.into, writer, copy.step, failed)
+          if (path !== null) made.push(path)
+        }
+        reportFailed(failed)
+        const added = made.length
+        if (!added) return
+        await asOneStep(
+          () => `Put ${added === 1 ? `“${nameOf(made[0])}”` : `${added} things`} into “${nameOf(place.into!)}”`,
+          (also) => also(() => unmade(() => removeCopies(made)))
+        )
+        setFilesVersion((v) => v + 1)
+        notesChanged()
+        if (!failed.length) notify(`Put ${added === 1 ? 'it' : `${added} things`} into “${nameOf(place.into)}”`)
+        return
+      }
+      const modules: SpaceModule[] = []
+      const copied: string[] = []
+      for (const item of items) {
+        if (item.kind === 'file' && item.file.type.startsWith('image/')) {
+          try {
+            const image = await shrinkImage(await readImage(item.file), 2400)
+            modules.push(newModule({ kind: 'image', image: await window.api.saveImage(image.name, image.data), size: 'medium' }))
+          } catch (e) {
+            failed.push({ name: item.name, error: e instanceof Error ? e.message : String(e) })
+          }
+          copy.step(1)
+          continue
+        }
+        const path = await writeDropped(item, folder, writer, copy.step, failed)
+        if (path === null) continue
+        copied.push(path)
+        const kind = item.kind === 'folder' ? 'folder' : path.toLowerCase().endsWith('.md') ? 'note' : 'file'
+        modules.push(newModule({ kind, path }))
+      }
+      reportFailed(failed)
+      if (!modules.length) return
+      setFilesVersion((v) => v + 1)
+      notesChanged()
+      await asOneStep(
+        () => (items.length === 1 ? `Added “${items[0].name}”` : `Added ${items.length} things`),
+        (also) => {
+          if (copied.length) also(() => unmade(() => removeCopies(copied)))
+          insertModules(modules, place)
+        }
+      )
+      if (!failed.length) notify(modules.length === 1 ? `Added it to the space` : `Added ${modules.length} things to the space`)
+    } finally {
+      copy.end()
+    }
+  }
+
+  const dropProps = (target: SpaceModule, group: string) => ({
+    onDragOver: (e: DragEvent<HTMLElement>): void => {
+      if (!dragged || dragged === target.id || group === UNSORTED) return
+      e.preventDefault()
+      const box = e.currentTarget.getBoundingClientRect()
+      const after = target.w < 4 ? e.clientX > box.left + box.width / 2 : e.clientY > box.top + box.height / 2
+      if (drop?.id !== target.id || drop.after !== after) setDrop({ id: target.id, after })
+    },
+    onDrop: (e: DragEvent): void => {
+      e.preventDefault()
+      if (dragged && drop) change(moveModule(known.current, dragged, { group, [drop.after ? 'after' : 'before']: drop.id }))
+      endDrag()
+    }
+  })
+  const groupDropProps = (group: string) => ({
+    onDragOver: (e: DragEvent<HTMLElement>): void => {
+      if (!dragged || group === UNSORTED || e.target !== e.currentTarget) return
+      e.preventDefault()
+    },
+    onDrop: (e: DragEvent): void => {
+      if (!dragged || e.target !== e.currentTarget) return
+      e.preventDefault()
+      change(moveModule(known.current, dragged, { group }))
+      endDrag()
+    }
+  })
+  const endDrag = (): void => {
+    setDragged(null)
+    setDrop(null)
+  }
+
+  /** What a module of a deck, note, file or folder can do with things dragged around the space. */
+  const moduleMoves = (m: SpaceModule) => {
+    const classes = (key: string): string => [over === key ? styles.over : '', lifted === m.id ? styles.lifted : ''].join(' ')
+    if (m.kind === 'deck') {
+      const where = decks.find((d) => d.id === m.deckId)?.folderPath ?? folder
+      return { className: classes(`on:d${m.deckId}`), ...carry({ kind: 'deck', id: m.deckId }), ...landing(`on:d${m.deckId}`, (item) => combine(item, { kind: 'deck', id: m.deckId }, where)) }
+    }
+    if (m.kind === 'note' || m.kind === 'file') {
+      const target: Carried = { kind: m.kind, path: m.path }
+      return { className: classes(`on:${m.path}`), ...carry(target), ...landing(`on:${m.path}`, (item) => combine(item, target, parentPath(m.path))) }
+    }
+    // a folder module takes what is dropped on it, header too
+    if (m.kind === 'folder') return { className: classes(`in:${m.path}`), ...carry({ kind: 'folder', path: m.path }), ...landing(`in:${m.path}`, (item) => moveInto(item, m.path)) }
+    // a picture of the space: carried, or dropped on, it becomes a file in the folder it goes into
+    if (m.kind === 'image' && m.image) {
+      const picture: Carried = { kind: 'image', id: m.id, image: m.image }
+      return { className: classes(`on:${m.id}`), ...carry(picture), ...landing(`on:${m.id}`, (item) => combine(item, picture, folder)) }
+    }
+    return { className: '' }
+  }
+
+  /** The right-click menu of a module, its heading too: what it is about can be opened, and deleted or taken out. */
+  const moduleMenu = (m: SpaceModule): MenuItem[] => {
+    const takeOut: MenuItem = [`Remove “${titleOf(m)}” from the space…`, () => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) }), true]
+    switch (m.kind) {
+      case 'note':
+        return [['Open', () => onOpenNote(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], ['Save a copy…', () => saveCopy(m.path)], trashItem(m.path, 'note')]
+      case 'file':
+        return fileMenu(m.path)
+      case 'folder':
+        return [['Open', () => onOpenFolder(m.path)], ...folderMenu(m.path)]
+      case 'deck': {
+        const deck = decks.find((d) => d.id === m.deckId)
+        return deck
+          ? [
+              ['Open', () => onOpenDeck(deck.id)],
+              ['Study', () => onStudy(deck.id)],
+              ['Share as deck file (.bsdeck)…', () => onShareDeck(deck)],
+              ['Remove from the space', () => removeModule(m.id)],
+              ['Delete deck…', () => onDeleteDeck(deck), true]
+            ]
+          : [takeOut]
+      }
+      default:
+        return [takeOut]
+    }
+  }
+
+  /** The folders folded open inside folder modules. */
+  // kept in the settings, so a space opens as it was left
+  const [openFolderList, setOpenFolders] = useSetting('spaceOpenFolders', (stored: unknown): string[] =>
+    Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
+  )
+  const openFolders = new Set(openFolderList)
+  const toggleFolder = (path: string): void => setOpenFolders((now) => (now.includes(path) ? now.filter((p) => p !== path) : [...now, path]))
+  /** The decks, folders, notes and files of a folder in a folder module; folders fold open in place. */
+  const folderList = (list: readonly ContentNode[], inPath: string): ReactNode => (
+    <>
+              {list.filter((n) => n.kind === 'deck' || !isLeaving(n.entry.path)).map((n) =>
+                n.kind === 'pdf' || n.kind === 'file' ? null : n.kind === 'note' ? (
+                  <li key={n.entry.path}>
+                    <div
+                      className={`${styles.folderRow} ${over === `on:${n.entry.path}` ? styles.over : ''}`}
+                      {...carry({ kind: 'note', path: n.entry.path })}
+                      onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(n.entry.path)], trashItem(n.entry.path, 'note')])}
+                      {...landing(`on:${n.entry.path}`, (item) => combine(item, { kind: 'note', path: n.entry.path }, inPath))}
+                    >
+                      <span />
+                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={n.entry.path} onClick={() => onOpenNote(n.entry.path)}>
+                        <FileText /> <span>{n.entry.name}</span>
+                      </Button>
+                    </div>
+                  </li>
+                ) : (
+                  <li key={n.kind === 'deck' ? `d${n.deck.id}` : n.entry.path}>
+                    <div
+                      className={`${styles.folderRow} ${over === rowKey(n) ? styles.over : ''}`}
+                      data-folder={n.kind === 'folder' ? n.entry.path : undefined}
+                      {...carry(n.kind === 'deck' ? { kind: 'deck', id: n.deck.id } : { kind: 'folder', path: n.entry.path })}
+                      onContextMenu={(e) => {
+                        notePoint(e)
+                        context.show(
+                          e,
+                          n.kind === 'deck'
+                            ? [
+                                ['Open', () => onOpenDeck(n.deck.id)],
+                                ['Study', () => onStudy(n.deck.id)],
+                                ['Share as deck file (.bsdeck)…', () => onShareDeck(n.deck)],
+                                ['Delete deck…', () => onDeleteDeck(n.deck), true]
+                              ]
+                            : folderMenu(n.entry.path)
+                        )
+                      }}
+                      {...(n.kind === 'deck'
+                        ? landing(rowKey(n), (item) => combine(item, { kind: 'deck', id: n.deck.id }, inPath))
+                        : landing(rowKey(n), (item) => moveInto(item, n.entry.path)))}
+                    >
+                    {n.kind === 'deck' ? (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-expanded={openDecks.has(n.deck.id)}
+                        aria-label={openDecks.has(n.deck.id) ? `Hide the cards of ${n.deck.name}` : `Show the cards of ${n.deck.name}`}
+                        onClick={() => toggleDeck(n.deck.id)}
+                      >
+                        <ChevronRight className={openDecks.has(n.deck.id) ? styles.open : ''} />
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-expanded={openFolders.has(n.entry.path)}
+                        aria-label={openFolders.has(n.entry.path) ? `Fold ${n.entry.name}` : `Unfold ${n.entry.name}`}
+                        onClick={() => toggleFolder(n.entry.path)}
+                      >
+                        <ChevronRight className={openFolders.has(n.entry.path) ? styles.open : ''} />
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className={styles.folderDeck}
+                      title={n.kind === 'deck' ? n.deck.name : n.entry.path}
+                      onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : toggleFolder(n.entry.path))}
+                    >
+                      {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SpaceIcon path={n.entry.path} /> : <Folder />}
+                      <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
+                    </Button>
+                    {studyButton(n)}
+                    </div>
+                    {n.kind === 'deck' && openDecks.has(n.deck.id) && (
+                      <DeckCards deck={n.deck} decks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
+                    )}
+                    {n.kind === 'folder' && openFolders.has(n.entry.path) && <ul className={`${styles.folderDecks} ${styles.nested}`}>{folderList(n.children, n.entry.path)}</ul>}
+                  </li>
+                )
+              )}
+              {files
+                .filter((path) => parentPath(path) === inPath && !isLeaving(path))
+                .map((path) => (
+                  <li key={path}>
+                    <div
+                      className={`${styles.folderRow} ${over === `on:${path}` ? styles.over : ''}`}
+                      {...carry({ kind: 'file', path })}
+                      {...landing(`on:${path}`, (item) => combine(item, { kind: 'file', path }, inPath))}
+                      onContextMenu={(e) => {
+                        notePoint(e)
+                        context.show(e, fileMenu(path))
+                      }}
+                    >
+                      <span />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className={styles.folderDeck}
+                        title={isPdfPath(path) && onOpenPdf ? `${nameOf(path)}: click to open PDF` : `${nameOf(path)}: double-click to open`}
+                        onClick={() => (isPicture(path) ? setViewing(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : undefined)}
+                        onDoubleClick={() => (isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))}
+                      >
+                        <FileIcon path={path} className={styles.rowFileIcon} /> <span>{path.split('/').at(-1)}</span>
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+    </>
+  )
+
+  /** Moves a note, file or folder to the Trash and takes its modules out of the space; decks in it stay. */
+  /**
+   * Moves a note, file or folder to the Trash and takes its modules out of the space, as one step of the undo
+   * history: undo puts it back out of the Trash with its decks and modules where the system said where it went
+   * (macOS and Linux), and on Windows stops there, saying that it is in the Trash, rather than take back something older.
+   */
+  const trash = async (path: string): Promise<void> => {
+    setLeaving((now) => [...now, path])
+    const name = path.split('/').at(-1) ?? path
+    const decksInside = decks.flatMap((d) => (typeof d.folderPath === 'string' && isWithin(d.folderPath, path) ? [{ id: d.id, folder: d.folderPath }] : []))
+    try {
+      await asOneStep(
+        () => `Moved “${name}” to the Trash`,
+        async (also) => {
+          const token = await window.api.deleteNote(path)
+          also(async () => {
+            if (typeof token !== 'number') throw new Error(`“${name}” is in the Trash: put it back from there`)
+            await window.api.restoreNote(token)
+            for (const deck of decksInside) await window.api.moveDeckToFolder(deck.id, deck.folder)
+            setLeaving((now) => now.filter((gone) => gone !== path))
+            moved()
+          })
+          const now = known.current
+          change({ ...now, groups: now.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !('path' in m) || !isWithin(m.path, path)) })) })
+          onMoved(path, null)
+          moved()
+          notify(`Moved “${name}” to the Trash`)
+        }
+      )
+    } catch (e) {
+      setLeaving((now) => now.filter((gone) => gone !== path))
+      notify(e instanceof Error ? e.message : String(e), 'error')
+    }
+  }
+  const trashItem = (path: string, kind: 'note' | 'file' | 'folder'): MenuItem => [`Delete ${kind}…`, () => setTrashing({ path, kind }), true]
+
+  /** A picture file shown large, by its path. */
+  const [viewing, setViewing] = useState<string | null>(null)
+  const isPicture = (path: string): boolean => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(path)
+
+  const opener = useOpener((message) => notify(message, 'error'))
+  /** A file or folder whose "Open with" menu was asked for from a right-click menu, where the pointer was. */
+  const [openingWith, setOpeningWith] = useState<{ path: string; folder: boolean; x: number; y: number } | null>(null)
+  const openWithItem = (path: string, folder: boolean): MenuItem => ['Open with…', () => setOpeningWith({ path, folder, ...point.current })]
+  /** Copies a file or folder out of the app, into a folder the user picks. */
+  const saveCopy = (path: string): void =>
+    void window.api.saveNoteCopy(path).then(
+      (saved) => saved && notify(`Saved a copy of “${nameOf(path)}” in “${saved.split(/[/\\]/).at(-2) ?? ''}”`),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+    )
+  const openFile = (path: string): void => (isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))
+  const fileMenu = (path: string): MenuItem[] => [
+    ['Open', () => openFile(path)],
+    openWithItem(path, false),
+    ['Show in folder', () => void window.api.revealNote(path)],
+    ['Save a copy…', () => saveCopy(path)],
+    trashItem(path, 'file')
+  ]
+  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Save a copy…', () => saveCopy(path)], ...newMenu(path), trashItem(path, 'folder')]
+
+  const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
+  const titleOf = (m: SpaceModule): string => {
+    switch (m.kind) {
+      case 'deck':
+        return decks.find((d) => d.id === m.deckId)?.name ?? 'Deck'
+      case 'folder':
+      case 'note':
+      case 'file':
+        return nameOf(m.path)
+      case 'text':
+        return 'Text'
+      case 'image':
+        return 'Image'
+      case 'todo':
+        return m.title || 'To-do list'
+      case 'stats':
+        return 'Statistics'
+      case 'tiles':
+        return 'Numbers'
+      case 'counts':
+        return 'Today'
+      case 'progress':
+        return 'Progress'
+      case 'study':
+        return 'Study'
+      case 'forget':
+        return 'Forget & relearn'
+      case 'heatmap':
+        return 'Activity'
+      case 'plugin':
+        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in block'
+    }
+  }
+
+  /** Opens or closes a folder module: its stored fold, or that of a module the space does not keep yet. */
+  const isLoose = (m: SpaceModule): boolean => m.id.startsWith(`${UNSORTED}:`)
+  const foldModule = (m: SpaceModule, collapsed: boolean): void =>
+    isLoose(m) ? foldLoose(m.id.slice(UNSORTED.length + 1), collapsed) : changeModule(m.id, { collapsed })
+
+  const body = (m: SpaceModule, group: SpaceGroup): ReactNode => {
+    switch (m.kind) {
+      case 'deck': {
+        const deck = decks.find((d) => d.id === m.deckId)
+        return deck ? (
+          <DeckTile
+            deck={deck}
+            decks={decks}
+            onOpen={onOpenDeck}
+            onStudy={onStudy}
+            onContextMenu={(e) =>
+              context.show(e, [
+                ['Open', () => onOpenDeck(deck.id)],
+                ['Study', () => onStudy(deck.id)],
+                ['Share as deck file (.bsdeck)…', () => onShareDeck(deck)],
+                ['Remove from the space', () => removeModule(m.id)],
+                ['Delete deck…', () => onDeleteDeck(deck), true]
+              ])
+            }
+          />
+        ) : (
+          null
+        )
+      }
+      case 'folder': {
+        const here = m.path
+        const inner = findFolderNode(nodes, here)
+        if (!inner) return null
+        return (
+          <div
+            className={`${styles.folder} ${over === `in:${here}` ? styles.over : ''}`}
+            data-folder={here}
+            {...landing(`in:${here}`, (item) => moveInto(item, here))}
+            onContextMenu={(e) => {
+              notePoint(e)
+              context.show(e, folderMenu(here))
+            }}
+          >
+            {!isLoose(m) && (
+              <div className={`${styles.folderTitle} ${editing ? styles.toolsOnly : ''}`}>
+                {!editing && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-expanded={!m.collapsed}
+                      aria-label={m.collapsed ? `Open ${inner.entry.name}` : `Close ${inner.entry.name}`}
+                      title={m.collapsed ? 'Open the folder here' : 'Close the folder'}
+                      onClick={() => foldModule(m, !m.collapsed)}
+                    >
+                      <ChevronRight className={m.collapsed ? '' : styles.open} />
+                    </Button>
+                    <button type="button" className={styles.folderName} title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
+                      {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />}
+                      <span>{inner.entry.name}</span>
+                    </button>
+                  </>
+                )}
+                <span className={styles.folderActions}>
+                  {studyButton(inner, 'icon-sm')}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`New in ${inner.entry.name}`} title="New deck, folder or note in it" onPointerDown={notePoint}>
+                        <Plus />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    {/* the name is asked for in a popover, which keeps the focus */}
+                    <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'deck', name: '' })}>
+                        <Layers /> New deck
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'folder', name: '' })}>
+                        <Folder /> New folder
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'note', name: '' })}>
+                        <FileText /> New note
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <OpenWithMenu path={here} folder opener={opener}>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Open ${inner.entry.name} with`}
+                      title={`Open in ${opener.chosen(here, true)?.name ?? FILE_MANAGER} or another app`}
+                    >
+                      <ExternalLink />
+                    </Button>
+                  </OpenWithMenu>
+                </span>
+              </div>
+            )}
+            {(editing || isLoose(m) || !m.collapsed) && <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>}
+          </div>
+        )
+      }
+      case 'file':
+        return files.includes(m.path) ? (
+          <div
+            className={styles.file}
+            role="button"
+            tabIndex={0}
+            title={isPdfPath(m.path) && onOpenPdf ? `${m.path.split('/').at(-1)}: click to open PDF` : `${m.path.split('/').at(-1)}: double-click to open`}
+            onClick={() => (isPicture(m.path) ? setViewing(m.path) : isPdfPath(m.path) && onOpenPdf ? onOpenPdf(m.path) : undefined)}
+            onDoubleClick={() => openFile(m.path)}
+            onKeyDown={(e) => e.key === 'Enter' && openFile(m.path)}
+            onContextMenu={(e) => {
+              notePoint(e)
+              context.show(e, fileMenu(m.path))
+            }}
+          >
+            <FileIcon path={m.path} className={styles.fileIcon} />
+            <span className={styles.fileName}>{m.path.split('/').at(-1)}</span>
+          </div>
+        ) : null
+      case 'note':
+        return (
+          <div
+            className={styles.note}
+            role="button"
+            tabIndex={0}
+            onClick={() => onOpenNote(m.path)}
+            onKeyDown={(e) => e.key === 'Enter' && onOpenNote(m.path)}
+            onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(m.path)], trashItem(m.path, 'note')])}
+          >
+            <NotePreview path={m.path} />
+          </div>
+        )
+      case 'text':
+        return editing ? (
+          <FieldInput label="Text" value={m.html} onChange={(html) => changeModule(m.id, { html })} notify={notify} />
+        ) : (
+          <div className="block-text">
+            <CardHtml content={m.html} side="back" />
+          </div>
+        )
+      case 'image':
+        return <ImageBlock image={m.image} size={m.size} editing={editing} notify={notify} onChange={(patch) => changeModule(m.id, patch)} />
+      case 'todo':
+        return <TodoList module={m} editing={editing} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
+      case 'stats':
+        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+      case 'tiles':
+        return <StatTiles nodes={nodes} />
+      case 'counts':
+        return <StatCounts nodes={nodes} celebrate={defaults.playful} />
+      case 'progress':
+        return <StatBar nodes={nodes} />
+      case 'study':
+      case 'forget': {
+        const list = decksOfGroup(group, nodes, decks)
+        const due = list.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+        const started = list.reduce((n, d) => n + d.total - d.progress.new, 0)
+        return m.kind === 'study' ? (
+          <Button disabled={due === 0} onClick={() => onStudyAll(list.map((d) => d.id))} title={`Study the cards due in the decks of ${group.title || 'this group'}`}>
+            <GraduationCap /> Study{due > 0 ? ` (${due})` : ''}
+          </Button>
+        ) : (
+          <Button variant="outline" disabled={started === 0} onClick={() => setForgetting({ decks: list, what: group.title || 'this group' })} title={`Make all cards of the decks of ${group.title || 'this group'} new again`}>
+            <RotateCcw /> Forget & relearn…
+          </Button>
+        )
+      }
+      case 'heatmap':
+        return <Heatmap deckId={null} version={version} notify={notify} />
+      case 'plugin':
+        return pluginBlocks.some((b) => b.pluginId === m.pluginId && b.id === m.blockId) ? (
+          <PluginBlock pluginId={m.pluginId} blockId={m.blockId} deck={null} />
+        ) : (
+          <p className="muted small">Its plug-in is off. The block comes back when it is on.</p>
+        )
+    }
+  }
+
+  return (
+    <div
+      className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
+      onContextMenu={(e) => {
+        if (editing || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
+        notePoint(e)
+        context.show(e, newMenu(folder))
+      }}
+      onDragOver={(e) => {
+        const files = carriesFiles(e)
+        if (!files && !carrying(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = files ? 'copy' : 'move'
+        if (files) setDropping(true)
+        const place = dropPlace(e.target as HTMLElement, e.clientX, e.clientY)
+        const next = place.into !== undefined || !place.group ? null : { group: place.group, before: place.before }
+        if (next?.group !== filesAt?.group || next?.before !== filesAt?.before) setFilesAt(next)
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return
+        setDropping(false)
+        setFilesAt(null)
+      }}
+      onDrop={(e) => {
+        if (carrying(e)) {
+          e.preventDefault()
+          setFilesAt(null)
+          const place = dropPlace(e.target as HTMLElement, e.clientX, e.clientY)
+          if (place.into === undefined) void placeInSpace(JSON.parse(e.dataTransfer.getData(CARRY)) as Carried, place)
+          return
+        }
+        if (!carriesFiles(e)) return
+        e.preventDefault()
+        setDropping(false)
+        setFilesAt(null)
+        const place = dropPlace(e.target as HTMLElement, e.clientX, e.clientY)
+        // the entries can only be read while the drop is handled
+        const dropped = [...e.dataTransfer.items]
+          .filter((item) => item.kind === 'file')
+          .map((item) => ({ file: item.getAsFile(), entry: item.webkitGetAsEntry() }))
+        void dropFiles(dropped.length ? dropped : [...e.dataTransfer.files].map((file) => ({ file, entry: null })), place)
+      }}
+    >
+      {dropping && <p className={styles.dropHint}>Drop to put it into this space</p>}
+      {copying && <CopyProgress copying={copying} />}
+      {context.menu}
+      <div className={styles.toolbar} role="toolbar" aria-label={`Space of ${name}`}>
+        <Button size="sm" disabled={due === 0} onClick={() => onStudyAll(allDecks.map((d) => d.id))} title="Study the cards due in all decks of this space">
+          <GraduationCap /> Study{due > 0 ? ` (${due})` : ''}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => openAdd()}>
+          <Plus /> Add
+        </Button>
+        {editing && (
+          <Button size="sm" variant="outline" onClick={() => setGroups((all) => [...all, newGroup('New group')])}>
+            <Plus /> Group
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={() => setSettings(true)}>
+          <Settings2 /> Space settings
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!latestChange}
+          title={latestChange ? `Undo: ${latestChange.label} (${acceleratorLabel(undoShortcut, isMac)})` : 'Nothing to undo'}
+          onClick={() => void undoLatest(notify)}
+        >
+          <Undo2 /> Undo
+        </Button>
+        <span className={styles.spacer} />
+        {cards > 1 && (
+          <Button size="sm" variant="outline" onClick={() => onGraph(allDecks.map((d) => d.id))} title="See which cards of the space are alike, grouped into topics">
+            <Network /> Graph
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          aria-pressed={favorite}
+          className={favorite ? styles.starred : ''}
+          title={favorite ? 'Remove from the favorites' : 'Keep at the top of the sidebar and the start page'}
+          onClick={() => onFavorite(!favorite)}
+        >
+          <Star /> {favorite ? 'Favorite' : 'Add to favorites'}
+        </Button>
+        {editing ? (
+          <Button size="sm" onClick={() => setEditing(false)}>
+            <Check /> Done
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            <Pencil /> Edit space
+          </Button>
+        )}
+      </div>
+
+
+      {groups.length === 0 && <p className={styles.empty}>An empty space. Choose “Edit space” to add groups and modules.</p>}
+
+      {groups.map((group, index) => {
+        const stored = group.id !== UNSORTED
+        return (
+          <Collapsible
+            key={group.id}
+            open={!group.collapsed}
+            onOpenChange={(open) => (stored ? changeGroup(group.id, { collapsed: !open }) : foldLoose(looseGroupKey, !open))}
+            className={styles.group}
+            data-group={group.id}
+          >
+            <div
+              className={styles.groupHead}
+              onContextMenu={(e) => {
+                if (!stored) return
+                notePoint(e)
+                context.show(e, [
+                  ['Add to this group…', () => openAdd(group.id)],
+                  [`Delete the group “${group.title || 'Untitled group'}”…`, () => setTrashing({ kind: 'group', id: group.id, title: group.title || 'Untitled group' }), true]
+                ])
+              }}
+            >
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label={group.collapsed ? `Expand ${group.title}` : `Collapse ${group.title}`}>
+                  <ChevronRight className={group.collapsed ? '' : styles.open} />
+                </Button>
+              </CollapsibleTrigger>
+              {editing && stored ? (
+                <Input
+                  className={styles.groupTitle}
+                  value={group.title}
+                  aria-label="Group heading"
+                  onChange={(e) => changeGroup(group.id, { title: e.target.value })}
+                  // a file or a module dragged over the heading is not typed into it
+                  onDrop={(e) => e.preventDefault()}
+                />
+              ) : (
+                <h2 className={styles.groupName}>{group.title || 'Untitled group'}</h2>
+              )}
+              <span className="muted small">{group.modules.length || ''}</span>
+              <span className={styles.spacer} />
+              {editing && stored && (
+                <>
+                  <Button variant="ghost" size="icon-sm" aria-label={`Add to ${group.title}`} onClick={() => openAdd(group.id)}>
+                    <Plus />
+                  </Button>
+                  <Button variant="ghost" size="icon-sm" aria-label={`Move ${group.title} up`} disabled={index === 0} onClick={() => moveGroup(group.id, -1)}>
+                    <ArrowUp />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Move ${group.title} down`}
+                    disabled={index === space.groups.length - 1}
+                    onClick={() => moveGroup(group.id, 1)}
+                  >
+                    <ArrowDown />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Delete the group ${group.title}`}
+                    title="Delete the group; its decks, folders and notes stay in the space"
+                    onClick={() => setGroups((all) => all.filter((g) => g.id !== group.id))}
+                  >
+                    <Trash2 />
+                  </Button>
+                </>
+              )}
+            </div>
+            <CollapsibleContent>
+              <div className={`dash-grid ${editing ? 'editing' : ''} ${styles.grid}`} {...(editing && stored ? groupDropProps(group.id) : {})}>
+                {group.modules.length === 0 && editing && <p className={styles.dropHere}>Drag modules here, or add one with +.</p>}
+                {group.modules.filter(present).map((m) => {
+                  // a folder keeps its own fold, in its heading
+                  const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.kind === 'folder' && stored ? false : m.collapsed, hidden: false }
+                  return (
+                    <div
+                      key={m.id}
+                      ref={fitRows}
+                      data-module={m.id}
+                      {...(editing ? {} : moduleMoves(m))}
+                      className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : '', editing ? '' : moduleMoves(m).className].join(' ')}
+                      onContextMenu={(e) => {
+                        if (editing) return
+                        notePoint(e)
+                        context.show(e, stored ? moduleMenu(m) : moduleMenu(m).filter(([label]) => !label.startsWith('Remove')))
+                      }}
+                    >
+                      <DashboardBlock
+                        block={block}
+                        title={titleOf(m)}
+                        extra={
+                          !stored && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="outline" size="xs">
+                                  Sort into…
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                {space.groups.map((g) => (
+                                  <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>
+                                    {g.title || 'Untitled group'}
+                                  </DropdownMenuItem>
+                                ))}
+                                <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )
+                        }
+                        headless={stored && (m.kind === 'text' || m.kind === 'folder')}
+                        bare={stored && (m.kind === 'image' || m.kind === 'deck' || m.kind === 'file' || m.kind === 'study' || m.kind === 'forget')}
+                        editing={editing && stored}
+                        dragging={dragged === m.id}
+                        drop={
+                          drop?.id === m.id
+                            ? drop.after
+                              ? 'after'
+                              : 'before'
+                            : filesAt?.group === group.id && filesAt.before === m.id
+                              ? 'before'
+                              : filesAt?.group === group.id && !filesAt.before && m.id === group.modules.filter(present).at(-1)?.id
+                                ? 'after'
+                                : null
+                        }
+                        onChange={(patch) =>
+                          stored
+                            ? changeModule(m.id, patch as Partial<SpaceModule>)
+                            : patch.collapsed !== undefined && foldLoose(m.id.slice(UNSORTED.length + 1), patch.collapsed)
+                        }
+                        onRemove={() => removeModule(m.id)}
+                        onDragStart={() => setDragged(m.id)}
+                        onDragEnd={endDrag}
+                        dropProps={dropProps(m, group.id)}
+                      >
+                        {body(m, group)}
+                      </DashboardBlock>
+                    </div>
+                  )
+                })}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        )
+      })}
+
+      {openingWith && (
+        <OpenWithMenu path={openingWith.path} folder={openingWith.folder} opener={opener} open onOpenChange={(open) => !open && setOpeningWith(null)}>
+          <span className={styles.anchor} style={{ left: openingWith.x, top: openingWith.y }} />
+        </OpenWithMenu>
+      )}
+
+      <ImageViewer src={viewing ? noteFileUrl(viewing) : null} title={viewing?.split('/').at(-1) ?? ''} onClose={() => setViewing(null)} />
+
+      <Popover open={creating !== null} onOpenChange={(open) => !open && setCreating(null)}>
+        <PopoverAnchor asChild>
+          <span className={styles.anchor} style={{ left: creating?.x ?? 0, top: creating?.y ?? 0 }} />
+        </PopoverAnchor>
+        <PopoverContent side="bottom" align="start">
+          {creating && (
+            <form
+              className={styles.namePop}
+              onSubmit={(e) => {
+                e.preventDefault()
+                void createIn(creating)
+              }}
+            >
+              <span className="small">
+                New {creating.kind} in “{nameOf(creating.folder)}”
+              </span>
+              <Input
+                autoFocus
+                value={creating.name}
+                placeholder={`Name of the ${creating.kind}`}
+                aria-label={`Name of the new ${creating.kind}`}
+                onChange={(e) => setCreatingState({ ...creating, name: e.target.value })}
+              />
+              <Button type="submit" size="sm" disabled={!creating.name.trim()}>
+                Create
+              </Button>
+            </form>
+          )}
+        </PopoverContent>
+      </Popover>
+
+      <SpaceAddDialog
+        open={adding !== null}
+        groups={space.groups}
+        group={adding?.group ?? ''}
+        fromSpace={loose.map((m) => ({
+          key: m.id,
+          icon: m.kind === 'deck' ? Layers : m.kind === 'folder' ? Folder : m.kind === 'note' ? FileText : Paperclip,
+          title: titleOf(m),
+          description: m.kind === 'deck' ? 'A deck of this space' : m.kind === 'folder' ? 'A folder of this space' : m.kind === 'note' ? 'A note of this space' : 'A file of this space',
+          add: m
+        }))}
+        plugins={pluginBlocks.map((b) => ({
+          key: `${b.pluginId}/${b.id}`,
+          icon: Puzzle,
+          title: b.title,
+          description: 'A block of a plug-in',
+          add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id }
+        }))}
+        onGroup={(group) => setAdding({ group })}
+        onAdd={(element, name) => {
+          const group = adding?.group || undefined
+          setAdding(null)
+          // what was added is arranged right away
+          setEditing(true)
+          if (element.add === 'folder' || element.add === 'deck') void make(element.add, name ?? '', group)
+          else if (element.add === 'note') void newNote(group)
+          else if (element.add === 'files') void addFiles(group)
+          else add(element.add, group)
+        }}
+        onClose={() => setAdding(null)}
+      />
+
+      <Dialog open={trashing !== null} onOpenChange={(open) => !open && setTrashing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {trashing?.kind === 'group'
+                ? `Delete the group “${trashing.title}”?`
+                : trashing?.kind === 'module'
+                ? `Remove “${trashing.title}” from the space?`
+                : `Delete the ${trashing?.kind ?? 'file'} “${trashing && 'path' in trashing ? trashing.path.split('/').at(-1) : ''}”?`}
+            </DialogTitle>
+            <DialogDescription>
+              {trashing?.kind === 'group'
+                ? 'The group and its texts, pictures and lists go; its decks, notes, files and folders stay in the space, under “New in this space”.'
+                : trashing?.kind === 'module'
+                ? 'It is taken out of this space; what it shows stays where it is.'
+                : trashing?.kind === 'folder'
+                  ? 'The folder goes to the Trash with its notes and files. Its decks stay, with their cards, at the top of the sidebar.'
+                  : `The ${trashing?.kind ?? 'file'} goes to the Trash, where you can get it back.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTrashing(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (trashing?.kind === 'group') setGroups((all) => all.filter((g) => g.id !== trashing.id))
+                else if (trashing?.kind === 'module') removeModule(trashing.id)
+                else if (trashing && 'path' in trashing) void trash(trashing.path)
+                setTrashing(null)
+              }}
+            >
+              {trashing?.kind === 'module' ? 'Remove' : 'Delete'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={forgetting !== null} onOpenChange={(open) => !open && setForgetting(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Forget & relearn “{forgetting?.what}”?</DialogTitle>
+            <DialogDescription>
+              All {forgetting?.decks.reduce((n, d) => n + d.total, 0)} cards of its {forgetting?.decks.length} decks start again as new cards. Their review history stays; you can undo this right after.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setForgetting(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                const decksToForget = forgetting?.decks ?? []
+                setForgetting(null)
+                setSettings(false)
+                onForgetAll(decksToForget)
+              }}
+            >
+              Forget & relearn
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <SpaceSettingsDialog
+        open={settings}
+        name={name}
+        space={space}
+        defaults={defaults}
+        cards={cards}
+        due={due}
+        favorite={favorite}
+        onChange={change}
+        onFavorite={onFavorite}
+        onStudy={() => onStudyAll(allDecks.map((d) => d.id))}
+        onGraph={() => onGraph(allDecks.map((d) => d.id))}
+        onForget={() => setForgetting({ decks: allDecks, what: name })}
+        onUnspace={onUnspace}
+        onDelete={onDelete}
+        onClose={() => setSettings(false)}
+      />
+    </div>
+  )
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CardGraph } from '../../shared/api'
-import { keepTopicIds, readMemory } from '../graphMemory'
+import { keepTopicIds, memoryKey, readMemory } from '../graphMemory'
 
 /** A graph whose topics hold these cards (topic ids 0, 1, … in this order), plus loose cards; `groups`: each topic's. */
 function graph(topics: number[][], loose: number[] = [], groups: (number | null)[] = []): CardGraph {
@@ -96,5 +96,14 @@ describe('readMemory', () => {
     expect(readMemory(null)).toBeNull()
     expect(readMemory('x')).toBeNull()
     expect(readMemory({ positions: {} })).toBeNull()
+  })
+})
+
+describe('where a graph is remembered', () => {
+  it('keeps a space apart from its decks and from all decks, whatever order its decks come in', () => {
+    expect(memoryKey(3, 'words')).toBe('3:words')
+    expect(memoryKey(null, 'words')).toBe('all:words')
+    expect(memoryKey([5, 2], 'words')).toBe(memoryKey([2, 5], 'words'))
+    expect(memoryKey([2, 5], 'words')).not.toBe(memoryKey(2, 'words'))
   })
 })
