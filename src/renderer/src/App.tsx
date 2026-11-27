@@ -29,7 +29,7 @@ import { DeckPage } from './views/DeckPage'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { NetworkIcon } from 'lucide-react'
-import { HomeIcon, NoteIcon, StudyIcon } from './components/Icons'
+import { HomeIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
@@ -504,10 +504,7 @@ export function App() {
   else if (route.page === 'spaces') crumbs.push({ label: 'Spaces', icon: <SquareDashedMousePointer size={16} /> })
   else if (route.page === 'note' || route.page === 'pdf' || route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder') {
     const parts = route.path.split('/')
-    crumbs.push(
-      { label: 'Notes', icon: <NoteIcon /> },
-      ...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder')
-    )
+    crumbs.push(...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
     if (route.page === 'note') crumbs.push({ label: noteName(parts.at(-1)!) })
     if (route.page === 'pdf') crumbs.push({ label: pdfName(parts.at(-1)!) })
     if (route.page === 'studyFolder') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
