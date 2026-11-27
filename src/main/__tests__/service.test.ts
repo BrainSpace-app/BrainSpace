@@ -1365,6 +1365,15 @@ describe('shared content folders', () => {
     expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Basics')
   })
 
+  it('points PDF references in cards at a moved PDF', () => {
+    const chip = (path: string) => `<p><span data-pdf-ref="pdf:${path}#page=2">Week 1 · p. 2</span></p>`
+    const card = service.addCard({ deckId: 1, front: 'Q', back: chip('Chemistry/Week 1.pdf'), tags: '' })
+    const other = service.addCard({ deckId: 1, front: 'Q', back: chip('Physics/Week 1.pdf'), tags: '' })
+    service.relocatePdfRefs('Chemistry', 'Archive/Chemistry')
+    expect(service.getCard(card.id)?.back).toBe(chip('Archive/Chemistry/Week 1.pdf'))
+    expect(service.getCard(other.id)?.back).toBe(chip('Physics/Week 1.pdf'))
+  })
+
   it('tracks folder renames and moves, and returns decks to top level after trashing a folder', () => {
     const deck = service.createDeck('Bonding', null)
     service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
@@ -1471,6 +1480,26 @@ describe('subdecks become folders', () => {
   })
 })
 
+describe('the deck list', () => {
+  it('counts the cards of a deck with its subdecks by progress, in one pass over the cards', () => {
+    const parent = service.createDeck('Parent', null).id
+    const child = service.createDeck('Child', parent).id
+    const other = service.createDeck('Other', null).id
+    for (const deckId of [parent, child, child, other]) service.addCard({ deckId, front: `c${deckId}${Math.random()}`, back: 'x', tags: '' })
+    const [first, second] = service.searchCards('', child, 5)
+    service.answer(first.id, 3)
+    service.setSuspended([second.id], true)
+    const store = (service as unknown as { store: { deckProgress(id: number): unknown; cardCount(id: number): number } }).store
+    const decks = service.decks()
+    expect(decks.length).toBeGreaterThanOrEqual(4)
+    for (const deck of decks) {
+      expect(deck.progress).toEqual(store.deckProgress(deck.id))
+      expect(deck.total).toBe(store.cardCount(deck.id))
+    }
+    expect(decks.find((d) => d.id === parent)).toMatchObject({ total: 3, progress: { suspended: 1 } })
+  })
+})
+
 describe('studying several decks together', () => {
   it('adds up their counts and takes learning cards first, then reviews, then new cards', () => {
     const fresh = service.createDeck('Fresh', null).id
@@ -1485,6 +1514,25 @@ describe('studying several decks together', () => {
     service.answer(learnt.id, 4)
     expect(service.study([fresh, other]).item?.card.id).toBe(newCard.id)
     expect(service.study([]).item).toBeNull()
+  })
+
+  it('gives the same answer as asking each deck on its own, in one read', () => {
+    const ids = ['A', 'B', 'C', 'D'].map((name) => service.createDeck(name, null).id)
+    ids.forEach((deckId, i) => {
+      for (let n = 0; n < 3; n++) service.addCard({ deckId, front: `${i}-${n}`, back: 'x', tags: '' })
+    })
+    const first = service.searchCards('1-0', null, 5)[0]
+    service.answer(first.id, 1)
+    const second = service.searchCards('2-0', null, 5)[0]
+    service.answer(second.id, 3)
+    now += 11 * 60_000
+    const each = (service as unknown as { studyEach(list: number[]): ReturnType<Service['study']> }).studyEach(ids)
+    const together = service.study(ids)
+    expect(together.counts).toEqual(each.counts)
+    expect(together.item?.card.id).toBe(each.item?.card.id)
+    expect(together.item?.intervals).toEqual(each.item?.intervals)
+    expect(together.nextLearningAt).toEqual(each.nextLearningAt)
+    expect(together.showQuestionWithAnswer).toBe(each.showQuestionWithAnswer)
   })
 })
 

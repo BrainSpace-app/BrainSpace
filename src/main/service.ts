@@ -11,6 +11,7 @@ import type {
   DeckFileResult,
   DeckInfo,
   DeckLook,
+  CardProgress,
   DeckOptions,
   ExportResult,
   FsrsFitStatus,
@@ -22,13 +23,14 @@ import type {
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
+import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from './notes'
 import { CARD_TYPE_SETTING, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairsAsync, similarCards } from './similar'
-import { PATH_SEPARATOR, Store, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
+import { PATH_SEPARATOR, Store, byDeckName, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
 import { isViewId, keepTopicIds, memoryKey } from './graphMemory'
 import { cardStrength } from './strength'
@@ -125,7 +127,7 @@ const record = (card: StoredCard): CardRecord => ({
 })
 
 /** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks; or what an import did. */
-type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo }
+type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo } | { settings: Record<string, unknown> }
 
 /** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
 interface StoredFit {
@@ -162,12 +164,24 @@ export class Service {
     // one read for all decks' counts
     const tree = this.store.deckTree()
     const queues = this.store.queueData(null, now, dayStart(now, DEFAULT_CONFIG.rolloverHour))
+    const own = this.store.progressByDeck()
+    const emptyProgress = { new: 0, learning: 0, young: 0, mature: 0, suspended: 0 }
+    /** A deck's progress and card count with its subdecks'. */
+    const below = (id: number): { progress: CardProgress; total: number } => {
+      const sum = { progress: { ...emptyProgress }, total: 0 }
+      for (const sub of tree.subtree(id)) {
+        const mine = own.get(sub)
+        if (!mine) continue
+        sum.total += mine.total
+        for (const key of Object.keys(emptyProgress) as (keyof CardProgress)[]) sum.progress[key] += mine[key]
+      }
+      return sum
+    }
     const visit = (parentId: number | null, parentPath: string, depth: number): void => {
-      const siblings = (children.get(parentId) ?? []).sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-      )
+      const siblings = (children.get(parentId) ?? []).sort((a, b) => byDeckName.compare(a.name, b.name))
       for (const { id, name, icon, cover, description, dashboard } of siblings) {
         const config = tree.config(id)
+        const sums = below(id)
         const path = parentPath ? parentPath + PATH_SEPARATOR + name : name
         out.push({
           id,
@@ -181,9 +195,9 @@ export class Service {
           cover,
           description,
           dashboard: dashboard ? (JSON.parse(dashboard) as unknown) : null,
-          progress: this.store.deckProgress(id),
+          progress: sums.progress,
           counts: this.store.studyQueue(id, now, dayStart(now, config.rolloverHour), tree, queues).counts,
-          total: this.store.cardCount(id)
+          total: sums.total
         })
         visit(id, path, depth + 1)
       }
@@ -348,6 +362,11 @@ export class Service {
       else folders[id] = movedPath(path, from, to)
     }
     this.setSetting('deckFolders', folders)
+  }
+
+  /** Keeps the PDF references in cards pointing at a PDF or folder that was moved or renamed. */
+  relocatePdfRefs(from: string, to: string): void {
+    this.store.rewritePdfRefFields((html) => relinkPdfCardRefs(html, (path) => movedPath(path, from, to)))
   }
 
   /** Deletes the deck with its subdecks and cards; returns a token for `undoChange`. */
@@ -569,12 +588,19 @@ export class Service {
     return ids.length ? this.resetCards(ids) : null
   }
 
+  /** Keeps what these settings are now, for `undoChange` to put back (a setting that was not there comes back as null). */
+  rememberSettings(keys: readonly string[]): number {
+    const now = this.settings()
+    return this.remember({ settings: Object.fromEntries(keys.map((key) => [key, now[key] ?? null])) })
+  }
+
   /** Returns how many cards could not go back to their deck, because it was deleted meanwhile. */
   undoChange(token: number): { relocated: number } {
     const snapshot = this.undoStack.get(token)
     if (!snapshot) throw new Error('This change can no longer be undone')
     let relocated = 0
-    if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
+    if ('settings' in snapshot) for (const [key, value] of Object.entries(snapshot.settings)) this.setSetting(key, value)
+    else if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
     else if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
     else relocated = this.store.restoreCards(snapshot.cards)
     this.undoStack.delete(token)
@@ -786,8 +812,52 @@ export class Service {
    */
   study(deckId: number | readonly number[]): StudySession {
     if (typeof deckId === 'number') return this.studyDeck(deckId, true)
+    if (deckId.length === 0) return { item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: true }
+    return this.studyDecks(deckId) ?? this.studyEach(deckId)
+  }
+
+  /**
+   * Many decks with one read of the decks and of their cards, and the card to show worked out once: the same as
+   * `studyEach`, which asks for every deck on its own and takes a quarter of a second for eighteen decks, on every
+   * answer. Null when the decks do not share the hour the day starts at, which only `studyEach` handles.
+   */
+  private studyDecks(ids: readonly number[]): StudySession | null {
+    const now = this.clock()
+    const configs = ids.map((id) => this.schedulingConfig(id))
+    if (new Set(configs.map((c) => c.rolloverHour)).size > 1) return null
+    const todayStart = dayStart(now, configs[0].rolloverHour)
+    const tree = this.store.deckTree()
+    const scope = [...new Set(ids.flatMap((id) => tree.subtree(id)))]
+    const data = this.store.queueData(JSON.stringify(scope), now, todayStart)
+    // the counts of all decks come from the one read; a card is only looked for in the decks that can have one
+    const queues = ids.map((id, i) => ({ id, config: configs[i], counts: this.store.studyQueue(id, now, todayStart, tree, data).counts }))
+    const kindOf = (card: StoredCard): 'new' | 'review' | 'learning' => (card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning')
+    let pick: { id: number; config: DeckConfig; card: StoredCard | null } = { id: ids[0], config: configs[0], card: null }
+    search: for (const queue of ['learning', 'review', 'new'] as const) {
+      for (const q of queues) {
+        if (q.counts[queue] === 0) continue
+        const card = this.store.studyQueue(q.id, now, todayStart, tree).card
+        if (card && kindOf(card) === queue) {
+          pick = { id: q.id, config: q.config, card }
+          break search
+        }
+      }
+    }
+    if (pick.card) this.noteStudied(pick.card.deckId, now)
+    return {
+      item: pick.card ? this.studyItem(pick.card, pick.id, pick.config, now) : null,
+      counts: queues.reduce((sum, q) => ({ new: sum.new + q.counts.new, learning: sum.learning + q.counts.learning, review: sum.review + q.counts.review }), {
+        new: 0,
+        learning: 0,
+        review: 0
+      }),
+      nextLearningAt: this.store.nextLearningAtIn(scope, now),
+      showQuestionWithAnswer: pick.config.showQuestionWithAnswer
+    }
+  }
+
+  private studyEach(deckId: readonly number[]): StudySession {
     const sessions = deckId.map((id) => this.studyDeck(id, false))
-    if (sessions.length === 0) return { item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: true }
     const pick = (['learning', 'review', 'new'] as const).map((queue) => sessions.find((s) => s.item?.queue === queue)).find(Boolean) ?? sessions[0]
     const next = sessions.map((s) => s.nextLearningAt).filter((t): t is number => t !== null)
     const chosen = pick.item ? this.store.getCard(pick.item.card.id)?.deckId : undefined
@@ -804,28 +874,29 @@ export class Service {
     }
   }
 
+  /** The card to study as the window shows it, with the intervals of the four answers. */
+  private studyItem(card: StoredCard, studied: number, config: DeckConfig, now: number): NonNullable<StudySession['item']> {
+    // answer() schedules with the options of the card's own deck, which may be a subdeck of the one studied:
+    // the intervals shown must come from the same options
+    const own = card.deckId === studied ? config : this.schedulingConfig(card.deckId)
+    const states = schedulingStates(this.remembered(card, own), now, own)
+    const label = (key: keyof typeof states): string => describeInterval(states[key], now, own)
+    return {
+      card: view(card),
+      intervals: [label('again'), label('hard'), label('good'), label('easy')],
+      queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning',
+      presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]))
+    }
+  }
+
   private studyDeck(deckId: number, remember: boolean): StudySession {
     const now = this.clock()
     if (remember) this.noteStudied(deckId, now)
     const config = this.schedulingConfig(deckId)
     const todayStart = dayStart(now, config.rolloverHour)
     const { counts, card } = this.store.studyQueue(deckId, now, todayStart)
-    let item: StudySession['item'] = null
-    if (card) {
-      // answer() schedules with the options of the card's own deck, which may be a subdeck of the one studied:
-      // the intervals shown must come from the same options
-      const own = card.deckId === deckId ? config : this.schedulingConfig(card.deckId)
-      const states = schedulingStates(this.remembered(card, own), now, own)
-      const label = (key: keyof typeof states): string => describeInterval(states[key], now, own)
-      item = {
-        card: view(card),
-        intervals: [label('again'), label('hard'), label('good'), label('easy')],
-        queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning',
-        presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]))
-      }
-    }
     return {
-      item,
+      item: card ? this.studyItem(card, deckId, config, now) : null,
       counts,
       nextLearningAt: this.store.nextLearningAt(deckId, now),
       showQuestionWithAnswer: config.showQuestionWithAnswer
@@ -1000,6 +1071,13 @@ export class Service {
     if (choices.parentId != null && !this.decks().some((d) => d.id === choices.parentId)) throw new Error('That deck does not exist')
     const { result, undo } = await applyImport(this.store, media, file, choices, this.clock(), onProgress)
     return { ...result, undoToken: this.remember({ imported: undo }) }
+  }
+
+  /** All tags of the cards of a deck (with subdecks) or of all decks with how many cards have each, the most used first. */
+  tagCounts(deckId: number | null): [string, number][] {
+    const counts = new Map<string, number>()
+    for (const card of this.store.cardsForExport(deckId)) for (const tag of card.tags.split(/[\s,;]+/).filter(Boolean)) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   }
 
   exportText(deckId: number | null): { text: string; count: number } {

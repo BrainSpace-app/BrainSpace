@@ -1,14 +1,31 @@
-import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus } from 'lucide-react'
+import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { contentTree, decksBelow, type ContentNode } from '../../../shared/folders'
+import { contentTree, decksBelow, type ContentNode, type TreeFile } from '../../../shared/folders'
 import { isWithin, movedPath, parentPath, type NoteEntry } from '../../../shared/notes'
+import type { PdfFile } from '../../../shared/pdfs'
 import { displayPath } from '../decks'
+import {
+  extractDroppedItems,
+  getActiveCarried,
+  hasCarried,
+  hasExternalFiles,
+  hasFavoriteDrag,
+  isAttachmentPath,
+  isDragOutside,
+  readCarried,
+  setActiveCarried,
+  writeCarried,
+  type CarriedItem
+} from '../dragItem'
 import { useRequest, useRun } from '../hooks'
-import { onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
+import { notesChanged, onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { useSetting } from '../settings'
+import { copyDroppedFiles } from '../sidebarDrop'
 import type { Notify } from '../util'
+import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
+import { FileIcon } from './FileIcon'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import { Button } from './shadcn/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
@@ -28,9 +45,19 @@ type Editing =
   | { kind: 'rename'; path: string }
   | null
 
-type DropTarget = string
-
 const keyOf = (node: ContentNode): string => (node.kind === 'deck' ? `deck:${node.deck.id}` : `note:${node.entry.path}`)
+
+const carriedOf = (node: ContentNode): CarriedItem =>
+  node.kind === 'deck'
+    ? { kind: 'deck', id: node.deck.id }
+    : node.kind === 'folder'
+      ? { kind: 'folder', path: node.entry.path }
+      : node.kind === 'note'
+        ? { kind: 'note', path: node.entry.path }
+        : { kind: 'file', path: node.entry.path }
+
+const carriedKey = (item: CarriedItem): string | null =>
+  item.kind === 'deck' ? `deck:${item.id}` : item.kind === 'image' ? null : `note:${item.path}`
 
 interface Row {
   node: ContentNode
@@ -47,6 +74,7 @@ export function ContentTree({
   decks,
   activeDeckId,
   activeNote,
+  activePdf = null,
   activeFolder = null,
   spaceFolders,
   onDeleteSpace,
@@ -56,6 +84,7 @@ export function ContentTree({
   onGraphFolder,
   onOpenDeck,
   onOpenNote,
+  onOpenPdf,
   onOpenFolder,
   onNoteMoved,
   onDeleteDeck,
@@ -73,6 +102,7 @@ export function ContentTree({
   decks: DeckInfo[]
   activeDeckId: number | null | undefined
   activeNote: string | null
+  activePdf?: string | null
   /** The folder whose page is open. */
   activeFolder?: string | null
   /** The folders that have a space, marked with their own icon. */
@@ -89,6 +119,7 @@ export function ContentTree({
   onGraphFolder?: (path: string, deckIds: number[]) => void
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
+  onOpenPdf?: (path: string) => void
   /** Opens the page that lists everything in a folder. */
   onOpenFolder?: (path: string) => void
   /** A note or folder got a new path (renamed, moved), or none (moved to the Trash). */
@@ -111,12 +142,18 @@ export function ContentTree({
   onCreateSpace?: (path: string) => void
 }) {
   const [notes, setNotes] = useState<NoteEntry[]>([])
+  const [pdfs, setPdfs] = useState<PdfFile[]>([])
+  const [otherFiles, setOtherFiles] = useState<{ path: string; name: string }[]>([])
   const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
   const [openFolders, setOpenFolders] = useSetting('expandedNotes', readNotes)
   const [editing, setEditing] = useState<Editing>(null)
-  const [dragged, setDragged] = useState<ContentNode | null>(null)
-  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
+  const [dragged, setDragged] = useState<CarriedItem | null>(null)
+  const [dropFolder, setDropFolder] = useState<string | null>(null)
+  const [externalDrag, setExternalDrag] = useState(false)
+  const [copyTarget, setCopyTarget] = useState('Contents')
+  const { copying, start: startCopy } = useCopyProgress()
   const expandTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const expandKey = useRef<string | null>(null)
   const tree = useRef<HTMLDivElement>(null)
   const context = useContextMenu()
   const run = useRun(notify)
@@ -124,7 +161,7 @@ export function ContentTree({
 
   /** The button next to a deck, folder or space to study what is due in it; none when nothing is. */
   const studyButton = (node: ContentNode): ReactNode => {
-    if (node.kind === 'note') return null
+    if (node.kind !== 'deck' && node.kind !== 'folder') return null
     const decks = node.kind === 'deck' ? [node.deck] : decksBelow(node.children)
     const due = decks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
     const study = node.kind === 'deck' ? onStudyDeck && (() => onStudyDeck(node.deck.id)) : onStudyFolder && (() => onStudyFolder(node.entry.path, decks.map((d) => d.id)))
@@ -149,7 +186,16 @@ export function ContentTree({
 
   const isSpace = (node: ContentNode): boolean => node.kind === 'folder' && !!spaceFolders?.has(node.entry.path)
 
-  const reloadNotes = useCallback(async () => setNotes(await window.api.noteTree()), [])
+  const reloadNotes = useCallback(async () => {
+    const [tree, pdfFiles, files] = await Promise.all([
+      window.api.noteTree(),
+      window.api.pdfList('').catch(() => []),
+      window.api.noteFiles ? window.api.noteFiles('').catch(() => []) : Promise.resolve([])
+    ])
+    setNotes(tree)
+    setPdfs(pdfFiles)
+    setOtherFiles(files.filter((f) => !isAttachmentPath(f.path)))
+  }, [])
 
   useEffect(() => {
     reloadNotes().catch(() => setNotes([]))
@@ -221,20 +267,22 @@ export function ContentTree({
   }, [activeDeckId, decks, openDecks, openFolders, toggleDecks, toggleFolders])
 
   useEffect(() => {
-    if (!activeNote) return
+    const target = activeNote ?? activePdf
+    if (!target) return
     const folders: string[] = []
-    for (let f = parentPath(activeNote); f; f = parentPath(f)) folders.push(f)
+    for (let f = parentPath(target); f; f = parentPath(f)) folders.push(f)
     if (folders.some((path) => !openFolders.has(path))) toggleFolders(folders, true)
-  }, [activeNote, openFolders, toggleFolders])
+  }, [activeNote, activePdf, openFolders, toggleFolders])
 
-  const nodes = contentTree(decks, notes)
+  const nodes = contentTree(decks, notes, pdfs, otherFiles)
   const rows: Row[] = []
   const flatten = (list: ContentNode[], depth: number, parent: string | null, space: string | null): void => {
     for (const node of list) {
       const key = keyOf(node)
       const opensSpace = space === null && isSpace(node) && node.kind === 'folder' && isOpen(node) && node.children.length > 0
       rows.push({ node, depth, parent, space: opensSpace && node.kind === 'folder' ? node.entry.path : space })
-      if (node.kind !== 'note' && isOpen(node)) flatten(node.children, depth + 1, key, opensSpace && node.kind === 'folder' ? node.entry.path : space)
+      if ((node.kind === 'deck' || node.kind === 'folder') && isOpen(node))
+        flatten(node.children, depth + 1, key, opensSpace && node.kind === 'folder' ? node.entry.path : space)
     }
   }
   flatten(nodes, 0, null, null)
@@ -288,12 +336,22 @@ export function ContentTree({
       setEditing(null)
     })
 
-  const trash = (entry: NoteEntry): void =>
+  const trash = (entry: NoteEntry | PdfFile | TreeFile): void =>
     void run(async () => {
       await window.api.deleteNote(entry.path)
       await Promise.all([reloadNotes(), reload()])
       onNoteMoved(entry.path, null)
       notify(`Moved “${entry.name}” to the Trash`)
+    })
+
+  const importPdfs = (folder: string): void =>
+    void run(async () => {
+      const added = await window.api.importPdfs(folder)
+      if (!added.length) return
+      if (folder) toggleFolders([folder], true)
+      await reloadNotes()
+      onOpenPdf?.(added[0])
+      notify(added.length === 1 ? 'Imported PDF' : `Imported ${added.length} PDFs`)
     })
 
   const folderPaths: string[] = ['']
@@ -354,11 +412,16 @@ export function ContentTree({
         ? [
             ['New deck', () => startDeck(null, entry.path)] satisfies MenuItem,
             ['New note', () => startNote('note', entry.path)] satisfies MenuItem,
+            ['Import PDF…', () => importPdfs(entry.path)] satisfies MenuItem,
             ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem
           ]
-        : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem]),
+        : entry.kind === 'pdf'
+          ? [['Open', () => onOpenPdf?.(entry.path)] satisfies MenuItem]
+          : entry.kind === 'file'
+            ? [['Open', () => void run(() => window.api.openNoteFile(entry.path))] satisfies MenuItem]
+            : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem]),
       ...moveItems(node),
-      ['Rename…', () => setEditing({ kind: 'rename', path: entry.path })],
+      ...(entry.kind !== 'file' ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
       ['Move to Trash', () => trash(entry), true]
     ]
@@ -366,77 +429,178 @@ export function ContentTree({
 
   // --- drag and drop ---
 
-  const canDrop = (target: ContentNode | 'top'): boolean => {
-    if (!dragged) return false
-    if (dragged.kind === 'deck') {
-      if (target === 'top') return dragged.deck.parentId !== null || !!dragged.deck.folderPath
-      if (target.kind === 'folder') return dragged.deck.parentId !== null || dragged.deck.folderPath !== target.entry.path
-      return false
+  const folderOfDeck = (deck: DeckInfo): string => {
+    let current: DeckInfo | undefined = deck
+    while (current && current.parentId !== null) current = decks.find((d) => d.id === current!.parentId)
+    return current?.folderPath ?? ''
+  }
+
+  const targetFolderOf = (target: ContentNode | 'top'): string => {
+    if (target === 'top') return ''
+    if (target.kind === 'folder') return target.entry.path
+    if (target.kind === 'deck') return folderOfDeck(target.deck)
+    return parentPath(target.entry.path)
+  }
+
+  const canDropItem = (item: CarriedItem, folder: string): boolean => {
+    if (item.kind === 'image') return false
+    if (item.kind === 'deck') {
+      const deck = decks.find((d) => d.id === item.id)
+      if (!deck) return true
+      return deck.parentId !== null || (deck.folderPath ?? '') !== folder
     }
-    const folder = target === 'top' ? '' : target.kind === 'folder' ? target.entry.path : null
-    if (folder === null || parentPath(dragged.entry.path) === folder) return false
-    return !(dragged.kind === 'folder' && isWithin(folder, dragged.entry.path))
+    if (parentPath(item.path) === folder) return false
+    return !(item.kind === 'folder' && isWithin(folder, item.path))
   }
 
-  const endDrag = (): void => {
+  const canAcceptDrag = (e: DragEvent, folder: string): 'move' | 'copy' | null => {
+    if (hasFavoriteDrag(e.dataTransfer)) return null
+    const active = dragged ?? getActiveCarried()
+    if (active) return canDropItem(active, folder) ? 'move' : null
+    if (hasCarried(e.dataTransfer)) return 'move'
+    if (hasExternalFiles(e.dataTransfer)) return 'copy'
+    return null
+  }
+
+  const clearDrag = useCallback((): void => {
     clearTimeout(expandTimer.current)
+    expandKey.current = null
+    setActiveCarried(null)
     setDragged(null)
-    setDropTarget(null)
-  }
+    setDropFolder(null)
+    setExternalDrag(false)
+  }, [])
 
-  const drop = (target: ContentNode | 'top'): void => {
-    const node = dragged
-    const allowed = canDrop(target)
-    endDrag()
-    if (!node || !allowed) return
-    if (node.kind === 'deck') {
-      const parentId = target === 'top' || target.kind !== 'deck' ? null : target.deck.id
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const scheduleClear = (): void => {
+      clearTimeout(timer)
+      timer = setTimeout(clearDrag, 0)
+    }
+    window.addEventListener('dragend', clearDrag, true)
+    window.addEventListener('drop', scheduleClear, true)
+    return () => {
+      clearTimeout(timer)
+      clearTimeout(expandTimer.current)
+      window.removeEventListener('dragend', clearDrag, true)
+      window.removeEventListener('drop', scheduleClear, true)
+    }
+  }, [clearDrag])
+
+  const moveCarried = (item: CarriedItem, folder: string): void => {
+    if (!canDropItem(item, folder)) return
+    if (item.kind === 'deck') {
+      const deck = decks.find((d) => d.id === item.id)
+      const prevParentId = deck?.parentId ?? null
+      const prevFolder = deck?.folderPath ?? null
       return void run(async () => {
-        if (target === 'top' || target.kind === 'folder') {
-          await window.api.moveDeckToFolder(node.deck.id, target === 'top' ? null : target.entry.path)
-          if (target !== 'top') toggleFolders([target.entry.path], true)
-        } else {
-          await window.api.moveDeck(node.deck.id, parentId)
-        }
-        if (parentId !== null) toggleDecks([parentId], true)
+        await window.api.moveDeckToFolder(item.id, folder || null)
+        if (folder) toggleFolders([folder], true)
         await reload()
+        notesChanged()
+        const name = deck?.name ?? 'deck'
         notify(
-          target !== 'top'
-            ? `Moved “${node.deck.name}” into “${target.kind === 'deck' ? target.deck.name : target.entry.name}”`
-            : `Moved “${node.deck.name}” to the top level`
+          folder ? `Moved “${name}” into “${folder.split('/').at(-1)!}”` : `Moved “${name}” to the top level`,
+          'ok',
+          async () => {
+            if (prevParentId !== null) await window.api.moveDeck(item.id, prevParentId)
+            else await window.api.moveDeckToFolder(item.id, prevFolder)
+            await reload()
+            notesChanged()
+          }
         )
       })
     }
-    const folder = target === 'top' || target.kind === 'deck' ? '' : target.entry.path
+    if (item.kind === 'image') return
+    const prevFolder = parentPath(item.path)
+    const itemName = item.path.split('/').at(-1)?.replace(/\.md$/i, '') ?? item.path
     void run(async () => {
-      await relocate(node.entry.path, () => window.api.moveNote(node.entry.path, folder))
+      const to = await relocate(item.path, () => window.api.moveNote(item.path, folder))
       if (folder) toggleFolders([folder], true)
-      notify(folder ? `Moved “${node.entry.name}” into “${folder.split('/').at(-1)!}”` : `Moved “${node.entry.name}” to the top level`)
+      notify(
+        folder ? `Moved “${itemName}” into “${folder.split('/').at(-1)!}”` : `Moved “${itemName}” to the top level`,
+        'ok',
+        async () => {
+          await relocate(to, () => window.api.moveNote(to, prevFolder))
+        }
+      )
     })
   }
 
-  const dropProps = (target: ContentNode | 'top') => {
-    const key = target === 'top' ? 'top' : keyOf(target)
-    return {
-      onDragOver: (e: DragEvent): void => {
-        if (!canDrop(target)) return
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'move'
-        if (dropTarget === key) return
-        setDropTarget(key)
-        clearTimeout(expandTimer.current)
-        if (target !== 'top' && target.kind !== 'note' && !isOpen(target) && target.children.length > 0)
-          expandTimer.current = setTimeout(() => setOpen(target, true), 700)
-      },
-      onDragLeave: (e: DragEvent): void => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget((t) => (t === key ? null : t))
-      },
-      onDrop: (e: DragEvent): void => {
-        e.preventDefault()
-        drop(target)
-      }
+  const handleDrop = (e: DragEvent, target: ContentNode | 'top'): void => {
+    if (hasFavoriteDrag(e.dataTransfer)) return
+    const folder = targetFolderOf(target)
+    const local = dragged
+    const carried = local ?? readCarried(e.dataTransfer)
+    const external = !carried && hasExternalFiles(e.dataTransfer)
+    const dropped = external ? extractDroppedItems(e.dataTransfer) : []
+    clearDrag()
+    if (carried) {
+      e.preventDefault()
+      e.stopPropagation()
+      moveCarried(carried, folder)
+      return
+    }
+    if (external && dropped.length) {
+      e.preventDefault()
+      e.stopPropagation()
+      setCopyTarget(folder ? `“${folder.split('/').at(-1)!}”` : 'Contents')
+      void copyDroppedFiles(dropped, folder, {
+        copy: { start: startCopy },
+        notify,
+        onRemoved: (removed) => {
+          for (const path of removed) onNoteMoved(path, null)
+        },
+        onDone: async (made) => {
+          if (folder && made.length) toggleFolders([folder], true)
+          await reloadNotes()
+        }
+      })
     }
   }
+
+  const canSpringOpen = (target: ContentNode | 'top'): boolean => {
+    if (target === 'top' || target.kind !== 'folder' || isOpen(target) || target.children.length === 0) return false
+    const active = dragged ?? getActiveCarried()
+    if (active?.kind === 'folder' && isWithin(target.entry.path, active.path)) return false
+    return true
+  }
+
+  const scheduleExpand = (target: ContentNode | 'top'): void => {
+    const folderNode = canSpringOpen(target) && target !== 'top' && target.kind === 'folder' ? target : null
+    const nextKey = folderNode ? keyOf(folderNode) : null
+    if (expandKey.current === nextKey) return
+    clearTimeout(expandTimer.current)
+    expandKey.current = nextKey
+    if (folderNode) expandTimer.current = setTimeout(() => setOpen(folderNode, true), 600)
+  }
+
+  const dropProps = (target: ContentNode | 'top', stopPropagation = false) => ({
+    onDragOver: (e: DragEvent): void => {
+      if (hasFavoriteDrag(e.dataTransfer)) return
+      const folder = targetFolderOf(target)
+      const effect = canAcceptDrag(e, folder)
+      if (!effect) {
+        if (stopPropagation) {
+          e.stopPropagation()
+          setDropFolder(null)
+          setExternalDrag(false)
+          scheduleExpand(target)
+        }
+        return
+      }
+      e.preventDefault()
+      if (stopPropagation) e.stopPropagation()
+      e.dataTransfer.dropEffect = effect
+      if (dropFolder !== folder) setDropFolder(folder)
+      const isExt = effect === 'copy'
+      if (externalDrag !== isExt) setExternalDrag(isExt)
+      scheduleExpand(target)
+    },
+    onDrop: (e: DragEvent): void => {
+      handleDrop(e, target)
+    }
+  })
 
   // --- keyboard navigation ---
 
@@ -447,6 +611,8 @@ export function ContentTree({
   const activate = (node: ContentNode): void => {
     if (node.kind === 'deck') onOpenDeck(node.deck.id)
     else if (node.kind === 'note') onOpenNote(node.entry.path)
+    else if (node.kind === 'pdf') onOpenPdf?.(node.entry.path)
+    else if (node.kind === 'file') void run(() => window.api.openNoteFile(node.entry.path))
     else {
       if (!isSpace(node)) setOpen(node, !isOpen(node))
       onOpenFolder?.(node.entry.path)
@@ -456,7 +622,7 @@ export function ContentTree({
   const onRowKey = (e: KeyboardEvent, row: Row, index: number): void => {
     if (e.target !== e.currentTarget) return
     const { node } = row
-    const hasChildren = node.kind !== 'note' && node.children.length > 0
+    const hasChildren = (node.kind === 'deck' || node.kind === 'folder') && node.children.length > 0
     if (e.key === 'ArrowDown' && index + 1 < rows.length) {
       e.preventDefault()
       focusRow(keyOf(rows[index + 1].node))
@@ -510,18 +676,37 @@ export function ContentTree({
     )
   }
 
+  const draggingKey = dragged ? carriedKey(dragged) : null
+
   return (
-    <div className={styles.contents}>
-      <div className={`${styles.label} ${dropTarget === 'top' ? styles.dropTop : ''}`} onDragEnd={endDrag} {...dropProps('top')}>
+    <div
+      className={`${styles.contents} ${dropFolder === '' ? styles.dropRoot : ''}`}
+      onDragEnd={clearDrag}
+      onDragLeave={(e) => {
+        if (isDragOutside(e)) {
+          clearTimeout(expandTimer.current)
+          expandKey.current = null
+          setDropFolder(null)
+          setExternalDrag(false)
+        }
+      }}
+      {...dropProps('top')}
+    >
+      <div className={`${styles.label} ${dropFolder === '' ? styles.dropTop : ''}`} {...dropProps('top', true)}>
         <span>Contents</span>
         <span className={styles.labelActions}>
           <QueueCountsHeader />
         </span>
       </div>
+      {copying && (
+        <div className={styles.copyWrap}>
+          <CopyProgress copying={copying} into={copyTarget} />
+        </div>
+      )}
       {newForm((e) => (e.kind === 'deck' ? e.parentId === null && !e.folder : e.folder === ''), 0)}
-      {rows.length === 0 && !editing && <p className={styles.empty}>Nothing here yet. Add a deck, folder or note.</p>}
+      {rows.length === 0 && !editing && <p className={styles.empty}>Nothing here yet. Add a deck, folder or note, or drop files here.</p>}
 
-      <div ref={tree} role="tree" aria-label="Contents" className={styles.tree} onDragEnd={endDrag}>
+      <div ref={tree} role="tree" aria-label="Contents" className={styles.tree}>
         {rows.map((row, index) => {
           const { node, depth } = row
           const key = keyOf(node)
@@ -530,10 +715,12 @@ export function ContentTree({
           const active =
             (node.kind === 'deck' && activeDeckId === node.deck.id) ||
             (node.kind === 'note' && activeNote === node.entry.path) ||
+            (node.kind === 'pdf' && activePdf === node.entry.path) ||
             (node.kind === 'folder' && activeFolder === node.entry.path)
           const renaming = node.kind !== 'deck' && editing?.kind === 'rename' && editing.path === node.entry.path
           const name = node.kind === 'deck' ? node.deck.name : node.entry.name
           const title = node.kind === 'deck' ? displayPath(node.deck.path) : node.entry.path
+          const isDropTarget = node.kind === 'folder' && dropFolder === node.entry.path
 
           return (
             <div
@@ -560,18 +747,19 @@ export function ContentTree({
                   styles.row,
                   node.kind === 'folder' ? styles.folderRow : '',
                   active ? styles.active : '',
-                  dragged && keyOf(dragged) === key ? styles.dragging : '',
-                  dropTarget === key ? styles.dropInto : ''
+                  draggingKey === key ? styles.dragging : '',
+                  isDropTarget ? styles.dropInto : ''
                 ].join(' ')}
                 style={{ paddingLeft: indent(depth) }}
                 title={title}
                 draggable={!renaming}
                 onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = 'move'
-                  e.dataTransfer.setData('text/plain', name)
-                  setDragged(node)
+                  const carried = carriedOf(node)
+                  e.dataTransfer.effectAllowed = 'copyMove'
+                  writeCarried(e.dataTransfer, carried, name)
+                  setDragged(carried)
                 }}
-                {...(node.kind !== 'note' ? dropProps(node) : {})}
+                {...dropProps(node, true)}
                 onClick={() => !renaming && activate(node)}
                 onContextMenu={(e) => context.show(e, menu(node))}
                 onKeyDown={(e) => !renaming && onRowKey(e, row, index)}
@@ -598,6 +786,10 @@ export function ContentTree({
                   <span className={styles.icon}>
                     {node.kind === 'note' ? (
                       <FileText />
+                    ) : node.kind === 'pdf' ? (
+                      <Presentation />
+                    ) : node.kind === 'file' ? (
+                      <FileIcon path={node.entry.path} />
                     ) : spaceFolders?.has(node.entry.path) ? (
                       <SpaceIcon path={node.entry.path} aria-label="Has a space" />
                     ) : (
@@ -682,7 +874,12 @@ export function ContentTree({
           )
         })}
       </div>
-      {rows.length > 0 && <p className={styles.hint}>Drag decks and notes into folders, or onto “Contents” to move them back.</p>}
+      {rows.length > 0 && <p className={styles.hint}>Drag decks, notes and files into folders, or drop files from your computer.</p>}
+      {externalDrag && dropFolder !== null && (
+        <div className={styles.dropBanner} role="status">
+          Drop to add to {dropFolder ? `“${dropFolder.split('/').at(-1)!}”` : 'Contents'}
+        </div>
+      )}
       {context.menu}
     </div>
   )

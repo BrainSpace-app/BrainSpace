@@ -46,6 +46,7 @@ beforeEach(() => {
   clearUndo()
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
+    pdfList: () => Promise.resolve([]),
     noteTree: () => Promise.resolve(notes),
     readNote: () => Promise.resolve('# Nouns'),
     createNote: (folder: string, name: string) => Promise.resolve(`${folder}/${name}.md`),
@@ -121,7 +122,7 @@ const settle = (): Promise<void> =>
   })
 
 /** Shows the folder page with its space kept in a variable, as App keeps it in the settings. */
-async function withSpace(start: Space | null, all = decks) {
+async function withSpace(start: Space | null, all = decks, extra: Partial<Parameters<typeof FolderPage>[0]> = {}) {
   let space = start
   const render = (): void =>
     act(() =>
@@ -143,6 +144,7 @@ async function withSpace(start: Space | null, all = decks) {
             space = update(space)
             render()
           }}
+          {...extra}
         />
       )
     )
@@ -440,7 +442,7 @@ it('opens a file with the app picked for its type, from then on also with a doub
   expect(openNoteFile).toHaveBeenCalledTimes(2)
 })
 
-it('says what a folder module lists: its own folders, notes, decks and files, not what is deeper down', async () => {
+it('lists in a folder module its own folders, notes, decks and files, not what is deeper down', async () => {
   const nested: NoteEntry[] = [
     {
       kind: 'folder',
@@ -465,7 +467,11 @@ it('says what a folder module lists: its own folders, notes, decks and files, no
     pattern: 'dots',
     groups: [{ id: 'g', title: 'Exercises', collapsed: false, modules: [{ id: 'e', kind: 'folder', path: 'Spanish/Exercise', w: 2, collapsed: false }] }]
   })
-  expect(host.querySelector('[data-module="e"]')?.textContent).toContain('1 folder · 2 files')
+  const listed = host.querySelector('[data-module="e"]')?.textContent ?? ''
+  expect(listed).toContain('libs')
+  expect(listed).toContain('Makefile')
+  expect(listed).toContain('Sensor.h')
+  expect(listed).not.toContain('deep.h')
 })
 
 it('saves a copy of a file out of the app from its right-click menu', async () => {
@@ -494,14 +500,15 @@ it('drops a file deleted in Finder from its folder module and its count when the
     groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'w', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }]
   })
   const module = (): string => host.querySelector('[data-module="w"]')?.textContent ?? ''
-  expect(module()).toContain('1 note · 2 files')
+  expect(module()).toContain('Verbs')
+  expect(module()).toContain('Makefile')
   expect(module()).toContain('Sensor.h')
   names = ['Makefile']
   act(() => {
     window.dispatchEvent(new Event('focus'))
   })
   await settle()
-  expect(module()).toContain('1 note · 1 file')
+  expect(module()).toContain('Makefile')
   expect(module()).not.toContain('Sensor.h')
 })
 
@@ -536,7 +543,7 @@ it('takes a file out of its folder module at once when it is deleted, and puts i
   remove('Sensor.h')
   expect(deleteNote).toHaveBeenCalledWith('Spanish/Week 1/Sensor.h')
   expect(module()).not.toContain('Sensor.h')
-  expect(module()).toContain('1 note · 1 file')
+  expect(module()).toContain('Makefile')
   act(() => finish(false))
   await settle()
   expect(module()).toContain('Sensor.h')
@@ -547,7 +554,7 @@ it('takes a file out of its folder module at once when it is deleted, and puts i
   await settle()
   await settle()
   expect(module()).not.toContain('Sensor.h')
-  expect(module()).toContain('1 note · 1 file')
+  expect(module()).toContain('Makefile')
 })
 
 it('opens a folder module in the file manager or another app from its Open with button', async () => {
@@ -1043,3 +1050,77 @@ describe('undo', () => {
     expect(deleteDeck).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('a folder as a whole', () => {
+  it('studies all its decks together, with what is due', async () => {
+    const onStudyAll = vi.fn()
+    act(() => root.render(<FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} onStudyAll={onStudyAll} />))
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(host.textContent).toContain('Study (4)')
+    act(() => button('Study (4)').click())
+    expect(onStudyAll).toHaveBeenCalledWith([1])
+  })
+
+})
+
+it('studies the decks of a folder module from a small button at its top', async () => {
+  const onStudyFolder = vi.fn()
+  const verbs = { ...decks[0], id: 3, name: 'Verbs', folderPath: 'Spanish/Week 1', total: 2 }
+  await withSpace(
+    { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] },
+    [...decks, verbs],
+    { onStudyFolder }
+  )
+  act(() => button('Study Week 1 (4)').click())
+  expect(onStudyFolder).toHaveBeenCalledWith('Spanish/Week 1', [3])
+})
+
+it('closes a folder module from its heading and opens it again, remembering it in the space', async () => {
+  const space = await withSpace({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'w', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }]
+  })
+  const module = (): string => host.querySelector('[data-module="w"]')?.textContent ?? ''
+  expect(module()).toContain('Verbs')
+  act(() => button('Close Week 1').click())
+  expect(module()).not.toContain('Verbs')
+  expect(module()).toContain('Week 1')
+  expect(space.get()!.groups[0].modules[0].collapsed).toBe(true)
+  act(() => button('Open Week 1').click())
+  expect(module()).toContain('Verbs')
+})
+
+describe('stat and action modules', () => {
+  const group = (modules: { id: string; kind: string; [key: string]: unknown }[]): Space =>
+    ({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: modules.map((m) => ({ w: 1, collapsed: false, ...m })) }] }) as Space
+
+  it('shows the parts of the statistics on their own', async () => {
+    await withSpace(group([{ id: 't', kind: 'tiles', w: 4 }, { id: 'c', kind: 'counts', w: 2 }, { id: 'p', kind: 'progress', w: 4 }]))
+    expect(host.querySelector('[data-module="t"]')?.textContent).toContain('Due today')
+    expect(host.querySelector('[data-module="c"]')?.textContent).toContain('New')
+    expect(host.querySelector('[data-module="p"]')?.textContent).toContain('Mature')
+  })
+
+  it('studies the decks of its group from a button in the group', async () => {
+    const onStudyAll = vi.fn()
+    await withSpace(group([{ id: 'd', kind: 'deck', deckId: 1 }, { id: 's', kind: 'study' }]), decks, { onStudyAll })
+    act(() => button('Study (4)').click())
+    expect(onStudyAll).toHaveBeenCalledWith([1])
+  })
+
+  it('makes the decks of its group new again, after asking', async () => {
+    const onForgetAll = vi.fn()
+    const started = decks.map((d) => ({ ...d, total: 5, progress: { ...d.progress, young: 5 } }))
+    await withSpace(group([{ id: 'd', kind: 'deck', deckId: 1 }, { id: 'f', kind: 'forget' }]), started, { onForgetAll })
+    act(() => button('Forget & relearn…').click())
+    expect(document.body.textContent).toContain('Forget & relearn “Weeks”?')
+    expect(onForgetAll).not.toHaveBeenCalled()
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Forget & relearn')!.click())
+    expect(onForgetAll).toHaveBeenCalledWith([started[0]])
+  })
+})
+

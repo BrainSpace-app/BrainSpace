@@ -40,3 +40,13 @@ export function useSetting<T>(key: string, read: (stored: unknown) => T): [T, (u
     })
   return [value, set]
 }
+
+/** Changes a stored setting from outside the components that show it, and updates them. */
+export function updateSetting<T>(key: string, read: (stored: unknown) => T, update: (current: T) => T): void {
+  const current = read(loaded[key])
+  const next = update(current)
+  if (next === current) return
+  loaded[key] = next
+  window.api.setSetting(key, next).catch((e) => console.error(`saving setting ${key}`, e))
+  watchers.forEach((watch) => watch())
+}

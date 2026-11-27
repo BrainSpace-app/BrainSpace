@@ -220,12 +220,19 @@ export function Study({
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       // a button reached with the keyboard (an option, a pair, a step's arrows, a rating) is pressed with Enter or
       // space as usual; one only clicked keeps the shortcuts, so Enter after picking an option still checks
-      if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) return
+      // a dialog over the study keeps its keys
+      if (document.querySelector('.backdrop')) return
+      if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLElement && e.target.matches(':focus-visible') && e.target.closest('button, [role="treeitem"], a')) return
       if (e.key === 'Escape') return onDone()
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
       // handled, also for WebKit: it would scroll, or beep when there is nothing to scroll
-      if (e.key === ' ' || e.key === 'Enter') e.preventDefault()
+      // and kept from the row or button that still has the focus from a click (a folder in the sidebar), which would
+      // open itself on the same key
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault()
+        e.stopPropagation()
+      }
       if (judging) return
       if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
         if (shown) checkRef.current?.()
@@ -233,8 +240,9 @@ export function Study({
       } else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
       else if (revealed && (e.key === ' ' || e.key === 'Enter')) answer(suggested ?? 3)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // before the page's own handlers, so that a row that was clicked does not also act on the space bar
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   })
 
   if (!session) return <div className="page" />

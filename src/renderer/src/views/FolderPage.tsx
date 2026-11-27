@@ -1,15 +1,19 @@
-import { FileText, Folder, Sparkles } from 'lucide-react'
+import { FileText, Folder, Presentation, Sparkles } from 'lucide-react'
+import { StudyIcon } from '../components/Icons'
 import { useCallback, useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { contentTree, countContent, findFolderNode, type ContentNode } from '../../../shared/folders'
+import { contentTree, countContent, decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { noteName, type NoteEntry } from '../../../shared/notes'
+import type { PdfFile } from '../../../shared/pdfs'
 import { QueueCounts, QueueCountsHeader } from '../components/CountChips'
+import { FileIcon } from '../components/FileIcon'
 import { FolderStats } from '../components/FolderStats'
 import { SpaceView } from '../components/SpaceView'
 import { NamedIcon } from '../components/SpaceIcon'
 import { Button } from '../components/shadcn/button'
 import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
+import { isAttachmentPath } from '../dragItem'
 import type { Notify } from '../util'
 import { DeckIcon } from '../components/ui'
 import { onNotesMaybeChanged, unlessSame } from '../noteSession'
@@ -22,7 +26,9 @@ interface Line {
 }
 
 const flatten = (nodes: readonly ContentNode[], depth = 0): Line[] =>
-  nodes.flatMap((node): Line[] => (node.kind === 'note' ? [{ node, depth }] : [{ node, depth }, ...flatten(node.children, depth + 1)]))
+  nodes.flatMap((node): Line[] =>
+    node.kind === 'deck' || node.kind === 'folder' ? [{ node, depth }, ...flatten(node.children, depth + 1)] : [{ node, depth }]
+  )
 
 /** The page of a folder: everything in it, decks, notes and folders below it, as one tree. */
 export function FolderPage({
@@ -30,6 +36,7 @@ export function FolderPage({
   path,
   onOpenDeck,
   onOpenNote,
+  onOpenPdf,
   onOpenFolder,
   onStudy = () => {},
   space = null,
@@ -57,6 +64,7 @@ export function FolderPage({
   path: string
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
+  onOpenPdf?: (path: string) => void
   onOpenFolder: (path: string) => void
   onStudy?: (id: number) => void
   /** The folder's space, if it has one. */
@@ -96,20 +104,28 @@ export function FolderPage({
   spaceFolders?: ReadonlySet<string>
 }) {
   const [notes, setNotes] = useState<NoteEntry[] | null>(null)
-  const reload = useCallback(
-    () =>
-      void window.api.noteTree().then(
-        (tree) => setNotes(unlessSame<NoteEntry[] | null>(tree)),
-        () => setNotes([])
-      ),
-    []
-  )
+  const [pdfs, setPdfs] = useState<PdfFile[]>([])
+  const [otherFiles, setOtherFiles] = useState<{ path: string; name: string; bytes: number }[]>([])
+  const reload = useCallback(() => {
+    void window.api.noteTree().then(
+      (tree) => setNotes(unlessSame<NoteEntry[] | null>(tree)),
+      () => setNotes([])
+    )
+    void window.api.pdfList('').then(
+      (list) => setPdfs(unlessSame<PdfFile[]>(list)),
+      () => setPdfs([])
+    )
+    void window.api.noteFiles?.('').then(
+      (list) => setOtherFiles(unlessSame(list.filter((f) => !isAttachmentPath(f.path)))),
+      () => setOtherFiles([])
+    )
+  }, [])
   useEffect(() => {
     reload()
     return onNotesMaybeChanged(reload)
   }, [reload])
 
-  const folder = notes && findFolderNode(contentTree(decks, notes), path)
+  const folder = notes && findFolderNode(contentTree(decks, notes, pdfs, otherFiles), path)
   const name = noteName(path.split('/').at(-1) ?? path)
   if (!folder) {
     return (
@@ -130,11 +146,15 @@ export function FolderPage({
   const summary = [
     counts.decks ? plural(counts.decks, 'deck') : '',
     counts.notes ? plural(counts.notes, 'note') : '',
+    counts.pdfs ? plural(counts.pdfs, 'PDF') : '',
+    counts.files ? plural(counts.files, 'file') : '',
     counts.folders ? plural(counts.folders, 'folder') : ''
   ].filter(Boolean)
   const lines = flatten(folder.children)
 
   const showSpace = space !== null
+  const below = decksBelow(folder.children)
+  const due = below.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
   return (
     <div className="page wide">
       <header className="dash-header">
@@ -144,6 +164,11 @@ export function FolderPage({
           </h1>
           <p className="muted">{summary.length ? summary.join(' · ') : 'Empty'}</p>
         </div>
+        {!showSpace && due > 0 && (
+          <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
+            <StudyIcon /> Study ({due})
+          </Button>
+        )}
         {!showSpace && spaceDefaults && (
           <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
             <Sparkles /> Make it a space
@@ -180,6 +205,7 @@ export function FolderPage({
           onOpenDeck={onOpenDeck}
           onStudy={onStudy}
           onOpenNote={onOpenNote}
+          onOpenPdf={onOpenPdf}
           onOpenFolder={onOpenFolder}
         />
       )}
@@ -196,11 +222,29 @@ export function FolderPage({
           {lines.map(({ node, depth }) => {
             const key = node.kind === 'deck' ? `deck:${node.deck.id}` : `${node.kind}:${node.entry.path}`
             const open = (): void =>
-              node.kind === 'deck' ? onOpenDeck(node.deck.id) : node.kind === 'note' ? onOpenNote(node.entry.path) : onOpenFolder(node.entry.path)
+              node.kind === 'deck'
+                ? onOpenDeck(node.deck.id)
+                : node.kind === 'note'
+                  ? onOpenNote(node.entry.path)
+                  : node.kind === 'pdf'
+                    ? onOpenPdf?.(node.entry.path)
+                    : node.kind === 'file'
+                      ? void window.api.openNoteFile?.(node.entry.path)
+                      : onOpenFolder(node.entry.path)
             return (
               <button key={key} type="button" role="treeitem" className={styles.row} style={{ paddingLeft: 12 + depth * 22 }} onClick={open}>
                 <span className={styles.icon}>
-                  {node.kind === 'deck' ? <DeckIcon deck={node.deck} className={styles.deckIcon} /> : node.kind === 'folder' ? <Folder /> : <FileText />}
+                  {node.kind === 'deck' ? (
+                    <DeckIcon deck={node.deck} className={styles.deckIcon} />
+                  ) : node.kind === 'folder' ? (
+                    <Folder />
+                  ) : node.kind === 'pdf' ? (
+                    <Presentation />
+                  ) : node.kind === 'file' ? (
+                    <FileIcon path={node.entry.path} />
+                  ) : (
+                    <FileText />
+                  )}
                 </span>
                 <span className={`${styles.name} ${node.kind === 'folder' ? styles.folder : ''}`}>
                   {node.kind === 'deck' ? node.deck.name.split('::').at(-1) : node.entry.name}

@@ -20,6 +20,7 @@ import {
 import { $findMatchingParent, mergeRegister } from '@lexical/utils'
 import {
   $createParagraphNode,
+  $createTextNode,
   $getNearestNodeFromDOMNode,
   $getNodeByKey,
   $getRoot,
@@ -45,10 +46,13 @@ import {
   type LexicalNode,
   type LexicalEditor,
   type NodeKey,
+  PASTE_COMMAND,
   type TextFormatType
 } from 'lexical'
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { $createImageNodes, ImageNode } from '../editor/ImageNode'
+import { $createPdfRefNode, PdfRefNode } from '../editor/PdfRefNode'
+import { matchPdfClipboard } from '../pdfClipboard'
 import { errorMessage, type Notify } from '../util'
 import { $createMathNode, $isMathNode, MathNode, OPEN_MATH_COMMAND, registerMathTransform } from '../editor/MathNode'
 import { canCrop, CropDialog, type PendingImage } from './CropDialog'
@@ -131,13 +135,14 @@ function $exportField(editor: LexicalEditor): string {
       const keep =
         (el.tagName === 'IMG' && (name === 'src' || name === 'width')) ||
         (el.tagName === 'PRE' && name === 'data-language') ||
+        (el.tagName === 'SPAN' && name === 'data-pdf-ref') ||
         (/^T[DH]$/.test(el.tagName) && (name === 'colspan' || name === 'rowspan') && el.getAttribute(name) !== '1')
       if (!keep) el.removeAttribute(name)
     }
     if (style) el.setAttribute('style', style)
   }
   // Lexical writes bold text as <b><strong>…</strong></b>, and plain text in spans
-  for (const el of body.querySelectorAll('span:not([style]), b strong, i em')) {
+  for (const el of body.querySelectorAll('span:not([style]):not([data-pdf-ref]), b strong, i em')) {
     const style = el.getAttribute('style')
     if (!style || el.tagName === 'SPAN') el.replaceWith(...el.childNodes)
     else {
@@ -191,6 +196,43 @@ function InputPlugin({ onImages }: { onImages: (files: File[]) => void }) {
   useEffect(
     () =>
       mergeRegister(
+        editor.registerCommand(
+          PASTE_COMMAND,
+          (event) => {
+            if (!(event instanceof ClipboardEvent)) return false
+            const pasted = event.clipboardData?.getData('text/plain') ?? ''
+            const snippet = matchPdfClipboard(pasted)
+            if (!snippet) return false
+            event.preventDefault()
+            void (async () => {
+              let imageName: string | null = null
+              if (snippet.image) {
+                try {
+                  imageName = await window.api.saveImage(`pdf-p${snippet.page}.png`, snippet.image.bytes)
+                } catch {
+                  // insert text and reference even if saving the image fails
+                }
+              }
+              editor.update(() => {
+                if (!$getSelection()) $getRoot().selectEnd()
+                const nodes: LexicalNode[] = []
+                if (imageName) nodes.push(...$createImageNodes([imageName]))
+                const text = [snippet.quote.trim(), snippet.comment.trim()].filter(Boolean).join('\n')
+                if (text) {
+                  const p = $createParagraphNode()
+                  p.append($createTextNode(text))
+                  nodes.push(p)
+                }
+                const refP = $createParagraphNode()
+                refP.append($createPdfRefNode(snippet.ref, snippet.label))
+                nodes.push(refP)
+                $insertNodes(nodes)
+              })
+            })()
+            return true
+          },
+          COMMAND_PRIORITY_HIGH
+        ),
         editor.registerCommand(
           DRAG_DROP_PASTE,
           (files) => {
@@ -645,7 +687,7 @@ const FIELD_EXTENSION = defineExtension({
   name: '@brainspace/field',
   namespace: 'BrainSpaceField',
   dependencies: [RichTextExtension, HistoryExtension, ListExtension, TableExtension],
-  nodes: [ImageNode, MathNode, CodeNode],
+  nodes: [ImageNode, MathNode, CodeNode, PdfRefNode],
   html: { import: SPAN_IMPORT },
   theme: {
     paragraph: 'editor-p',
