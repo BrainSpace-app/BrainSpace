@@ -309,6 +309,9 @@ export function App() {
     },
     [notify, reload]
   )
+  // a space file opened with Import deck file, or in Finder, is imported at once; the handler is the one below, as it is now
+  const importedRef = useRef<(result: ImportedIntoFolder) => void>(() => {})
+  const spaceImported = useCallback((result: ImportedIntoFolder): void => importedRef.current(result), [])
   const onMenu = useRef<(command: MenuCommand) => void>(() => {})
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
@@ -327,7 +330,7 @@ export function App() {
         current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
       exportDeck: () => void run(() => exportCsv(current, notify)),
       exportAll: () => void run(() => exportCsv(null, notify)),
-      importDeckFile: () => void run(() => openDeckFile(setDeckFile, ankiImported)),
+      importDeckFile: () => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported)),
       exportDeckFile: () => {
         const deck = current === null ? undefined : deckOf(current)
         if (deck) setSharing(deck)
@@ -360,10 +363,10 @@ export function App() {
 
   // a deck file opened in Finder, now or before the window loaded
   useEffect(() => {
-    const open = (): void => void run(() => openDeckFile(setDeckFile, ankiImported, true))
+    const open = (): void => void run(() => openDeckFile(setDeckFile, ankiImported, true, spaceImported))
     open()
     return window.api.onDeckFileOpened(open)
-  }, [run, ankiImported])
+  }, [run, ankiImported, spaceImported])
 
   // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
   // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
@@ -468,6 +471,8 @@ export function App() {
       notify(importedMessage(result), 'ok', undo)
     })()
   }
+
+  importedRef.current = imported
 
   const noteMoved = (from: string, to: string | null): void => {
     if (favorites.some((path) => isWithin(path, from)))
@@ -596,7 +601,7 @@ export function App() {
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
-        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
+        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported))}
         onOpenNote={openNote}
         favoriteSpaces={shownFavorites}
         onOpenSpace={openFolder}
@@ -850,7 +855,7 @@ export function App() {
             decks={decks}
             appearance={appearance}
             onChange={setAppearance}
-            onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
+            onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported))}
             onClose={() => setSettingsOpen(false)}
             initialSection={settingsSection}
             spaceDefaults={spaceDefaults}

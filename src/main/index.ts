@@ -12,8 +12,9 @@ import type { ExternalChange } from '../shared/api'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
+import { SPACE_EXTENSION } from '../shared/spaceFile'
 import { ankiImporter, createHandlers, type Handlers } from './handlers'
-import { importFromStream } from './importInto'
+import { importFromStream, importIntoFolder } from './importInto'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
 import type { NotesAccess } from './mcpSpaces'
@@ -157,7 +158,7 @@ const sync = new SyncController({
 let openedFile: string | null = null
 Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
   const url = new URL(e.data.url)
-  if (url.protocol !== 'file:' || !url.pathname.endsWith(`.${EXTENSION}`)) return
+  if (url.protocol !== 'file:' || !(url.pathname.endsWith(`.${EXTENSION}`) || url.pathname.endsWith(`.${SPACE_EXTENSION}`))) return
   openedFile = fileURLToPath(url)
   emit('deckFile:opened')
 })
@@ -201,7 +202,7 @@ const runMigration = async (): Promise<void> => {
 
 const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
-  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki }, emit),
+  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
   ...notesHandlers(service, notesFolder, { media, importAnki }),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
