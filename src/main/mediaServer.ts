@@ -122,6 +122,20 @@ function pluginRoute(req: IncomingMessage, res: ServerResponse, rest: string[], 
 /** Writes a file the window sends (a dropped one) into a folder of the notes folder; resolves with its path. */
 export type NoteUpload = (folder: string, name: string, body: Readable) => Promise<string>
 
+/** Imports a file the window sends (a dropped deck file, space file or Anki package) into a folder; resolves with what it made. */
+export type ImportUpload = (name: string, into: string, body: Readable) => Promise<unknown>
+
+/** POST import-upload?name=…&into=…: the file's bytes as the body, imported into the folder `into`; the answer is what it made. */
+function importUploaded(req: IncomingMessage, res: ServerResponse, upload: ImportUpload | undefined): void {
+  if (req.method === 'OPTIONS') return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' }).end()
+  if (req.method !== 'POST' || !upload) return void res.writeHead(404).end()
+  const query = new URL(req.url ?? '', 'http://127.0.0.1').searchParams
+  upload(query.get('name') ?? '', query.get('into') ?? '', req).then(
+    (result) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result)),
+    (e: unknown) => res.writeHead(400).end(errorText(e))
+  )
+}
+
 /** POST notes-upload?folder=…&name=…: the file's bytes as the body, streamed to disk, whatever its size. */
 function uploadNote(req: IncomingMessage, res: ServerResponse, upload: NoteUpload | undefined): void {
   if (req.method === 'OPTIONS') return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' }).end()
@@ -137,7 +151,7 @@ function uploadNote(req: IncomingMessage, res: ServerResponse, upload: NoteUploa
  * `noteFile` gives where a path in the notes folder is on disk (it throws for a path outside it); `noteUpload` takes
  * the files dropped into the window.
  */
-export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes, noteUpload?: NoteUpload): Promise<MediaServer> {
+export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes, noteUpload?: NoteUpload, importUpload?: ImportUpload): Promise<MediaServer> {
   const token = randomBytes(18).toString('base64url')
   const server: Server = createServer((req, res) => {
     // readable by the window's own scripts too, e.g. to scale images down for the study sheet
@@ -145,6 +159,7 @@ export function startMediaServer(media: MediaStore, noteFile?: (path: string) =>
     const [, first, ...rest] = (req.url ?? '').split('?')[0].split('/')
     if (first === token && rest[0] === 'plugin' && rest.length >= 3) return pluginRoute(req, res, rest, plugins)
     if (first === token && rest.length === 1 && rest[0] === 'notes-upload') return uploadNote(req, res, noteUpload)
+    if (first === token && rest.length === 1 && rest[0] === 'import-upload') return importUploaded(req, res, importUpload)
     let file: string | null = null
     let contentType: string | null = null
     try {

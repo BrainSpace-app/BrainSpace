@@ -13,6 +13,7 @@ import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
 import { ankiImporter, createHandlers, type Handlers } from './handlers'
+import { importFromStream } from './importInto'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
 import type { NotesAccess } from './mcpSpaces'
@@ -87,11 +88,14 @@ const plugins = new PluginManager({
   mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
   runtime: process.execPath
 })
+// the window's imports of Anki packages and the MCP server's take turns
+const importAnki = ankiImporter(store, media, emit)
 const mediaServer = await startMediaServer(
   media,
   (path) => currentNotes(service, notesFolder).absolute(path),
   plugins,
-  (folder, name, body) => currentNotes(service, notesFolder).saveStream(folder, name, body)
+  (folder, name, body) => currentNotes(service, notesFolder).saveStream(folder, name, body),
+  (name, into, body) => importFromStream({ name, into, body, service, media, notes: currentNotes(service, notesFolder), importAnki })
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
 const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id))
@@ -114,8 +118,6 @@ let pluginBlocks: { pluginId: string; id: string; title: string }[] = []
 // and of what the window shows now
 let currentView: { kind: string; deckId?: number | null; path?: string } | null = null
 const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks, currentView: () => currentView }
-// the window's imports of Anki packages and the MCP server's take turns
-const importAnki = ankiImporter(store, media, emit)
 const dataAccess: DataAccess = {
   importAnki,
   sync: { status: () => sync.status(), now: () => sync.now() },
@@ -200,7 +202,7 @@ const runMigration = async (): Promise<void> => {
 const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
   ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki }, emit),
-  ...notesHandlers(service, notesFolder),
+  ...notesHandlers(service, notesFolder, { media, importAnki }),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }

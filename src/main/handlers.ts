@@ -71,7 +71,7 @@ const run = (file: string, args: string[]): Promise<void> =>
     )
   })
 
-const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
+export const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
 
 /** The folder exports were last saved in, offered first the next time. */
 let lastFolder: string | null = null
@@ -93,7 +93,7 @@ export async function chooseSavePath(fileName: string): Promise<string | null> {
 }
 
 /** The app's version, written into deck files. */
-async function appVersion(): Promise<string> {
+export async function appVersion(): Promise<string> {
   try {
     return (await Updater.getLocalInfo()).version
   } catch {
@@ -102,7 +102,7 @@ async function appVersion(): Promise<string> {
 }
 
 /** One file with one of these extensions, or null when cancelled. */
-async function chooseFile(extensions: string[]): Promise<string | null> {
+export async function chooseFile(extensions: string[]): Promise<string | null> {
   const [file] = await Utils.openFileDialog({
     startingFolder: lastFolder ?? Utils.paths.documents,
     allowedFileTypes: dialogFileTypes(extensions),
