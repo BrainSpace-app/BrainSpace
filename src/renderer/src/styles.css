@@ -787,7 +787,8 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .topbar-nav .icon-button svg { width: 1.0667rem; height: 1.0667rem; }
 .topbar-crumbs { display: flex; align-items: center; min-width: 0; flex: 1; overflow: hidden; font-size: 0.9rem; }
 .crumb { display: flex; align-items: center; min-width: 0; flex-shrink: 1; }
-.crumb:last-child { flex-shrink: 0; max-width: 60%; }
+/* the crumbs before the current page give way first, down to a few letters */
+.crumb:not(:last-child) { flex-shrink: 100; min-width: 4rem; overflow: hidden; }
 .crumb-sep { color: var(--muted); margin: 0 0.2667rem; opacity: 0.6; }
 .crumb-link, .crumb-current { display: flex; align-items: center; gap: 0.4rem; min-width: 0; padding: 0.2667rem 0.5333rem; border-radius: 0.4667rem; }
 .crumb-link { border: 0; background: none; color: var(--muted); font-weight: 500; }
@@ -796,7 +797,7 @@ table.cards tr.selected td { background: var(--accent-soft); }
 /* a space in the path: its own icon on an accent tint */
 .crumb-link.crumb-space, .crumb-current.crumb-space { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
 .crumb-link.crumb-space:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
-.crumb-link > span, .crumb-current > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumb-link > span, .crumb-current > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb svg { width: 1rem; height: 1rem; flex-shrink: 0; }
 .crumb-emoji { font-size: 0.9333rem; line-height: 1; flex-shrink: 0; }
 .topbar-actions { display: flex; gap: 0.5333rem; }
