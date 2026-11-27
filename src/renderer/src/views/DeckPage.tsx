@@ -102,7 +102,7 @@ export function DeckPage({
 
       <CountChips counts={deck.counts} />
 
-      <section className="dash-section w4">
+      <section className="dash-section">
         <div className="section-head">
           <h2>Cards</h2>
           <div className="section-extra">
