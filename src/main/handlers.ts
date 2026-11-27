@@ -113,9 +113,30 @@ async function chooseFile(extensions: string[]): Promise<string | null> {
   return file ?? null
 }
 
+/**
+ * Imports an Anki package, one at a time: ⌘O and ⇧⌘I still work while the window shows the progress of one. Shared by the
+ * window's handlers and the MCP server, so that they take turns.
+ */
+export function ankiImporter(store: Store, media: MediaStore, emit: (name: string, payload?: unknown) => void): (file: string) => Promise<ImportResult> {
+  let importing = false
+  return async (file) => {
+    if (importing) throw new Error('An Anki package is being imported already. Wait until it is done.')
+    const size = statSync(file).size
+    if (size > MAX_ANKI_BYTES) throw new Error(`This package is too large to import (${(size / 2 ** 30).toFixed(1)} GB, at most ${MAX_ANKI_BYTES / 2 ** 30} GB). Export the decks you need from Anki as an .apkg instead.`)
+    importing = true
+    const send = (progress: ImportProgress): void => emit('import:progress', progress)
+    try {
+      return await importApkgFile(file, store, media, send)
+    } finally {
+      send({ phase: 'done', done: 1, total: 1 })
+      importing = false
+    }
+  }
+}
+
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile }: {
+  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, importAnki }: {
     service: Service
     store: Store
     media: MediaStore
@@ -129,6 +150,8 @@ export function createHandlers(
     mediaBase: string
     /** The deck file opened in Finder that the window has not taken yet, if any; taking it clears it. */
     takeOpenedFile: () => string | null
+    /** Imports an Anki package, one at a time (see `ankiImporter`). */
+    importAnki: (file: string) => Promise<ImportResult>
   },
   emit: Emit
 ): Handlers {
@@ -250,22 +273,6 @@ export function createHandlers(
     const file = await chooseFile(['csv', 'tsv', 'txt'])
     return file ? service.importText(readFileSync(file, 'utf8'), deckId) : null
   })
-
-  // one Anki import at a time: ⌘O and ⇧⌘I still work while the window shows the progress of one
-  let importingAnki = false
-  const importAnki = async (file: string): Promise<ImportResult> => {
-    if (importingAnki) throw new Error('An Anki package is being imported already. Wait until it is done.')
-    const size = statSync(file).size
-    if (size > MAX_ANKI_BYTES) throw new Error(`This package is too large to import (${(size / 2 ** 30).toFixed(1)} GB, at most ${MAX_ANKI_BYTES / 2 ** 30} GB). Export the decks you need from Anki as an .apkg instead.`)
-    importingAnki = true
-    const send = (progress: ImportProgress): void => emit('import:progress', progress)
-    try {
-      return await importApkgFile(file, store, media, send)
-    } finally {
-      send({ phase: 'done', done: 1, total: 1 })
-      importingAnki = false
-    }
-  }
 
   handle('data:importApkg', async (): Promise<ImportResult | null> => {
     const file = await chooseFile(ANKI_EXTENSIONS)

@@ -1,6 +1,6 @@
 // first: importing it starts the start check for CI, and imports run in this order, before this file's own code
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
-import Electrobun, { BrowserView, BrowserWindow, Utils, type RPCSchema } from 'electrobun/main'
+import Electrobun, { BrowserView, BrowserWindow, Updater, Utils, type RPCSchema } from 'electrobun/main'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -12,10 +12,12 @@ import type { ExternalChange } from '../shared/api'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
-import { createHandlers, type Handlers } from './handlers'
+import { ankiImporter, createHandlers, type Handlers } from './handlers'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
 import type { NotesAccess } from './mcpSpaces'
+import type { DataAccess } from './mcpData'
+import { scrubBackup } from './sync'
 import { currentNotes, notesHandlers } from './notesHandlers'
 import type { SubdeckMigrationProgress } from '../shared/api'
 import { startMediaServer } from './mediaServer'
@@ -112,8 +114,27 @@ let pluginBlocks: { pluginId: string; id: string; title: string }[] = []
 // and of what the window shows now
 let currentView: { kind: string; deckId?: number | null; path?: string } | null = null
 const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks, currentView: () => currentView }
-const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess)
-const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess)
+// the window's imports of Anki packages and the MCP server's take turns
+const importAnki = ankiImporter(store, media, emit)
+const dataAccess: DataAccess = {
+  importAnki,
+  sync: { status: () => sync.status(), now: () => sync.now() },
+  plugins: { list: () => plugins.list(), setEnabled: (id, on) => plugins.setEnabled(id, on) },
+  appVersion: async () => {
+    try {
+      return (await Updater.getLocalInfo()).version
+    } catch {
+      return ''
+    }
+  },
+  backup: async (path) => {
+    await store.backup(path)
+    // without the sync's secrets and state: a restored copy sets sync up anew
+    scrubBackup(path)
+  }
+}
+const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
+const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
 const sync = new SyncController({
@@ -178,7 +199,7 @@ const runMigration = async (): Promise<void> => {
 
 const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
-  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile }, emit),
+  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki }, emit),
   ...notesHandlers(service, notesFolder),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)

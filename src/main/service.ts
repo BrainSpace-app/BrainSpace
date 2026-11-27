@@ -1073,6 +1073,13 @@ export class Service {
     return { ...result, undoToken: this.remember({ imported: undo }) }
   }
 
+  /** All tags of the cards of a deck (with subdecks) or of all decks with how many cards have each, the most used first. */
+  tagCounts(deckId: number | null): [string, number][] {
+    const counts = new Map<string, number>()
+    for (const card of this.store.cardsForExport(deckId)) for (const tag of card.tags.split(/[\s,;]+/).filter(Boolean)) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  }
+
   exportText(deckId: number | null): { text: string; count: number } {
     const cards = this.store.cardsForExport(deckId)
     // the card types (shared/cardTypes.ts) only when there are some, so other apps get the plain four columns
