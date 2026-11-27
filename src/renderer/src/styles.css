@@ -831,10 +831,13 @@ table.cards tr.selected td { background: var(--accent-soft); }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 0.5333rem); } }
 
 @media (max-width: 61.25em) {
+  .page { padding-inline: 1.6rem; }
+}
+/* by the dashboard's width, not the window's: the sidebar takes part of the window */
+@container (max-width: 40rem) {
   .tiles { grid-template-columns: repeat(2, 1fr); }
   .charts { grid-template-columns: 1fr; }
   .dash-section.w1, .dash-section.w2, .dash-section.w3 { grid-column: span 4; }
-  .page { padding-inline: 1.6rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
