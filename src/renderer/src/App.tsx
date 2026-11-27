@@ -52,7 +52,7 @@ import { useContributions } from './plugins/registry'
 import { PluginHostProvider, type HostBase } from './plugins/host'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
-import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginPageTitle, type OpenPanel } from './plugins/slots'
+import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageTitle, type OpenPanel } from './plugins/slots'
 
 const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
 
@@ -106,6 +106,11 @@ export function App() {
     setFavorites((now) => (on ? [...now.filter((p) => p !== path), path] : now.filter((p) => p !== path)))
   const shownFavorites = favorites.filter((path) => spaceFolders.has(path))
   // all spaces in the menu bar's Spaces menu, the favorites marked
+  // the plug-in blocks a space can show, for an assistant that asks through MCP
+  const blocksKey = JSON.stringify(usePluginBlocks())
+  useEffect(() => {
+    void window.api.setPluginBlocks(JSON.parse(blocksKey) as { pluginId: string; id: string; title: string }[]).catch(() => {})
+  }, [blocksKey])
   const menuSpaces = JSON.stringify([...spaceFolders].sort().map((path) => [path, shownFavorites.includes(path)]))
   useEffect(() => {
     const list = JSON.parse(menuSpaces) as [string, boolean][]
@@ -148,6 +153,19 @@ export function App() {
   // pages visited, for back and forward
   const [history, setHistory] = useState<{ stack: Route[]; at: number }>({ stack: [{ page: 'deck', id: null }], at: 0 })
   const route = history.stack[history.at]
+  // what the window shows, for an assistant that asks through MCP where the user is
+  const viewKey = JSON.stringify(
+    route.page === 'deck' || route.page === 'study' || route.page === 'graph'
+      ? { kind: route.page, deckId: route.id }
+      : route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder'
+        ? { kind: spaceFolders.has(route.path) ? 'space' : 'folder', path: route.path, ...(route.page === 'folder' ? {} : { doing: route.page === 'studyFolder' ? 'studying' : 'card graph' }) }
+        : route.page === 'note'
+          ? { kind: 'note', path: route.path }
+          : { kind: route.page }
+  )
+  useEffect(() => {
+    void window.api.setCurrentView(JSON.parse(viewKey) as { kind: string }).catch(() => {})
+  }, [viewKey])
   const [decks, setDecks] = useState<DeckInfo[]>([])
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
@@ -231,6 +249,7 @@ export function App() {
         tokens.length && tokens.length === changes.length
           ? async () => {
               for (const token of [...tokens].reverse()) await window.api.undoChange(token)
+              await reloadSettings()
               await reload()
             }
           : undefined

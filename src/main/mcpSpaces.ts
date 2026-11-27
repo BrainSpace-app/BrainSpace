@@ -2,12 +2,13 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
-import type { ExternalChange } from '../shared/api'
-import { contentTree, findFolderNode } from '../shared/folders'
+import type { DeckInfo, ExternalChange } from '../shared/api'
+import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
 import {
   DEFAULT_SPACE_DEFAULTS,
   SPACE_COLORS,
+  decksOfGroup,
   SPACE_PATTERNS,
   generateSpace,
   moveModule,
@@ -33,6 +34,10 @@ import type { Service } from './service'
 export interface NotesAccess {
   notes: () => Notes
   trash: (absolutePath: string) => boolean
+  /** The blocks the plug-ins that are on offer for a space, as the window last told. */
+  pluginBlocks?: () => { pluginId: string; id: string; title: string }[]
+  /** What the window shows now: a deck, a folder or space (by path), a note, or another page. */
+  currentView?: () => { kind: string; deckId?: number | null; path?: string; doing?: string } | null
 }
 
 const SPACES = 'spaces'
@@ -89,10 +94,12 @@ export function registerSpaceTools(
     if (!space) throw new Error(`There is no space at "${path}"; list_spaces shows them, create_space makes one`)
     return space
   }
-  const edit = (path: string, summary: string, change: (space: Space) => Space): unknown => {
+  /** What a change of spaces puts back when it is undone: the spaces and the favorites as they are now. */
+  const undoPoint = (): number => service.rememberSettings([SPACES, FAVORITES])
+  const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): unknown => {
     const next = change(spaceAt(path))
     saveSpaces({ ...spaces(), [path]: next })
-    changed({ summary })
+    changed({ summary, undoToken })
     return describeSpace(path, next)
   }
   const tree = () => contentTree(service.decks(), access.notes().tree())
@@ -122,6 +129,7 @@ export function registerSpaceTools(
     path,
     color: space.color,
     pattern: space.pattern,
+    icon: space.icon ?? null,
     favorite: favorites().includes(path),
     groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map(describeModule) }))
   })
@@ -159,6 +167,7 @@ export function registerSpaceTools(
   const group = z.string().describe('A group id, from get_space')
   const color = z.enum(SPACE_COLORS).describe('The color that fills the space')
   const pattern = z.enum(SPACE_PATTERNS).describe('The pattern over the color')
+  const icon = z.string().regex(/^[A-Z][A-Za-z0-9]*$/).describe('The name of a Lucide icon in PascalCase, e.g. "FlaskConical" or "Languages"')
   const read = { annotations: { readOnlyHint: true } }
 
   server.registerTool(
@@ -170,6 +179,7 @@ export function registerSpaceTools(
           path: p,
           color: s.color,
           pattern: s.pattern,
+          icon: s.icon ?? null,
           favorite: favorites().includes(p),
           groups: s.groups.length,
           modules: s.groups.reduce((n, g) => n + g.modules.length, 0)
@@ -193,17 +203,18 @@ export function registerSpaceTools(
     {
       description:
         'Make a folder a space: a first page with the folder\'s statistics and a group each for its decks, folders and notes. Pass groups: [] for an empty one. Color and pattern default to the user\'s settings.',
-      inputSchema: { path, color: color.optional(), pattern: pattern.optional(), favorite: z.boolean().optional(), empty: z.boolean().optional() }
+      inputSchema: { path, color: color.optional(), pattern: pattern.optional(), icon: icon.optional(), favorite: z.boolean().optional(), empty: z.boolean().optional() }
     },
-    ({ path: p, color: c, pattern: pt, favorite, empty }) => {
+    ({ path: p, color: c, pattern: pt, icon: ic, favorite, empty }) => {
       if (!folderExists(p)) throw new Error(`There is no folder "${p}"; create_folder makes one`)
       if (spaces()[p]) throw new Error(`"${p}" is a space already`)
       const defaults = readSpaceDefaults(service.settings()[DEFAULTS])
       const made = empty ? { color: defaults.color, pattern: defaults.pattern, groups: [] } : generateSpace(findFolderNode(tree(), p)?.children ?? [], defaults)
-      const space: Space = { ...made, color: c ?? made.color, pattern: pt ?? made.pattern }
+      const space: Space = { ...made, color: c ?? made.color, pattern: pt ?? made.pattern, ...(ic && { icon: ic }) }
+      const undoToken = undoPoint()
       saveSpaces({ ...spaces(), [p]: space })
       if (favorite) service.setSetting(FAVORITES, [...favorites().filter((f) => f !== p), p])
-      changed({ summary: `Made "${p}" a space` })
+      changed({ summary: `Made "${p}" a space`, undoToken })
       return text(describeSpace(p, space))
     }
   )
@@ -211,16 +222,28 @@ export function registerSpaceTools(
   server.registerTool(
     'update_space',
     {
-      description: "Change a space's color, pattern or favorite mark; only what you give changes.",
-      inputSchema: { path, color: color.optional(), pattern: pattern.optional(), favorite: z.boolean().optional() },
+      description: "Change a space's color, pattern, icon or favorite mark; only what you give changes. icon: null gives it the icon of every space again.",
+      inputSchema: { path, color: color.optional(), pattern: pattern.optional(), icon: icon.nullable().optional(), favorite: z.boolean().optional() },
       annotations: { idempotentHint: true }
     },
-    ({ path: p, color: c, pattern: pt, favorite }) => {
+    ({ path: p, color: c, pattern: pt, icon: ic, favorite }) => {
+      const undoToken = undoPoint()
       if (favorite !== undefined) {
         spaceAt(p)
         service.setSetting(FAVORITES, favorite ? [...favorites().filter((f) => f !== p), p] : favorites().filter((f) => f !== p))
       }
-      return text(edit(p, `Changed the space "${p}"`, (s) => ({ ...s, color: c ?? s.color, pattern: pt ?? s.pattern })))
+      return text(
+        edit(
+          p,
+          `Changed the space "${p}"`,
+          (s) => {
+            const { icon: _icon, ...rest } = s
+            const nextIcon = ic === undefined ? s.icon : (ic ?? undefined)
+            return { ...rest, color: c ?? s.color, pattern: pt ?? s.pattern, ...(nextIcon && { icon: nextIcon }) }
+          },
+          undoToken
+        )
+      )
     }
   )
 
@@ -229,10 +252,11 @@ export function registerSpaceTools(
     { description: 'Turn a space back into a plain folder. The folder and everything in it stay; only the page is gone.', inputSchema: { path } },
     ({ path: p }) => {
       spaceAt(p)
+      const undoToken = undoPoint()
       const { [p]: _gone, ...rest } = spaces()
       saveSpaces(rest)
       service.setSetting(FAVORITES, favorites().filter((f) => f !== p))
-      changed({ summary: `"${p}" is a folder again` })
+      changed({ summary: `"${p}" is a folder again`, undoToken })
       return text({ path: p, deleted: true })
     }
   )
@@ -482,6 +506,73 @@ export function registerSpaceTools(
   )
 
   server.registerTool(
+    'create_items',
+    {
+      description:
+        'Create many folders and notes in one call, with the folders above them as needed, and show them in a space: for example the 16 weekly notes of a course. Each item has a path below `base` (e.g. "Class notes/Week 1") and is a folder or a note (with its text). Items that exist are left as they are when skip_existing is set, else the call stops there. Give `space` (a space\'s path) to put what you made at the first level below `base` into the space as modules, in the group group_id, or in a new group called group_title.',
+      inputSchema: {
+        base: z.string().describe('The folder the paths start in; "" is the top level of the notes folder. Made if it is not there'),
+        items: z
+          .array(
+            z.object({
+              path: z.string().min(1).describe('Below base, with / between folders; a note\'s name has no .md'),
+              kind: z.enum(['folder', 'note']).optional().describe('Default: a note'),
+              text: z.string().optional().describe('The note\'s Markdown text')
+            })
+          )
+          .min(1)
+          .max(200),
+        skip_existing: z.boolean().optional(),
+        space: z.string().optional().describe('A space whose modules should show what was made'),
+        group_id: z.string().optional(),
+        group_title: z.string().optional().describe('A new group of this name for the modules')
+      }
+    },
+    ({ base, items, skip_existing, space, group_id, group_title }) => {
+      const notes = access.notes()
+      const made: string[] = []
+      const skipped: string[] = []
+      const topLevel = new Set<string>()
+      notes.ensureFolder(base)
+      for (const item of items) {
+        const parts = item.path.split('/').filter(Boolean)
+        const name = parts.at(-1)
+        if (!name) throw new Error(`Not a path: "${item.path}"`)
+        const folder = notes.ensureFolder([base, ...parts.slice(0, -1)].filter(Boolean).join('/'))
+        const wanted = `${folder ? `${folder}/` : ''}${name}${item.kind === 'folder' ? '' : '.md'}`
+        if (onDisk(wanted)) {
+          if (!skip_existing) throw new Error(`"${wanted}" exists already`)
+          skipped.push(wanted)
+        } else {
+          const path = item.kind === 'folder' ? notes.createFolder(folder, name) : notes.createNote(folder, name)
+          if (item.kind !== 'folder' && item.text) notes.write(path, item.text)
+          made.push(path)
+        }
+        // what lies directly below base is what the space shows
+        topLevel.add(parts.length === 1 ? wanted : `${[base, parts[0]].filter(Boolean).join('/')}`)
+      }
+      let shown = 0
+      if (space) {
+        edit(space, `Added ${made.length} items to "${space}"`, (s) => {
+          const kinds = [...topLevel].flatMap((path): SpaceModuleKind[] => {
+            if (s.groups.some((g) => g.modules.some((m) => 'path' in m && m.path === path))) return []
+            const full = notes.absolute(path)
+            return statSync(full).isDirectory() ? [{ kind: 'folder', path }] : [{ kind: 'note', path }]
+          })
+          shown = kinds.length
+          if (!kinds.length) return s
+          const modules = kinds.map(newModule)
+          const into = group_id ? s.groups.find((g) => g.id === group_id) : undefined
+          if (group_id && !into) throw new Error(`There is no group ${group_id}`)
+          if (into) return { ...s, groups: s.groups.map((g) => (g.id === into.id ? { ...g, modules: [...g.modules, ...modules] } : g)) }
+          return { ...s, groups: [...s.groups, newGroup(group_title ?? 'New', modules)] }
+        })
+      } else changed({ summary: `Created ${made.length} items in "${base || 'the notes folder'}"` })
+      return text({ created: made, skipped, shown_in_space: shown })
+    }
+  )
+
+  server.registerTool(
     'rename_item',
     { description: 'Rename a note or folder. Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, name: z.string().min(1) } },
     ({ path: p, name }) => {
@@ -574,4 +665,213 @@ export function registerSpaceTools(
         return text({ paths })
       }
     )
+
+  // studying and statistics for the decks of a folder, a space or one of its groups
+  const decksIn = (path: string, groupId?: string): DeckInfo[] => {
+    const nodes = tree()
+    if (groupId) {
+      const group = spaceAt(path).groups.find((g) => g.id === groupId)
+      if (!group) throw new Error(`There is no group ${groupId}`)
+      return decksOfGroup(group, findFolderNode(nodes, path)?.children ?? [], service.decks())
+    }
+    const folder = findFolderNode(nodes, path)
+    if (!folder) throw new Error(`There is no folder "${path}"`)
+    return decksBelow(folder.children)
+  }
+  const scope = {
+    path: z.string().min(1).describe('A folder or a space (its folder path)'),
+    group_id: z.string().optional().describe('Only the decks of this group of the space, from get_space')
+  }
+
+  server.registerTool(
+    'get_space_stats',
+    {
+      description: 'The numbers of all decks of a folder or space, or of one group of it: decks, cards, what is new, learning and due today, and how much is learned.',
+      inputSchema: scope,
+      annotations: read.annotations
+    },
+    ({ path: p, group_id }) => {
+      const list = decksIn(p, group_id)
+      const sum = (pick: (d: DeckInfo) => number): number => list.reduce((n, d) => n + pick(d), 0)
+      const cards = sum((d) => d.total)
+      const learned = sum((d) => d.progress.young + d.progress.mature)
+      return text({
+        decks: list.length,
+        cards,
+        due_today: { new: sum((d) => d.counts.new), learning: sum((d) => d.counts.learning), review: sum((d) => d.counts.review) },
+        progress: { new: sum((d) => d.progress.new), learning: sum((d) => d.progress.learning), young: sum((d) => d.progress.young), mature: sum((d) => d.progress.mature), suspended: sum((d) => d.progress.suspended) },
+        learned_percent: cards ? Math.round((learned / cards) * 100) : 0
+      })
+    }
+  )
+
+  server.registerTool(
+    'study_next_in_space',
+    {
+      description:
+        'The next card to study across all decks of a folder, a space or one of its groups, as study_next gives it for a deck: learning cards first, then reviews, then new ones, each deck with its own daily limits. Answer it with answer_card.',
+      inputSchema: scope,
+      annotations: { readOnlyHint: true }
+    },
+    ({ path: p, group_id }) => {
+      const session = service.study(decksIn(p, group_id).map((d) => d.id))
+      if (!session.item) return text({ done: true, left_today: session.counts, next_learning_card_at: session.nextLearningAt })
+      const [again, hard, good, easy] = session.item.intervals
+      return text({
+        card_id: session.item.card.id,
+        front: session.item.card.front,
+        back: session.item.card.back,
+        queue: session.item.queue,
+        shown_as: session.item.presentation,
+        next_interval_if: { again, hard, good, easy },
+        left_today: session.counts
+      })
+    }
+  )
+
+  const forget = (list: readonly DeckInfo[], what: string) => {
+    const done = list.flatMap((d) => {
+      const undoToken = service.forgetDeck(d.id)
+      if (undoToken === null) return []
+      changed({ summary: `Made all cards of "${d.name}" new again`, undoToken })
+      return [{ deck_id: d.id, deck: d.name, undo_token: undoToken }]
+    })
+    return { what, decks_reset: done.length, decks: done }
+  }
+
+  server.registerTool(
+    'forget_in_space',
+    {
+      description:
+        'Forget & relearn: make all cards of the decks of a folder, a space or one of its groups new again. Their review history stays. Ask the user first. Each deck can be taken back with undo_change and its undo_token.',
+      inputSchema: scope,
+      annotations: { destructiveHint: true }
+    },
+    ({ path: p, group_id }) => text(forget(decksIn(p, group_id), group_id ? `group ${group_id} of "${p}"` : `"${p}"`))
+  )
+
+  server.registerTool(
+    'forget_decks',
+    {
+      description: 'Forget & relearn for these decks: all their cards are new again, the review history stays. Ask the user first. Each can be taken back with undo_change and its undo_token.',
+      inputSchema: { deck_ids: z.array(z.number().int()).min(1).max(500) },
+      annotations: { destructiveHint: true }
+    },
+    ({ deck_ids }) => {
+      const all = service.decks()
+      const list = deck_ids.map((id) => {
+        const found = all.find((d) => d.id === id)
+        if (!found) throw new Error(`There is no deck ${id}`)
+        return found
+      })
+      return text(forget(list, `${list.length} decks`))
+    }
+  )
+
+  server.registerTool(
+    'undo_space_change',
+    {
+      description: 'Take back a change of spaces by the undo_token it returned as an undo token: groups, modules, color, icon and favorites go back as they were. Files and notes that were made stay.',
+      inputSchema: { undo_token: z.number().int() }
+    },
+    ({ undo_token }) => {
+      service.undoChange(undo_token)
+      changed({ summary: 'Took back a change of spaces' })
+      return text({ undone: true })
+    }
+  )
+
+  server.registerTool(
+    'move_space_module',
+    {
+      description: 'Move a module to another space, or copy it (copy: true): into a group of that space by id, or into a new group called group_title.',
+      inputSchema: {
+        path,
+        module_id: z.string(),
+        to: z.string().min(1).describe('The space it goes to; a different one than path'),
+        group_id: z.string().optional(),
+        group_title: z.string().optional(),
+        copy: z.boolean().optional()
+      }
+    },
+    ({ path: from, module_id, to, group_id, group_title, copy }) => {
+      if (from === to) throw new Error('Use update_space_module to move a module within a space')
+      const source = spaceAt(from)
+      spaceAt(to)
+      const found = source.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
+      if (!found) throw new Error(`There is no module ${module_id}`)
+      const undoToken = undoPoint()
+      const { id: _id, w, collapsed, ...kind } = found
+      const copied: SpaceModule = { ...newModule(kind), w, collapsed }
+      let after = spaces()[from]
+      if (!copy) after = { ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }
+      const target = spaces()[to]
+      const into = group_id ? target.groups.find((g) => g.id === group_id) : undefined
+      if (group_id && !into) throw new Error(`There is no group ${group_id}`)
+      const placed: Space = into
+        ? { ...target, groups: target.groups.map((g) => (g.id === into.id ? { ...g, modules: [...g.modules, copied] } : g)) }
+        : { ...target, groups: [...target.groups, newGroup(group_title ?? 'Moved', [copied])] }
+      saveSpaces({ ...spaces(), [from]: after, [to]: placed })
+      changed({ summary: `${copy ? 'Copied' : 'Moved'} a module to "${to}"`, undoToken })
+      return text({ from: describeSpace(from, after), to: describeSpace(to, placed) })
+    }
+  )
+
+  server.registerTool(
+    'list_plugin_blocks',
+    {
+      description: 'The blocks that plug-ins that are on offer for a space, to put in with add_space_module as kind plugin, plugin_id and block_id. Empty while the window is not open or no plug-in has one.',
+      annotations: read.annotations
+    },
+    () => text((access.pluginBlocks?.() ?? []).map((b) => ({ plugin_id: b.pluginId, block_id: b.id, title: b.title })))
+  )
+
+  server.registerTool(
+    'get_current_view',
+    {
+      description:
+        'Where the user is in the app right now: a deck (deck_id), a folder or a space (path; kind "space" when the folder is a space), a note, or another page. Use it to file what you make where the user is looking: a deck made while they are in a space goes in that space\'s folder (create_deck_in_folder), and you then offer to show it there.',
+      annotations: read.annotations
+    },
+    () => {
+      const view = access.currentView?.() ?? null
+      if (!view) return text({ kind: 'unknown', note: 'The window is not open or has not said yet.' })
+      const deck = typeof view.deckId === 'number' ? service.decks().find((d) => d.id === view.deckId) : undefined
+      const isSpace = view.path !== undefined && spaces()[view.path] !== undefined
+      return text({
+        ...view,
+        ...(deck && { deck: deck.name, folder: deck.folderPath }),
+        // a deck inside a space's folder is in that space
+        ...(deck?.folderPath && spaces()[deck.folderPath] ? { space: deck.folderPath } : {}),
+        ...(view.path !== undefined && { is_space: isSpace })
+      })
+    }
+  )
+
+  server.registerTool(
+    'search_notes',
+    {
+      description: 'Find notes by their name, then by a line in them, as the sidebar search does. Returns paths, with the line and a snippet where the text matched.',
+      inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(100).optional() },
+      annotations: read.annotations
+    },
+    ({ query, limit }) => text(access.notes().search(query, limit ?? 30))
+  )
+
+  server.registerTool(
+    'create_deck_in_folder',
+    {
+      description: 'Create a deck and file it in a folder (or a space\'s folder) at once. The name has no "::": there are no subdecks.',
+      inputSchema: { name: z.string().min(1), folder: z.string().min(1), description: z.string().max(5000).optional() }
+    },
+    ({ name, folder, description: about }) => {
+      if (name.includes('::')) throw new Error('A deck name has no "::"; file the deck in a folder instead')
+      if (!folderExists(folder)) throw new Error(`There is no folder "${folder}"`)
+      const deck = service.createDeck(name)
+      if (about) service.setDeckLook(deck.id, { icon: null, cover: null, description: about })
+      service.moveDeckToFolder(deck.id, folder, access.notes().tree())
+      changed({ summary: `Created the deck "${deck.name}" in "${folder}"` })
+      return text({ deck_id: deck.id, name: deck.name, folder })
+    }
+  )
 }

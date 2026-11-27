@@ -127,7 +127,7 @@ const record = (card: StoredCard): CardRecord => ({
 })
 
 /** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks; or what an import did. */
-type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo }
+type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo } | { settings: Record<string, unknown> }
 
 /** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
 interface StoredFit {
@@ -588,12 +588,19 @@ export class Service {
     return ids.length ? this.resetCards(ids) : null
   }
 
+  /** Keeps what these settings are now, for `undoChange` to put back (a setting that was not there comes back as null). */
+  rememberSettings(keys: readonly string[]): number {
+    const now = this.settings()
+    return this.remember({ settings: Object.fromEntries(keys.map((key) => [key, now[key] ?? null])) })
+  }
+
   /** Returns how many cards could not go back to their deck, because it was deleted meanwhile. */
   undoChange(token: number): { relocated: number } {
     const snapshot = this.undoStack.get(token)
     if (!snapshot) throw new Error('This change can no longer be undone')
     let relocated = 0
-    if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
+    if ('settings' in snapshot) for (const [key, value] of Object.entries(snapshot.settings)) this.setSetting(key, value)
+    else if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
     else if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
     else relocated = this.store.restoreCards(snapshot.cards)
     this.undoStack.delete(token)
@@ -1064,6 +1071,13 @@ export class Service {
     if (choices.parentId != null && !this.decks().some((d) => d.id === choices.parentId)) throw new Error('That deck does not exist')
     const { result, undo } = await applyImport(this.store, media, file, choices, this.clock(), onProgress)
     return { ...result, undoToken: this.remember({ imported: undo }) }
+  }
+
+  /** All tags of the cards of a deck (with subdecks) or of all decks with how many cards have each, the most used first. */
+  tagCounts(deckId: number | null): [string, number][] {
+    const counts = new Map<string, number>()
+    for (const card of this.store.cardsForExport(deckId)) for (const tag of card.tags.split(/[\s,;]+/).filter(Boolean)) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   }
 
   exportText(deckId: number | null): { text: string; count: number } {
