@@ -1,0 +1,44 @@
+.panel {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.2rem 0 0.8rem 1.1rem;
+  padding: 0.2rem 0 0.2rem 1rem;
+  border-left: 2px solid var(--border);
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.count {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* one frame and one scroll box: the table's own */
+.panel :global(.table-wrap) {
+  box-shadow: none;
+}
+
+.panel :global(.table-scroll) {
+  max-height: 24rem;
+}
+
+.panel :global(table.cards) :is(th, td) {
+  padding-left: 0.6rem;
+  padding-right: 0.6rem;
+}
+
+.chevron {
+  transition: transform 0.15s ease;
+}
+
+.open {
+  transform: rotate(90deg);
+}
