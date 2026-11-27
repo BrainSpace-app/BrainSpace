@@ -409,6 +409,8 @@ export interface BrainSpaceApi {
   openExternal(url: string): Promise<void>
   /** Compares the app's version with the latest release's; null when up to date, when the update can wait, or when the check could not be made. */
   checkForUpdate(): Promise<UpdateInfo | null>
+  /** The running app's version, and the git commit of the source when started with `pnpm dev` (otherwise null). */
+  appInfo(): Promise<VersionInfo>
   decks(): Promise<DeckInfo[]>
   /** The ids of the decks studied last, newest first. */
   recentDecks(): Promise<number[]>
@@ -686,6 +688,12 @@ export interface BrainSpaceApi {
   closeWindow(): Promise<void>
   /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */
   onWindowMaximized(handler: (maximized: boolean) => void): () => void
+}
+
+/** The running app's version, and the git commit of its source when started with `pnpm dev`. */
+export interface VersionInfo {
+  version: string
+  commit: string | null
 }
 
 /** A newer release the user should not skip: one with breaking changes or a security fix. */

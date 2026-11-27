@@ -1,7 +1,7 @@
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
-import type { Variant } from '../shared/cardTypes'
+import { MAX_VARIANTS, splitVariants, type Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { readMemory, type GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
@@ -99,17 +99,20 @@ export interface CardFields {
 }
 
 /** Stored as JSON, or NULL for none. */
-const variantsColumn = (variants: Variant[] | undefined): string | null => (variants?.length ? JSON.stringify(variants) : null)
+const variantsColumn = (variants: unknown[]): string | null => (variants.length ? JSON.stringify(variants) : null)
 
-function readVariants(json: string | null): Variant[] {
-  if (!json) return []
+/** A card's stored variants: those this version can read, the entries of a type it does not know, and how many entries are stored. */
+function storedVariants(json: string | null): { known: Variant[]; unread: unknown[]; size: number } {
+  let parsed: unknown
   try {
-    const parsed = JSON.parse(json) as unknown
-    return Array.isArray(parsed) ? (parsed as Variant[]) : []
+    parsed = json ? JSON.parse(json) : []
   } catch {
-    return []
+    return { known: [], unread: [], size: 0 }
   }
+  return { ...splitVariants(parsed), size: Array.isArray(parsed) ? parsed.length : 0 }
 }
+
+const readVariants = (json: string | null): Variant[] => storedVariants(json).known
 
 const toCard = (row: CardRow): StoredCard => ({
   id: row.id,
@@ -801,7 +804,7 @@ export class Store {
       .prepare(
         `INSERT INTO cards (deck_id, front, back, tags, state, due, created_at, variants) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(fields.deckId, fields.front, fields.back, fields.tags, JSON.stringify(state), now, now, variantsColumn(fields.variants))
+      .run(fields.deckId, fields.front, fields.back, fields.tags, JSON.stringify(state), now, now, variantsColumn(fields.variants ?? []))
     return this.getCard(Number(lastInsertRowid))!
   }
 
@@ -810,11 +813,28 @@ export class Store {
     return row ? toCard(row) : null
   }
 
+  /**
+   * Replaces a card's variants. Entries of a type this version does not know stay, after the new ones: they are
+   * another device's or a newer version's. Nothing is written when the readable variants did not change and no
+   * damaged entry is left to drop.
+   */
+  private setVariants(id: number, variants: Variant[]): void {
+    const row = this.db.prepare(`SELECT variants FROM cards WHERE id = ?`).get(id) as { variants: string | null } | undefined
+    const { known, unread, size } = storedVariants(row?.variants ?? null)
+    const damaged = size - known.length - unread.length
+    if (damaged === 0 && JSON.stringify(known) === JSON.stringify(variants)) return
+    if (variants.length + unread.length > MAX_VARIANTS) {
+      throw new Error(`A card can have at most ${MAX_VARIANTS} variants, and ${unread.length} stored on it that this version cannot show count too`)
+    }
+    this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn([...variants, ...unread]), id)
+  }
+
   updateCard(id: number, fields: CardFields): void {
+    // first, as it refuses too many variants before anything is written
+    if (fields.variants) this.setVariants(id, fields.variants)
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, id)
-    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
   }
 
   /** Rewrites the fronts and backs of the cards that hold a PDF reference. */
@@ -1552,10 +1572,10 @@ export class Store {
 
   /** Changes a card's content and deck; its schedule stays. */
   updateCardContent(id: number, fields: CardFields, origin: string): void {
+    if (fields.variants) this.setVariants(id, fields.variants)
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, origin = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, origin, id)
-    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
   }
 
   setCardOrigin(id: number, origin: string): void {
