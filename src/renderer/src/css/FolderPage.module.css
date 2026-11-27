@@ -15,6 +15,25 @@
   margin-bottom: 0.3rem;
 }
 
+.line {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lineHead {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.toggle {
+  display: inline-flex;
+  flex-shrink: 0;
+  justify-content: center;
+  width: 1.8rem;
+}
+
 .row {
   display: flex;
   align-items: center;
