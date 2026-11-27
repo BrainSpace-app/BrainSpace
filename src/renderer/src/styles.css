@@ -651,9 +651,10 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .swatch.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; padding: 0; }
 
 /* study */
-.study { max-width: max(90%, 45rem); }
+.study { max-width: max(90%, 45rem); container-type: inline-size; }
 .study-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.8rem; }
 .study-header .counts { margin-top: 0.6667rem; }
+.study-header .row-actions { justify-content: flex-end; }
 .progress { height: 0.4rem; background: var(--surface-2); border-radius: 66.6rem; overflow: hidden; }
 .progress > div { height: 100%; background: var(--accent); border-radius: 66.6rem; transition: width 0.3s ease; }
 .flashcard {
@@ -688,6 +689,13 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .answer.r2:hover:not(:disabled) { background: color-mix(in srgb, var(--hard) 14%, transparent); }
 .answer.r3:hover:not(:disabled) { background: color-mix(in srgb, var(--good) 14%, transparent); }
 .answer.r4:hover:not(:disabled) { background: color-mix(in srgb, var(--easy) 14%, transparent); }
+/* a narrow study page: the actions go under the counts, the four answers in two even rows */
+@container (max-width: 34rem) {
+  .study-header { flex-direction: column; }
+  .study-header .row-actions { justify-content: flex-start; }
+  .study .answer-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .study .answer { min-width: 0; }
+}
 .big { padding: 0.8667rem 2.1333rem; font-size: 1.05rem; }
 .done { text-align: center; display: grid; gap: 0.6667rem; justify-items: center; padding: 2.9333rem; }
 .done p { margin: 0; }
