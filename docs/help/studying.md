@@ -16,7 +16,7 @@ Open a deck and click **Study**, or press [[⇧⌘S]]. Studying a deck always in
 Each answer button shows when you would see the card again, for example "10m", "3d" or "2.5mo".
 
 At the top you can **Undo** your last answer ([[Z]] or [[U]]), **Suspend** the current card,
-**Edit** it ([[E]]), or **End** the session ([[Esc]]). The bar below the header shows how far you are
+**Bookmark** it ([[M]]), **Edit** it ([[E]]), or **End** the session ([[Esc]]). The bar below the header shows how far you are
 through today's cards, and the timer next to the buttons shows how long this session has run.
 The sidebar is hidden while you study. Press [[⌘\]] to end the session and show it.
 
@@ -193,6 +193,27 @@ them, and refits now and then. If the default parameters predict your answers as
 switch you see when it last fitted and to how many answers. **Reset** goes back to the default parameters until
 the next fit. A deck with its own FSRS parameters keeps them.
 
+## Bookmarks
+
+A bookmark marks a card you want to come back to: one you keep getting wrong, one to ask about, one with a
+mistake, or one that matters for the exam. Bookmarking a card never changes when it is due.
+
+You can bookmark and remove the bookmark:
+
+- while studying, with the **Bookmark** button or [[M]], on the question and on the answer;
+- in a card's preview and in its editor, with the bookmark button or [[M]] in the preview;
+- in a deck's card list, from the bookmark icon on a row, the right-click menu, or for several selected cards at
+  once with **Bookmark** in the bar above the list.
+
+A bookmarked card shows a small bookmark in the study view, the preview and the list. To find your bookmarked cards
+again, press **Bookmarked** above a card list: it puts `is:bookmarked` in front of the search, so you can still
+add words to search only among the bookmarked cards. The same search works everywhere cards are searched, also
+for an [AI assistant](help:ai).
+
+Bookmarks belong to you. They are kept in database backups and synced to your other devices, but they are
+left out when you share a deck, like your progress. Undo while studying takes back a bookmark, and the
+other places show an **Undo** button.
+
 ## Suspend, leeches, forget and undo
 
 ### Suspending cards
@@ -239,8 +260,8 @@ While studying, **Undo** (or [[Z]] or [[U]]) takes back your most recent answer:
 to the state it had before, and it is shown again. Press it again to go back further, one answer at a
 time. If the answer had made the card a leech, the "leech" tag and the suspension are taken back too.
 
-Undo while studying also takes back a card you just suspended there.
+Undo while studying also takes back a card you just suspended or bookmarked there.
 
 Other changes show a message with an **Undo** button for a few seconds: suspending, unsuspending,
-resetting, moving or deleting cards, Forget & relearn, and deleting a deck. Click it to take the
+bookmarking, resetting, moving or deleting cards, Forget & relearn, and deleting a deck. Click it to take the
 change back.
