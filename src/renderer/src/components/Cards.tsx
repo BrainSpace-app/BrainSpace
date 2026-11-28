@@ -1,4 +1,5 @@
 import tagStyles from '../css/TagInput.module.css'
+import styles from '../css/Cards.module.css'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { TagChip, TagInput, TagList } from './TagInput'
 import { parseTags } from '../tags'
@@ -20,6 +21,7 @@ import { useCardTypeSettings } from './CardTypeSettings'
 import { ChevronRightIcon } from 'lucide-react'
 import typeStyles from '../css/CardTypes.module.css'
 import { DialogButtons, IconButton } from './ui'
+import { Checkbox } from './shadcn/checkbox'
 import { usePluginCardMenu } from '../plugins/slots'
 
 const PAGE = 200
@@ -234,14 +236,11 @@ export function CardList({
             <thead>
               <tr>
                 <th className="col-check">
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    aria-label={allChosen ? 'Select no cards' : 'Select all cards'}
                     title={allChosen ? 'Select none' : 'Select all'}
-                    checked={allChosen}
-                    ref={(box) => {
-                      if (box) box.indeterminate = chosen.length > 0 && !allChosen
-                    }}
-                    onChange={() => setSelected(allChosen ? new Set() : new Set(cards.map((c) => c.id)))}
+                    checked={allChosen ? true : chosen.length > 0 ? 'indeterminate' : false}
+                    onCheckedChange={() => setSelected(allChosen ? new Set() : new Set(cards.map((c) => c.id)))}
                   />
                 </th>
                 <th className="col-num">#</th>
@@ -271,15 +270,17 @@ export function CardList({
                     className="col-check"
                     onClick={(e) => {
                       e.stopPropagation()
-                      // the checkbox itself does not change: `select` decides, with Shift for ranges
-                      e.preventDefault()
                       select(i, e, true)
                     }}
                   >
-                    <input type="checkbox" checked={selected.has(c.id)} readOnly />
+                    <Checkbox aria-label={`Select card ${i + 1}`} checked={selected.has(c.id)} />
                   </td>
                   <td className="col-num">{i + 1}</td>
-                  <td>{previewText(c.front)}</td>
+                  <td>
+                    <button type="button" className={styles.openCard}>
+                      {previewText(c.front)}
+                    </button>
+                  </td>
                   <td>{previewText(c.back)}</td>
                   <td className="col-tags"><TagList tags={c.tags} onTag={onTag} /></td>
                   {showTypes && (
