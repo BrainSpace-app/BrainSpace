@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -191,5 +191,17 @@ it('serves PDFs from the notes / spaces folder under /pdfs/, and nothing else', 
     expect(await pdf.text()).toBe('%PDF-1.4 slides')
     expect((await fetch(`${server.base}/pdfs/Course/secret.md`)).status).toBe(404)
     expect((await fetch(`${server.base}/pdfs/..%2Foutside.pdf`)).status).toBe(404)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('answers 404 for a file it cannot read, and keeps serving', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  writeFileSync(join(dir, 'locked.png'), 'secret')
+  writeFileSync(join(dir, 'open.png'), 'card image')
+  chmodSync(join(dir, 'locked.png'), 0o000)
+  const server = await startMediaServer(new MediaStore(dir))
+  try {
+    expect((await fetch(`${server.base}/locked.png`)).status).toBe(404)
+    expect(await (await fetch(`${server.base}/open.png`)).text()).toBe('card image')
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
