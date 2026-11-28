@@ -191,7 +191,7 @@ function stabilityAfterFailure(w: readonly number[], lastS: number, lastD: numbe
 
 function stabilityShortTerm(w: readonly number[], lastS: number, rating: number): number {
   const sinc = Math.exp(w[17] * (rating - 3 + w[18])) * Math.pow(lastS, -w[19])
-  return lastS * (rating >= 2 ? Math.max(sinc, 1) : sinc)
+  return lastS * (rating >= 3 ? Math.max(sinc, 1) : sinc)
 }
 
 /** The memory state after one answer; `nth` is the answer's position in the card's history. */
