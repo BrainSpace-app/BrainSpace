@@ -57,7 +57,7 @@ export interface PluginManagerOptions {
   mcpEndpoint: () => Promise<McpEndpoint | null> | McpEndpoint | null
   /** The program that runs the plug-ins' scripts; the app's own runtime when left out. */
   runtime?: string
-  /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one they stay in their settings file. */
+  /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
   secrets?: SecretStore | null
   timing?: Partial<PluginTiming>
 }
@@ -451,22 +451,18 @@ export class PluginManager implements Hooks {
     }
   }
 
-  async uninstall(id: string, removeData: boolean): Promise<void> {
-    let secretKeys: string[] = []
-    await this.exclusive(() => {
+  uninstall(id: string, removeData: boolean): Promise<void> {
+    return this.exclusive(() => {
       const entry = this.installed(id)
       this.deactivate(entry)
       this.entries.delete(id)
       this.state.forget(id)
       this.noticeList.delete(id)
       rmSync(entry.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-      if (removeData) {
-        secretKeys = this.settings.secretKeys(id)
-        rmSync(this.settings.dir(id), { recursive: true, force: true })
-      }
+      // the keychain entries go in the background, in order with the plug-in's other calls
+      if (removeData) void this.settings.remove(id)
       this.changed()
     })
-    void this.settings.deleteSecrets(id, secretKeys)
   }
 
   /** Unpacks a .bsplugin file, a folder (a path) or the bytes of an archive for the user to look at; nothing of it runs. Throws when it is no plug-in. */

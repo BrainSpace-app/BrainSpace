@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -85,7 +85,7 @@ describe('hostHandler', () => {
     await host('settings.set', ['shown', 1])
     expect(await host('settings.all', [])).toEqual({ _secret: 'x', shown: 1 })
     expect(ctx.settings.visible('demo')).toEqual({ shown: 1 })
-    expect(ctx.settings.all('other')).toEqual({})
+    expect(await ctx.settings.allWithSecrets('other')).toEqual({})
     await host('settings.set', ['shown', null])
     expect(await host('settings.all', [])).toEqual({ _secret: 'x' })
   })
@@ -103,20 +103,21 @@ describe('hostHandler', () => {
   })
 
   it('moves a secret from an older settings file when the plug-in reads its settings', async () => {
-    ctx.settings.set('demo', '_openaiKey', 'sk-secret')
+    const file = join(dir, 'plugin-data', 'demo', 'settings.json')
+    mkdirSync(join(dir, 'plugin-data', 'demo'), { recursive: true })
+    writeFileSync(file, JSON.stringify({ _openaiKey: 'sk-secret' }))
     expect(await host('settings.all', [])).toEqual({ _openaiKey: 'sk-secret' })
     expect(keychain.values.get('demo/_openaiKey')).toBe('"sk-secret"')
-    expect(ctx.settings.all('demo')).toEqual({})
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ $keychain: ['_openaiKey'] })
   })
 
-  it('keeps the secrets it has read visible when the keychain fails later, and stores new ones in the file', async () => {
+  it('tells the plug-in when the keychain cannot keep a secret, writes it nowhere else, and still gives out what it has', async () => {
     await host('settings.set', ['_a', 'x'])
     keychain.get = () => Promise.reject(new Error('locked'))
     keychain.set = () => Promise.reject(new Error('locked'))
-    await host('settings.set', ['_b', 'y'])
-    expect(await host('settings.all', [])).toEqual({ _a: 'x', _b: 'y' })
-    expect(await host('settings.all', [])).toEqual({ _a: 'x', _b: 'y' })
-    expect(ctx.settings.all('demo')).toEqual({ _b: 'y' })
+    await expect(host('settings.set', ['_b', 'y'])).rejects.toThrow(/keychain could not keep _b.*locked/)
+    expect(await host('settings.all', [])).toEqual({ _a: 'x' })
+    expect(readFileSync(join(dir, 'plugin-data', 'demo', 'settings.json'), 'utf8')).not.toContain('"y"')
   })
 
   it('refuses setting keys that are not plain names', async () => {

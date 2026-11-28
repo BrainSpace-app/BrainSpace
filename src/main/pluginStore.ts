@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { PluginCheck } from '../shared/plugins'
 import type { SecretStore } from './secrets'
@@ -87,24 +87,37 @@ export class PluginStateFile {
 const FOLDER_MODE = 0o700
 const FILE_MODE = 0o600
 const KEYCHAIN_INDEX = '$keychain'
-const KEYCHAIN_COOLDOWN_MS = 120_000
 
 const isSecret = (key: string): boolean => key.startsWith('_')
 
+const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/** What is kept of one plug-in's secrets in this process. */
+interface Slot {
+  /** The plug-in's calls that touch the keychain, one after the other. */
+  chain: Promise<unknown>
+  /** Raised when the plug-in's data is removed: a call queued before does nothing any more. */
+  epoch: number
+  /** The secrets read or written, as JSON text by key. */
+  cache: Map<string, string>
+}
+
 /**
- * A plug-in's own settings, a JSON file in its data folder. Keys starting with "_" are never given to the window.
- * With a keychain, the host API (the async methods) keeps those keys in the keychain as `<plug-in id>/<key>`, and the
- * file only lists them under "$keychain", as a keychain cannot be listed. Without one, or when it fails, they stay in
- * the file and are moved at a later call. The file is not encrypted; on macOS and Linux only the user can read it
- * (folder 0700, file 0600). On Windows the modes do nothing and the user's profile folder permissions apply.
+ * A plug-in's own settings, a JSON file in its data folder. Keys starting with "_" are secrets and are never given
+ * to the window. With a keychain, the host API (the async methods) keeps them there as `<plug-in id>/<key>` and the
+ * file only lists their names under "$keychain", as a keychain cannot be listed. When the keychain cannot keep a
+ * secret, the call fails and nothing is written: the secret never goes to the file. A secret an older version left in
+ * the file stays there, and is still given out, until it has been moved to the keychain and read back. Without a
+ * keychain (`null`: the scratch copy of a check, tests) secrets are kept in the file like the other settings.
+ *
+ * The file is not encrypted; on macOS and Linux only the user can read it (folder 0700, file 0600). On Windows the
+ * modes do nothing and the user's profile folder permissions apply.
+ *
+ * The calls of one plug-in run one after the other, so that its view of the file and the keychain is the only one;
+ * plug-ins do not wait for each other.
  */
 export class PluginSettings {
-  /** When the keychain last failed. For a while after, it is not asked and the secrets stay in the file. */
-  private failedAt: number | null = null
-  /** The secrets read or written in this process, as JSON text by keychain name. */
-  private readonly cache = new Map<string, string>()
-  /** The async methods, one after the other, so that a move to the keychain cannot overwrite a newer value. */
-  private chain: Promise<unknown> = Promise.resolve()
+  private readonly slots = new Map<string, Slot>()
 
   constructor(
     private readonly dataDir: string,
@@ -117,6 +130,12 @@ export class PluginSettings {
 
   private file(id: string): string {
     return join(this.dir(id), 'settings.json')
+  }
+
+  private slot(id: string): Slot {
+    let slot = this.slots.get(id)
+    if (!slot) this.slots.set(id, (slot = { chain: Promise.resolve(), epoch: 0, cache: new Map() }))
+    return slot
   }
 
   /** Tightens what an earlier version left readable by others. Never throws: the settings are read either way. */
@@ -140,11 +159,18 @@ export class PluginSettings {
     }
   }
 
+  /** The whole file or none of the change, also after a crash: written to a temporary file, flushed, then renamed. */
   private write(id: string, data: Record<string, unknown>): void {
     mkdirSync(this.dir(id), { recursive: true, mode: FOLDER_MODE })
     const temp = `${this.file(id)}.tmp`
     rmSync(temp, { force: true })
-    writeFileSync(temp, JSON.stringify(data, null, 2), { mode: FILE_MODE })
+    const fd = openSync(temp, 'w', FILE_MODE)
+    try {
+      writeFileSync(fd, JSON.stringify(data, null, 2))
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
     renameSync(temp, this.file(id))
   }
 
@@ -164,7 +190,8 @@ export class PluginSettings {
     else delete data[KEYCHAIN_INDEX]
   }
 
-  all(id: string): Record<string, unknown> {
+  /** What is in the file, without the index. */
+  private stored(id: string): Record<string, unknown> {
     const settings = this.read(id)
     delete settings[KEYCHAIN_INDEX]
     return settings
@@ -172,66 +199,92 @@ export class PluginSettings {
 
   /** What the window may see. */
   visible(id: string): Record<string, unknown> {
-    return Object.fromEntries(Object.entries(this.all(id)).filter(([key]) => !isSecret(key)))
+    return Object.fromEntries(Object.entries(this.stored(id)).filter(([key]) => !isSecret(key)))
   }
 
   private static check(key: string): void {
     if (!/^_?[a-zA-Z][\w.-]{0,63}$/.test(key)) throw new Error(`invalid setting ${key}`)
   }
 
-  set(id: string, key: string, value: unknown): void {
-    PluginSettings.check(key)
-    this.update(id, (data) => {
-      if (value === undefined || value === null) delete data[key]
-      else data[key] = value
-    })
-  }
-
   exists(id: string): boolean {
     return existsSync(this.dir(id))
   }
 
-  /** The settings with the secrets from the keychain, for the host API. A secret that cannot be read is left out. */
+  /**
+   * Runs `work` after the plug-in's earlier calls. `still` throws once the plug-in's data was removed since this
+   * call was made: work that waited for the keychain calls it before it writes anything.
+   */
+  private serial<T>(id: string, work: (still: () => void) => Promise<T>): Promise<T> {
+    const slot = this.slot(id)
+    const epoch = slot.epoch
+    const still = (): void => {
+      if (slot.epoch !== epoch) throw new Error('The plug-in was uninstalled.')
+    }
+    const run = slot.chain.then(() => {
+      still()
+      return work(still)
+    })
+    slot.chain = run.catch(() => {})
+    return run
+  }
+
+  /**
+   * The settings with the secrets from the keychain, for the host API. Secrets an older version left in the file are
+   * moved first; where that fails they stay in the file and are given out as they are. A secret that cannot be read
+   * is left out.
+   */
   allWithSecrets(id: string): Promise<Record<string, unknown>> {
-    return this.serial(async () => {
-      await this.moveToKeychain(id)
+    return this.serial(id, async (still) => {
+      if (this.secrets) await this.moveToKeychain(id, still)
       const data = this.read(id)
-      const settings = this.all(id)
-      for (const key of this.indexed(data)) {
-        if (Object.hasOwn(settings, key)) continue
-        const secret = await this.readSecret(id, key)
-        if (secret !== undefined) settings[key] = secret
+      const settings = this.stored(id)
+      if (this.secrets) {
+        const missing = this.indexed(data).filter((key) => !Object.hasOwn(settings, key))
+        await Promise.all(
+          missing.map(async (key) => {
+            const secret = await this.readSecret(id, key)
+            if (secret !== undefined) settings[key] = secret
+          })
+        )
       }
       return settings
     })
   }
 
-  async setWithSecrets(id: string, key: string, value: unknown): Promise<void> {
+  /** A secret that the keychain cannot keep or delete is an error, and the file is left as it was. */
+  setWithSecrets(id: string, key: string, value: unknown): Promise<void> {
     PluginSettings.check(key)
-    if (!isSecret(key)) return this.set(id, key, value)
-    return this.serial(async () => {
-      await this.moveToKeychain(id)
-      if (value === undefined || value === null) return this.removeSecret(id, key)
-      if (!(await this.storeSecret(id, key, value))) this.set(id, key, value)
+    return this.serial(id, async (still) => {
+      const remove = value === undefined || value === null
+      if (this.secrets && isSecret(key)) {
+        if (remove) await this.removeSecret(id, key, still)
+        else await this.storeSecret(id, key, value, still)
+        return
+      }
+      this.update(id, (data) => {
+        if (remove) {
+          delete data[key]
+          if (isSecret(key)) this.setIndexed(data, this.indexed(data).filter((k) => k !== key))
+        } else data[key] = value
+      })
     })
   }
 
-  secretKeys(id: string): string[] {
-    return this.indexed(this.read(id))
-  }
-
-  /** Never rejects and does not wait for the other keychain calls: a plug-in's uninstall must not hang on it. */
-  async deleteSecrets(id: string, keys: string[]): Promise<void> {
-    for (const key of keys) {
-      const name = this.secretName(id, key)
-      this.cache.delete(name)
-      await this.attempt((secrets) => secrets.delete(name)).catch(() => {})
-    }
-  }
-
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const run = this.chain.then(work)
-    this.chain = run.catch(() => {})
+  /**
+   * Removes the plug-in's data folder and its secrets. The folder goes now; the keychain entries go after the
+   * plug-in's calls that are still waiting, and before any call made after a reinstall. Never rejects.
+   */
+  remove(id: string): Promise<void> {
+    const slot = this.slot(id)
+    const secrets = this.secrets
+    const keys = secrets ? this.indexed(this.read(id)) : []
+    slot.epoch++
+    slot.cache.clear()
+    rmSync(this.dir(id), { recursive: true, force: true })
+    const run = slot.chain.then(async () => {
+      if (secrets) await Promise.allSettled(keys.map((key) => secrets.delete(this.secretName(id, key))))
+    })
+    slot.chain = run
     return run
   }
 
@@ -239,85 +292,63 @@ export class PluginSettings {
     return `${id}/${key}`
   }
 
-  private available(): boolean {
-    return !!this.secrets && (this.failedAt === null || Date.now() - this.failedAt >= KEYCHAIN_COOLDOWN_MS)
-  }
-
-  private async attempt<T>(work: (secrets: SecretStore) => Promise<T>): Promise<T> {
-    if (!this.secrets || !this.available()) throw new Error('There is no keychain to use.')
-    try {
-      const result = await work(this.secrets)
-      this.failedAt = null
-      return result
-    } catch (e) {
-      this.failedAt = Date.now()
-      throw e
-    }
-  }
-
   /** The index entry comes first, so that a value the keychain kept but could not confirm is still found and deleted. */
-  private async keep(id: string, key: string, value: unknown): Promise<boolean> {
-    if (!this.available()) return false
+  private async storeSecret(id: string, key: string, value: unknown, still: () => void): Promise<void> {
+    const secrets = this.secrets!
+    const { cache } = this.slot(id)
     const name = this.secretName(id, key)
     const text = JSON.stringify(value)
-    this.update(id, (data) => this.setIndexed(data, [...new Set([...this.indexed(data), key])]))
+    if (!this.indexed(this.read(id)).includes(key)) this.update(id, (data) => this.setIndexed(data, [...this.indexed(data), key]))
     try {
-      await this.attempt(async (secrets) => {
-        await secrets.set(name, text)
-        if ((await secrets.get(name)) !== text) throw new Error('The keychain did not keep the value.')
-      })
-    } catch {
-      this.cache.delete(name)
-      return false
+      await secrets.set(name, text)
+      if ((await secrets.get(name)) !== text) throw new Error('It did not keep the value.')
+    } catch (e) {
+      cache.delete(key)
+      throw new Error(`The system's keychain could not keep ${key} (${reason(e)}). Nothing was saved.`, { cause: e })
     }
-    this.cache.set(name, text)
-    return true
-  }
-
-  private async storeSecret(id: string, key: string, value: unknown): Promise<boolean> {
-    if (!(await this.keep(id, key, value))) return false
+    still()
+    cache.set(key, text)
     this.update(id, (data) => delete data[key])
-    return true
   }
 
-  private async removeSecret(id: string, key: string): Promise<void> {
-    const name = this.secretName(id, key)
-    this.cache.delete(name)
-    let failure: Error | undefined
+  private async removeSecret(id: string, key: string, still: () => void): Promise<void> {
+    const { cache } = this.slot(id)
     if (this.indexed(this.read(id)).includes(key)) {
       try {
-        await this.attempt((secrets) => secrets.delete(name))
+        await this.secrets!.delete(this.secretName(id, key))
       } catch (e) {
-        failure = e as Error
+        throw new Error(`The system's keychain could not delete ${key} (${reason(e)}). It was not removed.`, { cause: e })
       }
+      still()
+      cache.delete(key)
     }
     this.update(id, (data) => {
       delete data[key]
-      if (!failure) this.setIndexed(data, this.indexed(data).filter((k) => k !== key))
+      this.setIndexed(data, this.indexed(data).filter((k) => k !== key))
     })
-    if (failure) throw failure
   }
 
   private async readSecret(id: string, key: string): Promise<unknown> {
-    const name = this.secretName(id, key)
+    const { cache } = this.slot(id)
     try {
-      const text = this.cache.get(name) ?? (await this.attempt((secrets) => secrets.get(name)))
+      const text = cache.get(key) ?? (await this.secrets!.get(this.secretName(id, key)))
       if (text === null) return undefined
-      this.cache.set(name, text)
+      cache.set(key, text)
       return JSON.parse(text) as unknown
     } catch {
       return undefined
     }
   }
 
-  /** Each secret still in the file goes to the keychain, is read back, and only then leaves the file. */
-  private async moveToKeychain(id: string): Promise<void> {
-    for (const [key, value] of Object.entries(this.all(id))) {
+  /** Each secret still in the file goes to the keychain, is read back, and only then leaves the file. Stops at the first failure. */
+  private async moveToKeychain(id: string, still: () => void): Promise<void> {
+    for (const [key, value] of Object.entries(this.stored(id))) {
       if (!isSecret(key)) continue
-      if (!(await this.keep(id, key, value))) return
-      this.update(id, (data) => {
-        if (JSON.stringify(data[key]) === JSON.stringify(value)) delete data[key]
-      })
+      try {
+        await this.storeSecret(id, key, value, still)
+      } catch {
+        return
+      }
     }
   }
 }

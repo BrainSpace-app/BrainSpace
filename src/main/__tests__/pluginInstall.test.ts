@@ -209,10 +209,48 @@ describe('uninstall', () => {
       const deleted = vi.fn(() => new Promise<void>(() => {}))
       keychain.delete = deleted
       await manager.uninstall('fake-hooks', true)
+      await vi.waitFor(() => expect(deleted).toHaveBeenCalled())
       expect(info('fake-hooks')).toBeUndefined()
       expect(existsSync(join(dataDir(), 'plugin-data', 'fake-hooks'))).toBe(false)
       expect(deleted).toHaveBeenCalledWith('fake-hooks/_apiKey')
       await expect(manager.install(source('fake-hooks'))).resolves.toBeDefined()
+    })
+
+    it('deletes every secret, also when one cannot be deleted', async () => {
+      await manager.setPluginSetting('fake-hooks', '_token', 'abc')
+      const del = keychain.delete.bind(keychain)
+      keychain.delete = (name) => (name.endsWith('_apiKey') ? Promise.reject(new Error('locked')) : del(name))
+      await manager.uninstall('fake-hooks', true)
+      await vi.waitFor(() => expect([...keychain.values.keys()]).toEqual(['fake-hooks/_apiKey']))
+    })
+
+    it('does not delete a secret that is entered after a reinstall', async () => {
+      let release: (() => void) | undefined
+      const del = keychain.delete.bind(keychain)
+      keychain.delete = (name) => new Promise((resolve) => (release = () => resolve(del(name))))
+      await manager.uninstall('fake-hooks', true)
+      await vi.waitFor(() => expect(release).toBeDefined())
+      await manager.install(source('fake-hooks'))
+      const entered = manager.setPluginSetting('fake-hooks', '_apiKey', 'new')
+      release?.()
+      await entered
+      expect([...keychain.values.entries()]).toEqual([['fake-hooks/_apiKey', '"new"']])
+    })
+
+    it('does not bring the data back when a secret was being stored during the uninstall', async () => {
+      let fail = (_: Error): void => {}
+      keychain.set = () => new Promise((_, reject) => (fail = reject))
+      const storing = manager.setPluginSetting('fake-hooks', '_token', 'abc').catch((e: Error) => e.message)
+      await manager.uninstall('fake-hooks', true)
+      fail(new Error('The keychain did not answer.'))
+      expect(await storing).toMatch(/did not answer/)
+      expect(existsSync(join(dataDir(), 'plugin-data', 'fake-hooks'))).toBe(false)
+    })
+
+    it('tells the window when the keychain cannot keep a secret, and keeps it out of the settings file', async () => {
+      keychain.set = () => Promise.reject(new Error('locked'))
+      await expect(manager.setPluginSetting('fake-hooks', '_token', 'abc')).rejects.toThrow(/keychain could not keep _token/)
+      expect(readFileSync(join(dataDir(), 'plugin-data', 'fake-hooks', 'settings.json'), 'utf8')).not.toContain('abc')
     })
 
     it('keeps a secret the window sets in the keychain, and removes it when the window clears it', async () => {
