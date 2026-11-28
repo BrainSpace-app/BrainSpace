@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { coreAccelerators } from './shortcuts'
 import { acceptedShortcuts, menuItemKey, normalizeAccelerator } from './pluginShortcuts'
 
 describe('normalizeAccelerator', () => {
@@ -7,14 +8,12 @@ describe('normalizeAccelerator', () => {
     expect(normalizeAccelerator('shift+ctrl+t')).toBe('CommandOrControl+Shift+T')
     expect(normalizeAccelerator('Cmd+T')).toBe('CommandOrControl+T')
     expect(normalizeAccelerator('CmdOrCtrl+t')).toBe('CommandOrControl+T')
-    expect(normalizeAccelerator('Alt+Shift+T')).toBe('Shift+Option+T')
-    expect(normalizeAccelerator('Option+Shift+t')).toBe('Shift+Option+T')
-    expect(normalizeAccelerator('Control+Alt+f5')).toBe('CommandOrControl+Option+F5')
+    expect(normalizeAccelerator('Control+f5')).toBe('CommandOrControl+F5')
     expect(normalizeAccelerator('ctrl+,')).toBe('CommandOrControl+,')
   })
 
-  it('refuses what is not modifiers and one key, or has neither CommandOrControl nor Alt', () => {
-    for (const bad of ['', 'T', 'Shift+T', 'Ctrl', 'Ctrl+', 'Ctrl+TT', 'Ctrl+F13', 'Ctrl+Ctrl+T', 'Cmd+Control+T', 'Hyper+T', 'Ctrl+Shift+Alt+']) {
+  it('refuses what is not modifiers and one key, or has no CommandOrControl, and Alt and Option, which AltGr and the Mac’s Option use to type', () => {
+    for (const bad of ['', 'T', 'Shift+T', 'Ctrl', 'Ctrl+', 'Ctrl+TT', 'Ctrl+F13', 'Ctrl+Ctrl+T', 'Cmd+Control+T', 'Hyper+T', 'Ctrl+Shift+Alt+', 'Alt+T', 'Option+Shift+T', 'Alt+Shift+T', 'Ctrl+Alt+Q', 'Cmd+Option+T', 'Control+Alt+f5']) {
       expect(normalizeAccelerator(bad), bad).toBeNull()
     }
   })
@@ -32,8 +31,9 @@ describe('acceptedShortcuts', () => {
     expect(of(plugin('a', ['ctrl+shift+t', undefined]))).toEqual({ [menuItemKey('a', 'i0')]: 'CommandOrControl+Shift+T' })
   })
 
-  it('refuses the core’s shortcuts, in any spelling', () => {
-    expect(of(plugin('a', ['CommandOrControl+N', 'Ctrl+n', 'Cmd+Shift+N', 'Ctrl+Alt+I', 'Cmd+K', 'Ctrl+W', 'Cmd+C', 'Cmd+Option+Shift+V']))).toEqual({})
+  it('refuses the core’s shortcuts, in any spelling, those of the spaces among them', () => {
+    expect(coreAccelerators()).toEqual(expect.arrayContaining(['CommandOrControl+Shift+J', 'CommandOrControl+Shift+H']))
+    expect(of(plugin('a', ['CommandOrControl+N', 'Ctrl+n', 'Cmd+Shift+N', 'Ctrl+Alt+I', 'Cmd+K', 'Ctrl+W', 'Cmd+C', 'Cmd+Option+Shift+V', 'Cmd+Shift+J', 'Ctrl+Shift+H']))).toEqual({})
     expect(of(plugin('a', ['Ctrl+Shift+M']))).toEqual({ [menuItemKey('a', 'i0')]: 'CommandOrControl+Shift+M' })
   })
 

@@ -326,10 +326,31 @@ export function parseVariant(value: unknown): Variant {
   }
 }
 
+export const MAX_VARIANTS = 20
+
+/**
+ * The variants of a stored or imported list that this version can read, and the entries of a type it does not
+ * know (another version's, e.g. a plug-in's), which a write must leave in place. An entry of a known type that
+ * does not parse is damaged: it is dropped.
+ */
+export function splitVariants(value: unknown): { known: Variant[]; unread: unknown[] } {
+  const known: Variant[] = []
+  const unread: unknown[] = []
+  for (const entry of Array.isArray(value) ? value : []) {
+    try {
+      known.push(parseVariant(entry))
+    } catch {
+      const type = (entry as { type?: unknown } | null)?.type
+      if (typeof type === 'string' && !VARIANT_TYPES.includes(type as VariantType)) unread.push(entry)
+    }
+  }
+  return { known, unread }
+}
+
 export function parseVariants(value: unknown): Variant[] {
   if (value === undefined || value === null) return []
   if (!Array.isArray(value)) throw new Error('Variants must be a list')
-  if (value.length > 20) throw new Error('A card can have at most 20 variants')
+  if (value.length > MAX_VARIANTS) throw new Error(`A card can have at most ${MAX_VARIANTS} variants`)
   const parsed = value.map((v, i) => {
     try {
       return parseVariant(v)

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { notesChangedElsewhere, onNotesChanged, setOpenNote } from './noteSession'
+import { notesChangedElsewhere, onNotesChanged, onNotesMaybeChanged, setOpenNote } from './noteSession'
 
 let close = (): void => {}
 afterEach(() => close())
@@ -21,4 +21,12 @@ it('works with no note open, and does not break when reading the open note fails
   close = setOpenNote({ save: () => Promise.resolve(), reread: () => Promise.reject(new Error('gone')) })
   expect(() => notesChangedElsewhere()).not.toThrow()
   await Promise.resolve()
+})
+
+it('tells what looks for new notes and folders, as a space does, when a plug-in made one', () => {
+  const looked = vi.fn()
+  const stop = onNotesMaybeChanged(looked, 60_000)
+  notesChangedElsewhere()
+  expect(looked).toHaveBeenCalledOnce()
+  stop()
 })

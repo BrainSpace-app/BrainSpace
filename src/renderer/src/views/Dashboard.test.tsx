@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi, Heatmap, Stats } from '../../../shared/api'
 import { setPluginInfos } from '../plugins/info'
 import { registrationsFor, registry } from '../plugins/registry'
+import { PluginStatsBlocks } from '../plugins/slots'
 import { Dashboard } from './Dashboard'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -39,12 +40,14 @@ afterEach(() => {
 const show = async (): Promise<void> => {
   act(() => {
     root.render(
-      <Dashboard decks={[]} deckId={null} version={0} layout="grid" onOpen={vi.fn()} onStudy={vi.fn()} onGraph={vi.fn()} onAdd={vi.fn()} onDeleteDeck={vi.fn()} onForgetDeck={vi.fn()} onPrintDeck={vi.fn()} onShareDeck={vi.fn()} onImportDeckFile={vi.fn()} onOpenNote={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />
+      <Dashboard decks={[]} version={0} layout="grid" onOpen={vi.fn()} onStudy={vi.fn()} onGraph={vi.fn()} onAdd={vi.fn()} onDeleteDeck={vi.fn()} onForgetDeck={vi.fn()} onImportDeckFile={vi.fn()} onOpenNote={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />
     )
   })
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   const toggle = [...host.querySelectorAll('.section-toggle')].find((b) => b.textContent === 'Statistics') as HTMLElement
   if (toggle.getAttribute('aria-expanded') === 'false') act(() => toggle.click())
+  // the plug-ins' blocks load their numbers once the section shows
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 }
 
 describe('plug-in blocks among the statistics', () => {
@@ -91,5 +94,32 @@ describe('plug-in blocks among the statistics', () => {
     await show()
     expect(mutate).toThrow()
     expect(host.querySelector('.tiles')?.textContent).toContain('12')
+  })
+})
+
+describe('plug-in blocks among the statistics of a space or folder', () => {
+  it('loads the numbers of the given decks, hands the plug-in their ids, and loads nothing without a block', async () => {
+    const asked = vi.fn((_scope: unknown) => Promise.resolve(stats))
+    ;(window.api as unknown as { stats: typeof asked }).stats = asked
+    const seen = vi.fn()
+    const show = async (): Promise<void> => {
+      act(() => root.render(<PluginStatsBlocks deckIds={[3, 4]} version={0} notify={vi.fn()} />))
+      for (let i = 0; i < 3; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    }
+    await show()
+    expect(asked).not.toHaveBeenCalled()
+
+    registry.markLoaded('a', Date.now() - 60_000)
+    registrationsFor('a', ['stats.block'], registry, [], [], ['mine']).statsBlock({
+      id: 'mine',
+      title: 'Mine',
+      render: (props) => {
+        seen(props.deck, props.deckIds, props.stats.total)
+        return <p>ok</p>
+      }
+    })
+    await show()
+    expect(asked).toHaveBeenCalledWith([3, 4])
+    expect(seen).toHaveBeenLastCalledWith(null, [3, 4], 12)
   })
 })

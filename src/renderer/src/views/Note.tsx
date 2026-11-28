@@ -35,6 +35,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
 }) {
   const [text, setText] = useState<string | null>(null)
   const [notes, setNotes] = useState<NoteFile[]>([])
+  const [pdfPaths, setPdfPaths] = useState<string[]>([])
   const [backlinks, setBacklinks] = useState<NoteBacklink[]>([])
   const [saving, setSaving] = useState<Saving>('saved')
   const [title, setTitle] = useState(name)
@@ -76,6 +77,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     load().catch((e) => notify(errorMessage(e), 'error'))
     const look = (): void => {
       void window.api.noteTree().then((tree) => setNotes(allNotes(tree)), () => {})
+      void window.api.pdfList('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
       void window.api.noteBacklinks(path).then(setBacklinks, () => {})
     }
     look()
@@ -194,6 +196,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
       {text !== null && (
         <MarkdownEditor text={text} onChange={change} onBlur={() => void save()} onSave={() => void save()}
           noteNames={notes.filter((n) => n.path !== path).map((n) => n.name)}
+          pdfPaths={pdfPaths}
           onOpenNote={(link) => void openLink(link)} imageSrc={imageSrc} onImage={keepImage} line={line} onEditor={setEditor} />
       )}
 

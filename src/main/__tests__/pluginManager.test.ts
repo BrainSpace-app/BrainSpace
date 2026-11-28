@@ -896,7 +896,7 @@ describe('plug-ins that need each other', () => {
     const failedAlike = (ids: string[], names: string): void => {
       for (const id of ids) {
         expect(info(id)).toMatchObject({ enabled: false, status: 'failed' })
-        expect(notice(id)!.reason).toBe(`These plug-ins need each other: ${names}`)
+        expect(notice(id)!.reason).toBe(`These plug-ins need each other: ${names}. They are switched off and stay off, also after a restart, even one you switched on yourself, until you switch one on again once they no longer need each other`)
       }
     }
 

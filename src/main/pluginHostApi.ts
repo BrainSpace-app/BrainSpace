@@ -9,8 +9,8 @@ import { NOTE_EXTENSION } from '../shared/notes'
 // rights (files, network, programs). No Electrobun import.
 
 /** The channels of the app's API a plug-in's script may call. */
-const ALLOWED =
-  /^(decks:(list|recent|create|rename|move|setLook|setDashboard|getOptions|setOptions|delete|forget)|cards:(add|update|delete|suspend|reset|move|search|get|intervals|setVariants|addVariants)|study:(session|answer|undo)|stats:(get|heatmap)|undo:change|settings:get|notes:(read|tree|search|backlinks|write|createNote|createFolder))$/
+export const ALLOWED =
+  /^(decks:(list|recent|create|rename|move|setLook|getOptions|setOptions|delete|forget)|cards:(add|update|delete|suspend|reset|move|search|get|intervals|setVariants|addVariants)|study:(session|answer|undo)|stats:(get|heatmap)|undo:change|settings:get|notes:(read|tree|search|backlinks|write|createNote|createFolder))$/
 
 /** The settings a plug-in's script may read. Unknown keys are never passed on: a new setting stays hidden until it is added here on purpose. */
 export const PLUGIN_READABLE_SETTINGS: readonly string[] = [CARD_TYPE_SETTING]

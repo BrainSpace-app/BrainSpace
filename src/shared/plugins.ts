@@ -35,6 +35,7 @@ export const EXTENSION_POINTS = {
   'decks.changed': 'Is told when decks were created, renamed, moved, changed or deleted',
   'app.ready': 'Is told when it has been loaded and is running',
   'deck.opened': 'Is told when a deck (or all decks) is opened',
+  'folder.opened': 'Is told when a folder or a space is opened',
   'study.ended': 'Is told when a study session ends',
   'import.format': 'Imports cards from a file format',
   'export.format': 'Exports cards to a file format',
@@ -51,7 +52,7 @@ export const isExtensionPoint = (value: unknown): value is ExtensionPoint =>
 
 /** What a plug-in says it does on the machine. These are declarations for the user to read, not limits: BrainSpace does not enforce or check them. */
 export const PERMISSIONS = {
-  cards: 'Says it reads and changes your decks and cards',
+  cards: 'Says it reads and changes your decks and cards, and may read notes and write over their text',
   network: 'Says it connects to the internet',
   files: 'Says it reads and writes files on this computer',
   programs: 'Says it runs other programs on this computer'
@@ -262,7 +263,7 @@ export function parseManifest(json: unknown): PluginManifest {
     if (!isText(raw.label) || raw.label.length > MAX_MENU_LABEL) throw new Error(`plugin.json: the menu item “${raw.id}” needs a label of at most ${MAX_MENU_LABEL} characters`)
     if (raw.shortcut === undefined) return { id: raw.id, label: raw.label }
     if (typeof raw.shortcut !== 'string' || !normalizeAccelerator(raw.shortcut)) {
-      throw new Error(`plugin.json: the shortcut of the menu item “${raw.id}” must be modifiers and one key, with CommandOrControl or Alt, like CommandOrControl+Shift+T`)
+      throw new Error(`plugin.json: the shortcut of the menu item “${raw.id}” must be modifiers and one key, with CommandOrControl (Alt and Option are not offered), like CommandOrControl+Shift+T`)
     }
     return { id: raw.id, label: raw.label, shortcut: raw.shortcut }
   })
@@ -518,9 +519,16 @@ export interface DeckOpenedEvent {
   deckId: number | null
 }
 
-/** `study.ended`: a study session ended after `answered` cards. */
+/** `folder.opened`: the window opened the page of a folder or a space (a space is a folder; `space` says which). `path` is the notes path. */
+export interface FolderOpenedEvent {
+  path: string
+  space: boolean
+}
+
+/** `study.ended`: a study session ended after `answered` cards. `deckId` is null when a list of decks (a folder or a space) was studied; `deckIds` are the decks studied. */
 export interface StudyEndedEvent {
-  deckId: number
+  deckId: number | null
+  deckIds: number[]
   answered: number
 }
 

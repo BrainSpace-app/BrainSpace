@@ -1,5 +1,5 @@
 import type { CardRecord } from '../../shared/api'
-import type { DeckOpenedEvent, StudyEndedEvent } from '../../shared/plugins'
+import type { DeckOpenedEvent, FolderOpenedEvent, StudyEndedEvent } from '../../shared/plugins'
 
 /** Shows a toast. With `undo`, the toast has an Undo button that runs it. */
 export type Notify = (message: string, kind?: 'ok' | 'error', undo?: () => Promise<void>) => void
@@ -13,7 +13,7 @@ export function errorMessage(e: unknown): string {
 }
 
 /** Tells the plug-ins what happened in the window (`app:event`); an error never reaches the user. */
-export function tellPlugins(name: 'deck.opened' | 'study.ended', payload: DeckOpenedEvent | StudyEndedEvent): void {
+export function tellPlugins(name: 'deck.opened' | 'folder.opened' | 'study.ended', payload: DeckOpenedEvent | FolderOpenedEvent | StudyEndedEvent): void {
   window.api.appEvent(name, payload).catch(() => {})
 }
 

@@ -2,10 +2,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hostHandler, PLUGIN_NOTE_BYTES, PLUGIN_READABLE_SETTINGS, type HostContext, type HostHandler } from '../pluginHostApi'
+import { ALLOWED, hostHandler, PLUGIN_NOTE_BYTES, PLUGIN_READABLE_SETTINGS, type HostContext, type HostHandler } from '../pluginHostApi'
 import { PluginSettings } from '../pluginStore'
 import { DEFAULT_CARD_TYPE_SETTINGS } from '../../shared/cardTypes'
 import { Notes } from '../notes'
+import { Store } from '../db'
+import { Service } from '../service'
+import { serviceHandlers } from '../serviceHandlers'
 
 const cardTypeSettings = { ...DEFAULT_CARD_TYPE_SETTINGS, on: false }
 
@@ -48,6 +51,18 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
+describe('the allowlist', () => {
+  it('offers only channels the app has, so a call never fails with "The app does not have"', () => {
+    const store = new Store(join(dir, 'allowlist.db'))
+    const have = Object.keys(serviceHandlers(new Service(store), { notify: () => {} } as never))
+    store.close()
+    const names = [...ALLOWED.source.matchAll(/(\w+):\(([^)]*)\)/g)].flatMap(([, group, list]) => list.split('|').map((name) => `${group}:${name}`))
+    const offered = [...names, 'undo:change', 'settings:get'].filter((channel) => !channel.startsWith('notes:'))
+    expect(offered.length).toBeGreaterThan(20)
+    expect(offered.filter((channel) => !have.includes(channel))).toEqual([])
+  })
+})
+
 describe('hostHandler', () => {
   it('calls a channel on the allowlist', async () => {
     expect(await host('invoke', ['cards:add', { front: 'a' }])).toBe(7)
@@ -55,7 +70,7 @@ describe('hostHandler', () => {
   })
 
   it('refuses channels outside the allowlist without calling them', async () => {
-    for (const channel of ['settings:set', 'files:open', 'cards:addX', 'xcards:add', 'cards:add\n', 7]) {
+    for (const channel of ['settings:set', 'files:open', 'decks:setDashboard', 'cards:addX', 'xcards:add', 'cards:add\n', 7]) {
       await expect(host('invoke', [channel])).rejects.toThrow('A plug-in may not call')
     }
     expect(calls).toEqual([])
@@ -191,6 +206,17 @@ describe('notes channels', () => {
     expect(readFileSync(join(root, 'data.txt'), 'utf8')).toBe('plain')
     expect(readFileSync(join(root, '.hidden.md'), 'utf8')).toBe('hidden')
     expect(existsSync(join(root, '.private', 'b.md'))).toBe(false)
+    expect(ctx.changed).not.toHaveBeenCalled()
+  })
+
+  it('gives the plug-in the reason when a name would not work on Windows, also in the folders above the new one', async () => {
+    await expect(host('invoke', ['notes:createFolder', '', 'NUL'])).rejects.toThrow('a name Windows keeps for itself')
+    await expect(host('invoke', ['notes:createFolder', '', 'Plans.'])).rejects.toThrow('cannot end with a dot')
+    await expect(host('invoke', ['notes:createNote', '', 'con'])).rejects.toThrow('a name Windows keeps for itself')
+    await expect(host('invoke', ['notes:createNote', 'NUL/deep', 'x'])).rejects.toThrow('a name Windows keeps for itself')
+    await expect(host('invoke', ['notes:createFolder', 'Plans./deep', 'x'])).rejects.toThrow('cannot end with a dot')
+    expect(existsSync(join(root, 'NUL'))).toBe(false)
+    expect(existsSync(join(root, 'Plans.'))).toBe(false)
     expect(ctx.changed).not.toHaveBeenCalled()
   })
 

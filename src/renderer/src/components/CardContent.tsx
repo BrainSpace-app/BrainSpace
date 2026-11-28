@@ -2,7 +2,9 @@ import DOMPurify from 'dompurify'
 import { useEffect, useMemo, useState } from 'react'
 import { mediaUrl } from '../../../shared/api'
 import { cleanStyle } from '../../../shared/cardHtml'
+import { parsePdfRef } from '../../../shared/pdfs'
 import { loadedHighlighter, loadHighlighter, normalizeCode } from '../code'
+import { openPdfReference } from '../pdfSession'
 import { loadedMath, loadMath } from './MathView'
 import { useContributions } from '../plugins/registry'
 import { renderCardHtml } from '../plugins/slots'
@@ -32,8 +34,8 @@ export const CARD_HTML = {
     'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'img',
     // what the editor makes (cardHtml.ts), plus small text and foldable hints from imports
     'h1', 'h2', 'h3', 'h4', 'mark', 'small', 'details', 'summary'],
-  // data-language: the language of a code block (see code.ts)
-  ALLOWED_ATTR: ['src', 'alt', 'width', 'height', 'data-language', 'style', 'colspan', 'rowspan'],
+  // data-language: the language of a code block (see code.ts); data-pdf-ref: clickable slide/page reference
+  ALLOWED_ATTR: ['src', 'alt', 'width', 'height', 'data-language', 'data-pdf-ref', 'style', 'colspan', 'rowspan'],
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false
 }
@@ -91,5 +93,19 @@ export function CardContent({ content, side, cardId = null }: { content: string;
     }
   }, [shown, code, math])
 
-  return <div className={`face ${side}`} dangerouslySetInnerHTML={{ __html: shown ?? html }} />
+  return (
+    <div
+      className={`face ${side}`}
+      dangerouslySetInnerHTML={{ __html: shown ?? html }}
+      onClick={(e) => {
+        const refEl = (e.target as HTMLElement).closest<HTMLElement>('[data-pdf-ref]')
+        if (!refEl?.dataset.pdfRef) return
+        const ref = parsePdfRef(refEl.dataset.pdfRef)
+        if (!ref) return
+        e.preventDefault()
+        e.stopPropagation()
+        openPdfReference(ref)
+      }}
+    />
+  )
 }

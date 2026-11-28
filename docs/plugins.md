@@ -26,7 +26,7 @@ check result and a crash marker.
   A crash, a hang or a memory problem ends only that process. The plug-in's functions are called by name: the
   extension points (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`, `study.outcome`,
   `study.judgeTypedAnswer`, `cards.suggestVariants`, `import.format`, `export.format`, `mcp.tool`, `sync.target`), the events it is
-  told about (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `study.ended`, see 1.8), the names it
+  told about (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened`, `study.ended`, see 1.8), the names it
   `exports` to plug-ins that need it (1.9), and any other name its window module calls.
 - **A window module (`ui`)** is one script (an IIFE that sets the global `BrainSpacePlugin`, with React taken from the
   app through `window.__brainspaceHost`, so there is one React). The app loads the modules one after the other, the
@@ -63,7 +63,7 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `study.judgeTypedAnswer`, `cards.suggestVariants` | script | AI help for typed answers and card types |
 | `cards.changed`, `decks.changed` | script | told when cards or decks were added, changed, moved or deleted (1.8) |
 | `app.ready` | script | told when the plug-in has been loaded and is running (1.8) |
-| `deck.opened`, `study.ended` | script | told when the user opens a deck, and when a study session ends (1.8) |
+| `deck.opened`, `folder.opened`, `study.ended` | script | told when the user opens a deck, a folder or a space, and when a study session ends (1.8) |
 | `import.format`, `export.format` | script | file formats, offered in menus and Settings › Your data; an import may also carry card types, learning progress and images |
 | `mcp.tool` | script | extra tools on the external MCP server and the internal one |
 | `sync.target` | script | a storage the sync can use besides a folder or WebDAV (1.15) |
@@ -86,7 +86,7 @@ everything.
    served from there) with its hooks active and strict: database integrity, create and list decks, add cards (one with
    a typed variant), edit one, search, set variants, the study queue, answers through the same `answerCard` the app
    uses (so `study.rating`, the other study hooks and the scheduler adjustment are exercised), undo, one sample of
-   each event the plug-in declared (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `study.ended`), CSV
+   each event the plug-in declared (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened`, `study.ended`), CSV
    export and import round trip, deck file pack and read round trip, the plug-in's own export formats, backup and
    integrity again, and its MCP tool definitions. A declared `sync.target` needs a handler, but the checks never call it:
    there is no storage to try it on. A hook that throws, hangs or returns nonsense fails the check, with
@@ -181,7 +181,8 @@ the app with `backend.host('invoke', 'cards:get', id)` and the like.
 | `decks.changed` | a call of the app's deck API succeeded | `{ kind, deckId, source? }`; `kind` is `created`, `renamed`, `moved`, `deleted`, `options`, `look` or `forgotten` |
 | `app.ready` | the plug-in passed its checks and is running; sent to that plug-in only | `{ reason }`: `start` (the app started), `install` (installed or updated), `enable` (the user switched it on), `reload` (reloaded, or back after a plug-in it requires came back) |
 | `deck.opened` | the window opened a deck's page | `{ deckId }`, `null` for All decks |
-| `study.ended` | the user left a study session after answering at least one card | `{ deckId, answered }` |
+| `folder.opened` | the window opened the page of a folder or of a space (a space is a folder) | `{ path, space }`: the notes path, and whether the folder is a space |
+| `study.ended` | the user left a study session after answering at least one card | `{ deckId, deckIds, answered }`; `deckId` is the deck, or `null` when a list of decks (a folder or a space) was studied; `deckIds` always lists the decks studied |
 
 - **One event per call**, sent after the change succeeded: moving three cards is one `cards.changed` with three ids.
 - **`source`:** when a plug-in's own `backend.host('invoke', …)` call made the change, the event goes to the other
@@ -193,12 +194,16 @@ the app with `backend.host('invoke', 'cards:get', id)` and the like.
 - **`app.ready`** is a call like any other, so it starts the script (without `keepAlive` the script is stopped again
   after a minute without requests). It does not wait for the plug-in's window module. Do the start-up work after
   answering, not before: a handler that takes longer than 2 seconds earns a strike.
-- **`deck.opened` and `study.ended`** happen in the window, which reports them over the channel `app:event`. That
-  channel accepts only these two names and checks their payloads. A script cannot call it, because it is not on the
+- **`deck.opened`, `folder.opened` and `study.ended`** happen in the window, which reports them over the channel
+  `app:event`. That channel accepts only these three names and checks their payloads. Each is sent once when the page
+  opens, not again while the same deck or folder stays open (the app's development mode, which starts effects twice,
+  can show a second one). A script cannot call it, because it is not on the
   host API's allowlist.
-- **What does not send an event:** `decks:setDashboard`, imports (CSV, Anki, deck files and plug-in imports), the MCP
+- **What does not send an event:** imports (CSV, Anki, deck files and plug-in imports), the MCP
   server's tools, undo, sync, notes, recording an answer (use the study hooks), and a suspension that a plug-in asked
-  for with `study.outcome`.
+  for with `study.outcome`. The one-time move of decks with subdecks into folders (an older version's data, also after
+  an import that brings subdecks) changes the decks without a `decks.changed`, like an import: a plug-in that keeps deck
+  ids should read `decks:list` again when it is told `app.ready`. There is no event for the start of a study session.
 
 ### 1.9 Plug-ins that need each other
 
@@ -214,7 +219,9 @@ A plug-in can build on another. The manifest says so with two lists: `requires` 
   again, and are told `app.ready` with the reason `reload`. The user's switch is not touched. The manager warns before
   uninstalling a plug-in that others need.
 - **Cycles:** plug-ins that are on and need each other, directly or through others, cannot run. All of them are turned
-  off with the notice "These plug-ins need each other: A, B". An update that would close a cycle is rolled back like
+  off with the notice "These plug-ins need each other: A, B", and the notice says that they stay off, also after a
+  restart. That includes a plug-in the user switched on on purpose: it is switched off again until the circle is gone
+  and the user switches it on once more. An update that would close a cycle is rolled back like
   any update that fails its checks.
 - **Script to script:** `backend.host('plugin.call', '<plug-in id>', '<name>', ...args)` calls an exported handler of a
   required plug-in and returns its answer. The caller must list the target in `requires` and the target must list the
@@ -266,10 +273,12 @@ A plug-in lists menu items in its manifest and registers what each one does in i
   the handler. Linux has no application menu: the window catches the accepted shortcuts itself, after the app's own.
   On every system the manager lists the items with a **Run** button.
 - **Shortcut syntax:** modifiers joined by `+`, then one key. Modifiers are `CommandOrControl` (also `CmdOrCtrl`,
-  `Command`, `Cmd`, `Control`, `Ctrl`: ⌘ on a Mac, Ctrl elsewhere), `Shift` and `Alt` (or `Option`), each at most once,
-  with `CommandOrControl` or `Alt` among them. The key is a letter, a digit, F1 to F12 or one of `, . / ; [ ] \ = -`.
+  `Command`, `Cmd`, `Control`, `Ctrl`: ⌘ on a Mac, Ctrl elsewhere) and `Shift`, each at most once, with
+  `CommandOrControl` among them. `Alt` and `Option` are not offered: AltGr sends Ctrl+Alt on Windows and Linux (AltGr+Q
+  types @ on a German keyboard) and Option+letter types a character on a Mac, so such a shortcut would swallow typing.
+  The key is a letter, a digit, F1 to F12 or one of `, . / ; [ ] \ = -`.
   A shortcut that does not fit makes the manifest invalid. Case does not matter; the app keeps the form
-  `CommandOrControl+Shift+Option+T`.
+  `CommandOrControl+Shift+T`.
 - **Conflicts:** the app's own shortcuts, and the ones the system takes (copy, paste, quit and so on, on any system),
   always win. Between plug-ins, working plug-ins come first, then the lower id, then the order in the manifest. A
   shortcut that is refused is not shown and does not work, but the item stays usable from the menu and the manager.
@@ -323,9 +332,10 @@ of `themes`).
 
 - **Declare:** `graphViews: [{ "id": "…", "label": "…" }]` (at most 10; `label` at most 40 characters) and a `ui`
   module. This adds the point `graph.view`.
-- **Register:** `api.register.graphView({ id, label, icon?, render({ graph, host, selectedCardId, onSelectCard, onEditCard }) })`.
+- **Register:** `api.register.graphView({ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) })`.
   `graph` is a deep-frozen copy of the page's data, `{ nodes, edges, topics, groups, method }` (no notice and no node
-  positions). `onSelectCard(id)` does what clicking a card in the built-in graph does: it selects the card, marks its
+  positions), of the cards of the page's decks: all decks, one deck, or the decks of a folder or a space, on the card
+  graph of a folder or a space as on the main one. `deckIds` lists those decks, `null` for all. `onSelectCard(id)` does what clicking a card in the built-in graph does: it selects the card, marks its
   topic and opens the practise dialog. `onEditCard(id)` loads the card and opens the editor.
 - **On the page:** while at least one view is loaded, a toggle group appears with **Graph** (the built-in view) and the
   plug-in's views. A view that throws shows the standard error box, and the **Graph** tab brings the built-in view
@@ -335,11 +345,15 @@ of `themes`).
 
 - **Declare:** `statsBlocks: [{ "id": "…", "title": "…" }]` (at most 10; `title` at most 60 characters) and a `ui`
   module. This adds the point `stats.block`.
-- **Register:** `api.register.statsBlock({ id, title, render({ host, deck, stats, heatmap }) })`. `deck` is null for All
-  decks; `stats` and `heatmap` are deep-frozen copies of what the dashboard loaded (`heatmap` is null until it has).
-- **On the page:** the blocks appear inside the dashboard's expanded **Statistics** section, after the built-in charts,
-  each in an error boundary. This differs from `dashboard.block`, which is free-form, gets no data and sits at the end
-  of the dashboard's grid.
+- **Register:** `api.register.statsBlock({ id, title, render({ host, deck, deckIds, stats, heatmap }) })`. `deckIds` are
+  the decks the numbers are of, `null` for all decks; `deck` is always null (there are no deck pages). `stats` and
+  `heatmap` are deep-frozen copies of the numbers of those decks, loaded for the block (`heatmap` is null until it has
+  loaded).
+- **On the page:** the blocks appear inside the start page's expanded **Statistics** section, after the built-in
+  charts (all decks), and in the **Statistics** module of a space and below the statistics of a folder (the decks in
+  it, with those of the folders inside). In a space whose statistics the user split into parts (tiles, counts,
+  progress, heatmap) the blocks go with the whole **Statistics** module only. Each is in an error boundary. This
+  differs from `dashboard.block`, which is free-form, gets no data and sits where the user put it.
 
 ### 1.15 Sync targets
 
@@ -354,6 +368,10 @@ of `themes`).
 - **In the app:** Settings › Sync lists the target next to **A folder** and **WebDAV**, and stores
   `{ kind: 'plugin', pluginId, targetId }`. When the plug-in is off, not installed or no longer offers the target, the
   sync is paused with a message, the synced data stays, and the sync resumes when the plug-in is on again.
+- **For authors of a store:** the sync keeps its locks as files and emulates "only if new" by reading first and then
+  writing, so a store has to make `write` atomic and show a written file to `list` and `read` at once. A local or network
+  folder does. A store that is eventually consistent, or that two devices can write to in the same instant without
+  one of them noticing, can let two devices take the same lock.
 
 ## 2. Security and trust
 
@@ -373,10 +391,12 @@ trust. These are the facts behind that sentence.
 - **A script can read and change the user's notes.** The allowlist includes `notes:write` (replace the text of an
   existing note), `notes:createNote` and `notes:createFolder`, besides the read channels. It has no way to delete,
   rename or move a note or folder, and no path may reach a hidden file or folder (a name starting with a dot). A write
-  replaces the whole text and the app keeps no earlier version.
+  replaces the whole text and the app keeps no earlier version; it does not check whether the note changed since the
+  plug-in read it, so a plug-in with `notes:write` can write over any note, also one the user is editing (the window
+  keeps unsaved typing and saves it over the plug-in's text). The manifest's `cards` permission says so to the user.
 - **Events carry ids only.** `cards.changed` and `decks.changed` name the kind of change and the ids, not card text or
-  deck names (1.8). The window reports `deck.opened` and `study.ended` over the channel `app:event`, which accepts only
-  those two events with checked payloads; it is not on the allowlist, so a script cannot send events.
+  deck names (1.8). The window reports `deck.opened`, `folder.opened` and `study.ended` over the channel `app:event`, which accepts only
+  those three events with checked payloads; it is not on the allowlist, so a script cannot send events.
 - **`plugin.call` is not a boundary between plug-ins.** It only reaches plug-ins listed in the caller's `requires`
   and handlers listed in the target's `exports`, and carries JSON. Both plug-ins are still ordinary programs that can
   read each other's files (1.9).
@@ -421,7 +441,10 @@ declares and has been told to trust the source.
 - Menu items are declared in the manifest and live in one **Plug-ins** menu: no items in other menus, no menu on
   Linux (shortcuts and the manager's **Run** button instead).
 - A theme sets only the 16 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A sync target
-  is plain file storage (list, read, write, delete): no locking and no "only if new" write (1.15).
+  is plain file storage (list, read, write, delete): no locking and no "only if new" write (1.15). The app's sync keeps
+  its locks as files and emulates "only if new" by looking first and then writing, so two devices that write at the
+  same moment can both win: a store must make `write` atomic and `list`/`read` see it at once (a local or network
+  folder does; an eventually consistent store may not).
 - Plug-ins can require other plug-ins, but not a version of them, and not optionally.
 
 ## 4. How to write a plug-in
@@ -496,8 +519,8 @@ when the app changes; keep such use small and in one place.
 | `settings` | `register.settings` | `{ id, title, render({ host }) }`; the app draws the titled panel around it, so render only the content |
 | `menu.item` | `register.menuItem` | `{ id, run(host) }` for an item declared in the manifest's `menuItems` (1.10) |
 | `card.type` | `register.cardType` | `{ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) }` for a type declared in `cardTypes`; `onAnswer({ verdict: 'right' \| 'partly' \| 'wrong', detail? })` (1.11) |
-| `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
-| `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
+| `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
+| `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, deckIds, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
@@ -513,7 +536,7 @@ when the app changes; keep such use small and in one place.
 | `export.format` | `(formatId, cards)` | `{ content, base64? }` (UTF-8 text, or base64 for binary) |
 | `mcp.tool` | `(toolName, args)` | text or any JSON value; an error becomes a tool error |
 | `sync.target` | `(targetId, op, args)` with `op` `list`, `read`, `write` or `delete` | `list`: `[{ path, size, modified }]`; `read`: `{ base64 }` or `{ base64: null }`; `write` and `delete`: nothing (1.15) |
-| `cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `study.ended` | one payload object, see 1.8 | nothing (the answer is ignored) |
+| `cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened`, `study.ended` | one payload object, see 1.8 | nothing (the answer is ignored) |
 
 Any other handler name is yours: the window module calls it with `api.call('name', ...args)`. A name listed in
 `exports` is also called by the script of a plug-in that requires this one.
@@ -576,7 +599,7 @@ earlier renderer's result changed it.
 
 ### 4.4 A complete small example
 
-A plug-in "Answer counter": the script counts answers, the window shows the number on every deck dashboard and has a
+A plug-in "Answer counter": the script counts answers, the window shows the number on the start page and has a
 button to reset it. Put it in `plugins/answer-counter/` (id equals folder name).
 
 `plugins/answer-counter/plugin.json`
@@ -587,7 +610,7 @@ button to reset it. Put it in `plugins/answer-counter/` (id equals folder name).
   "name": "Answer counter",
   "version": "1.0.0",
   "author": "You",
-  "description": "Counts the answers you give and shows the number on the deck dashboard.",
+  "description": "Counts the answers you give and shows the number on the start page.",
   "api": 1,
   "main": "main.mjs",
   "ui": "ui.js",
@@ -678,7 +701,7 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   the script ends unexpectedly.
 - **Asking the app** with `backend.host(name, ...args)`:
   - `invoke(channel, ...args)`: the app's own API, for an allowlist of channels: `decks:*` (list, recent, create,
-    rename, move, setLook, setDashboard, getOptions, setOptions, delete, forget), `cards:*` (add, update, delete,
+    rename, move, setLook, getOptions, setOptions, delete, forget), `cards:*` (add, update, delete,
     suspend, reset, move, search, get, intervals, setVariants, addVariants), `study:session`, `study:answer`,
     `study:undo`, `stats:get`, `stats:heatmap`, `undo:change`, `settings:get` (only the `cardTypes` setting; every other
     setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`, `notes:write`,
@@ -704,7 +727,7 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   - `changed()`: tells the window that cards or decks changed, so it reloads them.
 - **Telling the window** with `backend.emit(name, payload)`; the window module listens with `api.on(name, handler)`.
   Both sides pass JSON only: send binary data as base64.
-- **Being told by the app:** list `cards.changed`, `decks.changed`, `app.ready`, `deck.opened` or `study.ended` in
+- **Being told by the app:** list `cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened` or `study.ended` in
   `extends` and handle it by name (1.8). The payload has ids only; the answer is ignored. Ask for details with
   `invoke` (for example `cards:get`), and mind that an `app.ready` handler that does slow work earns a strike.
 - **Environment:** the script's environment is reduced (section 2). It has `BRAINSPACE_PLUGIN_ID`,

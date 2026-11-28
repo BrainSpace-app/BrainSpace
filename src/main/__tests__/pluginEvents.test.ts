@@ -171,14 +171,18 @@ describe('what a plug-in’s own calls cause', () => {
 describe('events of the window', () => {
   const hooks = (): Hooks => recording()
 
-  it('passes the two allowed events on, with only the fields they have', () => {
+  it('passes the allowed events on, with only the fields they have', () => {
     windowEvent(hooks(), 'deck.opened', { deckId: 3, more: 'ignored' })
     windowEvent(hooks(), 'deck.opened', { deckId: null })
-    windowEvent(hooks(), 'study.ended', { deckId: 3, answered: 12, source: 'forged' })
+    windowEvent(hooks(), 'folder.opened', { path: 'Spaces/Bio', space: true, more: 'ignored' })
+    windowEvent(hooks(), 'study.ended', { deckId: 3, deckIds: [3], answered: 12, source: 'forged' })
+    windowEvent(hooks(), 'study.ended', { deckId: null, deckIds: [3, 4], answered: 5 })
     expect(told).toEqual([
       ['deck.opened', { deckId: 3 }, undefined],
       ['deck.opened', { deckId: null }, undefined],
-      ['study.ended', { deckId: 3, answered: 12 }, undefined]
+      ['folder.opened', { path: 'Spaces/Bio', space: true }, undefined],
+      ['study.ended', { deckId: 3, deckIds: [3], answered: 12 }, undefined],
+      ['study.ended', { deckId: null, deckIds: [3, 4], answered: 5 }, undefined]
     ])
   })
 
@@ -193,8 +197,11 @@ describe('events of the window', () => {
     for (const payload of [undefined, null, 3, [], {}, { deckId: '3' }, { deckId: 0 }, { deckId: 1.5 }, { deckId: -2 }, { deckId: undefined }]) {
       expect(() => windowEvent(hooks(), 'deck.opened', payload)).toThrow('deck.opened needs')
     }
-    for (const payload of [undefined, {}, { deckId: 1 }, { answered: 2 }, { deckId: null, answered: 2 }, { deckId: 1, answered: -1 }, { deckId: 1, answered: 1.5 }, { deckId: 1, answered: '2' }]) {
+    for (const payload of [undefined, {}, { deckId: 1 }, { answered: 2 }, { deckId: 1, answered: 2 }, { deckId: null, answered: 2 }, { deckId: 1, deckIds: [1], answered: -1 }, { deckId: 1, deckIds: [1], answered: 1.5 }, { deckId: 1, deckIds: [1], answered: '2' }, { deckId: null, deckIds: [0], answered: 1 }, { deckId: null, deckIds: 'x', answered: 1 }]) {
       expect(() => windowEvent(hooks(), 'study.ended', payload)).toThrow('study.ended needs')
+    }
+    for (const payload of [undefined, {}, { path: 'A' }, { path: '', space: true }, { path: 3, space: false }, { path: 'A', space: 'yes' }]) {
+      expect(() => windowEvent(hooks(), 'folder.opened', payload)).toThrow('folder.opened needs')
     }
     expect(told).toEqual([])
   })

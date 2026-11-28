@@ -57,7 +57,8 @@ function biology(): { top: number; cells: number } {
   const cells = service.createDeck('Cells', top).id
   const image = media.saveImage('mitochondria.png', PNG)
   service.setDeckLook(top, { icon: '🧬', cover: image, description: 'All of biology' })
-  service.setDeckDashboard(top, [{ id: 'img1', kind: 'image', w: 2, collapsed: false, hidden: false, image }])
+  // a layout of the old deck dashboards, which deck files still carry
+  sharer.store.setDeckDashboard(top, JSON.stringify([{ id: 'img1', kind: 'image', w: 2, collapsed: false, hidden: false, image }]))
   service.setDeckOptions(top, { ...service.getDeckOptions(top), newPerDay: 7 })
   service.addCard({ deckId: top, front: 'What is DNA?', back: 'The genome', tags: 'basics' })
   service.addCard({ deckId: cells, front: 'Powerhouse?', back: `<img src="${image}"> Mitochondria`, tags: '' })
@@ -191,6 +192,15 @@ describe('deck files', () => {
     expect(local('Edited by both').back).toBe('sharer')
     expect(local('Dropped')).toBeUndefined()
     expect(planImport(receiver.store, receiver.media, update)).toMatchObject({ cards: { add: 0, update: 0, unchanged: 5 }, removed: [], conflicts: [] })
+  })
+
+  it('leaves out only the card type this version cannot read, not all of the card\'s', () => {
+    const top = sharer.service.createDeck('Cells').id
+    const quiz = { type: 'trueFalse' as const, statement: 'Ribosomes make ATP', correct: false }
+    const card = sharer.service.addCard({ deckId: top, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    const stored = JSON.stringify([{ type: 'sketch', strokes: [] }, quiz])
+    sharer.store.connection().prepare('UPDATE cards SET variants = ? WHERE id = ?').run(stored, card.id)
+    expect(exportDeck(sharer, top).cards[0].variants).toEqual([quiz])
   })
 
   it('carry card types, and bring changes to them', async () => {

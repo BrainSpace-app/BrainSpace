@@ -38,7 +38,7 @@ export interface CheckOptions {
 export const CHECK_TIMES = { processMs: 15_000, coreMs: 30_000, hookMs: 5_000 }
 
 /** The points that tell a script what happens in the app; the checks tell it each with a sample. */
-const EVENT_POINTS = ['cards.changed', 'decks.changed', 'app.ready', 'deck.opened', 'study.ended'] as const satisfies ExtensionPoint[]
+const EVENT_POINTS = ['cards.changed', 'decks.changed', 'app.ready', 'deck.opened', 'folder.opened', 'study.ended'] as const satisfies ExtensionPoint[]
 
 /** The extension points a script answers; each needs a handler of that name. */
 const BACKEND_POINTS: ExtensionPoint[] = [
@@ -65,8 +65,10 @@ const sampleEvent = (point: (typeof EVENT_POINTS)[number], deckId: number, cardI
       return { reason: 'start' }
     case 'deck.opened':
       return { deckId }
+    case 'folder.opened':
+      return { path: 'Spaces/Check', space: true }
     case 'study.ended':
-      return { deckId, answered: cardIds.length }
+      return { deckId, deckIds: [deckId], answered: cardIds.length }
   }
 }
 

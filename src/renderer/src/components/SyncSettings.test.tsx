@@ -93,8 +93,8 @@ describe('the Sync settings', () => {
     await click('I have saved it')
     expect(host.textContent).not.toContain('AAAA-BBBB')
 
-    await click('Disconnect…')
-    await click('Disconnect')
+    await click('Stop syncing…')
+    await click('Stop syncing')
     expect(api.syncDisconnect).toHaveBeenCalled()
     expect(host.textContent).toContain('Keeps your decks')
   })
@@ -175,7 +175,7 @@ describe('the Sync settings', () => {
     expect(api.syncConnect).toHaveBeenLastCalledWith({ target: PLUGIN, password: null, unencrypted: true })
   })
 
-  it('shows why a chosen target whose plug-in is off does not sync, once, and offers to disconnect', async () => {
+  it('shows why a chosen target whose plug-in is off does not sync, once, and offers to stop syncing', async () => {
     act(() => root.unmount())
     const problem = 'The sync target “Memory” comes from the plug-in Memory store, which is not running.'
     api.syncStatus.mockResolvedValue({ ...OFF, target: { ...PLUGIN, label: 'Memory', pluginName: 'Memory store', problem }, state: 'error', lastSync: 1, error: problem })
@@ -184,6 +184,6 @@ describe('the Sync settings', () => {
     await flush()
     expect(host.textContent).toContain('Memory (plug-in Memory store)')
     expect(host.textContent?.split(problem)).toHaveLength(2)
-    expect(button('Disconnect…')).toBeTruthy()
+    expect(button('Stop syncing…')).toBeTruthy()
   })
 })

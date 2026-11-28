@@ -169,14 +169,15 @@ export interface PluginCardType {
 }
 
 /**
- * A block among the statistics of a deck, declared in the manifest's `statsBlocks`, shown after the built-in
- * statistics under its title. `stats` and `heatmap` are what the page loaded for `deck` (null: all decks), as
- * read-only plain objects; `heatmap` is null until it has loaded.
+ * A block among the statistics, declared in the manifest's `statsBlocks`, shown after the built-in statistics under
+ * its title: on the start page (all decks) and in a space's Statistics module (the space's decks). `deckIds` are the
+ * decks the numbers are of (null: all decks); `deck` is null, as in `dashboardBlock`. `stats` and `heatmap` are
+ * read-only plain objects for those decks; `heatmap` is null until it has loaded.
  */
 export interface PluginStatsBlock {
   id: string
   title: string
-  render(props: { host: PluginHost; deck: DeckInfo | null; stats: Readonly<Stats>; heatmap: Readonly<Heatmap> | null }): ReactNode
+  render(props: { host: PluginHost; deck: DeckInfo | null; deckIds: readonly number[] | null; stats: Readonly<Stats>; heatmap: Readonly<Heatmap> | null }): ReactNode
 }
 
 /** What a graph view is given: the page's own graph data as a deep-frozen copy (read-only; a write throws in strict mode). */
@@ -202,6 +203,8 @@ export interface PluginGraphView {
   icon?: ReactNode
   render(props: {
     graph: PluginGraphData
+    /** The decks the graph is of (a deck, the decks of a folder or a space), or null for all decks. */
+    deckIds: readonly number[] | null
     host: PluginHost
     selectedCardId: number | null
     onSelectCard: (cardId: number) => void

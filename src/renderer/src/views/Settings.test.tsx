@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { BrainSpaceApi } from '../../../shared/api'
+import type { BrainSpaceApi, VersionInfo } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, type Appearance } from '../appearance'
 import { Dialog, DialogContent, DialogTitle } from '../components/shadcn/dialog'
 import { registrationsFor, registry } from '../plugins/registry'
@@ -16,14 +16,17 @@ let opener: HTMLButtonElement
 const onClose = vi.fn()
 const onChange = vi.fn()
 const exportAll = vi.fn(() => Promise.resolve(null))
+let appInfo: VersionInfo = { version: '1.2.3', commit: null }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  appInfo = { version: '1.2.3', commit: null }
   registry.clear()
   window.api = {
     notesFolder: () => Promise.resolve('/Notes'),
     exportCsv: exportAll,
     plugins: () => Promise.resolve([]),
+    appInfo: () => Promise.resolve(appInfo),
     onPluginsChanged: () => () => {}
   } as Partial<BrainSpaceApi> as BrainSpaceApi
   opener = document.createElement('button')
@@ -83,7 +86,7 @@ it('opens an accessible overlay, switches sections, and keeps the existing actio
   await act(() => { button('Data & storage').click(); return Promise.resolve() })
   expect(dialog.textContent).not.toContain('Accent color')
   expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
-  expect(dialog.textContent).toContain('Notes storage')
+  expect(dialog.textContent).toContain('Where notes, files and spaces are kept')
   await act(() => { button('Export all cards (CSV)').click(); return Promise.resolve() })
   expect(exportAll).toHaveBeenCalledWith(null)
   act(() => button('Close settings').click())
@@ -150,6 +153,7 @@ it('preserves a custom sidebar width until a preset is selected with the keyboar
 it('persists the scheduling switch and displays the resulting status', async () => {
   const setEnabled = vi.fn((enabled: boolean) => Promise.resolve({ enabled, last: null }))
   window.api = {
+    appInfo: () => Promise.resolve(appInfo),
     fsrsFit: () => Promise.resolve({ enabled: false, last: null }),
     setFsrsFitEnabled: setEnabled
   } as Partial<BrainSpaceApi> as BrainSpaceApi
@@ -185,7 +189,7 @@ it('includes the Plug-ins manager and plug-in settings inside the Plug-ins secti
   await show()
   const tablist = document.querySelector('[role="tablist"][aria-label="Settings sections"]')!
   expect([...tablist.querySelectorAll('[role="tab"]')].map((element) => element.textContent)).toEqual([
-    'Appearance', 'Study defaults', 'Sync', 'Integrations', 'Plug-ins', 'Data & storage'
+    'Appearance', 'Study defaults', 'Spaces', 'Sync', 'Integrations', 'Plug-ins', 'Data & storage'
   ])
 
   const register = registrationsFor('sample', ['settings'], registry)
@@ -201,7 +205,7 @@ it('includes the Plug-ins manager and plug-in settings inside the Plug-ins secti
 it('opens directly in the requested settings section', async () => {
   await show(false, DEFAULT_APPEARANCE, 'data')
   expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
-  expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Notes storage')
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Where notes, files and spaces are kept')
 })
 
 it('navigates settings tabs with arrow, Home, and End keys', async () => {
@@ -226,4 +230,16 @@ it('dismisses on Escape even when focus is on document.body', async () => {
   document.body.focus()
   act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
   expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+it('shows the app version, with the git commit when the main process gives one', async () => {
+  await show()
+  const sidebar = document.querySelector('[role="tablist"]')!.parentElement!
+  expect(sidebar.textContent).toContain('BrainSpace 1.2.3')
+  expect(sidebar.textContent).not.toContain('(')
+  act(() => root.unmount())
+  root = createRoot(host)
+  appInfo = { version: '1.2.3', commit: 'abc1234' }
+  await show()
+  expect(document.querySelector('[role="tablist"]')!.parentElement!.textContent).toContain('BrainSpace 1.2.3 (abc1234)')
 })

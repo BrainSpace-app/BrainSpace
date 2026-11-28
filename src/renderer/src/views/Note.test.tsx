@@ -34,6 +34,7 @@ beforeEach(() => {
     readNote: () => Promise.resolve(onDisk),
     noteTree: () => Promise.resolve([]),
     noteBacklinks: () => Promise.resolve([]),
+    pdfList: () => Promise.resolve([]),
     noteDates: () => Promise.resolve({ created: null, modified: 0 }),
     writeNote,
     pluginUiReport: () => Promise.resolve(),

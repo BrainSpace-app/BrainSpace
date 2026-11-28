@@ -1,4 +1,4 @@
-import type { DeckOpenedEvent, StudyEndedEvent } from '../shared/plugins'
+import type { DeckOpenedEvent, FolderOpenedEvent, StudyEndedEvent } from '../shared/plugins'
 import type { Hooks } from './hooks'
 import { announce } from './pluginEvents'
 
@@ -14,14 +14,28 @@ function deckOpened(payload: unknown): DeckOpenedEvent {
   return { deckId: payload.deckId }
 }
 
-function studyEnded(payload: unknown): StudyEndedEvent {
-  if (!isRecord(payload) || !isDeckId(payload.deckId) || !Number.isInteger(payload.answered) || (payload.answered as number) < 0) {
-    throw new Error('study.ended needs a deckId and the number of cards answered')
+function folderOpened(payload: unknown): FolderOpenedEvent {
+  if (!isRecord(payload) || typeof payload.path !== 'string' || payload.path === '' || typeof payload.space !== 'boolean') {
+    throw new Error('folder.opened needs a path and whether it is a space')
   }
-  return { deckId: payload.deckId, answered: payload.answered as number }
+  return { path: payload.path, space: payload.space }
 }
 
-const EVENTS = { 'deck.opened': deckOpened, 'study.ended': studyEnded } as const
+function studyEnded(payload: unknown): StudyEndedEvent {
+  if (
+    !isRecord(payload) ||
+    (payload.deckId !== null && !isDeckId(payload.deckId)) ||
+    !Array.isArray(payload.deckIds) ||
+    !payload.deckIds.every(isDeckId) ||
+    !Number.isInteger(payload.answered) ||
+    (payload.answered as number) < 0
+  ) {
+    throw new Error('study.ended needs a deckId (null for a list of decks), the deckIds studied and the number of cards answered')
+  }
+  return { deckId: payload.deckId, deckIds: payload.deckIds, answered: payload.answered as number }
+}
+
+const EVENTS = { 'deck.opened': deckOpened, 'folder.opened': folderOpened, 'study.ended': studyEnded } as const
 
 /** Passes an event of the window to the plug-ins; throws for a name that is not allowed or a payload that is not valid. */
 export function windowEvent(hooks: Hooks, name: unknown, payload: unknown): void {

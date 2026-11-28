@@ -17,5 +17,6 @@ const backend = serve({
   'decks.changed': (e) => log(`decks ${e.kind} ${e.deckId} ${e.source ?? '-'}`),
   'app.ready': (e) => log(`ready ${e.reason}`),
   'deck.opened': (e) => log(`opened ${e.deckId}`),
-  'study.ended': (e) => log(`ended ${e.deckId} ${e.answered}`)
+  'folder.opened': (e) => log(`folder ${e.path} ${e.space}`),
+  'study.ended': (e) => log(`ended ${e.deckId} ${e.deckIds.join(',')} ${e.answered}`)
 })

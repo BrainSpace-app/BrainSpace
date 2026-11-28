@@ -1,5 +1,5 @@
 import type { MenuCommand } from '../../shared/api'
-import { isShortcut, isWindowAction, windowShortcut, type WindowAction } from '../../shared/shortcuts'
+import { isShortcut, isWindowAction, matchesShortcut, windowShortcut, type WindowAction } from '../../shared/shortcuts'
 import type { PluginShortcut } from './plugins/menuItems'
 
 /**
@@ -30,4 +30,22 @@ export function listenForShortcuts(
   }
   target.addEventListener('keydown', onKey, true)
   return () => target.removeEventListener('keydown', onKey, true)
+}
+
+/** Whether a key press goes to a field, an editor or anything else editable, which undoes typing itself. */
+const typing = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !== null)
+
+/**
+ * Calls `onUndo` on the undo shortcut (`accelerator()`, set in the settings) outside fields and editors. It listens
+ * after the page, so a dialog or menu that keeps its keys to itself keeps this one too; `onUndo` says whether there
+ * was something to undo, and only then is the key kept from the system's own Undo. Returns how to stop listening.
+ */
+export function listenForUndo(target: Window, accelerator: () => string, mac: boolean, onUndo: () => boolean): () => void {
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented || typing(e.target) || !matchesShortcut(accelerator(), e, mac)) return
+    if (onUndo()) e.preventDefault()
+  }
+  target.addEventListener('keydown', onKey)
+  return () => target.removeEventListener('keydown', onKey)
 }

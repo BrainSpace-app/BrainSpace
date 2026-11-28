@@ -415,7 +415,7 @@ export class SyncController {
   /** Sets the target up (a new one gets its format, and its keys when a password is given) and syncs for the first time. */
   async connect(input: SyncConnect): Promise<SyncConnected> {
     await this.secretsLoaded
-    if (this.config.target) throw new Error('Sync is already set up. Disconnect first.')
+    if (this.config.target) throw new Error('Sync is already set up. Stop syncing first.')
     const { target } = input.target.kind === 'folder' ? { target: input.target } : await this.inspect(input.target)
     if (target.kind === 'folder') mkdirSync(target.path, { recursive: true })
     const files = this.files(target)
@@ -496,7 +496,14 @@ export class SyncController {
 
   private async run(): Promise<void> {
     await this.secretsLoaded
-    if (!this.transport) this.open()
+    if (!this.transport) {
+      try {
+        this.open()
+      } catch (e) {
+        this.fail(e)
+        return
+      }
+    }
     if (!this.transport) return
     const target = this.config.target
     this.poked = false
@@ -516,12 +523,16 @@ export class SyncController {
       if (result.changed || result.pulled || result.pushed) this.lastActive = this.clock()
       if (result.changed) this.deps.changed()
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e)
-      // wait longer after each failure, e.g. while offline
-      this.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** this.failures++)
+      this.fail(e)
     } finally {
       this.syncing = false
     }
+  }
+
+  private fail(e: unknown): void {
+    this.error = e instanceof Error ? e.message : String(e)
+    // wait longer after each failure, e.g. while offline
+    this.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** this.failures++)
   }
 
   private async syncOnce(): Promise<SyncResult> {

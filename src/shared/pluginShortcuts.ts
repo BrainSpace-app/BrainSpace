@@ -3,7 +3,7 @@ import { coreAccelerators } from './shortcuts'
 // The shortcuts of plug-ins' menu items: what an accelerator may look like and which of them a plug-in gets. The core's
 // shortcuts always win, and between plug-ins the first one wins (live plug-ins before the others, then by id).
 
-type Modifier = 'CommandOrControl' | 'Shift' | 'Option'
+type Modifier = 'CommandOrControl' | 'Shift'
 
 const MODIFIERS: Record<string, Modifier> = {
   commandorcontrol: 'CommandOrControl',
@@ -12,17 +12,17 @@ const MODIFIERS: Record<string, Modifier> = {
   cmd: 'CommandOrControl',
   control: 'CommandOrControl',
   ctrl: 'CommandOrControl',
-  shift: 'Shift',
-  alt: 'Option',
-  option: 'Option'
+  shift: 'Shift'
 }
 
-const ORDER: Modifier[] = ['CommandOrControl', 'Shift', 'Option']
+const ORDER: Modifier[] = ['CommandOrControl', 'Shift']
 const KEY = /^(?:[a-z0-9]|F(?:[1-9]|1[0-2])|[,./;[\]\\=-])$/i
 
 /**
- * The accelerator in the form the app uses (`CommandOrControl+Shift+Option+T`), or null when it is not one a plug-in may
- * take: one key after the modifiers, each modifier once, and CommandOrControl or Alt among them.
+ * The accelerator in the form the app uses (`CommandOrControl+Shift+T`), or null when it is not one a plug-in may take:
+ * one key after the modifiers, each modifier once, and CommandOrControl among them. Alt and Option are not offered: on
+ * Windows and Linux AltGr sends Ctrl+Alt (AltGr+Q types @ on a German keyboard), and on the Mac Option+letter types a
+ * character, so such a shortcut would swallow typing.
  */
 export function normalizeAccelerator(text: string): string | null {
   const parts = text.split('+')
@@ -34,7 +34,7 @@ export function normalizeAccelerator(text: string): string | null {
     if (!modifier || modifiers.has(modifier)) return null
     modifiers.add(modifier)
   }
-  if (!modifiers.has('CommandOrControl') && !modifiers.has('Option')) return null
+  if (!modifiers.has('CommandOrControl')) return null
   return [...ORDER.filter((m) => modifiers.has(m)), key.toUpperCase()].join('+')
 }
 

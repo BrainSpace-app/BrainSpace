@@ -1,4 +1,4 @@
-import type { CardInput, DeckLook, DeckOptions } from '../shared/api'
+import type { CardInput, DeckLook, DeckOptions, GraphScope } from '../shared/api'
 import type { Variant, VariantType, TypedJudgement } from '../shared/cardTypes'
 import type { CardsChangedEvent, DecksChangedEvent } from '../shared/plugins'
 import type { Rating } from '../shared/scheduler'
@@ -6,6 +6,10 @@ import { answerCard, judgeTypedAnswer, suggestVariants } from './coreOps'
 import type { Hooks } from './hooks'
 import { announce } from './pluginEvents'
 import type { Service } from './service'
+
+/** A graph's decks as the window sent them: a deck, a list of decks, or null for all. */
+export const graphScope = (scope: unknown): GraphScope =>
+  Array.isArray(scope) ? scope.filter((id): id is number => typeof id === 'number') : typeof scope === 'number' ? scope : null
 
 /** The main process's API by channel name; the window's `window.api` calls these (see bridge.ts). */
 export type Handlers = Record<string, (...args: never[]) => unknown>
@@ -41,7 +45,6 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
     service.setDeckLook(id, look)
     decksChanged('look', id)
   })
-  handle('decks:setDashboard', (id: number, layout: unknown) => service.setDeckDashboard(id, layout))
   handle('decks:move', (id: number, parentId: number | null) => {
     service.moveDeck(id, parentId)
     decksChanged('moved', id)
@@ -95,6 +98,8 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))
+  handle('cards:strengths', (scope: GraphScope) => service.cardStrengths(graphScope(scope)))
+  handle('cards:recent', (scope: GraphScope) => service.recentAnswers(graphScope(scope)))
   handle('cards:setVariants', (id: number, variants: Variant[]) => {
     service.setCardVariants(id, variants)
     cardsChanged('variants', [id])
@@ -106,11 +111,11 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   })
   handle('undo:change', (token: number) => service.undoChange(token))
 
-  handle('study:session', (deckId: number) => service.study(deckId))
+  handle('study:session', (deckId: number | number[]) => service.study(Array.isArray(deckId) ? deckId.filter((id) => typeof id === 'number') : deckId))
   handle('study:answer', (cardId: number, rating: Rating, takenMs: number) => answerCard(service, hooks, cardId, rating, takenMs))
   handle('study:undo', () => service.undo())
-  handle('stats:get', (deckId: number | null) => service.stats(deckId))
-  handle('stats:heatmap', (deckId: number | null) => service.heatmap(deckId))
+  handle('stats:get', (scope: GraphScope) => service.stats(graphScope(scope)))
+  handle('stats:heatmap', (scope: GraphScope) => service.heatmap(graphScope(scope)))
 
   handle('settings:get', () => service.settings())
   handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))

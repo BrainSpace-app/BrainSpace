@@ -6,6 +6,9 @@ it('keeps what the editor can make and removes the rest', () => {
   expect(toEditorHtml('<span style="color: #e5484d; position: fixed">red</span> <mark>key</mark>')).toBe(
     '<span style="color: #e5484d">red</span> <mark>key</mark>'
   )
+  expect(toEditorHtml('<span data-pdf-ref="pdf:Lecture 1.pdf#page=4" onclick="x">Lecture 1 · p. 4</span>')).toBe(
+    '<span data-pdf-ref="pdf:Lecture 1.pdf#page=4">Lecture 1 · p. 4</span>'
+  )
   expect(toEditorHtml('<table><tr><th colspan="2">A</th></tr></table>')).toBe('<table><tr><th colspan="2">A</th></tr></table>')
   expect(toEditorHtml('<img src="a.png" width="200" onerror="alert(1)">')).toBe('<img src="a.png" width="200">')
   // tags beyond the editor go, their text stays; scripts go with their content

@@ -22,7 +22,7 @@ characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, a
   `serve(handlers)` from `src/shared/pluginBackend.ts`. Handlers are named by what calls them: the extension points
   (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`, `study.outcome`, `study.judgeTypedAnswer`,
   `cards.suggestVariants`, `import.format`, `export.format`, `mcp.tool`, `sync.target`), the events (`cards.changed`, `decks.changed`,
-  `app.ready`, `deck.opened`, `study.ended`), the names in its `exports`, and any other name its window module calls
+  `app.ready`, `deck.opened`, `folder.opened`, `study.ended`), the names in its `exports`, and any other name its window module calls
   with `api.call`. `backend.host(name, ...)` asks the app (`src/main/pluginHostApi.ts`); `backend.emit(name, payload)`
   tells the window.
   Keys of its settings that start with `_` (e.g. an API key) never reach the window; they are stored in plain text like the
@@ -36,7 +36,7 @@ characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, a
   channels `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`, `notes:write(path, text)`,
   `notes:createNote(folder, name)` and `notes:createFolder(parent, name)`; notes cannot be deleted, renamed or moved. For
   notes, a path is a string and no part of it may start with a dot; `notes:write` takes a `.md` path and at most 2 MiB of
-  UTF-8 text and changes an existing note only. After a successful write or create the window is told that data changed.
+  UTF-8 text and changes an existing note only, over the whole text, without checking that the note did not change since the plug-in read it. After a successful write or create the window is told that data changed.
   `plugin.call` reaches only a plug-in listed in the caller's `requires`, only a name listed in its `exports`, and only
   while it is running (JSON arguments and answer, up to 120 seconds); it is refused while the caller is being checked.
 - **Window module (`ui`)**: one script (IIFE, global `BrainSpacePlugin`), see `src/shared/pluginUi.ts`. `activate(api)`
@@ -50,10 +50,10 @@ characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, a
   results and is replaced when the promises are done, in registration order, with 3 seconds per renderer; a renderer
   that rejects, times out or returns no string is skipped. `register.cardType({ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) })`
   gives a card type declared in `cardTypes` (`onAnswer({ verdict: 'right' | 'partly' | 'wrong', detail? })`, the first call
-  counts; right suggests Good, partly Hard, wrong Again), `register.graphView({ id, label, icon?, render({ graph, host,
+  counts; right suggests Good, partly Hard, wrong Again), `register.graphView({ id, label, icon?, render({ graph, deckIds, host,
   selectedCardId, onSelectCard, onEditCard }) })` a view declared in `graphViews` (`graph` is a deep-frozen copy of `{ nodes, edges,
-  topics, groups, method }`), and `register.statsBlock({ id, title, render({ host, deck, stats, heatmap }) })` a block declared in
-  `statsBlocks` (`deck` null for all decks; `stats` and `heatmap` deep-frozen, `heatmap` null until loaded); an id that is not declared fails the load.
+  topics, groups, method }` of the page's decks, `deckIds` those decks, null for all; also on the graph of a folder or a space), and `register.statsBlock({ id, title, render({ host, deck, deckIds, stats, heatmap }) })` a block declared in
+  `statsBlocks` (`deck` null; `deckIds` the decks of the numbers, null for all: the start page, or a space's Statistics module or a folder's statistics with their decks; `stats` and `heatmap` deep-frozen, `heatmap` null until loaded); an id that is not declared fails the load.
 
 ## Card types, themes, sync targets
 
@@ -75,11 +75,11 @@ handler and never call it.
 The events are script points: `cards.changed` `{ kind, cardIds, deckId?, source? }` with `kind` one of `added`, `updated`,
 `deleted`, `moved`, `suspended`, `reset`, `variants`; `decks.changed` `{ kind, deckId, source? }` with `kind` one of
 `created`, `renamed`, `moved`, `deleted`, `options`, `look`, `forgotten`; `app.ready` `{ reason }` (`start`, `install`,
-`enable`, `reload`), sent only to the plug-in that went live; `deck.opened` `{ deckId | null }` and `study.ended`
-`{ deckId, answered }`, reported by the window. They carry ids only and are sent without waiting, after the change
+`enable`, `reload`), sent only to the plug-in that went live; `deck.opened` `{ deckId | null }`, `folder.opened`
+`{ path, space }` and `study.ended` `{ deckId | null, deckIds, answered }` (`deckId` null for a list of decks), reported by the window. They carry ids only and are sent without waiting, after the change
 succeeded, once per call of the app's API; a failure only counts as a strike. When a plug-in's own `invoke` caused a change, the
-event has `source` (that plug-in's id) and that plug-in is not told. Changes that do not send an event: `decks:setDashboard`,
-imports, MCP tools, undo, sync, notes, answers, and a suspension by `study.outcome`.
+event has `source` (that plug-in's id) and that plug-in is not told. Changes that do not send an event:
+imports, the move of subdecks into folders, MCP tools, undo, sync, notes, answers, and a suspension by `study.outcome`.
 
 `answerCard` (`src/main/coreOps.ts`) runs `study.rating` (a filter: `{ rating }` of 1 to 4 or null; anything else is
 skipped), `study.beforeAnswer` with the final rating, the scheduler, `study.outcome` (a filter: null, or `due` (epoch ms,
@@ -98,9 +98,9 @@ deckId)` in `src/main/coreOps.ts`.
 ## Menu items and shortcuts
 
 An accelerator is modifiers joined by `+` and one key. Modifiers: `CommandOrControl` (also `CmdOrCtrl`, `Command`, `Cmd`,
-`Control`, `Ctrl`), `Shift`, `Alt` or `Option`, each at most once, with `CommandOrControl` or `Alt` among them. Key: a
+`Control`, `Ctrl`) and `Shift`, each at most once, with `CommandOrControl` among them (`Alt` and `Option` are refused: AltGr and the Mac's Option type characters). Key: a
 letter, a digit, F1 to F12 or one of `, . / ; [ ] \ = -`. A manifest with another form is invalid. `normalizeAccelerator`
-(`src/shared/pluginShortcuts.ts`) gives `CommandOrControl+Shift+Option+T`. The app's own shortcuts (every spelling, and the
+(`src/shared/pluginShortcuts.ts`) gives `CommandOrControl+Shift+T`. The app's own shortcuts (every spelling, and the
 Mac's role shortcuts) always win; among plug-ins the working ones are served first, then by id, then in manifest order. A
 refused shortcut is `null` in `PluginInfo.menuItems`, and the item stays usable. macOS and Windows get a **Plug-ins** menu
 after **Go** with the items of plug-ins that are on and working (action `plugin:<pluginId>:<itemId>`); choosing one sends
@@ -123,7 +123,7 @@ A plug-in is checked and started only when all it requires is running; until the
 `waitingReason` say what is missing (`Needs <name>, which is not installed | is off | failed its checks | is still loading
 | is waiting for what it needs`, joined by `; `). When a required plug-in stops (off, reload, update, uninstall, failed),
 the plug-ins that require it stop and come back by themselves (`app.ready` reason `reload`). Plug-ins that are on and
-need each other are all turned off (`These plug-ins need each other: A, B`); an update that closes a cycle is rolled
+need each other are all turned off for good, also one the user switched on (`These plug-ins need each other: A, B. They are switched off and stay off, …`); an update that closes a cycle is rolled
 back. `PluginInfo` also has `requires`, `exports`, `neededBy` (ids) and `menuItems` (`{ id, label, shortcut | null }`), `cardTypes` and `syncTargets` (`{ id, label }`), `graphViews` (`{ id, label }`), `statsBlocks` (`{ id, title }`)
 and `themes` (`{ id, label }`).
 `PluginUiSource.requires` lists the plug-ins whose modules load first; all of them are running.
@@ -138,7 +138,7 @@ confirmation (name, version, author, description, what it hooks into, what it de
 permissions) with a `token`, or null when the user cancelled; nothing of the plug-in runs yet. Then `plugin:install(token)` installs, checks and starts it →
 `InstallResult`, or `plugin:discardStaged(token)` throws the staged copy away. `plugin:notices()`; `plugin:dismissNotice(id)`; `data:importPlugin(pluginId, formatId, deckId)` and
 `data:exportPlugin(pluginId, formatId, deckId | null)` → `ImportResult | ExportResult | null`. `app:event(name, payload)`
-reports `deck.opened` or `study.ended` to the plug-ins; any other name or an invalid payload is an error, and the channel
+reports `deck.opened`, `folder.opened` or `study.ended` to the plug-ins; any other name or an invalid payload is an error, and the channel
 is not on the host API's allowlist, so scripts cannot call it.
 Events (main → window): `plugins:changed`, `plugins:notice` (`PluginNotice`), `plugins:message` (`{ id, name, payload }`),
 `plugins:menuItem` (`{ pluginId, itemId }`, a menu item was chosen in the application menu).

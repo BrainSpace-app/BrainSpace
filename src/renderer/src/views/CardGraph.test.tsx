@@ -47,6 +47,8 @@ beforeEach(() => {
   api = {
     cardGraph: vi.fn(() => Promise.resolve(graphResult)),
     cardGraphMethods: vi.fn(() => Promise.resolve([])),
+    cardStrengths: vi.fn(() => Promise.resolve({})),
+    recentAnswers: vi.fn(() => Promise.resolve({})),
     onGraphProgress: vi.fn(() => () => {}),
     setSetting: vi.fn(() => Promise.resolve()),
     saveGraphPositions: vi.fn(() => Promise.resolve()),
@@ -68,8 +70,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function show(): Promise<void> {
-  await act(() => Promise.resolve(root.render(<CardGraph deckId={null} onEditCard={onEditCard} onAnswered={() => {}} notify={notify} />)))
+async function show(deckId: number | number[] | null = null): Promise<void> {
+  await act(() => Promise.resolve(root.render(<CardGraph deckId={deckId} decks={[]} onEditCard={onEditCard} onAnswered={() => {}} notify={notify} />)))
   await act(() => Promise.resolve())
 }
 
@@ -118,6 +120,17 @@ describe('graph views of plug-ins', () => {
     expect(host.querySelector('canvas')).not.toBeNull()
   })
 
+  it('hands the view the decks of the graph: a list of a space or folder, or null for all', async () => {
+    let latest: Parameters<PluginGraphView['render']>[0] | undefined
+    register({ id: 'radial', render: (props) => ((latest = props), null) })
+    await show([1, 2])
+    click(tab('Radial'))
+    expect(api.cardGraph).toHaveBeenCalledWith([1, 2], expect.anything(), expect.anything())
+    expect(latest!.deckIds).toEqual([1, 2])
+    await show(null)
+    expect(latest!.deckIds).toBeNull()
+  })
+
   it('lets the view select a card (shared with the page) and edit one', async () => {
     let latest: Parameters<PluginGraphView['render']>[0] | undefined
     register({ id: 'radial', render: (props) => ((latest = props), null) })
@@ -154,7 +167,7 @@ describe('graph views of plug-ins', () => {
     expect(tabs()).toEqual(['Graph', 'Radial'])
     click(tab('Graph'))
     expect(host.querySelector('canvas')).not.toBeNull()
-    expect(host.querySelector('[role="status"]')).toBeNull()
+    expect(host.querySelector('[class*="pluginView"]')).toBeNull()
   })
 
   it('goes back to the built-in graph when the plug-in view is unloaded', async () => {

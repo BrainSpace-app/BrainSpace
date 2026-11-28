@@ -46,14 +46,19 @@ export function DeckIcon({ deck, className = 'tree-icon' }: { deck: DeckInfo; cl
 export function Segmented<T extends string>({
   value,
   options,
-  onChange
+  onChange,
+  small,
+  label
 }: {
   value: T
   options: [T, string][]
   onChange: (value: T) => void
+  small?: boolean
+  /** for screen readers, when no text beside it names the choice */
+  label?: string
 }) {
   return (
-    <div className="segmented" role="radiogroup">
+    <div className={small ? 'segmented small' : 'segmented'} role="radiogroup" aria-label={label}>
       {options.map(([v, label]) => (
         <button key={v} role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>
           {label}

@@ -855,14 +855,14 @@ export class PluginManager implements Hooks {
     return [...forward].filter((member) => reach(member).has(entry))
   }
 
-  private cycleCheck(cycle: Entry[]): PluginCheck {
+  private cycleCheck(cycle: Entry[], after = ''): PluginCheck {
     const names = cycle.map((e) => this.nameOf(e.id)).sort()
-    const error = `These plug-ins need each other: ${names.join(', ')}`
+    const error = `These plug-ins need each other: ${names.join(', ')}${after}`
     return { at: Date.now(), ok: false, steps: [{ name: 'manifest', ok: false, error, ms: 0 }], error }
   }
 
   private failCycle(cycle: Entry[]): void {
-    const check = this.cycleCheck(cycle)
+    const check = this.cycleCheck(cycle, '. They are switched off and stay off, also after a restart, even one you switched on yourself, until you switch one on again once they no longer need each other')
     for (const member of cycle) if (this.isOn(member.id)) this.turnOff(member, check)
   }
 

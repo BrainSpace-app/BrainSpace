@@ -106,7 +106,7 @@ describe('runPluginChecks', () => {
       expect((await check('missing-event-handler')).error).toMatch(/hooks into cards\.changed but does not answer it/)
     })
 
-    it.each(['cards.changed', 'decks.changed', 'app.ready', 'deck.opened', 'study.ended'])('fails a plug-in whose %s handler throws, naming the point', async (point) => {
+    it.each(['cards.changed', 'decks.changed', 'app.ready', 'deck.opened', 'folder.opened', 'study.ended'])('fails a plug-in whose %s handler throws, naming the point', async (point) => {
       const result = await checkWithPoints('throws-on-event', [point])
       expect(result.ok).toBe(false)
       expect(result.error).toMatch(new RegExp(`^Telling it about ${point.replace('.', '\\.')} broke: .*cannot take this in`))

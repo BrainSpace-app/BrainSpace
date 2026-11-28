@@ -283,7 +283,7 @@ describe('the plug-in manager', () => {
       expect(text).toContain('Install it only if you trust who made it. BrainSpace cannot check that.')
       expect(text).toContain('What the plug-in says it does (not checked by BrainSpace)')
       expect(text).toContain('A page of its own, for example a new study mode')
-      expect(text).toContain('Says it reads and changes your decks and cards')
+      expect(text).toContain('Says it reads and changes your decks and cards, and may read notes and write over their text')
       expect(text).toContain('Update from 1.2.0 to 1.3.0')
       expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('Newly declared: Says it connects to the internet')
       expect(api.pluginInstall).not.toHaveBeenCalled()

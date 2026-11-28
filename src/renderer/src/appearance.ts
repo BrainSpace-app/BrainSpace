@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { findTheme, themeVariables, type PluginThemeGroup } from '../../shared/pluginThemes'
 import { applyThemeVariables, usePluginThemes } from './plugins/themes'
 import { useSetting } from './settings'
@@ -113,6 +113,7 @@ export function useAppearance(): [Appearance, (change: Partial<Appearance>) => v
   const [appearance, setAppearance] = useSetting('appearance', readAppearance)
   const themes = usePluginThemes()
   const systemScheme = useSystemScheme()
-  useEffect(() => apply(appearance, themes, systemScheme), [appearance, themes, systemScheme])
+  // before the children's effects, so the sidebar the menu's search shows is visible when it focuses its field
+  useLayoutEffect(() => apply(appearance, themes, systemScheme), [appearance, themes, systemScheme])
   return [appearance, (change) => setAppearance((a) => ({ ...a, ...change }))]
 }

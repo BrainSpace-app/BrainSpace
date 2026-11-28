@@ -14,6 +14,8 @@ import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
 import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, normalizeVariant, plainText, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import { NO_PLUGIN_TOOLS, registerPluginTools, type PluginTools } from './pluginTools'
+import { registerSpaceTools, type NotesAccess } from './mcpSpaces'
+import { registerDataTools, type DataAccess } from './mcpData'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -96,10 +98,30 @@ the formatting the user has in the card editor, and nothing beyond it (anything 
 - Images: store one with add_image, then put the <img> it returns into the card, e.g. on the back to show a diagram,
   or on the front to ask about a picture. width="…" (pixels) sizes it; several images are fine.
 
-Decks are yours to shape too: build a structure of subdecks (create_deck with "Course::Topic", or update_deck to
-rename and move decks), give each deck a description of what it covers, an emoji icon and a background image
-(add_image, then update_deck), set its study options, and move cards where they belong (move_cards).
+When asked to make a deck, cards, notes or a folder, make them with the tools (create_deck, add_cards,
+create_note, create_items, ...), never only write them out as text: the user wants them in the app. Say afterwards what
+you made.
+
+Decks are yours to shape too: there are no subdecks, so group decks in folders (create_deck_in_folder, file_deck,
+create_folder), update_deck renames a deck, give each deck an emoji icon and a background image (add_image, then
+update_deck), set its study options, and move cards where they belong (move_cards).
 Look at the existing decks first (list_decks, get_deck) and keep to their style and language.
+
+Where the user is matters: get_current_view says whether they look at a deck, a folder or a space. What you make while
+they are in a space goes into that space's folder (create_deck_in_folder, create_items with space), and at the end of
+your answer you offer to show it there (a module in a group of the space, add_space_module), or say that you did.
+
+Spaces are folders made into pages: groups with a heading, holding modules (decks, folders, notes, files, texts,
+images, to-do lists, statistics, plug-in blocks). list_spaces and get_space show them; create_space, update_space and
+the add/update/remove tools for groups and modules shape them, and create_folder, create_note, create_items (many
+folders and notes with texts in one call, shown in a space), write_note, move_item, rename_item and file_deck manage
+what is in them. For the decks of a space, a group of it or a folder there are get_space_stats, study_next_in_space and
+forget_in_space (ask the user before forgetting); a space change can be taken back with undo_space_change and the undo
+token it returned; list_plugin_blocks tells which plug-in blocks a space can show.
+Data in and out: export_csv, import_csv, and (not for plug-ins' assistants) export_deck_file, import_deck_file, import_anki and
+backup_database; ask before importing or overwriting. forget_cards and reschedule_card change single cards; list_tags and
+card_topics show how cards are tagged and what they are about; get_sync_status, sync_now, list_plugins and
+set_plugin_enabled (ask first) cover sync and plug-ins. Read a space with get_space before changing it.
 
 ${VARIANT_GUIDE}
 
@@ -119,9 +141,11 @@ export const cardGuide = (service: Service): string =>
   `${CARD_GUIDE}\n\n${cardTypesStatus(readCardTypeSettings(service.settings()[CARD_TYPE_SETTING]))}`
 
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
-function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean): McpServer {
+function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess): McpServer {
   const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
   registerTools(server, service, media, changed, { addImage })
+  if (notes) registerSpaceTools(server, service, notes, changed, { readFiles: addImage })
+  registerDataTools(server, service, media, data, changed, { files: addImage })
   registerPluginTools(server, plugins, new Set(MCP_TOOLS.map((t) => t.name)))
   registerResourcesAndPrompts(server, service)
   return server
@@ -288,7 +312,7 @@ export function registerTools(
     'create_deck',
     {
       description: description('create_deck'),
-      inputSchema: { name: z.string().min(1).describe('Name, or a path like "Parent::Child"'), parent_id: deckId.optional(), ...look }
+      inputSchema: { name: z.string().min(1).describe('Name of the deck; there are no subdecks, so put it in a folder with create_deck_in_folder or file_deck'), parent_id: deckId.optional(), ...look }
     },
     ({ name, parent_id, description: about, icon }) =>
       text(
@@ -796,7 +820,9 @@ export class McpController {
     private readonly service: Service,
     private readonly media: MediaStore,
     private readonly onChange: (change: ExternalChange) => void,
-    private readonly plugins: PluginTools = NO_PLUGIN_TOOLS
+    private readonly plugins: PluginTools = NO_PLUGIN_TOOLS,
+    private readonly notes?: NotesAccess,
+    private readonly data?: DataAccess
   ) {}
 
   config(): McpConfig {
@@ -823,7 +849,7 @@ export class McpController {
   async start(): Promise<void> {
     const { port, token } = this.config()
     this.error = null
-    const started = await listenMcp(port, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, true))
+    const started = await listenMcp(port, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, true, this.notes, this.data))
     if ('error' in started) this.error = started.error
     else this.server = started.http
   }
@@ -848,7 +874,9 @@ export class InternalMcp {
     private readonly service: Service,
     private readonly media: MediaStore,
     private readonly onChange: (change: ExternalChange) => void,
-    private readonly plugins: PluginTools = NO_PLUGIN_TOOLS
+    private readonly plugins: PluginTools = NO_PLUGIN_TOOLS,
+    private readonly notes?: NotesAccess,
+    private readonly data?: DataAccess
   ) {}
 
   endpoint(): Promise<{ url: string; token: string } | null> {
@@ -858,7 +886,7 @@ export class InternalMcp {
 
   private async start(): Promise<{ url: string; token: string } | null> {
     const token = newToken()
-    const started = await listenMcp(0, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, false))
+    const started = await listenMcp(0, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data))
     if ('error' in started) {
       console.error('The internal MCP server did not start:', started.error)
       this.started = null

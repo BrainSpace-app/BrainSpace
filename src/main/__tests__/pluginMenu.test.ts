@@ -37,6 +37,6 @@ describe('the Plug-ins menu', () => {
 
   it('names the item in the action and reads it back', () => {
     expect(parsePluginMenuAction(pluginMenuAction('my-plugin', 'do-it'))).toEqual({ pluginId: 'my-plugin', itemId: 'do-it' })
-    for (const other of ['addCards', 'plugin:', 'plugin:a', 'plugin:a:b:c', 'x:a:b']) expect(parsePluginMenuAction(other)).toBeNull()
+    for (const other of ['addCards', 'plugin:', 'plugin:a', 'plugin:a:b:c', 'x:a:b', 'space:Biology', 'space:plugin:a:b', 'space:Spanish/plugin:a:b']) expect(parsePluginMenuAction(other)).toBeNull()
   })
 })

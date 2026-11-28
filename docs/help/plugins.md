@@ -50,7 +50,7 @@ If you are unsure about a plug-in, do not install it.
 
 Each plug-in is listed with its name, version, author and description, and with:
 
-- **Hooks into**: the parts of the app it extends, for example a page, a button on the deck dashboard or an import
+- **Hooks into**: the parts of the app it extends, for example a page, a block on the start page or an import
   format.
 - **What it says it does**: what the plug-in says it does on your computer. This is its own statement, not something
   BrainSpace checks or enforces.
@@ -73,7 +73,8 @@ it builds on shows **Needed by: …**.
   **Waiting for another plug-in**, the manager says which one is missing, and its switch stays as you set it.
 - When you turn off, reload, update or uninstall a plug-in that others need, those stop too, and they start again by
   themselves when it works again. **Uninstall…** tells you which ones will stop.
-- Plug-ins that need each other cannot work. They are all turned off, and a notice says so.
+- Plug-ins that need each other cannot work. They are all turned off and stay off, also after a restart, even one you
+  switched on yourself; the notice says so. Switch one on again once they no longer need each other.
 
 ## The Plug-ins menu and shortcuts
 
@@ -82,19 +83,20 @@ menu bar, after **Go**, and lists the plug-ins that are on and working. Linux ha
 the window. On every system, the manager lists a plug-in's items with a **Run** button.
 
 BrainSpace's own shortcuts always come first. If a plug-in asks for a shortcut that BrainSpace or another plug-in
-already uses, it does not get it: the item still works from the menu and with **Run**.
+already uses, it does not get it: the item still works from the menu and with **Run**. Shortcuts with Alt or Option are
+not offered to plug-ins, as they type characters on some keyboards.
 
 ## Plug-ins and your notes
 
 A plug-in can create notes and folders and change the text of your notes. It cannot delete, rename or move them. A
 change replaces the whole text of a note, and BrainSpace does not keep the old text, so keep backups of notes that
-matter. If you have a note open and have typed in it since it was last saved, your typing is kept and saved
+matter, and a plug-in does not check that the note stayed as it read it. If you have a note open and have typed in it since it was last saved, your typing is kept and saved
 over what the plug-in wrote. A plug-in can also add buttons above the notes editor that change the text of the open
 note; undo works for those changes ([[⌘Z]]).
 
 ## What plug-ins are told
 
-A plug-in can be told when cards or decks are added, changed or deleted, when BrainSpace has started it, when you open a deck
+A plug-in can be told when cards or decks are added, changed or deleted, when BrainSpace has started it, when you open a deck, a folder or a space
 and when you finish studying, so that it can react. These messages name the card or deck; they do not contain what is
 written on your cards. Like everything a plug-in does, this is up to the plug-in: see
 [Install only from people you trust](help:plugins#install-only-from-people-you-trust).
@@ -133,8 +135,9 @@ If BrainSpace was closed while a plug-in was still loading, that plug-in is turn
   Set it up in the plug-in's own settings, then check it in the sync settings. When the plug-in is off or removed, syncing
   pauses with a message and the data stays; it goes on when the plug-in is on again.
 - **Graph views:** with a plug-in that offers views of the card graph, the graph page gets a switch between **Graph** and
-  the plug-in's views. If a view fails, **Graph** shows the usual graph again.
-- **Statistics:** a plug-in can add blocks inside the **Statistics** section of the dashboard, after the usual charts.
+  the plug-in's views, also on the card graph of a folder or a space. If a view fails, **Graph** shows the usual graph again.
+- **Statistics:** a plug-in can add blocks after the usual charts in the **Statistics** section of the start page, in the
+  **Statistics** module of a space and below the statistics of a folder. In a space they show the numbers of its decks.
 - **Card types:** a plug-in can bring card types of its own. They are asked while studying like the others, and
   a card's editor can show them when the plug-in has a form for them. Switch them on or off with **Plug-in types** in **Settings › Card types**.
   When the plug-in is off, the cards are studied as front and back and keep their plug-in types for later.

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { listenForShortcuts } from './windowShortcuts'
+import { listenForShortcuts, listenForUndo } from './windowShortcuts'
 
 describe('listenForShortcuts', () => {
   const onWindowAction = vi.fn()
@@ -101,5 +101,44 @@ describe('listenForShortcuts', () => {
       press(document.body, { key: 'T', ctrlKey: true, shiftKey: true })
       expect(run).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('listenForUndo', () => {
+  let stop = (): void => {}
+  afterEach(() => {
+    stop()
+    document.body.innerHTML = ''
+  })
+  const press = (on: EventTarget, init: KeyboardEventInit): KeyboardEvent => {
+    const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+    on.dispatchEvent(e)
+    return e
+  }
+
+  it('undoes on the shortcut set, outside fields and editors, and keeps the key only when it did', () => {
+    let shortcut = 'CommandOrControl+Z'
+    let something = true
+    const onUndo = vi.fn(() => something)
+    stop = listenForUndo(window, () => shortcut, true, onUndo)
+    expect(press(document.body, { key: 'z', metaKey: true }).defaultPrevented).toBe(true)
+    expect(onUndo).toHaveBeenCalledTimes(1)
+
+    const input = document.createElement('input')
+    const editor = document.createElement('div')
+    editor.setAttribute('contenteditable', 'true')
+    const line = document.createElement('p')
+    editor.append(line)
+    document.body.append(input, editor)
+    press(input, { key: 'z', metaKey: true })
+    press(line, { key: 'z', metaKey: true })
+    expect(onUndo).toHaveBeenCalledTimes(1)
+
+    something = false
+    expect(press(document.body, { key: 'z', metaKey: true }).defaultPrevented).toBe(false)
+    shortcut = 'CommandOrControl+Shift+U'
+    press(document.body, { key: 'z', metaKey: true })
+    press(document.body, { key: 'U', metaKey: true, shiftKey: true })
+    expect(onUndo).toHaveBeenCalledTimes(3)
   })
 })

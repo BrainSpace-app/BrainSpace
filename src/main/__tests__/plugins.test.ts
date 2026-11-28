@@ -180,11 +180,11 @@ describe('menuItems', () => {
     expect(parseManifest({ ...base, menuItems: [{ id: 'a', label: 'x'.repeat(60) }] }).menuItems).toHaveLength(1)
   })
 
-  it('refuses a shortcut that is not modifiers and one key with CommandOrControl or Alt', () => {
-    for (const bad of ['', 'T', 'Shift+T', 'CommandOrControl', 'CommandOrControl+Shift+', 'CommandOrControl+TT', 'CommandOrControl+Hyper+T', 'Ctrl+Ctrl+T', 'Cmd+Ctrl+T', 7]) {
+  it('refuses a shortcut that is not modifiers and one key with CommandOrControl, and none with Alt or Option', () => {
+    for (const bad of ['', 'T', 'Shift+T', 'CommandOrControl', 'CommandOrControl+Shift+', 'CommandOrControl+TT', 'CommandOrControl+Hyper+T', 'Ctrl+Ctrl+T', 'Cmd+Ctrl+T', 'Alt+F5', 'Alt+Shift+T', 'Cmd+Option+Shift+7', 'Ctrl+Alt+Q', 7]) {
       expect(() => parseManifest({ ...base, menuItems: [{ id: 'a', label: 'L', shortcut: bad }] })).toThrow('shortcut of the menu item')
     }
-    for (const good of ['ctrl+t', 'Cmd+Option+Shift+7', 'Alt+F5', 'CmdOrCtrl+,', 'Alt+Shift+T']) {
+    for (const good of ['ctrl+t', 'Cmd+Shift+7', 'CmdOrCtrl+,', 'Ctrl+Shift+T']) {
       expect(parseManifest({ ...base, menuItems: [{ id: 'a', label: 'L', shortcut: good }] }).menuItems[0].shortcut).toBe(good)
     }
   })
