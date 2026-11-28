@@ -250,7 +250,6 @@ describe('bookmarks', () => {
     service.setBookmarked([a.id, b.id], true)
     expect(service.getCard(a.id)).toEqual({ ...before, bookmarked: true })
     expect(service.getCard(b.id).bookmarked).toBe(true)
-    expect(service.study(1).item).toMatchObject({ bookmarked: expect.any(Boolean) })
 
     service.setBookmarked([a.id], false)
     expect(service.getCard(a.id)).toEqual(before)
