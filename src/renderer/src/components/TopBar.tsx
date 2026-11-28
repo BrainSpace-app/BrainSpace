@@ -34,7 +34,8 @@ export function TopBar({
   canForward: boolean
   onBack: () => void
   onForward: () => void
-  onToggleSidebar: () => void
+  /** Missing while studying, when the sidebar cannot be shown. */
+  onToggleSidebar?: () => void
   sidebarHidden: boolean
   actions?: ReactNode
   /** Whether the window buttons are here, where the top bar is the title bar (Linux). */
@@ -43,7 +44,7 @@ export function TopBar({
   return (
     <header className="topbar" onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
       <div className="topbar-nav">
-        <IconButton small icon={<SidebarIcon />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />
+        {onToggleSidebar && <IconButton small icon={<SidebarIcon />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />}
         <IconButton small icon={<ChevronIcon left />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
         <IconButton small icon={<ChevronIcon />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />
       </div>
