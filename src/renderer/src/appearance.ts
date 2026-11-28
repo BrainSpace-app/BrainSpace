@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useLayoutEffect } from 'react'
 import { useSetting } from './settings'
 
 /** How the app looks. Stored in the database with the other settings. */
@@ -89,6 +89,7 @@ function apply(a: Appearance): void {
 
 export function useAppearance(): [Appearance, (change: Partial<Appearance>) => void] {
   const [appearance, setAppearance] = useSetting('appearance', read)
-  useEffect(() => apply(appearance), [appearance])
+  // before the children's effects, so the sidebar the menu's search shows is visible when it focuses its field
+  useLayoutEffect(() => apply(appearance), [appearance])
   return [appearance, (change) => setAppearance((a) => ({ ...a, ...change }))]
 }

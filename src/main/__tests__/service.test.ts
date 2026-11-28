@@ -5,6 +5,7 @@ import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ImportedProgress } from '../../shared/csv'
 import { Store } from '../db'
+import { Notes } from '../notes'
 import type { GraphMemory } from '../graphMemory'
 import { Service } from '../service'
 
@@ -1275,6 +1276,13 @@ describe('card types', () => {
       expect(stored(card.id)).toHaveLength(20)
     })
 
+    it('leaves the whole card as it was when an edit has too many variants', () => {
+      const card = withStored([plugin])
+      const typed = Array.from({ length: 20 }, (_, i) => ({ type: 'typed' as const, question: '', answer: `answer ${i}` }))
+      expect(() => service.updateCard(card.id, { deckId: 1, front: 'Changed', back: 'Changed', tags: '', variants: typed })).toThrow(/at most 20/)
+      expect(service.getCard(card.id)).toMatchObject({ front: 'What makes ATP?', back: 'Mitochondria' })
+    })
+
     it('stays stored when all the variants are removed', () => {
       const card = withStored([plugin, quiz])
       service.setCardVariants(card.id, [])
@@ -1386,5 +1394,220 @@ describe('card types', () => {
       expect(item.presentation).toEqual({ type: 'basic' })
       service.answer(item.card.id, 3)
     }
+  })
+})
+
+describe('shared content folders', () => {
+  const folders = [
+    {
+      kind: 'folder' as const,
+      path: 'Chemistry',
+      name: 'Chemistry',
+      children: [{ kind: 'folder' as const, path: 'Chemistry/Basics', name: 'Basics', children: [] }]
+    }
+  ]
+
+  it('persists folder placement and keeps study subdecks together', () => {
+    const deck = service.createDeck('Bonding', null)
+    const child = service.createDeck('Ions', deck.id)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    const reopened = new Service(store, () => now)
+    expect(reopened.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Basics')
+    expect(reopened.decks().find((d) => d.id === child.id)?.parentId).toBe(deck.id)
+    service.moveDeckToFolder(child.id, 'Chemistry/Basics', folders)
+    expect(service.decks().find((d) => d.id === child.id)).toMatchObject({ parentId: null, folderPath: 'Chemistry/Basics' })
+    service.moveDeckToFolder(deck.id, null, folders)
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+  })
+
+  it('rejects invalid destinations without changing the deck', () => {
+    const deck = service.createDeck('Bonding', null)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    for (const path of ['Chemistry/Missing', 'Other/Basics', 'ChemistryElsewhere'])
+      expect(() => service.moveDeckToFolder(deck.id, path, folders)).toThrow('Choose a folder')
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Basics')
+  })
+
+  it('points PDF references in cards at a moved PDF', () => {
+    const chip = (path: string) => `<p><span data-pdf-ref="pdf:${path}#page=2">Week 1 · p. 2</span></p>`
+    const card = service.addCard({ deckId: 1, front: 'Q', back: chip('Chemistry/Week 1.pdf'), tags: '' })
+    const other = service.addCard({ deckId: 1, front: 'Q', back: chip('Physics/Week 1.pdf'), tags: '' })
+    service.relocatePdfRefs('Chemistry', 'Archive/Chemistry')
+    expect(service.getCard(card.id)?.back).toBe(chip('Archive/Chemistry/Week 1.pdf'))
+    expect(service.getCard(other.id)?.back).toBe(chip('Physics/Week 1.pdf'))
+  })
+
+  it('tracks folder renames and moves, and returns decks to top level after trashing a folder', () => {
+    const deck = service.createDeck('Bonding', null)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    service.relocateDeckFolders('Chemistry/Basics', 'Chemistry/Week 1/Basics')
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Week 1/Basics')
+    service.relocateDeckFolders('Chemistry/Week 1', null)
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+    expect(service.decks().find((d) => d.id === deck.id)).toBeDefined()
+  })
+
+  it('clears old folder placement when moving into another deck', () => {
+    const deck = service.createDeck('Bonding', null)
+    const parent = service.createDeck('Parent', null)
+    service.moveDeckToFolder(deck.id, 'Chemistry/Basics', folders)
+    service.moveDeck(deck.id, parent.id)
+    service.moveDeck(deck.id, null)
+    expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
+  })
+})
+
+describe('subdecks become folders', () => {
+  const deckIn = (name: string, parentId: number | null): number => service.createDeck(name, parentId).id
+  const card = (deckId: number): void => void service.addCard({ deckId, front: `q${Math.random()}`, back: 'a', tags: '' })
+  const find = (name: string) => service.decks().find((d) => d.name === name)
+
+  it('turns every deck with subdecks into a folder, keeping its own cards in a Default deck there', async () => {
+    const notes = new Notes(join(dir, 'notes'))
+    const term = deckIn('Semester 5', null)
+    const os = deckIn('Operating systems', term)
+    const deadlocks = deckIn('Deadlocks', os)
+    card(deadlocks)
+    card(deckIn('Memory', os))
+    const vision = deckIn('Vision', term)
+    card(vision)
+    card(vision)
+    card(deckIn('Cameras', vision))
+    card(deckIn('Loose', null))
+    const progress: string[] = []
+
+    expect(service.hasSubdecks()).toBe(true)
+    expect(await service.foldersFromSubdecks(notes, (p) => progress.push(`${p.phase} ${p.done}/${p.total}`))).toBe(3)
+
+    expect(service.hasSubdecks()).toBe(false)
+    expect(progress).toEqual(['folders 1/3', 'folders 2/3', 'folders 3/3', 'decks 0/1', 'done 1/1'])
+    expect(notes.tree().map((e) => e.path)).toEqual(['Semester 5'])
+    expect(find('Semester 5')).toBeUndefined()
+    expect(find('Operating systems')).toBeUndefined()
+    expect(find('Deadlocks')).toMatchObject({ id: deadlocks, parentId: null, folderPath: 'Semester 5/Operating systems' })
+    expect(find('Memory')).toMatchObject({ parentId: null, folderPath: 'Semester 5/Operating systems' })
+    // the deck's own cards stay in it, renamed, with the folder named like it was
+    expect(find('Default (Vision)')).toMatchObject({ id: vision, parentId: null, folderPath: 'Semester 5/Vision', total: 2 })
+    expect(find('Cameras')).toMatchObject({ parentId: null, folderPath: 'Semester 5/Vision' })
+    expect(find('Loose')).toMatchObject({ parentId: null, folderPath: null })
+    expect(service.decks().reduce((n, d) => n + d.total, 0)).toBe(6)
+  })
+
+  it('adds the old parent to a name that is taken at the top, even its own', async () => {
+    const notes = new Notes(join(dir, 'notes'))
+    card(deckIn('Intro', null))
+    const term = deckIn('Term', null)
+    const intro = deckIn('Intro', term)
+    card(intro)
+    const again = deckIn('Term', term)
+    card(again)
+    await service.foldersFromSubdecks(notes)
+    expect(service.decks().find((d) => d.id === intro)).toMatchObject({ name: 'Intro (Term)', parentId: null, folderPath: 'Term' })
+    expect(service.decks().find((d) => d.id === again)).toMatchObject({ name: 'Term', parentId: null, folderPath: 'Term' })
+  })
+
+  it('makes room for a subdeck that takes the name of a top-level deck converted later', async () => {
+    const notes = new Notes(join(dir, 'notes'))
+    const first = deckIn('First', null)
+    card(deckIn('Hallo', first))
+    const hallo = deckIn('Hallo', null)
+    card(deckIn('Test', hallo))
+    await service.foldersFromSubdecks(notes)
+    expect(service.hasSubdecks()).toBe(false)
+    expect(find('Hallo')).toMatchObject({ parentId: null, folderPath: 'First', total: 1 })
+    expect(find('Test')).toMatchObject({ parentId: null, folderPath: 'Hallo', total: 1 })
+  })
+
+  it('names the folder of a deck so that it can be made on Windows too', async () => {
+    const notes = new Notes(join(dir, 'notes'))
+    card(deckIn('Algebra', deckIn('Aux', null)))
+    card(deckIn('Basics', deckIn('Week 1.', null)))
+    await service.foldersFromSubdecks(notes)
+    expect(find('Algebra')?.folderPath).toBe('Aux deck')
+    expect(find('Basics')?.folderPath).toBe('Week 1')
+  })
+
+  it('reuses a folder of the same name, puts the folder where the deck was filed, and leaves decks without subdecks', async () => {
+    const notes = new Notes(join(dir, 'notes'))
+    notes.createFolder('', 'Study')
+    notes.createFolder('Study', 'term')
+    const term = deckIn('Term', null)
+    card(deckIn('Algebra', term))
+    service.moveDeckToFolder(term, 'Study', notes.tree())
+    const empty = deckIn('Empty', null)
+    await service.foldersFromSubdecks(notes)
+    expect(find('Algebra')).toMatchObject({ parentId: null, folderPath: 'Study/term' })
+    expect(find('Empty')?.id).toBe(empty)
+    const [study] = notes.tree()
+    expect(study.kind === 'folder' && study.children.map((e) => e.path)).toEqual(['Study/term'])
+  })
+})
+
+describe('the deck list', () => {
+  it('counts the cards of a deck with its subdecks by progress, in one pass over the cards', () => {
+    const parent = service.createDeck('Parent', null).id
+    const child = service.createDeck('Child', parent).id
+    const other = service.createDeck('Other', null).id
+    for (const deckId of [parent, child, child, other]) service.addCard({ deckId, front: `c${deckId}${Math.random()}`, back: 'x', tags: '' })
+    const [first, second] = service.searchCards('', child, 5)
+    service.answer(first.id, 3)
+    service.setSuspended([second.id], true)
+    const store = (service as unknown as { store: { deckProgress(id: number): unknown; cardCount(id: number): number } }).store
+    const decks = service.decks()
+    expect(decks.length).toBeGreaterThanOrEqual(4)
+    for (const deck of decks) {
+      expect(deck.progress).toEqual(store.deckProgress(deck.id))
+      expect(deck.total).toBe(store.cardCount(deck.id))
+    }
+    expect(decks.find((d) => d.id === parent)).toMatchObject({ total: 3, progress: { suspended: 1 } })
+  })
+})
+
+describe('studying several decks together', () => {
+  it('adds up their counts and takes learning cards first, then reviews, then new cards', () => {
+    const fresh = service.createDeck('Fresh', null).id
+    const other = service.createDeck('Other', null).id
+    const newCard = service.addCard({ deckId: fresh, front: 'new one', back: 'a', tags: '' })
+    const learnt = service.addCard({ deckId: other, front: 'in learning', back: 'b', tags: '' })
+    service.answer(learnt.id, 1)
+    now += 10 * 60_000
+    const session = service.study([fresh, other])
+    expect(session.counts).toMatchObject({ new: 1, learning: 1 })
+    expect(session.item?.card.id).toBe(learnt.id)
+    service.answer(learnt.id, 4)
+    expect(service.study([fresh, other]).item?.card.id).toBe(newCard.id)
+    expect(service.study([]).item).toBeNull()
+  })
+
+  it('gives the same answer as asking each deck on its own, in one read', () => {
+    const ids = ['A', 'B', 'C', 'D'].map((name) => service.createDeck(name, null).id)
+    ids.forEach((deckId, i) => {
+      for (let n = 0; n < 3; n++) service.addCard({ deckId, front: `${i}-${n}`, back: 'x', tags: '' })
+    })
+    const first = service.searchCards('1-0', null, 5)[0]
+    service.answer(first.id, 1)
+    const second = service.searchCards('2-0', null, 5)[0]
+    service.answer(second.id, 3)
+    now += 11 * 60_000
+    const each = (service as unknown as { studyEach(list: number[]): ReturnType<Service['study']> }).studyEach(ids)
+    const together = service.study(ids)
+    expect(together.counts).toEqual(each.counts)
+    expect(together.item?.card.id).toBe(each.item?.card.id)
+    expect(together.item?.intervals).toEqual(each.item?.intervals)
+    expect(together.nextLearningAt).toEqual(each.nextLearningAt)
+    expect(together.showQuestionWithAnswer).toBe(each.showQuestionWithAnswer)
+  })
+})
+
+describe('the card graph of a space', () => {
+  it('takes the cards of several decks, and remembers its topics apart from each deck', () => {
+    const a = service.createDeck('Verbs', null).id
+    const b = service.createDeck('Nouns', null).id
+    const c = service.createDeck('Other', null).id
+    service.addCard({ deckId: a, front: 'essere', back: 'to be', tags: '' })
+    service.addCard({ deckId: b, front: 'casa', back: 'house', tags: '' })
+    service.addCard({ deckId: c, front: 'elsewhere', back: 'x', tags: '' })
+    expect(service.graphCards([a, b]).map((card) => card.front).sort()).toEqual(['casa', 'essere'])
+    expect(service.graphCards(a).map((card) => card.front)).toEqual(['essere'])
   })
 })

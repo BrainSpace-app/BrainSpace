@@ -1,13 +1,17 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { CalendarClock, Database, Palette, Plug, Puzzle, RefreshCw, X } from 'lucide-react'
-import type { AppInfo, DeckInfo } from '../../../shared/api'
+import { CalendarClock, Database, Palette, Plug, Puzzle, RefreshCw, SquareDashedMousePointer, X } from 'lucide-react'
+import type { DeckInfo, VersionInfo } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DeckSelect } from '../components/DeckSelect'
 import { McpSettings } from '../components/McpSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
 import { SyncSettings } from '../components/SyncSettings'
-import { SettingRow as Row, SettingsSection, SettingsSelect } from '../components/SettingsFields'
+import { SettingRow as Row, SettingsSection, SettingsSelect, SettingsSwitch } from '../components/SettingsFields'
+import { SpaceLookFields } from '../components/SpaceView'
+import { DEFAULT_SPACE_DEFAULTS, type SpaceDefaults } from '../../../shared/spaces'
+import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
+import { ShortcutInput } from '../components/ShortcutInput'
 import { ThemeGallery } from '../components/ThemeGallery'
 import { UpdateSettings } from '../components/UpdateSettings'
 import { Button } from '../components/shadcn/button'
@@ -16,16 +20,18 @@ import styles from '../css/Settings.module.css'
 import fieldStyles from '../css/SettingsFields.module.css'
 import { backup, exportCsv, exportPluginFormat, importApkg, importPluginFormat } from '../data'
 import { useRun } from '../hooks'
+import { notesChanged } from '../noteSession'
 import { usePluginFormats } from '../plugins/info'
 import { PluginSettingsSections } from '../plugins/slots'
 import type { Notify } from '../util'
 import { Plugins } from './Plugins'
 
-export type SettingsSectionId = 'appearance' | 'study' | 'sync' | 'integrations' | 'plugins' | 'data'
+export type SettingsSectionId = 'appearance' | 'study' | 'spaces' | 'sync' | 'integrations' | 'plugins' | 'data'
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'study', label: 'Study defaults', icon: CalendarClock },
+  { id: 'spaces', label: 'Spaces', icon: SquareDashedMousePointer },
   { id: 'sync', label: 'Sync', icon: RefreshCw },
   { id: 'integrations', label: 'Integrations', icon: Plug },
   { id: 'plugins', label: 'Plug-ins', icon: Puzzle },
@@ -35,6 +41,7 @@ const SECTIONS = [
 const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: 'Theme and interface preferences.',
   study: 'Shared study preferences. Configure daily limits and retention in each deck’s settings.',
+  spaces: 'What every folder’s space starts with, how things move in a space, and how to take a change back.',
   sync: 'Keep your collection the same on all your devices.',
   integrations: 'Connect external AI assistants to your collection.',
   plugins: 'Plug-ins add features to BrainSpace. Each one is checked every time it loads, and one that crashes or breaks the app is turned off.',
@@ -48,6 +55,10 @@ export function Settings({
   onImportDeckFile,
   onClose,
   initialSection = 'appearance',
+  spaceDefaults = DEFAULT_SPACE_DEFAULTS,
+  onSpaceDefaults = () => {},
+  undoShortcut = DEFAULT_UNDO_SHORTCUT,
+  onUndoShortcut = () => {},
   reload,
   notify
 }: {
@@ -56,6 +67,11 @@ export function Settings({
   onChange: (change: Partial<Appearance>) => void
   /** Asks for a deck file (.bsdeck) to import. */
   onImportDeckFile: () => void
+  spaceDefaults?: SpaceDefaults
+  onSpaceDefaults?: (defaults: SpaceDefaults) => void
+  /** What undoes the last change outside text fields. */
+  undoShortcut?: string
+  onUndoShortcut?: (accelerator: string) => void
   onClose: () => void
   initialSection?: SettingsSectionId
   reload: () => Promise<void>
@@ -63,7 +79,7 @@ export function Settings({
 }) {
   const [section, setSection] = useState<SettingsSectionId>(initialSection)
   const [importing, setImporting] = useState(false)
-  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const [appInfo, setAppInfo] = useState<VersionInfo | null>(null)
   const formats = usePluginFormats()
   const [importDeck, setImportDeck] = useState<number | null>(null)
   const intoDeck = importDeck ?? decks[0]?.id ?? null
@@ -71,6 +87,7 @@ export function Settings({
   const tabRefs = useRef<Record<SettingsSectionId, HTMLButtonElement | null>>({
     appearance: null,
     study: null,
+    spaces: null,
     sync: null,
     integrations: null,
     plugins: null,
@@ -111,7 +128,7 @@ export function Settings({
           if (document.querySelector('.backdrop')) event.preventDefault()
         }}
         onEscapeKeyDown={(event) => {
-          if (document.querySelector('.backdrop')) event.preventDefault()
+          if (document.querySelector('.backdrop, [data-recording-shortcut]')) event.preventDefault()
         }}
         onCloseAutoFocus={(event) => {
           // This dialog is opened from application actions rather than a DialogTrigger.
@@ -233,6 +250,34 @@ export function Settings({
               </>
             )}
 
+            {section === 'spaces' && (
+              <SettingsSection title="Every space">
+                <Row label="Background" description="A new space starts with this color and pattern; each space can change its own.">
+                  <div className={styles.spaceLook}>
+                    <SpaceLookFields
+                      color={spaceDefaults.color}
+                      pattern={spaceDefaults.pattern}
+                      onColor={(color) => onSpaceDefaults({ ...spaceDefaults, color })}
+                      onPattern={(pattern) => onSpaceDefaults({ ...spaceDefaults, pattern })}
+                    />
+                  </div>
+                </Row>
+                <Row label="Playful" description="New modules pop in, and a space cheers when nothing is due or a to-do list is done.">
+                  <SettingsSwitch checked={spaceDefaults.playful} onCheckedChange={(playful) => onSpaceDefaults({ ...spaceDefaults, playful })} />
+                </Row>
+              </SettingsSection>
+            )}
+            {section === 'spaces' && (
+              <SettingsSection title="Undo">
+                <Row
+                  label="Shortcut"
+                  description="Takes back the last change: in a space, a deleted or forgotten deck, an assistant’s change. In a text field it undoes the typing."
+                >
+                  <ShortcutInput label="Undo" value={undoShortcut} fallback={DEFAULT_UNDO_SHORTCUT} onChange={onUndoShortcut} />
+                </Row>
+              </SettingsSection>
+            )}
+            {section === 'spaces' && <NotesSettings notify={notify} />}
             {section === 'study' && (
               <>
                 <SchedulerSettings notify={notify} />
@@ -335,9 +380,10 @@ function NotesSettings({ notify }: { notify: Notify }) {
     window.api.notesFolder().then(setFolder, () => {})
   }, [])
   return (
-    <SettingsSection title="Notes storage">
+    <SettingsSection title="Where notes, files and spaces are kept">
       <p className={fieldStyles.description}>
-        Notes are Markdown (.md) files in a folder on this computer, with its subfolders as the folders in the sidebar.
+        Notes are Markdown (.md) files in a folder on this computer, with its subfolders as the folders and spaces in the
+        sidebar. Slides and other files put into a space are copied into the space’s folder there.
       </p>
       <Row label="Folder" description="Files added or changed here appear when you return to BrainSpace.">
         <code className={fieldStyles.value}>{folder ?? 'Loading…'}</code>
@@ -352,7 +398,9 @@ function NotesSettings({ notify }: { notify: Notify }) {
           onClick={() =>
             run(async () => {
               const chosen = await window.api.chooseNotesFolder()
-              if (chosen) setFolder(chosen)
+              if (!chosen) return
+              setFolder(chosen)
+              notesChanged()
             })
           }
         >
