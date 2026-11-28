@@ -1,4 +1,5 @@
 import { CardContent } from '../components/CardContent'
+import { CheckIcon, ClockIcon } from 'lucide-react'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
@@ -363,16 +364,7 @@ export function Study({
       ) : (
         <div className="panel done">
           <div className="done-icon">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              {session.nextLearningAt ? (
-                <>
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 7v5l3 2" />
-                </>
-              ) : (
-                <path d="m5 12.5 4.5 4.5L19 7.5" />
-              )}
-            </svg>
+            {session.nextLearningAt ? <ClockIcon size={28} /> : <CheckIcon size={28} />}
           </div>
           <h2>{session.nextLearningAt ? 'Waiting for the next card' : 'All done for today'}</h2>
           {session.nextLearningAt ? (
