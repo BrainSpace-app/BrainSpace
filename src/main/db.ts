@@ -1,6 +1,7 @@
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
+import { parseSearch } from '../shared/bookmarks'
 import { MAX_VARIANTS, splitVariants, type Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { readMemory, type GraphMemory } from './graphMemory'
@@ -210,16 +211,6 @@ export interface CardSnapshot {
 const SQL_UUID = `(lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' ||
   substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))))`
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
-
-/** The search term that keeps only bookmarked cards, e.g. `is:bookmarked mitochondria`. */
-export const BOOKMARKED_TERM = 'is:bookmarked'
-
-/** Splits a card search into the text to find and whether only bookmarked cards are wanted. */
-function parseSearch(query: string): { text: string; bookmarkedOnly: boolean } {
-  const term = new RegExp(`(^|\\s)${BOOKMARKED_TERM}(?=\\s|$)`, 'gi')
-  const text = query.replace(term, ' ').trim()
-  return { text, bookmarkedOnly: text !== query.trim() }
-}
 
 /** Deck names in the order of the sidebar: case-blind, numbers as numbers. One collator: `localeCompare` makes a new one on every call. */
 export const byDeckName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })

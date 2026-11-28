@@ -2,6 +2,7 @@ import { useState, type DragEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import type { Appearance } from '../appearance'
 import { CardList } from '../components/Cards'
+import { BookmarkFilter } from '../components/Bookmark'
 import { Chart, ProgressBar, Tile, knownShare } from '../components/Charts'
 import { CountChips } from '../components/CountChips'
 import { CardContent } from '../components/CardContent'
@@ -300,6 +301,7 @@ export function Dashboard({
             {/* without a filter, the deck's own count is exact */}
             {cardQuery ? `${cardCount.count.toLocaleString()}${cardCount.more ? '+' : ''}` : total.toLocaleString()}
           </span>
+          <BookmarkFilter query={cardQuery} onChange={setCardQuery} />
           <input
             type="search"
             placeholder="Filter front, back or tags"
