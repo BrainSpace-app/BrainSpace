@@ -24,6 +24,7 @@ beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
     study: () => Promise.resolve(session),
+    getCard: () => Promise.resolve(session.item!.card),
     settings: () => Promise.resolve({}),
     setSetting: () => Promise.resolve(),
     mediaBase: () => Promise.resolve('http://127.0.0.1:1/t'),
@@ -47,7 +48,7 @@ it('takes the space bar for itself, not for a row of the sidebar that was clicke
         <div role="treeitem" aria-selected="false" tabIndex={0} onKeyDown={rowKey}>
           Italienisch
         </div>
-        <Study deckId={[1]} deckName="Verbs" onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />
+        <Study deckId={[1]} deckName="Verbs" onDone={vi.fn()} decks={[]} onChanged={vi.fn()} notify={vi.fn()} />
       </>
     )
   )
@@ -62,4 +63,32 @@ it('takes the space bar for itself, not for a row of the sidebar that was clicke
   })
   expect(host.textContent).toContain('to be')
   expect(rowKey).not.toHaveBeenCalled()
+})
+
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+  })
+
+it('opens the card being studied in the editor from the Edit button or the E key', async () => {
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  const dialog = () => document.querySelector('[role="dialog"], .backdrop')
+  expect(dialog()).toBeNull()
+
+  const edit = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Edit')!
+  act(() => edit.click())
+  await settle()
+  expect(dialog()?.textContent).toContain('Edit card')
+  expect(dialog()?.textContent).toContain('essere')
+
+  act(() => root.render(<></>))
+  act(() => root.render(<Study key="again" deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(dialog()).toBeNull()
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true, cancelable: true }))
+  })
+  await settle()
+  expect(dialog()?.textContent).toContain('essere')
 })
