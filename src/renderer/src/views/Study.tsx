@@ -3,6 +3,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
+import { StudyTimer } from '../components/StudyTimer'
 import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
@@ -260,6 +261,7 @@ export function Study({
           <CountChips counts={counts} active={item?.queue} />
         </div>
         <div className="row-actions">
+          <StudyTimer />
           <button onClick={undo} title="Undo last answer (Z)">Undo</button>
           {item && (
             <button onClick={suspend} title="Take this card out of studying (its progress is kept); Undo (Z) or the deck's card list brings it back">
