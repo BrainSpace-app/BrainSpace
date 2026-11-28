@@ -38,6 +38,7 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('cards:update', (id: number, input: CardInput) => service.updateCard(id, input))
   handle('cards:delete', (ids: number[]) => service.deleteCards(ids))
   handle('cards:suspend', (ids: number[], suspended: boolean) => service.setSuspended(ids, suspended))
+  handle('cards:bookmark', (ids: number[], bookmarked: boolean) => service.setBookmarked(ids, bookmarked))
   handle('cards:reset', (ids: number[]) => service.resetCards(ids))
   handle('cards:move', (ids: number[], deckId: number) => service.moveCards(ids, deckId))
   handle('cards:print', (deckId: number) => service.printCards(deckId))

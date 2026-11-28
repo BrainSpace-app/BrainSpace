@@ -123,6 +123,19 @@ describe('deck files', () => {
     expect(receiver.service.heatmap(withProgress.deckId).days.length).toBeGreaterThan(0)
   })
 
+  it('leave out the bookmarks, with or without progress', async () => {
+    const { top } = biology()
+    const [card] = cardsOf(sharer, top)
+    sharer.service.setBookmarked([card.id], true)
+    sharer.service.answer(card.id, 3)
+    for (const progress of [false, true]) {
+      const file = exportDeck(sharer, top, progress)
+      const r = await receiver.service.importDeckFile(receiver.media, file, { ...NONE, progress })
+      expect(cardsOf(receiver, r.deckId).some((c) => c.bookmarked)).toBe(false)
+    }
+    expect(sharer.service.getCard(card.id).bookmarked).toBe(true)
+  })
+
   it('never replace progress the receiver has', async () => {
     const { top } = biology()
     const file = exportDeck(sharer, top)

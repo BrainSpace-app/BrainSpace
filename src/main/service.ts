@@ -120,6 +120,7 @@ const record = (card: StoredCard): CardRecord => ({
   deckName: card.deckName,
   tags: card.tags,
   suspended: card.suspended,
+  bookmarked: card.bookmarked,
   kind: kindOf(card),
   due: card.due,
   reps: card.reps,
@@ -557,7 +558,7 @@ export class Service {
     return all
   }
 
-  // Deleting, suspending and resetting return a token that `undoChange` takes to put the cards back.
+  // Deleting, suspending, bookmarking and resetting return a token that `undoChange` takes to put the cards back.
 
   deleteCards(ids: number[]): number {
     return this.undoable(ids, () => this.store.deleteCards(ids))
@@ -565,6 +566,10 @@ export class Service {
 
   setSuspended(ids: number[], suspended: boolean): number {
     return this.undoable(ids, () => this.store.setSuspended(ids, suspended))
+  }
+
+  setBookmarked(ids: number[], bookmarked: boolean): number {
+    return this.undoable(ids, () => this.store.setBookmarked(ids, bookmarked))
   }
 
   resetCards(ids: number[]): number {
@@ -884,6 +889,7 @@ export class Service {
     return {
       card: view(card),
       intervals: [label('again'), label('hard'), label('good'), label('easy')],
+      bookmarked: card.bookmarked,
       queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning',
       presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]))
     }

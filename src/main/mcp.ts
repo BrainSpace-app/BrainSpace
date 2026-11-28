@@ -71,6 +71,7 @@ const cardSummary = (c: CardRecord) => ({
   back: c.back,
   tags: c.tags,
   status: c.suspended ? 'suspended' : c.kind,
+  bookmarked: c.bookmarked,
   due: c.kind === 'new' || c.suspended ? null : new Date(c.due).toISOString(),
   reviews: c.reps,
   lapses: c.lapses,
@@ -422,7 +423,7 @@ export function registerTools(
     {
       description: description('search_cards'),
       inputSchema: {
-        query: z.string().default('').describe('Text in the front, back or tags; empty for all'),
+        query: z.string().default('').describe('Text in the front, back or tags; empty for all. Add is:bookmarked to keep only bookmarked cards'),
         deck_id: deckId.optional().describe('Only this deck and its subdecks'),
         limit: z.number().int().min(1).max(500).default(50)
       },
@@ -663,6 +664,18 @@ export function registerTools(
         undo_token: changing(
           () => service.setSuspended(cardIds, suspended),
           (undoToken) => ({ summary: `${suspended ? 'Suspended' : 'Unsuspended'} ${cardWord(cardIds.length)}`, undoToken })
+        )
+      })
+  )
+
+  server.registerTool(
+    'bookmark_cards',
+    { description: description('bookmark_cards'), inputSchema: { ids, bookmarked: z.boolean().default(true) } },
+    ({ ids: cardIds, bookmarked }) =>
+      text({
+        undo_token: changing(
+          () => service.setBookmarked(cardIds, bookmarked),
+          (undoToken) => ({ summary: `${bookmarked ? 'Bookmarked' : 'Removed the bookmark from'} ${cardWord(cardIds.length)}`, undoToken })
         )
       })
   )
