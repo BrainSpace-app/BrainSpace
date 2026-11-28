@@ -35,6 +35,14 @@ export interface Files {
   watch?(onChange: () => void): () => void
 }
 
+/** The segments of a path below the sync target; throws for one that could lead outside it. */
+export function safePath(path: string): string[] {
+  if (!path) return []
+  const segments = path.split('/')
+  if (segments.some((s) => !s || s === '.' || s === '..' || /[\\\0]/.test(s))) throw new Error(`${path} is not a valid sync path`)
+  return segments
+}
+
 /** A file that is written only once exists already. */
 export class FileExists extends Error {
   constructor(readonly path: string) {

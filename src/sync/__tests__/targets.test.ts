@@ -222,6 +222,17 @@ describe('a folder', () => {
     expect(fronts(b)).toHaveLength(56)
   })
 
+  it('refuses a path that leaves the folder', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    for (const path of ['docs/../../escaped', 'docs/./x', 'docs//x', 'docs/a\\..\\..\\x', 'docs/a\0b']) {
+      await expect(files.write(path, new Uint8Array([1]))).rejects.toThrow(/not a valid sync path/)
+      await expect(files.read(path)).rejects.toThrow(/not a valid sync path/)
+      await expect(files.list(path)).rejects.toThrow(/not a valid sync path/)
+      await expect(files.remove(path)).rejects.toThrow(/not a valid sync path/)
+    }
+    expect(readdirSync(dir)).not.toContain('escaped')
+  })
+
   it('refuses a target made by a newer version', async () => {
     const files = folderFiles(join(dir, 'cloud'))
     await files.write('format.json', new TextEncoder().encode(JSON.stringify({ format: 'brainspace-sync', version: 9, compatible: 9, encryption: 'none' })))
@@ -484,6 +495,20 @@ describe('WebDAV', () => {
     await files.write('format.json', new Uint8Array([1]), { replace: true })
     await expect(files.write('format.json', new Uint8Array([1]))).rejects.toMatchObject({ name: 'FileExists', path: 'format.json' })
     expect(puts).toEqual([null, '*'])
+  })
+
+  it('refuses a path that leaves the folder, without asking the server', async () => {
+    const asked: string[] = []
+    const fetch = ((url: string) => {
+      asked.push(url)
+      return Promise.resolve(new Response(null, { status: 201 }))
+    }) as unknown as typeof globalThis.fetch
+    const files = webdavFiles({ url: 'https://cloud.example.org/dav', user: 'ada', password: 'pw', fetch })
+    for (const path of ['docs/../../escaped', 'docs/./x', 'docs/d-/../x/1.yupd']) {
+      await expect(files.write(path, new Uint8Array([1]))).rejects.toThrow(/not a valid sync path/)
+      await expect(files.remove(path)).rejects.toThrow(/not a valid sync path/)
+    }
+    expect(asked).toEqual([])
   })
 
   it('reads a listing with escaped names, and skips a name it cannot read', async () => {

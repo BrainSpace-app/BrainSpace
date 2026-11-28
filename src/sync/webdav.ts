@@ -1,4 +1,4 @@
-import { FileExists, type Files } from './files'
+import { FileExists, safePath, type Files } from './files'
 
 // The files of a sync target on a WebDAV server (Nextcloud, ownCloud, a NAS, …), with fetch only, so it also runs
 // where there is no file system.
@@ -57,7 +57,7 @@ const REFUSED: Record<number, string> = {
   507: 'The WebDAV server has no storage space left, or the account is over its quota.'
 }
 
-const encodePath = (path: string): string => path.split('/').map(encodeURIComponent).join('/')
+const encodePath = (path: string): string => safePath(path).map(encodeURIComponent).join('/')
 
 export function webdavFiles(options: WebdavOptions): Files {
   const base = webdavUrl(options.url)
@@ -126,6 +126,7 @@ export function webdavFiles(options: WebdavOptions): Files {
       return new Uint8Array(await response.arrayBuffer())
     },
     async write(path, data, options = {}) {
+      safePath(path)
       const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream', ...(options.replace ? {} : { 'If-None-Match': '*' }) }
       const put = (): Promise<Response> => call('PUT', path, { body: data, headers })
       let response = made.has(path.slice(0, Math.max(path.lastIndexOf('/'), 0))) ? await put() : null
