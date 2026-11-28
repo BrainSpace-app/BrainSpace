@@ -21,8 +21,7 @@ import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { SpaceTiles } from '../components/SpaceTiles'
 import { Heatmap } from '../components/Heatmap'
-import { NetworkIcon } from 'lucide-react'
-import { EditIcon, PlusIcon } from '../components/Icons'
+import { NetworkIcon, PencilIcon, PlusIcon } from 'lucide-react'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { IconButton } from '../components/ui'
 import { exportCsv, importApkg } from '../data'
@@ -205,7 +204,7 @@ export function Dashboard({
     subdecks: {
       extra: (
         <button className="with-icon" onClick={() => setAddingSub(true)}>
-          <PlusIcon /> New deck
+          <PlusIcon size={18} /> New deck
         </button>
       ),
       body: (
@@ -338,7 +337,7 @@ export function Dashboard({
           </div>
           <div className="row-actions dash-actions">
             <button className="with-icon primary" onClick={() => onAdd(null)} disabled={decks.length === 0}>
-              <PlusIcon /> Add cards
+              <PlusIcon size={18} /> Add cards
             </button>
             <PluginDeckActions deck={null} notify={notify} />
             {total > 1 && (
@@ -346,7 +345,7 @@ export function Dashboard({
                 <NetworkIcon size={15} /> Graph
               </button>
             )}
-            <IconButton icon={<EditIcon />} title="Edit the dashboard: arrange blocks, add text and images" className={editing ? 'active' : ''} onClick={() => setEditing(!editing)} />
+            <IconButton icon={<PencilIcon size={18} />} title="Edit the dashboard: arrange blocks, add text and images" className={editing ? 'active' : ''} onClick={() => setEditing(!editing)} />
             <RowMenu items={menu} />
           </div>
         </header>
@@ -363,13 +362,13 @@ export function Dashboard({
             </span>
             <span className="spacer" />
             <button className="with-icon" onClick={() => addNew('text')}>
-              <PlusIcon /> Text
+              <PlusIcon size={18} /> Text
             </button>
             <button className="with-icon" onClick={() => addNew('image')}>
-              <PlusIcon /> Image
+              <PlusIcon size={18} /> Image
             </button>
             {offBoard.length > 0 && (
-              <RowMenu label={<span className="with-icon"><PlusIcon /> Section</span>} items={offBoard.map((b): MenuItem => [titleOf(b), () => add(b)])} />
+              <RowMenu label={<span className="with-icon"><PlusIcon size={18} /> Section</span>} items={offBoard.map((b): MenuItem => [titleOf(b), () => add(b)])} />
             )}
             <button onClick={resetLayout} title="Back to the original layout">
               Reset

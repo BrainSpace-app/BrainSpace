@@ -11,13 +11,12 @@ import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
 import { Modal, useDiscardQuestion } from './Modal'
 import { CardContent } from './CardContent'
-import { ChevronIcon, EditIcon, MoveIcon, PauseIcon, PlayIcon, ResetIcon, TrashIcon } from './Icons'
 import { RowMenu, useContextMenu, type MenuItem } from './RowMenu'
 import type { VariantsEditor as Editor } from './VariantsEditor'
 import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
 import { TYPE_LABELS, variantSummary, type Variant } from '../../../shared/cardTypes'
 import { useCardTypeSettings } from './CardTypeSettings'
-import { ChevronRightIcon } from 'lucide-react'
+import { ChevronLeftIcon, ChevronRightIcon, FolderInputIcon, PauseIcon, PencilIcon, PlayIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
 import typeStyles from '../css/CardTypes.module.css'
 import { DialogButtons, IconButton } from './ui'
 import { usePluginCardMenu } from '../plugins/slots'
@@ -197,16 +196,16 @@ export function CardList({
               <span className="spacer" />
               {chosen.some((c) => !c.suspended) && (
                 <button className="with-icon" onClick={() => act(chosen.map((c) => c.id), 'suspend')}>
-                  <PauseIcon /> Suspend
+                  <PauseIcon size={18} /> Suspend
                 </button>
               )}
               {chosen.some((c) => c.suspended) && (
                 <button className="with-icon" onClick={() => act(chosen.map((c) => c.id), 'unsuspend')}>
-                  <PlayIcon /> Unsuspend
+                  <PlayIcon size={18} /> Unsuspend
                 </button>
               )}
               <button className="with-icon" onClick={() => setMoving(chosen.map((c) => c.id))}>
-                <MoveIcon /> Move to…
+                <FolderInputIcon size={18} /> Move to…
               </button>
               {chosen.some((c) => c.kind !== 'new') && (
                 <button
@@ -214,11 +213,11 @@ export function CardList({
                   title="Make the cards new again; their review history stays"
                   onClick={() => act(chosen.map((c) => c.id), 'reset')}
                 >
-                  <ResetIcon /> Reset progress
+                  <RotateCcwIcon size={18} /> Reset progress
                 </button>
               )}
               <button className="with-icon danger" onClick={() => act(chosen.map((c) => c.id), 'delete')}>
-                <TrashIcon /> Delete
+                <Trash2Icon size={18} /> Delete
               </button>
               <button onClick={() => setSelected(new Set())}>Clear</button>
             </div>
@@ -297,11 +296,11 @@ export function CardList({
                   <td className="col-actions">
                     <div className="row-buttons">
                       {c.suspended ? (
-                        <IconButton small icon={<PlayIcon />} title="Unsuspend" onClick={() => act([c.id], 'unsuspend')} />
+                        <IconButton small icon={<PlayIcon size={18} />} title="Unsuspend" onClick={() => act([c.id], 'unsuspend')} />
                       ) : (
-                        <IconButton small icon={<PauseIcon />} title="Suspend" onClick={() => act([c.id], 'suspend')} />
+                        <IconButton small icon={<PauseIcon size={18} />} title="Suspend" onClick={() => act([c.id], 'suspend')} />
                       )}
-                      <IconButton small icon={<TrashIcon />} title="Delete" onClick={() => act([c.id], 'delete')} />
+                      <IconButton small icon={<Trash2Icon size={18} />} title="Delete" onClick={() => act([c.id], 'delete')} />
                     </div>
                   </td>
                 </tr>
@@ -457,8 +456,8 @@ export function CardViewer({
           <>
             {cards.length > 1 && (
               <>
-                <IconButton small className="step" icon={<ChevronIcon left />} title="Previous card (←)" disabled={index === 0} onClick={() => go(-1)} />
-                <IconButton small className="step" icon={<ChevronIcon />} title="Next card (→)" disabled={index >= cards.length - 1} onClick={() => go(1)} />
+                <IconButton small className="step" icon={<ChevronLeftIcon size={18} />} title="Previous card (←)" disabled={index === 0} onClick={() => go(-1)} />
+                <IconButton small className="step" icon={<ChevronRightIcon size={18} />} title="Next card (→)" disabled={index >= cards.length - 1} onClick={() => go(1)} />
               </>
             )}
             <RowMenu
@@ -469,7 +468,7 @@ export function CardViewer({
               ]}
             />
             <button className="primary with-icon" onClick={() => setEditing(true)} title="Edit this card (E) · Esc closes">
-              <EditIcon /> Edit
+              <PencilIcon size={18} /> Edit
             </button>
           </>
         )
@@ -681,7 +680,7 @@ function TypePreview({ card }: { card: CardRecord }) {
           {variant.type !== 'reversed' && (!trying || checked) && (
             <div className={typeStyles.previewTabs}>
               <button type="button" className="with-icon" onClick={retry}>
-                <PlayIcon /> {trying ? 'Try again' : 'Try it'}
+                <PlayIcon size={18} /> {trying ? 'Try again' : 'Try it'}
               </button>
               {trying && (
                 <button type="button" onClick={() => setTrying(false)}>

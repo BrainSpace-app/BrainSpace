@@ -1,5 +1,4 @@
-import { FileText, Folder, Presentation, Sparkles } from 'lucide-react'
-import { StudyIcon } from '../components/Icons'
+import { FileText, Folder, GraduationCapIcon, Presentation, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, countContent, decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
@@ -166,7 +165,7 @@ export function FolderPage({
         </div>
         {!showSpace && due > 0 && (
           <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
-            <StudyIcon /> Study ({due})
+            <GraduationCapIcon size={18} /> Study ({due})
           </Button>
         )}
         {!showSpace && spaceDefaults && (
