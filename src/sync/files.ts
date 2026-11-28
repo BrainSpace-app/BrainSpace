@@ -1,5 +1,6 @@
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
+import { isSyncId } from '../shared/syncId'
 
 // A sync target made of files: a folder that a cloud client keeps in sync (iCloud Drive, Dropbox, Syncthing, …) or
 // a WebDAV server. The layout is described in docs/sync-format.md:
@@ -148,14 +149,14 @@ export class FileTransport implements SyncTransport {
 
   async listDocs(): Promise<string[]> {
     this.problems.length = 0
-    return (await this.files.list('docs')).filter((name) => !name.startsWith('.'))
+    return (await this.files.list('docs')).filter(isSyncId)
   }
 
   async pull(doc: string, cursor: string | null): Promise<Pulled> {
     const at = (cursor ? JSON.parse(cursor) : {}) as Cursor
     const updates: Uint8Array[] = []
     const sources: string[] = []
-    const devices = (await this.files.list(`docs/${doc}`)).filter((name) => !RESERVED.has(name) && !name.startsWith('.'))
+    const devices = (await this.files.list(`docs/${doc}`)).filter((name) => !RESERVED.has(name) && isSyncId(name))
     for (const device of devices) {
       const dir = `docs/${doc}/${device}`
       const names = await this.files.list(dir)
