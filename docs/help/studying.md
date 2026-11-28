@@ -17,7 +17,7 @@ Each answer button shows when you would see the card again, for example "10m", "
 
 At the top you can **Undo** your last answer ([[Z]] or [[U]]), **Suspend** the current card,
 **Edit** it ([[E]]), or **End** the session ([[Esc]]). The bar below the header shows how far you are
-through today's cards, and the timer next to the buttons how long this session has run.
+through today's cards, and the timer next to the buttons shows how long this session has run.
 
 When you save an edited card, it is asked again from the question, with your changes.
 
