@@ -15,8 +15,11 @@ Open a deck and click **Study**, or press [[⇧⌘S]]. Studying a deck always in
 
 Each answer button shows when you would see the card again, for example "10m", "3d" or "2.5mo".
 
-At the top you can **Undo** your last answer ([[Z]] or [[U]]), **Suspend** the current card, or
-**End** the session ([[Esc]]). The bar below the header shows how far you are through today's cards.
+At the top you can **Undo** your last answer ([[Z]] or [[U]]), **Suspend** the current card,
+**Edit** it ([[E]]), or **End** the session ([[Esc]]). The bar below the header shows how far you are
+through today's cards, and the timer next to the buttons how long this session has run.
+
+When you save an edited card, it is asked again from the question, with your changes.
 
 ![A card being studied: the counts and a progress bar at the top, Undo, Suspend and End at the right, the question and its answer, and the four answer buttons with their intervals.](screenshots/study.webp)
 
