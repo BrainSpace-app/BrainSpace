@@ -1,0 +1,47 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Variant } from '../../../shared/cardTypes'
+import { ReviewTypes } from './AddCardsDialog'
+
+vi.mock('./VariantsEditor', () => ({ VariantsEditor: () => null }))
+
+const ordering = (prompt: string): Variant => ({ type: 'ordering', prompt, steps: ['a', 'b'] })
+const made = (): Variant[] => [ordering('one'), ordering('two')]
+
+let root: Root
+let host: HTMLElement
+
+const render = (card: Parameters<typeof ReviewTypes>[0]['card'], onSave: (v: Variant[]) => void): void =>
+  act(() => root.render(<ReviewTypes card={card} notify={() => {}} onBack={() => {}} onSave={onSave} onClose={() => {}} writing={false} />))
+const save = (): void => act(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Save types'))!.click())
+
+beforeEach(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+})
+
+describe('ReviewTypes', () => {
+  it('keeps AI types once when the review opens after AI finished', () => {
+    const onSave = vi.fn()
+    render({ id: 1, front: 'f', back: 'b', variants: made(), made: made(), ai: 'done' }, onSave)
+    save()
+    expect(onSave).toHaveBeenCalledWith(made())
+  })
+
+  it('adds AI types that arrive while the review is open', () => {
+    const onSave = vi.fn()
+    const card = { id: 1, front: 'f', back: 'b', variants: [], ai: 'working' as const }
+    render(card, onSave)
+    render({ ...card, variants: made(), made: made(), ai: 'done' }, onSave)
+    save()
+    expect(onSave).toHaveBeenCalledWith(made())
+  })
+})

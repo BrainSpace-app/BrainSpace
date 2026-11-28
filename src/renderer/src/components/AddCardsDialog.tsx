@@ -245,7 +245,7 @@ export function AddCardsDialog({
 }
 
 /** The types of a card just added, to look at and change; saving replaces them. */
-function ReviewTypes({
+export function ReviewTypes({
   card,
   notify,
   onBack,
@@ -265,9 +265,11 @@ function ReviewTypes({
   // changed here, not by AI's types arriving
   const [changed, setChanged] = useState(false)
   const { close, question } = useDiscardQuestion(changed || writing, onClose, changed ? 'the changed card types' : 'the card you are writing')
+  // AI types that came before the review opened are already in card.variants
+  const madeAtOpen = useRef(card.made)
   // AI finished while the review was open: its types join the list, after what was changed here
   useEffect(() => {
-    if (card.made) setVariants((now) => [...now, ...card.made!.filter((v) => !now.includes(v))])
+    if (card.made && card.made !== madeAtOpen.current) setVariants((now) => [...now, ...card.made!])
   }, [card.made])
   return (
     <Modal
