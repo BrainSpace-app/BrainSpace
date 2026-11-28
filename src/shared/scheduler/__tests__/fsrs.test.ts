@@ -45,6 +45,14 @@ describe('FSRS', () => {
     expect(fsrs.nextInterval(121.01552, 0.9, 1)).toBeCloseTo(121.01551, 3)
   })
 
+  it('same-day ratings floor stability at its old value only for Good and Easy', () => {
+    const next = new FSRS().nextStates({ stability: 10, difficulty: 5 }, 0.9, 0)
+    expect(next.again.memory.stability).toBeCloseTo(3.0512489, 4)
+    expect(next.hard.memory.stability).toBeCloseTo(5.2490704, 4)
+    expect(next.good.memory.stability).toBeCloseTo(10, 4)
+    expect(next.easy.memory.stability).toBeCloseTo(15.5343079, 4)
+  })
+
   it('retrievability equals desired retention after the next interval', () => {
     const fsrs = new FSRS()
     const state = { stability: 10, difficulty: 5 }
