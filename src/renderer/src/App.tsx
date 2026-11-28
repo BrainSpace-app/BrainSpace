@@ -609,6 +609,7 @@ export function App() {
         key={deck.id}
         deckId={deck.id}
         deckName={deck.name}
+        decks={decks}
         onDone={() => open(deck.id)}
         onChanged={() => void reload()}
         notify={notify}
@@ -623,6 +624,7 @@ export function App() {
         key={path}
         deckId={ids.filter((id) => deckOf(id))}
         deckName={noteName(path.split('/').at(-1)!)}
+        decks={decks}
         onDone={() => openFolder(path)}
         onChanged={() => void reload()}
         notify={notify}

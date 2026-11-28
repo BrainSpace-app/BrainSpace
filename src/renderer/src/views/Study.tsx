@@ -1,8 +1,10 @@
 import { CardContent } from '../components/CardContent'
+import { CardEditor } from '../components/Cards'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import type { StudySession } from '../../../shared/api'
+import type { CardRecord, DeckInfo, StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
+import { StudyTimer } from '../components/StudyTimer'
 import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
@@ -25,6 +27,7 @@ const BUTTONS: { rating: Rating; label: string }[] = [
 export function Study({
   deckId,
   deckName,
+  decks,
   onDone,
   onChanged,
   notify
@@ -32,6 +35,7 @@ export function Study({
   /** One deck, or the decks of a folder or a space together. */
   deckId: number | readonly number[]
   deckName: string
+  decks: DeckInfo[]
   onDone: () => void
   /** Called after cards were answered so deck counts can be refreshed. */
   onChanged: () => void
@@ -42,6 +46,7 @@ export function Study({
   /** A card asked as a variant: what checking the answer said; null before checking, or while AI judges. */
   const [result, setResult] = useState<CheckResult | null>(null)
   const [judging, setJudging] = useState(false)
+  const [editing, setEditing] = useState<CardRecord | null>(null)
   /** Counts the cards shown, so a card asked again right away gets a fresh question. */
   const [attempt, setAttempt] = useState(0)
   /** Checks the variant's answer, for Enter. */
@@ -213,6 +218,11 @@ export function Study({
     )
   }
 
+  const edit = (): void => {
+    if (!item) return
+    window.api.getCard(item.card.id).then(setEditing, (e) => notify(errorMessage(e), 'error'))
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -226,6 +236,7 @@ export function Study({
       if (e.key === 'Escape') return onDone()
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
+      if (e.key === 'e') return edit()
       // handled, also for WebKit: it would scroll, or beep when there is nothing to scroll
       // and kept from the row or button that still has the focus from a click (a folder in the sidebar), which would
       // open itself on the same key
@@ -260,10 +271,16 @@ export function Study({
           <CountChips counts={counts} active={item?.queue} />
         </div>
         <div className="row-actions">
+          <StudyTimer />
           <button onClick={undo} title="Undo last answer (Z)">Undo</button>
           {item && (
             <button onClick={suspend} title="Take this card out of studying (its progress is kept); Undo (Z) or the deck's card list brings it back">
               Suspend
+            </button>
+          )}
+          {item && (
+            <button onClick={edit} title="Edit this card (E)">
+              Edit
             </button>
           )}
           <button onClick={onDone} title="Stop studying and go back to the deck (Esc)">
@@ -384,6 +401,19 @@ export function Study({
             Back to deck
           </button>
         </div>
+      )}
+      {editing && (
+        <CardEditor
+          card={editing}
+          decks={decks}
+          notify={notify}
+          onClose={() => setEditing(null)}
+          onChanged={async () => {
+            setEditing(null)
+            await load()
+            onChanged()
+          }}
+        />
       )}
     </div>
   )
