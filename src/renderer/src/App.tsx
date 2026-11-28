@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
@@ -284,6 +284,13 @@ export function App() {
   const openHelp = (to: string): void => setHelpAt(to)
   const toggleSidebar = (): void => setAppearance({ sidebarHidden: !appearance.sidebarHidden })
 
+  const studying = route.page === 'study' || route.page === 'studyFolder'
+  // a layout effect, so the sidebar shows before its own effects (focusing the search) run
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-studying', studying)
+    return () => document.documentElement.removeAttribute('data-studying')
+  }, [studying])
+
   // the mouse's back and forward buttons move through the history (⌘[ and ⌘] are in the Go menu)
   useEffect(() => {
     const onMouse = (e: MouseEvent): void => {
@@ -311,7 +318,12 @@ export function App() {
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
     const current = 'id' in route ? route.id : null
+    const leaveStudy = (): void => {
+      if (route.page === 'study') open(route.id)
+      if (route.page === 'studyFolder') openFolder(route.path)
+    }
     const showSidebar = (): void => {
+      leaveStudy()
       if (appearance.sidebarHidden) setAppearance({ sidebarHidden: false })
     }
     const actions: Record<MenuCommand, () => void> = {
@@ -338,7 +350,7 @@ export function App() {
       },
       backup: () => void run(() => backup(notify)),
       settings: () => openSettings(),
-      toggleSidebar,
+      toggleSidebar: studying ? showSidebar : toggleSidebar,
       allDecks: () => open(null),
       allSpaces: () => go({ page: 'spaces' }),
       back: () => step(-1),
@@ -745,7 +757,7 @@ export function App() {
               canForward={history.at < history.stack.length - 1}
               onBack={() => step(-1)}
               onForward={() => step(1)}
-              onToggleSidebar={toggleSidebar}
+              onToggleSidebar={studying ? undefined : toggleSidebar}
               sidebarHidden={appearance.sidebarHidden}
               showWindowControls={!panel}
               actions={

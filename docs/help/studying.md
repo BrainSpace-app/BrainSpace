@@ -17,6 +17,7 @@ Each answer button shows when you would see the card again, for example "10m", "
 
 At the top you can **Undo** your last answer ([[Z]] or [[U]]), **Suspend** the current card, or
 **End** the session ([[Esc]]). The bar below the header shows how far you are through today's cards.
+The sidebar is hidden while you study. Press [[⌘\]] to end the session and show it.
 
 ![A card being studied: the counts and a progress bar at the top, Undo, Suspend and End at the right, the question and its answer, and the four answer buttons with their intervals.](screenshots/study.webp)
 
