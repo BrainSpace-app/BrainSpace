@@ -294,6 +294,16 @@ describe('bookmarks', () => {
     expect(service.searchCards('is:bookmarked', null)).toHaveLength(2)
   })
 
+  it('undoes only the bookmark, keeping answers and edits made since', () => {
+    const card = add('Q', 'A')
+    const token = service.setBookmarked([card.id], true)
+    service.answer(card.id, 3)
+    service.updateCard(card.id, { deckId: 1, front: 'Q edited', back: 'A', tags: '' })
+    const changed = service.getCard(card.id)
+    service.undoChange(token)
+    expect(service.getCard(card.id)).toEqual({ ...changed, bookmarked: false })
+  })
+
   it('keeps the bookmark when a deleted card is brought back', () => {
     const card = add('a')
     service.setBookmarked([card.id], true)

@@ -128,7 +128,11 @@ const record = (card: StoredCard): CardRecord => ({
 })
 
 /** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks; or what an import did. */
-type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo } | { settings: Record<string, unknown> }
+type Snapshot =
+  | { cards: CardsSnapshot; decks?: DeckSnapshot[] }
+  | { imported: ImportUndo }
+  | { settings: Record<string, unknown> }
+  | { bookmarks: { id: number; bookmarked: boolean }[] }
 
 /** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
 interface StoredFit {
@@ -568,8 +572,15 @@ export class Service {
     return this.undoable(ids, () => this.store.setSuspended(ids, suspended))
   }
 
+  /** Its undo puts back only the bookmarks: the cards are answered and edited while bookmarked. */
   setBookmarked(ids: number[], bookmarked: boolean): number {
-    return this.undoable(ids, () => this.store.setBookmarked(ids, bookmarked))
+    const before = ids.flatMap((id) => {
+      const card = this.store.getCard(id)
+      return card ? [{ id, bookmarked: card.bookmarked }] : []
+    })
+    const token = this.remember({ bookmarks: before })
+    this.store.setBookmarked(ids, bookmarked)
+    return token
   }
 
   resetCards(ids: number[]): number {
@@ -605,6 +616,7 @@ export class Service {
     if (!snapshot) throw new Error('This change can no longer be undone')
     let relocated = 0
     if ('settings' in snapshot) for (const [key, value] of Object.entries(snapshot.settings)) this.setSetting(key, value)
+    else if ('bookmarks' in snapshot) for (const { id, bookmarked } of snapshot.bookmarks) this.store.setBookmarked([id], bookmarked)
     else if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
     else if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
     else relocated = this.store.restoreCards(snapshot.cards)
