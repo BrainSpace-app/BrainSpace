@@ -82,3 +82,18 @@
 .table table { margin: 0; }
 
 .highlight { border-radius: 0.2em; background: color-mix(in srgb, var(--pdf-ink-yellow) 40%, transparent); }
+
+.callout {
+  --callout: var(--accent);
+  padding: 0 1rem !important;
+  border-left: 3px solid var(--callout);
+  background: color-mix(in srgb, var(--callout) 8%, transparent);
+}
+.callout[data-tone='good'] { --callout: var(--good); }
+.callout[data-tone='hard'] { --callout: var(--hard); }
+.callout[data-tone='again'] { --callout: var(--again); }
+.callout[data-tone='muted'] { --callout: var(--muted); }
+.calloutTitle { padding-top: 0.4rem !important; border-top-right-radius: 0.4rem; color: var(--callout); font-weight: 600; }
+.calloutEnd { padding-bottom: 0.4rem !important; border-bottom-right-radius: 0.4rem; }
+.calloutIcon { display: inline-block; width: 1.1em; height: 1.1em; margin-right: 0.45em; vertical-align: -0.18em; }
+.calloutIcon svg { width: 100%; height: 100%; }

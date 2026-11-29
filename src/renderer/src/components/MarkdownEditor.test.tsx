@@ -224,3 +224,13 @@ it('starts a code block from three backticks', async () => {
   expect(view.state.doc.toString()).toBe('```')
   expect(view.state.selection.main.head).toBe(3)
 })
+
+it('shows callouts as boxes with their type as title', async () => {
+  const view = show('> [!warning]\n> Mind the gap\n\n> [!tip] Short way\n> Take the bridge')
+  await act(async () => {})
+  expect(shown()).toEqual(['Warning', 'Mind the gap', '', 'Short way', 'Take the bridge'])
+  expect([...host.querySelectorAll('[data-tone]')].map((line) => line.getAttribute('data-tone'))).toEqual(['hard', 'hard', 'good', 'good'])
+  expect(host.querySelectorAll('svg')).toHaveLength(2)
+  await caret(view, 3)
+  expect(shown()[0]).toBe('> [!warning]')
+})
