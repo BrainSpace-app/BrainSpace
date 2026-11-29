@@ -234,3 +234,9 @@ it('shows callouts as boxes with their type as title', async () => {
   await caret(view, 3)
   expect(shown()[0]).toBe('> [!warning]')
 })
+
+
+it('does not take runs of three = for highlight marks', () => {
+  show('===foo=== and x===y and a===b')
+  expect(host.querySelector('[class*="highlight"]')).toBeNull()
+})

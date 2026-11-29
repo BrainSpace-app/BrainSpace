@@ -67,7 +67,7 @@ export const highlightSyntax: MarkdownConfig = {
     name: 'Highlight',
     after: 'Emphasis',
     parse(cx, next, pos) {
-      if (next !== 61 || cx.char(pos + 1) !== 61 || cx.char(pos + 2) === 61) return -1
+      if (next !== 61 || cx.char(pos + 1) !== 61 || cx.char(pos + 2) === 61 || cx.char(pos - 1) === 61) return -1
       const spaceBefore = SPACE.test(cx.slice(pos - 1, pos))
       const spaceAfter = SPACE.test(cx.slice(pos + 2, pos + 3))
       return cx.addDelimiter(HighlightDelimiter, pos, pos + 2, !spaceAfter, !spaceBefore)
