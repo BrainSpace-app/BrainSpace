@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactNode, type SyntheticEvent } from 'react'
 import { FileTextIcon, PresentationIcon, XIcon } from 'lucide-react'
 import { noteName } from '../../../shared/notes'
 import { pdfName } from '../../../shared/pdfs'
-import { getActiveCarried, isDragOutside, setActiveCarried, writeCarried } from '../dragItem'
+import { getSidebarCarried, isDragOutside, setActiveCarried } from '../dragItem'
 import {
   DEFAULT_SHARE,
   boundaryOf,
-  carriedOf,
   clampShare,
   dropInto,
   loadSplitLayout,
@@ -21,11 +20,16 @@ import {
 import { Button } from './shadcn/button'
 import styles from '../css/SplitView.module.css'
 
+/** Marks a drag of the pane by its title bar, which only moves the pane: the sidebar never takes it as a file. */
+const PANE_DRAG_TYPE = 'application/x-brainspace-split-pane'
+
+type PaneName = 'main' | 'split'
+
 const fileName = (path: string): string => path.split('/').at(-1) ?? path
 const titleOf = (pane: OpenPane): string => (pane.page === 'note' ? noteName(fileName(pane.path)) : pdfName(fileName(pane.path)))
 const PaneIcon = ({ pane }: { pane: OpenPane }) => (pane.page === 'note' ? <FileTextIcon size={14} /> : <PresentationIcon size={14} />)
 
-/** Where a drag over the window would land: the half, and what dropping there does. */
+/** Where a drag over the window would land, as shares of its width, and what dropping there does. */
 interface DropPreview {
   left: number
   width: number
@@ -52,12 +56,17 @@ export function SplitView({
 }) {
   const [layout, setLayout] = useState(loadSplitLayout)
   const [preview, setPreview] = useState<DropPreview | null>(null)
+  const [activePane, setActivePane] = useState<PaneName>('main')
   const containerRef = useRef<HTMLDivElement>(null)
+  const movingPane = useRef(false)
   const frame = useRef(0)
   const latest = useRef(layout)
 
   useEffect(() => {
-    const clear = (): void => setPreview(null)
+    const clear = (): void => {
+      movingPane.current = false
+      setPreview(null)
+    }
     window.addEventListener('dragend', clear)
     window.addEventListener('drop', clear)
     return () => {
@@ -65,6 +74,10 @@ export function SplitView({
       window.removeEventListener('drop', clear)
     }
   }, [])
+
+  useEffect(() => {
+    if (!pane) setActivePane('main')
+  }, [pane])
 
   const commit = (next: SplitLayout): void => {
     latest.current = next
@@ -77,10 +90,16 @@ export function SplitView({
     return (clientX - rect.left) / rect.width
   }
 
-  const previewAt = (dragged: OpenPane, clientX: number): DropPreview | null => {
+  const dragged = (): OpenPane | null => (movingPane.current ? pane : paneOf(getSidebarCarried()))
+
+  const landing = (item: OpenPane, clientX: number) => {
     const boundary = boundaryOf(pane !== null, layout)
     const at = sideAt(fractionAt(clientX), boundary)
-    const result = dropInto(pane, layout.side, dragged, at)
+    return { at, boundary, result: dropInto(pane, layout.side, item, at) }
+  }
+
+  const previewOf = (item: OpenPane, clientX: number): DropPreview | null => {
+    const { at, boundary, result } = landing(item, clientX)
     if ('split' in result && samePane(result.split, pane) && result.side === layout.side) return null
     const [left, width] = at === 'left' ? [0, boundary] : [boundary, 1 - boundary]
     const label = 'main' in result ? 'Open here' : !pane ? `Open on the ${at}` : samePane(result.split, pane) ? 'Move here' : 'Replace'
@@ -90,28 +109,39 @@ export function SplitView({
   // capture: the note editor and the PDF viewer below must not take a sidebar item as dropped text
   const dragProps = {
     onDragOverCapture: (e: DragEvent<HTMLDivElement>) => {
-      const dragged = paneOf(getActiveCarried())
-      if (!dragged) return
-      e.preventDefault()
+      const item = dragged()
+      if (!item) return
       e.stopPropagation()
-      e.dataTransfer.dropEffect = 'copy'
-      const next = previewAt(dragged, e.clientX)
+      const next = previewOf(item, e.clientX)
       setPreview((now) => (now && next && now.label === next.label && now.left === next.left && now.width === next.width ? now : next))
+      if (!next) {
+        e.dataTransfer.dropEffect = 'none'
+        return
+      }
+      e.preventDefault()
+      e.dataTransfer.dropEffect = movingPane.current ? 'move' : 'copy'
     },
     onDragLeave: (e: DragEvent<HTMLDivElement>) => {
       if (isDragOutside(e)) setPreview(null)
     },
     onDropCapture: (e: DragEvent<HTMLDivElement>) => {
-      const dragged = paneOf(getActiveCarried())
-      if (!dragged) return
+      const item = dragged()
+      if (!item) return
       e.preventDefault()
       e.stopPropagation()
+      movingPane.current = false
+      setActiveCarried(null)
       setPreview(null)
-      const result = dropInto(pane, layout.side, dragged, sideAt(fractionAt(e.clientX), boundaryOf(pane !== null, layout)))
+      const { result } = landing(item, e.clientX)
       if ('main' in result) return onOpenMain(result.main)
       if (result.side !== layout.side) commit({ ...layout, side: result.side })
       onChange(result.split)
     }
+  }
+
+  const noteActivePane = (e: SyntheticEvent): void => {
+    const name = (e.target as Element).closest?.('[data-pane]')?.getAttribute('data-pane')
+    if (name === 'main' || name === 'split') setActivePane(name)
   }
 
   const shareAt = (clientX: number): number => {
@@ -120,7 +150,7 @@ export function SplitView({
   }
 
   // while dragging: one update per frame, saved on release
-  const drag = (e: PointerEvent<HTMLDivElement>): void => {
+  const resize = (e: PointerEvent<HTMLDivElement>): void => {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
     latest.current = { ...layout, share: shareAt(e.clientX) }
     frame.current ||= requestAnimationFrame(() => {
@@ -132,6 +162,7 @@ export function SplitView({
   const release = (e: PointerEvent<HTMLDivElement>): void => {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
     e.currentTarget.releasePointerCapture(e.pointerId)
+    document.documentElement.classList.remove('resizing')
     cancelAnimationFrame(frame.current)
     frame.current = 0
     commit(latest.current)
@@ -142,13 +173,24 @@ export function SplitView({
   const awayFromPane = layout.side === 'right' ? 'ArrowRight' : 'ArrowLeft'
 
   return (
-    <div ref={containerRef} className={styles.layout} {...dragProps}>
-      {children}
+    <div
+      ref={containerRef}
+      className={styles.layout}
+      data-active-pane={pane ? activePane : undefined}
+      onPointerDownCapture={noteActivePane}
+      onFocusCapture={noteActivePane}
+      {...dragProps}
+    >
+      <div className={styles.frame} data-pane="main" data-pane-frame>
+        {children}
+      </div>
       {pane && (
         <section
           className={`${styles.pane} ${layout.side === 'left' ? styles.left : ''}`}
           style={{ flexBasis: `${layout.share * 100}%` }}
           aria-label={`Split view: ${titleOf(pane)}`}
+          data-pane="split"
+          data-pane-frame
         >
           <div
             className={styles.divider}
@@ -161,22 +203,21 @@ export function SplitView({
             aria-valuenow={Math.round(layout.share * 100)}
             title="Drag to resize · double-click for half and half"
             onPointerDown={(e) => {
+              if (e.button !== 0) return
               e.preventDefault()
               e.currentTarget.setPointerCapture(e.pointerId)
+              document.documentElement.classList.add('resizing')
             }}
-            onPointerMove={drag}
+            onPointerMove={resize}
             onPointerUp={release}
             onPointerCancel={release}
             onDoubleClick={() => commit({ ...layout, share: DEFAULT_SHARE })}
             onKeyDown={(e) => {
               const step = e.key === towardPane ? 0.05 : e.key === awayFromPane ? -0.05 : 0
-              if (step) {
-                e.preventDefault()
-                commit({ ...layout, share: clampShare(layout.share + step) })
-              } else if (e.key === 'Home') {
-                e.preventDefault()
-                commit({ ...layout, share: DEFAULT_SHARE })
-              }
+              if (!step && e.key !== 'Home') return
+              e.preventDefault()
+              e.stopPropagation()
+              commit({ ...layout, share: step ? clampShare(layout.share + step) : DEFAULT_SHARE })
             }}
           >
             <span className={styles.grip} />
@@ -186,10 +227,11 @@ export function SplitView({
             draggable
             title="Drag to the other side to move the pane"
             onDragStart={(e) => {
+              movingPane.current = true
               e.dataTransfer.effectAllowed = 'move'
-              writeCarried(e.dataTransfer, carriedOf(pane), titleOf(pane))
+              e.dataTransfer.setData(PANE_DRAG_TYPE, pane.path)
             }}
-            onDragEnd={() => setActiveCarried(null)}
+            onDragEnd={() => (movingPane.current = false)}
           >
             <PaneIcon pane={pane} />
             <span className={styles.title} title={pane.path}>
@@ -199,9 +241,7 @@ export function SplitView({
               <XIcon />
             </Button>
           </header>
-          <div className={styles.body} data-pane="split">
-            {renderPage(pane)}
-          </div>
+          <div className={styles.body}>{renderPage(pane)}</div>
         </section>
       )}
       {preview && (

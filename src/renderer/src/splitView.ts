@@ -87,3 +87,13 @@ export function splitAfterMove(pane: OpenPane, from: string, to: string | null):
   if (!isWithin(pane.path, from)) return pane
   return to === null ? null : { ...pane, path: movedPath(pane.path, from, to) }
 }
+
+/**
+ * Whether `el` is in the pane that was pressed or focused last, so that only that pane takes the keys. With no split
+ * open, every element is.
+ */
+export function inActivePane(el: Element | null): boolean {
+  const frame = el?.closest('[data-pane]')
+  const layout = frame?.closest('[data-active-pane]')
+  return !frame || !layout || layout.getAttribute('data-active-pane') === frame.getAttribute('data-pane')
+}

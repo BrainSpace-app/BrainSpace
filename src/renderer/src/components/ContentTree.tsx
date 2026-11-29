@@ -763,7 +763,7 @@ export function ContentTree({
                 onDragStart={(e) => {
                   const carried = carriedOf(node)
                   e.dataTransfer.effectAllowed = 'copyMove'
-                  writeCarried(e.dataTransfer, carried, name)
+                  writeCarried(e.dataTransfer, carried, name, 'sidebar')
                   setDragged(carried)
                 }}
                 {...dropProps(node, true)}

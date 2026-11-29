@@ -2,7 +2,7 @@
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { setActiveCarried, type CarriedItem } from '../dragItem'
+import { setActiveCarried, writeCarried, type CarriedItem } from '../dragItem'
 import type { OpenPane } from '../splitView'
 import { SplitView } from './SplitView'
 
@@ -38,23 +38,32 @@ function Harness({ initial = null }: { initial?: OpenPane | null }) {
 
 const layout = (): HTMLElement => host.firstElementChild as HTMLElement
 
+const fakeTransfer = (): DataTransfer =>
+  ({ dropEffect: 'none', effectAllowed: 'all', types: [], getData: () => '', setData: () => {} }) as unknown as DataTransfer
+
 function dragEvent(type: string, clientX: number): MouseEvent {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX })
-  Object.defineProperty(event, 'dataTransfer', { value: { dropEffect: 'none', types: [], getData: () => '' } })
+  Object.defineProperty(event, 'dataTransfer', { value: fakeTransfer() })
   return event
 }
 
-const dragOver = (item: CarriedItem, clientX: number): void =>
-  act(() => {
-    setActiveCarried(item)
-    host.querySelector('main')!.dispatchEvent(dragEvent('dragover', clientX))
-  })
+const fire = (type: string, clientX: number, at: Element = host.querySelector('main')!): MouseEvent => {
+  const event = dragEvent(type, clientX)
+  act(() => void at.dispatchEvent(event))
+  return event
+}
 
-const drop = (item: CarriedItem, clientX: number): void =>
-  act(() => {
-    setActiveCarried(item)
-    host.querySelector('main')!.dispatchEvent(dragEvent('drop', clientX))
-  })
+const fromSidebar = (item: CarriedItem): void => writeCarried(fakeTransfer(), item, 'label', 'sidebar')
+
+const dragOver = (item: CarriedItem, clientX: number): MouseEvent => {
+  fromSidebar(item)
+  return fire('dragover', clientX)
+}
+
+const drop = (item: CarriedItem, clientX: number): void => {
+  fromSidebar(item)
+  fire('drop', clientX)
+}
 
 const slides: CarriedItem = { kind: 'file', path: 'Bio/Slides.pdf' }
 const lecture: CarriedItem = { kind: 'note', path: 'Bio/Lecture 3.md' }
@@ -92,14 +101,35 @@ it('replaces the pane on its half and opens in the main area on the other', () =
 
 it('moves the pane to the other side when its title bar is dropped there, and remembers it', () => {
   act(() => root.render(<Harness initial={{ page: 'pdf', path: 'Bio/Slides.pdf' }} />))
-  dragOver(slides, 800)
+  const titleBar = host.querySelector('header')!
+  fire('dragstart', 800, titleBar)
+
+  expect(fire('dragover', 800).defaultPrevented).toBe(false)
   expect(layout().querySelector('[data-drop-preview]')).toBeNull()
 
-  dragOver(slides, 200)
+  const over = fire('dragover', 200)
+  expect(over.defaultPrevented).toBe(true)
+  expect((over as MouseEvent & { dataTransfer: DataTransfer }).dataTransfer.dropEffect).toBe('move')
   expect(layout().textContent).toContain('Move here')
-  drop(slides, 200)
+  fire('drop', 200)
   expect(paneSection()!.className).toMatch(/left/)
   expect(JSON.parse(localStorage.getItem('brainspace.splitLayout')!)).toMatchObject({ side: 'left' })
+})
+
+it('leaves drags that did not start in the sidebar to the page, such as a module in a space', () => {
+  act(() => root.render(<Harness />))
+  setActiveCarried(lecture)
+  expect(fire('dragover', 800).defaultPrevented).toBe(false)
+  expect(layout().querySelector('[data-drop-preview]')).toBeNull()
+})
+
+it('gives the keys to the pane pressed last', () => {
+  act(() => root.render(<Harness initial={{ page: 'note', path: 'Bio/Lecture 3.md' }} />))
+  expect(layout().dataset.activePane).toBe('main')
+  act(() => void paneSection()!.querySelector('p')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+  expect(layout().dataset.activePane).toBe('split')
+  act(() => void host.querySelector('main')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })))
+  expect(layout().dataset.activePane).toBe('main')
 })
 
 it('ignores what a pane cannot show', () => {

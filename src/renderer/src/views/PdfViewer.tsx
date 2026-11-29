@@ -68,6 +68,7 @@ import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { PDF_STUDY_PREFS, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { errorMessage, type Notify } from '../util'
+import { inActivePane } from '../splitView'
 import styles from '../css/PdfViewer.module.css'
 
 type ToolMode = 'select' | 'region' | 'note'
@@ -490,6 +491,7 @@ export function PdfViewer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const act = keyActions.current
+      if (!inActivePane(hostRef.current)) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
         if (document.querySelector('.modal')) return
         e.preventDefault()
@@ -497,9 +499,6 @@ export function PdfViewer({
         return
       }
       if (typingTarget(e.target) || document.querySelector('.modal, [role="menu"]')) return
-      // with two PDFs side by side, only the one the key was pressed in turns its pages
-      const pane = e.target instanceof Element ? e.target.closest('[data-pane]') : null
-      if (pane && !pane.contains(hostRef.current)) return
       if (e.key.startsWith('Arrow') && e.target instanceof Element && e.target.closest('[role="radiogroup"]')) return
 
       if (e.key === 'Escape') {

@@ -571,8 +571,17 @@ export function App() {
       />
     </Suspense>
   )
+  // two editors of one note would save over each other's typing
+  const openInMain = route.page === 'note' ? route.path : null
+  const openBeside = (pane: OpenPane): void => {
+    if (pane.page === 'note' && pane.path === openInMain) return notify('This note is already open')
+    setSplit(pane)
+  }
+  useEffect(() => {
+    if (split?.page === 'note' && split.path === openInMain) setSplit(null)
+  }, [split, openInMain])
   // what opens from the split view stays in it
-  const openNoteBeside = (path: string): void => setSplit({ page: 'note', path })
+  const openNoteBeside = (path: string): void => openBeside({ page: 'note', path })
 
   let content: ReactNode
   const openDeck = route.page === 'deck' && route.id !== null ? deckOf(route.id) : undefined
@@ -729,7 +738,7 @@ export function App() {
           activeFolder={route.page === 'folder' ? route.path : null}
           onOpenNote={openNote}
           onOpenPdf={openPdf}
-          onOpenBeside={setSplit}
+          onOpenBeside={openBeside}
           onOpenFolder={openFolder}
           spaceFolders={spaceFolders}
           onDeleteSpace={setDeletingSpace}
@@ -787,13 +796,11 @@ export function App() {
             <PluginNotices onOpenManager={() => openSettings('plugins')} />
             <SplitView
               pane={split}
-              onChange={setSplit}
+              onChange={(pane) => (pane ? openBeside(pane) : setSplit(null))}
               onOpenMain={(pane) => (pane.page === 'note' ? openNote(pane.path) : openPdf(pane.path))}
               renderPage={(pane) => (pane.page === 'note' ? notePage(pane.path, undefined, openNoteBeside) : pdfPage(pane, openNoteBeside))}
             >
-              <main key={mainKey(route)} data-pane="main">
-                {content}
-              </main>
+              <main key={mainKey(route)}>{content}</main>
             </SplitView>
           </div>
 

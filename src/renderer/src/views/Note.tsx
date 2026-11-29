@@ -42,7 +42,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   const page = useRef<HTMLDivElement>(null)
   /** The window's content area: the word count stays in its corner while the note scrolls. */
   const [corner, setCorner] = useState<Element | null>(null)
-  useEffect(() => setCorner(page.current?.closest('.content') ?? null), [])
+  useEffect(() => setCorner(page.current?.closest('[data-pane-frame]') ?? page.current?.closest('.content') ?? null), [])
   const saved = useRef('')
   const latest = useRef<string | null>(null)
   latest.current = text
