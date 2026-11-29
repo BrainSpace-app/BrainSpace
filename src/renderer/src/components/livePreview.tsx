@@ -56,6 +56,24 @@ export const mathSyntax: MarkdownConfig = {
   }]
 }
 
+const HighlightDelimiter = { resolve: 'Highlight', mark: 'HighlightMark' }
+const SPACE = /\s|^$/
+
+/** Obsidian's `==highlight==`, which may hold other inline Markdown. */
+export const highlightSyntax: MarkdownConfig = {
+  defineNodes: [{ name: 'Highlight' }, { name: 'HighlightMark', style: tags.processingInstruction }],
+  parseInline: [{
+    name: 'Highlight',
+    after: 'Emphasis',
+    parse(cx, next, pos) {
+      if (next !== 61 || cx.char(pos + 1) !== 61 || cx.char(pos + 2) === 61) return -1
+      const spaceBefore = SPACE.test(cx.slice(pos - 1, pos))
+      const spaceAfter = SPACE.test(cx.slice(pos + 2, pos + 3))
+      return cx.addDelimiter(HighlightDelimiter, pos, pos + 2, !spaceAfter, !spaceBefore)
+    }
+  }]
+}
+
 type MathModule = typeof import('../math')
 let mathModule: MathModule | null = null
 let mathLoading: Promise<MathModule> | null = null
@@ -229,6 +247,11 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           for (const child of node.getChildren(node.name === 'InlineCode' ? 'CodeMark' : node.name === 'Strikethrough' ? 'StrikethroughMark' : 'EmphasisMark')) {
             hide(child.from, child.to)
           }
+          return
+        }
+        case 'Highlight': {
+          mark(node.from, node.to, { class: styles.highlight })
+          if (!touches(node.from, node.to)) for (const child of node.getChildren('HighlightMark')) hide(child.from, child.to)
           return
         }
         case 'Escape':

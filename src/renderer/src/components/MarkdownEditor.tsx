@@ -11,7 +11,7 @@ import { useEffect, useRef } from 'react'
 import { safeHref } from '../markdown'
 import { matchPdfClipboard } from '../pdfClipboard'
 import { pdfSnippetMarkdown } from '../../../shared/pdfs'
-import { livePreview, mathSyntax, wikiLinks } from './livePreview'
+import { highlightSyntax, livePreview, mathSyntax, wikiLinks } from './livePreview'
 import styles from '../css/MarkdownEditor.module.css'
 
 const wrap = (mark: string, toggle = true): Command => (view) => {
@@ -204,7 +204,7 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
           EditorState.allowMultipleSelections.of(true),
           EditorState.tabSize.of(4),
           indentUnit.of('\t'),
-          markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax] }),
+          markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax, highlightSyntax] }),
           syntaxHighlighting(classHighlighter),
           closeBrackets(),
           autocompletion({ override: [noteLinks(() => latest.current.noteNames, () => latest.current.pdfPaths), slashCommands], icons: false }),

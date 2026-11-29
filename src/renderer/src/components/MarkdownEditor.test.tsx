@@ -176,3 +176,11 @@ it('loads images only from where the note says they may', () => {
   act(() => root.render(<Editor />))
   expect([...host.querySelectorAll('img[alt]')].map((image) => image.getAttribute('src'))).toEqual(['http://media/notes/pic.png'])
 })
+
+it('highlights ==text== and shows its marks around the caret', async () => {
+  const view = show('a ==marked **word**== here')
+  expect(shown()).toEqual(['a marked word here'])
+  expect(host.querySelector('[class*="highlight"]')?.textContent).toBe('marked word')
+  await caret(view, 5)
+  expect(shown()).toEqual(['a ==marked word== here'])
+})
