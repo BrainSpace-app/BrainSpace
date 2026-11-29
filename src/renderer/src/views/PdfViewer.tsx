@@ -497,6 +497,9 @@ export function PdfViewer({
         return
       }
       if (typingTarget(e.target) || document.querySelector('.modal, [role="menu"]')) return
+      // with two PDFs side by side, only the one the key was pressed in turns its pages
+      const pane = e.target instanceof Element ? e.target.closest('[data-pane]') : null
+      if (pane && !pane.contains(hostRef.current)) return
       if (e.key.startsWith('Arrow') && e.target instanceof Element && e.target.closest('[role="radiogroup"]')) return
 
       if (e.key === 'Escape') {
