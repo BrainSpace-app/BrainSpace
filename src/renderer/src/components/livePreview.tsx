@@ -221,6 +221,11 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
     const marks = node.getChildren('LinkMark')
     return src ? { src, alt: marks.length >= 2 ? state.sliceDoc(marks[0].to, marks[1].from) : '' } : null
   }
+  // a picture stays in view below its source while the caret is in it, so the note does not jump
+  const preview = (from: number, to: number, widget: WidgetType, keepWhileEditing: boolean): void => {
+    if (!touches(from, to)) decorations.push(Decoration.replace({ widget }).range(from, to))
+    else if (keepWhileEditing) decorations.push(Decoration.widget({ widget, side: 1 }).range(to))
+  }
   const spaceAfter = (pos: number): number => (state.sliceDoc(pos, pos + 1) === ' ' ? pos + 1 : pos)
 
   syntaxTree(state).iterate({
@@ -264,8 +269,8 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           const pdfRef = url ? state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1') : ''
           if (image && parsePdfRef(pdfRef)) {
             const shown = imageOf(image)
-            if (!shown || touches(node.from, node.to)) return
-            decorations.push(Decoration.replace({ widget: new Image(shown.src, shown.alt, pdfRef) }).range(node.from, node.to))
+            if (!shown) return
+            preview(node.from, node.to, new Image(shown.src, shown.alt, pdfRef), true)
             return false
           }
           if (marks.length < 2) return
@@ -280,8 +285,7 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
         }
         case 'Image': {
           const shown = imageOf(node)
-          if (!shown || touches(node.from, node.to)) return false
-          decorations.push(Decoration.replace({ widget: new Image(shown.src, shown.alt) }).range(node.from, node.to))
+          if (shown) preview(node.from, node.to, new Image(shown.src, shown.alt), true)
           return false
         }
         case 'URL': {
@@ -317,7 +321,7 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           const display = state.sliceDoc(node.from, node.from + 2) === '$$'
           const marks = display ? 2 : 1
           if (touches(node.from, node.to)) mark(node.from, node.to, { class: styles.mathSource })
-          else decorations.push(Decoration.replace({ widget: new Formula(state.sliceDoc(node.from + marks, node.to - marks).trim(), display) }).range(node.from, node.to))
+          preview(node.from, node.to, new Formula(state.sliceDoc(node.from + marks, node.to - marks).trim(), display), display)
           return false
         }
         case 'Blockquote':

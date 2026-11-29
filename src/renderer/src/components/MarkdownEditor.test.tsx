@@ -166,6 +166,22 @@ it('shows formulas set, and their source around the caret', async () => {
   expect(shown()[0]).toContain('costs $5 and $10.')
   await caret(view, 10)
   expect(shown()[0]).toContain('$E = mc^2$')
+  expect(host.querySelectorAll('[data-math]')).toHaveLength(1)
+  await caret(view, view.state.doc.length - 3)
+  expect(shown().join('\n')).toContain('\\int x')
+  expect(host.querySelectorAll('[data-math]')).toHaveLength(2)
+})
+
+it('keeps an image in view while its source is edited', async () => {
+  function Editor() {
+    return <MarkdownEditor text={'![a](pic.png)'} onChange={changed} onBlur={blurred} imageSrc={() => 'http://media/notes/pic.png'} />
+  }
+  act(() => root.render(<Editor />))
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  expect(shown()).toEqual([''])
+  await caret(view, 3)
+  expect(shown()).toEqual(['![a](pic.png)'])
+  expect(host.querySelectorAll('img[alt="a"]')).toHaveLength(1)
 })
 
 it('loads images only from where the note says they may', () => {
