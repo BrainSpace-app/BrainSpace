@@ -240,3 +240,13 @@ it('does not take runs of three = for highlight marks', () => {
   show('===foo=== and x===y and a===b')
   expect(host.querySelector('[class*="highlight"]')).toBeNull()
 })
+
+
+it('closes a code block with three backticks', async () => {
+  const view = show('```\ncode\n')
+  await caret(view, view.state.doc.length)
+  type(view, '`')
+  type(view, '`')
+  type(view, '`')
+  expect(view.state.doc.toString()).toBe('```\ncode\n```')
+})
