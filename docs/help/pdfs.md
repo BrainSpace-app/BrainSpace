@@ -31,6 +31,10 @@ Pick a tool in the toolbar:
 
 - **A note side by side:** **Split note** opens a note next to the PDF. What you send to the note goes in at its end
   with a link back to the page.
+- **Split view:** the split view button in the top bar opens a second pane next to any page. Pick a note or a PDF in
+  it, for example the lecture slides on one side and your notes on the other. You can also right-click a note or PDF in
+  the sidebar and choose **Open in split view**. Drag the line between the panes to resize them, double-click it for
+  half and half, and use **Swap sides** to move the pane to the other side.
 - **Cards:** **Make card** turns a highlight or region into a flashcard. The card can show the crop of the page, and
   its link opens the PDF on that page.
 - **Copy and paste:** **Copy image & reference** copies a crop of the page and a link to it. Paste it into a note or a
