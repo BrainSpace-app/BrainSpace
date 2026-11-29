@@ -184,3 +184,27 @@ it('highlights ==text== and shows its marks around the caret', async () => {
   await caret(view, 5)
   expect(shown()).toEqual(['a ==marked word== here'])
 })
+
+it('pairs backticks and brackets as they are typed', async () => {
+  const view = show('')
+  await caret(view, 0)
+  type(view, '`')
+  expect(view.state.doc.toString()).toBe('``')
+  type(view, 'x')
+  type(view, '`')
+  expect(view.state.doc.toString()).toBe('`x`')
+  expect(view.state.selection.main.head).toBe(3)
+  type(view, ' ')
+  type(view, '(')
+  expect(view.state.doc.toString()).toBe('`x` ()')
+})
+
+it('starts a code block from three backticks', async () => {
+  const view = show('')
+  await caret(view, 0)
+  type(view, '`')
+  type(view, '`')
+  type(view, '`')
+  expect(view.state.doc.toString()).toBe('```')
+  expect(view.state.selection.main.head).toBe(3)
+})

@@ -207,6 +207,7 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
           markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax, highlightSyntax] }),
           syntaxHighlighting(classHighlighter),
           closeBrackets(),
+          markdownLanguage.data.of({ closeBrackets: { brackets: ['(', '[', '{', "'", '"', '`'] } }),
           autocompletion({ override: [noteLinks(() => latest.current.noteNames, () => latest.current.pdfPaths), slashCommands], icons: false }),
           search({ top: true }),
           highlightSelectionMatches(),
