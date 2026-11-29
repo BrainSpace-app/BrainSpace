@@ -1,20 +1,20 @@
 // @vitest-environment happy-dom
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it } from 'vitest'
-import type { SplitPane } from '../splitView'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { setActiveCarried, type CarriedItem } from '../dragItem'
+import type { OpenPane } from '../splitView'
 import { SplitView } from './SplitView'
 
 let root: Root
 let host: HTMLElement
+const onOpenMain = vi.fn()
 
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  ;(window as unknown as { api: object }).api = {
-    noteTree: () => Promise.resolve([{ kind: 'folder', path: 'Biology', name: 'Biology', children: [{ kind: 'note', path: 'Biology/Lecture 3.md', name: 'Lecture 3' }] }]),
-    pdfList: () => Promise.resolve([{ kind: 'pdf', path: 'Biology/Cells.pdf', name: 'Cells.pdf' }])
-  }
   localStorage.clear()
+  onOpenMain.mockReset()
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 1000, height: 600, right: 1000, bottom: 600, x: 0, y: 0, toJSON: () => ({}) })
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -23,61 +23,95 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  setActiveCarried(null)
+  vi.restoreAllMocks()
 })
 
-function Harness() {
-  const [pane, setPane] = useState<SplitPane | null>({ page: 'choose' })
+function Harness({ initial = null }: { initial?: OpenPane | null }) {
+  const [pane, setPane] = useState<OpenPane | null>(initial)
   return (
-    <SplitView pane={pane} onChange={setPane} onClose={() => setPane(null)} renderPage={(p) => <p>showing {p.page} {p.path}</p>}>
+    <SplitView pane={pane} onChange={setPane} onOpenMain={onOpenMain} renderPage={(p) => <p>showing {p.path}</p>}>
       <main>the open page</main>
     </SplitView>
   )
 }
 
-const settle = async (change: () => void): Promise<void> => {
-  await act(async () => {
-    change()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  })
+const layout = (): HTMLElement => host.firstElementChild as HTMLElement
+
+function dragEvent(type: string, clientX: number): MouseEvent {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX })
+  Object.defineProperty(event, 'dataTransfer', { value: { dropEffect: 'none', types: [], getData: () => '' } })
+  return event
 }
 
-const renderHarness = (): Promise<void> => settle(() => root.render(<Harness />))
-
-const button = (name: string): HTMLButtonElement =>
-  [...host.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === name || b.textContent?.includes(name))!
-
-it('lists the notes and PDFs and opens the one picked beside the page', async () => {
-  await renderHarness()
-  expect(host.textContent).toContain('the open page')
-  expect(host.textContent).toContain('Cells')
-  expect(host.textContent).toContain('Lecture 3')
-
-  act(() => button('Cells').click())
-  expect(host.textContent).toContain('showing pdf Biology/Cells.pdf')
-  expect(host.textContent).toContain('the open page')
-
-  await settle(() => button('Open something else').click())
-  act(() => button('Lecture 3').click())
-  expect(host.textContent).toContain('showing note Biology/Lecture 3.md')
-})
-
-it('filters the list by what is typed', async () => {
-  await renderHarness()
-  const input = host.querySelector('input')!
+const dragOver = (item: CarriedItem, clientX: number): void =>
   act(() => {
-    Reflect.set(Object.getPrototypeOf(input) as object, 'value', 'lecture', input)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
+    setActiveCarried(item)
+    host.querySelector('main')!.dispatchEvent(dragEvent('dragover', clientX))
   })
-  expect(host.textContent).toContain('Lecture 3')
-  expect(host.textContent).not.toContain('Cells')
+
+const drop = (item: CarriedItem, clientX: number): void =>
+  act(() => {
+    setActiveCarried(item)
+    host.querySelector('main')!.dispatchEvent(dragEvent('drop', clientX))
+  })
+
+const slides: CarriedItem = { kind: 'file', path: 'Bio/Slides.pdf' }
+const lecture: CarriedItem = { kind: 'note', path: 'Bio/Lecture 3.md' }
+const paneSection = (): HTMLElement | null => host.querySelector('section')
+
+it('previews the half a note or PDF is dragged over and opens it there', () => {
+  act(() => root.render(<Harness />))
+  expect(paneSection()).toBeNull()
+
+  dragOver(slides, 800)
+  expect(layout().textContent).toContain('Open on the right')
+  dragOver(slides, 200)
+  expect(layout().textContent).toContain('Open on the left')
+
+  drop(slides, 200)
+  expect(layout().textContent).not.toContain('Open on the left')
+  expect(paneSection()!.textContent).toContain('showing Bio/Slides.pdf')
+  expect(paneSection()!.className).toMatch(/left/)
+  expect(host.textContent).toContain('the open page')
 })
 
-it('swaps sides, remembers it, and closes', async () => {
-  await renderHarness()
-  act(() => button('Swap sides').click())
-  expect(JSON.parse(localStorage.getItem('brainspace.splitLayout')!)).toMatchObject({ side: 'left' })
+it('replaces the pane on its half and opens in the main area on the other', () => {
+  act(() => root.render(<Harness initial={{ page: 'pdf', path: 'Bio/Slides.pdf' }} />))
 
-  act(() => button('Close split view').click())
-  expect(host.querySelector('[aria-label="Split view"]')).toBeNull()
+  dragOver(lecture, 300)
+  expect(layout().textContent).toContain('Open here')
+  drop(lecture, 300)
+  expect(onOpenMain).toHaveBeenCalledWith({ page: 'note', path: 'Bio/Lecture 3.md' })
+
+  dragOver(lecture, 800)
+  expect(layout().textContent).toContain('Replace')
+  drop(lecture, 800)
+  expect(paneSection()!.textContent).toContain('showing Bio/Lecture 3.md')
+})
+
+it('moves the pane to the other side when its title bar is dropped there, and remembers it', () => {
+  act(() => root.render(<Harness initial={{ page: 'pdf', path: 'Bio/Slides.pdf' }} />))
+  dragOver(slides, 800)
+  expect(layout().querySelector('[data-drop-preview]')).toBeNull()
+
+  dragOver(slides, 200)
+  expect(layout().textContent).toContain('Move here')
+  drop(slides, 200)
+  expect(paneSection()!.className).toMatch(/left/)
+  expect(JSON.parse(localStorage.getItem('brainspace.splitLayout')!)).toMatchObject({ side: 'left' })
+})
+
+it('ignores what a pane cannot show', () => {
+  act(() => root.render(<Harness />))
+  dragOver({ kind: 'file', path: 'Bio/Slides.pptx' }, 800)
+  dragOver({ kind: 'deck', id: 1 }, 800)
+  expect(layout().querySelector('[data-drop-preview]')).toBeNull()
+})
+
+it('closes', () => {
+  act(() => root.render(<Harness initial={{ page: 'note', path: 'Bio/Lecture 3.md' }} />))
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Close split view"]')!.click())
+  expect(paneSection()).toBeNull()
   expect(host.textContent).toContain('the open page')
 })

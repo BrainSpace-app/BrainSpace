@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
-import { Columns2Icon, SquareDashedMousePointer } from 'lucide-react'
+import { SquareDashedMousePointer } from 'lucide-react'
 import { notesChanged } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
@@ -46,7 +46,7 @@ import { isWithin, movedPath, noteName } from '../../shared/notes'
 import { pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
-import { splitAfterMove, type SplitPane } from './splitView'
+import { splitAfterMove, type OpenPane } from './splitView'
 import { SplitView } from './components/SplitView'
 import { Spinner } from './components/shadcn/spinner'
 import { errorMessage, type Notify } from './util'
@@ -180,7 +180,7 @@ export function App() {
   }
   /** The plug-in panel beside the page, one at a time. */
   const [panel, setPanel] = useState<OpenPanel | null>(null)
-  const [split, setSplit] = useState<SplitPane | null>(null)
+  const [split, setSplit] = useState<OpenPane | null>(null)
   const panelRequests = useRef(0)
   const panels = useContributions('panel')
   /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
@@ -772,27 +772,15 @@ export function App() {
               sidebarHidden={appearance.sidebarHidden}
               showWindowControls={!panel}
               actions={
-                <>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    title={split ? 'Close split view' : 'Split view: open a note or slides beside this page'}
-                    aria-label="Split view"
-                    aria-pressed={split !== null}
-                    onClick={() => setSplit((now) => (now ? null : { page: 'choose' }))}
-                  >
-                    <Columns2Icon />
-                  </Button>
-                  {panels.length > 0 && (
-                    <PluginPanelToggles
-                      className={styles.companionToggle}
-                      open={panel}
-                      onToggle={(pluginId, panelId) =>
-                        panel?.pluginId === pluginId && panel.panelId === panelId ? setPanel(null) : openPluginPanel(pluginId, panelId)
-                      }
-                    />
-                  )}
-                </>
+                panels.length > 0 && (
+                  <PluginPanelToggles
+                    className={styles.companionToggle}
+                    open={panel}
+                    onToggle={(pluginId, panelId) =>
+                      panel?.pluginId === pluginId && panel.panelId === panelId ? setPanel(null) : openPluginPanel(pluginId, panelId)
+                    }
+                  />
+                )
               }
             />
             <UpdateNotice />
@@ -800,7 +788,7 @@ export function App() {
             <SplitView
               pane={split}
               onChange={setSplit}
-              onClose={() => setSplit(null)}
+              onOpenMain={(pane) => (pane.page === 'note' ? openNote(pane.path) : openPdf(pane.path))}
               renderPage={(pane) => (pane.page === 'note' ? notePage(pane.path, undefined, openNoteBeside) : pdfPage(pane, openNoteBeside))}
             >
               <main key={mainKey(route)} data-pane="main">

@@ -1,37 +1,70 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { ArrowLeftRightIcon, FileTextIcon, ListIcon, PresentationIcon, XIcon } from 'lucide-react'
-import { allNotes, noteName, parentPath } from '../../../shared/notes'
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactNode } from 'react'
+import { FileTextIcon, PresentationIcon, XIcon } from 'lucide-react'
+import { noteName } from '../../../shared/notes'
 import { pdfName } from '../../../shared/pdfs'
-import { DEFAULT_SHARE, clampShare, loadSplitLayout, saveSplitLayout, type OpenPane, type SplitLayout, type SplitPane } from '../splitView'
+import { getActiveCarried, isDragOutside, setActiveCarried, writeCarried } from '../dragItem'
+import {
+  DEFAULT_SHARE,
+  boundaryOf,
+  carriedOf,
+  clampShare,
+  dropInto,
+  loadSplitLayout,
+  paneOf,
+  samePane,
+  saveSplitLayout,
+  sideAt,
+  snapShare,
+  type OpenPane,
+  type SplitLayout
+} from '../splitView'
 import { Button } from './shadcn/button'
-import { Input } from './shadcn/input'
 import styles from '../css/SplitView.module.css'
 
 const fileName = (path: string): string => path.split('/').at(-1) ?? path
 const titleOf = (pane: OpenPane): string => (pane.page === 'note' ? noteName(fileName(pane.path)) : pdfName(fileName(pane.path)))
+const PaneIcon = ({ pane }: { pane: OpenPane }) => (pane.page === 'note' ? <FileTextIcon size={14} /> : <PresentationIcon size={14} />)
+
+/** Where a drag over the window would land: the half, and what dropping there does. */
+interface DropPreview {
+  left: number
+  width: number
+  label: string
+}
 
 /**
- * The main area, and next to it a second pane with a note or a PDF: slides on one side and notes on the other,
- * as in a lecture. Without a pane it is the main area alone.
+ * The main area and, beside it, a second pane with a note or a PDF: the slides on one side and the notes on the other,
+ * as in a lecture. A note or PDF dragged from the sidebar onto one half of the window opens there.
  */
 export function SplitView({
   pane,
   onChange,
-  onClose,
+  onOpenMain,
   renderPage,
   children
 }: {
-  pane: SplitPane | null
-  onChange: (pane: SplitPane) => void
-  onClose: () => void
+  pane: OpenPane | null
+  onChange: (pane: OpenPane | null) => void
+  onOpenMain: (pane: OpenPane) => void
   renderPage: (pane: OpenPane) => ReactNode
   /** The main area. */
   children: ReactNode
 }) {
   const [layout, setLayout] = useState(loadSplitLayout)
+  const [preview, setPreview] = useState<DropPreview | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const frame = useRef(0)
   const latest = useRef(layout)
+
+  useEffect(() => {
+    const clear = (): void => setPreview(null)
+    window.addEventListener('dragend', clear)
+    window.addEventListener('drop', clear)
+    return () => {
+      window.removeEventListener('dragend', clear)
+      window.removeEventListener('drop', clear)
+    }
+  }, [])
 
   const commit = (next: SplitLayout): void => {
     latest.current = next
@@ -39,10 +72,51 @@ export function SplitView({
     saveSplitLayout(next)
   }
 
-  const shareAt = (clientX: number): number => {
+  const fractionAt = (clientX: number): number => {
     const rect = containerRef.current!.getBoundingClientRect()
-    const fromEdge = layout.side === 'right' ? rect.right - clientX : clientX - rect.left
-    return clampShare(fromEdge / rect.width)
+    return (clientX - rect.left) / rect.width
+  }
+
+  const previewAt = (dragged: OpenPane, clientX: number): DropPreview | null => {
+    const boundary = boundaryOf(pane !== null, layout)
+    const at = sideAt(fractionAt(clientX), boundary)
+    const result = dropInto(pane, layout.side, dragged, at)
+    if ('split' in result && samePane(result.split, pane) && result.side === layout.side) return null
+    const [left, width] = at === 'left' ? [0, boundary] : [boundary, 1 - boundary]
+    const label = 'main' in result ? 'Open here' : !pane ? `Open on the ${at}` : samePane(result.split, pane) ? 'Move here' : 'Replace'
+    return { left, width, label }
+  }
+
+  // capture: the note editor and the PDF viewer below must not take a sidebar item as dropped text
+  const dragProps = {
+    onDragOverCapture: (e: DragEvent<HTMLDivElement>) => {
+      const dragged = paneOf(getActiveCarried())
+      if (!dragged) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer.dropEffect = 'copy'
+      const next = previewAt(dragged, e.clientX)
+      setPreview((now) => (now && next && now.label === next.label && now.left === next.left && now.width === next.width ? now : next))
+    },
+    onDragLeave: (e: DragEvent<HTMLDivElement>) => {
+      if (isDragOutside(e)) setPreview(null)
+    },
+    onDropCapture: (e: DragEvent<HTMLDivElement>) => {
+      const dragged = paneOf(getActiveCarried())
+      if (!dragged) return
+      e.preventDefault()
+      e.stopPropagation()
+      setPreview(null)
+      const result = dropInto(pane, layout.side, dragged, sideAt(fractionAt(e.clientX), boundaryOf(pane !== null, layout)))
+      if ('main' in result) return onOpenMain(result.main)
+      if (result.side !== layout.side) commit({ ...layout, side: result.side })
+      onChange(result.split)
+    }
+  }
+
+  const shareAt = (clientX: number): number => {
+    const x = fractionAt(clientX)
+    return snapShare(layout.side === 'right' ? 1 - x : x)
   }
 
   // while dragging: one update per frame, saved on release
@@ -63,21 +137,21 @@ export function SplitView({
     commit(latest.current)
   }
 
-  // the pane grows when the separator moves away from it
+  // the pane grows when the divider moves away from it
   const towardPane = layout.side === 'right' ? 'ArrowLeft' : 'ArrowRight'
   const awayFromPane = layout.side === 'right' ? 'ArrowRight' : 'ArrowLeft'
 
   return (
-    <div ref={containerRef} className={styles.layout}>
+    <div ref={containerRef} className={styles.layout} {...dragProps}>
       {children}
       {pane && (
         <section
           className={`${styles.pane} ${layout.side === 'left' ? styles.left : ''}`}
           style={{ flexBasis: `${layout.share * 100}%` }}
-          aria-label="Split view"
+          aria-label={`Split view: ${titleOf(pane)}`}
         >
           <div
-            className={styles.separator}
+            className={styles.divider}
             role="separator"
             tabIndex={0}
             aria-label="Resize split view"
@@ -104,96 +178,39 @@ export function SplitView({
                 commit({ ...layout, share: DEFAULT_SHARE })
               }
             }}
-          />
-          <header className={styles.header}>
-            {pane.page === 'choose' ? (
-              <span className={styles.title}>Open beside</span>
-            ) : (
-              <>
-                {pane.page === 'note' ? <FileTextIcon size={14} /> : <PresentationIcon size={14} />}
-                <span className={styles.title} title={pane.path}>
-                  {titleOf(pane)}
-                </span>
-                <Button size="icon-sm" variant="ghost" title="Open something else" aria-label="Open something else" onClick={() => onChange({ page: 'choose' })}>
-                  <ListIcon size={14} />
-                </Button>
-              </>
-            )}
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              title="Swap sides"
-              aria-label="Swap sides"
-              onClick={() => commit({ ...layout, side: layout.side === 'right' ? 'left' : 'right' })}
-            >
-              <ArrowLeftRightIcon size={14} />
-            </Button>
-            <Button size="icon-sm" variant="ghost" title="Close split view" aria-label="Close split view" onClick={onClose}>
-              <XIcon size={14} />
+          >
+            <span className={styles.grip} />
+          </div>
+          <header
+            className={styles.titleBar}
+            draggable
+            title="Drag to the other side to move the pane"
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = 'move'
+              writeCarried(e.dataTransfer, carriedOf(pane), titleOf(pane))
+            }}
+            onDragEnd={() => setActiveCarried(null)}
+          >
+            <PaneIcon pane={pane} />
+            <span className={styles.title} title={pane.path}>
+              {titleOf(pane)}
+            </span>
+            <Button size="icon-xs" variant="ghost" className={styles.close} aria-label="Close split view" title="Close split view" onClick={() => onChange(null)}>
+              <XIcon />
             </Button>
           </header>
           <div className={styles.body} data-pane="split">
-            {pane.page === 'choose' ? <SplitPicker onPick={onChange} /> : renderPage(pane)}
+            {renderPage(pane)}
           </div>
         </section>
       )}
-    </div>
-  )
-}
-
-/** The notes and PDFs to open in the split view, filtered by what is typed. */
-function SplitPicker({ onPick }: { onPick: (pane: OpenPane) => void }) {
-  const [items, setItems] = useState<OpenPane[] | null>(null)
-  const [query, setQuery] = useState('')
-
-  useEffect(() => {
-    let live = true
-    void Promise.all([window.api.noteTree(), window.api.pdfList('')]).then(
-      ([tree, pdfs]) => {
-        if (!live) return
-        const notes = allNotes(tree).map((n): OpenPane => ({ page: 'note', path: n.path }))
-        setItems([...pdfs.map((p): OpenPane => ({ page: 'pdf', path: p.path })), ...notes])
-      },
-      () => live && setItems([])
-    )
-    return () => {
-      live = false
-    }
-  }, [])
-
-  const shown = useMemo(() => {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-    return (items ?? []).filter((item) => words.every((w) => item.path.toLowerCase().includes(w)))
-  }, [items, query])
-
-  return (
-    <div className={styles.picker}>
-      <p className={styles.hint}>Open a note or slides next to this page, for example to take notes during a lecture.</p>
-      <Input
-        autoFocus
-        aria-label="Find a note or PDF"
-        placeholder="Find a note or PDF…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && shown[0]) onPick(shown[0])
-        }}
-      />
-      {items && shown.length === 0 && <p className={styles.hint}>{items.length === 0 ? 'There are no notes or PDFs yet.' : 'Nothing matches.'}</p>}
-      <ul className={styles.list}>
-        {shown.map((item) => {
-          const folder = parentPath(item.path)
-          return (
-            <li key={`${item.page}:${item.path}`}>
-              <button type="button" className={styles.item} onClick={() => onPick(item)}>
-                {item.page === 'note' ? <FileTextIcon size={15} /> : <PresentationIcon size={15} />}
-                <span className={styles.itemName}>{titleOf(item)}</span>
-                {folder && <span className={styles.itemFolder}>{folder}</span>}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
+      {preview && (
+        <div className={styles.dropLayer} aria-hidden data-drop-preview>
+          <div className={styles.dropZone} style={{ left: `${preview.left * 100}%`, width: `${preview.width * 100}%` }}>
+            <span className={styles.dropLabel}>{preview.label}</span>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

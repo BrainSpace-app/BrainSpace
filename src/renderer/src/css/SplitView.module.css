@@ -1,4 +1,5 @@
 .layout {
+  position: relative;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -15,45 +16,82 @@
   min-height: 0;
   border-left: 1px solid var(--border);
   background: var(--bg);
+  animation: pane-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .left {
   order: -1;
   border-left: 0;
   border-right: 1px solid var(--border);
+  animation-name: pane-in-left;
 }
 
-.separator {
+@keyframes pane-in {
+  from { opacity: 0; transform: translateX(1.5rem); }
+}
+
+@keyframes pane-in-left {
+  from { opacity: 0; transform: translateX(-1.5rem); }
+}
+
+.divider {
   position: absolute;
-  left: -4px;
+  left: -5px;
   top: 0;
   bottom: 0;
-  width: 8px;
   z-index: 10;
+  width: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: col-resize;
   touch-action: none;
 }
 
-.left .separator {
+.left .divider {
   left: auto;
-  right: -4px;
+  right: -5px;
 }
 
-.separator:hover,
-.separator:focus-visible {
+.divider:focus-visible {
   outline: none;
-  background: var(--accent-soft);
 }
 
-.header {
+.grip {
+  width: 4px;
+  height: 2.25rem;
+  border-radius: 999px;
+  background: var(--border);
+  opacity: 0;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.divider:hover .grip,
+.divider:focus-visible .grip {
+  opacity: 1;
+}
+
+.divider:active .grip,
+.divider:focus-visible .grip {
+  background: var(--accent);
+}
+
+.titleBar {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.3rem 0.5rem 0.3rem 0.75rem;
+  gap: 0.4rem;
+  height: 2rem;
+  padding: 0 0.35rem 0 0.7rem;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   color: var(--muted);
   flex-shrink: 0;
+  cursor: grab;
+  user-select: none;
+}
+
+.titleBar:active {
+  cursor: grabbing;
 }
 
 .title {
@@ -62,9 +100,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 500;
   color: var(--text);
+}
+
+.close {
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+.titleBar:hover .close,
+.close:focus-visible {
+  opacity: 1;
 }
 
 .body {
@@ -75,70 +123,57 @@
   overflow-y: auto;
 }
 
-.picker {
-  display: grid;
-  gap: 0.6rem;
-  align-content: start;
-  max-width: 36rem;
-  margin: 0 auto;
-  padding: 1.25rem 1rem 2rem;
+.dropLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
 }
 
-.hint {
-  margin: 0;
-  font-size: 0.84rem;
-  color: var(--muted);
-}
-
-.list {
-  display: grid;
-  gap: 1px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.item {
+.dropZone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  width: 100%;
-  padding: 0.45rem 0.55rem;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 0.88rem;
-  text-align: left;
-  cursor: pointer;
+  justify-content: center;
+  padding: 0.6rem;
+  transition: left 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.item:hover,
-.item:focus-visible {
-  outline: none;
+.dropZone::before {
+  content: '';
+  position: absolute;
+  inset: 0.6rem;
+  border: 2px solid var(--accent);
+  border-radius: calc(var(--radius) * 2);
   background: var(--accent-soft);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: zone-in 0.16s ease-out;
 }
 
-.item svg {
-  flex-shrink: 0;
-  color: var(--muted);
+@keyframes zone-in {
+  from { opacity: 0; transform: scale(0.97); }
 }
 
-.itemName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dropLabel {
+  position: relative;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 
-.itemFolder {
-  margin-left: auto;
-  padding-left: 0.75rem;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.78rem;
-  color: var(--muted);
+@media (prefers-reduced-motion: reduce) {
+  .pane,
+  .dropZone::before {
+    animation: none;
+  }
+
+  .dropZone {
+    transition: none;
+  }
 }
