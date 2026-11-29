@@ -78,7 +78,7 @@ it('bookmarks and un-bookmarks one card from its row', async () => {
 
 it('bookmarks several selected cards at once', async () => {
   await renderList()
-  await act(() => Promise.resolve(host.querySelector<HTMLInputElement>('thead input[type="checkbox"]')!.click()))
+  await act(() => Promise.resolve(host.querySelector<HTMLButtonElement>('[role="checkbox"][aria-label="Select all cards"]')!.click()))
   expect(host.querySelector('.bulk-bar')?.textContent).toContain('2 cards selected')
   await act(() => Promise.resolve(buttonWithText('Bookmark').click()))
   expect(setBookmarked).toHaveBeenLastCalledWith([1, 2], true)

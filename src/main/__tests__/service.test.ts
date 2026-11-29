@@ -1180,6 +1180,20 @@ describe('review findings of PR #8', () => {
     expect(service.decks().some((d) => d.id === restored[0].deckId)).toBe(true)
   })
 
+  it('restores a deleted card into a new deck when no deck is left', () => {
+    const imported = service.createDeck('Imported')
+    const card = add('x', 'y', imported.id)
+    const token = service.deleteCards([card.id])
+    service.deleteDeck(1)
+    // undoing the import that added the deck, which is empty now, leaves no deck at all
+    store.undoImport({ cards: { cards: [], reviews: [] }, decks: [], addedCards: [], addedDecks: [imported.id] })
+    expect(service.decks()).toHaveLength(0)
+    expect(service.undoChange(token).relocated).toBe(1)
+    const restored = service.searchCards('x', null)
+    expect(restored).toHaveLength(1)
+    expect(service.decks().map((d) => d.id)).toEqual([restored[0].deckId])
+  })
+
   it('does not relocate cards whose deck still exists', () => {
     const card = add('x')
     const token = service.setSuspended([card.id], true)

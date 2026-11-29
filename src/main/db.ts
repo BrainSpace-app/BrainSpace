@@ -878,7 +878,8 @@ export class Store {
   /**
    * Puts cards and their reviews back as they were, whether the cards were changed or deleted since. A card whose
    * old deck is gone is not written into it, as it would drop out of every list: it stays in the deck it is in now,
-   * or, if it was deleted, goes to the first deck. Returns how many cards could not go back to their deck.
+   * or, if it was deleted, goes to the first deck (a new Default deck when none is left). Returns how many cards could
+   * not go back to their deck.
    */
   restoreCards(snapshot: CardsSnapshot): number {
     const columns = SNAPSHOT_COLUMNS.split(',').map((c) => c.trim() as keyof CardSnapshot)
@@ -892,12 +893,14 @@ export class Store {
       const deckExists = this.db.prepare(`SELECT 1 FROM decks WHERE id = ?`)
       const currentDeck = this.db.prepare(`SELECT deck_id FROM cards WHERE id = ?`)
       const firstDeck = this.db.prepare(`SELECT id FROM decks ORDER BY id LIMIT 1`)
+      const fallbackDeck = (): number =>
+        (firstDeck.get() as { id: number } | undefined)?.id ?? this.createDeck('Default', null, Date.now()).id
       for (const row of snapshot.cards) {
         let deckId = row.deck_id
         if (!deckExists.get(deckId)) {
           relocated++
           const now = currentDeck.get(row.id) as { deck_id: number } | undefined
-          deckId = now && deckExists.get(now.deck_id) ? now.deck_id : (firstDeck.get() as { id: number }).id
+          deckId = now && deckExists.get(now.deck_id) ? now.deck_id : fallbackDeck()
         }
         // snapshots taken before a column existed lack it
         upsert.run(...columns.map((c) => (c === 'deck_id' ? deckId : (row[c] ?? null))))
