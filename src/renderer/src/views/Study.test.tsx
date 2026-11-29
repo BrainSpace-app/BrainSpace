@@ -92,3 +92,44 @@ it('opens the card being studied in the editor from the Edit button or the E key
   await settle()
   expect(dialog()?.textContent).toContain('essere')
 })
+
+it('bookmarks the card being studied from the button or the M key, and keeps the answer on screen', async () => {
+  let marked = false
+  const study = vi.fn(() => Promise.resolve({ ...session, item: { ...session.item!, bookmarked: marked } }))
+  const setBookmarked = vi.fn((_ids: number[], value: boolean) => {
+    marked = value
+    return Promise.resolve(7)
+  })
+  Object.assign((window as unknown as { api: object }).api, {
+    study,
+    setBookmarked,
+    getCard: () => Promise.resolve({ ...session.item!.card, bookmarked: marked })
+  })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  const bookmarkButton = () => [...host.querySelectorAll('button')].find((b) => /^Bookmark(ed)?$/.test(b.textContent?.trim() ?? ''))!
+  expect(bookmarkButton().textContent).toContain('Bookmark')
+  expect(bookmarkButton().getAttribute('aria-pressed')).toBe('false')
+
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
+  })
+  expect(host.textContent).toContain('to be')
+
+  act(() => bookmarkButton().click())
+  await settle()
+  expect(setBookmarked).toHaveBeenLastCalledWith([1], true)
+  expect(bookmarkButton().getAttribute('aria-pressed')).toBe('true')
+  expect(host.querySelector('[aria-label="Bookmarked"]')).not.toBeNull()
+  // the card stays as it was: the answer still shows, and the session was not asked for again
+  expect(host.textContent).toContain('to be')
+  expect(study).toHaveBeenCalledTimes(1)
+
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true }))
+  })
+  await settle()
+  expect(setBookmarked).toHaveBeenLastCalledWith([1], false)
+  expect(bookmarkButton().getAttribute('aria-pressed')).toBe('false')
+  expect(host.querySelector('[aria-label="Bookmarked"]')).toBeNull()
+})

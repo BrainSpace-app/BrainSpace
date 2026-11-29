@@ -1,6 +1,7 @@
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
+import { parseSearch } from '../shared/bookmarks'
 import { MAX_VARIANTS, splitVariants, type Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { readMemory, type GraphMemory } from './graphMemory'
@@ -14,6 +15,7 @@ interface CardRow {
   back: string
   tags: string
   suspended: number
+  bookmarked: number
   state: string
   due: number
   reps: number
@@ -30,6 +32,7 @@ export interface StoredCard extends ScheduledCard {
   back: string
   tags: string
   suspended: boolean
+  bookmarked: boolean
   due: number
   /** Other ways to ask the card (shared/cardTypes.ts). */
   variants: Variant[]
@@ -122,6 +125,7 @@ const toCard = (row: CardRow): StoredCard => ({
   back: row.back,
   tags: row.tags,
   suspended: row.suspended === 1,
+  bookmarked: row.bookmarked === 1,
   state: JSON.parse(row.state) as CardState,
   due: row.due,
   reps: row.reps,
@@ -168,7 +172,7 @@ export interface DeckSnapshot {
 
 /** Every stored column of a card (`kind` is computed from `state`). */
 const LEGACY_CARD_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
-const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, reset_at, uid, origin, variants`
+const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, reset_at, uid, origin, variants, bookmarked`
 /**
  * Whether review `r` of card `c` was made after the card was last reset. By time, not by id: reviews synced from
  * other devices get later ids than older ones made here. A review made at the very time of the reset is one the reset
@@ -201,6 +205,7 @@ export interface CardSnapshot {
   uid: string | null
   origin: string | null
   variants: string | null
+  bookmarked: number
 }
 /** A random UUID (version 4) made by SQLite, for rows that are inserted without a uid. */
 const SQL_UUID = `(lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' ||
@@ -520,6 +525,8 @@ export class Store {
     }
     // card types (shared/cardTypes.ts): the card's variants as JSON. Checked by column, as above.
     if (missing('cards', 'variants')) this.db.exec(`ALTER TABLE cards ADD COLUMN variants TEXT;`)
+    // a card the learner marked to come back to; it does not touch the schedule
+    if (missing('cards', 'bookmarked')) this.db.exec(`ALTER TABLE cards ADD COLUMN bookmarked INTEGER NOT NULL DEFAULT 0;`)
     // when a card was reset, so that reviews synced later are counted by when they were made
     if (missing('cards', 'reset_at')) {
       this.db.transaction(() => {
@@ -596,7 +603,7 @@ export class Store {
         ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
         ${triggers('cards', [
           ['card', 'deck_id, front, back, tags, variants, created_at'],
-          ['progress', 'state, due, reps, last_review, suspended, reset_after_review_id, reset_at']
+          ['progress', 'state, due, reps, last_review, suspended, bookmarked, reset_after_review_id, reset_at']
         ])}
         ${triggers('revlog', [['review', 'card_id, rating, reviewed_at, state_before, state_after, due']])}
       `)
@@ -954,6 +961,12 @@ export class Store {
       .run(suspended ? 1 : 0, JSON.stringify(ids))
   }
 
+  setBookmarked(ids: readonly number[], bookmarked: boolean): void {
+    this.db
+      .prepare(`UPDATE cards SET bookmarked = ? WHERE id IN (SELECT value FROM json_each(?))`)
+      .run(bookmarked ? 1 : 0, JSON.stringify(ids))
+  }
+
   /** Make the card new again, at the end of the new queue. Its revlog is kept. */
   resetCard(id: number, now: number): void {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
@@ -966,15 +979,17 @@ export class Store {
 
   /** Matching cards, newest first (or oldest first, e.g. to go through a deck page by page). */
   search(query: string, deckId: number | null, limit: number, offset = 0, oldestFirst = false): StoredCard[] {
-    const like = `%${escapeLike(query.trim())}%`
+    const { text, bookmarkedOnly } = parseSearch(query)
+    const like = `%${escapeLike(text)}%`
     const rows = this.db
       .prepare(
         `${CARD_SELECT}
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})
+           AND (? = 0 OR c.bookmarked = 1)
            AND (c.front LIKE ? ESCAPE '\\' OR c.back LIKE ? ESCAPE '\\' OR c.tags LIKE ? ESCAPE '\\')
          ORDER BY c.id ${oldestFirst ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?`
       )
-      .all(deckId, this.scopeOrNull(deckId), like, like, like, limit, offset) as CardRow[]
+      .all(deckId, this.scopeOrNull(deckId), bookmarkedOnly ? 1 : 0, like, like, like, limit, offset) as CardRow[]
     return rows.map(toCard)
   }
 

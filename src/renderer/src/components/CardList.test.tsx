@@ -14,6 +14,7 @@ const card = (id: number, front: string): CardRecord => ({
   deckName: 'Spanish',
   tags: '',
   suspended: false,
+  bookmarked: false,
   kind: 'new',
   due: 0,
   reps: 0,

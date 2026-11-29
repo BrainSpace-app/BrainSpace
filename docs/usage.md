@@ -146,7 +146,7 @@ by their words, or by meaning with the optional Meaning plug-in ("Compare by").
 
 ## Sync across devices
 
-Sync is off until you set it up in Settings › Sync. It keeps decks, cards, the images they use, your learning progress
+Sync is off until you set it up in Settings › Sync. It keeps decks, cards, the images they use, your learning progress, your bookmarks
 and the review history the same on all your devices. Settings, appearance and assistant conversations are not synced.
 BrainSpace works as before when the sync target cannot be reached; changes wait and are sent later.
 
