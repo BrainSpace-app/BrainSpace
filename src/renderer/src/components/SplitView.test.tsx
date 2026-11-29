@@ -34,30 +34,38 @@ function Harness() {
   )
 }
 
+const settle = async (change: () => void): Promise<void> => {
+  await act(async () => {
+    change()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+const renderHarness = (): Promise<void> => settle(() => root.render(<Harness />))
+
 const button = (name: string): HTMLButtonElement =>
   [...host.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === name || b.textContent?.includes(name))!
 
 it('lists the notes and PDFs and opens the one picked beside the page', async () => {
-  await act(async () => root.render(<Harness />))
+  await renderHarness()
   expect(host.textContent).toContain('the open page')
   expect(host.textContent).toContain('Cells')
   expect(host.textContent).toContain('Lecture 3')
 
-  await act(async () => button('Cells').click())
+  act(() => button('Cells').click())
   expect(host.textContent).toContain('showing pdf Biology/Cells.pdf')
   expect(host.textContent).toContain('the open page')
 
-  await act(async () => button('Open something else').click())
-  await act(async () => button('Lecture 3').click())
+  await settle(() => button('Open something else').click())
+  act(() => button('Lecture 3').click())
   expect(host.textContent).toContain('showing note Biology/Lecture 3.md')
 })
 
 it('filters the list by what is typed', async () => {
-  await act(async () => root.render(<Harness />))
+  await renderHarness()
   const input = host.querySelector('input')!
-  await act(async () => {
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-    setValue.call(input, 'lecture')
+  act(() => {
+    Reflect.set(Object.getPrototypeOf(input) as object, 'value', 'lecture', input)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   expect(host.textContent).toContain('Lecture 3')
@@ -65,11 +73,11 @@ it('filters the list by what is typed', async () => {
 })
 
 it('swaps sides, remembers it, and closes', async () => {
-  await act(async () => root.render(<Harness />))
-  await act(async () => button('Swap sides').click())
+  await renderHarness()
+  act(() => button('Swap sides').click())
   expect(JSON.parse(localStorage.getItem('brainspace.splitLayout')!)).toMatchObject({ side: 'left' })
 
-  await act(async () => button('Close split view').click())
+  act(() => button('Close split view').click())
   expect(host.querySelector('[aria-label="Split view"]')).toBeNull()
   expect(host.textContent).toContain('the open page')
 })
