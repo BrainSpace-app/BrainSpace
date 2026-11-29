@@ -57,6 +57,7 @@ export function Sidebar({
   onOpenNote,
   activePdf = null,
   onOpenPdf,
+  onOpenBeside,
   activeFolder,
   onOpenFolder,
   spaceFolders,
@@ -103,6 +104,8 @@ export function Sidebar({
   onOpenNote: (path: string, line?: number) => void
   activePdf?: string | null
   onOpenPdf?: (path: string, page?: number, annotationId?: string | null) => void
+  /** Opens a note or PDF in the split view, next to the page that is open. */
+  onOpenBeside?: (pane: { page: 'note' | 'pdf'; path: string }) => void
   /** The folder whose page is open. */
   activeFolder: string | null
   onOpenFolder: (path: string) => void
@@ -616,6 +619,7 @@ export function Sidebar({
             onOpenDeck={onOpen}
             onOpenNote={onOpenNote}
             onOpenPdf={onOpenPdf}
+            onOpenBeside={onOpenBeside}
             activeFolder={activeFolder}
             onOpenFolder={onOpenFolder}
             spaceFolders={spaceFolders}
