@@ -81,7 +81,7 @@
 .table { margin: 0.4rem 0; cursor: text; }
 .table table { margin: 0; }
 
-.highlight { border-radius: 0.2em; background: color-mix(in srgb, var(--pdf-ink-yellow) 40%, transparent); }
+.highlight { border-radius: 0.2em; background: var(--highlight); }
 
 .callout {
   --callout: var(--accent);
