@@ -327,7 +327,7 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
         }
         case 'Blockquote': {
           const first = state.doc.lineAt(node.from)
-          const callout = calloutOf(first.text)
+          const callout = calloutOf(state.sliceDoc(node.from, first.to))
           if (!callout) {
             lines(node.from, node.to, Decoration.line({ class: styles.quote }))
             return
@@ -338,7 +338,7 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           if (last.number > first.number) lines(state.doc.line(first.number + 1).from, last.to, Decoration.line({ class: styles.callout, attributes: tone }))
           decorations.push(Decoration.line({ class: styles.calloutEnd }).range(last.from))
           if (!onCaretLine(first.from)) {
-            decorations.push(Decoration.replace({ widget: new CalloutTitle(callout) }).range(first.from + callout.markFrom, first.from + callout.markTo))
+            decorations.push(Decoration.replace({ widget: new CalloutTitle(callout) }).range(node.from + callout.markFrom, node.from + callout.markTo))
           }
           return
         }

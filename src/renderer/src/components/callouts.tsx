@@ -37,14 +37,15 @@ const KINDS: Record<string, Kind> = {
 
 export type Callout = Kind & {
   name: string
-  /** Where `[!type]` and the space after it sit in the line. */
+  /** Where `[!type]` and the spaces around it sit, from the quote's `>`. */
   markFrom: number
   markTo: number
   hasTitle: boolean
 }
 
-export function calloutOf(line: string): Callout | null {
-  const match = /^(\s*>\s*)(\[!([^\]\s]+)\][+-]?\s*)(.*)$/.exec(line)
+/** `quote` starts at the quote's own `>`, which may follow a list mark or an outer quote. */
+export function calloutOf(quote: string): Callout | null {
+  const match = /^(> ?)(\s*\[!([\w-]+)\][+-]?(?:\s+|$))(.*)$/.exec(quote)
   if (!match) return null
   const name = match[3].toLowerCase()
   return {

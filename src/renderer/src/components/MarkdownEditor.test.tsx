@@ -250,3 +250,18 @@ it('closes a code block with three backticks', async () => {
   type(view, '`')
   expect(view.state.doc.toString()).toBe('```\ncode\n```')
 })
+
+
+it('takes only [!type] followed by a space or the line end as a callout', async () => {
+  show('> [!note](https://x.org)\n\n> [!note]Title\n\n> [!a*b*] odd')
+  await act(async () => {})
+  expect(host.querySelectorAll('[data-tone]')).toHaveLength(0)
+})
+
+
+it('finds callouts inside lists and quotes, and hides all spaces before the type', async () => {
+  show('- > [!warning]\n\n> > [!tip] Inner\n\n>   [!bug] Spaced')
+  await act(async () => {})
+  expect([...host.querySelectorAll('[data-tone]')].map((line) => line.getAttribute('data-tone'))).toEqual(['hard', 'good', 'again'])
+  expect(shown()[4]).toBe('Spaced')
+})
