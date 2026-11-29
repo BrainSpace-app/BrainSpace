@@ -2,15 +2,13 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode
 import { ArrowLeftRightIcon, FileTextIcon, ListIcon, PresentationIcon, XIcon } from 'lucide-react'
 import { allNotes, noteName, parentPath } from '../../../shared/notes'
 import { pdfName } from '../../../shared/pdfs'
-import { DEFAULT_SHARE, clampShare, loadSplitLayout, saveSplitLayout, type SplitLayout, type SplitPane } from '../splitView'
+import { DEFAULT_SHARE, clampShare, loadSplitLayout, saveSplitLayout, type OpenPane, type SplitLayout, type SplitPane } from '../splitView'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
 import styles from '../css/SplitView.module.css'
 
-type Openable = Exclude<SplitPane, { page: 'choose' }>
-
 const fileName = (path: string): string => path.split('/').at(-1) ?? path
-const titleOf = (pane: Openable): string => (pane.page === 'note' ? noteName(fileName(pane.path)) : pdfName(fileName(pane.path)))
+const titleOf = (pane: OpenPane): string => (pane.page === 'note' ? noteName(fileName(pane.path)) : pdfName(fileName(pane.path)))
 
 /**
  * The main area, and next to it a second pane with a note or a PDF: slides on one side and notes on the other,
@@ -26,7 +24,7 @@ export function SplitView({
   pane: SplitPane | null
   onChange: (pane: SplitPane) => void
   onClose: () => void
-  renderPage: (pane: Openable) => ReactNode
+  renderPage: (pane: OpenPane) => ReactNode
   /** The main area. */
   children: ReactNode
 }) {
@@ -144,8 +142,8 @@ export function SplitView({
 }
 
 /** The notes and PDFs to open in the split view, filtered by what is typed. */
-function SplitPicker({ onPick }: { onPick: (pane: Openable) => void }) {
-  const [items, setItems] = useState<Openable[] | null>(null)
+function SplitPicker({ onPick }: { onPick: (pane: OpenPane) => void }) {
+  const [items, setItems] = useState<OpenPane[] | null>(null)
   const [query, setQuery] = useState('')
 
   useEffect(() => {
@@ -153,8 +151,8 @@ function SplitPicker({ onPick }: { onPick: (pane: Openable) => void }) {
     void Promise.all([window.api.noteTree(), window.api.pdfList('')]).then(
       ([tree, pdfs]) => {
         if (!live) return
-        const notes = allNotes(tree).map((n): Openable => ({ page: 'note', path: n.path }))
-        setItems([...pdfs.map((p): Openable => ({ page: 'pdf', path: p.path })), ...notes])
+        const notes = allNotes(tree).map((n): OpenPane => ({ page: 'note', path: n.path }))
+        setItems([...pdfs.map((p): OpenPane => ({ page: 'pdf', path: p.path })), ...notes])
       },
       () => live && setItems([])
     )

@@ -1,7 +1,10 @@
 import { isWithin, movedPath } from '../../shared/notes'
 
 /** What the second pane of the split view shows: a note, a PDF, or the list to pick one from. */
-export type SplitPane = { page: 'note'; path: string } | { page: 'pdf'; path: string } | { page: 'choose' }
+export type SplitPane = OpenPane | { page: 'choose' }
+
+/** A note or a PDF open in the split view. */
+export type OpenPane = { page: 'note'; path: string } | { page: 'pdf'; path: string }
 
 /** Which side of the window the second pane is on. */
 export type SplitSide = 'left' | 'right'

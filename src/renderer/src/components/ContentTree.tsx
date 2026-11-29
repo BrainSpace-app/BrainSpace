@@ -5,6 +5,7 @@ import { contentTree, decksBelow, type ContentNode, type TreeFile } from '../../
 import { isWithin, movedPath, parentPath, type NoteEntry } from '../../../shared/notes'
 import type { PdfFile } from '../../../shared/pdfs'
 import { displayPath } from '../decks'
+import type { OpenPane } from '../splitView'
 import {
   extractDroppedItems,
   getActiveCarried,
@@ -122,7 +123,7 @@ export function ContentTree({
   onOpenNote: (path: string) => void
   onOpenPdf?: (path: string) => void
   /** Opens a note or PDF in the split view, next to the page that is open. */
-  onOpenBeside?: (pane: { page: 'note' | 'pdf'; path: string }) => void
+  onOpenBeside?: (pane: OpenPane) => void
   /** Opens the page that lists everything in a folder. */
   onOpenFolder?: (path: string) => void
   /** A note or folder got a new path (renamed, moved), or none (moved to the Trash). */
@@ -389,7 +390,7 @@ export function ContentTree({
           })
       ])
 
-  const besideItem = (page: 'note' | 'pdf', path: string): MenuItem[] =>
+  const besideItem = (page: OpenPane['page'], path: string): MenuItem[] =>
     onOpenBeside ? [['Open in split view', () => onOpenBeside({ page, path })]] : []
 
   const menu = (node: ContentNode): MenuItem[] => {
