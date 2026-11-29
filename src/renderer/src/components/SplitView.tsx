@@ -160,9 +160,9 @@ export function SplitView({
   }
 
   const release = (e: PointerEvent<HTMLDivElement>): void => {
+    document.documentElement.classList.remove('resizing')
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
     e.currentTarget.releasePointerCapture(e.pointerId)
-    document.documentElement.classList.remove('resizing')
     cancelAnimationFrame(frame.current)
     frame.current = 0
     commit(latest.current)
@@ -211,6 +211,7 @@ export function SplitView({
             onPointerMove={resize}
             onPointerUp={release}
             onPointerCancel={release}
+            onLostPointerCapture={() => document.documentElement.classList.remove('resizing')}
             onDoubleClick={() => commit({ ...layout, share: DEFAULT_SHARE })}
             onKeyDown={(e) => {
               const step = e.key === towardPane ? 0.05 : e.key === awayFromPane ? -0.05 : 0
