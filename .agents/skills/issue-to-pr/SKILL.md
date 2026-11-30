@@ -62,8 +62,13 @@ Find the code involved before changing anything. Read the surrounding tests and 
 - **Bug:** write a test that fails because of the bug and run it to see it fail. If a test cannot cover it (pure UI,
   platform-specific), write down how you reproduced it instead.
 - **Feature request:** plan the smallest change that meets every acceptance criterion and fits how similar features
-  already work in the app. For a larger feature, write a short plan (files to touch, data or format changes, new UI)
-  and show it before you implement. Write tests that express the acceptance criteria.
+  already work in the app. Write tests that express the acceptance criteria.
+  - A small feature (one place in the code, no new UI, no change to data or file formats) needs no spec: list the
+    acceptance criteria in the pull request.
+  - A larger feature gets a spec. Follow steps 1 and 2 of the `write-spec` skill
+    (`.agents/skills/write-spec/SKILL.md`), link the issue in its Goal, and show the spec to the user. Implement only
+    after they agree, and commit the spec as the first commit of the branch (`docs(specs): add the <feature> spec`).
+  - A request for a new plug-in follows the `create-plugin` skill (`.agents/skills/create-plugin/SKILL.md`).
 
 ## 4. Make the change
 
@@ -122,7 +127,8 @@ Closes #<number>
 
 ## Change
 
-<How the change solves it, and any assumptions you made. For a feature, how each acceptance criterion is met.>
+<How the change solves it, and any assumptions you made. For a feature, how each acceptance criterion is met, and
+the path of the spec if there is one.>
 
 - [x] A change to a feature updates its page in `docs/help/` (the in-app help).
 
