@@ -10,7 +10,9 @@ Skills for every agent live in `.agents/skills/<name>/SKILL.md`. If your harness
 example Claude Code, which looks in `.claude/skills/`), read the matching `SKILL.md` and follow it when a task fits
 its description:
 
+- `create-plugin`: scaffold a new plug-in in `plugins/<id>`.
 - `issue-to-pr`: turn a GitHub issue (bug or feature request) into a draft pull request.
+- `write-spec`: turn a feature idea into `specs/<name>.md`.
 
 - `pnpm typecheck`, `pnpm lint` and `pnpm test` must pass before you finish a change. CI runs all three.
 - The tests run in Node (Vitest): modules they import must not import `electrobun/main`.
