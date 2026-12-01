@@ -20,6 +20,7 @@ import { PluginQuestion, cardTypeOf } from '../plugins/PluginQuestion'
 import { useContributions } from '../plugins/registry'
 import { reportPartError } from '../plugins/report'
 import { errorMessage, formatIn, tellPlugins, type Notify } from '../util'
+import { noteName } from '../../../shared/notes'
 
 // loaded with the first card that is asked as one of its other types
 const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
@@ -33,6 +34,7 @@ const BUTTONS: { rating: Rating; label: string }[] = [
 
 export function Study({
   deckId,
+  folder,
   deckName,
   decks,
   onDone,
@@ -41,6 +43,8 @@ export function Study({
 }: {
   /** One deck, or the decks of a folder or a space together. */
   deckId: number | readonly number[]
+  /** The folder or space the decks are studied from; its daily limits apply. */
+  folder?: string
   deckName: string
   decks: DeckInfo[]
   onDone: () => void
@@ -85,7 +89,7 @@ export function Study({
   }, [scope])
 
   const load = useCallback(async () => {
-    setSession(await window.api.study(JSON.parse(scope) as number | number[]))
+    setSession(await window.api.study(JSON.parse(scope) as number | number[], folder))
     // a new attempt, also when the same card comes again the same way: its question starts empty
     setAttempt((n) => n + 1)
     setRevealed(false)
@@ -94,7 +98,7 @@ export function Study({
     judgement.current++
     early.current.clear()
     clearTimeout(draftTimer.current)
-  }, [scope])
+  }, [scope, folder])
 
   useEffect(() => {
     load().catch((e) => notify(errorMessage(e), 'error'))
@@ -337,6 +341,11 @@ export function Study({
         <div>
           <h1>{deckName}</h1>
           <CountChips counts={counts} active={item?.queue} />
+          {!!session.limitedBy?.length && (
+            <p className="muted small">
+              Held back today by the daily limits of {session.limitedBy.map((path) => `“${noteName(path.split('/').at(-1)!)}”`).join(' and ')}
+            </p>
+          )}
         </div>
         <div className="row-actions">
           <StudyTimer />

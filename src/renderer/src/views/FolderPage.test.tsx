@@ -47,6 +47,7 @@ beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
     pdfList: () => Promise.resolve([]),
+    getFolderOptions: () => Promise.resolve({ newPerDay: null, reviewsPerDay: null }),
     noteTree: () => Promise.resolve(notes),
     readNote: () => Promise.resolve('# Nouns'),
     createNote: (folder: string, name: string) => Promise.resolve(`${folder}/${name}.md`),
@@ -1124,3 +1125,47 @@ describe('stat and action modules', () => {
   })
 })
 
+
+describe('daily limits of a folder', () => {
+  const settle = () =>
+    act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    })
+  const button = (text: string): HTMLButtonElement => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!
+
+  it('shows the limits that are set, and nothing for a folder without', async () => {
+    await show('Spanish')
+    expect(host.querySelector('.dash-title')?.textContent).not.toContain('limit')
+    Object.assign((window as unknown as { api: object }).api, { getFolderOptions: () => Promise.resolve({ newPerDay: 10, reviewsPerDay: null }) })
+    await show('Spanish/Week 1')
+    await settle()
+    expect(host.querySelector('.dash-title')?.textContent).toContain('limit 10 new a day')
+  })
+
+  it('opens the limits, saves what was typed and empties a field for no limit', async () => {
+    const setFolderOptions = vi.fn(() => Promise.resolve())
+    Object.assign((window as unknown as { api: object }).api, {
+      getFolderOptions: () => Promise.resolve({ newPerDay: 5, reviewsPerDay: null }),
+      setFolderOptions
+    })
+    await show('Spanish')
+    act(() => button('Daily limits').click())
+    await settle()
+    const [fresh, reviews] = [...document.querySelectorAll<HTMLInputElement>('.modal input[type="number"]')]
+    expect([fresh.value, reviews.value]).toEqual(['5', ''])
+
+    const type = (input: HTMLInputElement, value: string): void => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      act(() => {
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    type(fresh, '')
+    type(reviews, '40')
+    await act(async () => {
+      button('Save').click()
+      await Promise.resolve()
+    })
+    expect(setFolderOptions).toHaveBeenCalledWith('Spanish', { newPerDay: null, reviewsPerDay: 40 })
+  })
+})
