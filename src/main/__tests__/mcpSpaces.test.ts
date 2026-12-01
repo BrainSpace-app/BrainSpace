@@ -66,9 +66,11 @@ it('builds groups and modules: add, change, move and remove', () => {
   notes.createFolder('', 'Math')
   notes.createNote('Math', 'Intro')
   call('create_space', { path: 'Math', empty: true })
-  call('add_space_group', { path: 'Math', title: 'Reading' })
+  const { group_id } = call('add_space_group', { path: 'Math', title: 'Reading' })
   const group = groupsOf('Math')[0]
-  call('add_space_module', { path: 'Math', group_id: group.id, module: { kind: 'note', path: 'Math/Intro.md' } })
+  expect(group_id).toBe(group.id)
+  const { module_id } = call('add_space_module', { path: 'Math', group_id: group.id, module: { kind: 'note', path: 'Math/Intro' } })
+  expect(groupsOf('Math')[0].modules[0]).toMatchObject({ id: module_id, path: 'Math/Intro.md' })
   call('add_space_module', { path: 'Math', group_id: group.id, module: { kind: 'todo', title: 'Do', items: [{ text: 'a' }] }, width: 3 })
   call('add_space_module', { path: 'Math', group_title: 'Thoughts', module: { kind: 'text', html: '<p>hi</p>' } })
   expect(groupsOf('Math').map((g) => g.modules.length)).toEqual([2, 1])
@@ -125,6 +127,18 @@ it('reads, writes and creates notes', () => {
   expect(call('write_note', { path: 'Math/Intro.md', text: '# Hello' })).toEqual({ path: 'Math/Intro.md', written: true })
   expect(call('read_note', { path: 'Math/Intro.md' })).toEqual({ path: 'Math/Intro.md', text: '# Hello' })
   expect(JSON.stringify(call('list_notes'))).toContain('Intro')
+})
+
+it('finds a note by its path without ".md", and says when nothing is there', () => {
+  call('create_note', { folder: '', name: 'Intro', text: '# Hi' })
+  expect(call('read_note', { path: 'Intro' })).toEqual({ path: 'Intro.md', text: '# Hi' })
+  expect(call('write_note', { path: 'Intro', text: '# Hello' })).toEqual({ path: 'Intro.md', written: true })
+  expect(call('rename_item', { path: 'Intro', name: 'Start' })).toEqual({ path: 'Start.md' })
+  call('create_folder', { parent: '', name: 'Math' })
+  expect(call('move_item', { path: 'Start', folder: 'Math' })).toEqual({ path: 'Math/Start.md' })
+  call('delete_item', { path: 'Math/Start' })
+  expect(trashed).toEqual([notes.absolute('Math/Start.md')])
+  expect(() => call('read_note', { path: 'Nope' })).toThrow('no note, file or folder "Nope"')
 })
 
 it('copies files from this computer into a folder and shows them in its space', () => {
