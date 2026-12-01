@@ -34,7 +34,9 @@ Write plain, short sentences, like the existing docs.
 
 ## 3. Hand off
 
-Commit it (`docs(specs): add the <feature> spec`) only if the user asks. Tell them how to run it:
+When the `issue-to-pr` skill asked for the spec, return to it; it commits the spec and implements it.
+
+Otherwise, commit it (`docs(specs): add the <feature> spec`) only if the user asks. Tell them how to run it:
 
 ```sh
 claude --bg "/spec-to-pr specs/<feature-name>.md"

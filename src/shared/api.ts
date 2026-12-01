@@ -103,6 +103,8 @@ export interface CardRecord extends CardView {
   deckName: string
   tags: string
   suspended: boolean
+  /** Marked by the learner to come back to; does not change the schedule. */
+  bookmarked: boolean
   kind: CardKind
   /** Epoch ms. */
   due: number
@@ -213,6 +215,7 @@ export interface CardInput {
 
 export interface StudyItem {
   card: CardView
+  bookmarked: boolean
   /** Next interval for each button, e.g. "10m", "1d". Order: Again, Hard, Good, Easy. */
   intervals: [string, string, string, string]
   /** Which of the three counts the card is from. */
@@ -436,6 +439,7 @@ export interface BrainSpaceApi {
   // These return a token for `undoChange`.
   deleteCards(ids: number[]): Promise<number>
   setSuspended(ids: number[], suspended: boolean): Promise<number>
+  setBookmarked(ids: number[], bookmarked: boolean): Promise<number>
   /** Make a card new again; its review history is kept. */
   resetCards(ids: number[]): Promise<number>
   moveCards(ids: number[], deckId: number): Promise<number>

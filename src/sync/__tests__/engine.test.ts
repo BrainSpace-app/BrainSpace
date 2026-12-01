@@ -655,6 +655,25 @@ describe('entries from other devices', () => {
     expect(cards(b)[0]).toMatchObject({ kind: 'review', reps: 1 })
     expect(b.service.getCard(cardId(b, 'DNA')).suspended).toBe(false)
   })
+
+  it('sends bookmarks and taking them off, and keeps them when a device that does not know them sends progress', async () => {
+    const [a, b] = await pair()
+    now += MIN
+    a.service.setBookmarked([cardId(a, 'DNA')], true)
+    await settle(a, b)
+    expect(b.service.getCard(cardId(b, 'DNA')).bookmarked).toBe(true)
+
+    now += MIN
+    const older = { state: JSON.stringify({ kind: 'new', position: 0 }), due: now, reps: 0, lastReview: null, suspended: true, resetAfter: null, at: now }
+    inject((doc) => doc.getMap('progress').set(`${uidOf(a, 'DNA')}/x`, older))
+    await settle(a, b)
+    expect(b.service.getCard(cardId(b, 'DNA'))).toMatchObject({ suspended: true, bookmarked: true })
+
+    now += MIN
+    b.service.setBookmarked([cardId(b, 'DNA')], false)
+    await settle(a, b)
+    expect(a.service.getCard(cardId(a, 'DNA')).bookmarked).toBe(false)
+  })
 })
 
 describe('what cannot be used', () => {

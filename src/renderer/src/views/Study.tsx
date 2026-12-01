@@ -1,8 +1,13 @@
 import { CardContent } from '../components/CardContent'
+import { CardEditor } from '../components/Cards'
+import { Bookmark } from 'lucide-react'
+import { BookmarkMark } from '../components/Bookmark'
+import bookmarkStyles from '../css/Bookmarks.module.css'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import type { StudySession } from '../../../shared/api'
+import type { CardRecord, DeckInfo, StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
+import { StudyTimer } from '../components/StudyTimer'
 import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
@@ -29,6 +34,7 @@ const BUTTONS: { rating: Rating; label: string }[] = [
 export function Study({
   deckId,
   deckName,
+  decks,
   onDone,
   onChanged,
   notify
@@ -36,6 +42,7 @@ export function Study({
   /** One deck, or the decks of a folder or a space together. */
   deckId: number | readonly number[]
   deckName: string
+  decks: DeckInfo[]
   onDone: () => void
   /** Called after cards were answered so deck counts can be refreshed. */
   onChanged: () => void
@@ -46,6 +53,7 @@ export function Study({
   /** A card asked as a variant: what checking the answer said; null before checking, or while AI judges. */
   const [result, setResult] = useState<CheckResult | null>(null)
   const [judging, setJudging] = useState(false)
+  const [editing, setEditing] = useState<CardRecord | null>(null)
   /** Counts the cards shown, so a card asked again right away gets a fresh question. */
   const [attempt, setAttempt] = useState(0)
   /** Checks the variant's answer, for Enter. */
@@ -192,8 +200,8 @@ export function Study({
   useEffect(() => {
     shownAt.current = Date.now()
   }, [item?.card.id])
-  /** What Undo takes back: answers, and suspending a card, latest first. */
-  const done = useRef<({ kind: 'answer' } | { kind: 'suspend'; token: number })[]>([])
+  /** What Undo takes back: answers, and changes to a card (suspending, bookmarking), latest first. */
+  const done = useRef<({ kind: 'answer' } | { kind: 'change'; token: number; undone: string })[]>([])
   const answer = (rating: Rating): void => {
     if (!item) return
     void act(async () => {
@@ -208,10 +216,10 @@ export function Study({
   }
   const undo = (): void => {
     void act(async () => {
-      for (let last = done.current.pop(); last?.kind === 'suspend'; last = done.current.pop()) {
+      for (let last = done.current.pop(); last?.kind === 'change'; last = done.current.pop()) {
         try {
           await window.api.undoChange(last.token)
-          notify('Card unsuspended')
+          notify(last.undone)
           return
         } catch {
           // already undone from the toast: take back what came before
@@ -228,7 +236,7 @@ export function Study({
       changeCards(
         async () => {
           const token = await window.api.setSuspended([item.card.id], true)
-          done.current.push({ kind: 'suspend', token })
+          done.current.push({ kind: 'change', token, undone: 'Card unsuspended' })
           return token
         },
         'Card suspended: it no longer comes up until you unsuspend it',
@@ -239,6 +247,37 @@ export function Study({
         }
       )
     )
+  }
+
+  /** Marks the card to come back to, or takes the mark off. The card stays as it is, answer and all. */
+  const toggleBookmark = (): void => {
+    if (!item || busy.current) return
+    const { id } = item.card
+    const bookmarked = !item.bookmarked
+    const show = (value: boolean): void =>
+      setSession((s) => (s?.item?.card.id === id ? { ...s, item: { ...s.item, bookmarked: value } } : s))
+    const showCurrent = async (): Promise<void> => show((await window.api.getCard(id)).bookmarked)
+    busy.current = true
+    changeCards(
+      async () => {
+        const token = await window.api.setBookmarked([id], bookmarked)
+        done.current.push({ kind: 'change', token, undone: bookmarked ? 'Bookmark removed' : 'Bookmark restored' })
+        show(bookmarked)
+        return token
+      },
+      bookmarked ? 'Card bookmarked' : 'Bookmark removed',
+      notify,
+      showCurrent
+    )
+      .catch((e) => notify(errorMessage(e), 'error'))
+      .finally(() => {
+        busy.current = false
+      })
+  }
+
+  const edit = (): void => {
+    if (!item) return
+    window.api.getCard(item.card.id).then(setEditing, (e) => notify(errorMessage(e), 'error'))
   }
 
   useEffect(() => {
@@ -254,6 +293,8 @@ export function Study({
       if (e.key === 'Escape') return onDone()
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
+      if (e.key === 'e') return edit()
+      if (e.key === 'm') return toggleBookmark()
       // handled, also for WebKit: it would scroll, or beep when there is nothing to scroll
       // and kept from the row or button that still has the focus from a click (a folder in the sidebar), which would
       // open itself on the same key
@@ -298,10 +339,26 @@ export function Study({
           <CountChips counts={counts} active={item?.queue} />
         </div>
         <div className="row-actions">
+          <StudyTimer />
           <button onClick={undo} title="Undo last answer (Z)">Undo</button>
           {item && (
             <button onClick={suspend} title="Take this card out of studying (its progress is kept); Undo (Z) or the deck's card list brings it back">
               Suspend
+            </button>
+          )}
+          {item && (
+            <button
+              onClick={toggleBookmark}
+              className={`with-icon ${item.bookmarked ? bookmarkStyles.on : ''}`}
+              aria-pressed={item.bookmarked}
+              title={item.bookmarked ? 'Remove the bookmark from this card (M)' : 'Bookmark this card to find it again (M)'}
+            >
+              <Bookmark /> {item.bookmarked ? 'Bookmarked' : 'Bookmark'}
+            </button>
+          )}
+          {item && (
+            <button onClick={edit} title="Edit this card (E)">
+              Edit
             </button>
           )}
           <button onClick={onDone} title="Stop studying and go back to the deck (Esc)">
@@ -317,6 +374,7 @@ export function Study({
       {item ? (
         <>
           <div className="flashcard">
+            {item.bookmarked && <BookmarkMark className={bookmarkStyles.corner} />}
             {shown ? (
               <>
                 <Suspense fallback={null}>
@@ -425,6 +483,19 @@ export function Study({
             Back to deck
           </button>
         </div>
+      )}
+      {editing && (
+        <CardEditor
+          card={editing}
+          decks={decks}
+          notify={notify}
+          onClose={() => setEditing(null)}
+          onChanged={async () => {
+            setEditing(null)
+            await load()
+            onChanged()
+          }}
+        />
       )}
     </div>
   )

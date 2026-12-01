@@ -42,6 +42,7 @@ const card: CardRecord = {
   deckName: 'Biology',
   tags: '',
   suspended: false,
+  bookmarked: false,
   kind: 'new',
   due: 0,
   reps: 0,

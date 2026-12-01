@@ -11,7 +11,10 @@ import { setPluginInfos } from './info'
 import { registrationsFor, registry } from './registry'
 
 // DOMPurify does not parse correctly in happy-dom
-vi.mock('dompurify', () => ({ default: { addHook: () => {}, sanitize: (html: string) => html } }))
+vi.mock('dompurify', () => {
+  const purifier = { addHook: () => {}, sanitize: (html: string) => html }
+  return { default: Object.assign(() => purifier, purifier) }
+})
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -28,6 +31,7 @@ const register = (type: Partial<PluginCardType> & { id: string }, declared = DEC
 const session = (presentation: unknown): StudySession => ({
   item: {
     card: { id: 7, front: '<p>Front</p>', back: '<p>The back</p>' },
+    bookmarked: false,
     intervals: ['1m', '10m', '1d', '3d'],
     queue: 'new',
     presentation: presentation as never
@@ -46,7 +50,7 @@ const click = (label: RegExp | string): void => {
 
 async function study(presentation: unknown): Promise<void> {
   api.study.mockResolvedValue(session(presentation))
-  await act(() => Promise.resolve(root.render(<Study deckId={1} deckName="Deck" onDone={() => {}} onChanged={() => {}} notify={() => {}} />)))
+  await act(() => Promise.resolve(root.render(<Study deckId={1} deckName="Deck" decks={[]} onDone={() => {}} onChanged={() => {}} notify={() => {}} />)))
   await act(() => Promise.resolve())
 }
 

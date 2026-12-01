@@ -65,6 +65,7 @@ import { plural, type Notify } from '../util'
 import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
 import { CardList } from './Cards'
+import { BookmarkFilter } from './Bookmark'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
 import { FieldInput } from './FieldInput'
@@ -160,6 +161,7 @@ function DeckCards({ deck, decks, version, notify, onChanged }: { deck: DeckInfo
   return (
     <div className={styles.deckCards}>
       <div className={styles.deckCardsHead}>
+        <BookmarkFilter query={query} onChange={setQuery} />
         <Input type="search" value={query} placeholder="Filter front, back or tags" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
         <span className="muted small">{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
       </div>

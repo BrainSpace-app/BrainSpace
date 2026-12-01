@@ -177,7 +177,7 @@ the app with `backend.host('invoke', 'cards:get', id)` and the like.
 
 | Point | Sent when | Payload |
 | --- | --- | --- |
-| `cards.changed` | a call of the app's card API succeeded (from the window or from a plug-in) | `{ kind, cardIds, deckId?, source? }`; `kind` is `added`, `updated`, `deleted`, `moved`, `suspended`, `reset` or `variants`; `deckId` is there for `added`, `updated` and `moved` |
+| `cards.changed` | a call of the app's card API succeeded (from the window or from a plug-in) | `{ kind, cardIds, deckId?, source? }`; `kind` is `added`, `updated`, `deleted`, `moved`, `suspended`, `bookmarked`, `reset` or `variants`; `deckId` is there for `added`, `updated` and `moved` |
 | `decks.changed` | a call of the app's deck API succeeded | `{ kind, deckId, source? }`; `kind` is `created`, `renamed`, `moved`, `deleted`, `options`, `look` or `forgotten` |
 | `app.ready` | the plug-in passed its checks and is running; sent to that plug-in only | `{ reason }`: `start` (the app started), `install` (installed or updated), `enable` (the user switched it on), `reload` (reloaded, or back after a plug-in it requires came back) |
 | `deck.opened` | the window opened a deck's page | `{ deckId }`, `null` for All decks |

@@ -69,6 +69,7 @@ export const api: BrainSpaceApi = {
   updateCard: call('cards:update'),
   deleteCards: call('cards:delete'),
   setSuspended: call('cards:suspend'),
+  setBookmarked: call('cards:bookmark'),
   resetCards: call('cards:reset'),
   moveCards: call('cards:move'),
   forgetDeck: call('decks:forget'),

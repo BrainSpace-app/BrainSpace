@@ -239,6 +239,96 @@ describe('cards', () => {
   })
 })
 
+describe('bookmarks', () => {
+  it('bookmarks and un-bookmarks cards, several at once, without touching their schedule', () => {
+    const a = add('a')
+    const b = add('b')
+    service.answer(a.id, 3)
+    const before = service.getCard(a.id)
+    expect(before.bookmarked).toBe(false)
+
+    service.setBookmarked([a.id, b.id], true)
+    expect(service.getCard(a.id)).toEqual({ ...before, bookmarked: true })
+    expect(service.getCard(b.id).bookmarked).toBe(true)
+
+    service.setBookmarked([a.id], false)
+    expect(service.getCard(a.id)).toEqual(before)
+    expect(service.getCard(b.id).bookmarked).toBe(true)
+  })
+
+  it('finds bookmarked cards with the term is:bookmarked, alone or with text, in a deck or in all', () => {
+    const sub = service.createDeck('Sub')
+    const a = add('apple', 'fruit')
+    const b = add('apricot', 'fruit', sub.id)
+    add('banana', 'fruit')
+    service.setBookmarked([a.id, b.id], true)
+
+    const fronts = (query: string, deckId: number | null = null) => service.searchCards(query, deckId).map((c) => c.front).sort()
+    expect(fronts('is:bookmarked')).toEqual(['apple', 'apricot'])
+    expect(fronts('IS:BOOKMARKED fruit')).toEqual(['apple', 'apricot'])
+    expect(fronts('apple is:bookmarked')).toEqual(['apple'])
+    expect(fronts('banana is:bookmarked')).toEqual([])
+    expect(fronts('is:bookmarked', sub.id)).toEqual(['apricot'])
+    expect(fronts('fruit')).toEqual(['apple', 'apricot', 'banana'])
+    expect(fronts('is:bookmarkedish')).toEqual([])
+  })
+
+  it('shows the bookmark in the study session, on the answer and the question alike', () => {
+    const card = add('a')
+    expect(service.study(1).item).toMatchObject({ card: { id: card.id }, bookmarked: false })
+    service.setBookmarked([card.id], true)
+    expect(service.study(1).item).toMatchObject({ card: { id: card.id }, bookmarked: true })
+  })
+
+  it('undoes bookmarking and un-bookmarking, several cards at once', () => {
+    const a = add('a')
+    const b = add('b')
+    const marked = service.setBookmarked([a.id, b.id], true)
+    service.undoChange(marked)
+    expect(service.searchCards('is:bookmarked', null)).toHaveLength(0)
+
+    service.setBookmarked([a.id, b.id], true)
+    const unmarked = service.setBookmarked([a.id, b.id], false)
+    expect(service.searchCards('is:bookmarked', null)).toHaveLength(0)
+    service.undoChange(unmarked)
+    expect(service.searchCards('is:bookmarked', null)).toHaveLength(2)
+  })
+
+  it('undoes only the bookmark, keeping answers and edits made since', () => {
+    const card = add('Q', 'A')
+    const token = service.setBookmarked([card.id], true)
+    service.answer(card.id, 3)
+    service.updateCard(card.id, { deckId: 1, front: 'Q edited', back: 'A', tags: '' })
+    const changed = service.getCard(card.id)
+    service.undoChange(token)
+    expect(service.getCard(card.id)).toEqual({ ...changed, bookmarked: false })
+  })
+
+  it('keeps the bookmark when a deleted card is brought back', () => {
+    const card = add('a')
+    service.setBookmarked([card.id], true)
+    service.undoChange(service.deleteCards([card.id]))
+    expect(service.getCard(card.id).bookmarked).toBe(true)
+  })
+
+  it('keeps the bookmarks of a deleted deck that is brought back', () => {
+    const deck = service.createDeck('Temp')
+    const card = add('a', 'x', deck.id)
+    service.setBookmarked([card.id], true)
+    service.undoChange(service.deleteDeck(deck.id))
+    expect(service.searchCards('is:bookmarked', null)).toHaveLength(1)
+  })
+
+  it('keeps the bookmark when the card is edited, moved or answered', () => {
+    const card = add('a')
+    service.setBookmarked([card.id], true)
+    service.updateCard(card.id, { deckId: 1, front: 'a', back: 'changed', tags: '' })
+    service.moveCards([card.id], service.createDeck('Other').id)
+    service.answer(card.id, 3)
+    expect(service.getCard(card.id).bookmarked).toBe(true)
+  })
+})
+
 describe('studying', () => {
   it('walks a card through learning to review and schedules it', () => {
     const card = add('Hund', 'dog')
@@ -663,6 +753,19 @@ describe('migration', () => {
     expect(service.heatmap(1).today.count).toBe(1)
   })
 
+  it('adds the bookmark column to a database from before bookmarks, with every card unmarked', () => {
+    const card = add('a')
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec('DROP TRIGGER sync_cards_progress_update; ALTER TABLE cards DROP COLUMN bookmarked')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    expect(service.getCard(card.id).bookmarked).toBe(false)
+    service.setBookmarked([card.id], true)
+    expect(service.searchCards('is:bookmarked', null)).toHaveLength(1)
+  })
+
   it('adds the reset column to a version 12 database from another branch', () => {
     const card = add('a')
     store.close()
@@ -1075,6 +1178,20 @@ describe('review findings of PR #8', () => {
     const restored = service.searchCards('x', null)
     expect(restored).toHaveLength(1)
     expect(service.decks().some((d) => d.id === restored[0].deckId)).toBe(true)
+  })
+
+  it('restores a deleted card into a new deck when no deck is left', () => {
+    const imported = service.createDeck('Imported')
+    const card = add('x', 'y', imported.id)
+    const token = service.deleteCards([card.id])
+    service.deleteDeck(1)
+    // undoing the import that added the deck, which is empty now, leaves no deck at all
+    store.undoImport({ cards: { cards: [], reviews: [] }, decks: [], addedCards: [], addedDecks: [imported.id] })
+    expect(service.decks()).toHaveLength(0)
+    expect(service.undoChange(token).relocated).toBe(1)
+    const restored = service.searchCards('x', null)
+    expect(restored).toHaveLength(1)
+    expect(service.decks().map((d) => d.id)).toEqual([restored[0].deckId])
   })
 
   it('does not relocate cards whose deck still exists', () => {

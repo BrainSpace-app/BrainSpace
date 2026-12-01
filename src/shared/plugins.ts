@@ -496,7 +496,7 @@ export interface AnsweredEvent extends AnswerEvent {
 
 /** `cards.changed`: sent once per change, after it happened. `source` is the plug-in that made it; that plug-in is not told. */
 export interface CardsChangedEvent {
-  kind: 'added' | 'updated' | 'deleted' | 'moved' | 'suspended' | 'reset' | 'variants'
+  kind: 'added' | 'updated' | 'deleted' | 'moved' | 'suspended' | 'bookmarked' | 'reset' | 'variants'
   cardIds: number[]
   deckId?: number
   source?: string

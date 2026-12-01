@@ -704,7 +704,6 @@ table.cards th.col-status { width: 10.6667rem; }
 table.cards th.col-tags { width: 11rem; }
 table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
 table.cards .col-check { width: 2.6667rem; padding-right: 0; }
-table.cards .col-check input { margin: 0; cursor: pointer; }
 table.cards .col-actions { width: 4.6667rem; padding: 0 0.5333rem; }
 .row-buttons { display: flex; gap: 0.1333rem; justify-content: flex-end; opacity: 0; transition: opacity 0.1s; }
 table.cards tr:hover .row-buttons, .row-buttons:focus-within { opacity: 1; }
@@ -1146,3 +1145,16 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 :root[data-linux] { --shadow: 0 1px 0.2rem #0000001f !important; }
 :root[data-linux] .topbar { backdrop-filter: none; background: var(--bg); }
 :root[data-linux] .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }
+/* The same for the big shadows set apart from --shadow, and for the fades of whole layers (the window, a dialog's
+   backdrop) that repaint everything under them on every frame. */
+:root[data-linux] .modal,
+:root[data-linux] .menu,
+:root[data-linux] .tool-panel { box-shadow: var(--shadow); }
+:root[data-linux] .toast { box-shadow: 0 1px 0.4rem #0004; }
+:root[data-linux] .modal-body { will-change: auto; }
+:root[data-linux] .page,
+:root[data-linux] .backdrop,
+:root[data-linux] .context-menu { animation: none; }
+@media (max-width: 1000px) {
+  :root[data-linux] .study-companion { box-shadow: none; border-left: 1px solid var(--border); }
+}

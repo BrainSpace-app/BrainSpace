@@ -84,6 +84,11 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
     cardsChanged('suspended', ids)
     return token
   })
+  handle('cards:bookmark', (ids: number[], bookmarked: boolean) => {
+    const token = service.setBookmarked(ids, bookmarked)
+    cardsChanged('bookmarked', ids)
+    return token
+  })
   handle('cards:reset', (ids: number[]) => {
     const token = service.resetCards(ids)
     cardsChanged('reset', ids)
