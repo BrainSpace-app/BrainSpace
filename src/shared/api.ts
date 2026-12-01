@@ -3,6 +3,7 @@ import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
 import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, PdfMatch } from './pdfs'
 import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
+import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -257,6 +258,8 @@ export interface ImportResult {
   duplicates: number
   skipped: number
   decksCreated: number
+  /** Images of a plug-in's import that were not stored (wrong type, too large, too many, not base64). */
+  imagesSkipped?: number
 }
 
 /** Sent while an Anki package is imported. `done` stops it; the import has then finished or failed. */
@@ -412,6 +415,8 @@ export interface BrainSpaceApi {
   openExternal(url: string): Promise<void>
   /** Compares the app's version with the latest release's; null when up to date, when the update can wait, or when the check could not be made. */
   checkForUpdate(): Promise<UpdateInfo | null>
+  /** Tells the plug-ins something that happened in the window: `deck.opened`, `folder.opened` or `study.ended` (shared/plugins.ts). Throws for any other name or a bad payload. */
+  appEvent(name: string, payload: unknown): Promise<void>
   /** The running app's version, and the git commit of the source when started with `pnpm dev` (otherwise null). */
   appInfo(): Promise<VersionInfo>
   decks(): Promise<DeckInfo[]>
@@ -460,9 +465,9 @@ export interface BrainSpaceApi {
   /** Undo the most recent answer. Returns false when there is nothing to undo. */
   undo(): Promise<boolean>
 
-  stats(deckId: number | null): Promise<Stats>
+  stats(deckId: GraphScope): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */
-  heatmap(deckId: number | null): Promise<Heatmap>
+  heatmap(deckId: GraphScope): Promise<Heatmap>
   /**
    * Which cards of the deck (with subdecks) or of all decks are alike, and the topics they form, compared with a
    * method from `cardGraphMethods` (words by default). A plug-in method may download its model first, which the
@@ -637,6 +642,8 @@ export interface BrainSpaceApi {
   /** The installed plug-ins, with where they are in their checks (shared/plugins.ts). */
   plugins(): Promise<PluginInfo[]>
   /** What the window loads for each enabled plug-in that passed the script checks. */
+  /** The color themes of the plug-ins that are on (shared/pluginThemes.ts). */
+  pluginThemes(): Promise<PluginThemeGroup[]>
   pluginUiSources(): Promise<PluginUiSource[]>
   /** The window module of a plug-in loaded and registered (`ok`), or why not; a plug-in that failed is turned off. */
   pluginUiReport(id: string, ok: boolean, error: string | null): Promise<void>
@@ -668,6 +675,8 @@ export interface BrainSpaceApi {
   exportPlugin(pluginId: string, formatId: string, deckId: number | null): Promise<ExportResult | null>
   /** The plug-in list or a plug-in's state changed. Returns the unsubscribe function. */
   onPluginsChanged(handler: () => void): () => void
+  /** A menu item of a plug-in was chosen in the application menu. Returns the unsubscribe function. */
+  onPluginMenuItem(handler: (item: { pluginId: string; itemId: string }) => void): () => void
   /** A plug-in was turned off, with why. Returns the unsubscribe function. */
   onPluginNotice(handler: (notice: PluginNotice) => void): () => void
   /** What a plug-in's script told the window (`backend.emit`). Returns the unsubscribe function. */

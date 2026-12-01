@@ -60,7 +60,7 @@ import {
   type SpaceModuleKind,
   type SpacePattern
 } from '../../../shared/spaces'
-import { PluginBlock, usePluginBlocks } from '../plugins/slots'
+import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
 import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
@@ -1377,7 +1377,12 @@ export function SpaceView({
       case 'todo':
         return <TodoList module={m} editing={editing} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
       case 'stats':
-        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+        return (
+          <>
+            <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+            <PluginStatsBlocks deckIds={allDecks.map((d) => d.id)} version={version} notify={notify} />
+          </>
+        )
       case 'tiles':
         return <StatTiles nodes={nodes} />
       case 'counts':

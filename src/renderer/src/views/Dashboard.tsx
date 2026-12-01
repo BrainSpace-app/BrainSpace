@@ -32,7 +32,7 @@ import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
 import { usePluginFormatItems } from '../plugins/formats'
-import { PluginDashboardBlocks, PluginDeckActions } from '../plugins/slots'
+import { PluginDashboardBlocks, PluginDeckActions, PluginStatsBlocks } from '../plugins/slots'
 import { HelpLink } from '../components/HelpLink'
 
 /** The start page: all decks, the favorite spaces, recent decks, notes and statistics, arranged as one likes. */
@@ -290,6 +290,7 @@ export function Dashboard({
                 }))}
               />
             </div>
+            <PluginStatsBlocks deckIds={null} version={version} notify={notify} />
           </div>
         </>
       )

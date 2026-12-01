@@ -1,0 +1,7 @@
+{
+  "id": "errors-on-ready",
+  "name": "Errors on ready",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": ["app.ready"]
+}

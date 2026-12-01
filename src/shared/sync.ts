@@ -1,7 +1,11 @@
 // Sync across devices (see src/sync/): what the window and the main process tell each other about it.
 
 /** Where the data is synced to. */
-export type SyncTarget = { kind: 'folder'; path: string } | { kind: 'webdav'; url: string; user: string; password: string }
+export type SyncTarget =
+  | { kind: 'folder'; path: string }
+  | { kind: 'webdav'; url: string; user: string; password: string }
+  /** A storage a plug-in provides (`syncTargets` in its manifest); its own settings hold what it needs to reach it. */
+  | { kind: 'plugin'; pluginId: string; targetId: string }
 
 /** What is at a place the user named, before connecting to it. */
 export interface SyncInspect {
@@ -26,7 +30,11 @@ export interface SyncConnect {
 
 export interface SyncStatus {
   /** Null: sync is off. The WebDAV password stays in the main process. */
-  target: { kind: 'folder'; path: string } | { kind: 'webdav'; url: string; user: string } | null
+  target:
+    | { kind: 'folder'; path: string }
+    | { kind: 'webdav'; url: string; user: string }
+    | { kind: 'plugin'; pluginId: string; targetId: string; label: string; pluginName: string; problem: string | null }
+    | null
   encrypted: boolean
   state: 'off' | 'idle' | 'syncing' | 'error'
   /** Epoch ms of the last successful sync. */

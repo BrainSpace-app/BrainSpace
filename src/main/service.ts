@@ -149,6 +149,8 @@ export class Service {
   private readonly undoStack = new Map<number, Snapshot>()
   private lastToken = 0
   private fitting = false
+  /** The plug-in card types (`pluginTypeKey`) that may be asked now; set by the app from the running plug-ins. */
+  offeredCardTypes: () => ReadonlySet<string> = () => new Set()
 
   constructor(
     private readonly store: Store,
@@ -903,7 +905,7 @@ export class Service {
       intervals: [label('again'), label('hard'), label('good'), label('easy')],
       bookmarked: card.bookmarked,
       queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning',
-      presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]))
+      presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]), this.offeredCardTypes())
     }
   }
 
@@ -969,7 +971,7 @@ export class Service {
     return this.store.undoLast() !== null
   }
 
-  stats(deckId: number | null): Stats {
+  stats(deckId: GraphScope): Stats {
     const now = this.clock()
     const { rolloverHour } = DEFAULT_CONFIG
     const since = dayStart(now, rolloverHour) - 30 * 86_400_000
@@ -981,7 +983,7 @@ export class Service {
     )
   }
 
-  heatmap(deckId: number | null): Heatmap {
+  heatmap(deckId: GraphScope): Heatmap {
     return computeHeatmap(this.store.heatmapRows(deckId), this.clock(), DEFAULT_CONFIG.rolloverHour)
   }
 

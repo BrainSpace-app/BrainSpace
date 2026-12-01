@@ -59,6 +59,144 @@ describe('findPlugins', () => {
   })
 })
 
+describe('requires and exports', () => {
+  const base = { id: 'adapter', name: 'x', version: '1', main: 'm.js' }
+
+  it('reads them, and defaults to none', () => {
+    expect(parseManifest(base)).toMatchObject({ requires: [], exports: [] })
+    expect(parseManifest({ ...base, requires: ['base-provider', 'other'], exports: ['list', 'a.b-c_1'] })).toMatchObject({
+      requires: ['base-provider', 'other'],
+      exports: ['list', 'a.b-c_1']
+    })
+  })
+
+  it('refuses requires that are not a list of plug-in ids', () => {
+    expect(() => parseManifest({ ...base, requires: 'other' })).toThrow('requires must be a list')
+    for (const bad of ['Bad Id', '', 7, null, '../x']) expect(() => parseManifest({ ...base, requires: [bad] })).toThrow('is not a plug-in id')
+  })
+
+  it('refuses a plug-in that requires itself, lists one twice, or lists more than ten', () => {
+    expect(() => parseManifest({ ...base, requires: ['adapter'] })).toThrow('cannot require itself')
+    expect(() => parseManifest({ ...base, requires: ['a', 'b', 'a'] })).toThrow('twice')
+    const ids = Array.from({ length: 11 }, (_, i) => `plug-${i}`)
+    expect(() => parseManifest({ ...base, requires: ids })).toThrow('at most 10')
+    expect(parseManifest({ ...base, requires: ids.slice(0, 10) }).requires).toHaveLength(10)
+  })
+
+  it('refuses exports that are not handler names, or more than fifty', () => {
+    expect(() => parseManifest({ ...base, exports: 'list' })).toThrow('exports must be a list')
+    for (const bad of ['', '1list', 'a b', '$hello', 7, 'x'.repeat(65)]) expect(() => parseManifest({ ...base, exports: [bad] })).toThrow('is not a handler name')
+    const names = Array.from({ length: 51 }, (_, i) => `n${i}`)
+    expect(() => parseManifest({ ...base, exports: names })).toThrow('at most 50')
+    expect(parseManifest({ ...base, exports: names.slice(0, 50) }).exports).toHaveLength(50)
+    expect(parseManifest({ ...base, exports: ['x'.repeat(64)] }).exports).toHaveLength(1)
+  })
+
+  it('lists an export once', () => {
+    expect(parseManifest({ ...base, exports: ['a', 'a'] }).exports).toEqual(['a'])
+  })
+})
+
+describe('themes', () => {
+  const base = { id: 'looks', name: 'x', version: '1', ui: 'ui.js' }
+  const theme = { id: 'night', label: 'Night', dark: { '--bg-base': '#101820' } }
+
+  it('reads them, defaults to none, and implies theme', () => {
+    expect(parseManifest(base)).toMatchObject({ themes: [], extends: [] })
+    expect(parseManifest({ ...base, themes: [theme] })).toMatchObject({ themes: [theme], extends: ['theme'] })
+  })
+
+  it('lets a plug-in be nothing but themes', () => {
+    expect(parseManifest({ id: 'looks', name: 'x', version: '1', themes: [theme] }).themes).toHaveLength(1)
+    expect(() => parseManifest({ id: 'looks', name: 'x', version: '1' })).toThrow('needs a main script')
+  })
+
+  it('says what is wrong with a theme', () => {
+    expect(() => parseManifest({ ...base, themes: [{ ...theme, dark: { '--bg': '#fff' } }] })).toThrow('plugin.json: the theme “night” cannot set “--bg”')
+    expect(() => parseManifest({ ...base, themes: [{ ...theme, dark: { '--accent': 'url(x)' } }] })).toThrow('not a color')
+    expect(() => parseManifest({ ...base, themes: [{ id: 'night', label: 'Night' }] })).toThrow('light colors, dark colors, or both')
+  })
+})
+
+describe('cardTypes', () => {
+  const base = { id: 'quiz', name: 'x', version: '1', ui: 'ui.js' }
+  const type = { id: 'spell', label: 'Spelling' }
+
+  it('reads them, defaults to none, and implies card.type', () => {
+    expect(parseManifest(base)).toMatchObject({ cardTypes: [], extends: [] })
+    const manifest = parseManifest({ ...base, cardTypes: [type, { id: 'draw-2', label: 'Drawing' }] })
+    expect(manifest.cardTypes).toEqual([type, { id: 'draw-2', label: 'Drawing' }])
+    expect(manifest.extends).toEqual(['card.type'])
+  })
+
+  it('refuses ids that are not a-z, 0-9 and -, starting with a letter, at most 40 characters', () => {
+    expect(() => parseManifest({ ...base, cardTypes: 'x' })).toThrow('cardTypes must be a list')
+    for (const bad of ['', '1a', 'A', 'a b', 'a_b', 'x'.repeat(41), 7, null]) {
+      expect(() => parseManifest({ ...base, cardTypes: [{ id: bad, label: 'L' }] })).toThrow('needs an id')
+    }
+    expect(parseManifest({ ...base, cardTypes: [{ id: 'x'.repeat(40), label: 'L' }] }).cardTypes).toHaveLength(1)
+  })
+
+  it('refuses a label that is empty or longer than 60 characters', () => {
+    for (const bad of ['', 7, undefined, 'x'.repeat(61)]) {
+      expect(() => parseManifest({ ...base, cardTypes: [{ id: 'a', label: bad }] })).toThrow('needs a label of at most 60')
+    }
+  })
+
+  it('refuses an id twice, more than ten types, and types without a window module', () => {
+    expect(() => parseManifest({ ...base, cardTypes: [type, type] })).toThrow('lists an id twice')
+    const many = Array.from({ length: 11 }, (_, i) => ({ id: `t${i}`, label: `Type ${i}` }))
+    expect(() => parseManifest({ ...base, cardTypes: many })).toThrow('at most 10')
+    expect(parseManifest({ ...base, cardTypes: many.slice(0, 10) }).cardTypes).toHaveLength(10)
+    expect(() => parseManifest({ id: 'quiz', name: 'x', version: '1', main: 'main.js', cardTypes: [type] })).toThrow('need a ui module')
+  })
+})
+
+describe('menuItems', () => {
+  const base = { id: 'talker', name: 'x', version: '1', ui: 'ui.js' }
+  const item = { id: 'talk', label: 'Talk', shortcut: 'CommandOrControl+Shift+T' }
+
+  it('reads them, defaults to none, and implies menu.item', () => {
+    expect(parseManifest(base)).toMatchObject({ menuItems: [], extends: [] })
+    const manifest = parseManifest({ ...base, menuItems: [item, { id: 'plain', label: 'Plain' }] })
+    expect(manifest.menuItems).toEqual([item, { id: 'plain', label: 'Plain' }])
+    expect(manifest.extends).toEqual(['menu.item'])
+    expect(parseManifest({ ...base, extends: ['menu.item', 'page'], menuItems: [item] }).extends).toEqual(['menu.item', 'page'])
+  })
+
+  it('refuses ids that are not a-z, 0-9 and -, starting with a letter, at most 40 characters', () => {
+    expect(() => parseManifest({ ...base, menuItems: 'x' })).toThrow('menuItems must be a list')
+    for (const bad of ['', '1a', 'A', 'a b', 'a_b', 'x'.repeat(41), 7, null]) {
+      expect(() => parseManifest({ ...base, menuItems: [{ id: bad, label: 'L' }] })).toThrow('needs an id')
+    }
+    expect(() => parseManifest({ ...base, menuItems: ['talk'] })).toThrow('needs an id')
+    expect(parseManifest({ ...base, menuItems: [{ id: 'x'.repeat(40), label: 'L' }] }).menuItems).toHaveLength(1)
+  })
+
+  it('refuses a label that is empty or longer than 60 characters', () => {
+    for (const bad of ['', 7, undefined, 'x'.repeat(61)]) {
+      expect(() => parseManifest({ ...base, menuItems: [{ id: 'a', label: bad }] })).toThrow('needs a label of at most 60')
+    }
+    expect(parseManifest({ ...base, menuItems: [{ id: 'a', label: 'x'.repeat(60) }] }).menuItems).toHaveLength(1)
+  })
+
+  it('refuses a shortcut that is not modifiers and one key with CommandOrControl, and none with Alt or Option', () => {
+    for (const bad of ['', 'T', 'Shift+T', 'CommandOrControl', 'CommandOrControl+Shift+', 'CommandOrControl+TT', 'CommandOrControl+Hyper+T', 'Ctrl+Ctrl+T', 'Cmd+Ctrl+T', 'Alt+F5', 'Alt+Shift+T', 'Cmd+Option+Shift+7', 'Ctrl+Alt+Q', 7]) {
+      expect(() => parseManifest({ ...base, menuItems: [{ id: 'a', label: 'L', shortcut: bad }] })).toThrow('shortcut of the menu item')
+    }
+    for (const good of ['ctrl+t', 'Cmd+Shift+7', 'CmdOrCtrl+,', 'Ctrl+Shift+T']) {
+      expect(parseManifest({ ...base, menuItems: [{ id: 'a', label: 'L', shortcut: good }] }).menuItems[0].shortcut).toBe(good)
+    }
+  })
+
+  it('refuses an id twice and more than twenty items', () => {
+    expect(() => parseManifest({ ...base, menuItems: [item, { ...item, label: 'Other' }] })).toThrow('lists an id twice')
+    const items = Array.from({ length: 21 }, (_, i) => ({ id: `i${i}`, label: `Item ${i}` }))
+    expect(() => parseManifest({ ...base, menuItems: items })).toThrow('at most 20')
+    expect(parseManifest({ ...base, menuItems: items.slice(0, 20) }).menuItems).toHaveLength(20)
+  })
+})
+
 describe('PluginProcess', () => {
   it('prepares a method with progress, then embeds texts', async () => {
     const p = run()
@@ -216,5 +354,85 @@ describe('vectors', () => {
     const v = Float32Array.from([0.5, -0.25, 1])
     expect([...decodeVector(encodeVector(v))]).toEqual([0.5, -0.25, 1])
     expect(() => decodeVector('AAA')).toThrow('broken vector')
+  })
+})
+
+describe('statsBlocks', () => {
+  const base = { id: 'extra', name: 'x', version: '1', ui: 'ui.js' }
+  const block = { id: 'streaks', title: 'Streaks' }
+
+  it('reads them, defaults to none, and implies stats.block', () => {
+    expect(parseManifest(base)).toMatchObject({ statsBlocks: [], extends: [] })
+    const manifest = parseManifest({ ...base, statsBlocks: [block, { id: 'by-hour-2', title: 'By hour' }] })
+    expect(manifest.statsBlocks).toEqual([block, { id: 'by-hour-2', title: 'By hour' }])
+    expect(manifest.extends).toEqual(['stats.block'])
+  })
+
+  it('refuses bad ids, bad titles, duplicates, more than ten blocks, and no window module', () => {
+    expect(() => parseManifest({ ...base, statsBlocks: 'x' })).toThrow('statsBlocks must be a list')
+    for (const bad of ['', '1a', 'A', 'a b', 'a_b', 'x'.repeat(41), 7, null]) {
+      expect(() => parseManifest({ ...base, statsBlocks: [{ id: bad, title: 'T' }] })).toThrow('needs an id')
+    }
+    for (const bad of ['', 7, undefined, 'x'.repeat(61)]) {
+      expect(() => parseManifest({ ...base, statsBlocks: [{ id: 'a', title: bad }] })).toThrow('needs a title of at most 60')
+    }
+    expect(() => parseManifest({ ...base, statsBlocks: [block, block] })).toThrow('lists an id twice')
+    const many = Array.from({ length: 11 }, (_, i) => ({ id: `b${i}`, title: `Block ${i}` }))
+    expect(() => parseManifest({ ...base, statsBlocks: many })).toThrow('at most 10')
+    expect(parseManifest({ ...base, statsBlocks: many.slice(0, 10) }).statsBlocks).toHaveLength(10)
+    expect(() => parseManifest({ id: 'extra', name: 'x', version: '1', main: 'main.js', statsBlocks: [block] })).toThrow('need a ui module')
+  })
+})
+
+describe('graphViews', () => {
+  const base = { id: 'maps', name: 'x', version: '1', ui: 'ui.js' }
+  const view = { id: 'radial', label: 'Radial' }
+
+  it('reads them, defaults to none, and implies graph.view', () => {
+    expect(parseManifest(base)).toMatchObject({ graphViews: [], extends: [] })
+    const manifest = parseManifest({ ...base, graphViews: [view, { id: 'list-2', label: 'List' }] })
+    expect(manifest.graphViews).toEqual([view, { id: 'list-2', label: 'List' }])
+    expect(manifest.extends).toEqual(['graph.view'])
+  })
+
+  it('refuses bad ids, labels, duplicates, more than 10, and a missing ui module', () => {
+    expect(() => parseManifest({ ...base, graphViews: 'x' })).toThrow('graphViews must be a list')
+    for (const bad of ['', '1a', 'A', 'a b', 'a_b', 'x'.repeat(41), 7, null]) {
+      expect(() => parseManifest({ ...base, graphViews: [{ id: bad, label: 'L' }] })).toThrow('needs an id')
+    }
+    expect(() => parseManifest({ ...base, graphViews: [{ id: 'a', label: '' }] })).toThrow('needs a label')
+    expect(() => parseManifest({ ...base, graphViews: [{ id: 'a', label: 'x'.repeat(41) }] })).toThrow('needs a label')
+    expect(() => parseManifest({ ...base, graphViews: [view, view] })).toThrow('lists an id twice')
+    const eleven = Array.from({ length: 11 }, (_, i) => ({ id: `v${i}`, label: 'V' }))
+    expect(() => parseManifest({ ...base, graphViews: eleven })).toThrow('at most 10')
+    expect(parseManifest({ ...base, graphViews: eleven.slice(0, 10) }).graphViews).toHaveLength(10)
+    expect(() => parseManifest({ id: 'maps', name: 'x', version: '1', main: 'main.js', graphViews: [view] })).toThrow('need a ui module')
+  })
+})
+
+describe('syncTargets', () => {
+  const base = { id: 'store', name: 'x', version: '1', main: 'main.js' }
+  const target = { id: 'disk', label: 'Disk' }
+
+  it('reads them, defaults to none, and implies sync.target', () => {
+    expect(parseManifest(base)).toMatchObject({ syncTargets: [], extends: [] })
+    const manifest = parseManifest({ ...base, syncTargets: [target, { id: 's3-2', label: 'S3' }] })
+    expect(manifest.syncTargets).toEqual([target, { id: 's3-2', label: 'S3' }])
+    expect(manifest.extends).toEqual(['sync.target'])
+  })
+
+  it('refuses bad ids and labels, an id twice, more than five, and targets without a main script', () => {
+    expect(() => parseManifest({ ...base, syncTargets: 'x' })).toThrow('syncTargets must be a list')
+    for (const bad of ['', '1a', 'A', 'a b', 'a_b', 'x'.repeat(41), 7, null]) {
+      expect(() => parseManifest({ ...base, syncTargets: [{ id: bad, label: 'L' }] })).toThrow('needs an id')
+    }
+    for (const bad of ['', 7, undefined, 'x'.repeat(61)]) {
+      expect(() => parseManifest({ ...base, syncTargets: [{ id: 'a', label: bad }] })).toThrow('needs a label of at most 60')
+    }
+    expect(() => parseManifest({ ...base, syncTargets: [target, target] })).toThrow('lists an id twice')
+    const many = Array.from({ length: 6 }, (_, i) => ({ id: `t${i}`, label: `T${i}` }))
+    expect(() => parseManifest({ ...base, syncTargets: many })).toThrow('at most 5')
+    expect(parseManifest({ ...base, syncTargets: many.slice(0, 5) }).syncTargets).toHaveLength(5)
+    expect(() => parseManifest({ id: 'store', name: 'x', version: '1', ui: 'ui.js', syncTargets: [target] })).toThrow('need a main script')
   })
 })

@@ -272,7 +272,12 @@ export function registerDataTools(
   // sync and plug-ins
   const syncState = (s: SyncStatus) => ({
     state: s.state,
-    target: s.target && (s.target.kind === 'folder' ? { kind: 'folder', path: s.target.path } : { kind: 'webdav', url: s.target.url, user: s.target.user }),
+    target: s.target &&
+      (s.target.kind === 'folder'
+        ? { kind: 'folder', path: s.target.path }
+        : s.target.kind === 'webdav'
+          ? { kind: 'webdav', url: s.target.url, user: s.target.user }
+          : { kind: 'plugin', plugin: s.target.pluginId, label: s.target.label }),
     encrypted: s.encrypted,
     last_sync: s.lastSync === null ? null : new Date(s.lastSync).toISOString(),
     changes_waiting: s.pending,

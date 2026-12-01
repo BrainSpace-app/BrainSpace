@@ -14,6 +14,7 @@ import { Button } from '../components/shadcn/button'
 import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import { isAttachmentPath } from '../dragItem'
+import { PluginStatsBlocks } from '../plugins/slots'
 import type { Notify } from '../util'
 import { DeckIcon } from '../components/ui'
 import { onNotesMaybeChanged, unlessSame } from '../noteSession'
@@ -209,7 +210,12 @@ export function FolderPage({
           onOpenFolder={onOpenFolder}
         />
       )}
-      {!showSpace && counts.decks > 0 && <FolderStats nodes={folder.children} />}
+      {!showSpace && counts.decks > 0 && (
+        <>
+          <FolderStats nodes={folder.children} />
+          <PluginStatsBlocks deckIds={below.map((d) => d.id)} version={version} notify={notify} />
+        </>
+      )}
       {showSpace ? null : lines.length === 0 ? (
         <p className="muted">Nothing in this folder yet. Drag decks and notes into it in the sidebar, or use the buttons at its foot.</p>
       ) : (

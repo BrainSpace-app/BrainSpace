@@ -43,13 +43,16 @@ import { Study } from './views/Study'
 import { Help } from './views/Help'
 import { Note } from './views/Note'
 import { isWithin, movedPath, noteName } from '../../shared/notes'
+import { notesChangedElsewhere } from './noteSession'
+import { runMenuItem, shortcutsOf } from './plugins/menuItems'
+import { usePlugins } from './plugins/info'
 import { pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
 import { Spinner } from './components/shadcn/spinner'
-import { errorMessage, type Notify } from './util'
+import { errorMessage, tellPlugins, type Notify } from './util'
 import { useContributions } from './plugins/registry'
-import { PluginHostProvider, type HostBase } from './plugins/host'
+import { PluginHostProvider, toPluginHost, type HostBase } from './plugins/host'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
 import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageTitle, type OpenPanel } from './plugins/slots'
@@ -221,12 +224,15 @@ export function App() {
 
   useEffect(() => startPluginLoader(), [])
 
-  // an AI assistant changed cards through MCP: show it (a burst of changes reloads once)
+  // an AI assistant changed cards through MCP, or a plug-in changed notes: show it (a burst of changes reloads once)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = window.api.onDataChanged(() => {
       clearTimeout(timer)
-      timer = setTimeout(() => reloadSettings().then(reload).catch(() => {}), 300)
+      timer = setTimeout(() => {
+        reloadSettings().then(reload).catch(() => {})
+        notesChangedElsewhere()
+      }, 300)
     })
     return () => {
       clearTimeout(timer)
@@ -271,6 +277,18 @@ export function App() {
   useEffect(() => {
     if (routeId !== null && decks.length > 0 && !decks.some((d) => d.id === routeId)) go({ page: 'deck', id: null })
   }, [decks, routeId])
+
+  const openedDeck = route.page === 'deck' ? route.id : undefined
+  useEffect(() => {
+    if (openedDeck !== undefined) tellPlugins('deck.opened', { deckId: openedDeck })
+  }, [openedDeck])
+
+  const openedFolder = route.page === 'folder' ? route.path : undefined
+  useEffect(() => {
+    if (openedFolder !== undefined) tellPlugins('folder.opened', { path: openedFolder, space: spaceFolders.has(openedFolder) })
+    // the answer is the one when it opened; spaces changing later is not another opening
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openedFolder])
 
   const go = (next: Route): void =>
     setHistory(({ stack, at }) => {
@@ -375,11 +393,20 @@ export function App() {
     return window.api.onDeckFileOpened(open)
   }, [run, ankiImported])
 
+  // the menu items of plug-ins: chosen in the application menu (macOS, Windows), by their shortcut (Linux), or in the plug-in manager
+  const pluginShortcuts = useRef<ReturnType<typeof shortcutsOf>>([])
+  pluginShortcuts.current = shortcutsOf(usePlugins())
+  const runPluginItem = useRef<(pluginId: string, itemId: string) => void>(() => {})
+  useEffect(() => window.api.onPluginMenuItem(({ pluginId, itemId }) => runPluginItem.current(pluginId, itemId)), [])
+
   // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
   // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
   useEffect(() => {
     if (platform === 'darwin') return
-    return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
+    return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command), {
+      shortcuts: () => pluginShortcuts.current,
+      run: (pluginId, itemId) => runPluginItem.current(pluginId, itemId)
+    })
   }, [])
 
   // the undo shortcut, set in the settings, takes back the newest change outside text fields (see undo.ts)
@@ -495,6 +522,8 @@ export function App() {
     openSettings: () => openSettings(),
     windowControls: hasOwnTitleBar && panel ? <WindowControls /> : undefined
   }
+
+  runPluginItem.current = (pluginId, itemId) => runMenuItem(pluginId, itemId, toPluginHost(pluginHost, pluginId), notify)
 
   const pluginPage = usePluginPageTitle(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
