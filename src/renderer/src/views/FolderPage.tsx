@@ -9,6 +9,8 @@ import { QueueCounts, QueueCountsHeader } from '../components/CountChips'
 import { FileIcon } from '../components/FileIcon'
 import { FolderStats } from '../components/FolderStats'
 import { FolderLimitsDialog } from '../components/FolderLimitsDialog'
+import { cappedCounts, dueIn } from '../../../shared/folderLimits'
+import { useFolderRooms } from '../folderRooms'
 import { SpaceView } from '../components/SpaceView'
 import { NamedIcon } from '../components/SpaceIcon'
 import { Button } from '../components/shadcn/button'
@@ -133,6 +135,7 @@ export function FolderPage({
     return onNotesMaybeChanged(reload)
   }, [reload])
 
+  const rooms = useFolderRooms()
   const [limits, setLimits] = useState<FolderOptions | null>(null)
   const [editingLimits, setEditingLimits] = useState(false)
   const loadLimits = useCallback(() => {
@@ -170,7 +173,7 @@ export function FolderPage({
 
   const showSpace = space !== null
   const below = decksBelow(folder.children)
-  const due = below.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+  const due = dueIn(cappedCounts(below, rooms))
   return (
     <div className="page wide">
       <header className="dash-header">

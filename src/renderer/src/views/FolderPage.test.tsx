@@ -7,6 +7,7 @@ import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { FolderPage } from './FolderPage'
+import { FolderRoomsContext } from '../folderRooms'
 import { clearUndo, pushUndo } from '../undo'
 
 const deck = (id: number, name: string, parentId: number | null, folderPath: string | null): DeckInfo => ({
@@ -1140,6 +1141,28 @@ describe('daily limits of a folder', () => {
     await show('Spanish/Week 1')
     await settle()
     expect(host.querySelector('.dash-title')?.textContent).toContain('limit 10 new a day')
+  })
+
+  it('shows the counts studying the folder has, within the room the limits leave', async () => {
+    act(() =>
+      root.render(
+        <FolderRoomsContext.Provider value={{ Spanish: { new: 0, review: 0 } }}>
+          <FolderPage decks={decks.map((d) => ({ ...d, folderPath: 'Spanish', counts: { new: 5, learning: 0, review: 2 } }))} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} />
+        </FolderRoomsContext.Provider>
+      )
+    )
+    await settle()
+    expect(button('Daily limits')).toBeDefined()
+    expect([...document.querySelectorAll('button')].some((b) => b.textContent?.trim().startsWith('Study ('))).toBe(false)
+    act(() =>
+      root.render(
+        <FolderRoomsContext.Provider value={{ Spanish: { new: 1, review: null } }}>
+          <FolderPage decks={decks.map((d) => ({ ...d, folderPath: 'Spanish', counts: { new: 5, learning: 0, review: 2 } }))} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} />
+        </FolderRoomsContext.Provider>
+      )
+    )
+    await settle()
+    expect([...document.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith('Study ('))?.textContent).toContain('Study (3)')
   })
 
   it('opens the limits, saves what was typed and empties a field for no limit', async () => {

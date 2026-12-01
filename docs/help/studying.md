@@ -169,7 +169,8 @@ subfolders and spaces inside it, in the same way as the limits of a parent deck 
 - A folder inside another one can have its own limits too. They cut its own decks, and the outer ones cut all.
 - Studying one deck on its own, from its page, follows only that deck's options, like the limit of a parent deck.
 
-While the limits hold cards back, the study view says which folder's limits it is.
+The numbers on the folder's page, its Study buttons and in the sidebar are the ones studying the folder gives, with the limits
+applied. While the limits hold cards back, the study view says which folder's limits it is.
 
 ## FSRS and SM-2
 
