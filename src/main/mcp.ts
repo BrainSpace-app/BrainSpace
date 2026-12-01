@@ -10,6 +10,7 @@ import type { CardRecord, DeckInfo, ExternalChange } from '../shared/api'
 import { MCP_SETTING, MCP_TOOLS, type McpConfig, type McpStatus, type McpToolName } from '../shared/mcpTools'
 import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
+import { downloadImage } from './imageDownload'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
 import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, normalizeVariant, plainText, readCardTypeSettings, type Variant } from '../shared/cardTypes'
@@ -481,11 +482,10 @@ export function registerTools(
       let name = file_name
       let bytes: Uint8Array
       if (url) {
-        const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
-        if (!res.ok) throw new Error(`Could not download the image: ${res.status} ${res.statusText}`)
-        bytes = new Uint8Array(await res.arrayBuffer())
-        const type = res.headers.get('content-type')?.match(/^image\/([a-z+]+)/)?.[1]?.replace('svg+xml', 'svg').replace('jpeg', 'jpg')
-        name ??= basename(new URL(url).pathname) || 'image'
+        const download = await downloadImage(url)
+        bytes = download.bytes
+        const type = /^image\/([a-z+]+)/.exec(download.type)?.[1]?.replace('svg+xml', 'svg').replace('jpeg', 'jpg')
+        name ??= basename(download.url.pathname) || 'image'
         if (!extname(name) && type) name += `.${type}`
       } else if (path) {
         if (!IMAGE_EXTENSIONS.includes(extname(path).slice(1).toLowerCase()) && !isHeic(path))
