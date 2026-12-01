@@ -1,7 +1,7 @@
 // first: importing it starts the start check for CI, and imports run in this order, before this file's own code
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
 import Electrobun, { BrowserView, BrowserWindow, Updater, Utils, type RPCSchema } from 'electrobun/main'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -242,6 +242,9 @@ const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
 })
 
 const dev = !Electrobun.BuildConfig.getSync().isPackaged
+// set by `pnpm dev` (scripts/dev.mjs): left behind when the app quits, so the script can tell a closed window from a rebuild
+const devQuitFile = dev ? process.env.BRAINSPACE_DEV_QUIT_FILE : undefined
+if (devQuitFile) rmSync(devQuitFile, { force: true })
 
 win = new BrowserWindow({
   title: 'BrainSpace',
@@ -317,6 +320,7 @@ if (mcp.config().enabled) await mcp.start()
 if (!smokeTest) sync.start()
 
 Electrobun.events.on('before-quit', () => {
+  if (devQuitFile) writeFileSync(devQuitFile, '')
   void sync.stop()
   plugins.stop()
   graphMethods.stop()
