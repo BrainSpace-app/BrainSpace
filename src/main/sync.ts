@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { MCP_SETTING } from '../shared/mcpTools'
 import { MIN_SYNC_PASSWORD, type SyncConnect, type SyncConnected, type SyncInspect, type SyncStatus, type SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, recoveryKey, unlockVault } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
@@ -110,12 +111,12 @@ const mediaFiles = (media: MediaStore): SyncMedia => ({
 
 /**
  * Takes the sync out of a copy of the database: its secrets, and its state, which belongs to this installation
- * (a copy restored elsewhere must not write to the target as this device).
+ * (a copy restored elsewhere must not write to the target as this device). Takes out the MCP server's token too.
  */
 export function scrubBackup(file: string): void {
   const db = openDatabase(file, { fileMustExist: true })
   try {
-    db.prepare(`DELETE FROM settings WHERE key = ?`).run(SYNC_SETTING)
+    db.prepare(`DELETE FROM settings WHERE key IN (?, ?)`).run(SYNC_SETTING, MCP_SETTING)
     db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_dirty; UPDATE sync_state SET tracking = 0, applying = 0`)
   } finally {
     db.close()

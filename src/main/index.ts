@@ -199,7 +199,9 @@ const runMigration = async (): Promise<void> => {
     report({ phase: 'folders', done: 0, total: 0 })
     if (!backedUp) {
       mkdirSync(join(dataDir, 'backups'), { recursive: true })
-      await store.backup(join(dataDir, 'backups', `brainspace-before-folders-${Date.now()}.db`))
+      const copy = join(dataDir, 'backups', `brainspace-before-folders-${Date.now()}.db`)
+      await store.backup(copy)
+      scrubBackup(copy)
       backedUp = true
     }
     const converted = await service.foldersFromSubdecks(currentNotes(service, notesFolder), report)

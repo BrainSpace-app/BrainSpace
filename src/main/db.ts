@@ -1,3 +1,5 @@
+import { existsSync, realpathSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
@@ -215,10 +217,18 @@ const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 /** Deck names in the order of the sidebar: case-blind, numbers as numbers. One collator: `localeCompare` makes a new one on every call. */
 export const byDeckName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
+/** The path a file has once symlinks are followed, also when it does not exist yet. */
+const canonical = (file: string): string => {
+  const path = resolve(file)
+  if (existsSync(path)) return realpathSync.native(path)
+  const dir = dirname(path)
+  return existsSync(dir) ? join(realpathSync.native(dir), path.slice(dir.length + 1)) : path
+}
+
 export class Store {
   private readonly db: SqliteDatabase
 
-  constructor(file: string) {
+  constructor(private readonly file: string) {
     this.db = openDatabase(file)
     this.db.pragma('journal_mode = WAL')
     // with WAL, NORMAL waits for the disk at checkpoints, not at every commit (an answer): a crash can lose the last
@@ -1645,6 +1655,8 @@ export class Store {
   }
 
   backup(file: string): Promise<void> {
+    // a backup first removes its target, which must not be the database itself
+    if (canonical(file) === canonical(this.file)) return Promise.reject(new Error('A backup cannot replace the database it copies'))
     return this.db.backup(file)
   }
 

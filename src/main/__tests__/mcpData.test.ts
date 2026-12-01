@@ -134,3 +134,18 @@ it('shows the topics of a deck, the card type settings and the FSRS fit', async 
   expect(changedTypes).toMatchObject({ enabled: ['cloze'], typeAnyCard: true })
   expect(await call('get_fsrs_status')).toHaveProperty('fitting_enabled')
 })
+
+it('does not mark the tools that write files as read-only', () => {
+  const hints: Record<string, unknown> = {}
+  registerDataTools({ registerTool: ((name: string, config: { annotations?: { readOnlyHint?: boolean } }) => void (hints[name] = config.annotations?.readOnlyHint)) as never }, service, media, data, () => {}, { files: true })
+  expect([hints.export_csv, hints.export_deck_file, hints.backup_database]).toEqual([undefined, undefined, undefined])
+  expect(hints.list_tags).toBe(true)
+})
+
+it('refuses a backup over the database it copies', async () => {
+  const store = new Store(join(dir, 'live.db'))
+  await expect(store.backup(join(dir, '.', 'live.db'))).rejects.toThrow('cannot replace')
+  await store.backup(join(dir, 'copy.db'))
+  expect(existsSync(join(dir, 'copy.db'))).toBe(true)
+  store.close()
+})
