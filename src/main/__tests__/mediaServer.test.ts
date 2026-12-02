@@ -1,12 +1,29 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, type ReadStream } from 'node:fs'
+import { get } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { MediaStore } from '../media'
 import { PLUGIN_UPLOAD_BYTES, startMediaServer, type PluginRoutes } from '../mediaServer'
 import { Notes } from '../notes'
 import { PluginManager } from '../pluginManager'
 import { copyFixture } from './pluginFixtures'
+
+const opened = vi.hoisted(() => [] as ReadStream[])
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...fs,
+    createReadStream: (file: string) => {
+      // a path below a file never opens, unlike chmod 000, which root and Windows ignore
+      const stream = fs.createReadStream(file.endsWith('locked.png') ? join(file, 'below') : file)
+      if (file.endsWith('replaced.png')) fs.writeFileSync(file, 'short')
+      opened.push(stream)
+      return stream
+    }
+  }
+})
 
 it('serves card images, refuses path traversal and a wrong token, and no longer serves chat files', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
@@ -22,6 +39,7 @@ it('serves card images, refuses path traversal and a wrong token, and no longer 
     expect(await image.text()).toBe('card image')
     expect((await fetch(`${server.base}/..%2Fimage.png`)).status).toBe(404)
     expect((await fetch(`${server.base}/chat/image.png`)).status).toBe(404)
+    expect((await fetch(`${server.base}/chat-files`)).status).toBe(404)
     expect((await fetch(`${server.base}/chat`, { method: 'POST', body: 'x' })).status).toBe(404)
     expect((await fetch(`${server.base}/image.png`, { method: 'DELETE' })).status).toBe(404)
     expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/image.png`)).status).toBe(404)
@@ -192,4 +210,43 @@ it('serves PDFs from the notes / spaces folder under /pdfs/, and nothing else', 
     expect((await fetch(`${server.base}/pdfs/Course/secret.md`)).status).toBe(404)
     expect((await fetch(`${server.base}/pdfs/..%2Foutside.pdf`)).status).toBe(404)
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
+})
+
+it('answers 404 for a file it cannot read, and keeps serving', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  writeFileSync(join(dir, 'locked.png'), 'secret')
+  writeFileSync(join(dir, 'open.png'), 'card image')
+  const server = await startMediaServer(new MediaStore(dir))
+  try {
+    expect((await fetch(`${server.base}/locked.png`)).status).toBe(404)
+    expect(await (await fetch(`${server.base}/open.png`)).text()).toBe('card image')
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('closes the file when the window stops loading it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  writeFileSync(join(dir, 'big.png'), Buffer.alloc(32 * 1024 * 1024))
+  const server = await startMediaServer(new MediaStore(dir))
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const request = get(`${server.base}/big.png`, (res) => {
+        res.once('data', () => { res.destroy(); resolve() })
+      })
+      request.once('error', reject)
+    })
+    const file = opened.find((stream) => String(stream.path).endsWith('big.png'))!
+    await expect.poll(() => file.closed).toBe(true)
+    expect(file.readableEnded).toBe(false)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('announces the size of the file it opened, when the file is replaced by a shorter one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  writeFileSync(join(dir, 'replaced.png'), 'a longer card image')
+  const server = await startMediaServer(new MediaStore(dir))
+  try {
+    const image = await fetch(`${server.base}/replaced.png`, { signal: AbortSignal.timeout(2000) })
+    expect(image.headers.get('content-length')).toBe('5')
+    expect(await image.text()).toBe('short')
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
