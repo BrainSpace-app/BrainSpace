@@ -604,8 +604,8 @@ describe('what the window and the plug-ins ask of each other', () => {
   it('keeps settings apart from the code, and never shows the window those that start with an underscore', async () => {
     install('fake-hooks')
     await start()
-    manager.setPluginSetting('fake-hooks', 'language', 'de')
-    manager.setPluginSetting('fake-hooks', '_apiKey', 'secret')
+    await manager.setPluginSetting('fake-hooks', 'language', 'de')
+    await manager.setPluginSetting('fake-hooks', '_apiKey', 'secret')
     expect(manager.pluginSettings('fake-hooks')).toEqual({ language: 'de' })
     expect(JSON.parse(readFileSync(join(dataDir(), 'plugin-data', 'fake-hooks', 'settings.json'), 'utf8')) as unknown).toEqual({ language: 'de', _apiKey: 'secret' })
   })

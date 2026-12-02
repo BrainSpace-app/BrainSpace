@@ -26,6 +26,7 @@ import { ProcessHooks, type HookTarget, type HookTimeouts } from './pluginHooks'
 import { hostHandler, type McpEndpoint } from './pluginHostApi'
 import { readManifest, stageArchive, stageFolder, type StagedPlugin } from './pluginInstall'
 import { PluginSettings, PluginStateFile } from './pluginStore'
+import type { SecretStore } from './secrets'
 import type { PluginTool, PluginTools } from './pluginTools'
 import { PluginProcess, type InstalledPlugin } from './plugins'
 import { safeMediaName } from './media'
@@ -61,6 +62,8 @@ export interface PluginManagerOptions {
   mcpEndpoint: () => Promise<McpEndpoint | null> | McpEndpoint | null
   /** The program that runs the plug-ins' scripts; the app's own runtime when left out. */
   runtime?: string
+  /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
+  secrets?: SecretStore | null
   timing?: Partial<PluginTiming>
 }
 
@@ -162,7 +165,7 @@ export class PluginManager implements Hooks {
 
   constructor(private readonly o: PluginManagerOptions) {
     this.state = new PluginStateFile(join(o.dataDir, 'plugins.json'))
-    this.settings = new PluginSettings(join(o.dataDir, 'plugin-data'))
+    this.settings = new PluginSettings(join(o.dataDir, 'plugin-data'), o.secrets ?? null)
     this.stagingDir = join(o.dataDir, 'plugin-staging')
     this.backupDir = join(o.dataDir, 'plugin-backup')
     const timing = o.timing ?? {}
@@ -238,9 +241,9 @@ export class PluginManager implements Hooks {
     return this.settings.visible(id)
   }
 
-  setPluginSetting(id: string, key: string, value: unknown): void {
+  async setPluginSetting(id: string, key: string, value: unknown): Promise<void> {
     this.installed(id)
-    this.settings.set(id, key, value)
+    await this.settings.setWithSecrets(id, key, value)
   }
 
   /** A request of a plug-in's window module to its script. */
@@ -504,7 +507,8 @@ export class PluginManager implements Hooks {
       this.state.forget(id)
       this.noticeList.delete(id)
       rmSync(entry.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-      if (removeData) rmSync(this.settings.dir(id), { recursive: true, force: true })
+      // the keychain entries go in the background, in order with the plug-in's other calls
+      if (removeData) void this.settings.remove(id)
       this.changed()
     })
   }

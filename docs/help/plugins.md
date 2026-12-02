@@ -40,8 +40,13 @@ A plug-in's script is an ordinary program, started by BrainSpace with your right
 - **A plug-in's parts in the window run inside BrainSpace's own window**, with the same access to your decks and
   cards as the app has.
 - **A plug-in can change files**, including its own and other plug-ins'.
-- **Settings of a plug-in, such as an API key, are stored as plain text** in the plug-in's folder
-  (`plugin-data` next to your database). Anyone who can read your files can read them.
+- **Settings of a plug-in are stored in the plug-in's folder** (`plugin-data` next to your database), unencrypted; on
+  macOS and Linux only your user account can read them (on Windows your profile folder's permissions apply). Secrets
+  such as an API key are kept in your system's keychain instead. If the keychain cannot keep one (it is locked, or
+  your system has none), BrainSpace shows an error and does not save it; it is never written to the folder instead.
+  The keychain protects copies of the folder and backups, but not against a plug-in or any other program running as
+  you: the plug-in gets its own secrets when it asks. Uninstalling a plug-in with **Also delete its data** removes its
+  secrets too, in the background; if the keychain does not answer, they may stay there.
 - BrainSpace cannot tell who made a plug-in file. There is no signature and no list of approved authors.
 
 If you are unsure about a plug-in, do not install it.
