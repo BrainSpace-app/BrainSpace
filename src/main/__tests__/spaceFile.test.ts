@@ -308,7 +308,7 @@ describe('packing and unpacking a space', () => {
     const file = readSpaceFile(packFolder({ ...a, root: 'Italian', app: '' }).bytes)
     const [name, data] = [...file.media][0]
     const page = JSON.stringify(file.spaces).replaceAll(name, 'photo.heic')
-    const result = await applySpaceFile({ file: { ...file, spaces: JSON.parse(page), media: new Map([['photo.heic', data]]) }, into: '', ...b })
+    const result = await applySpaceFile({ file: { ...file, spaces: JSON.parse(page) as typeof file.spaces, media: new Map([['photo.heic', data]]) }, into: '', ...b })
     expect(result.skipped).toEqual([expect.stringContaining('photo.heic')])
     const modules = readSpaces(b.service.settings().spaces).Italian.groups[0].modules
     expect(modules.find((m) => m.kind === 'image')).toMatchObject({ image: null })

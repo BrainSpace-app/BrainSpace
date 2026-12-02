@@ -52,7 +52,7 @@ beforeEach(async () => {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  await act(async () => root.render(<App />))
+  await act(() => Promise.resolve(root.render(<App />)))
 })
 
 afterEach(() => {
@@ -62,7 +62,7 @@ afterEach(() => {
 
 const importSpace = async (): Promise<void> => {
   stored = { ...stored, spaces: { Old: space, Course: space } }
-  await act(async () => sidebar.onImported!(result))
+  await act(() => Promise.resolve(sidebar.onImported!(result)))
 }
 
 it('shows an imported space as a space at once, and keeps it when another space changes', async () => {
@@ -75,7 +75,7 @@ it('shows an imported space as a space at once, and keeps it when another space 
 it('takes an imported space back with one undo and the folder, also from what the window shows', async () => {
   await importSpace()
   const undo = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Undo')!
-  await act(async () => undo.click())
+  await act(() => Promise.resolve(undo.click()))
   expect(undoChange).toHaveBeenCalledExactlyOnceWith(7)
   expect(deleteNote).toHaveBeenCalledExactlyOnceWith('Course')
   expect([...sidebar.spaceFolders!]).toEqual(['Old'])
