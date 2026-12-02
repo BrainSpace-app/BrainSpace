@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
-import { belongsOn, DEFAULT_LAYOUT, readLayout } from './DashboardSection'
+import { DEFAULT_LAYOUT, readLayout } from './DashboardSection'
 import { DashboardNotes } from './DashboardNotes'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -53,9 +53,7 @@ describe('the notes on the home page', () => {
     expect(host.textContent).toContain('No notes yet')
   })
 
-  it('is a section of the All decks page only, also in layouts saved before it', () => {
-    expect(belongsOn('notes', null)).toBe(true)
-    expect(belongsOn('notes', { id: 1 } as Parameters<typeof belongsOn>[1])).toBe(false)
+  it('is a section of the start page, also in layouts saved before it', () => {
     const old = DEFAULT_LAYOUT.filter((b) => b.id !== 'notes')
     expect(readLayout(old).map((b) => b.id)).toEqual(DEFAULT_LAYOUT.map((b) => b.id))
   })

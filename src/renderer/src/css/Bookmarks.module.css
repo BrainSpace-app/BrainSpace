@@ -1,0 +1,33 @@
+.mark {
+  display: inline-flex;
+  color: var(--hard);
+}
+.mark svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  fill: currentColor;
+}
+.corner {
+  position: absolute;
+  top: 0.8rem;
+  right: 1rem;
+}
+.corner svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.on svg {
+  fill: var(--hard);
+  color: var(--hard);
+}
+.filter svg {
+  fill: none;
+}
+.filter[data-state='on'] svg {
+  fill: var(--hard);
+  color: var(--hard);
+}
+.inline {
+  margin-right: 0.4rem;
+  vertical-align: -0.1em;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
+import type { PluginInfo } from '../../../shared/plugins'
 import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncSettings.module.css'
 import { useRun } from '../hooks'
@@ -13,7 +14,10 @@ import { Switch } from './shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 import { SettingRow, SettingsSection } from './SettingsFields'
 
-type Kind = 'folder' | 'webdav'
+/** 'folder', 'webdav', or `plugin:<plug-in id>/<target id>` for a storage a plug-in provides. */
+type Kind = string
+
+const pluginKind = (pluginId: string, targetId: string): Kind => `plugin:${pluginId}/${targetId}`
 
 const UNENCRYPTED =
   'Without a sync password your cards, images and learning progress are stored on the sync target unencrypted: anyone who can open the folder or the server, the cloud provider included, can read and change them.'
@@ -38,10 +42,11 @@ function connectLabel(exists: boolean, plain: boolean): string {
   return plain ? 'Start syncing without encryption' : 'Start syncing'
 }
 
-/** The Settings section for syncing across devices: choose a folder or a WebDAV server, see the status, disconnect. */
+/** The Settings section for syncing across devices: choose a folder or a WebDAV server, see the status, stop syncing. */
 export function SyncSettings({ notify }: { notify: Notify }) {
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [kind, setKind] = useState<Kind>('folder')
+  const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [found, setFound] = useState<SyncInspect | null>(null)
   const [webdav, setWebdav] = useState({ url: '', user: '', password: '' })
   const [encrypt, setEncrypt] = useState(false)
@@ -60,6 +65,15 @@ export function SyncSettings({ notify }: { notify: Notify }) {
     void run(async () => setStatus(await window.api.syncStatus()))
     return window.api.onSyncStatus(setStatus)
   }, [run])
+
+  useEffect(() => {
+    const load = (): void => void window.api.plugins().then(setPlugins, () => {})
+    load()
+    return window.api.onPluginsChanged(load)
+  }, [])
+
+  const pluginTargets = plugins.filter((p) => p.status === 'ok').flatMap((p) => p.syncTargets.map((target) => ({ plugin: p, target, kind: pluginKind(p.id, target.id) })))
+  const chosenPlugin = pluginTargets.find((entry) => entry.kind === kind)
 
   /** Runs an action that takes a while, with the buttons disabled meanwhile. */
   const work = (action: () => Promise<unknown>): void => {
@@ -175,9 +189,18 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             </AlertDescription>
           </Alert>
         )}
-        <SettingRow label={status.target.kind === 'folder' ? 'Folder' : 'WebDAV'}>
+        {status.target.kind === 'plugin' && status.target.problem && (
+          <Alert variant="destructive">
+            <AlertDescription className={styles.error}>{status.target.problem}</AlertDescription>
+          </Alert>
+        )}
+        <SettingRow label={status.target.kind === 'folder' ? 'Folder' : status.target.kind === 'webdav' ? 'WebDAV' : 'Sync target'}>
           <code className={`selectable ${styles.path}`}>
-            {status.target.kind === 'folder' ? status.target.path : `${status.target.url} (${status.target.user})`}
+            {status.target.kind === 'folder'
+              ? status.target.path
+              : status.target.kind === 'webdav'
+                ? `${status.target.url} (${status.target.user})`
+                : `${status.target.label} (plug-in ${status.target.pluginName})`}
           </code>
         </SettingRow>
         <SettingRow label="Encryption">
@@ -228,7 +251,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             Sync now
           </Button>
         </SettingRow>
-        {status.error && (
+        {status.error && status.error !== (status.target.kind === 'plugin' ? status.target.problem : null) && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.error}</AlertDescription>
           </Alert>
@@ -275,7 +298,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
                   })
                 }
               >
-                Disconnect
+                Stop syncing
               </Button>
               <Button variant="outline" size="sm" onClick={() => setLeaving(false)}>
                 Cancel
@@ -283,7 +306,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
             </>
           ) : (
             <Button variant="outline" size="sm" onClick={() => setLeaving(true)}>
-              Disconnect…
+              Stop syncing…
             </Button>
           )}
         </div>
@@ -300,7 +323,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
     <SettingsSection title="Sync">
       <p className={`muted small ${styles.intro}`}>
         Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a
-        cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …) or a WebDAV server such as Nextcloud.
+        cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …), a WebDAV server such as Nextcloud, or a storage a plug-in provides.
         BrainSpace works as before without it. Settings and assistant conversations are not synced.
       </p>
       <SettingRow label="Sync through">
@@ -311,16 +334,46 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           onValueChange={(next) => {
             // a click on the chosen one would choose none
             if (!next) return
-            setKind(next as Kind)
+            setKind(next)
             reset()
           }}
         >
           <ToggleGroupItem value="folder">A folder</ToggleGroupItem>
           <ToggleGroupItem value="webdav">WebDAV</ToggleGroupItem>
+          {pluginTargets.map((entry) => (
+            <ToggleGroupItem key={entry.kind} value={entry.kind} title={`Provided by the plug-in ${entry.plugin.name}`}>
+              {entry.target.label}
+            </ToggleGroupItem>
+          ))}
         </ToggleGroup>
       </SettingRow>
 
-      {kind === 'folder' ? (
+      {kind.startsWith('plugin:') ? (
+        <SettingRow label={chosenPlugin?.target.label ?? 'Sync target'}>
+          {chosenPlugin ? (
+            <>
+              <span className="muted small">
+                Provided by the plug-in {chosenPlugin.plugin.name}. Set it up in the plug-in’s own settings (Settings, Plug-ins), then check it here.
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  work(async () => {
+                    reset()
+                    setFound(await window.api.syncInspect({ kind: 'plugin', pluginId: chosenPlugin.plugin.id, targetId: chosenPlugin.target.id }))
+                  })
+                }
+              >
+                Check
+              </Button>
+            </>
+          ) : (
+            <span className="muted small">This sync target’s plug-in is not running.</span>
+          )}
+        </SettingRow>
+      ) : kind === 'folder' ? (
         <SettingRow label="Folder">
           {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.path}</code>}
           <Button

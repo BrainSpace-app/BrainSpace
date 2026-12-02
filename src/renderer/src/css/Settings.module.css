@@ -98,6 +98,7 @@ button.activeSection:hover:not(:disabled) {
 .pageHeading h2 { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.03em; }
 .pageHeading p { margin: 0; max-width: 36rem; color: var(--muted); font-size: 0.93rem; line-height: 1.6; }
 .savedNote { margin: auto 0.8rem 0; padding-top: 2rem; font-size: 0.8rem; color: var(--muted); }
+.version { margin: 0.4rem 0.8rem 0; font-size: 0.8rem; color: var(--muted); user-select: text; }
 
 @media (max-width: 760px) {
   .dialog {
@@ -112,7 +113,8 @@ button.activeSection:hover:not(:disabled) {
   }
 
   .content { padding: 1.4rem; }
-  .savedNote { display: none; }
+  .savedNote,
+  .version { display: none; }
 
   .sidebar {
     flex-direction: row;
@@ -138,3 +140,9 @@ button.activeSection:hover:not(:disabled) {
 
 .headerText { display: grid; gap: 0.3rem; }
 .scope { margin: 0; font-size: 0.8rem; color: var(--muted); }
+
+.spaceLook {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: end;
+}

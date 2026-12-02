@@ -1,0 +1,8 @@
+{
+  "id": "adapter",
+  "name": "Adapter",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "ui": "ui/module.js",
+  "requires": ["base-provider"]
+}

@@ -12,6 +12,7 @@ import { layoutImages, renameLayoutImages } from './deckFile'
 import type { MediaStore } from './media'
 import type { Service } from './service'
 import type { SecretStore } from './secrets'
+import { pluginFiles, type PluginSyncHost } from './pluginSync'
 import { openDatabase } from './sqlite'
 
 // Sync in the app: keeps the target and its secrets (in the settings, never sent to the window), builds the
@@ -73,6 +74,11 @@ const withSecrets = (config: Stored, secrets: Partial<Secrets>): Stored => ({
   target: config.target?.kind === 'webdav' ? { ...config.target, password: secrets.password ?? '' } : config.target
 })
 
+const unusable = (problem: string): Files => {
+  const fail = (): Promise<never> => Promise.reject(new Error(problem))
+  return { list: fail, read: fail, write: fail, remove: fail }
+}
+
 const base64 = (data: Uint8Array): string => Buffer.from(data).toString('base64')
 
 /** A target's keys.json kept on this device, to open the vault key without reaching the target. */
@@ -129,6 +135,8 @@ export interface SyncDeps {
   /** The system's keychain for the vault key and a WebDAV password; without one they stay in the settings. */
   secrets?: SecretStore | null
   clock?: () => number
+  /** The sync targets of plug-ins. */
+  pluginTargets?: PluginSyncHost
   /** For tests. */
   fetch?: typeof fetch
 }
@@ -279,13 +287,30 @@ export class SyncController {
   }
 
   private files(target: SyncTarget): Files {
-    return target.kind === 'folder' ? folderFiles(target.path) : webdavFiles({ ...target, fetch: this.deps.fetch })
+    if (target.kind === 'folder') return folderFiles(target.path)
+    if (target.kind === 'webdav') return webdavFiles({ ...target, fetch: this.deps.fetch })
+    const problem = this.pluginProblem(target)
+    const host = this.deps.pluginTargets
+    if (problem || !host) return unusable(problem ?? 'Plug-in sync targets are not available.')
+    const described = host.describe(target.pluginId, target.targetId)!
+    return pluginFiles({
+      name: `“${described.label}” (${described.pluginName})`,
+      call: (op, args) => host.call(target.pluginId, target.targetId, op, args)
+    })
+  }
+
+  /** Why a plug-in's target cannot be used now, or null. The data here stays and syncs once the plug-in is on again. */
+  private pluginProblem(target: Extract<SyncTarget, { kind: 'plugin' }>): string | null {
+    const described = this.deps.pluginTargets?.describe(target.pluginId, target.targetId)
+    if (!described) return `The sync target comes from the plug-in “${target.pluginId}”, which is not installed or no longer offers it. Your data here is kept; install the plug-in again or disconnect.`
+    if (!described.live) return `The sync target “${described.label}” comes from the plug-in ${described.pluginName}, which is not running. Turn it on in Settings under Plug-ins; syncing goes on then, and your data here is kept.`
+    return null
   }
 
   status(): SyncStatus {
     const { target } = this.config
     return {
-      target: !target ? null : target.kind === 'folder' ? target : { kind: 'webdav', url: target.url, user: target.user },
+      target: !target ? null : this.publicTarget(target),
       encrypted: !!this.config.vault || !!this.config.encrypted,
       state: !target ? 'off' : this.syncing ? 'syncing' : this.error ? 'error' : 'idle',
       lastSync: this.config.lastSync,
@@ -295,6 +320,20 @@ export class SyncController {
       skipped: this.engine.skipped(),
       locked: this.locked(),
       asksAfterStart: !!target && (this.config.encrypted || target.kind === 'webdav') && !this.keychain && (this.keychainFailed || !this.deps.secrets)
+    }
+  }
+
+  private publicTarget(target: SyncTarget): NonNullable<SyncStatus['target']> {
+    if (target.kind === 'folder') return target
+    if (target.kind === 'webdav') return { kind: 'webdav', url: target.url, user: target.user }
+    const described = this.deps.pluginTargets?.describe(target.pluginId, target.targetId)
+    return {
+      kind: 'plugin',
+      pluginId: target.pluginId,
+      targetId: target.targetId,
+      label: described?.label ?? target.targetId,
+      pluginName: described?.pluginName ?? target.pluginId,
+      problem: this.pluginProblem(target)
     }
   }
 
@@ -353,6 +392,10 @@ export class SyncController {
 
   /** What is at the place: BrainSpace data, encrypted or not, or nothing yet. */
   async inspect(target: SyncTarget): Promise<SyncInspect> {
+    if (target.kind === 'plugin') {
+      const format = await readFormat(this.files(target))
+      return { target, exists: !!format, encrypted: format?.encryption === 'aes-256-gcm' }
+    }
     if (target.kind === 'webdav') {
       const clean = { ...target, url: webdavUrl(target.url), user: target.user.trim() }
       const format = await readFormat(this.files(clean))
@@ -372,7 +415,7 @@ export class SyncController {
   /** Sets the target up (a new one gets its format, and its keys when a password is given) and syncs for the first time. */
   async connect(input: SyncConnect): Promise<SyncConnected> {
     await this.secretsLoaded
-    if (this.config.target) throw new Error('Sync is already set up. Disconnect first.')
+    if (this.config.target) throw new Error('Sync is already set up. Stop syncing first.')
     const { target } = input.target.kind === 'folder' ? { target: input.target } : await this.inspect(input.target)
     if (target.kind === 'folder') mkdirSync(target.path, { recursive: true })
     const files = this.files(target)
@@ -453,13 +496,25 @@ export class SyncController {
 
   private async run(): Promise<void> {
     await this.secretsLoaded
-    if (!this.transport) this.open()
+    if (!this.transport) {
+      try {
+        this.open()
+      } catch (e) {
+        this.fail(e)
+        return
+      }
+    }
     if (!this.transport) return
+    const target = this.config.target
     this.poked = false
     this.lastAttempt = this.clock()
     this.syncing = true
     this.tell()
     try {
+      if (target?.kind === 'plugin') {
+        const problem = this.pluginProblem(target)
+        if (problem) throw new Error(problem)
+      }
       const result = await this.syncOnce()
       this.error = null
       this.failures = 0
@@ -468,12 +523,16 @@ export class SyncController {
       if (result.changed || result.pulled || result.pushed) this.lastActive = this.clock()
       if (result.changed) this.deps.changed()
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e)
-      // wait longer after each failure, e.g. while offline
-      this.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** this.failures++)
+      this.fail(e)
     } finally {
       this.syncing = false
     }
+  }
+
+  private fail(e: unknown): void {
+    this.error = e instanceof Error ? e.message : String(e)
+    // wait longer after each failure, e.g. while offline
+    this.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** this.failures++)
   }
 
   private async syncOnce(): Promise<SyncResult> {
@@ -534,7 +593,7 @@ export class SyncController {
     // while the target cannot be reached, changes wait: the documents need not stay in memory for that
     if (now - this.lastActive > RELEASE_MS && (this.error !== null || !this.engine.hasWork())) this.engine.release()
     // a server is asked less often than a folder on this computer
-    if (now < this.nextAt || now - this.lastAttempt < (this.config.target?.kind === 'webdav' ? WEBDAV_GAP_MS : 0)) return
+    if (now < this.nextAt || now - this.lastAttempt < (this.config.target?.kind === 'folder' ? 0 : WEBDAV_GAP_MS)) return
     const interval = this.config.target?.kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
     if (this.poked || now - this.lastAttempt >= interval || this.engine.hasWork()) void this.now()
   }

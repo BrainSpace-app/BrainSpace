@@ -4,12 +4,14 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { indentUnit, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { EditorSelection, EditorState, Transaction } from '@codemirror/state'
+import { EditorSelection, EditorState, Prec, Transaction } from '@codemirror/state'
 import { drawSelection, dropCursor, EditorView, keymap, placeholder, type Command } from '@codemirror/view'
 import { classHighlighter } from '@lezer/highlight'
 import { useEffect, useRef } from 'react'
 import { safeHref } from '../markdown'
-import { livePreview, mathSyntax, wikiLinks } from './livePreview'
+import { matchPdfClipboard } from '../pdfClipboard'
+import { pdfSnippetMarkdown } from '../../../shared/pdfs'
+import { highlightSyntax, livePreview, mathSyntax, wikiLinks } from './livePreview'
 import styles from '../css/MarkdownEditor.module.css'
 
 const wrap = (mark: string, toggle = true): Command => (view) => {
@@ -40,6 +42,22 @@ const insertLink: Command = (view) => {
 }
 
 const WRAPPING = new Set(['*', '_', '`', '~', '=', '$'])
+
+const inCodeBlock = (state: EditorState, pos: number): boolean => {
+  for (let node: ReturnType<ReturnType<typeof syntaxTree>['resolveInner']> | null = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true
+  }
+  return false
+}
+
+/** A backtick typed on a code block's fence line goes in alone, so the closing fence gets three, not a pair. */
+const plainFenceBacktick = Prec.high(EditorView.inputHandler.of((view, from, to, typed) => {
+  if (typed !== '`' || from !== to) return false
+  const line = view.state.doc.lineAt(from)
+  if (!/^\s*`*$/.test(view.state.sliceDoc(line.from, from)) || !inCodeBlock(view.state, from)) return false
+  view.dispatch({ changes: { from, insert: typed }, selection: { anchor: from + 1 }, userEvent: 'input.type' })
+  return true
+}))
 
 /** Rewrites the start of every line the selection touches; `prefix` gets the line's text after its indentation. */
 const changeLines = (prefix: (text: string) => { remove: number; insert: string }): Command => (view) => {
@@ -96,10 +114,7 @@ export function slashCommands(cx: CompletionContext): CompletionResult | null {
   if (!typed) return null
   const line = cx.state.doc.lineAt(cx.pos)
   if (cx.state.sliceDoc(line.from, typed.from).trim()) return null
-  const tree = syntaxTree(cx.state)
-  for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(cx.pos, -1); node; node = node.parent) {
-    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return null
-  }
+  if (inCodeBlock(cx.state, cx.pos)) return null
   return {
     from: typed.from,
     validFor: /^\/[\w ]*$/,
@@ -117,30 +132,48 @@ export function slashCommands(cx: CompletionContext): CompletionResult | null {
 
 const imagesOf = (data: DataTransfer | null): File[] => [...(data?.files ?? [])].filter((file) => file.type.startsWith('image/'))
 
-const noteLinks = (names: () => string[]) => (cx: CompletionContext): CompletionResult | null => {
+const noteLinks = (names: () => string[], pdfs: () => string[]) => (cx: CompletionContext): CompletionResult | null => {
   const typed = cx.matchBefore(/\[\[[^[\]|\n]*/)
   if (!typed) return null
-  return {
-    from: typed.from + 2,
-    validFor: /^[^[\]|\n]*$/,
-    options: names().map((name) => ({
-      label: name,
+  const noteOptions = names().map((name) => ({
+    label: name,
+    type: 'text',
+    apply: (view: EditorView, _: unknown, from: number, to: number) => {
+      const closed = view.state.sliceDoc(to, to + 2) === ']]'
+      view.dispatch({ changes: { from, to, insert: closed ? name : `${name}]]` }, selection: { anchor: from + name.length + 2 } })
+    }
+  }))
+  const pdfOptions = pdfs().map((pdfPath) => {
+    const base = pdfPath.split('/').at(-1)?.replace(/\.pdf$/i, '') ?? pdfPath
+    const insertText = `pdf:${pdfPath}#page=1|${base} · p. 1`
+    return {
+      label: `pdf:${pdfPath}`,
+      displayLabel: `PDF: ${base}`,
       type: 'text',
       apply: (view: EditorView, _: unknown, from: number, to: number) => {
         const closed = view.state.sliceDoc(to, to + 2) === ']]'
-        view.dispatch({ changes: { from, to, insert: closed ? name : `${name}]]` }, selection: { anchor: from + name.length + 2 } })
+        view.dispatch({
+          changes: { from, to, insert: closed ? insertText : `${insertText}]]` },
+          selection: { anchor: from + insertText.length + 2 }
+        })
       }
-    }))
+    }
+  })
+  return {
+    from: typed.from + 2,
+    validFor: /^[^[\]|\n]*$/,
+    options: [...noteOptions, ...pdfOptions]
   }
 }
 
-export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], onOpenNote = () => {}, imageSrc = safeHref, onImage, line }: {
+export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], pdfPaths = [], onOpenNote = () => {}, imageSrc = safeHref, onImage, line, onEditor }: {
   text: string
   onChange: (text: string) => void
   onBlur: () => void
   /** ⌘S */
   onSave?: () => void
   noteNames?: string[]
+  pdfPaths?: string[]
   onOpenNote?: (name: string) => void
   /** Where an image's address in the note loads from; '' when it may not load. */
   imageSrc?: (address: string) => string
@@ -148,11 +181,13 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
   onImage?: (file: File) => Promise<string | null>
   /** The line to show and put the caret on (from 1), e.g. a search result's. */
   line?: number | null
+  /** The editor view once it exists, and null when it is gone. */
+  onEditor?: (view: EditorView | null) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
-  const latest = useRef({ text, onChange, onBlur, onSave, noteNames, onOpenNote, imageSrc, onImage })
-  latest.current = { text, onChange, onBlur, onSave, noteNames, onOpenNote, imageSrc, onImage }
+  const latest = useRef({ text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, imageSrc, onImage, onEditor })
+  latest.current = { text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, imageSrc, onImage, onEditor }
 
   const addImages = (editor: EditorView, files: File[], at: number): boolean => {
     const keep = latest.current.onImage
@@ -184,10 +219,12 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
           EditorState.allowMultipleSelections.of(true),
           EditorState.tabSize.of(4),
           indentUnit.of('\t'),
-          markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax] }),
+          markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax, highlightSyntax] }),
           syntaxHighlighting(classHighlighter),
           closeBrackets(),
-          autocompletion({ override: [noteLinks(() => latest.current.noteNames), slashCommands], icons: false }),
+          plainFenceBacktick,
+          markdownLanguage.data.of({ closeBrackets: { brackets: ['(', '[', '{', "'", '"', '`'] } }),
+          autocompletion({ override: [noteLinks(() => latest.current.noteNames, () => latest.current.pdfPaths), slashCommands], icons: false }),
           search({ top: true }),
           highlightSelectionMatches(),
           placeholder('Start writing…'),
@@ -203,15 +240,40 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
               return addImages(v, files, v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.head)
             },
             paste(e, v) {
+              const pasted = e.clipboardData?.getData('text/plain') ?? ''
+              const pdfSnippet = matchPdfClipboard(pasted)
+              if (pdfSnippet) {
+                e.preventDefault()
+                const at = v.state.selection.main.from
+                const to = v.state.selection.main.to
+                void (async () => {
+                  let image: string | null = null
+                  if (pdfSnippet.image && latest.current.onImage) {
+                    const file = new File([new Uint8Array(pdfSnippet.image.bytes)], `pdf-p${pdfSnippet.page}.png`, { type: 'image/png' })
+                    image = (await latest.current.onImage(file)) ?? null
+                  }
+                  if (!v.dom.isConnected) return
+                  const insert = `${pdfSnippetMarkdown({ path: pdfSnippet.pdfPath, page: pdfSnippet.page, annotationId: pdfSnippet.annotationId, image, quote: pdfSnippet.quote, comment: pdfSnippet.comment })}\n`
+                  const safeFrom = Math.min(at, v.state.doc.length)
+                  const safeTo = Math.min(to, v.state.doc.length)
+                  v.dispatch({
+                    changes: { from: safeFrom, to: safeTo, insert },
+                    selection: { anchor: safeFrom + insert.length },
+                    scrollIntoView: true,
+                    userEvent: 'input.paste'
+                  })
+                })()
+                return true
+              }
               if (addImages(v, imagesOf(e.clipboardData), v.state.selection.main.to)) {
                 e.preventDefault()
                 return true
               }
-              const pasted = e.clipboardData?.getData('text/plain').trim() ?? ''
+              const trimmed = pasted.trim()
               const { main } = v.state.selection
-              if (main.empty || !/^https?:\/\/\S+$/.test(pasted)) return false
+              if (main.empty || !/^https?:\/\/\S+$/.test(trimmed)) return false
               e.preventDefault()
-              v.dispatch({ changes: { from: main.from, to: main.to, insert: `[${v.state.sliceDoc(main.from, main.to)}](${pasted})` }, userEvent: 'input.paste' })
+              v.dispatch({ changes: { from: main.from, to: main.to, insert: `[${v.state.sliceDoc(main.from, main.to)}](${trimmed})` }, userEvent: 'input.paste' })
               return true
             }
           }),
@@ -246,8 +308,12 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
       })
     })
     view.current = editor
+    latest.current.onEditor?.(editor)
     if (!latest.current.text) editor.focus()
-    return () => editor.destroy()
+    return () => {
+      latest.current.onEditor?.(null)
+      editor.destroy()
+    }
   }, [])
 
   // the note was read again from disk: show what it holds now

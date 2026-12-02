@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { acceleratorLabel, allowedWindowAction, isShortcut, roleShortcut, SHORTCUTS, shortcutFor, windowShortcut } from './shortcuts'
+import {
+  acceleratorLabel,
+  acceleratorOf,
+  allowedWindowAction,
+  DEFAULT_UNDO_SHORTCUT,
+  isShortcut,
+  matchesShortcut,
+  roleShortcut,
+  SHORTCUTS,
+  shortcutFor,
+  shortcutTaken,
+  windowShortcut
+} from './shortcuts'
 
 const press = (key: string, mods: Partial<{ ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }> = {}) => ({
   key,
@@ -138,5 +150,35 @@ describe('shortcut labels', () => {
     expect(acceleratorLabel(shortcutFor('help', true)!, true)).toBe('⌘?')
     expect(shortcutFor('help', false)).toBe('F1')
     expect(windowShortcut(press('F1'), 'linux')).toBe('help')
+  })
+})
+
+describe('the undo shortcut', () => {
+  const keyPress = (key: string, mods: Parameters<typeof press>[1] = {}, code?: string) => ({ ...press(key, mods), code })
+
+  it('is ⌘Z on the Mac and Ctrl+Z elsewhere', () => {
+    expect(matchesShortcut(DEFAULT_UNDO_SHORTCUT, keyPress('z', { metaKey: true }), true)).toBe(true)
+    expect(matchesShortcut(DEFAULT_UNDO_SHORTCUT, keyPress('z', { ctrlKey: true }), true)).toBe(false)
+    expect(matchesShortcut(DEFAULT_UNDO_SHORTCUT, keyPress('z', { ctrlKey: true }), false)).toBe(true)
+    expect(matchesShortcut(DEFAULT_UNDO_SHORTCUT, keyPress('Z', { metaKey: true, shiftKey: true }), true)).toBe(false)
+  })
+
+  it('is made from a key press, with the place of the key when ⌥ types another character', () => {
+    expect(acceleratorOf(keyPress('u', { metaKey: true, shiftKey: true }), true)).toBe('CommandOrControl+Shift+U')
+    expect(acceleratorOf(keyPress('Ω', { metaKey: true, altKey: true }, 'KeyZ'), true)).toBe('CommandOrControl+Option+Z')
+    expect(matchesShortcut('CommandOrControl+Option+Z', keyPress('Ω', { metaKey: true, altKey: true }, 'KeyZ'), true)).toBe(true)
+    expect(acceleratorOf(keyPress('F5'), false)).toBe('F5')
+    expect(acceleratorOf(keyPress('z'), true)).toBeNull()
+    expect(acceleratorOf(keyPress('Meta', { metaKey: true }), true)).toBeNull()
+    expect(acceleratorOf(keyPress('+', { ctrlKey: true }), false)).toBe('CommandOrControl+Plus')
+  })
+
+  it('cannot be one a menu item or the system uses', () => {
+    expect(shortcutTaken('CommandOrControl+K', true)).toBe('Search Decks & Cards')
+    expect(shortcutTaken('CommandOrControl+?', true)).toBe('BrainSpace Help')
+    expect(shortcutTaken('CommandOrControl+C', false)).toBe('Copy')
+    expect(shortcutTaken('CommandOrControl+Shift+Z', true)).toBeNull()
+    expect(shortcutTaken(DEFAULT_UNDO_SHORTCUT, true)).toBeNull()
+    expect(shortcutTaken('CommandOrControl+U', true)).toBeNull()
   })
 })

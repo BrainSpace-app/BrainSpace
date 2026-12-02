@@ -48,4 +48,4 @@ Install `dialog.bsplugin` in the plug-in manager (sidebar › Plug-ins); the man
 
 ## Not covered by the extension points
 
-The old shortcut ⇧⌘D and the menu entry "Study Current Deck by Voice" are gone: a plug-in cannot add menu items or shortcuts.
+The old shortcut ⇧⌘D and the menu entry "Study Current Deck by Voice" are gone from the app. A plug-in can now add menu items and shortcuts (`menuItems` in `plugin.json`, see `docs/plugins.md`), so this plug-in could bring them back; it does not yet.

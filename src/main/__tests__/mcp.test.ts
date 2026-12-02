@@ -12,6 +12,9 @@ import { MediaStore } from '../media'
 import { InternalMcp, McpController } from '../mcp'
 import type { PluginTool, PluginTools } from '../pluginTools'
 import { Service } from '../service'
+import type { NotesAccess } from '../mcpSpaces'
+import type { DataAccess } from '../mcpData'
+import { Notes } from '../notes'
 
 let dir: string
 let store: Store
@@ -24,6 +27,8 @@ let reported: ExternalChange[]
 // a port per test: fetch keeps connections to a port open across tests
 const usedPorts = new Set<number>()
 let port: number
+const dataAccess = (): DataAccess => ({ backup: () => Promise.resolve(), importAnki: () => Promise.reject(new Error('no')), appVersion: () => Promise.resolve('1'), sync: { status: () => ({ target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, skipped: [], locked: null, asksAfterStart: false }), now: () => Promise.reject(new Error('off')) }, plugins: { list: () => [], setEnabled: () => Promise.resolve() } })
+const notesAccess = (): NotesAccess => ({ notes: () => new Notes(join(dir, 'notes')), trash: () => true })
 
 /** A port the system says is free: a port picked by hand can be reserved, as Windows does for whole ranges. */
 const freePort = (): Promise<number> =>
@@ -49,7 +54,7 @@ beforeEach(async () => {
   mcp = new McpController(service, media, (change) => {
     changes++
     reported.push(change)
-  })
+  }, undefined, notesAccess(), dataAccess())
 })
 afterEach(async () => {
   await mcp.stop()
@@ -133,6 +138,16 @@ it('lets an assistant add, find, study, delete and restore cards', async () => {
   expect(service.searchCards('arithmetic', null)).toHaveLength(0)
   await call(client, 'undo_change', { token: undo_token })
   expect(service.searchCards('arithmetic', null)).toHaveLength(1)
+
+  const { undo_token: marked } = (await call(client, 'bookmark_cards', { ids: [found[0].id] })) as { undo_token: number }
+  expect(service.getCard(found[0].id).bookmarked).toBe(true)
+  expect(await call(client, 'search_cards', { query: 'is:bookmarked' })).toMatchObject([{ id: found[0].id, bookmarked: true }])
+  expect(await call(client, 'get_card', { id: found[0].id })).toMatchObject({ bookmarked: true })
+  await call(client, 'undo_change', { token: marked })
+  expect(service.getCard(found[0].id).bookmarked).toBe(false)
+  await call(client, 'bookmark_cards', { ids: [found[0].id] })
+  await call(client, 'bookmark_cards', { ids: [found[0].id], bookmarked: false })
+  expect(service.searchCards('is:bookmarked', null)).toHaveLength(0)
 
   expect(await call(client, 'get_stats')).toMatchObject({ total: 2, reviewsToday: 1 })
 
@@ -409,7 +424,7 @@ const fakePlugins = (calls: unknown[][] = []): PluginTools => ({
 
 it('offers the tools of plug-ins next to its own, runs them in the plug-in and turns their errors into tool errors', async () => {
   const calls: unknown[][] = []
-  mcp = new McpController(service, media, () => {}, fakePlugins(calls))
+  mcp = new McpController(service, media, () => {}, fakePlugins(calls), notesAccess(), dataAccess())
   const { token } = await mcp.configure({ enabled: true, port })
   const client = await connect(token)
   const { tools } = await client.listTools()
@@ -426,7 +441,7 @@ it('offers the tools of plug-ins next to its own, runs them in the plug-in and t
 })
 
 it('has an internal server for plug-ins that starts on request, on its own port with its own token, without add_image', async () => {
-  const internal = new InternalMcp(service, media, () => {}, fakePlugins())
+  const internal = new InternalMcp(service, media, () => {}, fakePlugins(), notesAccess(), dataAccess())
   try {
     const endpoint = (await internal.endpoint())!
     expect(endpoint.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
@@ -439,6 +454,10 @@ it('has an internal server for plug-ins that starts on request, on its own port 
     expect(names).toContain('add_cards')
     expect(names).toContain('quiz_ask')
     expect(names).not.toContain('add_image')
+    expect(names).not.toContain('add_files_to_folder')
+    expect(names).not.toContain('import_anki')
+    expect(names).toContain('export_csv')
+    expect(names).not.toContain('set_plugin_enabled')
     expect(mcp.status().running).toBe(false)
     await client.close()
   } finally {
@@ -447,7 +466,7 @@ it('has an internal server for plug-ins that starts on request, on its own port 
 })
 
 it('does not start the internal server until a plug-in asks, and starts it again after a stop', async () => {
-  const internal = new InternalMcp(service, media, () => {})
+  const internal = new InternalMcp(service, media, () => {}, undefined, notesAccess(), dataAccess())
   await internal.stop()
   const first = (await internal.endpoint())!
   await internal.stop()

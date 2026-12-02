@@ -1,3 +1,4 @@
+import type { EditorView } from '@codemirror/view'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MarkdownEditor } from '../components/MarkdownEditor'
@@ -5,6 +6,7 @@ import { noteFileUrl } from '../../../shared/api'
 import { allNotes, linkedNote, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
 import { notesChanged, setOpenNote } from '../noteSession'
+import { PluginNoteTools } from '../plugins/NoteTools'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
 
@@ -33,15 +35,17 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
 }) {
   const [text, setText] = useState<string | null>(null)
   const [notes, setNotes] = useState<NoteFile[]>([])
+  const [pdfPaths, setPdfPaths] = useState<string[]>([])
   const [backlinks, setBacklinks] = useState<NoteBacklink[]>([])
   const [saving, setSaving] = useState<Saving>('saved')
   const [title, setTitle] = useState(name)
   const [dates, setDates] = useState<NoteDates | null>(null)
+  const [editor, setEditor] = useState<EditorView | null>(null)
   const lookAtDates = (): void => void window.api.noteDates(path).then(setDates, () => {})
   const page = useRef<HTMLDivElement>(null)
   /** The window's content area: the word count stays in its corner while the note scrolls. */
   const [corner, setCorner] = useState<Element | null>(null)
-  useEffect(() => setCorner(page.current?.closest('.content') ?? null), [])
+  useEffect(() => setCorner(page.current?.closest('[data-pane-frame]') ?? page.current?.closest('.content') ?? null), [])
   const saved = useRef('')
   const latest = useRef<string | null>(null)
   latest.current = text
@@ -73,6 +77,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     load().catch((e) => notify(errorMessage(e), 'error'))
     const look = (): void => {
       void window.api.noteTree().then((tree) => setNotes(allNotes(tree)), () => {})
+      void window.api.pdfList('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
       void window.api.noteBacklinks(path).then(setBacklinks, () => {})
     }
     look()
@@ -186,10 +191,13 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
         </p>
       )}
 
+      <PluginNoteTools editor={editor} path={path} notify={notify} />
+
       {text !== null && (
         <MarkdownEditor text={text} onChange={change} onBlur={() => void save()} onSave={() => void save()}
           noteNames={notes.filter((n) => n.path !== path).map((n) => n.name)}
-          onOpenNote={(link) => void openLink(link)} imageSrc={imageSrc} onImage={keepImage} line={line} />
+          pdfPaths={pdfPaths}
+          onOpenNote={(link) => void openLink(link)} imageSrc={imageSrc} onImage={keepImage} line={line} onEditor={setEditor} />
       )}
 
       {backlinks.length > 0 && (

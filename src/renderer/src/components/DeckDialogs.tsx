@@ -5,7 +5,6 @@ import { subtreeIds } from '../decks'
 import { useRun } from '../hooks'
 import { readImage, shrinkImage } from '../images'
 import { plural, type Notify } from '../util'
-import { DeckSelect } from './DeckSelect'
 import { Modal } from './Modal'
 import { DialogButtons } from './ui'
 import { isMac } from '../platform'
@@ -142,7 +141,6 @@ export function DeckOptionsModal({
   onDelete: () => void
 }) {
   const [name, setName] = useState(deck.name)
-  const [parentId, setParentId] = useState(deck.parentId)
   const own = subtreeIds(decks, deck.id)
   const subdecks = own.size - 1
   // at least one deck has to remain
@@ -166,7 +164,6 @@ export function DeckOptionsModal({
     run(async () => {
       if (!options) return
       if (name.trim() !== deck.name) await window.api.renameDeck(deck.id, name)
-      if (parentId !== deck.parentId) await window.api.moveDeck(deck.id, parentId)
       await window.api.setDeckOptions(deck.id, {
         ...options,
         learnSteps: textToSteps(learn),
@@ -197,16 +194,10 @@ export function DeckOptionsModal({
     >
       {options && (
         <div className="form-grid">
-          <div className="pair">
-            <label>
-              Name
-              <input value={name} onChange={(e) => setName(e.target.value)} />
-            </label>
-            <label>
-              Inside
-              <DeckSelect decks={decks} value={parentId} onChange={setParentId} noneLabel="— Top level —" exclude={own} />
-            </label>
-          </div>
+          <label>
+            Name
+            <input value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
           <div className="pair">
             <label>
               New cards per day
