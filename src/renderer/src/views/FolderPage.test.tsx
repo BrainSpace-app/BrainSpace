@@ -119,6 +119,45 @@ it('folds a deck open below its line to show its cards, without opening the deck
   expect(host.textContent).not.toContain('essere')
 })
 
+it('starts with the folders below the first level folded, and unfolds one or all of them without opening a page', async () => {
+  const deep: NoteEntry[] = [
+    {
+      kind: 'folder',
+      path: 'Uni',
+      name: 'Uni',
+      children: [
+        {
+          kind: 'folder',
+          path: 'Uni/Semester 1',
+          name: 'Semester 1',
+          children: [{ kind: 'folder', path: 'Uni/Semester 1/Vision', name: 'Vision', children: [{ kind: 'note', path: 'Uni/Semester 1/Vision/Kernels.md', name: 'Kernels' }] }]
+        }
+      ]
+    }
+  ]
+  Object.assign((window as unknown as { api: object }).api, { noteTree: () => Promise.resolve(deep) })
+  const { onOpenFolder } = await show('Uni')
+  const item = (name: string): HTMLElement => [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((el) => el.textContent?.includes(name))!
+  expect(lines()).toEqual(['Semester 1', 'Vision'])
+  expect(item('Vision').textContent).toContain('1 note')
+
+  act(() => button('Expand Vision').click())
+  expect(lines()).toEqual(['Semester 1', 'Vision', 'Kernels'])
+  act(() => button('Collapse all').click())
+  expect(lines()).toEqual(['Semester 1'])
+  act(() => button('Expand all').click())
+  expect(lines()).toEqual(['Semester 1', 'Vision', 'Kernels'])
+
+  const press = (key: string): void => act(() => void item('Vision').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+  press('ArrowLeft')
+  expect(lines()).toEqual(['Semester 1', 'Vision'])
+  press('ArrowRight')
+  expect(lines()).toEqual(['Semester 1', 'Vision', 'Kernels'])
+  expect(onOpenFolder).not.toHaveBeenCalled()
+  press('Enter')
+  expect(onOpenFolder).toHaveBeenCalledExactlyOnceWith('Uni/Semester 1/Vision')
+})
+
 it('says so when the folder is gone', async () => {
   await show('Gone')
   expect(host.textContent).toContain('This folder does not exist any more.')

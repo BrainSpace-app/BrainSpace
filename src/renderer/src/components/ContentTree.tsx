@@ -1,6 +1,6 @@
 import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, decksBelow, type ContentNode, type TreeFile } from '../../../shared/folders'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
@@ -390,7 +390,7 @@ export function ContentTree({
   }
   collectFolders(nodes)
 
-  const moveItems = (node: ContentNode): MenuItem[] =>
+  const moveTargets = (node: ContentNode): MenuItem[] =>
     folderPaths
       .filter((folder) =>
         node.kind === 'deck'
@@ -398,7 +398,7 @@ export function ContentTree({
           : parentPath(node.entry.path) !== folder && !(node.kind === 'folder' && isWithin(folder, node.entry.path))
       )
       .map((folder) => [
-        `Move to ${folder === '' ? 'Contents' : folder}`,
+        folder === '' ? 'Contents' : folder,
         () =>
           void run(async () => {
             if (node.kind === 'deck') {
@@ -411,15 +411,20 @@ export function ContentTree({
           })
       ])
 
+  const moveItem = (node: ContentNode, e: MouseEvent): MenuItem[] => {
+    const targets = moveTargets(node)
+    return targets.length ? [['Move to…', () => context.show(e, targets)]] : []
+  }
+
   const besideItem = (page: OpenPane['page'], path: string): MenuItem[] =>
     onOpenBeside ? [['Open in split view', () => onOpenBeside({ page, path })]] : []
 
-  const menu = (node: ContentNode): MenuItem[] => {
+  const menu = (node: ContentNode, e: MouseEvent): MenuItem[] => {
     if (node.kind === 'deck') {
       const { deck } = node
       return [
         ['Open', () => onOpenDeck(deck.id)],
-        ...moveItems(node),
+        ...moveItem(node, e),
         ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
         ['Print as PDF…', () => onPrintDeck(deck)],
         ['Forget & relearn…', () => onForgetDeck(deck)],
@@ -452,7 +457,7 @@ export function ContentTree({
           : entry.kind === 'file'
             ? [['Open', () => void run(() => window.api.openNoteFile(entry.path))] satisfies MenuItem]
             : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem, ...besideItem('note', entry.path)]),
-      ...moveItems(node),
+      ...moveItem(node, e),
       ...(entry.kind !== 'file' ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
       ['Move to Trash', () => trash(entry), true]
@@ -794,7 +799,7 @@ export function ContentTree({
                 }}
                 {...dropProps(node, true)}
                 onClick={() => !renaming && activate(node)}
-                onContextMenu={(e) => context.show(e, menu(node))}
+                onContextMenu={(e) => context.show(e, menu(node, e))}
                 onKeyDown={(e) => !renaming && onRowKey(e, row, index)}
               >
                 {hasChildren ? (
@@ -881,7 +886,7 @@ export function ContentTree({
                     aria-label={`Organize ${name}`}
                     onClick={(e) => {
                       e.stopPropagation()
-                      context.show(e, menu(node))
+                      context.show(e, menu(node, e))
                     }}
                   >
                     <MoreHorizontal />
