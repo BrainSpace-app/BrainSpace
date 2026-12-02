@@ -1,0 +1,8 @@
+.timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3333rem;
+  color: var(--muted);
+  font-size: 0.8667rem;
+  font-variant-numeric: tabular-nums;
+}

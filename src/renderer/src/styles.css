@@ -704,7 +704,6 @@ table.cards th.col-status { width: 10.6667rem; }
 table.cards th.col-tags { width: 11rem; }
 table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
 table.cards .col-check { width: 2.6667rem; padding-right: 0; }
-table.cards .col-check input { margin: 0; cursor: pointer; }
 table.cards .col-actions { width: 4.6667rem; padding: 0 0.5333rem; }
 .row-buttons { display: flex; gap: 0.1333rem; justify-content: flex-end; opacity: 0; transition: opacity 0.1s; }
 table.cards tr:hover .row-buttons, .row-buttons:focus-within { opacity: 1; }

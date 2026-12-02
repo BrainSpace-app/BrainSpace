@@ -12,7 +12,9 @@ import type {
   DeckInfo,
   DeckLook,
   CardProgress,
+  Counts,
   DeckOptions,
+  FolderOptions,
   ExportResult,
   FsrsFitStatus,
   GraphPositions,
@@ -30,6 +32,7 @@ import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairsAsync, similarCards } from './similar'
+import { allocateFolderLimits, folderRooms, type FolderAnswers, type FolderRoom } from '../shared/folderLimits'
 import { PATH_SEPARATOR, Store, byDeckName, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
 import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
 import { isViewId, keepTopicIds, memoryKey } from './graphMemory'
@@ -120,6 +123,7 @@ const record = (card: StoredCard): CardRecord => ({
   deckName: card.deckName,
   tags: card.tags,
   suspended: card.suspended,
+  bookmarked: card.bookmarked,
   kind: kindOf(card),
   due: card.due,
   reps: card.reps,
@@ -127,7 +131,11 @@ const record = (card: StoredCard): CardRecord => ({
 })
 
 /** What an undo puts back: cards, and for a deleted deck also the deck and its subdecks; or what an import did. */
-type Snapshot = { cards: CardsSnapshot; decks?: DeckSnapshot[] } | { imported: ImportUndo } | { settings: Record<string, unknown> }
+type Snapshot =
+  | { cards: CardsSnapshot; decks?: DeckSnapshot[] }
+  | { imported: ImportUndo }
+  | { settings: Record<string, unknown> }
+  | { bookmarks: { id: number; bookmarked: boolean }[] }
 
 /** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
 interface StoredFit {
@@ -144,6 +152,8 @@ export class Service {
   private readonly undoStack = new Map<number, Snapshot>()
   private lastToken = 0
   private fitting = false
+  /** The plug-in card types (`pluginTypeKey`) that may be asked now; set by the app from the running plug-ins. */
+  offeredCardTypes: () => ReadonlySet<string> = () => new Set()
 
   constructor(
     private readonly store: Store,
@@ -353,8 +363,40 @@ export class Service {
     return converted
   }
 
-  /** Keep deck placements attached when a notes folder is moved, renamed or trashed. */
+  /** The daily limits of folders and spaces by folder path; only those that limit something. */
+  private folderLimits(): Record<string, FolderOptions> {
+    const stored = this.settings().folderLimits
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+    const limit = (value: unknown): number | null => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null)
+    const entries = Object.entries(stored).map(([path, o]): [string, FolderOptions] => {
+      const options = (o ?? {}) as Partial<Record<keyof FolderOptions, unknown>>
+      return [path, { newPerDay: limit(options.newPerDay), reviewsPerDay: limit(options.reviewsPerDay) }]
+    })
+    return Object.fromEntries(entries.filter(([, o]) => o.newPerDay !== null || o.reviewsPerDay !== null))
+  }
+
+  getFolderOptions(path: string): FolderOptions {
+    return this.folderLimits()[path] ?? { newPerDay: null, reviewsPerDay: null }
+  }
+
+  setFolderOptions(path: string, options: FolderOptions): void {
+    if (!path) throw new Error('Choose a folder')
+    for (const [label, value] of [['New cards/day', options.newPerDay], ['Reviews/day', options.reviewsPerDay]] as const) {
+      if (value !== null && (!Number.isInteger(value) || value < 0)) throw new Error(`${label} must be 0 or more, or empty for no limit`)
+    }
+    const limits = this.folderLimits()
+    if (options.newPerDay === null && options.reviewsPerDay === null) delete limits[path]
+    else limits[path] = { newPerDay: options.newPerDay, reviewsPerDay: options.reviewsPerDay }
+    this.setSetting('folderLimits', limits)
+  }
+
+  /** Keep deck placements and folder limits attached when a notes folder is moved, renamed or trashed. */
   relocateDeckFolders(from: string, to: string | null): void {
+    const limits = this.folderLimits()
+    this.setSetting(
+      'folderLimits',
+      Object.fromEntries(Object.entries(limits).flatMap(([path, o]) => (!isWithin(path, from) ? [[path, o]] : to === null ? [] : [[movedPath(path, from, to), o]])))
+    )
     const folders = this.deckFolders()
     for (const [id, path] of Object.entries(folders)) {
       if (!isWithin(path, from)) continue
@@ -557,7 +599,7 @@ export class Service {
     return all
   }
 
-  // Deleting, suspending and resetting return a token that `undoChange` takes to put the cards back.
+  // Deleting, suspending, bookmarking and resetting return a token that `undoChange` takes to put the cards back.
 
   deleteCards(ids: number[]): number {
     return this.undoable(ids, () => this.store.deleteCards(ids))
@@ -565,6 +607,17 @@ export class Service {
 
   setSuspended(ids: number[], suspended: boolean): number {
     return this.undoable(ids, () => this.store.setSuspended(ids, suspended))
+  }
+
+  /** Its undo puts back only the bookmarks: the cards are answered and edited while bookmarked. */
+  setBookmarked(ids: number[], bookmarked: boolean): number {
+    const before = ids.flatMap((id) => {
+      const card = this.store.getCard(id)
+      return card ? [{ id, bookmarked: card.bookmarked }] : []
+    })
+    const token = this.remember({ bookmarks: before })
+    this.store.setBookmarked(ids, bookmarked)
+    return token
   }
 
   resetCards(ids: number[]): number {
@@ -600,6 +653,7 @@ export class Service {
     if (!snapshot) throw new Error('This change can no longer be undone')
     let relocated = 0
     if ('settings' in snapshot) for (const [key, value] of Object.entries(snapshot.settings)) this.setSetting(key, value)
+    else if ('bookmarks' in snapshot) for (const { id, bookmarked } of snapshot.bookmarks) this.store.setBookmarked([id], bookmarked)
     else if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
     else if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
     else relocated = this.store.restoreCards(snapshot.cards)
@@ -810,10 +864,52 @@ export class Service {
    * add up, and the next card is the first learning card that is due, else the first review, else the first new
    * card, deck by deck in the order given; each deck keeps its own daily limits.
    */
-  study(deckId: number | readonly number[]): StudySession {
+  study(deckId: number | readonly number[], folder?: string): StudySession {
     if (typeof deckId === 'number') return this.studyDeck(deckId, true)
     if (deckId.length === 0) return { item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: true }
-    return this.studyDecks(deckId) ?? this.studyEach(deckId)
+    return this.studyDecks(deckId, folder === undefined ? null : this.limitsOver(deckId)) ?? this.studyEach(deckId)
+  }
+
+  /** The limits of the folders that hold one of the decks; null when none does. */
+  private limitsOver(ids: readonly number[]): Record<string, FolderOptions> | null {
+    const placed = this.deckFolders()
+    const folders = ids.flatMap((id) => placed[id] ?? [])
+    const over = Object.entries(this.folderLimits()).filter(([limited]) => folders.some((folder) => isWithin(folder, limited)))
+    return over.length ? Object.fromEntries(over) : null
+  }
+
+  /** When a folder's day starts: one hour for every folder, so the window and studying count the same answers. */
+  private folderDayStart(): number {
+    return dayStart(this.clock(), DEFAULT_CONFIG.rolloverHour)
+  }
+
+  /** What the daily limits of the folders leave for today, from what was answered in them since `todayStart`. */
+  private folderRoom(limits: Record<string, FolderOptions>, tree: ReturnType<Store['deckTree']>, todayStart: number): Record<string, FolderRoom> {
+    const placed = this.deckFolders()
+    const topOf = (id: number): number => {
+      let top = id
+      for (let up = tree.parentOf.get(top); up != null; up = tree.parentOf.get(top)) top = up
+      return top
+    }
+    const answered = this.store.answeredToday(null, todayStart).flatMap(({ deckId, kind, n }): FolderAnswers[] => {
+      const folder = placed[topOf(deckId)]
+      return folder === undefined || (kind !== 'new' && kind !== 'review') ? [] : [{ folder, new: kind === 'new' ? n : 0, review: kind === 'review' ? n : 0 }]
+    })
+    return folderRooms(limits, answered)
+  }
+
+  /** What the daily limits of the folders leave for today, for the window to show the counts of a folder as studying has them. */
+  folderRooms(): Record<string, FolderRoom> {
+    const limits = this.folderLimits()
+    if (Object.keys(limits).length === 0) return {}
+    return this.folderRoom(limits, this.store.deckTree(), this.folderDayStart())
+  }
+
+  /** What the decks may offer today within the daily limits of the folders they are filed in. */
+  private withinFolderLimits(ids: readonly number[], counts: readonly Counts[], rooms: Record<string, FolderRoom>): ReturnType<typeof allocateFolderLimits> {
+    const placed = this.deckFolders()
+    const demands = ids.map((id, i) => ({ id, folder: placed[id] ?? null, review: counts[i].review, new: counts[i].new }))
+    return allocateFolderLimits(demands, rooms)
   }
 
   /**
@@ -821,22 +917,25 @@ export class Service {
    * `studyEach`, which asks for every deck on its own and takes a quarter of a second for eighteen decks, on every
    * answer. Null when the decks do not share the hour the day starts at, which only `studyEach` handles.
    */
-  private studyDecks(ids: readonly number[]): StudySession | null {
+  private studyDecks(ids: readonly number[], limits: Record<string, FolderOptions> | null): StudySession | null {
     const now = this.clock()
     const configs = ids.map((id) => this.schedulingConfig(id))
-    if (new Set(configs.map((c) => c.rolloverHour)).size > 1) return null
+    // with folder limits, the decks are counted on one day: the first deck's
+    if (!limits && new Set(configs.map((c) => c.rolloverHour)).size > 1) return null
     const todayStart = dayStart(now, configs[0].rolloverHour)
     const tree = this.store.deckTree()
     const scope = [...new Set(ids.flatMap((id) => tree.subtree(id)))]
     const data = this.store.queueData(JSON.stringify(scope), now, todayStart)
     // the counts of all decks come from the one read; a card is only looked for in the decks that can have one
     const queues = ids.map((id, i) => ({ id, config: configs[i], counts: this.store.studyQueue(id, now, todayStart, tree, data).counts }))
+    const folderCut = limits ? this.withinFolderLimits(ids, queues.map((q) => q.counts), this.folderRoom(limits, tree, this.folderDayStart())) : null
+    if (folderCut) for (const q of queues) q.counts = { ...q.counts, ...folderCut.allowed.get(q.id) }
     const kindOf = (card: StoredCard): 'new' | 'review' | 'learning' => (card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning')
     let pick: { id: number; config: DeckConfig; card: StoredCard | null } = { id: ids[0], config: configs[0], card: null }
     search: for (const queue of ['learning', 'review', 'new'] as const) {
       for (const q of queues) {
         if (q.counts[queue] === 0) continue
-        const card = this.store.studyQueue(q.id, now, todayStart, tree).card
+        const card = this.store.studyQueue(q.id, now, todayStart, tree, undefined, folderCut ? { review: q.counts.review > 0, new: q.counts.new > 0 } : undefined).card
         if (card && kindOf(card) === queue) {
           pick = { id: q.id, config: q.config, card }
           break search
@@ -852,7 +951,8 @@ export class Service {
         review: 0
       }),
       nextLearningAt: this.store.nextLearningAtIn(scope, now),
-      showQuestionWithAnswer: pick.config.showQuestionWithAnswer
+      showQuestionWithAnswer: pick.config.showQuestionWithAnswer,
+      ...(folderCut?.limitedBy.length && { limitedBy: folderCut.limitedBy })
     }
   }
 
@@ -884,8 +984,9 @@ export class Service {
     return {
       card: view(card),
       intervals: [label('again'), label('hard'), label('good'), label('easy')],
+      bookmarked: card.bookmarked,
       queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning',
-      presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]))
+      presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]), this.offeredCardTypes())
     }
   }
 
@@ -951,7 +1052,7 @@ export class Service {
     return this.store.undoLast() !== null
   }
 
-  stats(deckId: number | null): Stats {
+  stats(deckId: GraphScope): Stats {
     const now = this.clock()
     const { rolloverHour } = DEFAULT_CONFIG
     const since = dayStart(now, rolloverHour) - 30 * 86_400_000
@@ -963,7 +1064,7 @@ export class Service {
     )
   }
 
-  heatmap(deckId: number | null): Heatmap {
+  heatmap(deckId: GraphScope): Heatmap {
     return computeHeatmap(this.store.heatmapRows(deckId), this.clock(), DEFAULT_CONFIG.rolloverHour)
   }
 

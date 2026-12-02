@@ -1,4 +1,5 @@
 import type { CardProgress, Counts, DeckInfo } from './api'
+import { cappedCounts, type FolderRoom } from './folderLimits'
 import { parentPath, type NoteEntry, type NoteFile, type NoteFolder } from './notes'
 import { isPdfPath, type PdfFile } from './pdfs'
 
@@ -142,8 +143,11 @@ export interface FolderStats {
   cards: number
 }
 
-/** The study numbers of the decks below the nodes; a deck's own numbers already include its subdecks. */
-export function folderStats(nodes: readonly ContentNode[]): FolderStats {
+/**
+ * The study numbers of the decks below the nodes; a deck's own numbers already include its subdecks. With `rooms`,
+ * the counts are those studying the folder gives, within the daily limits of the folders around the decks.
+ */
+export function folderStats(nodes: readonly ContentNode[], rooms: Readonly<Record<string, FolderRoom>> = {}): FolderStats {
   const stats: FolderStats = {
     counts: { new: 0, learning: 0, review: 0 },
     progress: { new: 0, learning: 0, young: 0, mature: 0, suspended: 0 },
@@ -153,13 +157,13 @@ export function folderStats(nodes: readonly ContentNode[]): FolderStats {
     for (const node of list) {
       if (node.kind === 'folder') add(node.children)
       else if (node.kind === 'deck') {
-        for (const k of Object.keys(stats.counts) as (keyof Counts)[]) stats.counts[k] += node.deck.counts[k]
         for (const k of Object.keys(stats.progress) as (keyof CardProgress)[]) stats.progress[k] += node.deck.progress[k]
         stats.cards += node.deck.total
       }
     }
   }
   add(nodes)
+  stats.counts = cappedCounts(decksBelow(nodes), rooms)
   return stats
 }
 
