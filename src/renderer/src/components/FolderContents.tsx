@@ -49,7 +49,7 @@ function NodeIcon({ node, open }: { node: ContentNode; open: boolean | null }): 
     case 'pdf':
       return <Presentation />
     case 'file':
-      return <FileIcon path={node.entry.path} />
+      return <FileIcon path={node.entry.path} className={styles.fileIcon} />
     case 'note':
       return <FileText />
   }
