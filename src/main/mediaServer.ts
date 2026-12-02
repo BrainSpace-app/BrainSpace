@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { createReadStream, statSync } from 'node:fs'
+import { createReadStream, fstatSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname } from 'node:path'
 import { pipeline, type Readable } from 'node:stream'
@@ -82,22 +82,14 @@ async function uploadToPlugin(req: IncomingMessage, res: ServerResponse, plugins
   }
 }
 
-function fileSize(file: string): number | null {
-  try {
-    const stat = statSync(file)
-    return stat.isFile() ? stat.size : null
-  } catch {
-    return null
-  }
-}
-
 /** The headers go out only once the file is open, so that a file that cannot be read is a 404, not a crash. */
 function sendFile(res: ServerResponse, file: string | null, types: Record<string, string>, cache: string): void {
-  const size = file === null ? null : fileSize(file)
-  if (file === null || size === null) return void res.writeHead(404).end()
+  if (file === null) return void res.writeHead(404).end()
   const stream = createReadStream(file)
-  stream.once('open', () => {
-    res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': size, 'Cache-Control': cache })
+  stream.once('open', (fd) => {
+    const stat = fstatSync(fd)
+    if (!stat.isFile()) return void stream.destroy(new Error('not a file'))
+    res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': stat.size, 'Cache-Control': cache })
     pipeline(stream, res, () => {})
   })
   stream.once('error', () => (res.headersSent ? res.destroy() : res.writeHead(404).end()))

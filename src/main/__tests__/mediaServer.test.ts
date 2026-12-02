@@ -18,6 +18,7 @@ vi.mock('node:fs', async (importOriginal) => {
     createReadStream: (file: string) => {
       // a path below a file never opens, unlike chmod 000, which root and Windows ignore
       const stream = fs.createReadStream(file.endsWith('locked.png') ? join(file, 'below') : file)
+      if (file.endsWith('replaced.png')) fs.writeFileSync(file, 'short')
       opened.push(stream)
       return stream
     }
@@ -38,6 +39,7 @@ it('serves card images, refuses path traversal and a wrong token, and no longer 
     expect(await image.text()).toBe('card image')
     expect((await fetch(`${server.base}/..%2Fimage.png`)).status).toBe(404)
     expect((await fetch(`${server.base}/chat/image.png`)).status).toBe(404)
+    expect((await fetch(`${server.base}/chat-files`)).status).toBe(404)
     expect((await fetch(`${server.base}/chat`, { method: 'POST', body: 'x' })).status).toBe(404)
     expect((await fetch(`${server.base}/image.png`, { method: 'DELETE' })).status).toBe(404)
     expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/image.png`)).status).toBe(404)
@@ -235,5 +237,16 @@ it('closes the file when the window stops loading it', async () => {
     const file = opened.find((stream) => String(stream.path).endsWith('big.png'))!
     await expect.poll(() => file.closed).toBe(true)
     expect(file.readableEnded).toBe(false)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('announces the size of the file it opened, when the file is replaced by a shorter one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  writeFileSync(join(dir, 'replaced.png'), 'a longer card image')
+  const server = await startMediaServer(new MediaStore(dir))
+  try {
+    const image = await fetch(`${server.base}/replaced.png`, { signal: AbortSignal.timeout(2000) })
+    expect(image.headers.get('content-length')).toBe('5')
+    expect(await image.text()).toBe('short')
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
