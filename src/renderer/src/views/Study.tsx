@@ -213,6 +213,8 @@ export function Study({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
+      // the keys belong to an open dialog, also while nothing in it has the focus
+      if (document.querySelector('[role="dialog"]')) return
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       // a button reached with the keyboard (an option, a pair, a step's arrows, a rating) is pressed with Enter or

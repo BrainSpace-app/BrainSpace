@@ -1,6 +1,7 @@
 import { HistoryExtension } from '@lexical/history'
 import { $generateHtmlFromNodes, $generateNodesFromDOM } from '@lexical/html'
 import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND, ListExtension } from '@lexical/list'
+import { AutoFocusPlugin } from '@lexical/react/LexicalAutoFocusPlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { EditorRefPlugin } from '@lexical/react/LexicalEditorRefPlugin'
@@ -856,7 +857,7 @@ export function FieldInput({
           ) : (
             <>
               <Toolbar notify={notify} onAddImage={() => fileRef.current?.click()} onAddMath={addMath} onAddCode={addCode} onShowHtml={() => setSource(true)} />
-              <ContentEditable id={id} className="editor-input" autoFocus={autoFocus} />
+              <ContentEditable id={id} className="editor-input" />
             </>
           )}
         </div>
@@ -866,6 +867,7 @@ export function FieldInput({
         <MathPlugin onOpen={(key, tex, display) => setMath({ key, tex, display, selection: null })} />
         <CodePlugin onOpen={(key, text, language) => setCode({ key, code: text, language, selection: null })} />
         <EditorRefPlugin editorRef={ref} />
+        {autoFocus && <AutoFocusPlugin defaultSelection="rootStart" />}
       </LexicalExtensionComposer>
       <input
         ref={fileRef}
