@@ -42,7 +42,7 @@ process.on('SIGTERM', stop)
 
 // `electrobun dev --watch` keeps waiting for changes after the app quits, so closing the window does not end it. The
 // app leaves quitFile when it quits and removes it when it starts: after a rebuild it is gone within seconds.
-const RESTART_WAIT_MS = 5_000
+const RESTART_WAIT_MS = 10_000
 let quitAt = null
 setInterval(() => {
   if (!existsSync(quitFile)) quitAt = null
