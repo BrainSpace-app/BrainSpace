@@ -2,7 +2,7 @@ import * as Y from 'yjs'
 import type { Store } from '../main/db'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
-import { isSyncId } from '../shared/syncId'
+import { isDeckUid } from '../shared/syncId'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
 import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
 
@@ -624,7 +624,7 @@ export class SyncEngine {
    * below itself goes to the top level.
    */
   private placeDeck(uid: string, entry: Entry, parent: DeckRow | null, repaired: boolean): void {
-    if (!isSyncId(uid)) throw new Error('its uid is not valid')
+    if (!isDeckUid(uid)) throw new Error('its uid is not valid')
     const local = this.rows.deck(uid)
     const fields = this.fields(entry)
     let parentId = parent?.id ?? null

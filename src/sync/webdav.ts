@@ -67,9 +67,10 @@ export function webdavFiles(options: WebdavOptions): Files {
   const made = new Set<string>()
 
   const call = async (method: string, path: string, init: { body?: Uint8Array; headers?: Record<string, string> } = {}): Promise<Response> => {
+    const url = path ? `${base}/${encodePath(path)}` : base
     let response: Response
     try {
-      response = await request(path ? `${base}/${encodePath(path)}` : base, {
+      response = await request(url, {
         method,
         headers: { Authorization: authorization, ...init.headers },
         body: init.body as Uint8Array<ArrayBuffer> | undefined
