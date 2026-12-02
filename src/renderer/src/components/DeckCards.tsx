@@ -1,7 +1,7 @@
 import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { useSetting } from '../settings'
+import { updateSetting, useSetting } from '../settings'
 import { plural, type Notify } from '../util'
 import { BookmarkFilter } from './Bookmark'
 import { CardList } from './Cards'
@@ -9,14 +9,15 @@ import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
 import styles from '../css/DeckCards.module.css'
 
+const OPEN_DECKS = 'spaceOpenDecks'
 const readOpen = (stored: unknown): number[] => (Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
 
 /** The decks folded open to show their cards, shared by spaces and folder pages so a deck stays open in both. */
 export function useOpenDecks(): { isOpen: (id: number) => boolean; toggle: (id: number) => void } {
-  const [open, setOpen] = useSetting('spaceOpenDecks', readOpen)
+  const [open] = useSetting(OPEN_DECKS, readOpen)
   return {
     isOpen: (id) => open.includes(id),
-    toggle: (id) => setOpen((now) => (now.includes(id) ? now.filter((d) => d !== id) : [...now, id]))
+    toggle: (id) => updateSetting(OPEN_DECKS, readOpen, (now) => (now.includes(id) ? now.filter((d) => d !== id) : [...now, id]))
   }
 }
 

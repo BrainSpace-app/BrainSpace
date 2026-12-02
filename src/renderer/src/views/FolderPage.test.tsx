@@ -113,6 +113,7 @@ it('folds a deck open below its line to show its cards, without opening the deck
   expect(toggle().getAttribute('aria-expanded')).toBe('true')
   expect(searchCards).toHaveBeenCalledWith('', 1, expect.any(Number))
   expect(host.textContent).toContain('essere')
+  expect(button('Bookmarked')).toBeDefined()
 
   act(() => toggle().click())
   expect(host.textContent).not.toContain('essere')
@@ -288,6 +289,18 @@ it('folds a deck of a folder module open to search and scroll through its cards'
     await new Promise((resolve) => setTimeout(resolve, 400))
   })
   expect(searchCards).toHaveBeenLastCalledWith('av', 3, expect.any(Number))
+})
+
+it('keeps the decks folded open when a space becomes a folder again', async () => {
+  const setSetting = vi.fn(() => Promise.resolve())
+  Object.assign((window as unknown as { api: object }).api, { searchCards: () => Promise.resolve([]), setSetting })
+  const all = [...decks, deck(71, 'Verbs', null, 'Spanish/Week 1'), deck(72, 'Idioms', null, 'Spanish/Week 1')]
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] }, all)
+  act(() => button('Show the cards of Verbs').click())
+  await withSpace(null, all)
+  expect(button('Hide the cards of Verbs')).toBeDefined()
+  act(() => button('Show the cards of Idioms').click())
+  expect(setSetting).toHaveBeenLastCalledWith('spaceOpenDecks', expect.arrayContaining([71, 72]))
 })
 
 it('makes a new folder from Add, and a new deck inside a folder module', async () => {
