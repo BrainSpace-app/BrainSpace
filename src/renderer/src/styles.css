@@ -28,6 +28,7 @@
   --space-peach: #ffe9dc;
   --space-lilac: #efe8ff;
   --space-ink: #1b1f2a1f;
+  --highlight: #fde04766;
   /* highlighter inks: PDF pages stay white in both themes, so these need no dark variant */
   --pdf-ink-yellow: #fde047;
   --pdf-ink-green: #86efac;
@@ -83,6 +84,7 @@
     --space-peach: #2f1f17;
     --space-lilac: #241d38;
     --space-ink: #ffffff1a;
+    --highlight: #fbbf2440;
   }
 }
 :root[data-theme='dark'] {
@@ -109,6 +111,7 @@
   --space-peach: #2f1f17;
   --space-lilac: #241d38;
   --space-ink: #ffffff1a;
+  --highlight: #fbbf2440;
 }
 /* the card graph's brain (graph/brainScene.ts); fibre, sulcus and ridge are "r g b" for alpha */
 :root {
