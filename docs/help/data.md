@@ -169,7 +169,8 @@ Two things to know:
 - **The backup does not include your images.** They are in a separate folder (see
   [Where your data is stored](help:data#where-your-data-is-stored)). Copy that `media` folder along with
   the backup.
-- **The backup contains your settings,** including the token of the MCP server, if you set it up. Keep the file somewhere private.
+- **The backup contains your settings,** but not those of sync and the MCP server, which hold secrets. Set these
+  up again after you go back to a backup.
 
 There is no restore button in the app yet. To go back to a backup:
 
