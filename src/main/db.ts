@@ -614,8 +614,9 @@ export class Store {
 
   /**
    * A deck file imported before deck uids were checked could bring one that names a path outside the sync target.
-   * Its document could never be sent and stopped every sync (#238), so nothing on other devices refers to it: the
-   * deck gets a new uid, its documents are dropped, and while sync is set up its decks and cards are sent anew.
+   * A top-level deck's document could never be sent and stopped every sync (#238); other devices set a subdeck with
+   * such a uid aside. So no other device holds the deck: it gets a new uid, the documents that cannot be sent are
+   * dropped, and while sync is set up its decks and cards are sent anew.
    */
   private renewUnsafeDeckUids(): void {
     const decks = this.db.prepare(`SELECT id, uid FROM decks WHERE uid IS NOT NULL`).all() as { id: number; uid: string }[]
