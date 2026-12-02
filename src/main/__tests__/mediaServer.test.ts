@@ -1,12 +1,21 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { MediaStore } from '../media'
 import { PLUGIN_UPLOAD_BYTES, startMediaServer, type PluginRoutes } from '../mediaServer'
 import { Notes } from '../notes'
 import { PluginManager } from '../pluginManager'
 import { copyFixture } from './pluginFixtures'
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...fs,
+    // a path below a file never opens, unlike chmod 000, which root and Windows ignore
+    createReadStream: (file: string) => fs.createReadStream(file.endsWith('locked.png') ? join(file, 'below') : file)
+  }
+})
 
 it('serves card images, refuses path traversal and a wrong token, and no longer serves chat files', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
@@ -198,7 +207,6 @@ it('answers 404 for a file it cannot read, and keeps serving', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
   writeFileSync(join(dir, 'locked.png'), 'secret')
   writeFileSync(join(dir, 'open.png'), 'card image')
-  chmodSync(join(dir, 'locked.png'), 0o000)
   const server = await startMediaServer(new MediaStore(dir))
   try {
     expect((await fetch(`${server.base}/locked.png`)).status).toBe(404)
