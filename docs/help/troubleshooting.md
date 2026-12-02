@@ -114,8 +114,8 @@ way.
 ## Updating the AppImage
 
 The AppImage can update itself in place with [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) or
-an app manager such as Gear Lever or AppImageLauncher. Each of them finds the latest BrainSpace release on GitHub and
-downloads only the parts of the file that changed. The AppImage keeps its name and place, so your launcher entry
+an app manager built on it, such as AppImageLauncher. It finds the latest BrainSpace release on GitHub and downloads
+only the parts of the file that changed. The AppImage keeps its name and place, so your launcher entry
 still works. With AppImageUpdate's command line tool:
 
 ```
