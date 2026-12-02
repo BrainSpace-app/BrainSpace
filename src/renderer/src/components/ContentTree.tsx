@@ -886,7 +886,7 @@ export function ContentTree({
           )
         })}
       </div>
-      {rows.length > 0 && <p className={styles.hint}>Drag decks, notes and files into folders, or drop files from your computer.</p>}
+      {rows.length > 0 && !isMobile && <p className={styles.hint}>Drag decks, notes and files into folders, or drop files from your computer.</p>}
       {externalDrag && dropFolder !== null && (
         <div className={styles.dropBanner} role="status">
           Drop to add to {dropFolder ? `“${dropFolder.split('/').at(-1)!}”` : 'Contents'}

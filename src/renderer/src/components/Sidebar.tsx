@@ -501,18 +501,23 @@ export function Sidebar({
             <span className="tree-name">All decks</span>
             <QueueCounts counts={all.counts} />
           </button>
-          <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
-            <span className="tree-icon">
-              <NetworkIcon size={16} />
-            </span>
-            <span className="tree-name">Card graph</span>
-          </button>
-          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
-            <span className="tree-icon">
-              <SquareDashedMousePointer size={16} />
-            </span>
-            <span className="tree-name">Spaces</span>
-          </button>
+          {/* the card graph needs the desktop's workers, and spaces are folders on the computer */}
+          {!isMobile && (
+            <>
+              <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
+                <span className="tree-icon">
+                  <NetworkIcon size={16} />
+                </span>
+                <span className="tree-name">Card graph</span>
+              </button>
+              <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+                <span className="tree-icon">
+                  <SquareDashedMousePointer size={16} />
+                </span>
+                <span className="tree-name">Spaces</span>
+              </button>
+            </>
+          )}
           {favoriteSpaces.length > 0 && (
             <div role="group" aria-label="Favorites">
               <div
@@ -653,9 +658,9 @@ export function Sidebar({
       {!q && (
         <CreateButtons
           onDeck={() => setDeckClicks((n) => n + 1)}
-          onNote={() => setNoteClicks((n) => n + 1)}
-          onFolder={() => setFolderClicks((n) => n + 1)}
-          onSpace={onCreateSpace && (() => setSpaceClicks((n) => n + 1))}
+          onNote={isMobile ? undefined : () => setNoteClicks((n) => n + 1)}
+          onFolder={isMobile ? undefined : () => setFolderClicks((n) => n + 1)}
+          onSpace={onCreateSpace && !isMobile ? () => setSpaceClicks((n) => n + 1) : undefined}
         />
       )}
 
