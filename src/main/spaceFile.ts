@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { DeckInfo } from '../shared/api'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
@@ -25,6 +25,8 @@ import type { FolderImport, Service } from './service'
 const MAX_FILE_BYTES = 1024 * 1024 * 1024
 const MAX_JSON_BYTES = 50 * 1024 * 1024
 const MAX_ENTRIES = 100_000
+
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 const joinPath = (root: string, rel: string): string => (rel ? (root ? `${root}/${rel}` : rel) : root)
 
@@ -220,17 +222,32 @@ function freeFolder(notes: Notes, into: string, name: string): string {
   }
 }
 
-/** Unpacks the file into a new folder in `into`: its folders, notes and files, its decks filed in them, and its page. */
-export async function applySpaceFile({ file, into, service, media, notes }: ApplyArguments): Promise<ImportedIntoFolder> {
+/**
+ * Unpacks the file into a new folder in `into`: its folders, notes and files, its decks filed in them, and its page.
+ * Should that fail, it takes back what it made.
+ */
+export async function applySpaceFile(args: ApplyArguments): Promise<ImportedIntoFolder> {
+  const { file, into, service, notes } = args
   if (into) notes.ensureFolder(into)
   const target = notes.ensureFolder(freeFolder(notes, into, file.manifest.name))
+  const done: FolderImport = { decks: [], folder: target }
+  try {
+    return await unpackInto(target, done, args)
+  } catch (e) {
+    rmSync(notes.absolute(target), { recursive: true, force: true })
+    service.undoFolderImport(done)
+    throw e
+  }
+}
+
+async function unpackInto(target: string, done: FolderImport, { file, into, service, media, notes }: ApplyArguments): Promise<ImportedIntoFolder> {
   const skipped = [...file.skipped]
 
   for (const dir of file.dirs) {
     try {
       notes.ensureFolder(joinPath(target, dir))
     } catch (e) {
-      skipped.push(`${dir}: ${e instanceof Error ? e.message : String(e)}`)
+      skipped.push(`${dir}: ${errorText(e)}`)
     }
   }
   for (const [rel, data] of file.files) {
@@ -239,12 +256,11 @@ export async function applySpaceFile({ file, into, service, media, notes }: Appl
       if (parent) notes.ensureFolder(joinPath(target, parent))
       writeFileSync(notes.absolute(joinPath(target, rel)), data, { flag: 'wx' })
     } catch (e) {
-      skipped.push(`${rel}: ${e instanceof Error ? e.message : String(e)}`)
+      skipped.push(`${rel}: ${errorText(e)}`)
     }
   }
 
   const deckIds: (number | null)[] = []
-  const done: FolderImport = { decks: [], folder: target }
   let stayed = 0
   let cards = 0
   for (const { entry, bytes } of file.decks) {
@@ -257,7 +273,7 @@ export async function applySpaceFile({ file, into, service, media, notes }: Appl
       cards += result.added
     } catch (e) {
       deckIds.push(null)
-      skipped.push(`${entry.file}: ${e instanceof Error ? e.message : String(e)}`)
+      skipped.push(`${entry.file}: ${errorText(e)}`)
     }
   }
 
@@ -271,7 +287,12 @@ export async function applySpaceFile({ file, into, service, media, notes }: Appl
       (key) => {
         if (!images.has(key)) {
           const data = file.media.get(key)
-          images.set(key, data ? media.saveImage(key, data) : null)
+          try {
+            images.set(key, data ? media.saveImage(key, data) : null)
+          } catch (e) {
+            images.set(key, null)
+            skipped.push(`${key}: ${errorText(e)}`)
+          }
         }
         return images.get(key) ?? null
       }

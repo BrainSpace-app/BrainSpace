@@ -92,7 +92,8 @@ Modules that point at something that is not in the file are left out when it is 
   new folder itself when its folder did not come in. A deck that is here already (with the same `uid`) is updated and
   stays in the folder it is in; the message after the import says how many did.
 - The page is converted back: deck indexes become the ids of the decks here, paths are put below the new folder, and
-  pictures are saved to the app's media. Modules that point at something that did not come in are left out.
+  pictures are saved to the app's media. A picture that cannot be saved is left out and named in the message. Modules that point at something that did not come in are left out.
+- If the import fails, everything it made is taken back.
 - The whole import can be undone at once: the new folder, the decks it added and where they were filed, and the page.
 
 ## Safety

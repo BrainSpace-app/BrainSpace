@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readSpaces, type Space } from '../../shared/spaces'
 import { Store } from '../db'
 import { MediaStore } from '../media'
@@ -163,6 +163,32 @@ describe('packing and unpacking a space', () => {
     const result = await applySpaceFile({ file: parsed, into: '', ...b })
     expect(result.folder).toBe('-Evil')
     expect(readFileSync(b.notes.absolute('-Evil/ok.txt'), 'utf8')).toBe('fine')
+  })
+
+  it('leaves out a picture it cannot save, and says so', async () => {
+    build()
+    const file = readSpaceFile(packFolder({ ...a, root: 'Italian', app: '' }).bytes)
+    const [name, data] = [...file.media][0]
+    const page = JSON.stringify(file.space).replaceAll(name, 'photo.heic')
+    const result = await applySpaceFile({ file: { ...file, space: JSON.parse(page), media: new Map([['photo.heic', data]]) }, into: '', ...b })
+    expect(result.skipped).toEqual([expect.stringContaining('photo.heic')])
+    const modules = readSpaces(b.service.settings().spaces).Italian.groups[0].modules
+    expect(modules.find((m) => m.kind === 'image')).toMatchObject({ image: null })
+  })
+
+  it('takes back what it made when the import fails', async () => {
+    build()
+    const { bytes } = packFolder({ ...a, root: 'Italian', app: '' })
+    const decks = b.service.decks().map((d) => d.name)
+    const setSetting = b.service.setSetting.bind(b.service)
+    vi.spyOn(b.service, 'setSetting').mockImplementation((key, value) => {
+      if (key === 'spaces' && Object.keys(value as object).length) throw new Error('disk full')
+      setSetting(key, value)
+    })
+    await expect(applySpaceFile({ file: readSpaceFile(bytes), into: '', ...b })).rejects.toThrow('disk full')
+    expect(b.notes.tree()).toEqual([])
+    expect(b.service.decks().map((d) => d.name)).toEqual(decks)
+    expect(b.service.settings().deckFolders).toEqual({})
   })
 
   it('keeps going past a deck that cannot be read', async () => {
