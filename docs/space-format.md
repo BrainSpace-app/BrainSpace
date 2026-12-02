@@ -29,6 +29,8 @@ A zip archive:
 Paths in the file are relative to the exported folder and use `/`. Hidden files and folders, those whose names start
 with a dot, are left out.
 
+A file holds at most 65,535 entries. The export refuses a folder that would need more.
+
 ## `manifest.json`
 
 ```json
@@ -102,7 +104,9 @@ A space file can come from anyone, so the import checks what it reads:
 
 - Paths must be relative, use `/`, and contain no `.` or `..` parts and no hidden names. Entries with other paths
   are skipped and named in the message.
-- A file over 1 GB, a JSON entry over 50 MB, or more than 100,000 entries is refused.
+- A file over 1 GB, a JSON entry over 50 MB, or more than 65,535 entries is refused. So is a file that unpacks to more
+  than 2 GB, counted together with what its deck files unpack to. This is checked before anything is unpacked.
+- Entries that this document does not name are not unpacked.
 - Nothing is written before the manifest has been read and checked.
 
 ## Compatibility

@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
+import { strToU8, unzipSync, zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readSpaces, type Space } from '../../shared/spaces'
 import { Store } from '../db'
@@ -66,6 +66,21 @@ function build(): { deckId: number } {
   }
   a.service.setSetting('spaces', { Italian: space })
   return { deckId: deck }
+}
+
+/** Where the zip's directory lists the entry. */
+function centralEntry(zip: Uint8Array, name: string): number {
+  const bytes = Buffer.from(zip.buffer, zip.byteOffset, zip.length)
+  for (let at = bytes.indexOf('PK\x01\x02', 0, 'latin1'); at >= 0; at = bytes.indexOf('PK\x01\x02', at + 4, 'latin1')) {
+    if (bytes.toString('utf8', at + 46, at + 46 + bytes.readUInt16LE(at + 28)) === name) return at
+  }
+  throw new Error(`${name} is not in the zip`)
+}
+
+/** The zip with another size for the entry in its directory. */
+function claimSize(zip: Uint8Array, name: string, size: number, field: 'packed' | 'unpacked' = 'unpacked'): Uint8Array {
+  new DataView(zip.buffer, zip.byteOffset).setUint32(centralEntry(zip, name) + (field === 'packed' ? 20 : 24), size, true)
+  return zip
 }
 
 describe('packing and unpacking a space', () => {
@@ -189,6 +204,38 @@ describe('packing and unpacking a space', () => {
     expect(b.notes.tree()).toEqual([])
     expect(b.service.decks().map((d) => d.name)).toEqual(decks)
     expect(b.service.settings().deckFolders).toEqual({})
+  })
+
+  it('refuses a file that unpacks to too much, by itself or with its deck files, before it unpacks it', () => {
+    const manifest = strToU8(JSON.stringify({ format: 'brainspace-space', version: 1, compatible: 1, name: 'Big' }))
+    const gigabyte = 1024 ** 3
+    const big = (entry: string, size: number, field?: 'packed'): Uint8Array => claimSize(zipSync({ 'manifest.json': manifest, [entry]: strToU8('x') }), entry, size, field)
+    expect(() => readSpaceFile(big('files/zeros.bin', 3 * gigabyte))).toThrow('too large to import')
+    expect(() => readSpaceFile(big('files/zeros.bin', 3 * gigabyte, 'packed'))).toThrow('too large to import')
+    expect(() => readSpaceFile(big('dirs.json', 60 * 1024 ** 2))).toThrow('dirs.json is too large')
+
+    const deck = claimSize(zipSync({ 'media/a.png': strToU8('x') }), 'media/a.png', 1.5 * gigabyte)
+    const decks = (count: number): Uint8Array => {
+      const names = Array.from({ length: count }, (_, i) => `decks/${i}.bsdeck`)
+      return zipSync({ 'manifest.json': manifest, 'decks.json': strToU8(JSON.stringify(names.map((file) => ({ file, folder: '' })))), ...Object.fromEntries(names.map((n) => [n, deck])) })
+    }
+    expect(readSpaceFile(decks(1)).decks).toHaveLength(1)
+    expect(() => readSpaceFile(decks(2))).toThrow('too large to import')
+  })
+
+  it('does not unpack entries it does not know', () => {
+    const zip = zipSync({ 'manifest.json': strToU8(JSON.stringify({ format: 'brainspace-space', version: 1, compatible: 1, name: 'New' })), 'future/x.bin': strToU8('x') })
+    // an unknown way of packing fails when it is unpacked
+    const at = centralEntry(zip, 'future/x.bin')
+    new DataView(zip.buffer, zip.byteOffset).setUint16(at + 10, 99, true)
+    expect(readSpaceFile(zip).manifest.name).toBe('New')
+  })
+
+  it('refuses to export more entries than a zip can list', () => {
+    build()
+    const entries = Object.keys(unzipSync(packFolder({ ...a, root: 'Italian', app: '' }).bytes)).length
+    expect(() => packFolder({ ...a, root: 'Italian', app: '', maxEntries: entries })).not.toThrow()
+    expect(() => packFolder({ ...a, root: 'Italian', app: '', maxEntries: entries - 1 })).toThrow('too many files')
   })
 
   it('keeps going past a deck that cannot be read', async () => {

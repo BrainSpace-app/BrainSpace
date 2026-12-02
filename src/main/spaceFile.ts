@@ -24,7 +24,11 @@ import type { FolderImport, Service } from './service'
 /** Larger files are refused, so that a broken or hostile file cannot fill the memory. */
 const MAX_FILE_BYTES = 1024 * 1024 * 1024
 const MAX_JSON_BYTES = 50 * 1024 * 1024
-const MAX_ENTRIES = 100_000
+/** What a file and the deck files in it may unpack to together. */
+const MAX_UNPACKED_BYTES = 2 * MAX_FILE_BYTES
+/** The most a zip can list without zip64, which fflate does not write. */
+const MAX_ENTRIES = 65_535
+const JSON_ENTRIES = ['manifest.json', 'decks.json', 'dirs.json', 'space.json']
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -48,10 +52,11 @@ export interface PackArguments {
   /** Include the learning progress of the cards; default true: the file is for moving a whole space. */
   progress?: boolean
   now?: () => number
+  maxEntries?: number
 }
 
 /** The folder with its decks, notes, files and, when it is a space, its page, as the bytes of a .bsspace file. */
-export function packFolder({ service, media, notes, root, app, progress = true, now = Date.now }: PackArguments): { bytes: Uint8Array; manifest: SpaceFileManifest } {
+export function packFolder({ service, media, notes, root, app, progress = true, now = Date.now, maxEntries = MAX_ENTRIES }: PackArguments): { bytes: Uint8Array; manifest: SpaceFileManifest } {
   if (!root) throw new Error('Choose a folder: the notes folder itself cannot be exported')
   const node = findFolderNode(contentTree(service.decks(), notes.tree()), root)
   if (!node) throw new Error(`There is no folder “${root}”`)
@@ -117,6 +122,7 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   zip['decks.json'] = strToU8(JSON.stringify(deckEntries))
   zip['dirs.json'] = strToU8(JSON.stringify(dirs))
   if (fileSpace) zip['space.json'] = strToU8(JSON.stringify(fileSpace))
+  if (Object.keys(zip).length > maxEntries) throw new Error(`This folder holds too many files to export as one file (over ${maxEntries.toLocaleString('en')})`)
   return { bytes: zipSync(zip, { level: 1 }), manifest }
 }
 
@@ -137,7 +143,6 @@ const json = (zip: Record<string, Uint8Array>, name: string, required: boolean):
     if (required) throw new Error(`This is not a space file: ${name} is missing`)
     return null
   }
-  if (data.length > MAX_JSON_BYTES) throw new Error(`${name} is too large`)
   try {
     return JSON.parse(strFromU8(data))
   } catch {
@@ -145,16 +150,43 @@ const json = (zip: Record<string, Uint8Array>, name: string, required: boolean):
   }
 }
 
+/** The entries of a zip with what they unpack to, read without unpacking; null when it is not a zip. */
+function zipEntries(bytes: Uint8Array): { name: string; bytes: number }[] | null {
+  const entries: { name: string; bytes: number }[] = []
+  try {
+    unzipSync(bytes, {
+      filter: ({ name, size, originalSize }) => {
+        // an entry that is stored takes its packed size, whatever it says it unpacks to
+        entries.push({ name, bytes: Math.max(size, originalSize) })
+        return false
+      }
+    })
+  } catch {
+    return null
+  }
+  return entries
+}
+
+const unpackedBytes = (entries: readonly { bytes: number }[]): number => entries.reduce((sum, entry) => sum + entry.bytes, 0)
+
+const isKnownEntry = (name: string): boolean => JSON_ENTRIES.includes(name) || /^(decks|files|media)\//.test(name)
+
 /** Reads a .bsspace file; an error says what is wrong with it. Nothing is written. */
 export function readSpaceFile(bytes: Uint8Array): ParsedSpaceFile {
   if (bytes.length > MAX_FILE_BYTES) throw new Error('This file is too large to import')
+  const entries = zipEntries(bytes)
+  if (!entries) throw new Error('This is not a space file (it is not a zip)')
+  if (entries.length > MAX_ENTRIES) throw new Error('This space file holds too many files')
+  const large = entries.find((entry) => JSON_ENTRIES.includes(entry.name) && entry.bytes > MAX_JSON_BYTES)
+  if (large) throw new Error(`${large.name} is too large`)
+  let unpacked = unpackedBytes(entries)
+  if (unpacked > MAX_UNPACKED_BYTES) throw new Error('This file is too large to import')
   let zip: Record<string, Uint8Array>
   try {
-    zip = unzipSync(bytes)
+    zip = unzipSync(bytes, { filter: (entry) => isKnownEntry(entry.name) })
   } catch {
-    throw new Error('This is not a space file (it is not a zip)')
+    throw new Error('This space file is damaged')
   }
-  if (Object.keys(zip).length > MAX_ENTRIES) throw new Error('This space file holds too many files')
   const raw = json(zip, 'manifest.json', true) as Partial<SpaceFileManifest> | null
   if (!raw || raw.format !== SPACE_FORMAT) throw new Error('This is not a BrainSpace space file')
   if (typeof raw.compatible === 'number' && raw.compatible > SPACE_FORMAT_VERSION) {
@@ -183,6 +215,8 @@ export function readSpaceFile(bytes: Uint8Array): ParsedSpaceFile {
       skipped.push(file || 'a deck')
       return []
     }
+    unpacked += unpackedBytes(zipEntries(data) ?? [])
+    if (unpacked > MAX_UNPACKED_BYTES) throw new Error('This file is too large to import')
     return [{ entry: { file, folder }, bytes: data }]
   })
   const dirsList = json(zip, 'dirs.json', false)
