@@ -646,6 +646,19 @@ describe('entries from other devices', () => {
     expect(reviews(b)).toBe(1)
   })
 
+  it('sets aside a deck whose uid could name a path, and does not make a document for it', async () => {
+    const [, b] = await pair()
+    const doc = new Y.Doc()
+    const deck = new Y.Map<unknown>()
+    deck.set('name', 'Evil')
+    doc.getMap('decks').set('/../../../tmp/pwn', deck)
+    await target.push('d-fine', Y.encodeStateAsUpdate(doc))
+    await settle(b)
+    expect(names(b)).not.toContain('Evil')
+    expect(b.engine.skipped()).toEqual([expect.stringMatching(/pwn/)])
+    expect([...target.docs.keys()].filter((id) => id.includes('/'))).toEqual([])
+  })
+
   it('does not let progress from a clock far ahead beat later answers', async () => {
     const [a, b] = await pair()
     const uid = uidOf(a, 'DNA')

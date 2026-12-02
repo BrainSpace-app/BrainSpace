@@ -398,6 +398,20 @@ describe('reading deck files', () => {
     expect(file.cards[0].deck).toBe('a')
   })
 
+  it('leaves out decks whose uid could name a path', () => {
+    const { file } = readDeckFile(
+      zip(manifest, {
+        decks: [
+          { uid: '/../../../tmp/pwn', parent: null, name: 'Evil' },
+          { uid: 'fine', parent: null, name: 'Fine' }
+        ],
+        cards: [{ uid: 'c1', deck: '/../../../tmp/pwn', front: 'Q', back: 'A' }]
+      })
+    )
+    expect(file.decks.map((d) => d.uid)).toEqual(['fine'])
+    expect(file.cards[0].deck).toBe('fine')
+  })
+
   it('imports a file of every format version', async () => {
     const files = readdirSync(FIXTURES).filter((f) => f.endsWith('.bsdeck'))
     expect(files.length).toBeGreaterThan(0)
