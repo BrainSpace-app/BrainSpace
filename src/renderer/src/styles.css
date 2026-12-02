@@ -1180,7 +1180,7 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
   transition: transform 0.2s ease-out, visibility 0.2s;
 }
 :root[data-mobile] .shell.drawer-open .app-sidebar { transform: none; visibility: visible; box-shadow: var(--shadow); }
-:root[data-mobile] .sidebar-resizer, :root[data-mobile] .search kbd, :root[data-mobile] .answer kbd { display: none; }
+:root[data-mobile] .sidebar-resizer, :root[data-mobile] .search kbd, :root[data-mobile] .study kbd { display: none; }
 :root[data-mobile] .tree-row { min-height: 2.75rem; }
 :root[data-mobile] .content { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 :root[data-mobile] .topbar { padding: 0 0.8rem 0 0.4rem; gap: 0.4rem; }
@@ -1193,9 +1193,11 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 :root[data-mobile] .dash-section.w4 { grid-column: 1 / -1; }
 :root[data-mobile] .dash-title h1 { font-size: 1.6rem; }
 :root[data-mobile] .row-actions button, :root[data-mobile] .modal-footer button { min-height: 2.75rem; }
-/* the four ratings in one row across the screen, big enough for thumbs */
-:root[data-mobile] .study .answer-buttons { flex-wrap: nowrap; gap: 0.4rem; padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
+/* the four ratings in one row across the screen, big enough for thumbs; after a card type is checked, its one
+   rating across the screen with "Other rating" below it */
+:root[data-mobile] .study .answer-buttons { display: flex; flex-wrap: wrap; gap: 0.4rem; padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
 :root[data-mobile] .answer { flex: 1; min-width: 0; min-height: 3.5rem; flex-direction: column; gap: 0.1rem; padding: 0.4rem 0.2rem; }
+:root[data-mobile] .answer.big { flex-basis: 100%; }
 :root[data-mobile] .modal { max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem); }
 :root[data-mobile] .modal.wide { width: 100%; }
 /* forms with editors (adding and editing cards) fill the screen; small dialogs stay cards */
@@ -1217,8 +1219,9 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 /* dragging decks to nest them needs a mouse */
 :root[data-mobile] .tree-hint { display: none; }
 /* while studying: the deck and its counts, below them the actions across the screen */
+:root[data-mobile] .flashcard { padding: 1.6rem 1rem 2.4rem; }
 :root[data-mobile] .study-header { flex-wrap: wrap; }
-:root[data-mobile] .study-header .row-actions { width: 100%; flex-wrap: nowrap; }
+:root[data-mobile] .study-header .row-actions { width: 100%; flex-wrap: wrap; }
 :root[data-mobile] .study-header .row-actions button { flex: 1; }
 /* touch scrolls without bars; the desktop's own scrollbars would show as a line at the edge */
 :root[data-mobile] ::-webkit-scrollbar { width: 0; height: 0; }
