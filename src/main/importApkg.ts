@@ -20,8 +20,11 @@ export async function importApkgFile(
   store: Store,
   media: MediaFiles,
   onProgress: (progress: ImportProgress) => void,
-  { open, afterImages }: {
+  { open, beforeImages, afterImages }: {
     open?: OpenCollection
+    /** Called with the names of each batch of images before they are saved, e.g. to load the files of those names
+     * that are there already, to compare them (src/mobile). */
+    beforeImages?: (names: string[]) => Promise<void>
     /** Called after each batch of images, e.g. to write the ones `media` keeps in memory (src/mobile). */
     afterImages?: () => Promise<void>
   } = {}
@@ -36,7 +39,9 @@ export async function importApkgFile(
   const entries = [...wanted]
   const renamed = new Map<string, string>()
   for (let i = 0; i < entries.length; i += IMAGE_BATCH) {
-    for (const image of readMediaFiles(data, new Map(entries.slice(i, i + IMAGE_BATCH)))) {
+    const batch = new Map(entries.slice(i, i + IMAGE_BATCH))
+    await beforeImages?.([...batch.values()])
+    for (const image of readMediaFiles(data, batch)) {
       const stored = media.save(image.name, image.data)
       if (stored !== image.name) renamed.set(image.name, stored)
     }

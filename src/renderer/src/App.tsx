@@ -208,10 +208,13 @@ export function App() {
   onBack.current = () => {
     // menus close on a click elsewhere, which leaves the dialog below them open
     if (document.querySelector('.menu, .tool-panel')) document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    // dialogs close on Escape, the topmost first: a Modal (Modal.tsx) listens on the window; Radix's dialogs (Settings,
-    // Help) listen on the document, and would close too under a Modal opened from them
+    // Radix's selects and menus close on Escape, which they listen for on the document, the topmost first; not
+    // bubbling, it leaves a Modal below them open
+    else if (document.querySelector('[data-radix-popper-content-wrapper]')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    // dialogs close on Escape, the topmost first: a Modal (Modal.tsx) listens on the window, Radix's dialogs (Settings,
+    // Help) on the document
     else if (document.querySelector('.backdrop')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    else if (document.querySelector('[role="dialog"]')) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    else if (document.querySelector('[role="dialog"]')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     else if (drawerOpen) setDrawerOpen(false)
     else if (history.at > 0) step(-1)
     else void window.api.minimizeWindow()
@@ -464,7 +467,7 @@ export function App() {
     <HelpContext.Provider value={openHelp}>
       <PluginHostProvider base={pluginHost}>
       <div className={`shell ${drawer && drawerOpen ? 'drawer-open' : ''}`}>
-        {drawer && drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
+        {drawer && drawerOpen && <div className={styles.drawerBackdrop} onClick={() => setDrawerOpen(false)} />}
         <Sidebar
           decks={decks}
           activeId={'id' in route ? route.id : undefined}

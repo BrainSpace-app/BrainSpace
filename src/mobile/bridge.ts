@@ -3,7 +3,8 @@ import type { BrainSpaceApi } from '../shared/api'
 import { buildApi, type Call, type On } from '../renderer/src/apiChannels'
 import { unavailable, workerCall } from './dispatch'
 import { fileChannels } from './files'
-import { listMedia, mediaBase, readMedia, saveImage, writeMedia } from './media'
+import { convertHeic, listMedia, mediaBase, readMedia, saveImage, writeMedia } from './media'
+import { pickSyncFolder, syncHost } from './syncHost'
 
 // `window.api` in the mobile app, in place of the desktop's bridge.ts (vite.mobile.config.ts swaps them). Decks,
 // cards, studying and settings go to the database worker (worker.ts); images, links, picking and sharing files are
@@ -16,9 +17,13 @@ const emit = (name: string, payload: unknown): void => {
   for (const handler of listeners.get(name) ?? []) handler(payload)
 }
 
+// the database is in the origin's storage (OPFS, worker.ts), which the system may clear when space runs low unless it
+// is marked persistent; the images are in Capacitor's Directory.Data, which stays
+void navigator.storage?.persist?.().catch(() => false)
+
 const toWorker = workerCall(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), {
-  // the worker reads and writes the media folder through the window (fileHandlers.ts)
-  host: { 'media:list': listMedia, 'media:read': readMedia, 'media:write': writeMedia },
+  // the worker reads and writes the media folder (fileHandlers.ts) and the sync's target (sync.ts) through the window
+  host: { 'media:list': listMedia, 'media:read': readMedia, 'media:write': writeMedia, ...syncHost },
   onEvent: emit
 })
 
@@ -32,6 +37,11 @@ const local: Record<string, (...args: never[]) => unknown> = {
     window.open(url, '_blank')
   },
   'media:saveImage': saveImage,
+  'media:convertHeic': convertHeic,
+  'sync:chooseFolder': async () => {
+    const folder = await pickSyncFolder()
+    return folder ? toWorker('sync:inspect', [folder]) : null
+  },
   // a phone has no window buttons and no menu bar; back on the start page leaves the app, as Android apps do
   'window:ownTitleBar': () => false,
   'window:isMaximized': () => false,

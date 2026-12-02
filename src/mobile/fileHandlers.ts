@@ -50,6 +50,7 @@ export function fileHandlers(
 
   let opened: { token: number; file: DeckFile; images: string[] } | null = null
   let lastToken = 0
+  let importingAnki = false
 
   return {
     'data:deckFileInfo': async (deckId: number, options: DeckFileOptions) => {
@@ -77,19 +78,32 @@ export function fileHandlers(
       const { file, images } = opened
       const media = new MemoryMedia(await host.list(), await host.read(images))
       const result = await service.importDeckFile(media, file, choices, (progress) => emit('deckFile:progress', progress))
-      await host.write(media.takeWritten())
+      try {
+        await host.write(media.takeWritten())
+      } catch (e) {
+        // the cards would show missing images
+        service.undoChange(result.undoToken)
+        throw new Error(`The deck was not imported: its images could not be saved (${e instanceof Error ? e.message : String(e)})`, { cause: e })
+      }
       if (opened?.token === token) opened = null
       return result
     },
 
     'mobile:importApkg': async (bytes: Uint8Array): Promise<ImportResult> => {
+      if (importingAnki) throw new Error('An Anki package is being imported already. Wait until it is done.')
+      importingAnki = true
       const send = (progress: ImportProgress): void => emit('import:progress', progress)
-      const media = new MemoryMedia(await host.list())
-      // each batch of images is written before the next is read, so a large package is not held in memory twice
-      const afterImages = (): Promise<void> => host.write(media.takeWritten())
       try {
-        return await importApkgFile(bytes, store, media, send, { open: openCollection, afterImages })
+        const media = new MemoryMedia(await host.list())
+        const beforeImages = async (names: string[]): Promise<void> => {
+          const unloaded = media.unloaded(names)
+          if (unloaded.length) media.load(await host.read(unloaded))
+        }
+        // each batch of images is written before the next is read, so a large package is not held in memory twice
+        const afterImages = (): Promise<void> => host.write(media.takeWritten())
+        return await importApkgFile(bytes, store, media, send, { open: openCollection, beforeImages, afterImages })
       } finally {
+        importingAnki = false
         send({ phase: 'done', done: 1, total: 1 })
       }
     }

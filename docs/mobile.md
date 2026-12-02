@@ -2,10 +2,13 @@
 
 BrainSpace also builds as an app for Android and iOS with [Capacitor](https://capacitorjs.com). It is the same
 window as the desktop app. On the phone you can create decks, add and edit cards (images included), study and see
-statistics. Your data stays on the phone, and there is no sync with the desktop app yet.
+statistics, share and import deck files, and import Anki packages. Settings › Sync keeps it the same as the desktop
+app, through a folder on the phone (one that Syncthing or a cloud app keeps in sync, chosen in the system's folder
+picker) or a WebDAV server. The sync's keys and the WebDAV password are kept in the Android Keystore or the iOS
+Keychain.
 
-The mobile app has no study assistant, voice quizzes, MCP server, PDF study sheets, Anki or CSV import, deck files
-or backups. Their buttons are hidden.
+The mobile app has no plug-ins, MCP server, notes, PDF study sheets, card graph, CSV import or export, or backups.
+Their buttons are hidden.
 
 The app is not in an app store, so you install it yourself (see below). Publishing it in a store has not been decided
 yet. The Play Store would be possible as far as the license is concerned. Apple's App Store would be a problem:

@@ -177,7 +177,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
         )}
         <SettingRow label={status.target.kind === 'folder' ? 'Folder' : 'WebDAV'}>
           <code className={`selectable ${styles.path}`}>
-            {status.target.kind === 'folder' ? status.target.path : `${status.target.url} (${status.target.user})`}
+            {status.target.kind === 'folder' ? (status.target.label ?? status.target.path) : `${status.target.url} (${status.target.user})`}
           </code>
         </SettingRow>
         <SettingRow label="Encryption">
@@ -322,7 +322,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
 
       {kind === 'folder' ? (
         <SettingRow label="Folder">
-          {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.path}</code>}
+          {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.label ?? found.target.path}</code>}
           <Button
             variant="outline"
               size="sm"

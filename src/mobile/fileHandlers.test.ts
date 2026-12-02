@@ -110,6 +110,14 @@ describe('deck files in the mobile app', () => {
     await call('mobile:openDeckFile', bytes, 'b.bsdeck')
     await expect(call('data:importDeckFile', token, NONE)).rejects.toThrow('Open the deck file again')
   })
+
+  it('takes the import back when its images cannot be saved', async () => {
+    const bytes = writeDeckFile(desktop.service.packDeck(desktop.media, desktopDeck(), { progress: false }, ''))
+    phone.host.write = () => Promise.reject(new Error('No space left'))
+    const { token } = await call<DeckFilePreview>('mobile:openDeckFile', bytes, 'Biology.bsdeck')
+    await expect(call('data:importDeckFile', token, NONE)).rejects.toThrow('No space left')
+    expect(phone.service.searchCards('cell', null)).toEqual([])
+  })
 })
 
 /** An Anki package with one note that shows an image, as apkg.test.ts builds them. */
@@ -157,5 +165,25 @@ describe('Anki packages in the mobile app', () => {
     const [name] = [...phone.host.files.keys()].filter((n) => n !== 'chat.png')
     expect(name).toMatch(/^chat-[0-9a-f]{8}\.png$/)
     expect(phone.service.searchCards('Cat', null)[0].front).toBe(`<img src="${name}">`)
+  })
+
+  it('keeps a different image of the same name and size', async () => {
+    phone.host.files.set('chat.png', PNG.map((b) => b ^ 1))
+    await call('mobile:importApkg', ankiPackage())
+    expect(phone.host.reads).toEqual(['chat.png'])
+    const [name] = [...phone.host.files.keys()].filter((n) => n !== 'chat.png')
+    expect(phone.service.searchCards('Cat', null)[0].front).toBe(`<img src="${name}">`)
+  })
+
+  it('takes the same image of the same name for the one there', async () => {
+    phone.host.files.set('chat.png', PNG)
+    await call('mobile:importApkg', ankiPackage())
+    expect([...phone.host.files.keys()]).toEqual(['chat.png'])
+  })
+
+  it('imports one package at a time', async () => {
+    const first = call('mobile:importApkg', ankiPackage())
+    await expect(call('mobile:importApkg', ankiPackage())).rejects.toThrow('being imported already')
+    await first
   })
 })

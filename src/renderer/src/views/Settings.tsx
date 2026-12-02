@@ -33,8 +33,8 @@ const SECTIONS = [
   { id: 'data', label: 'Data & storage', icon: Database }
 ] as const
 
-// sync, MCP, plug-ins and the notes folder need the desktop app
-const SHOWN_SECTIONS = isMobile ? SECTIONS.filter(({ id }) => id === 'appearance' || id === 'study' || id === 'data') : SECTIONS
+// MCP and plug-ins need the desktop app
+const SHOWN_SECTIONS = isMobile ? SECTIONS.filter(({ id }) => id !== 'integrations' && id !== 'plugins') : SECTIONS
 
 const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: 'Theme and interface preferences.',
@@ -250,8 +250,9 @@ export function Settings({
 
             {section === 'data' && (
               <>
+                {/* the notes folder and the update check need the desktop app */}
                 {!isMobile && <NotesSettings notify={notify} />}
-                <UpdateSettings />
+                {!isMobile && <UpdateSettings />}
                 <SettingsSection title="Your data">
                   <p className={fieldStyles.description}>
                     {isMobile
