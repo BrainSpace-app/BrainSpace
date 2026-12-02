@@ -9,6 +9,7 @@ import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
+import { SPACE_EXTENSION, type ImportedIntoFolder } from '../shared/spaceFile'
 import { dialogFileTypes } from './fileDialog'
 import { topicResolution } from './cardGraph'
 import { WORDS, type GraphMethods } from './graphMethods'
@@ -72,7 +73,7 @@ const run = (file: string, args: string[]): Promise<void> =>
     )
   })
 
-const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
+export const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
 
 /** The folder exports were last saved in, offered first the next time. */
 let lastFolder: string | null = null
@@ -94,7 +95,7 @@ export async function chooseSavePath(fileName: string): Promise<string | null> {
 }
 
 /** The app's version, written into deck files. */
-async function appVersion(): Promise<string> {
+export async function appVersion(): Promise<string> {
   try {
     return (await Updater.getLocalInfo()).version
   } catch {
@@ -114,7 +115,7 @@ function devCommit(): Promise<string | null> {
 }
 
 /** One file with one of these extensions, or null when cancelled. */
-async function chooseFile(extensions: string[]): Promise<string | null> {
+export async function chooseFile(extensions: string[]): Promise<string | null> {
   const [file] = await Utils.openFileDialog({
     startingFolder: lastFolder ?? Utils.paths.documents,
     allowedFileTypes: dialogFileTypes(extensions),
@@ -148,7 +149,7 @@ export function ankiImporter(store: Store, media: MediaStore, emit: (name: strin
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, importAnki }: {
+  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, importAnki, importInto }: {
     service: Service
     store: Store
     media: MediaStore
@@ -164,6 +165,8 @@ export function createHandlers(
     takeOpenedFile: () => string | null
     /** Imports an Anki package, one at a time (see `ankiImporter`). */
     importAnki: (file: string) => Promise<ImportResult>
+    /** Imports a file into a folder: a deck file, a space file or an Anki package. */
+    importInto: (path: string, into: string) => Promise<ImportedIntoFolder>
   },
   emit: Emit
 ): Handlers {
@@ -244,6 +247,7 @@ export function createHandlers(
   handle('plugin:list', () => plugins.list())
   handle('plugin:themes', () => plugins.themes())
   handle('plugin:uiSources', () => plugins.uiSources())
+  handle('plugin:uiFile', (id: string, file: string) => plugins.readUiFile(id, file))
   handle('plugin:uiReport', (id: string, ok: boolean, error: string | null) => plugins.reportUi(id, ok, error))
   handle('plugin:call', (id: string, name: string, args: unknown[]) => plugins.call(id, name, args ?? []))
   handle('plugin:settings', (id: string) => plugins.pluginSettings(id))
@@ -343,10 +347,12 @@ export function createHandlers(
     return { count: file.cards.length, path }
   })
 
-  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null> => {
+  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | { space: ImportedIntoFolder } | null> => {
     // the import buttons take Anki packages too, so they are found where people look for them (#75)
-    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION, ...ANKI_EXTENSIONS])
+    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION, SPACE_EXTENSION, ...ANKI_EXTENSIONS])
     if (!path) return null
+    // a space file makes a folder, and a space, at the top level
+    if (path.toLowerCase().endsWith(`.${SPACE_EXTENSION}`)) return { space: await importInto(path, '') }
     if (isAnkiPackage(path)) return { anki: await importAnki(path) }
     const { file, skipped } = readDeckFile(readFileSync(path))
     const top = file.decks[0]

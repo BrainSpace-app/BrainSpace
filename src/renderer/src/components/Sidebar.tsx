@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, HouseIcon, NetworkIcon, Presentation, SearchIcon, SettingsIcon, SquareDashedMousePointer, Star } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { isWithin, noteName, parentPath, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import type { PdfMatch } from '../../../shared/pdfs'
 import type { OpenPane } from '../splitView'
@@ -74,6 +75,7 @@ export function Sidebar({
   spacesOpen = false,
   onSpaces = () => {},
   onNoteMoved,
+  onImported,
   settingsOpen,
   activePluginPage,
   onOpenPluginPage,
@@ -130,6 +132,8 @@ export function Sidebar({
   onSpaces?: () => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
+  /** Something was imported into a folder (dropped on a row, or from its menu). */
+  onImported?: (result: ImportedIntoFolder) => void
   settingsOpen: boolean
   /** The plug-in page that is open, to mark its entry. */
   activePluginPage: { pluginId: string; pageId: string } | null
@@ -267,6 +271,7 @@ export function Sidebar({
       void copyDroppedFiles(dropped, targetPath, {
         copy: { start: startCopy },
         notify,
+        onImported,
         onRemoved: (removed) => {
           for (const path of removed) onNoteMoved(path, null)
         }
@@ -630,6 +635,7 @@ export function Sidebar({
             onStudyFolder={onStudyFolder}
             onGraphFolder={onGraphFolder}
             onNoteMoved={onNoteMoved}
+            onImported={onImported}
             onDeleteDeck={onDeleteDeck}
             onForgetDeck={onForgetDeck}
             onPrintDeck={onPrintDeck}

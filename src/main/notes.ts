@@ -26,6 +26,12 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 /** Names Windows keeps for devices: no file or folder can be called so there, with any extension. */
 export const isReservedName = (name: string): boolean => /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)
 
+/** The name, or one like it that is allowed here: `checkName` takes it, and Windows can have a file of that name. */
+export function safeName(name: string, fallback = 'Untitled'): string {
+  const clean = name.replace(/[/\\:*?"<>|]/g, '-').replace(/^[.\s]+|[.\s]+$/g, '') || fallback
+  return isReservedName(clean) ? clean.replace(/^[^.]+/, '$&-') : clean
+}
+
 /** `extension`: a note's name, which gets ".md" after it, so that a dot at its end is fine. */
 function checkName(name: string, extension = false): string {
   const trimmed = name.trim()

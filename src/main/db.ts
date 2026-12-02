@@ -844,14 +844,15 @@ export class Store {
       .run(fields.deckId, fields.front, fields.back, fields.tags, id)
   }
 
-  /** Rewrites the fronts and backs of the cards that hold a PDF reference. */
-  rewritePdfRefFields(rewrite: (html: string) => string): void {
+  /** Rewrites the fronts and backs of the cards (or only of those in `only`) that hold a PDF reference. */
+  rewritePdfRefFields(rewrite: (html: string) => string, only?: ReadonlySet<number>): void {
     const rows = this.db
       .prepare(`SELECT id, front, back FROM cards WHERE front LIKE '%data-pdf-ref%' OR back LIKE '%data-pdf-ref%'`)
       .all() as { id: number; front: string; back: string }[]
     const update = this.db.prepare(`UPDATE cards SET front = ?, back = ? WHERE id = ?`)
     this.transaction(() => {
       for (const row of rows) {
+        if (only && !only.has(row.id)) continue
         const front = rewrite(row.front)
         const back = rewrite(row.back)
         if (front !== row.front || back !== row.back) update.run(front, back, row.id)

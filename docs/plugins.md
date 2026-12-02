@@ -154,8 +154,7 @@ update notice and can be dismissed; the page updates live.
 ### 1.6 Reload and change detection
 
 - `PluginManager.reload(id)` reads the plug-in's files again, stops the old process, runs the checks and starts it
-  anew. The window reloads the module because a rebuilt plug-in's module address carries a hash of its files
-  (`?v=<version>-<hash>`).
+  anew. The window reloads the module because a rebuilt plug-in's `revision` (a hash of its files) changes.
 - `PluginManager.watch()` looks every 1.5 seconds at the size and modification time of each plug-in's `plugin.json`,
   script, module and styles. A change that holds still for **two looks** (so a build that is still writing is not
   loaded half done) reloads that plug-in; a removed folder drops the plug-in; a folder copied in is taken in. A plug-in
@@ -431,10 +430,6 @@ trust. These are the facts behind that sentence.
   cannot delete it, the call fails and the name stays listed.
 - **`backend.host('mcp')` hands out the internal MCP server** with its whole tool set: the address and token let a
   plug-in (or a program it starts) read, change and delete cards, as the tools allow.
-- **The window's content security policy allows scripts and styles from `http://127.0.0.1:*`**, any local port, so
-  that the plug-in files the app serves can load (`src/renderer/index.html`). This is a known loosening: it should be
-  narrowed to the media server's port. Until then, a script served by any other program on a local port would also be allowed
-  to load in the window.
 - **There is no signing and no publisher check.** BrainSpace cannot tell who made a `.bsplugin` file.
 
 The install confirmation (section 1.4) is there so that nothing of a plug-in runs before the user has seen what it

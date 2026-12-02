@@ -6,6 +6,8 @@ import {
   ChevronRight,
   File,
   GraduationCap,
+  Import,
+  Upload,
   RotateCcw,
   Paperclip,
   FileText,
@@ -31,6 +33,7 @@ import { useFolderRooms } from '../folderRooms'
 import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
+import { importDropped, splitImportable } from '../importFiles'
 import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
 import { CARRY_TYPE, setActiveCarried } from '../dragItem'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
@@ -40,6 +43,7 @@ import { latestUndo, pushUndo, undoLatest, useLatestUndo, type Undoable } from '
 import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '../undoFiles'
 import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
+import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { SpaceIcon } from './SpaceIcon'
 import { FILE_MANAGER, useOpener } from '../openWith'
@@ -64,10 +68,9 @@ import {
 } from '../../../shared/spaces'
 import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
-import { CardList } from './Cards'
-import { BookmarkFilter } from './Bookmark'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
 import { FieldInput } from './FieldInput'
@@ -153,24 +156,6 @@ export function SpaceLookFields({
         ))}
       </ToggleGroup>
     </>
-  )
-}
-
-/** A deck's cards in a module: searched, scrolled through and edited without leaving the space. */
-function DeckCards({ deck, decks, version, notify, onChanged }: { deck: DeckInfo; decks: DeckInfo[]; version: number; notify: Notify; onChanged: () => void }) {
-  const [query, setQuery] = useState('')
-  const [count, setCount] = useState({ count: deck.total, more: false })
-  return (
-    <div className={styles.deckCards}>
-      <div className={styles.deckCardsHead}>
-        <BookmarkFilter query={query} onChange={setQuery} />
-        <Input type="search" value={query} placeholder="Filter front, back or tags" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
-        <span className="muted small">{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
-      </div>
-      <div className={styles.deckCardsList}>
-        <CardList decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
-      </div>
-    </div>
   )
 }
 
@@ -283,6 +268,7 @@ export function SpaceView({
   onDeleteDeck = () => {},
   onShareDeck = () => {},
   onMoved = () => {},
+  onImported = () => {},
   onOpenDeck,
   onStudy,
   onOpenNote,
@@ -329,6 +315,8 @@ export function SpaceView({
   onShareDeck?: (deck: DeckInfo) => void
   /** A note, file or folder got a new path. */
   onMoved?: (from: string, to: string | null) => void
+  /** A file imported into this space's folder, or one inside it, made this: the app says it and offers the undo. */
+  onImported?: (result: ImportedIntoFolder) => void
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
@@ -341,12 +329,7 @@ export function SpaceView({
   const [forgetting, setForgetting] = useState<{ decks: DeckInfo[]; what: string } | null>(null)
   /** A note, file or folder asked about before it goes to the Trash. */
   const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module' | 'group'; id: string; title: string } | null>(null)
-  /** The decks of folder modules folded open to show their cards. */
-  const [openDeckList, setOpenDecks] = useSetting('spaceOpenDecks', (stored: unknown): number[] =>
-    Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : []
-  )
-  const openDecks = new Set(openDeckList)
-  const toggleDeck = (id: number): void => setOpenDecks((now) => (now.includes(id) ? now.filter((d) => d !== id) : [...now, id]))
+  const openDecks = useOpenDecks()
   const rooms = useFolderRooms()
   const allDecks = decksBelow(nodes)
   const due = dueIn(cappedCounts(allDecks, rooms))
@@ -873,9 +856,15 @@ export function SpaceView({
    * A bar shows how far the copy is.
    */
   const dropFiles = async (
-    dropped: { file: File | null; entry: FileSystemEntry | null }[],
+    all: { file: File | null; entry: FileSystemEntry | null }[],
     place: { group?: string; before?: string; into?: string }
   ): Promise<void> => {
+    // deck files, space files and Anki packages are imported, where they were dropped; the rest is copied
+    const { imports, rest: dropped } = splitImportable(all)
+    if (imports.length) {
+      await importDropped(imports, place.into ?? folder, onImported, notify)
+      if (!dropped.length) return
+    }
     let items: Dropped[]
     try {
       items = await readDropped(dropped)
@@ -1010,7 +999,7 @@ export function SpaceView({
           ? [
               ['Open', () => onOpenDeck(deck.id)],
               ['Study', () => onStudy(deck.id)],
-              ['Share as deck file (.bsdeck)…', () => onShareDeck(deck)],
+              ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
               ['Remove from the space', () => removeModule(m.id)],
               ['Delete deck…', () => onDeleteDeck(deck), true]
             ]
@@ -1060,7 +1049,7 @@ export function SpaceView({
                             ? [
                                 ['Open', () => onOpenDeck(n.deck.id)],
                                 ['Study', () => onStudy(n.deck.id)],
-                                ['Share as deck file (.bsdeck)…', () => onShareDeck(n.deck)],
+                                ['Export deck file (.bsdeck)…', () => onShareDeck(n.deck)],
                                 ['Delete deck…', () => onDeleteDeck(n.deck), true]
                               ]
                             : folderMenu(n.entry.path)
@@ -1071,15 +1060,7 @@ export function SpaceView({
                         : landing(rowKey(n), (item) => moveInto(item, n.entry.path)))}
                     >
                     {n.kind === 'deck' ? (
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-expanded={openDecks.has(n.deck.id)}
-                        aria-label={openDecks.has(n.deck.id) ? `Hide the cards of ${n.deck.name}` : `Show the cards of ${n.deck.name}`}
-                        onClick={() => toggleDeck(n.deck.id)}
-                      >
-                        <ChevronRight className={openDecks.has(n.deck.id) ? styles.open : ''} />
-                      </Button>
+                      <DeckToggle deck={n.deck} open={openDecks.isOpen(n.deck.id)} onToggle={() => openDecks.toggle(n.deck.id)} />
                     ) : (
                       <Button
                         variant="ghost"
@@ -1103,7 +1084,7 @@ export function SpaceView({
                     </Button>
                     {studyButton(n)}
                     </div>
-                    {n.kind === 'deck' && openDecks.has(n.deck.id) && (
+                    {n.kind === 'deck' && openDecks.isOpen(n.deck.id) && (
                       <DeckCards deck={n.deck} decks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
                     )}
                     {n.kind === 'folder' && openFolders.has(n.entry.path) && <ul className={`${styles.folderDecks} ${styles.nested}`}>{folderList(n.children, n.entry.path)}</ul>}
@@ -1198,7 +1179,17 @@ export function SpaceView({
     ['Save a copy…', () => saveCopy(path)],
     trashItem(path, 'file')
   ]
-  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Save a copy…', () => saveCopy(path)], ...newMenu(path), trashItem(path, 'folder')]
+  const exportFolder = (path: string): void =>
+    void window.api.exportFolder(path).then(
+      (done) => done && notify(`Exported “${nameOf(path)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+    )
+  const importInto = (path: string): void =>
+    void window.api.importIntoFolder(path).then(
+      (result) => result && onImported(result),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+    )
+  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Import deck file, space or Anki package…', () => importInto(path)], [`Export ${spaceFolders?.has(path) ? 'space' : 'folder'} (.bsspace)…`, () => exportFolder(path)], ['Save a copy…', () => saveCopy(path)], ...newMenu(path), trashItem(path, 'folder')]
 
   const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
   const titleOf = (m: SpaceModule): string => {
@@ -1253,7 +1244,7 @@ export function SpaceView({
               context.show(e, [
                 ['Open', () => onOpenDeck(deck.id)],
                 ['Study', () => onStudy(deck.id)],
-                ['Share as deck file (.bsdeck)…', () => onShareDeck(deck)],
+                ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
                 ['Remove from the space', () => removeModule(m.id)],
                 ['Delete deck…', () => onDeleteDeck(deck), true]
               ])
@@ -1490,6 +1481,12 @@ export function SpaceView({
           <Undo2 /> Undo
         </Button>
         <span className={styles.spacer} />
+        <Button size="sm" variant="outline" onClick={() => importInto(folder)} title="Import a deck file, a space file (.bsspace) or an Anki package into this space; or drop it on the space">
+          <Import /> Import
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => exportFolder(folder)} title="Save this whole space, with its decks, notes, files and page, as a .bsspace file">
+          <Upload /> Export
+        </Button>
         {cards > 1 && (
           <Button size="sm" variant="outline" onClick={() => onGraph(allDecks.map((d) => d.id))} title="See which cards of the space are alike, grouped into topics">
             <Network /> Graph

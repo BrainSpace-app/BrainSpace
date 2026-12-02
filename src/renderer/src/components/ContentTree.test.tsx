@@ -204,6 +204,7 @@ async function showTree(
     newSpaceRequest?: number
     onCreateSpace?: (path: string) => void
     onGraphFolder?: (path: string, ids: number[]) => void
+    onImported?: (result: unknown) => void
   } = {}
 ) {
   const onOpenDeck = vi.fn()
@@ -236,6 +237,7 @@ async function showTree(
           newSpaceRequest={opts.newSpaceRequest ?? 0}
           onCreateSpace={opts.onCreateSpace}
           onGraphFolder={opts.onGraphFolder}
+          onImported={opts.onImported}
         />
       )
     })
@@ -367,6 +369,35 @@ describe('ContentTree', () => {
     drag(contents(), 'drop')
     await settle()
     expect(row('Cells').getAttribute('aria-level')).toBe('1')
+  })
+
+  it('imports a dropped deck file, space file or Anki package into the folder it lands on, instead of copying it', async () => {
+    const result = { kind: 'space', name: 'Course', into: 'Spanish', folder: 'Spanish/Course', isSpace: true, deckIds: [], cards: 0, stayed: 0, undoToken: 4, skipped: [] }
+    const importFileInto = vi.fn(() => Promise.resolve(result))
+    Object.assign((window as unknown as { api: object }).api, { importFileInto })
+    const onImported = vi.fn()
+    await showTree({ onImported })
+    const course = new File(['z'], 'Course.bsspace')
+    drag(row('Spanish'), 'dragover', { files: [course] })
+    drag(row('Spanish'), 'drop', { files: [course] })
+    await vi.waitFor(() => expect(importFileInto).toHaveBeenCalledWith(course, 'Course.bsspace', 'Spanish'))
+    await vi.waitFor(() => expect(onImported).toHaveBeenCalledWith(result))
+    expect(otherFiles.has('Spanish/Course.bsspace')).toBe(false)
+  })
+
+  it('exports a folder and a space from their right-click menus, and imports into a folder', async () => {
+    const exportFolder = vi.fn(() => Promise.resolve(null))
+    const importIntoFolder = vi.fn(() => Promise.resolve(null))
+    Object.assign((window as unknown as { api: object }).api, { exportFolder, importIntoFolder })
+    await showTree({ spaceFolders: new Set(['Spanish']) })
+    const choose = (label: string): void => act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === label)!.click())
+    act(() => void row('Spanish').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })))
+    choose('Export space (.bsspace)…')
+    expect(exportFolder).toHaveBeenCalledWith('Spanish')
+    act(() => void row('Spanish').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })))
+    choose('Import into this space…')
+    await settle()
+    expect(importIntoFolder).toHaveBeenCalledWith('Spanish')
   })
 
   it('does not nest a deck dropped on another deck: there are no subdecks', async () => {

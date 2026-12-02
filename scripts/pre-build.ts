@@ -9,7 +9,8 @@ const root = join(import.meta.dirname, '..')
 execFileSync(process.execPath, [join(root, 'native/build.mjs')], { stdio: 'inherit' })
 
 // macOS takes icons as .iconsets, made here from 1024 px PNGs: the app's (resources/icon.png), and the deck files'
-// (resources/deck-file.png), which iconutil turns into the .icns that Finder shows for .bsdeck files
+// (resources/deck-file.png), which iconutil turns into the .icns that Finder shows for .bsdeck files, and the space files'
+// (resources/space-file.png) for .bsspace files
 function iconset(png: string, out: string): void {
   if (existsSync(out) && statSync(out).mtimeMs > statSync(png).mtimeMs) return
   mkdirSync(out, { recursive: true })
@@ -30,4 +31,8 @@ if (process.platform === 'darwin') {
   // on every build and rebuild again and again, closing and reopening the app each time
   const icns = join(root, 'build/deck-file.icns')
   if (!existsSync(icns) || statSync(icns).mtimeMs < statSync(deckFile).mtimeMs) execFileSync('iconutil', ['-c', 'icns', deckFile, '-o', icns])
+  const spaceFile = join(root, 'build/space-file.iconset')
+  iconset(join(root, 'resources/space-file.png'), spaceFile)
+  const spaceIcns = join(root, 'build/space-file.icns')
+  if (!existsSync(spaceIcns) || statSync(spaceIcns).mtimeMs < statSync(spaceFile).mtimeMs) execFileSync('iconutil', ['-c', 'icns', spaceFile, '-o', spaceIcns])
 }
