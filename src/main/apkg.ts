@@ -146,7 +146,9 @@ export function readCollection(data: Uint8Array, open: OpenCollection = openFrom
       .all() as ({ flds: string; tags: string; cid: number; did: number } & AnkiCard)[]
     const reviews = new Map<number, AnkiReview[]>()
     for (const r of db.prepare('SELECT id, cid, ease, ivl, lastIvl, time, type FROM revlog ORDER BY id').all() as (AnkiReview & { cid: number })[]) {
-      reviews.set(r.cid, [...(reviews.get(r.cid) ?? []), r])
+      const list = reviews.get(r.cid)
+      if (list) list.push(r)
+      else reviews.set(r.cid, [r])
     }
     const crt = (db.prepare('SELECT crt FROM col').get() as { crt: number } | undefined)?.crt ?? 0
     const rows: ImportRow[] = []

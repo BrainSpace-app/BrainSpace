@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { SyncStatus, SyncTarget } from '../shared/sync'
+import type { SyncStatus } from '../shared/sync'
 import { SYNC_SETTING, SyncCore, type SyncPlatform } from '../sync/controller'
 import type { Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
@@ -9,6 +9,7 @@ import { webdavFiles } from '../sync/webdav'
 import type { Store } from './db'
 import type { MediaStore } from './media'
 import type { Service } from './service'
+import type { PluginSyncHost } from './pluginSync'
 import type { SecretStore } from './secrets'
 import { openDatabase } from './sqlite'
 
@@ -59,6 +60,8 @@ export interface SyncDeps {
   /** The system's keychain for the vault key and a WebDAV password; without one they stay in the settings. */
   secrets?: SecretStore | null
   clock?: () => number
+  /** The sync targets of plug-ins. */
+  pluginTargets?: PluginSyncHost
   /** For tests. */
   fetch?: typeof fetch
 }
@@ -66,7 +69,7 @@ export interface SyncDeps {
 function desktopPlatform(deps: SyncDeps): SyncPlatform {
   const clock = deps.clock ?? Date.now
   return {
-    files: (target: SyncTarget): Files => (target.kind === 'folder' ? folderFiles(target.path) : webdavFiles({ ...target, fetch: deps.fetch })),
+    files: (target): Files => (target.kind === 'folder' ? folderFiles(target.path) : webdavFiles({ ...target, fetch: deps.fetch })),
     folder: {
       exists: (path) => Promise.resolve(existsSync(path)),
       isEmpty: (path) => Promise.resolve(readdirSync(path).filter((name) => !name.startsWith('.')).length === 0),
@@ -78,6 +81,7 @@ function desktopPlatform(deps: SyncDeps): SyncPlatform {
     },
     media: mediaFiles(deps.media),
     secrets: deps.secrets,
+    pluginTargets: deps.pluginTargets,
     backUp: async () => {
       mkdirSync(deps.backupDir, { recursive: true })
       const copy = join(deps.backupDir, `before-sync-${new Date(clock()).toISOString().replace(/[:.]/g, '-')}.db`)

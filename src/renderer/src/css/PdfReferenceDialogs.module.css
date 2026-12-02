@@ -1,0 +1,45 @@
+.form { display: grid; gap: 0.9rem; }
+.previewBox {
+  display: grid; gap: 0.5rem; padding: 0.7rem;
+  border: 1px solid var(--border); border-radius: calc(var(--radius) * 0.75);
+  background: var(--surface-2);
+}
+.previewImage {
+  max-width: 100%; max-height: 11rem; object-fit: contain;
+  border-radius: 0.4rem; border: 1px solid var(--border); background: var(--surface);
+  justify-self: start;
+}
+.quote {
+  margin: 0; padding-left: 0.65rem; border-left: 2px solid var(--accent);
+  color: var(--muted); font-size: 0.85rem; line-height: 1.4;
+  max-height: 4.5rem; overflow: auto; white-space: pre-wrap;
+}
+.refChip {
+  display: inline-flex; align-items: center; gap: 0.35rem; justify-self: start;
+  padding: 0.18rem 0.55rem; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent);
+  font-size: 0.78rem; font-weight: 500;
+}
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
+.field { display: grid; gap: 0.3rem; }
+.field label { font-size: 0.82rem; font-weight: 500; color: var(--muted); }
+.textarea {
+  width: 100%; min-height: 4.5rem; padding: 0.55rem 0.7rem; resize: vertical;
+  border: 1px solid var(--border); border-radius: 0.5rem;
+  background: var(--surface); color: var(--text); font: inherit; line-height: 1.45;
+}
+.textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.check { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.85rem; cursor: pointer; }
+.modeTabs { display: flex; gap: 0.4rem; }
+.noteList {
+  display: grid; gap: 0.25rem; max-height: 10.5rem; overflow: auto;
+  padding: 0.3rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface);
+}
+.noteItem {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  padding: 0.4rem 0.55rem; border: 0; border-radius: 0.4rem;
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.noteItem:hover { background: var(--surface-2); }
+.noteItemActive { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.noteFolder { color: var(--muted); font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

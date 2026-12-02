@@ -78,7 +78,7 @@ describe('requests to the database worker', () => {
       () => () => () => {}
     )
     // what the mobile bridge answers itself (src/mobile/bridge.ts)
-    const local = ['sync:chooseFolder', 'app:mediaBase', 'app:copyText', 'app:openExternal', 'media:saveImage', 'media:convertHeic', 'data:openDeckFile', 'data:exportDeckFile', 'data:importApkg']
+    const local = ['sync:chooseFolder', 'app:mediaBase', 'app:info', 'migration:progress', 'app:copyText', 'app:openExternal', 'media:saveImage', 'media:convertHeic', 'data:openDeckFile', 'data:exportDeckFile', 'data:importApkg']
     const worker = [...Object.keys(serviceHandlers({} as Service, NO_HOOKS)), ...Object.keys(fileHandlers({} as Parameters<typeof fileHandlers>[0])), ...Object.keys(syncChannels({} as SyncCore, {} as Service))]
     const missing = channels.filter((c) => !unavailable(c) && !local.includes(c) && !c.startsWith('window:') && !worker.includes(c))
     expect(missing).toEqual([])

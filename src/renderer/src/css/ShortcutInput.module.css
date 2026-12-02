@@ -1,0 +1,19 @@
+.field {
+  display: grid;
+  justify-items: end;
+  gap: 0.35rem;
+}
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.recording {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.problem {
+  margin: 0;
+  color: var(--again);
+  font-size: 0.8rem;
+}

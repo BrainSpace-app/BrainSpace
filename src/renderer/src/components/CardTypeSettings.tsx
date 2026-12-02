@@ -19,6 +19,7 @@ export function CardTypeSettings() {
   const [settings, change] = useCardTypeSettings()
   const suggests = usePluginProvides('cards.suggestVariants')
   const judges = usePluginProvides('study.judgeTypedAnswer')
+  const offersTypes = usePluginProvides('card.type')
   const toggle = (type: (typeof VARIANT_TYPES)[number], on: boolean): void =>
     change({ enabled: VARIANT_TYPES.filter((t) => (t === type ? on : settings.enabled.includes(t))) })
 
@@ -51,6 +52,15 @@ export function CardTypeSettings() {
               ))}
             </div>
           </SettingRow>
+          {offersTypes && (
+            <SettingRow label="Plug-in types">
+              <label className="switch">
+                <input type="checkbox" checked={settings.pluginTypes} onChange={(e) => change({ pluginTypes: e.target.checked })} />
+                <span className="switch-track" />
+                Also ask the card types that plug-ins add
+              </label>
+            </SettingRow>
+          )}
           {suggests && (
             <SettingRow label="New cards">
               <Label>

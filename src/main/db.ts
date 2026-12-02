@@ -1,9 +1,10 @@
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
-import type { Variant } from '../shared/cardTypes'
+import { parseSearch } from '../shared/bookmarks'
+import { MAX_VARIANTS, splitVariants, type Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
-import type { GraphMemory } from './graphMemory'
+import { readMemory, type GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
 import { DEFAULT_CONFIG, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
 
@@ -14,6 +15,7 @@ interface CardRow {
   back: string
   tags: string
   suspended: number
+  bookmarked: number
   state: string
   due: number
   reps: number
@@ -30,6 +32,7 @@ export interface StoredCard extends ScheduledCard {
   back: string
   tags: string
   suspended: boolean
+  bookmarked: boolean
   due: number
   /** Other ways to ask the card (shared/cardTypes.ts). */
   variants: Variant[]
@@ -99,17 +102,20 @@ export interface CardFields {
 }
 
 /** Stored as JSON, or NULL for none. */
-const variantsColumn = (variants: Variant[] | undefined): string | null => (variants?.length ? JSON.stringify(variants) : null)
+const variantsColumn = (variants: unknown[]): string | null => (variants.length ? JSON.stringify(variants) : null)
 
-function readVariants(json: string | null): Variant[] {
-  if (!json) return []
+/** A card's stored variants: those this version can read, the entries of a type it does not know, and how many entries are stored. */
+function storedVariants(json: string | null): { known: Variant[]; unread: unknown[]; size: number } {
+  let parsed: unknown
   try {
-    const parsed = JSON.parse(json) as unknown
-    return Array.isArray(parsed) ? (parsed as Variant[]) : []
+    parsed = json ? JSON.parse(json) : []
   } catch {
-    return []
+    return { known: [], unread: [], size: 0 }
   }
+  return { ...splitVariants(parsed), size: Array.isArray(parsed) ? parsed.length : 0 }
 }
+
+const readVariants = (json: string | null): Variant[] => storedVariants(json).known
 
 const toCard = (row: CardRow): StoredCard => ({
   id: row.id,
@@ -119,6 +125,7 @@ const toCard = (row: CardRow): StoredCard => ({
   back: row.back,
   tags: row.tags,
   suspended: row.suspended === 1,
+  bookmarked: row.bookmarked === 1,
   state: JSON.parse(row.state) as CardState,
   due: row.due,
   reps: row.reps,
@@ -165,7 +172,7 @@ export interface DeckSnapshot {
 
 /** Every stored column of a card (`kind` is computed from `state`). */
 const LEGACY_CARD_COLUMNS = `id, deck_id, front, back, tags, suspended, state, due, reps, last_review, created_at`
-const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, reset_at, uid, origin, variants`
+const SNAPSHOT_COLUMNS = `${LEGACY_CARD_COLUMNS}, reset_after_review_id, reset_at, uid, origin, variants, bookmarked`
 /**
  * Whether review `r` of card `c` was made after the card was last reset. By time, not by id: reviews synced from
  * other devices get later ids than older ones made here. A review made at the very time of the reset is one the reset
@@ -198,11 +205,15 @@ export interface CardSnapshot {
   uid: string | null
   origin: string | null
   variants: string | null
+  bookmarked: number
 }
 /** A random UUID (version 4) made by SQLite, for rows that are inserted without a uid. */
 const SQL_UUID = `(lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' ||
   substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))))`
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
+
+/** Deck names in the order of the sidebar: case-blind, numbers as numbers. One collator: `localeCompare` makes a new one on every call. */
+export const byDeckName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 export class Store {
   private readonly db: SqliteDatabase
@@ -211,7 +222,12 @@ export class Store {
   constructor(source: string | SqliteDatabase) {
     this.db = typeof source === 'string' ? openDatabase(source) : source
     this.db.pragma('journal_mode = WAL')
+    // with WAL, NORMAL waits for the disk at checkpoints, not at every commit (an answer): a crash can lose the last
+    // answers, never corrupt the database
+    this.db.pragma('synchronous = NORMAL')
     this.migrate()
+    // today's answers and the statistics ask for the reviews since a day: without it they read the whole history
+    this.db.exec(`CREATE INDEX IF NOT EXISTS revlog_at ON revlog (reviewed_at)`)
   }
 
   /**
@@ -510,6 +526,8 @@ export class Store {
     }
     // card types (shared/cardTypes.ts): the card's variants as JSON. Checked by column, as above.
     if (missing('cards', 'variants')) this.db.exec(`ALTER TABLE cards ADD COLUMN variants TEXT;`)
+    // a card the learner marked to come back to; it does not touch the schedule
+    if (missing('cards', 'bookmarked')) this.db.exec(`ALTER TABLE cards ADD COLUMN bookmarked INTEGER NOT NULL DEFAULT 0;`)
     // when a card was reset, so that reviews synced later are counted by when they were made
     if (missing('cards', 'reset_at')) {
       this.db.transaction(() => {
@@ -586,7 +604,7 @@ export class Store {
         ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
         ${triggers('cards', [
           ['card', 'deck_id, front, back, tags, variants, created_at'],
-          ['progress', 'state, due, reps, last_review, suspended, reset_after_review_id, reset_at']
+          ['progress', 'state, due, reps, last_review, suspended, bookmarked, reset_after_review_id, reset_at']
         ])}
         ${triggers('revlog', [['review', 'card_id, rating, reviewed_at, state_before, state_after, due']])}
       `)
@@ -642,6 +660,12 @@ export class Store {
     return this.db.prepare(`SELECT ${DECK_COLUMNS} FROM decks`).all() as DeckRow[]
   }
 
+  /** How many cards each deck holds itself, not counting its subdecks; decks without cards are left out. */
+  ownCardCounts(): Map<number, number> {
+    const rows = this.db.prepare(`SELECT deck_id AS id, COUNT(*) AS n FROM cards GROUP BY deck_id`).all() as { id: number; n: number }[]
+    return new Map(rows.map((r) => [r.id, r.n]))
+  }
+
   /** Sets the deck's icon and dashboard background; null removes them. */
   setDeckDashboard(id: number, layout: string | null): void {
     this.db.prepare(`UPDATE decks SET dashboard = ? WHERE id = ?`).run(layout, id)
@@ -652,6 +676,22 @@ export class Store {
   }
 
   /** Cards of the deck and its subdecks by how well they are known. */
+  /** What each deck holds itself (not its subdecks) by progress and in all, from one pass over the cards. */
+  progressByDeck(): Map<number, CardProgress & { total: number }> {
+    const rows = this.db
+      .prepare(
+        `SELECT deck_id AS id, COUNT(*) AS total,
+           IFNULL(SUM(suspended = 0 AND kind = 'new'), 0) AS new,
+           IFNULL(SUM(suspended = 0 AND kind IN ${LEARNING}), 0) AS learning,
+           IFNULL(SUM(suspended = 0 AND kind = 'review' AND IFNULL(json_extract(state, '$.scheduledDays'), 0) < ${MATURE_DAYS}), 0) AS young,
+           IFNULL(SUM(suspended = 0 AND kind = 'review' AND json_extract(state, '$.scheduledDays') >= ${MATURE_DAYS}), 0) AS mature,
+           IFNULL(SUM(suspended), 0) AS suspended
+         FROM cards GROUP BY deck_id`
+      )
+      .all() as (CardProgress & { id: number; total: number })[]
+    return new Map(rows.map(({ id, ...rest }) => [id, rest]))
+  }
+
   deckProgress(deckId: number): CardProgress {
     const row = this.db
       .prepare(
@@ -692,6 +732,11 @@ export class Store {
 
   renameDeck(id: number, name: string): void {
     this.db.prepare(`UPDATE decks SET name = ? WHERE id = ?`).run(name, id)
+  }
+
+  /** Whether any deck is below another (cheap: asked after every request). */
+  hasSubdecks(): boolean {
+    return this.db.prepare(`SELECT 1 FROM decks WHERE parent_id IS NOT NULL LIMIT 1`).get() !== undefined
   }
 
   /** Moves the deck, with its subdecks and cards, below `parentId` (null: top level). */
@@ -767,7 +812,7 @@ export class Store {
       .prepare(
         `INSERT INTO cards (deck_id, front, back, tags, state, due, created_at, variants) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(fields.deckId, fields.front, fields.back, fields.tags, JSON.stringify(state), now, now, variantsColumn(fields.variants))
+      .run(fields.deckId, fields.front, fields.back, fields.tags, JSON.stringify(state), now, now, variantsColumn(fields.variants ?? []))
     return this.getCard(Number(lastInsertRowid))!
   }
 
@@ -776,11 +821,43 @@ export class Store {
     return row ? toCard(row) : null
   }
 
+  /**
+   * Replaces a card's variants. Entries of a type this version does not know stay, after the new ones: they are
+   * another device's or a newer version's. Nothing is written when the readable variants did not change and no
+   * damaged entry is left to drop.
+   */
+  private setVariants(id: number, variants: Variant[]): void {
+    const row = this.db.prepare(`SELECT variants FROM cards WHERE id = ?`).get(id) as { variants: string | null } | undefined
+    const { known, unread, size } = storedVariants(row?.variants ?? null)
+    const damaged = size - known.length - unread.length
+    if (damaged === 0 && JSON.stringify(known) === JSON.stringify(variants)) return
+    if (variants.length + unread.length > MAX_VARIANTS) {
+      throw new Error(`A card can have at most ${MAX_VARIANTS} variants, and ${unread.length} stored on it that this version cannot show count too`)
+    }
+    this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn([...variants, ...unread]), id)
+  }
+
   updateCard(id: number, fields: CardFields): void {
+    // first, as it refuses too many variants before anything is written
+    if (fields.variants) this.setVariants(id, fields.variants)
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, id)
-    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
+  }
+
+  /** Rewrites the fronts and backs of the cards that hold a PDF reference. */
+  rewritePdfRefFields(rewrite: (html: string) => string): void {
+    const rows = this.db
+      .prepare(`SELECT id, front, back FROM cards WHERE front LIKE '%data-pdf-ref%' OR back LIKE '%data-pdf-ref%'`)
+      .all() as { id: number; front: string; back: string }[]
+    const update = this.db.prepare(`UPDATE cards SET front = ?, back = ? WHERE id = ?`)
+    this.transaction(() => {
+      for (const row of rows) {
+        const front = rewrite(row.front)
+        const back = rewrite(row.back)
+        if (front !== row.front || back !== row.back) update.run(front, back, row.id)
+      }
+    })
   }
 
   /**
@@ -802,7 +879,8 @@ export class Store {
   /**
    * Puts cards and their reviews back as they were, whether the cards were changed or deleted since. A card whose
    * old deck is gone is not written into it, as it would drop out of every list: it stays in the deck it is in now,
-   * or, if it was deleted, goes to the first deck. Returns how many cards could not go back to their deck.
+   * or, if it was deleted, goes to the first deck (a new Default deck when none is left). Returns how many cards could
+   * not go back to their deck.
    */
   restoreCards(snapshot: CardsSnapshot): number {
     const columns = SNAPSHOT_COLUMNS.split(',').map((c) => c.trim() as keyof CardSnapshot)
@@ -816,12 +894,14 @@ export class Store {
       const deckExists = this.db.prepare(`SELECT 1 FROM decks WHERE id = ?`)
       const currentDeck = this.db.prepare(`SELECT deck_id FROM cards WHERE id = ?`)
       const firstDeck = this.db.prepare(`SELECT id FROM decks ORDER BY id LIMIT 1`)
+      const fallbackDeck = (): number =>
+        (firstDeck.get() as { id: number } | undefined)?.id ?? this.createDeck('Default', null, Date.now()).id
       for (const row of snapshot.cards) {
         let deckId = row.deck_id
         if (!deckExists.get(deckId)) {
           relocated++
           const now = currentDeck.get(row.id) as { deck_id: number } | undefined
-          deckId = now && deckExists.get(now.deck_id) ? now.deck_id : (firstDeck.get() as { id: number }).id
+          deckId = now && deckExists.get(now.deck_id) ? now.deck_id : fallbackDeck()
         }
         // snapshots taken before a column existed lack it
         upsert.run(...columns.map((c) => (c === 'deck_id' ? deckId : (row[c] ?? null))))
@@ -882,6 +962,12 @@ export class Store {
       .run(suspended ? 1 : 0, JSON.stringify(ids))
   }
 
+  setBookmarked(ids: readonly number[], bookmarked: boolean): void {
+    this.db
+      .prepare(`UPDATE cards SET bookmarked = ? WHERE id IN (SELECT value FROM json_each(?))`)
+      .run(bookmarked ? 1 : 0, JSON.stringify(ids))
+  }
+
   /** Make the card new again, at the end of the new queue. Its revlog is kept. */
   resetCard(id: number, now: number): void {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
@@ -894,23 +980,26 @@ export class Store {
 
   /** Matching cards, newest first (or oldest first, e.g. to go through a deck page by page). */
   search(query: string, deckId: number | null, limit: number, offset = 0, oldestFirst = false): StoredCard[] {
-    const like = `%${escapeLike(query.trim())}%`
+    const { text, bookmarkedOnly } = parseSearch(query)
+    const like = `%${escapeLike(text)}%`
     const rows = this.db
       .prepare(
         `${CARD_SELECT}
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})
+           AND (? = 0 OR c.bookmarked = 1)
            AND (c.front LIKE ? ESCAPE '\\' OR c.back LIKE ? ESCAPE '\\' OR c.tags LIKE ? ESCAPE '\\')
          ORDER BY c.id ${oldestFirst ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?`
       )
-      .all(deckId, this.scopeOrNull(deckId), like, like, like, limit, offset) as CardRow[]
+      .all(deckId, this.scopeOrNull(deckId), bookmarkedOnly ? 1 : 0, like, like, like, limit, offset) as CardRow[]
     return rows.map(toCard)
   }
 
   /** Every card of a deck and its subdecks, or of all decks, in creation order. */
-  cardsForExport(deckId: number | null): StoredCard[] {
+  cardsForExport(deckId: number | readonly number[] | null): StoredCard[] {
+    const scope = this.scopeOfDecks(deckId)
     const rows = this.db
       .prepare(`${CARD_SELECT} WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) ORDER BY c.id`)
-      .all(deckId, this.scopeOrNull(deckId)) as CardRow[]
+      .all(scope, scope) as CardRow[]
     return rows.map(toCard)
   }
 
@@ -1007,7 +1096,7 @@ export class Store {
     subtree: (id: number) => number[]
     config: (id: number) => DeckConfig
   } {
-    const decks = [...this.listDecks()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+    const decks = [...this.listDecks()].sort((a, b) => byDeckName.compare(a.name, b.name))
     const parentOf = new Map(decks.map((d) => [d.id, d.parentId]))
     const children = new Map<number, number[]>()
     for (const d of decks) if (d.parentId !== null) children.set(d.parentId, [...(children.get(d.parentId) ?? []), d.id])
@@ -1039,7 +1128,12 @@ export class Store {
     const learning = this.db
       .prepare(`SELECT deck_id AS deckId, COUNT(*) AS n FROM cards WHERE ${where} AND kind IN ${LEARNING} AND due <= ? GROUP BY deck_id`)
       .all(scope, scope, now + LEARN_AHEAD_MS) as { deckId: number; n: number }[]
-    const answered = this.db
+    return { reviews, fresh, learning: new Map(learning.map((l) => [l.deckId, l.n])), answered: this.answeredToday(scope, todayStart) }
+  }
+
+  /** What was answered since `todayStart` in the decks of `scope` (a JSON list of deck ids) or all decks, per deck and card kind. */
+  answeredToday(scope: string | null, todayStart: number): QueueData['answered'] {
+    return this.db
       .prepare(
         `SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind, COUNT(*) AS n
          FROM revlog r JOIN cards c ON c.id = r.card_id
@@ -1047,8 +1141,7 @@ export class Store {
            AND ${SINCE_RESET}
          GROUP BY c.deck_id, kind`
       )
-      .all(scope, scope, todayStart) as { deckId: number; kind: CardKind; n: number }[]
-    return { reviews, fresh, learning: new Map(learning.map((l) => [l.deckId, l.n])), answered }
+      .all(scope, scope, todayStart) as QueueData['answered']
   }
 
   /**
@@ -1056,14 +1149,16 @@ export class Store {
    * cards are taken in order while the card's deck and every deck above it have room in their daily limits;
    * the review limit also caps new cards, and new cards are taken deck by deck in tree order. New cards are
    * spread evenly between the reviews. A learning card due within the learn ahead limit is shown when nothing
-   * else is left. Pass `tree` and `data` to count many decks with one read (see `queueData`).
+   * else is left. Pass `tree` and `data` to count many decks with one read (see `queueData`). With `allow`, the
+   * next card is looked for as if the deck had no reviews, or no new cards, left (the counts then differ).
    */
   studyQueue(
     deckId: number,
     now: number,
     todayStart: number,
     tree = this.deckTree(),
-    data?: QueueData
+    data?: QueueData,
+    allow = { review: true, new: true }
   ): { counts: Counts; card: StoredCard | null } {
     const ids = tree.subtree(deckId)
     const inScope = new Set(ids)
@@ -1102,7 +1197,7 @@ export class Store {
     }
 
     const reviews: QueueRow[] = []
-    for (const row of data.reviews) {
+    for (const row of allow.review ? data.reviews : []) {
       if (reviewLeft.get(deckId)! <= 0) break
       if (!inScope.has(row.deckId)) continue
       const path = pathOf(row.deckId)
@@ -1112,7 +1207,7 @@ export class Store {
     }
     // new cards deck by deck in tree order, each deck's in the order they were added
     const position = new Map(ids.map((id, i) => [id, i]))
-    const candidates = data.fresh.filter((r) => inScope.has(r.deckId)).sort((a, b) => position.get(a.deckId)! - position.get(b.deckId)!)
+    const candidates = (allow.new ? data.fresh : []).filter((r) => inScope.has(r.deckId)).sort((a, b) => position.get(a.deckId)! - position.get(b.deckId)!)
     const fresh: QueueRow[] = []
     for (const row of candidates) {
       if (newLeft.get(deckId)! <= 0 || reviewLeft.get(deckId)! <= 0) break
@@ -1154,6 +1249,17 @@ export class Store {
   }
 
   /** When the next learning card beyond the learn ahead limit becomes due, to wait for it. */
+  /** The soonest learning card that is not due yet in any of the decks (and the decks below them), in one query. */
+  nextLearningAtIn(deckIds: readonly number[], now: number): number | null {
+    const row = this.db
+      .prepare(
+        `SELECT MIN(due) AS due FROM cards
+         WHERE deck_id ${IN_SCOPE} AND suspended = 0 AND kind IN ${LEARNING} AND due > ?`
+      )
+      .get(JSON.stringify(deckIds), now + LEARN_AHEAD_MS) as { due: number | null }
+    return row.due
+  }
+
   nextLearningAt(deckId: number, now: number): number | null {
     const row = this.db
       .prepare(
@@ -1316,49 +1422,58 @@ export class Store {
 
   // --- stats ---
 
-  cardStatRows(deckId: number | null): CardStatRow[] {
+  /** The ids of a deck and its subdecks, of several decks each with its subdecks, as JSON; null for all decks. */
+  private scopeOfDecks(deckId: number | readonly number[] | null): string | null {
+    return Array.isArray(deckId) ? JSON.stringify((deckId as readonly number[]).flatMap((id) => JSON.parse(this.scope(id)) as number[])) : this.scopeOrNull(deckId as number | null)
+  }
+
+  cardStatRows(deckId: number | readonly number[] | null): CardStatRow[] {
+    const scope = this.scopeOfDecks(deckId)
     const rows = this.db
       .prepare(
         `SELECT kind, json_extract(state, '$.scheduledDays') AS scheduledDays, suspended, due
          FROM cards WHERE (? IS NULL OR deck_id ${IN_SCOPE})`
       )
-      .all(deckId, this.scopeOrNull(deckId)) as (Omit<CardStatRow, 'suspended'> & { suspended: number })[]
+      .all(scope, scope) as (Omit<CardStatRow, 'suspended'> & { suspended: number })[]
     return rows.map((r) => ({ ...r, suspended: r.suspended === 1 }))
   }
 
-  reviewStatRows(deckId: number | null, since: number): ReviewStatRow[] {
+  reviewStatRows(deckId: number | readonly number[] | null, since: number): ReviewStatRow[] {
+    const scope = this.scopeOfDecks(deckId)
     const rows = this.db
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.rating, json_extract(r.state_before, '$.kind') AS kind
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ?`
       )
-      .all(deckId, this.scopeOrNull(deckId), since) as ReviewStatRow[]
+      .all(scope, scope, since) as ReviewStatRow[]
     return rows
   }
 
   /** Every answer ever given in the deck and its subdecks, or in all decks. */
-  heatmapRows(deckId: number | null): HeatmapRow[] {
+  heatmapRows(deckId: number | readonly number[] | null): HeatmapRow[] {
+    const scope = this.scopeOfDecks(deckId)
     return this.db
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.taken_ms AS takenMs
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})`
       )
-      .all(deckId, this.scopeOrNull(deckId)) as HeatmapRow[]
+      .all(scope, scope) as HeatmapRow[]
   }
 
   // --- the card graph's memory ---
 
   graphMemory(key: string): GraphMemory | null {
     const row = this.db.prepare(`SELECT data FROM graph_memory WHERE key = ?`).get(key) as { data: string } | undefined
-    return row ? (JSON.parse(row.data) as GraphMemory) : null
+    // as it is used now, also when an earlier version stored it
+    return row ? readMemory(JSON.parse(row.data)) : null
   }
 
   /** Forgets what the card graph remembers of decks that are gone (keys start with the deck id, or "all"). */
   pruneGraphMemory(): number {
     const { changes } = this.db
-      .prepare(`DELETE FROM graph_memory WHERE substr(key, 1, instr(key, ':') - 1) NOT IN (SELECT CAST(id AS TEXT) FROM decks UNION SELECT 'all')`)
+      .prepare(`DELETE FROM graph_memory WHERE key NOT LIKE 'decks %' AND substr(key, 1, instr(key, ':') - 1) NOT IN (SELECT CAST(id AS TEXT) FROM decks UNION SELECT 'all')`)
       .run()
     return Number(changes)
   }
@@ -1489,10 +1604,10 @@ export class Store {
 
   /** Changes a card's content and deck; its schedule stays. */
   updateCardContent(id: number, fields: CardFields, origin: string): void {
+    if (fields.variants) this.setVariants(id, fields.variants)
     this.db
       .prepare(`UPDATE cards SET deck_id = ?, front = ?, back = ?, tags = ?, origin = ? WHERE id = ?`)
       .run(fields.deckId, fields.front, fields.back, fields.tags, origin, id)
-    if (fields.variants) this.db.prepare(`UPDATE cards SET variants = ? WHERE id = ?`).run(variantsColumn(fields.variants), id)
   }
 
   setCardOrigin(id: number, origin: string): void {

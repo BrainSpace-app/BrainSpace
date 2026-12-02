@@ -26,6 +26,10 @@ for (const type of ['dragover', 'drop'])
     if ((e as DragEvent).dataTransfer?.types.includes('Files')) e.preventDefault()
   })
 
+// Electrobun always turns on the webview's developer extras, so its own right-click menu offers Inspect Element.
+// The app's right-click menus are its own (RowMenu.tsx); the built app keeps the webview's closed.
+if (!import.meta.env.DEV) window.addEventListener('contextmenu', (e) => e.preventDefault())
+
 // WKWebView passes keys the page does not mark as handled on to macOS, which answers with the system beep (e.g.
 // 1–4 or Escape while studying). Outside text fields, letters, digits and Escape count as handled, as in
 // Chromium; keys with their own effect (space, tab, arrows, Enter on a button) keep it.

@@ -1,5 +1,5 @@
 import { App } from '@capacitor/app'
-import type { BrainSpaceApi } from '../shared/api'
+import type { BrainSpaceApi, VersionInfo } from '../shared/api'
 import { buildApi, type Call, type On } from '../renderer/src/apiChannels'
 import { unavailable, workerCall } from './dispatch'
 import { fileChannels } from './files'
@@ -30,6 +30,9 @@ const toWorker = workerCall(new Worker(new URL('./worker.ts', import.meta.url), 
 const local: Record<string, (...args: never[]) => unknown> = {
   ...fileChannels(toWorker),
   'app:mediaBase': mediaBase,
+  'app:info': async (): Promise<VersionInfo> => ({ version: (await App.getInfo()).version, commit: null }),
+  // subdecks become folders in the notes folder, which the mobile app does not have
+  'migration:progress': () => null,
   'app:copyText': (text: string) => navigator.clipboard.writeText(text),
   // Capacitor opens web links in the system browser
   'app:openExternal': (url: string) => {

@@ -112,3 +112,20 @@ it('forgets the question when the input is undone, and asks anew later', () => {
   expect(document.body.textContent).not.toContain('Discard this card?')
   expect(onClose).not.toHaveBeenCalled()
 })
+
+it('keeps its focus events from the document, where a dialog of the UI kit traps the focus', () => {
+  const atDocument = vi.fn()
+  document.addEventListener('focusin', atDocument)
+  act(() =>
+    root.render(
+      <Modal title="Install a plug-in?" onClose={() => {}} footer={<button>Install</button>}>
+        <p>Sure?</p>
+      </Modal>
+    )
+  )
+  act(() => {
+    document.querySelector('button')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+  })
+  expect(atDocument).not.toHaveBeenCalled()
+  document.removeEventListener('focusin', atDocument)
+})

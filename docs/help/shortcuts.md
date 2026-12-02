@@ -14,7 +14,9 @@ Most things in BrainSpace can be done from the keyboard; here are the shortcuts 
 | [[3]] | Answer **Good** |
 | [[4]] | Answer **Easy** |
 | [[Space]] or [[Enter]] | Answer **Good**, once the answer is shown |
-| [[Z]] or [[U]] | Undo the last answer, or suspending the last card |
+| [[Z]] or [[U]] | Undo the last answer, or suspending or bookmarking the last card |
+| [[E]] | Edit the current card |
+| [[M]] | Bookmark the current card, or take the bookmark off |
 | [[Esc]] | End the session and go back to the deck |
 
 ### In the dialog mode plug-in
@@ -46,6 +48,12 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 
 ## Everywhere else
 
+### Undo
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[⌘Z]] | Outside text fields: take back the last change. That is a change in a space (a module added, moved or removed, something dragged into a folder, files dropped in), a deleted or forgotten deck, or an assistant’s change. Set another shortcut in **Settings › Spaces › Undo** |
+
 ### In the sidebar
 
 | Shortcut | What it does |
@@ -73,6 +81,16 @@ Typing `\(` and `\)` around some text also turns it into a formula.
 | [[←]] | Show the previous card |
 | [[→]] | Show the next card |
 | [[E]] | Edit the card |
+
+### In the card graph
+
+| Shortcut | What it does |
+| -------- | ------------ |
+| [[+]] | Zoom in |
+| [[-]] | Zoom out |
+| [[0]] | Show everything |
+| [[←]] [[→]] [[↑]] [[↓]] | Move around |
+| [[⌥]]-drag | Move a topic or lobe right away, without holding still first |
 
 ### Dialogs and the mouse
 

@@ -1,8 +1,8 @@
+import { XIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import styles from '../css/Modal.module.css'
 import { isMobile } from '../platform'
-import { CloseIcon } from './Icons'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
 import { IconButton } from './ui'
@@ -40,7 +40,15 @@ export function Modal({
       if (e.key === 'Escape' && ref.current === top) onClose()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // opened over a dialog of the UI kit (the settings), whose focus trap would pull the focus back from this modal:
+    // its focus events do not reach the document, where the trap listens
+    const stopFocus = (e: Event): void => e.stopPropagation()
+    const element = ref.current
+    element?.addEventListener('focusin', stopFocus)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      element?.removeEventListener('focusin', stopFocus)
+    }
   }, [onClose])
 
   return createPortal(
@@ -58,7 +66,7 @@ export function Modal({
             <div className="modal-actions">
               {actions}
               {/* a phone has no Escape key, and a full-screen dialog nothing beside it to tap */}
-              {isMobile && <IconButton small icon={<CloseIcon />} title="Close" onClick={onClose} />}
+              {isMobile && <IconButton small icon={<XIcon />} title="Close" onClick={onClose} />}
             </div>
           )}
         </div>

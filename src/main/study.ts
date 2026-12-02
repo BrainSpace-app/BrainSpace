@@ -85,8 +85,10 @@ const DAY_MS = 86_400_000
 
 /** Epoch ms at which the study day containing `now` started. */
 export function dayStart(now: number, rolloverHour: number): number {
-  const shifted = new Date(now - rolloverHour * 3_600_000)
-  return new Date(shifted.getFullYear(), shifted.getMonth(), shifted.getDate(), rolloverHour).getTime()
+  const date = new Date(now)
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), rolloverHour)
+  if (start.getTime() > now) start.setDate(start.getDate() - 1)
+  return start.getTime()
 }
 
 function daysBetween(fromMs: number, toMs: number, rolloverHour: number): number {

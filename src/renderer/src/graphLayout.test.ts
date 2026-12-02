@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CardGraph } from '../../shared/api'
-import { CARD_RADIUS, discPositions, groupOpenness, layoutCards, layoutGraph, LOOSE, openness, topicRadius } from './graphLayout'
+import { CARD_RADIUS, discPositions, groupOpenness, layoutCards, layoutGraph, LOOSE, makeRoom, openness, replaced, topicRadius } from './graphLayout'
 
 /** A graph of `topics` topics with `size` cards each, every card linked to the next in its topic, plus links between topics and loose cards. */
 function graph(topics: number, size: number, between: [number, number, number][] = [], loose = 0): CardGraph {
@@ -176,5 +176,51 @@ describe('groupOpenness', () => {
     expect(middle).toBeGreaterThan(0)
     expect(middle).toBeLessThan(1)
     expect(groupOpenness(100, 1.6, 1000, 60)).toBeGreaterThan(middle)
+  })
+})
+
+describe('moving discs by hand', () => {
+  const g = graph(
+    12,
+    6,
+    [
+      [0, 1, 4],
+      [1, 2, 3],
+      [5, 6, 2]
+    ],
+    5
+  )
+
+  it('keeps the strands\' boxes around the discs once they were moved', () => {
+    const layout = layoutGraph(g)
+    const disc = layout.discs.get(0)!
+    disc.x += 500
+    disc.y -= 300
+    replaced(layout)
+    for (const pair of layout.pairs) {
+      for (const key of [pair.a, pair.b]) {
+        const d = layout.discs.get(key)!
+        expect(pair.box.left).toBeLessThanOrEqual(d.x)
+        expect(pair.box.right).toBeGreaterThanOrEqual(d.x)
+        expect(pair.box.top).toBeLessThanOrEqual(d.y)
+        expect(pair.box.bottom).toBeGreaterThanOrEqual(d.y)
+      }
+    }
+  })
+
+  it('makes room for a disc put onto another: the moved one stays, the other gives way', () => {
+    const layout = layoutGraph(g)
+    const [moved, other] = [layout.discs.get(0)!, layout.discs.get(7)!]
+    moved.x = other.x
+    moved.y = other.y
+    const put = { x: moved.x, y: moved.y }
+    makeRoom(layout, [0])
+    expect(moved).toMatchObject(put)
+    const discs = [...layout.discs.values()]
+    for (let i = 0; i < discs.length; i++) {
+      for (let j = i + 1; j < discs.length; j++) {
+        expect(Math.hypot(discs[i].x - discs[j].x, discs[i].y - discs[j].y)).toBeGreaterThan(discs[i].r + discs[j].r)
+      }
+    }
   })
 })

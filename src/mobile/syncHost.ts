@@ -1,4 +1,4 @@
-import type { SyncTarget } from '../shared/sync'
+import type { OwnTarget, SyncTarget } from '../shared/sync'
 import type { Files } from '../sync/files'
 import { webdavFiles } from '../sync/webdav'
 import { EXISTS, type FilesOp } from './dispatch'
@@ -39,7 +39,7 @@ export function nativeFolderFiles(folder: string): Files {
 }
 
 const files = new Map<string, Files>()
-const filesOf = (target: SyncTarget): Files => {
+const filesOf = (target: OwnTarget): Files => {
   const key = JSON.stringify(target)
   let found = files.get(key)
   if (!found) {
@@ -51,7 +51,7 @@ const filesOf = (target: SyncTarget): Files => {
 
 /** What the worker asks the window for (dispatch.ts's host channels). */
 export const syncHost = {
-  'sync:files': (target: SyncTarget, op: FilesOp, args: unknown[]) => (filesOf(target)[op] as (...a: unknown[]) => Promise<unknown>)(...args),
+  'sync:files': (target: OwnTarget, op: FilesOp, args: unknown[]) => (filesOf(target)[op] as (...a: unknown[]) => Promise<unknown>)(...args),
   'sync:folderExists': async (path: string) => (await native.folderExists(insideRoot(path, ''))).exists,
   'sync:folderNames': async (path: string) => (await native.list(insideRoot(path, ''))).names,
   'sync:makeFolder': (path: string) => native.makeFolder(insideRoot(path, '')),

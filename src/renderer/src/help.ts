@@ -4,7 +4,7 @@ import { acceleratorLabel, MENU_LABELS, SHORTCUTS, shortcutFor } from '../../sha
 // The help pages: Markdown files in docs/help, bundled into the app so that they work offline.
 
 /** The pages in the order of the help's contents. */
-const ORDER = ['getting-started', 'studying', 'decks', 'editor', 'card-types', 'notes', 'card-graph', 'shortcuts', 'data', 'ai', 'plugins', 'troubleshooting', 'licenses']
+const ORDER = ['getting-started', 'studying', 'decks', 'editor', 'card-types', 'notes', 'spaces', 'pdfs', 'card-graph', 'shortcuts', 'data', 'ai', 'plugins', 'troubleshooting', 'licenses']
 
 const files = import.meta.glob<string>('../../../docs/help/*.md', { query: '?raw', import: 'default', eager: true })
 

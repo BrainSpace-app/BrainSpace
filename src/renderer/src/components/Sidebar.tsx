@@ -1,43 +1,78 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, HouseIcon, NetworkIcon, Presentation, SearchIcon, SettingsIcon, SquareDashedMousePointer, Star } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
-import type { NoteMatch } from '../../../shared/notes'
-import { displayPath, hasChildren, subtreeIds, totals } from '../decks'
+import { isWithin, noteName, parentPath, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
+import type { PdfMatch } from '../../../shared/pdfs'
+import type { OpenPane } from '../splitView'
+import { displayPath, totals } from '../decks'
+import {
+  extractDroppedItems,
+  FAVORITE_TYPE,
+  getActiveCarried,
+  hasCarried,
+  hasExternalFiles,
+  hasFavoriteDrag,
+  isDragOutside,
+  readCarried,
+  setActiveCarried,
+  type CarriedItem
+} from '../dragItem'
 import { useRun } from '../hooks'
-import { useSetting } from '../settings'
-import { errorMessage, previewText, type Notify } from '../util'
-import { CircleHelpIcon } from 'lucide-react'
-import { PluginNavSection } from '../plugins/slots'
-import { ChevronIcon, GearIcon, HomeIcon, ImportIcon, Logo, NoteIcon, PlusIcon, SearchIcon } from './Icons'
-import { QueueCounts, QueueCountsHeader } from './CountChips'
-import { NotesTree } from './NotesTree'
-import { useContextMenu, type MenuItem } from './RowMenu'
-import { DeckIcon, IconButton, NameForm } from './ui'
+import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { isMobile, keys } from '../platform'
+import { PluginNavSection } from '../plugins/slots'
+import { copyDroppedFiles } from '../sidebarDrop'
+import { errorMessage, previewText, type Notify } from '../util'
+import { ContentTree } from './ContentTree'
+import { CopyProgress, useCopyProgress } from './CopyProgress'
+import { CreateButtons } from './CreateButtons'
+import { QueueCounts } from './CountChips'
+import { Logo } from './Icons'
+import { SpaceIcon } from './SpaceIcon'
+import styles from '../css/Sidebar.module.css'
+import { DeckIcon } from './ui'
 
+const FOLDER_RESULTS = 8
 const CARD_RESULTS = 12
 const NOTE_RESULTS = 8
+const PDF_RESULTS = 8
 
-const readExpanded = (stored: unknown): Set<number> =>
-  new Set(Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
+const foldersIn = (entries: readonly NoteEntry[]): NoteFolder[] =>
+  entries.flatMap((entry) => (entry.kind === 'folder' ? [entry, ...foldersIn(entry.children)] : []))
 
-/** Where a new deck is being typed: below a deck, or at the top level. */
-type Adding = number | 'top' | null
-
-/** The deck navigator: search, a collapsible tree that can be rearranged by drag and drop, and settings. */
+/** The sidebar: search, unified tree of decks, folders and notes, and settings. */
 export function Sidebar({
   decks,
   activeId,
   onOpen,
   onOpenCard,
+  onGraph,
+  graphOpen,
   onSettings,
   onHelp,
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
   onShareDeck,
-  onImportDeckFile,
   activeNote,
   onOpenNote,
+  activePdf = null,
+  onOpenPdf,
+  onOpenBeside,
+  activeFolder,
+  onOpenFolder,
+  spaceFolders,
+  onDeleteSpace,
+  onUnspace,
+  favoriteSpaces = [],
+  onReorderFavorites,
+  onFavoriteSpace,
+  onStudyDeck,
+  onStudyFolder,
+  onGraphFolder,
+  onCreateSpace,
+  spacesOpen = false,
+  onSpaces = () => {},
   onNoteMoved,
   settingsOpen,
   activePluginPage,
@@ -54,6 +89,8 @@ export function Sidebar({
   activeId: number | null | undefined
   onOpen: (id: number | null) => void
   onOpenCard: (card: CardRecord) => void
+  onGraph: () => void
+  graphOpen: boolean
   onSettings: () => void
   onHelp: () => void
   /** Asks to delete a deck, with its subdecks and cards. */
@@ -64,10 +101,33 @@ export function Sidebar({
   onPrintDeck: (deck: DeckInfo) => void
   /** Opens the dialog to save a deck as a deck file, to share it. */
   onShareDeck: (deck: DeckInfo) => void
-  /** Asks for a deck file to import. */
-  onImportDeckFile: () => void
   activeNote: string | null
   onOpenNote: (path: string, line?: number) => void
+  activePdf?: string | null
+  onOpenPdf?: (path: string, page?: number, annotationId?: string | null) => void
+  /** Opens a note or PDF in the split view, next to the page that is open. */
+  onOpenBeside?: (pane: OpenPane) => void
+  /** The folder whose page is open. */
+  activeFolder: string | null
+  onOpenFolder: (path: string) => void
+  /** The folders that have a space. */
+  spaceFolders?: ReadonlySet<string>
+  onDeleteSpace?: (path: string) => void
+  onUnspace?: (path: string) => void
+  onStudyDeck?: (id: number) => void
+  onStudyFolder?: (path: string, deckIds: number[]) => void
+  onGraphFolder?: (path: string, deckIds: number[]) => void
+  /** Makes a new folder a space and opens it. */
+  onCreateSpace?: (path: string) => void
+  /** The spaces kept at the top. */
+  favoriteSpaces?: readonly string[]
+  /** Saves a new order for the favorite spaces. */
+  onReorderFavorites?: (next: string[]) => void
+  /** Adds or removes a space from favorites. */
+  onFavoriteSpace?: (path: string, on: boolean) => void
+  /** Whether the page of all spaces is open. */
+  spacesOpen?: boolean
+  onSpaces?: () => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
   settingsOpen: boolean
@@ -87,43 +147,133 @@ export function Sidebar({
   const [query, setQuery] = useState('')
   const [cards, setCards] = useState<CardRecord[]>([])
   const [notes, setNotes] = useState<NoteMatch[]>([])
-  // which decks are open in the tree, remembered in the database
-  const [expanded, setExpanded] = useSetting('expandedDecks', readExpanded)
-  const [adding, setAdding] = useState<Adding>(null)
-  const [dragged, setDragged] = useState<DeckInfo | null>(null)
-  const [dropTarget, setDropTarget] = useState<number | 'top' | null>(null)
-  const expandTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [pdfs, setPdfs] = useState<PdfMatch[]>([])
+  const [folders, setFolders] = useState<NoteFolder[]>([])
   const searchInput = useRef<HTMLInputElement>(null)
-  const context = useContextMenu()
-
+  const [deckClicks, setDeckClicks] = useState(0)
+  const [noteClicks, setNoteClicks] = useState(0)
+  const [folderClicks, setFolderClicks] = useState(0)
+  const [spaceClicks, setSpaceClicks] = useState(0)
+  const [draggedFav, setDraggedFav] = useState<string | null>(null)
+  const [favDrop, setFavDrop] = useState<{ path: string; kind: 'into' | 'before' | 'after' } | null>(null)
+  const [favHeaderDrop, setFavHeaderDrop] = useState(false)
+  const [allDecksDrop, setAllDecksDrop] = useState(false)
+  const [copyTarget, setCopyTarget] = useState('Contents')
+  const { copying, start: startCopy } = useCopyProgress()
   const run = useRun(notify)
 
-  const setOpen = (ids: number[], open: boolean): void =>
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      for (const id of ids) {
-        if (open) next.add(id)
-        else next.delete(id)
-      }
-      return next
-    })
-
-  // show the open deck in the tree
   useEffect(() => {
-    if (activeId == null) return
-    const ancestors: number[] = []
-    let deck = decks.find((d) => d.id === activeId)
-    while (deck?.parentId != null) {
-      ancestors.push(deck.parentId)
-      deck = decks.find((d) => d.id === deck!.parentId)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const clear = (): void => {
+      setDraggedFav(null)
+      setFavDrop(null)
+      setFavHeaderDrop(false)
+      setAllDecksDrop(false)
     }
-    if (ancestors.some((id) => !expanded.has(id))) setOpen(ancestors, true)
-  }, [activeId, decks])
+    const scheduleClear = (): void => {
+      clearTimeout(timer)
+      timer = setTimeout(clear, 0)
+    }
+    window.addEventListener('dragend', clear, true)
+    window.addEventListener('drop', scheduleClear, true)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('dragend', clear, true)
+      window.removeEventListener('drop', scheduleClear, true)
+    }
+  }, [])
 
-  // from the menu: New Deck… opens the name field, Search (⌘K) focuses the search
-  useEffect(() => {
-    if (newDeckRequest) setAdding('top')
-  }, [newDeckRequest])
+  const canMoveIntoFavorite = (item: CarriedItem, targetFolder: string): boolean => {
+    if (item.kind === 'image') return false
+    if (item.kind === 'deck') {
+      const deck = decks.find((d) => d.id === item.id)
+      return !deck || deck.parentId !== null || (deck.folderPath ?? '') !== targetFolder
+    }
+    if (parentPath(item.path) === targetFolder) return false
+    return !(item.kind === 'folder' && isWithin(targetFolder, item.path))
+  }
+
+  const moveItemIntoFavorite = (item: CarriedItem, targetFolder: string): void => {
+    if (!canMoveIntoFavorite(item, targetFolder)) return
+    if (item.kind === 'deck') {
+      const deck = decks.find((d) => d.id === item.id)
+      const prevParentId = deck?.parentId ?? null
+      const prevFolder = deck?.folderPath ?? null
+      return void run(async () => {
+        await window.api.moveDeckToFolder(item.id, targetFolder)
+        await reload()
+        notesChanged()
+        notify(`Moved “${deck?.name ?? 'deck'}” into “${noteName(targetFolder.split('/').at(-1)!)}”`, 'ok', async () => {
+          if (prevParentId !== null) await window.api.moveDeck(item.id, prevParentId)
+          else await window.api.moveDeckToFolder(item.id, prevFolder)
+          await reload()
+          notesChanged()
+        })
+      })
+    }
+    if (item.kind === 'image') return
+    const prevFolder = parentPath(item.path)
+    const itemName = item.path.split('/').at(-1)?.replace(/\.md$/i, '') ?? item.path
+    void run(async () => {
+      await saveOpenNote()
+      const to = await window.api.moveNote(item.path, targetFolder)
+      await reload()
+      notesChanged()
+      if (to !== item.path) onNoteMoved(item.path, to)
+      await rereadOpenNote()
+      notify(`Moved “${itemName}” into “${noteName(targetFolder.split('/').at(-1)!)}”`, 'ok', async () => {
+        await saveOpenNote()
+        const back = await window.api.moveNote(to, prevFolder)
+        await reload()
+        notesChanged()
+        if (back !== to) onNoteMoved(to, back)
+        await rereadOpenNote()
+      })
+    })
+  }
+
+  const dropOnFavorite = (e: DragEvent, targetPath: string): void => {
+    const favSource = draggedFav ?? e.dataTransfer.getData(FAVORITE_TYPE)
+    if (favSource && onReorderFavorites && favSource !== targetPath && favoriteSpaces.includes(favSource)) {
+      e.preventDefault()
+      e.stopPropagation()
+      const position = favDrop?.path === targetPath && favDrop.kind === 'after' ? 'after' : 'before'
+      const without = favoriteSpaces.filter((p) => p !== favSource)
+      const at = without.indexOf(targetPath)
+      if (at >= 0) {
+        without.splice(position === 'after' ? at + 1 : at, 0, favSource)
+        onReorderFavorites(without)
+      }
+      setDraggedFav(null)
+      setFavDrop(null)
+      return
+    }
+    const carried = readCarried(e.dataTransfer)
+    if (carried) {
+      e.preventDefault()
+      e.stopPropagation()
+      setFavDrop(null)
+      setActiveCarried(null)
+      moveItemIntoFavorite(carried, targetPath)
+      return
+    }
+    if (hasExternalFiles(e.dataTransfer)) {
+      const dropped = extractDroppedItems(e.dataTransfer)
+      e.preventDefault()
+      e.stopPropagation()
+      setFavDrop(null)
+      if (!dropped.length) return
+      setCopyTarget(`“${noteName(targetPath.split('/').at(-1)!)}”`)
+      void copyDroppedFiles(dropped, targetPath, {
+        copy: { start: startCopy },
+        notify,
+        onRemoved: (removed) => {
+          for (const path of removed) onNoteMoved(path, null)
+        }
+      })
+    }
+  }
+
   useEffect(() => {
     if (!searchRequest) return
     searchInput.current?.focus()
@@ -133,6 +283,8 @@ export function Sidebar({
   useEffect(() => {
     if (!query.trim()) {
       setNotes([])
+      setPdfs([])
+      setFolders([])
       return setCards([])
     }
     const timer = setTimeout(() => {
@@ -140,80 +292,25 @@ export function Sidebar({
         .searchCards(query, null)
         .then(setCards)
         .catch((e) => notify(errorMessage(e), 'error'))
-      if (!isMobile) window.api.searchNotes(query).then(setNotes, () => setNotes([]))
+      // notes, PDFs and folders are files on the computer: not in the mobile app
+      if (!isMobile) {
+        window.api.searchNotes(query).then(setNotes, () => setNotes([]))
+        window.api.searchPdfs(query).then(setPdfs, () => setPdfs([]))
+        window.api.noteTree().then((tree) => setFolders(foldersIn(tree)), () => setFolders([]))
+      }
     }, 150)
     return () => clearTimeout(timer)
   }, [query, notify])
 
-  const create = (name: string, parentId: number | null): void => {
-    void run(async () => {
-      const deck = await window.api.createDeck(name, parentId)
-      setAdding(null)
-      await reload()
-      onOpen(deck.id)
-    })
-  }
-
-  // --- drag a deck onto another to put it inside, or onto "All decks" to make it top-level ---
-
-  const canDrop = (target: number | 'top'): boolean => {
-    if (!dragged) return false
-    if (target === 'top') return dragged.parentId !== null
-    return target !== dragged.parentId && !subtreeIds(decks, dragged.id).has(target)
-  }
-
-  const dropProps = (target: number | 'top') => ({
-    onDragOver: (e: DragEvent): void => {
-      if (!canDrop(target)) return
-      e.preventDefault()
-      e.dataTransfer.dropEffect = 'move'
-      if (dropTarget === target) return
-      setDropTarget(target)
-      // hovering over a closed deck opens it, so a deck can be dropped deeper inside
-      clearTimeout(expandTimer.current)
-      if (typeof target === 'number' && !expanded.has(target) && hasChildren(decks, target))
-        expandTimer.current = setTimeout(() => setOpen([target], true), 700)
-    },
-    onDragLeave: (e: DragEvent): void => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget((t) => (t === target ? null : t))
-    },
-    onDrop: (e: DragEvent): void => {
-      e.preventDefault()
-      const deck = dragged
-      endDrag()
-      if (!deck || !canDrop(target)) return
-      const parentId = target === 'top' ? null : target
-      void run(async () => {
-        await window.api.moveDeck(deck.id, parentId)
-        if (parentId !== null) setOpen([parentId], true)
-        await reload()
-        const parent = decks.find((d) => d.id === parentId)
-        notify(parent ? `Moved “${deck.name}” into “${parent.name}”` : `Moved “${deck.name}” to the top level`)
-      })
-    }
-  })
-
-  const endDrag = (): void => {
-    clearTimeout(expandTimer.current)
-    setDragged(null)
-    setDropTarget(null)
-  }
-
-  // decks inside a closed deck are hidden
-  const visible: DeckInfo[] = []
-  let hiddenBelow = Infinity
-  for (const deck of decks) {
-    if (deck.depth > hiddenBelow) continue
-    hiddenBelow = expanded.has(deck.id) ? Infinity : deck.depth
-    visible.push(deck)
-  }
-
   const q = query.trim().toLowerCase()
   const deckResults = q ? decks.filter((d) => d.path.toLowerCase().includes(q)) : []
+  const matching = q ? folders.filter((f) => f.path.toLowerCase().includes(q)) : []
+  const spaceResults = matching.filter((f) => spaceFolders?.has(f.path))
+  const folderResults = matching.filter((f) => !spaceFolders?.has(f.path))
   const all = totals(decks)
 
   return (
-    <aside className="sidebar">
+    <aside className="app-sidebar">
       {resizer}
       <div className="brand">
         <Logo />
@@ -221,11 +318,11 @@ export function Sidebar({
       </div>
 
       <label className="search">
-        <SearchIcon />
+        <SearchIcon size={18} />
         <input
           ref={searchInput}
           type="search"
-          placeholder="Search decks, cards & notes"
+          placeholder="Search decks, spaces, folders, cards & notes"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -259,6 +356,46 @@ export function Sidebar({
               </span>
             </button>
           ))}
+          {spaceResults.length > 0 && <div className="tree-label">Spaces</div>}
+          {spaceResults.slice(0, FOLDER_RESULTS).map((f) => (
+            <button
+              key={f.path}
+              className="result"
+              title={f.path}
+              onClick={() => {
+                onOpenFolder(f.path)
+                setQuery('')
+              }}
+            >
+              <span className="tree-icon">
+                <SpaceIcon path={f.path} size={16} />
+              </span>
+              <span className="result-text">
+                <span>{f.name}</span>
+                {f.path !== f.name && <span className="muted small">{f.path}</span>}
+              </span>
+            </button>
+          ))}
+          {folderResults.length > 0 && <div className="tree-label">Folders</div>}
+          {folderResults.slice(0, FOLDER_RESULTS).map((f) => (
+            <button
+              key={f.path}
+              className="result"
+              title={f.path}
+              onClick={() => {
+                onOpenFolder(f.path)
+                setQuery('')
+              }}
+            >
+              <span className="tree-icon">
+                <FolderIcon size={16} />
+              </span>
+              <span className="result-text">
+                <span>{f.name}</span>
+                {f.path !== f.name && <span className="muted small">{f.path}</span>}
+              </span>
+            </button>
+          ))}
           {notes.length > 0 && <div className="tree-label">Notes</div>}
           {notes.slice(0, NOTE_RESULTS).map((n) => (
             <button
@@ -271,11 +408,31 @@ export function Sidebar({
               }}
             >
               <span className="tree-icon">
-                <NoteIcon />
+                <FileTextIcon size={18} />
               </span>
               <span className="result-text">
                 <span>{n.name}</span>
                 {n.snippet && <span className="muted small">{n.snippet}</span>}
+              </span>
+            </button>
+          ))}
+          {pdfs.length > 0 && <div className="tree-label">PDFs</div>}
+          {pdfs.slice(0, PDF_RESULTS).map((p) => (
+            <button
+              key={`${p.path}:${p.annotationId ?? ''}`}
+              className="result"
+              title={p.path}
+              onClick={() => {
+                onOpenPdf?.(p.path, p.page ?? undefined, p.annotationId)
+                setQuery('')
+              }}
+            >
+              <span className="tree-icon">
+                <Presentation size={15} />
+              </span>
+              <span className="result-text">
+                <span>{p.name}</span>
+                {p.snippet && <span className="muted small">{p.snippet}</span>}
               </span>
             </button>
           ))}
@@ -298,138 +455,214 @@ export function Sidebar({
           )}
         </div>
       ) : (
-        <nav className="tree" onDragEnd={endDrag}>
+        <nav className="tree">
           <button
-            className={`tree-row home ${activeId === null ? 'active' : ''} ${dropTarget === 'top' ? 'drop-into' : ''}`}
+            className={`tree-row home ${activeId === null ? 'active' : ''} ${allDecksDrop ? styles.favoriteDropInto : ''}`}
             onClick={() => onOpen(null)}
-            {...dropProps('top')}
+            onDragOver={(e) => {
+              const active = getActiveCarried()
+              if (active?.kind !== 'deck') return
+              const deck = decks.find((d) => d.id === active.id)
+              if (deck && deck.parentId === null && !deck.folderPath) return
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              if (!allDecksDrop) setAllDecksDrop(true)
+            }}
+            onDragLeave={(e) => {
+              if (isDragOutside(e)) setAllDecksDrop(false)
+            }}
+            onDrop={(e) => {
+              setAllDecksDrop(false)
+              const carried = readCarried(e.dataTransfer)
+              if (carried?.kind !== 'deck') return
+              const deck = decks.find((d) => d.id === carried.id)
+              if (deck && deck.parentId === null && !deck.folderPath) return
+              e.preventDefault()
+              e.stopPropagation()
+              setActiveCarried(null)
+              const prevParentId = deck?.parentId ?? null
+              const prevFolder = deck?.folderPath ?? null
+              void run(async () => {
+                await window.api.moveDeckToFolder(carried.id, null)
+                await reload()
+                notesChanged()
+                notify(`Moved “${deck?.name ?? 'deck'}” to the top level`, 'ok', async () => {
+                  if (prevParentId !== null) await window.api.moveDeck(carried.id, prevParentId)
+                  else await window.api.moveDeckToFolder(carried.id, prevFolder)
+                  await reload()
+                  notesChanged()
+                })
+              })
+            }}
           >
             <span className="tree-icon">
-              <HomeIcon />
+              <HouseIcon size={18} />
             </span>
             <span className="tree-name">All decks</span>
             <QueueCounts counts={all.counts} />
           </button>
-
-          <div className="tree-label">
-            Decks
-            <IconButton small icon={<PlusIcon />} title="New deck" onClick={() => setAdding('top')} />
-            <QueueCountsHeader />
-          </div>
-          {adding === 'top' && <NewDeckForm depth={0} onCreate={(n) => create(n, null)} onCancel={() => setAdding(null)} />}
-
-          {visible.map((deck) => {
-            const parent = hasChildren(decks, deck.id)
-            const open = expanded.has(deck.id)
-            return (
-              <div key={deck.id}>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  className={[
-                    'tree-row',
-                    activeId === deck.id ? 'active' : '',
-                    dragged?.id === deck.id ? 'dragging' : '',
-                    dropTarget === deck.id ? 'drop-into' : ''
-                  ].join(' ')}
-                  style={{ paddingLeft: 6 + deck.depth * 14 }}
-                  title={displayPath(deck.path)}
-                  draggable
-                  onClick={() => onOpen(deck.id)}
-                  onContextMenu={(e) =>
-                    context.show(e, [
-                      ['Open', () => onOpen(deck.id)],
-                      [
-                        'New subdeck',
-                        () => {
-                          setOpen([deck.id], true)
-                          setAdding(deck.id)
-                        }
-                      ],
-                      // deck files and PDFs: not in the mobile app
-                      ...(isMobile
-                        ? []
-                        : ([
-                            ['Share…', () => onShareDeck(deck)],
-                            ['Print as PDF…', () => onPrintDeck(deck)]
-                          ] as MenuItem[])),
-                      ['Forget & relearn…', () => onForgetDeck(deck)],
-                      ['Delete…', () => onDeleteDeck(deck), true]
-                    ])
+          <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
+            <span className="tree-icon">
+              <NetworkIcon size={16} />
+            </span>
+            <span className="tree-name">Card graph</span>
+          </button>
+          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+            <span className="tree-icon">
+              <SquareDashedMousePointer size={16} />
+            </span>
+            <span className="tree-name">Spaces</span>
+          </button>
+          {favoriteSpaces.length > 0 && (
+            <div role="group" aria-label="Favorites">
+              <div
+                className={`tree-label ${favHeaderDrop ? styles.favoritesHeaderDrop : ''}`}
+                onDragOver={(e) => {
+                  if (!onFavoriteSpace || draggedFav || hasFavoriteDrag(e.dataTransfer)) return
+                  const active = getActiveCarried()
+                  if (active) {
+                    if (active.kind !== 'folder' || !spaceFolders?.has(active.path) || favoriteSpaces.includes(active.path)) return
+                  } else if (!hasCarried(e.dataTransfer)) {
+                    return
                   }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') onOpen(deck.id)
-                    if (e.key === 'Delete' || e.key === 'Backspace') onDeleteDeck(deck)
-                    if (parent && e.key === 'ArrowRight') setOpen([deck.id], true)
-                    if (parent && e.key === 'ArrowLeft') setOpen([deck.id], false)
-                  }}
-                  onDragStart={(e) => {
-                    e.dataTransfer.effectAllowed = 'move'
-                    e.dataTransfer.setData('text/plain', deck.path)
-                    setDragged(deck)
-                  }}
-                  {...dropProps(deck.id)}
-                >
-                  {parent ? (
-                    <button
-                      className={`chevron ${open ? 'open' : ''}`}
-                      aria-expanded={open}
-                      title={open ? 'Collapse' : 'Expand'}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setOpen([deck.id], !open)
-                      }}
-                    >
-                      <ChevronIcon />
-                    </button>
-                  ) : (
-                    <span className="chevron" />
-                  )}
-                  <DeckIcon deck={deck} />
-                  <span className="tree-name">{deck.name}</span>
-                  <IconButton
-                    small
-                    className="tree-add"
-                    icon={<PlusIcon />}
-                    title={`New deck in “${deck.name}”`}
-                    onClick={() => {
-                      setOpen([deck.id], true)
-                      setAdding(deck.id)
-                    }}
-                  />
-                  <QueueCounts counts={deck.counts} />
-                </div>
-                {adding === deck.id && (
-                  <NewDeckForm depth={deck.depth + 1} onCreate={(n) => create(n, deck.id)} onCancel={() => setAdding(null)} />
-                )}
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'copy'
+                  if (!favHeaderDrop) setFavHeaderDrop(true)
+                }}
+                onDragLeave={(e) => {
+                  if (isDragOutside(e)) setFavHeaderDrop(false)
+                }}
+                onDrop={(e) => {
+                  setFavHeaderDrop(false)
+                  if (!onFavoriteSpace || draggedFav || hasFavoriteDrag(e.dataTransfer)) return
+                  const carried = readCarried(e.dataTransfer)
+                  setActiveCarried(null)
+                  if (carried?.kind === 'folder' && spaceFolders?.has(carried.path)) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    onFavoriteSpace(carried.path, true)
+                    notify(`Pinned “${noteName(carried.path.split('/').at(-1)!)}” to Favorites`)
+                  }
+                }}
+              >
+                <Star size={12} /> Favorites
               </div>
-            )
-          })}
-          {decks.length > 0 && (
-            <p className="muted small tree-hint">Drag decks to nest them. Drop on “All decks” to move one back to the top.</p>
+              {favoriteSpaces.map((path) => {
+                const dropState = favDrop?.path === path ? favDrop.kind : null
+                return (
+                  <button
+                    key={path}
+                    className={[
+                      'tree-row',
+                      activeFolder === path ? 'active' : '',
+                      draggedFav === path ? styles.favoriteDragging : '',
+                      dropState === 'into' ? styles.favoriteDropInto : '',
+                      dropState === 'before' ? styles.favoriteBefore : '',
+                      dropState === 'after' ? styles.favoriteAfter : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    title={path}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move'
+                      e.dataTransfer.setData(FAVORITE_TYPE, path)
+                      e.dataTransfer.setData('text/plain', noteName(path.split('/').at(-1) ?? path))
+                      setDraggedFav(path)
+                    }}
+                    onDragOver={(e) => {
+                      const isFav = draggedFav !== null || hasFavoriteDrag(e.dataTransfer)
+                      if (isFav && onReorderFavorites) {
+                        if (draggedFav === path) return
+                        e.preventDefault()
+                        e.dataTransfer.dropEffect = 'move'
+                        const box = e.currentTarget.getBoundingClientRect()
+                        const kind = e.clientY < box.top + box.height / 2 ? 'before' : 'after'
+                        if (favDrop?.path !== path || favDrop.kind !== kind) setFavDrop({ path, kind })
+                        return
+                      }
+                      const isFiles = hasExternalFiles(e.dataTransfer)
+                      if (!isFiles) {
+                        const active = getActiveCarried()
+                        if (active) {
+                          if (!canMoveIntoFavorite(active, path)) return
+                        } else if (!hasCarried(e.dataTransfer)) {
+                          return
+                        }
+                      }
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = isFiles ? 'copy' : 'move'
+                      if (favDrop?.path !== path || favDrop.kind !== 'into') setFavDrop({ path, kind: 'into' })
+                    }}
+                    onDragLeave={(e) => {
+                      if (isDragOutside(e)) setFavDrop((cur) => (cur?.path === path ? null : cur))
+                    }}
+                    onDrop={(e) => dropOnFavorite(e, path)}
+                    onClick={() => onOpenFolder(path)}
+                  >
+                    <span className="tree-icon">
+                      <SpaceIcon path={path} size={16} />
+                    </span>
+                    <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {copying && (
+            <div className={styles.copyWrap}>
+              <CopyProgress copying={copying} into={copyTarget} />
+            </div>
           )}
 
-          {/* notes are a folder on the computer: not in the mobile app */}
-          {!isMobile && <NotesTree activePath={activeNote} onOpen={onOpenNote} onMoved={onNoteMoved} notify={notify} />}
+          <ContentTree
+            decks={decks}
+            activeDeckId={activeId}
+            activeNote={activeNote}
+            activePdf={activePdf}
+            onOpenDeck={onOpen}
+            onOpenNote={onOpenNote}
+            onOpenPdf={onOpenPdf}
+            onOpenBeside={onOpenBeside}
+            activeFolder={activeFolder}
+            onOpenFolder={onOpenFolder}
+            spaceFolders={spaceFolders}
+            onDeleteSpace={onDeleteSpace}
+            onUnspace={onUnspace}
+            onStudyDeck={onStudyDeck}
+            onStudyFolder={onStudyFolder}
+            onGraphFolder={onGraphFolder}
+            onNoteMoved={onNoteMoved}
+            onDeleteDeck={onDeleteDeck}
+            onForgetDeck={onForgetDeck}
+            onPrintDeck={onPrintDeck}
+            onShareDeck={onShareDeck}
+            reload={reload}
+            notify={notify}
+            newDeckRequest={newDeckRequest + deckClicks}
+            newNoteRequest={noteClicks}
+            newFolderRequest={folderClicks}
+            newSpaceRequest={spaceClicks}
+            onCreateSpace={onCreateSpace}
+          />
         </nav>
       )}
 
-      {context.menu}
-
       <PluginNavSection active={activePluginPage} onOpen={onOpenPluginPage} />
 
+      {!q && (
+        <CreateButtons
+          onDeck={() => setDeckClicks((n) => n + 1)}
+          onNote={() => setNoteClicks((n) => n + 1)}
+          onFolder={() => setFolderClicks((n) => n + 1)}
+          onSpace={onCreateSpace && (() => setSpaceClicks((n) => n + 1))}
+        />
+      )}
+
       <div className="sidebar-foot">
-        {!isMobile && (
-          <button className="tree-row" onClick={onImportDeckFile} title="Import a deck file (.bsdeck) someone shared with you (⌘O)">
-            <span className="tree-icon">
-              <ImportIcon />
-            </span>
-            <span className="tree-name">Import deck file</span>
-          </button>
-        )}
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
           <span className="tree-icon">
-            <GearIcon />
+            <SettingsIcon size={18} />
           </span>
           <span className="tree-name">Settings</span>
         </button>
@@ -443,13 +676,3 @@ export function Sidebar({
     </aside>
   )
 }
-
-const NewDeckForm = ({ depth, onCreate, onCancel }: { depth: number; onCreate: (name: string) => void; onCancel: () => void }) => (
-  <NameForm
-    className="tree-new"
-    style={{ paddingLeft: 26 + depth * 14 }}
-    placeholder="Deck name, Enter to add"
-    onSubmit={onCreate}
-    onCancel={onCancel}
-  />
-)

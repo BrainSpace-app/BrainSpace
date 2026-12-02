@@ -5,7 +5,13 @@
  * folder picker gave (src/mobile/sync.ts), shown as its `label`.
  */
 export type FolderTarget = { kind: 'folder'; path: string; label?: string }
-export type SyncTarget = FolderTarget | { kind: 'webdav'; url: string; user: string; password: string }
+export type SyncTarget =
+  | FolderTarget
+  | { kind: 'webdav'; url: string; user: string; password: string }
+  /** A storage a plug-in provides (`syncTargets` in its manifest); its own settings hold what it needs to reach it. */
+  | { kind: 'plugin'; pluginId: string; targetId: string }
+/** A target the app reaches itself, not through a plug-in. */
+export type OwnTarget = Exclude<SyncTarget, { kind: 'plugin' }>
 
 /** What is at a place the user named, before connecting to it. */
 export interface SyncInspect {
@@ -30,7 +36,11 @@ export interface SyncConnect {
 
 export interface SyncStatus {
   /** Null: sync is off. The WebDAV password stays in the main process. */
-  target: FolderTarget | { kind: 'webdav'; url: string; user: string } | null
+  target:
+    | FolderTarget
+    | { kind: 'webdav'; url: string; user: string }
+    | { kind: 'plugin'; pluginId: string; targetId: string; label: string; pluginName: string; problem: string | null }
+    | null
   encrypted: boolean
   state: 'off' | 'idle' | 'syncing' | 'error'
   /** Epoch ms of the last successful sync. */
