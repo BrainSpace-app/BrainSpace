@@ -123,6 +123,19 @@ it('leaves drags that did not start in the sidebar to the page, such as a module
   expect(layout().querySelector('[data-drop-preview]')).toBeNull()
 })
 
+it('leaves the drops of the sidebar to a page that takes them itself, such as a space', () => {
+  act(() => root.render(<SplitView pane={null} onChange={vi.fn()} onOpenMain={onOpenMain} renderPage={() => null}><main><div data-takes-drops><p>space</p></div></main></SplitView>))
+  const inSpace = host.querySelector('p')!
+  fromSidebar(lecture)
+  const over = fire('dragover', 800, inSpace)
+  expect(over.defaultPrevented).toBe(false)
+  expect(layout().querySelector('[data-drop-preview]')).toBeNull()
+  const dropped = fire('drop', 800, inSpace)
+  expect(dropped.defaultPrevented).toBe(false)
+  expect(paneSection()).toBeNull()
+  expect(onOpenMain).not.toHaveBeenCalled()
+})
+
 it('gives the keys to the pane pressed last', () => {
   act(() => root.render(<Harness initial={{ page: 'note', path: 'Bio/Lecture 3.md' }} />))
   expect(layout().dataset.activePane).toBe('main')

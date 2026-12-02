@@ -25,6 +25,9 @@ const PANE_DRAG_TYPE = 'application/x-brainspace-split-pane'
 
 type PaneName = 'main' | 'split'
 
+/** A page that takes dropped items itself, such as a space, keeps them: they are no drops for the split view. */
+const takesDrops = (e: DragEvent): boolean => !!(e.target as Element).closest?.('[data-takes-drops]')
+
 const fileName = (path: string): string => path.split('/').at(-1) ?? path
 const titleOf = (pane: OpenPane): string => (pane.page === 'note' ? noteName(fileName(pane.path)) : pdfName(fileName(pane.path)))
 const PaneIcon = ({ pane }: { pane: OpenPane }) => (pane.page === 'note' ? <FileTextIcon size={14} /> : <PresentationIcon size={14} />)
@@ -111,6 +114,7 @@ export function SplitView({
     onDragOverCapture: (e: DragEvent<HTMLDivElement>) => {
       const item = dragged()
       if (!item) return
+      if (takesDrops(e)) return setPreview(null)
       e.stopPropagation()
       const next = previewOf(item, e.clientX)
       setPreview((now) => (now && next && now.label === next.label && now.left === next.left && now.width === next.width ? now : next))
@@ -126,7 +130,7 @@ export function SplitView({
     },
     onDropCapture: (e: DragEvent<HTMLDivElement>) => {
       const item = dragged()
-      if (!item) return
+      if (!item || takesDrops(e)) return
       e.preventDefault()
       e.stopPropagation()
       movingPane.current = false
