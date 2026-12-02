@@ -15,9 +15,13 @@ Open a deck and click **Study**, or press [[⇧⌘S]]. Studying a deck always in
 
 Each answer button shows when you would see the card again, for example "10m", "3d" or "2.5mo".
 
-At the top you can **Undo** your last answer ([[Z]] or [[U]]), **Suspend** the current card, or
-**End** the session ([[Esc]]). The bar below the header shows how far you are through today's cards.
+At the top you can **Undo** your last answer ([[Z]] or [[U]]), **Suspend** the current card,
+**Bookmark** it ([[M]]), **Edit** it ([[E]]), or **End** the session ([[Esc]]). The bar below the header shows how far you are
+through today's cards, and the timer next to the buttons shows how long this session has run.
 The sidebar is hidden while you study. Press [[⌘\]] to end the session and show it.
+
+
+When you save an edited card, it is asked again from the question, with your changes.
 
 ![A card being studied: the counts and a progress bar at the top, Undo, Suspend and End at the right, the question and its answer, and the four answer buttons with their intervals.](screenshots/study.webp)
 
@@ -149,6 +153,27 @@ Example: "Languages" allows 20 new cards per day. Its subdecks "French" and "Spa
 New cards come deck by deck, in the order the decks appear in the sidebar. The same rules apply to
 reviews with "Max reviews per day".
 
+### Daily limits of a folder or space
+
+A folder or a [space](help:spaces) can have daily limits of its own, so you need not set them in every deck. Press
+**Daily limits** at the top of its page and fill in **New cards per day** and **Max reviews per day**. A field left
+empty means no limit.
+
+When you study the folder (or a group of a space), the limits count for all its decks together, also those in
+subfolders and spaces inside it, in the same way as the limits of a parent deck above:
+
+- A card is only shown while its deck, its folder and every folder around it still have room. Each deck's own
+  limits apply as well.
+- Cards you studied today count, also from decks you are not studying right now.
+- New cards you study also use up the reviews limit.
+- A folder inside another one can have its own limits too. They cut its own decks, and the outer ones cut all.
+- The limits apply only when you study the folder itself, or a group of a space. Studying one deck on its own, from
+  its page, or **All decks** follows only each deck's own options, so the folder's limit can be exceeded that way.
+- A folder's day starts at 4 am, whatever hour a deck's own day starts at.
+
+The numbers on the folder's page, its Study buttons and in the sidebar are the ones studying the folder gives, with the limits
+applied. While the limits hold cards back, the study view says which folder's limits it is.
+
 ## FSRS and SM-2
 
 Each deck uses one of two algorithms to decide when a card comes back.
@@ -188,6 +213,27 @@ switched on, BrainSpace learns from your own answers how fast you forget, once y
 them, and refits now and then. If the default parameters predict your answers as well, it keeps them. Below the
 switch you see when it last fitted and to how many answers. **Reset** goes back to the default parameters until
 the next fit. A deck with its own FSRS parameters keeps them.
+
+## Bookmarks
+
+A bookmark marks a card you want to come back to: one you keep getting wrong, one to ask about, one with a
+mistake, or one that matters for the exam. Bookmarking a card never changes when it is due.
+
+You can bookmark and remove the bookmark:
+
+- while studying, with the **Bookmark** button or [[M]], on the question and on the answer;
+- in a card's preview and in its editor, with the bookmark button or [[M]] in the preview;
+- in a deck's card list, from the bookmark icon on a row, the right-click menu, or for several selected cards at
+  once with **Bookmark** in the bar above the list.
+
+A bookmarked card shows a small bookmark in the study view, the preview and the list. To find your bookmarked cards
+again, press **Bookmarked** above a card list: it puts `is:bookmarked` in front of the search, so you can still
+add words to search only among the bookmarked cards. The same search works everywhere cards are searched, also
+for an [AI assistant](help:ai).
+
+Bookmarks belong to you. They are kept in database backups and synced to your other devices, but they are
+left out when you share a deck, like your progress. Undo while studying takes back a bookmark, and the
+other places show an **Undo** button.
 
 ## Suspend, leeches, forget and undo
 
@@ -235,8 +281,8 @@ While studying, **Undo** (or [[Z]] or [[U]]) takes back your most recent answer:
 to the state it had before, and it is shown again. Press it again to go back further, one answer at a
 time. If the answer had made the card a leech, the "leech" tag and the suspension are taken back too.
 
-Undo while studying also takes back a card you just suspended there.
+Undo while studying also takes back a card you just suspended or bookmarked there.
 
 Other changes show a message with an **Undo** button for a few seconds: suspending, unsuspending,
-resetting, moving or deleting cards, Forget & relearn, and deleting a deck. Click it to take the
+bookmarking, resetting, moving or deleting cards, Forget & relearn, and deleting a deck. Click it to take the
 change back.

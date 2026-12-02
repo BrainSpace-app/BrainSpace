@@ -14,6 +14,8 @@ const PAGE = 0.875
 /** Steps of at least a line (a mouse wheel's, a key's) are animated; smaller ones (a touchpad's) are not. */
 const ANIMATE_FROM = LINE
 const DURATION = 120
+/** A wheel event within this many ms of the last one, over the same element, is part of the same gesture. */
+const BURST = 250
 
 const scrolls = (overflow: string): boolean => overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay'
 
@@ -23,29 +25,49 @@ function room(el: Element, axis: Axis, delta: number): number {
   return delta > 0 ? el.scrollWidth - el.clientWidth - el.scrollLeft : el.scrollLeft
 }
 
-/**
- * The element a scroll from `start` moves, as the browser chains scrolls: the nearest ancestor that scrolls on the
- * axis and has room in the delta's direction, else the next one out, ending with the document. An element whose
- * `overscroll-behavior` is not `auto` passes nothing on. Null when nothing scrolls.
- */
-export function scrollTarget(start: Element, axis: Axis, delta: number): Element | null {
+/** The elements a scroll from an element can move on one axis, nearest first, and whether the document is the last one. */
+export interface ScrollChain {
+  /** The ancestors that scroll on the axis; `passes` is false when their `overscroll-behavior` keeps a scroll from going further. */
+  links: { el: Element; passes: boolean }[]
+  /** The document, or null when it does not scroll on the axis. */
+  root: Element | null
+}
+
+/** Reads the styles of the ancestors of `start`, which forces style recalculation: `listenForScrolling` keeps a chain for a burst of wheel events. */
+export function scrollChain(start: Element, axis: Axis): ScrollChain {
   const doc = start.ownerDocument
   const view = doc.defaultView
-  if (!view) return null
+  if (!view) return { links: [], root: null }
   const root = doc.scrollingElement ?? doc.documentElement
+  const links: ScrollChain['links'] = []
   for (let el: Element | null = start; el && el !== root && el !== doc.body; el = el.parentElement) {
     const style = view.getComputedStyle(el)
     if (!scrolls(axis === 'y' ? style.overflowY : style.overflowX)) continue
-    if (room(el, axis, delta) > 0.5) return el
-    const chain = axis === 'y' ? style.overscrollBehaviorY : style.overscrollBehaviorX
-    if (chain && chain !== 'auto') return null
+    const behavior = axis === 'y' ? style.overscrollBehaviorY : style.overscrollBehaviorX
+    links.push({ el, passes: !behavior || behavior === 'auto' })
   }
   const hidden = (el: Element): boolean => {
     const style = view.getComputedStyle(el)
     return (axis === 'y' ? style.overflowY : style.overflowX) === 'hidden'
   }
-  if (hidden(doc.documentElement) || (doc.body && hidden(doc.body))) return null
-  return room(root, axis, delta) > 0.5 ? root : null
+  return { links, root: hidden(doc.documentElement) || (doc.body && hidden(doc.body)) ? null : root }
+}
+
+/**
+ * The element a scroll moves, as the browser chains scrolls: the nearest of the chain that has room in the delta's
+ * direction, else the next one out, ending with the document. Null when nothing scrolls.
+ */
+export function chainTarget(chain: ScrollChain, axis: Axis, delta: number): Element | null {
+  for (const { el, passes } of chain.links) {
+    if (room(el, axis, delta) > 0.5) return el
+    if (!passes) return null
+  }
+  return chain.root && room(chain.root, axis, delta) > 0.5 ? chain.root : null
+}
+
+/** The element a scroll from `start` moves; see `chainTarget`. */
+export function scrollTarget(start: Element, axis: Axis, delta: number): Element | null {
+  return chainTarget(scrollChain(start, axis), axis, delta)
 }
 
 /** The wheel's deltas in pixels, with Shift turning a vertical wheel horizontal. */
@@ -185,6 +207,15 @@ function afterPage(target: Window, e: Event, scroll: () => void): void {
 export function listenForScrolling(target: Window, scroll: Scroll = scroller(target)): () => void {
   const doc = target.document
   let lastClicked: Element | null = null
+  // the wheel events of one gesture come from the same element: its chain is read once for the burst
+  let burst: { from: Element; at: number; chains: Partial<Record<Axis, ScrollChain>> } | null = null
+
+  const chainFor = (from: Element, axis: Axis): ScrollChain => {
+    const now = target.performance.now()
+    if (!burst || burst.from !== from || !from.isConnected || now - burst.at > BURST) burst = { from, at: now, chains: {} }
+    burst.at = now
+    return (burst.chains[axis] ??= scrollChain(from, axis))
+  }
 
   const onPointerDown = (e: PointerEvent): void => {
     if (e.target instanceof Element) lastClicked = e.target
@@ -198,7 +229,7 @@ export function listenForScrolling(target: Window, scroll: Scroll = scroller(tar
     afterPage(target, e, () => {
       for (const axis of ['y', 'x'] as const) {
         const delta = deltas[axis]
-        const el = delta ? scrollTarget(from, axis, delta) : null
+        const el = delta ? chainTarget(chainFor(from, axis), axis, delta) : null
         if (el) scroll(el, axis, delta)
       }
     })

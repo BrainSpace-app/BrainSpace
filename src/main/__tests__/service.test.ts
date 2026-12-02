@@ -239,6 +239,96 @@ describe('cards', () => {
   })
 })
 
+describe('bookmarks', () => {
+  it('bookmarks and un-bookmarks cards, several at once, without touching their schedule', () => {
+    const a = add('a')
+    const b = add('b')
+    service.answer(a.id, 3)
+    const before = service.getCard(a.id)
+    expect(before.bookmarked).toBe(false)
+
+    service.setBookmarked([a.id, b.id], true)
+    expect(service.getCard(a.id)).toEqual({ ...before, bookmarked: true })
+    expect(service.getCard(b.id).bookmarked).toBe(true)
+
+    service.setBookmarked([a.id], false)
+    expect(service.getCard(a.id)).toEqual(before)
+    expect(service.getCard(b.id).bookmarked).toBe(true)
+  })
+
+  it('finds bookmarked cards with the term is:bookmarked, alone or with text, in a deck or in all', () => {
+    const sub = service.createDeck('Sub')
+    const a = add('apple', 'fruit')
+    const b = add('apricot', 'fruit', sub.id)
+    add('banana', 'fruit')
+    service.setBookmarked([a.id, b.id], true)
+
+    const fronts = (query: string, deckId: number | null = null) => service.searchCards(query, deckId).map((c) => c.front).sort()
+    expect(fronts('is:bookmarked')).toEqual(['apple', 'apricot'])
+    expect(fronts('IS:BOOKMARKED fruit')).toEqual(['apple', 'apricot'])
+    expect(fronts('apple is:bookmarked')).toEqual(['apple'])
+    expect(fronts('banana is:bookmarked')).toEqual([])
+    expect(fronts('is:bookmarked', sub.id)).toEqual(['apricot'])
+    expect(fronts('fruit')).toEqual(['apple', 'apricot', 'banana'])
+    expect(fronts('is:bookmarkedish')).toEqual([])
+  })
+
+  it('shows the bookmark in the study session, on the answer and the question alike', () => {
+    const card = add('a')
+    expect(service.study(1).item).toMatchObject({ card: { id: card.id }, bookmarked: false })
+    service.setBookmarked([card.id], true)
+    expect(service.study(1).item).toMatchObject({ card: { id: card.id }, bookmarked: true })
+  })
+
+  it('undoes bookmarking and un-bookmarking, several cards at once', () => {
+    const a = add('a')
+    const b = add('b')
+    const marked = service.setBookmarked([a.id, b.id], true)
+    service.undoChange(marked)
+    expect(service.searchCards('is:bookmarked', null)).toHaveLength(0)
+
+    service.setBookmarked([a.id, b.id], true)
+    const unmarked = service.setBookmarked([a.id, b.id], false)
+    expect(service.searchCards('is:bookmarked', null)).toHaveLength(0)
+    service.undoChange(unmarked)
+    expect(service.searchCards('is:bookmarked', null)).toHaveLength(2)
+  })
+
+  it('undoes only the bookmark, keeping answers and edits made since', () => {
+    const card = add('Q', 'A')
+    const token = service.setBookmarked([card.id], true)
+    service.answer(card.id, 3)
+    service.updateCard(card.id, { deckId: 1, front: 'Q edited', back: 'A', tags: '' })
+    const changed = service.getCard(card.id)
+    service.undoChange(token)
+    expect(service.getCard(card.id)).toEqual({ ...changed, bookmarked: false })
+  })
+
+  it('keeps the bookmark when a deleted card is brought back', () => {
+    const card = add('a')
+    service.setBookmarked([card.id], true)
+    service.undoChange(service.deleteCards([card.id]))
+    expect(service.getCard(card.id).bookmarked).toBe(true)
+  })
+
+  it('keeps the bookmarks of a deleted deck that is brought back', () => {
+    const deck = service.createDeck('Temp')
+    const card = add('a', 'x', deck.id)
+    service.setBookmarked([card.id], true)
+    service.undoChange(service.deleteDeck(deck.id))
+    expect(service.searchCards('is:bookmarked', null)).toHaveLength(1)
+  })
+
+  it('keeps the bookmark when the card is edited, moved or answered', () => {
+    const card = add('a')
+    service.setBookmarked([card.id], true)
+    service.updateCard(card.id, { deckId: 1, front: 'a', back: 'changed', tags: '' })
+    service.moveCards([card.id], service.createDeck('Other').id)
+    service.answer(card.id, 3)
+    expect(service.getCard(card.id).bookmarked).toBe(true)
+  })
+})
+
 describe('studying', () => {
   it('walks a card through learning to review and schedules it', () => {
     const card = add('Hund', 'dog')
@@ -663,6 +753,19 @@ describe('migration', () => {
     expect(service.heatmap(1).today.count).toBe(1)
   })
 
+  it('adds the bookmark column to a database from before bookmarks, with every card unmarked', () => {
+    const card = add('a')
+    store.close()
+    const raw = new Database(join(dir, 'test.db'))
+    raw.exec('DROP TRIGGER sync_cards_progress_update; ALTER TABLE cards DROP COLUMN bookmarked')
+    raw.close()
+    store = new Store(join(dir, 'test.db'))
+    service = new Service(store, () => now)
+    expect(service.getCard(card.id).bookmarked).toBe(false)
+    service.setBookmarked([card.id], true)
+    expect(service.searchCards('is:bookmarked', null)).toHaveLength(1)
+  })
+
   it('adds the reset column to a version 12 database from another branch', () => {
     const card = add('a')
     store.close()
@@ -1077,6 +1180,20 @@ describe('review findings of PR #8', () => {
     expect(service.decks().some((d) => d.id === restored[0].deckId)).toBe(true)
   })
 
+  it('restores a deleted card into a new deck when no deck is left', () => {
+    const imported = service.createDeck('Imported')
+    const card = add('x', 'y', imported.id)
+    const token = service.deleteCards([card.id])
+    service.deleteDeck(1)
+    // undoing the import that added the deck, which is empty now, leaves no deck at all
+    store.undoImport({ cards: { cards: [], reviews: [] }, decks: [], addedCards: [], addedDecks: [imported.id] })
+    expect(service.decks()).toHaveLength(0)
+    expect(service.undoChange(token).relocated).toBe(1)
+    const restored = service.searchCards('x', null)
+    expect(restored).toHaveLength(1)
+    expect(service.decks().map((d) => d.id)).toEqual([restored[0].deckId])
+  })
+
   it('does not relocate cards whose deck still exists', () => {
     const card = add('x')
     const token = service.setSuspended([card.id], true)
@@ -1229,7 +1346,7 @@ describe('card types', () => {
   })
 
   describe('a stored variant this version cannot read', () => {
-    const plugin = { type: 'plugin', plugin: 'demo-cardtype', kind: 'colour', data: {} }
+    const plugin = { type: 'sketch', strokes: [] }
     const stored = (id: number): unknown[] => {
       const row = store.connection().prepare('SELECT variants FROM cards WHERE id = ?').get(id) as { variants: string }
       return JSON.parse(row.variants) as unknown[]
@@ -1375,6 +1492,68 @@ describe('card types', () => {
     service.addCards('Biology', [{ front: 'What makes ATP?', back: 'Mitochondria', variants: [quiz] }])
     expect(service.searchCards('ATP', null)[0].variants).toEqual([quiz])
     expect(() => service.addCards('Biology', [{ front: 'a', back: 'b', variants: [{ type: 'cloze', text: 'no gaps' }] }])).toThrow(/gap/)
+  })
+
+  it('keeps a plug-in card type through CSV and asks it only while the plug-in offers it', () => {
+    const spell = { type: 'plugin' as const, plugin: 'spell-quiz', kind: 'spell', data: { word: 'Straße' } }
+    for (let i = 0; i < 30; i++) service.addCard({ deckId: 1, front: `Q${i}`, back: `A${i}`, tags: '', variants: [spell] })
+    expect(() => service.addCard({ deckId: 1, front: 'a', back: 'b', tags: '', variants: [{ ...spell, data: 'x'.repeat(20_000) }] })).toThrow(/too big/)
+
+    const { text } = service.exportText(null)
+    const other = new Store(join(dir, 'plugin-types.db'))
+    try {
+      new Service(other, () => now).importText(text, 1)
+      expect(other.getCard(1)?.variants).toEqual([spell])
+    } finally {
+      other.close()
+    }
+
+    const asked = (): Set<string> => {
+      const types = new Set<string>()
+      for (let i = 0; i < 30; i++) {
+        const item = service.study(1).item
+        if (!item) break
+        types.add(item.presentation.type)
+        service.answer(item.card.id, 3)
+      }
+      return types
+    }
+    expect([...asked()]).toEqual(['basic'])
+    now += 30 * DAY
+    service.offeredCardTypes = () => new Set(['spell-quiz/spell'])
+    expect([...asked()].sort()).toEqual(['basic', 'plugin'])
+    now += 30 * DAY
+    service.setSetting('cardTypes', { pluginTypes: false })
+    expect([...asked()]).toEqual(['basic'])
+    expect(service.getCard(1)?.variants).toEqual([spell])
+  })
+
+  it('asks the plug-in card types when a list of decks is studied, as when one deck is', () => {
+    const spell = { type: 'plugin' as const, plugin: 'spell-quiz', kind: 'spell', data: { word: 'Straße' } }
+    const second = service.createDeck('Second').id
+    for (let i = 0; i < 30; i++) service.addCard({ deckId: i % 2 ? second : 1, front: `Q${i}`, back: `A${i}`, tags: '', variants: [spell] })
+    service.offeredCardTypes = () => new Set(['spell-quiz/spell'])
+    const types = new Set<string>()
+    for (let i = 0; i < 30; i++) {
+      const item = service.study([1, second]).item
+      if (!item) break
+      types.add(item.presentation.type)
+      service.answer(item.card.id, 3)
+    }
+    expect(types.has('plugin')).toBe(true)
+  })
+
+  it('counts the cards and answers of a list of decks, not of all', () => {
+    const second = service.createDeck('Second').id
+    const third = service.createDeck('Third').id
+    for (const deckId of [1, 1, second, third, third, third]) service.addCard({ deckId, front: `Q${now}${deckId}${Math.random()}`, back: 'A', tags: '' })
+    expect(service.stats(null).total).toBe(6)
+    expect(service.stats([1, second]).total).toBe(3)
+    expect(service.stats([]).total).toBe(0)
+    expect(service.stats(third).total).toBe(3)
+    service.answer(service.study(third).item!.card.id, 3)
+    expect(service.heatmap([1, second]).days).toEqual([])
+    expect(service.heatmap([third]).days).toHaveLength(1)
   })
 
   it('studies a card in one of its types, as Settings allow, with one schedule', () => {
@@ -1596,6 +1775,146 @@ describe('studying several decks together', () => {
     expect(together.item?.intervals).toEqual(each.item?.intervals)
     expect(together.nextLearningAt).toEqual(each.nextLearningAt)
     expect(together.showQuestionWithAnswer).toBe(each.showQuestionWithAnswer)
+  })
+})
+
+describe('daily limits of a folder or space', () => {
+  const tree = [
+    {
+      kind: 'folder' as const,
+      path: 'School',
+      name: 'School',
+      children: [
+        { kind: 'folder' as const, path: 'School/Bio', name: 'Bio', children: [] },
+        { kind: 'folder' as const, path: 'School/Chem', name: 'Chem', children: [] }
+      ]
+    }
+  ]
+  const filedDeck = (name: string, folder: string, cards: number): number => {
+    const id = service.createDeck(name, null).id
+    service.moveDeckToFolder(id, folder, tree)
+    for (let n = 0; n < cards; n++) service.addCard({ deckId: id, front: `${name} ${n}`, back: 'x', tags: '' })
+    return id
+  }
+
+  it('counts a folder’s day as the window does, whatever hour the first deck’s day starts at', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 6)
+    store.setDeckConfig(bio, { rolloverHour: 0 })
+    service.setFolderOptions('School', { newPerDay: 3, reviewsPerDay: null })
+    for (let n = 0; n < 2; n++) service.answer(service.study([bio], 'School').item!.card.id, 3)
+    now = new Date(2026, 2, 11, 2).getTime()
+    expect(service.folderRooms().School.new).toBe(1)
+    expect(service.study([bio], 'School').counts.new).toBe(1)
+  })
+
+  it('counts decks with different day starts each on its own day when no limit covers them', () => {
+    const early = filedDeck('Early', 'School/Bio', 4)
+    const usual = filedDeck('Usual', 'School/Chem', 3)
+    store.setDeckConfig(early, { rolloverHour: 0, newPerDay: 2 })
+    service.setFolderOptions('Elsewhere', { newPerDay: 1, reviewsPerDay: null })
+    for (let n = 0; n < 2; n++) service.answer(service.study(early).item!.card.id, 3)
+    now = new Date(2026, 2, 11, 2).getTime()
+    expect(service.study([usual, early], 'School').counts.new).toBe(5)
+  })
+
+  it('stores them by folder, and none by default', () => {
+    expect(service.getFolderOptions('School')).toEqual({ newPerDay: null, reviewsPerDay: null })
+    service.setFolderOptions('School', { newPerDay: 5, reviewsPerDay: null })
+    expect(new Service(store, () => now).getFolderOptions('School')).toEqual({ newPerDay: 5, reviewsPerDay: null })
+    service.setFolderOptions('School', { newPerDay: null, reviewsPerDay: null })
+    expect(service.getFolderOptions('School')).toEqual({ newPerDay: null, reviewsPerDay: null })
+    expect(() => service.setFolderOptions('School', { newPerDay: -1, reviewsPerDay: null })).toThrow('0 or more')
+    expect(() => service.setFolderOptions('School', { newPerDay: 1.5, reviewsPerDay: null })).toThrow('0 or more')
+    expect(() => service.setFolderOptions('', { newPerDay: 1, reviewsPerDay: null })).toThrow('Choose a folder')
+  })
+
+  it('keeps them with a folder that is moved or renamed, and drops them with one that is trashed', () => {
+    service.setFolderOptions('School/Bio', { newPerDay: 3, reviewsPerDay: 9 })
+    service.setFolderOptions('School', { newPerDay: 4, reviewsPerDay: null })
+    service.relocateDeckFolders('School', 'Term 1/School')
+    expect(service.getFolderOptions('Term 1/School/Bio')).toEqual({ newPerDay: 3, reviewsPerDay: 9 })
+    expect(service.getFolderOptions('Term 1/School')).toEqual({ newPerDay: 4, reviewsPerDay: null })
+    expect(service.getFolderOptions('School/Bio')).toEqual({ newPerDay: null, reviewsPerDay: null })
+    service.relocateDeckFolders('Term 1/School/Bio', null)
+    expect(service.getFolderOptions('Term 1/School/Bio')).toEqual({ newPerDay: null, reviewsPerDay: null })
+    expect(service.getFolderOptions('Term 1/School').newPerDay).toBe(4)
+  })
+
+  it('caps the new cards of all decks studied through the folder together, with what is left after answers', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 4)
+    const chem = filedDeck('Chem', 'School/Chem', 4)
+    service.setFolderOptions('School', { newPerDay: 3, reviewsPerDay: null })
+
+    const session = service.study([bio, chem], 'School')
+    expect(session.counts.new).toBe(3)
+    expect(session.limitedBy).toEqual(['School'])
+    expect(service.study([bio, chem]).counts.new).toBe(8)
+    expect(service.study([bio, chem]).limitedBy).toBeUndefined()
+    expect(service.study(bio).counts.new).toBe(4)
+
+    service.answer(session.item!.card.id, 3)
+    service.answer(service.study([bio, chem], 'School').item!.card.id, 3)
+    const left = service.study([bio, chem], 'School')
+    expect(left.counts.new).toBe(1)
+    service.answer(left.item!.card.id, 3)
+    const done = service.study([bio, chem], 'School')
+    expect(done.counts.new).toBe(0)
+    expect(done.item?.queue).not.toBe('new')
+  })
+
+  it('counts what was answered in the folder when only some of its decks are studied', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 3)
+    const chem = filedDeck('Chem', 'School/Chem', 3)
+    service.setFolderOptions('School', { newPerDay: 2, reviewsPerDay: null })
+    service.answer(service.study([chem], 'School').item!.card.id, 3)
+    expect(service.study([bio], 'School').counts.new).toBe(1)
+  })
+
+  it('shows reviews that a deck still has when its new cards are cut, and new cards when its reviews are', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 2)
+    const chem = filedDeck('Chem', 'School/Chem', 2)
+    const first = service.searchCards('Bio 0', null, 1)[0]
+    service.answer(first.id, 4)
+    now += 60 * DAY
+    service.setFolderOptions('School', { newPerDay: 0, reviewsPerDay: null })
+    const noNew = service.study([bio, chem], 'School')
+    expect(noNew.counts).toMatchObject({ new: 0, review: 1 })
+    expect(noNew.item?.card.id).toBe(first.id)
+
+    service.setFolderOptions('School', { newPerDay: null, reviewsPerDay: 0 })
+    const noReviews = service.study([bio, chem], 'School')
+    expect(noReviews.counts).toMatchObject({ new: 0, review: 0 })
+    expect(noReviews.item).toBeNull()
+  })
+
+  it('applies a nested folder’s own limit to its decks and the outer limit to all', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 5)
+    const chem = filedDeck('Chem', 'School/Chem', 5)
+    service.setFolderOptions('School', { newPerDay: 6, reviewsPerDay: null })
+    service.setFolderOptions('School/Bio', { newPerDay: 2, reviewsPerDay: null })
+    const session = service.study([bio, chem], 'School')
+    expect(session.counts.new).toBe(6)
+    expect(service.study([bio], 'School/Bio').counts.new).toBe(2)
+    expect(service.study([chem], 'School/Chem').counts.new).toBe(5)
+  })
+
+  it('tells what is left of each limit today, for the window to show the same counts as studying', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 4)
+    expect(service.folderRooms()).toEqual({})
+    service.setFolderOptions('School', { newPerDay: 3, reviewsPerDay: 10 })
+    service.setFolderOptions('School/Chem', { newPerDay: null, reviewsPerDay: 7 })
+    expect(service.folderRooms()).toEqual({ School: { new: 3, review: 10 }, 'School/Chem': { new: null, review: 7 } })
+    service.answer(service.study([bio], 'School').item!.card.id, 3)
+    expect(service.folderRooms()).toEqual({ School: { new: 2, review: 9 }, 'School/Chem': { new: null, review: 7 } })
+    now += DAY
+    expect(service.folderRooms().School).toEqual({ new: 3, review: 10 })
+  })
+
+  it('keeps each deck’s own limits as well', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 5)
+    service.setDeckOptions(bio, { ...service.getDeckOptions(bio), newPerDay: 2 })
+    service.setFolderOptions('School', { newPerDay: 10, reviewsPerDay: null })
+    expect(service.study([bio], 'School').counts.new).toBe(2)
   })
 })
 

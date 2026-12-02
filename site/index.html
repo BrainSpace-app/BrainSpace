@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BrainSpace – Die Karteikarten-App für dein Studium</title>
-<meta name="description" content="BrainSpace ist eine kostenlose Karteikarten-App für macOS, Windows und Linux: Ankis Planer mit FSRS-6, Dashboards für jedes Fach und optionale KI über Plug-ins und MCP.">
+<title>BrainSpace – Die Lern- und Karteikarten-App für dein Studium</title>
+<meta name="description" content="BrainSpace ist eine kostenlose Lern-App für macOS, Windows und Linux: FSRS-6-Karteikarten mit 7 Kartentypen, Spaces mit Markdown-Notizen und PDF-Viewer, Kartengraph, E2E-verschlüsselter Sync sowie optionale KI über Plug-ins und MCP.">
 <meta name="theme-color" content="#111729">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -13,11 +13,12 @@
 <link rel="preload" href="fonts/playfair.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="home.css">
+<script src="motion.js" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="spark" viewBox="0 0 24 24"><path d="M12 1 13.8 10.2 23 12 13.8 13.8 12 23 10.2 13.8 1 12 10.2 10.2Z"/></symbol></svg>
 
-<header class="w top">
+<header class="topbar"><div class="w top">
   <a class="brand" href="./"><img src="logo.svg" alt="" width="36" height="36">BrainSpace</a>
   <nav class="nav">
     <a href="#tour">Tour</a>
@@ -29,57 +30,78 @@
     <a class="gh" href="https://github.com/BrainSpace-app/BrainSpace" aria-label="BrainSpace auf GitHub"><span><svg class="spark" aria-hidden="true"><use href="#spark"/></svg>GitHub</span><span data-stars>★</span></a>
     <a class="btn solid" href="#laden">BrainSpace laden</a>
   </nav>
-</header>
+</div></header>
 
 <main>
 <section class="sky">
   <div class="stars" aria-hidden="true"><svg style="--x:8%;--y:14%;--s:14px"><use href="#spark"/></svg><svg style="--x:46%;--y:8%;--s:10px"><use href="#spark"/></svg><svg class="gold" style="--x:88%;--y:12%;--s:18px"><use href="#spark"/></svg><svg style="--x:4%;--y:58%;--s:9px"><use href="#spark"/></svg><svg style="--x:93%;--y:52%;--s:11px"><use href="#spark"/></svg><i style="--x:22%;--y:6%;--s:3px"></i><i style="--x:66%;--y:18%;--s:2px"></i><i style="--x:78%;--y:4%;--s:3px"></i><i style="--x:14%;--y:36%;--s:2px"></i><i style="--x:97%;--y:30%;--s:2px"></i><i style="--x:2%;--y:80%;--s:3px"></i></div>
   <div class="w hero">
-    <p>Die Karteikarten-App für dein Studium</p>
+    <p>Karteikarten, Spaces, Notizen &amp; PDFs für dein Studium</p>
     <h1>BrainSpace</h1>
     <div class="split">
       <p class="claim">Paukst du noch oder verstehst du schon?</p>
       <div>
-        <p>BrainSpace zeigt dir jede Karte genau dann wieder, wenn du sie sonst vergessen würdest, und gibt jedem Fach ein Dashboard für Pläne, Notizen und Ideen. Von der ersten Vorlesung bis zur letzten Prüfung.</p>
+        <p>BrainSpace bringt zusammen, was im Studium zusammengehört: FSRS-6-Karteikarten mit sieben Kartentypen, modulare Spaces für jedes Fach, verlinkte Markdown-Notizen, einen integrierten PDF-Viewer und einen visuellen Kartengraph – lokal gespeichert und optional Ende-zu-Ende-verschlüsselt synchronisiert.</p>
         <div class="row">
           <a class="btn solid" href="#laden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Herunterladen</a>
           <a class="btn" href="#tour">Zur Tour</a>
         </div>
       </div>
     </div>
-    <dl class="facts"><div><dt>Preis</dt><dd>Kostenlos</dd></div><div><dt>Systeme</dt><dd>macOS, Windows, Linux</dd></div><div><dt>Lizenz</dt><dd>Open Source, AGPL-3.0</dd></div><div><dt>Daten</dt><dd>Lokal, nach europäischem Datenschutzverständnis</dd></div></dl>
+    <dl class="facts"><div><dt>Preis</dt><dd>Kostenlos</dd></div><div><dt>Systeme</dt><dd>macOS, Windows, Linux</dd></div><div><dt>Lizenz</dt><dd>Open Source, AGPL-3.0</dd></div><div><dt>Daten</dt><dd>Lokal &amp; optional E2E-verschlüsselt synchronisiert</dd></div></dl>
   </div>
-  <div class="w hero-shot"><img class="shot" src="screenshots/home.webp" width="2000" height="1250" alt="Die Startseite von BrainSpace mit zuletzt gelernten Stapeln, heutigen Karten und Fortschritt"></div>
+  <div class="w hero-shot"><img class="shot" src="screenshots/home.webp" width="1280" height="800" alt="Die Startseite von BrainSpace im Dark Mode mit Favoriten-Spaces, zuletzt gelernten Stapeln und der Seitenleiste"></div>
 </section>
 
 <section id="tour" class="w tour">
   <h2 class="title">Ein Blick hinein</h2>
   <p>So sieht BrainSpace mitten im Semester aus.</p>
   <div class="split feature">
-    <div><p class="kicker">Dashboards</p><h3>Kramst du noch oder findest du schon?</h3><p>Prüfungstermine auf einem Zettel, der Lernplan im Block, Ideen irgendwo ganz unten in der Tasche? Jeder Stapel hat ein Dashboard, das all das an einem Ort sammelt – direkt neben den Karten von heute.</p></div>
-    <img class="shot" src="screenshots/ideas.webp" width="2000" height="1250" alt="Semester-Dashboard mit Prüfungsterminen, Ideen, heutigen Karten und Fortschritt" loading="lazy">
+    <div><p class="kicker">Spaces &amp; Dashboards</p><h3>Kramst du noch oder findest du schon?</h3><p>Prüfungstermine auf einem Zettel, Folien im Downloads-Ordner, Notizen irgendwo sonst? Mach aus jedem Fach-Ordner einen Space – mit Stapeln, Markdown-Notizen, PDFs, Aufgabenlisten und Statistiken in frei anordnbaren Modulen, direkt neben den heutigen Karten.</p></div>
+    <img class="shot" src="screenshots/ideas.webp" width="1280" height="800" alt="Der Space Semester 3 im Dark Mode mit Statistik, Aufgabenliste für die Prüfungsvorbereitung und Prüfungsplan-Notiz" loading="lazy">
   </div>
   <div class="split feature">
-    <img class="shot" src="screenshots/study.webp" width="2000" height="1250" alt="Lernen einer Analysis-II-Karte mit dem Satz von Stokes und den vier Bewertungsknöpfen" loading="lazy">
-    <div><p class="kicker">Lernen</p><h3>Büffelst du noch oder behältst du schon?</h3><p>Antwort überlegen, aufdecken, ehrlich bewerten. BrainSpace plant die nächste Wiederholung – mit Formeln gesetzt wie im Skript.</p></div>
+    <img class="shot" src="screenshots/study.webp" width="1280" height="800" alt="Lernen einer Algorithmen-Karte zu Bellman-Ford und Dijkstra mit MathJax-Formel und den vier Bewertungsknöpfen" loading="lazy">
+    <div><p class="kicker">Lernen &amp; Kartentypen</p><h3>Büffelst du noch oder behältst du schon?</h3><p>FSRS-6 passt sich automatisch an dein eigenes Vergessensmuster an. Jede Karte lässt sich nicht nur klassisch lernen, sondern auch als Multiple Choice, Wahr/Falsch, Zuordnung, Lückentext, Reihenfolge, Eingabe oder umgekehrt – alles mit einem gemeinsamen Zeitplan und Formeln gesetzt wie im Skript.</p></div>
+  </div>
+  <div class="split feature">
+    <div><p class="kicker">Notizen &amp; PDFs</p><h3>Blätterst du noch oder verknüpfst du schon?</h3><p>Schreib Vorlesungsnotizen als echte Markdown-Dateien mit <code>[[Wikilinks]]</code> und Rückverweisen. Vorlesungsfolien öffnest du direkt im integrierten PDF-Viewer: Text markieren, Diagramme ausschneiden, Split-Notiz daneben führen und mit einem Klick eine Karte erstellen, die direkt zurück auf die PDF-Seite springt.</p></div>
+    <img class="shot" src="screenshots/notes.webp" width="1280" height="800" alt="Markdown-Notiz in BrainSpace mit Seitenleiste, formatiertem Text, Wikilinks und Rückverweisen" loading="lazy">
+  </div>
+  <div class="split feature">
+    <img class="shot" src="screenshots/card-graph.webp" width="1280" height="800" alt="Kartengraph von BrainSpace in der Gehirn-Ansicht mit leuchtenden Neuronen, Themen und Erinnerungsstärke" loading="lazy">
+    <div><p class="kicker">Kartengraph</p><h3>Siehst du nur Karten oder schon das große Ganze?</h3><p>Der Kartengraph zeigt, welche Karten über Stapel hinweg zusammenhängen – wahlweise als leuchtendes Gehirn nach Erinnerungsstärke oder als Themenkarte. Offline nach Wörtern verglichen oder mit dem Bedeutungs-Plug-in sogar nach Inhalt über Sprachen hinweg, und jedes Thema lässt sich direkt üben.</p></div>
   </div>
 </section>
 
 <section id="ki" class="band deep">
   <div class="w split ai">
     <div>
-      <p class="kicker">KI, wo du sie willst</p>
+      <p class="kicker">KI &amp; Plug-ins, wo du sie willst</p>
       <h2>Googelst du noch oder <em>fragst du schon?</em></h2>
-      <p>BrainSpace hat selbst keine KI eingebaut und kein eigenes KI-Konto. Du entscheidest, welche KI du anbindest: über Plug-ins oder über den optionalen MCP-Server für deinen eigenen Assistenten.</p>
-      <ul class="ticks"><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Fragt dich per Sprache ab</b> – das Plug-in Dialogmodus lässt ein OpenAI-Modell jede fällige Karte laut stellen und deine gesprochene Antwort bewerten (macOS, mit deinem eigenen OpenAI-Schlüssel).</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Arbeitet mit deinem eigenen Assistenten</b> – der MCP-Server lässt einen KI-Assistenten wie Claude deine Stapel lesen, Karten schreiben und dich abfragen. Löschen, Verschieben und Pausieren lassen sich rückgängig machen.</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Mehr durch Plug-ins</b> – Plug-ins können KI-Funktionen ergänzen, zum Beispiel Kartentypen vorschlagen oder getippte Antworten prüfen.</span></li></ul>
-      <div class="note"><p class="serif">Dein Schlüssel, <em>deine Wahl.</em></p><p>Alles mit KI ist optional und aus, bis du es einrichtest. Ein Plug-in ist ein Programm, das alles tun kann, was du auf deinem Computer tun kannst. Installiere Plug-ins deshalb nur von Leuten, denen du vertraust.</p></div>
+      <p>BrainSpace hat selbst keine KI eingebaut und kein eigenes KI-Konto. Du entscheidest, welche Funktionen und welche KI du anbindest – über geprüfte Plug-ins oder über den optionalen MCP-Server für deinen eigenen Assistenten.</p>
+      <ul class="ticks"><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Fragt dich per Sprache ab</b> – das Plug-in <em>Dialogmodus</em> lässt ein OpenAI-Modell jede fällige Karte laut stellen und deine gesprochene Antwort bewerten (macOS, mit deinem eigenen OpenAI-Schlüssel).</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Vergleicht Karten nach Bedeutung</b> – das Plug-in <em>Bedeutung</em> gruppiert verwandte Karten im Kartengraph nach ihrem Inhalt, auch über verschiedene Sprachen hinweg.</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Arbeitet mit deinem eigenen Assistenten</b> – der MCP-Server lässt Assistenten wie Claude Stapel lesen, Karten samt Kartentypen und Bildern erstellen, Duplikate finden und dich abfragen. Änderungen lassen sich rückgängig machen.</span></li><li><svg class="spark" aria-hidden="true"><use href="#spark"/></svg><span><b>Kartentypen &amp; getippte Antworten</b> – KI-Plug-ins können passende Kartentypen automatisch vorschlagen und frei getippte Antworten inhaltlich prüfen.</span></li></ul>
+      <div class="note"><p class="serif">Dein Schlüssel, <em>deine Wahl.</em></p><p>Alles mit KI ist optional und aus, bis du es einrichtest. Jedes Plug-in wird beim Laden auf Stabilität geprüft; trotzdem ist ein Plug-in ein Programm mit vollem Systemzugriff – installiere Plug-ins daher nur aus vertrauenswürdigen Quellen.</p></div>
     </div>
   </div>
 </section>
 
 <section id="funktionen" class="w functions">
   <h2 class="title">Jonglierst du noch oder studierst du schon?</h2>
-  <div class="grid small"><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><path d="M21 3v5h-5"/></svg></div><h3>Bewährte Planung</h3><p>Ankis v3-Scheduler mit FSRS-6 oder SM-2, Lernschritten, Tageslimits und Leech-Erkennung.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div><h3>Verschachtelte Stapel</h3><p>Studium, Semester, Fach, Kapitel – beliebig tief, Unterstapel lernst du mit.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></div><h3>Stapel-Dashboards</h3><p>Fortschritt, heutige Karten, Heatmap und Statistik in deinem eigenen Layout.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg></div><h3>Reichhaltige Karten</h3><p>Formeln mit MathJax, Code mit Hervorhebung, Tabellen, Farben und Bilder.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2"/></svg></div><h3>Stapel teilen</h3><p>Als .bsdeck verschicken. Updates behalten den Lernstand deiner Freunde.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></div><h3>Anki-Stapel mitnehmen</h3><p>.apkg mit Bildern und Fortschritt importieren, oder CSV und TSV.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6Z"/></svg></div><h3>Lernblätter</h3><p>Einen Stapel als PDF drucken, Antworten unter jeder Karte oder am Ende.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div><h3>Abfrage per Stimme</h3><p>Auf macOS liest die App vor, hört zu und bewertet. Mit deinem OpenAI-Key.</p></div><div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9Z"/></svg></div><h3>Lokal und privat</h3><p>Deine Karten liegen in einer SQLite-Datenbank auf deinem Rechner. Kein Konto, keine Cloud, kein Tracking – offener Quellcode zum Nachprüfen.</p></div></div>
+  <div class="grid small">
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><path d="M21 3v5h-5"/></svg></div><h3>Anpassbares FSRS-6</h3><p>Ankis v3-Scheduler mit FSRS-6 (auf deine eigenen Antworten optimiert) oder SM-2, Lernschritten, Tageslimits und Leech-Erkennung.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></div><h3>Spaces für jedes Fach</h3><p>Mach jeden Ordner zur Fach-Seite mit Stapeln, Notizen, PDFs, Dateien, To-dos, eigenem Icon, Hintergrund und Rückgängig.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></div><h3>Markdown-Notizen</h3><p>Echte <code>.md</code>-Dateien auf deinem Rechner mit <code>[[Links]]</code>, Rückverweisen, Bildern und Volltextsuche – auch extern editierbar.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h6M8 11h8"/></svg></div><h3>PDF-Viewer &amp; Ausschnitte</h3><p>Vorlesungsfolien markieren, Diagramme zuschneiden, Split-Notizen schreiben und Karten mit Direktlink zur Seite erstellen.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div><h3>7 Kartentypen</h3><p>Multiple Choice, Wahr/Falsch, Zuordnung, Lückentext, Reihenfolge, Eingabe und umgekehrt – alles in einem Zeitplan.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.5 7.5 11 15.5M15.5 7.5 13 15.5M9 6h6"/></svg></div><h3>Kartengraph</h3><p>Entdecke Zusammenhänge als leuchtendes Gehirn oder Themenkarte, nach Wörtern offline oder nach Bedeutung per Plug-in.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div><h3>Verschachtelte Stapel &amp; Dashboards</h3><p>Beliebig tiefe Unterstapel mit anpassbaren 4-Spalten-Dashboards, Aktivitäts-Heatmap und Lernstatistik.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg></div><h3>Reichhaltige Karten</h3><p>Formeln mit MathJax, Code mit Syntax-Highlighting, Tabellen, Farben und direkt zuschneidbare Bilder.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></div><h3>Verschlüsselter Sync</h3><p>Optional über iCloud, Dropbox, OneDrive, Syncthing oder WebDAV synchronisieren – Ende-zu-Ende-verschlüsselt mit AES-256-GCM.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2"/></svg></div><h3>Teilen &amp; Anki-Import</h3><p>Stapel als <code>.bsdeck</code> teilen (Updates behalten den Lernstand) oder Anki-<code>.apkg</code> samt Bildern und Verlauf importieren.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6Z"/></svg></div><h3>Lernblätter &amp; Quiz-PDF</h3><p>Drucke Stapel als A4-Lernblatt oder Ankreuz-Quiz mit Antworten direkt darunter oder am Ende jedes Themas.</p></div>
+    <div><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9Z"/></svg></div><h3>Lokal, privat &amp; erweiterbar</h3><p>Deine Daten bleiben in SQLite und Markdown auf deinem Gerät. Kein Konto, kein Tracking, offener Quellcode und Plug-in-Manager.</p></div>
+  </div>
 </section>
 
 <section id="ueber" class="band">
@@ -91,9 +113,9 @@
 
 <section id="anpassen" class="band deep">
   <div class="w yours">
-    <header><p class="kicker">Ganz deins</p><h2 class="huge">Dein Studium <span class="op">+</span> deine App <span class="op">=</span> <em>dein Erfolg</em></h2><p>BrainSpace sieht bei niemandem gleich aus. Du gestaltest jedes Fach und jedes Dashboard so, wie du lernst – bis es sich anfühlt wie ein Ort, an dem du gern bist.</p></header>
-    <img class="shot" src="screenshots/detail-italiano.webp" width="1400" height="467" alt="Der Stapel Italiano A2 mit eigenem Hintergrundbild, Flagge und Beschreibung" loading="lazy">
-    <div class="small"><div><h3>Dein Fach mit eigenem Gesicht</h3><p>Dein Icon, dein Hintergrundbild, deine Beschreibung – von Analysis über FOP bis zum Italienischkurs.</p></div><div><h3>Dein Dashboard, dein Layout</h3><p>Deine Prüfungstermine, Ideen, Fortschritt und Heatmap – genau da, wo du sie haben willst.</p></div><div><h3>Dein Lernrhythmus</h3><p>Deine Tageslimits, Lernschritte und FSRS oder SM-2 – eingestellt auf deinen Alltag.</p></div><div><h3>Dein Wunsch, unser nächstes Feature</h3><p>Deine Idee fehlt noch? Schlag sie auf GitHub vor – wir arbeiten laufend an neuen Wegen, BrainSpace anzupassen.</p></div></div>
+    <header><p class="kicker">Ganz deins</p><h2 class="huge">Dein Studium <span class="op">+</span> deine App <span class="op">=</span> <em>dein Erfolg</em></h2><p>BrainSpace sieht bei niemandem gleich aus. Du gestaltest jedes Fach, jeden Space und jedes Dashboard so, wie du lernst – bis es sich anfühlt wie ein Ort, an dem du gern bist.</p></header>
+    <img class="shot" src="screenshots/detail-italiano.webp" width="1280" height="800" alt="Der Stapel Italiano A2 im Dark Mode mit Flaggen-Icon, Kartenliste, Tags und Lernstatus" loading="lazy">
+    <div class="small"><div><h3>Dein Fach mit eigenem Gesicht</h3><p>Farbthemen, Hintergrundbilder, Muster und über 2.000 Icons – von Analysis über FOP bis zum Italienischkurs.</p></div><div><h3>Dein Space, dein Layout</h3><p>Stapel, Notizen, PDFs, Prüfungstermine, Heatmap und Statistik – genau in den Gruppen, die dir helfen.</p></div><div><h3>Dein Lernrhythmus</h3><p>Tageslimits, Lernschritte, Kartentypen und auf dich abgestimmtes FSRS-6 – eingestellt auf deinen Alltag.</p></div><div><h3>Dein Wunsch, unser nächstes Feature</h3><p>Deine Idee fehlt noch? Schlag sie auf GitHub vor – wir arbeiten laufend an neuen Wegen, BrainSpace anzupassen.</p></div></div>
   </div>
 </section>
 

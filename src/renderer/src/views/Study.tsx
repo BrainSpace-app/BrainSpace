@@ -1,17 +1,26 @@
 import { CardContent } from '../components/CardContent'
-import { CheckIcon, ClockIcon } from 'lucide-react'
+import { CardEditor } from '../components/Cards'
+import { Bookmark, CheckIcon, ClockIcon } from 'lucide-react'
+import { BookmarkMark } from '../components/Bookmark'
+import bookmarkStyles from '../css/Bookmarks.module.css'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import type { StudySession } from '../../../shared/api'
+import type { CardRecord, DeckInfo, StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
+import { StudyTimer } from '../components/StudyTimer'
 import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
 import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJudgement } from '../../../shared/cardTypes'
+import type { PluginCardTypeAnswer } from '../../../shared/pluginUi'
 import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
 import { usePluginProvides } from '../plugins/info'
-import { errorMessage, formatIn, type Notify } from '../util'
+import { PluginQuestion, cardTypeOf } from '../plugins/PluginQuestion'
+import { useContributions } from '../plugins/registry'
+import { reportPartError } from '../plugins/report'
+import { errorMessage, formatIn, tellPlugins, type Notify } from '../util'
+import { noteName } from '../../../shared/notes'
 
 // loaded with the first card that is asked as one of its other types
 const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
@@ -25,14 +34,19 @@ const BUTTONS: { rating: Rating; label: string }[] = [
 
 export function Study({
   deckId,
+  folder,
   deckName,
+  decks,
   onDone,
   onChanged,
   notify
 }: {
   /** One deck, or the decks of a folder or a space together. */
   deckId: number | readonly number[]
+  /** The folder or space the decks are studied from; its daily limits apply. */
+  folder?: string
   deckName: string
+  decks: DeckInfo[]
   onDone: () => void
   /** Called after cards were answered so deck counts can be refreshed. */
   onChanged: () => void
@@ -43,6 +57,7 @@ export function Study({
   /** A card asked as a variant: what checking the answer said; null before checking, or while AI judges. */
   const [result, setResult] = useState<CheckResult | null>(null)
   const [judging, setJudging] = useState(false)
+  const [editing, setEditing] = useState<CardRecord | null>(null)
   /** Counts the cards shown, so a card asked again right away gets a fresh question. */
   const [attempt, setAttempt] = useState(0)
   /** Checks the variant's answer, for Enter. */
@@ -53,6 +68,10 @@ export function Study({
   const early = useRef(new Map<string, Promise<TypedJudgement>>())
   const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [cardTypes] = useCardTypeSettings()
+  const pluginTypes = useContributions('cardType')
+  /** The attempt whose plug-in card type failed: it is asked as the plain card. */
+  const [failedAttempt, setFailedAttempt] = useState<number | null>(null)
+  const pluginAnswered = useRef<number | null>(null)
   // a plug-in that judges typed answers is needed, and the learner's switch on
   const aiChecks = usePluginProvides('study.judgeTypedAnswer') && cardTypes.claudeChecks
   const busy = useRef(false)
@@ -61,8 +80,16 @@ export function Study({
 
   // a list of decks is the same scope while it lists the same decks
   const scope = JSON.stringify(deckId)
+  useEffect(() => {
+    const count = answered
+    const ids = JSON.parse(scope) as number | number[]
+    return () => {
+      if (count.current > 0) tellPlugins('study.ended', { deckId: typeof ids === 'number' ? ids : null, deckIds: typeof ids === 'number' ? [ids] : ids, answered: count.current })
+    }
+  }, [scope])
+
   const load = useCallback(async () => {
-    setSession(await window.api.study(JSON.parse(scope) as number | number[]))
+    setSession(await window.api.study(JSON.parse(scope) as number | number[], folder))
     // a new attempt, also when the same card comes again the same way: its question starts empty
     setAttempt((n) => n + 1)
     setRevealed(false)
@@ -71,7 +98,7 @@ export function Study({
     judgement.current++
     early.current.clear()
     clearTimeout(draftTimer.current)
-  }, [scope])
+  }, [scope, folder])
 
   useEffect(() => {
     load().catch((e) => notify(errorMessage(e), 'error'))
@@ -105,7 +132,10 @@ export function Study({
   const item = session?.item ?? null
   // reversed is studied like the basic card, front and back swapped; the other types are questions to answer
   const reversed = item?.presentation.type === 'reversed'
-  const shown = item && item.presentation.type !== 'basic' && item.presentation.type !== 'reversed' ? item.presentation : null
+  const shown =
+    item && item.presentation.type !== 'basic' && item.presentation.type !== 'reversed' && item.presentation.type !== 'plugin' ? item.presentation : null
+  const asked = item?.presentation.type === 'plugin' && failedAttempt !== attempt ? item.presentation : null
+  const pluginType = asked ? cardTypeOf(pluginTypes, asked) : undefined
   const question = item ? (reversed ? item.card.back : item.card.front) : ''
   const solution = item ? (reversed ? item.card.front : item.card.back) : ''
   /** The rating checking suggests; Enter or space picks it. */
@@ -160,13 +190,22 @@ export function Study({
       }
     )
   }
+  /** A plug-in's card type reports how the learner did: once per question; a verdict that is not one leaves the rating to the learner. */
+  const answerPlugin = (answer: PluginCardTypeAnswer): void => {
+    if (!item || revealed || pluginAnswered.current === attempt) return
+    pluginAnswered.current = attempt
+    const known = answer?.verdict === 'right' || answer?.verdict === 'partly' || answer?.verdict === 'wrong'
+    if (!known && pluginType) reportPartError(pluginType.pluginId, new Error('its card type answered with something other than right, partly or wrong'))
+    setRevealed(true)
+    setResult({ verdict: known ? answer.verdict : null, feedback: known && typeof answer.detail === 'string' && answer.detail ? answer.detail : null })
+  }
   // answer time, from showing the question to answering
   const shownAt = useRef(Date.now())
   useEffect(() => {
     shownAt.current = Date.now()
   }, [item?.card.id])
-  /** What Undo takes back: answers, and suspending a card, latest first. */
-  const done = useRef<({ kind: 'answer' } | { kind: 'suspend'; token: number })[]>([])
+  /** What Undo takes back: answers, and changes to a card (suspending, bookmarking), latest first. */
+  const done = useRef<({ kind: 'answer' } | { kind: 'change'; token: number; undone: string })[]>([])
   const answer = (rating: Rating): void => {
     if (!item) return
     void act(async () => {
@@ -181,10 +220,10 @@ export function Study({
   }
   const undo = (): void => {
     void act(async () => {
-      for (let last = done.current.pop(); last?.kind === 'suspend'; last = done.current.pop()) {
+      for (let last = done.current.pop(); last?.kind === 'change'; last = done.current.pop()) {
         try {
           await window.api.undoChange(last.token)
-          notify('Card unsuspended')
+          notify(last.undone)
           return
         } catch {
           // already undone from the toast: take back what came before
@@ -201,7 +240,7 @@ export function Study({
       changeCards(
         async () => {
           const token = await window.api.setSuspended([item.card.id], true)
-          done.current.push({ kind: 'suspend', token })
+          done.current.push({ kind: 'change', token, undone: 'Card unsuspended' })
           return token
         },
         'Card suspended: it no longer comes up until you unsuspend it',
@@ -212,6 +251,37 @@ export function Study({
         }
       )
     )
+  }
+
+  /** Marks the card to come back to, or takes the mark off. The card stays as it is, answer and all. */
+  const toggleBookmark = (): void => {
+    if (!item || busy.current) return
+    const { id } = item.card
+    const bookmarked = !item.bookmarked
+    const show = (value: boolean): void =>
+      setSession((s) => (s?.item?.card.id === id ? { ...s, item: { ...s.item, bookmarked: value } } : s))
+    const showCurrent = async (): Promise<void> => show((await window.api.getCard(id)).bookmarked)
+    busy.current = true
+    changeCards(
+      async () => {
+        const token = await window.api.setBookmarked([id], bookmarked)
+        done.current.push({ kind: 'change', token, undone: bookmarked ? 'Bookmark removed' : 'Bookmark restored' })
+        show(bookmarked)
+        return token
+      },
+      bookmarked ? 'Card bookmarked' : 'Bookmark removed',
+      notify,
+      showCurrent
+    )
+      .catch((e) => notify(errorMessage(e), 'error'))
+      .finally(() => {
+        busy.current = false
+      })
+  }
+
+  const edit = (): void => {
+    if (!item) return
+    window.api.getCard(item.card.id).then(setEditing, (e) => notify(errorMessage(e), 'error'))
   }
 
   useEffect(() => {
@@ -227,6 +297,8 @@ export function Study({
       if (e.key === 'Escape') return onDone()
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
+      if (e.key === 'e') return edit()
+      if (e.key === 'm') return toggleBookmark()
       // handled, also for WebKit: it would scroll, or beep when there is nothing to scroll
       // and kept from the row or button that still has the focus from a click (a folder in the sidebar), which would
       // open itself on the same key
@@ -237,7 +309,7 @@ export function Study({
       if (judging) return
       if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
         if (shown) checkRef.current?.()
-        else setRevealed(true)
+        else if (!pluginType) setRevealed(true)
       } else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
       else if (revealed && (e.key === ' ' || e.key === 'Enter')) answer(suggested ?? 3)
     }
@@ -253,18 +325,49 @@ export function Study({
   // answers so far against answers plus cards left: it grows with every answer, also while learning cards
   // come back (each counts once in "left", however many steps it still has)
   const progress = left === 0 ? 1 : answered.current / (answered.current + left)
+  const verdictBox = item && revealed && !judging && (
+    <div className={`reveal ${styles.verdictBox}`}>
+      <p className={result?.verdict ? styles[result.verdict] : 'muted'}>
+        {result?.verdict === 'right' ? 'Right' : result?.verdict === 'partly' ? 'Partly right' : result?.verdict === 'wrong' ? 'Not right' : 'Compare with the answer and rate yourself'}
+        {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
+      </p>
+      <hr />
+      <CardContent content={item.card.back} side="back" cardId={item.card.id} />
+    </div>
+  )
   return (
     <div className="page study">
       <header className="study-header">
         <div>
           <h1>{deckName}</h1>
           <CountChips counts={counts} active={item?.queue} />
+          {!!session.limitedBy?.length && (
+            <p className="muted small">
+              Held back today by the daily limits of {session.limitedBy.map((path) => `“${noteName(path.split('/').at(-1)!)}”`).join(' and ')}
+            </p>
+          )}
         </div>
         <div className="row-actions">
+          <StudyTimer />
           <button onClick={undo} title="Undo last answer (Z)">Undo</button>
           {item && (
             <button onClick={suspend} title="Take this card out of studying (its progress is kept); Undo (Z) or the deck's card list brings it back">
               Suspend
+            </button>
+          )}
+          {item && (
+            <button
+              onClick={toggleBookmark}
+              className={`with-icon ${item.bookmarked ? bookmarkStyles.on : ''}`}
+              aria-pressed={item.bookmarked}
+              title={item.bookmarked ? 'Remove the bookmark from this card (M)' : 'Bookmark this card to find it again (M)'}
+            >
+              <Bookmark /> {item.bookmarked ? 'Bookmarked' : 'Bookmark'}
+            </button>
+          )}
+          {item && (
+            <button onClick={edit} title="Edit this card (E)">
+              Edit
             </button>
           )}
           <button onClick={onDone} title="Stop studying and go back to the deck (Esc)">
@@ -280,6 +383,7 @@ export function Study({
       {item ? (
         <>
           <div className="flashcard">
+            {item.bookmarked && <BookmarkMark className={bookmarkStyles.corner} />}
             {shown ? (
               <>
                 <Suspense fallback={null}>
@@ -296,16 +400,19 @@ export function Study({
                     checkRef={checkRef}
                   />
                 </Suspense>
-                {revealed && !judging && (
-                  <div className={`reveal ${styles.verdictBox}`}>
-                    <p className={result?.verdict ? styles[result.verdict] : 'muted'}>
-                      {result?.verdict === 'right' ? 'Right' : result?.verdict === 'partly' ? 'Partly right' : result?.verdict === 'wrong' ? 'Not right' : 'Compare with the answer and rate yourself'}
-                      {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
-                    </p>
-                    <hr />
-                    <CardContent content={item.card.back} side="back" cardId={item.card.id} />
-                  </div>
-                )}
+                {verdictBox}
+              </>
+            ) : asked && pluginType ? (
+              <>
+                <PluginQuestion
+                  key={`${attempt}:${item.card.id}:${asked.index}`}
+                  type={pluginType}
+                  card={item.card}
+                  data={asked.data}
+                  onAnswer={answerPlugin}
+                  onFail={() => setFailedAttempt(attempt)}
+                />
+                {verdictBox}
               </>
             ) : (
               <>
@@ -355,8 +462,8 @@ export function Study({
             </div>
           ) : shown ? null : (
             <div className="answer-buttons">
-              <button className="primary big" onClick={() => setRevealed(true)}>
-                Show answer <kbd>space</kbd>
+              <button className={pluginType ? 'big' : 'primary big'} onClick={() => setRevealed(true)}>
+                Show answer {!pluginType && <kbd>space</kbd>}
               </button>
             </div>
           )}
@@ -376,6 +483,19 @@ export function Study({
             Back to deck
           </button>
         </div>
+      )}
+      {editing && (
+        <CardEditor
+          card={editing}
+          decks={decks}
+          notify={notify}
+          onClose={() => setEditing(null)}
+          onChanged={async () => {
+            setEditing(null)
+            await load()
+            onChanged()
+          }}
+        />
       )}
     </div>
   )

@@ -2,6 +2,7 @@ import { useState, type DragEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import type { Appearance } from '../appearance'
 import { CardList } from '../components/Cards'
+import { BookmarkFilter } from '../components/Bookmark'
 import { Chart, ProgressBar, Tile, knownShare } from '../components/Charts'
 import { CountChips } from '../components/CountChips'
 import { CardContent } from '../components/CardContent'
@@ -30,7 +31,7 @@ import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
 import { usePluginFormatItems } from '../plugins/formats'
-import { PluginDashboardBlocks, PluginDeckActions } from '../plugins/slots'
+import { PluginDashboardBlocks, PluginDeckActions, PluginStatsBlocks } from '../plugins/slots'
 import { HelpLink } from '../components/HelpLink'
 
 /** The start page: all decks, the favorite spaces, recent decks, notes and statistics, arranged as one likes. */
@@ -288,6 +289,7 @@ export function Dashboard({
                 }))}
               />
             </div>
+            <PluginStatsBlocks deckIds={null} version={version} notify={notify} />
           </div>
         </>
       )
@@ -299,6 +301,7 @@ export function Dashboard({
             {/* without a filter, the deck's own count is exact */}
             {cardQuery ? `${cardCount.count.toLocaleString()}${cardCount.more ? '+' : ''}` : total.toLocaleString()}
           </span>
+          <BookmarkFilter query={cardQuery} onChange={setCardQuery} />
           <input
             type="search"
             placeholder="Filter front, back or tags"
