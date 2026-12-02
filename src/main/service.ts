@@ -717,7 +717,7 @@ export class Service {
   }
 
   /** The newest cards matching `query`, at most `limit`. */
-  searchCards(query: string, deckId: number | null, limit = SEARCH_LIMIT): CardRecord[] {
+  searchCards(query: string, deckId: number | readonly number[] | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     return this.store.search(query, deckId, n).map(record)
   }

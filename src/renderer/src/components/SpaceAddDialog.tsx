@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hash, Image, Layers, ListTodo, Paperclip, Puzzle, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
+import { BarChart3, Bookmark, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hash, Image, Layers, ListTodo, Paperclip, Puzzle, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { SpaceGroup, SpaceModuleKind } from '../../../shared/spaces'
 import styles from '../css/SpaceAddDialog.module.css'
@@ -43,6 +43,7 @@ export const BUILT_IN: Record<'material' | 'modules', SpaceElement[]> = {
     { key: 'progress', icon: BarChart3, title: 'Progress', description: 'The bar of new, learning, young and mature cards, on its own.', add: { kind: 'progress' } },
     { key: 'study', icon: GraduationCap, title: 'Study button', description: 'A button that studies the decks of its group together.', add: { kind: 'study' } },
     { key: 'forget', icon: RotateCcw, title: 'Forget button', description: 'A button that makes the cards of the decks of its group new again, after asking.', add: { kind: 'forget' } },
+    { key: 'bookmarks', icon: Bookmark, title: 'Bookmarked cards', description: 'The cards you bookmarked in the decks here, to go through again.', add: { kind: 'bookmarks' } },
     { key: 'heatmap', icon: CalendarDays, title: 'Activity', description: 'The days you studied, as a calendar.', add: { kind: 'heatmap' } }
   ]
 }

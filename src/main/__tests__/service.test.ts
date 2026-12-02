@@ -256,6 +256,25 @@ describe('bookmarks', () => {
     expect(service.getCard(b.id).bookmarked).toBe(true)
   })
 
+  it('finds the bookmarked cards of several decks and their subdecks at once, and not those of others', () => {
+    const sub = service.createDeck('Sub', 1)
+    const other = service.createDeck('Other')
+    const a = add('apple')
+    const b = add('apricot', 'x', sub.id)
+    const c = add('avocado', 'x', other.id)
+    add('banana')
+    service.setBookmarked([a.id, b.id, c.id], true)
+
+    const fronts = (deckIds: number[]) => service.searchCards('is:bookmarked', deckIds).map((card) => card.front).sort()
+    expect(fronts([1])).toEqual(['apple', 'apricot'])
+    expect(fronts([sub.id, other.id])).toEqual(['apricot', 'avocado'])
+    expect(fronts([1, other.id])).toEqual(['apple', 'apricot', 'avocado'])
+    expect(fronts([])).toEqual([])
+
+    service.setBookmarked([a.id], false)
+    expect(fronts([1, other.id])).toEqual(['apricot', 'avocado'])
+  })
+
   it('finds bookmarked cards with the term is:bookmarked, alone or with text, in a deck or in all', () => {
     const sub = service.createDeck('Sub')
     const a = add('apple', 'fruit')

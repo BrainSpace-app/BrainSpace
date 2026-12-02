@@ -43,6 +43,7 @@ import { latestUndo, pushUndo, undoLatest, useLatestUndo, type Undoable } from '
 import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '../undoFiles'
 import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
+import { BookmarkedCards } from './BookmarkedCards'
 import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { SpaceIcon } from './SpaceIcon'
@@ -1220,6 +1221,8 @@ export function SpaceView({
         return 'Forget & relearn'
       case 'heatmap':
         return 'Activity'
+      case 'bookmarks':
+        return 'Bookmarked cards'
       case 'plugin':
         return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in block'
     }
@@ -1398,6 +1401,8 @@ export function SpaceView({
           </Button>
         )
       }
+      case 'bookmarks':
+        return <BookmarkedCards decks={allDecks.map((d) => d.id)} allDecks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
       case 'heatmap':
         return <Heatmap deckId={allDecks.map((d) => d.id)} version={version} notify={notify} />
       case 'plugin':
