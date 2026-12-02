@@ -1,5 +1,6 @@
 .panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
   margin: 0.2rem 0 0.8rem 1.1rem;
   padding: 0.2rem 0 0.2rem 1rem;
@@ -9,8 +10,14 @@
 
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.8rem;
+}
+
+.head input[type='search'] {
+  flex: 1 1 10rem;
+  min-width: 0;
 }
 
 .count {
