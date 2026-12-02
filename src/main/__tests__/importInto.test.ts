@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import type { ImportResult } from '../../shared/api'
 import { writeDeckFile } from '../deckFile'
 import { Store } from '../db'
 import { importFromStream, importIntoFolder } from '../importInto'
@@ -79,6 +80,20 @@ it('makes a folder of a space file, and files the decks an Anki package makes', 
   const anki = await importIntoFolder({ path: apkg, into: 'Uni', service, media, notes, importAnki })
   expect(anki).toMatchObject({ kind: 'anki', cards: 1 })
   expect(service.decks().find((d) => d.name === 'From Anki')?.folderPath).toBe('Uni')
+})
+
+it('keeps the hierarchy of an Anki package, also with the same deck name in two places', async () => {
+  const apkg = join(dir, 'uni.apkg')
+  writeFileSync(apkg, 'x')
+  notes.createFolder('', 'Semester 1')
+  const importAnki = (): Promise<ImportResult> => {
+    for (const name of ['Uni::Math::Week 1', 'Uni::Physics::Week 1']) service.addCard({ deckId: service.createDeck(name).id, front: name, back: 'a', tags: '' })
+    return Promise.resolve({ added: 2, updated: 0, duplicates: 0, skipped: 0, decksCreated: 5 })
+  }
+  await importIntoFolder({ path: apkg, into: 'Semester 1', service, media, notes, importAnki })
+  await service.foldersFromSubdecks(notes)
+  const folders = service.decks().flatMap((d) => (d.name.startsWith('Week 1') ? [d.folderPath] : []))
+  expect(folders.sort()).toEqual(['Semester 1/Uni/Math', 'Semester 1/Uni/Physics'])
 })
 
 it('imports a file that arrives as a stream, and refuses other kinds', async () => {

@@ -44,7 +44,8 @@ export async function importIntoFolder({ path, into, service, media, notes, impo
     const before = new Set(service.decks().map((d) => d.id))
     const result = await importAnki(path)
     const made = service.decks().filter((d) => !before.has(d.id))
-    for (const deck of made) service.moveDeckToFolder(deck.id, into || null, notes.tree())
+    // subdecks stay below their decks, which become folders where they are filed (Service.foldersFromSubdecks)
+    for (const deck of made) if (deck.parentId === null) service.moveDeckToFolder(deck.id, into || null, notes.tree())
     return { kind: 'anki', name: path.split(/[/\\]/).at(-1) ?? 'the package', into, folder: null, isSpace: false, deckIds: made.map((d) => d.id), cards: result.added, stayed: 0, undoToken: null, skipped: [] }
   }
   throw new Error(`BrainSpace cannot import “${path.split(/[/\\]/).at(-1) ?? path}”: it takes deck files (.bsdeck), space files (.bsspace) and Anki packages`)
