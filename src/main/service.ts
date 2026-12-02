@@ -867,8 +867,20 @@ export class Service {
   study(deckId: number | readonly number[], folder?: string): StudySession {
     if (typeof deckId === 'number') return this.studyDeck(deckId, true)
     if (deckId.length === 0) return { item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: true }
-    const limits = folder === undefined ? {} : this.folderLimits()
-    return this.studyDecks(deckId, Object.keys(limits).length ? limits : null) ?? this.studyEach(deckId)
+    return this.studyDecks(deckId, folder === undefined ? null : this.limitsOver(deckId)) ?? this.studyEach(deckId)
+  }
+
+  /** The limits of the folders that hold one of the decks; null when none does. */
+  private limitsOver(ids: readonly number[]): Record<string, FolderOptions> | null {
+    const placed = this.deckFolders()
+    const folders = ids.flatMap((id) => placed[id] ?? [])
+    const over = Object.entries(this.folderLimits()).filter(([limited]) => folders.some((folder) => isWithin(folder, limited)))
+    return over.length ? Object.fromEntries(over) : null
+  }
+
+  /** When a folder's day starts: one hour for every folder, so the window and studying count the same answers. */
+  private folderDayStart(): number {
+    return dayStart(this.clock(), DEFAULT_CONFIG.rolloverHour)
   }
 
   /** What the daily limits of the folders leave for today, from what was answered in them since `todayStart`. */
@@ -890,7 +902,7 @@ export class Service {
   folderRooms(): Record<string, FolderRoom> {
     const limits = this.folderLimits()
     if (Object.keys(limits).length === 0) return {}
-    return this.folderRoom(limits, this.store.deckTree(), dayStart(this.clock(), DEFAULT_CONFIG.rolloverHour))
+    return this.folderRoom(limits, this.store.deckTree(), this.folderDayStart())
   }
 
   /** What the decks may offer today within the daily limits of the folders they are filed in. */
@@ -908,7 +920,7 @@ export class Service {
   private studyDecks(ids: readonly number[], limits: Record<string, FolderOptions> | null): StudySession | null {
     const now = this.clock()
     const configs = ids.map((id) => this.schedulingConfig(id))
-    // folder limits are counted on one day, so they use the first deck's hour when the decks differ
+    // with folder limits, the decks are counted on one day: the first deck's
     if (!limits && new Set(configs.map((c) => c.rolloverHour)).size > 1) return null
     const todayStart = dayStart(now, configs[0].rolloverHour)
     const tree = this.store.deckTree()
@@ -916,7 +928,7 @@ export class Service {
     const data = this.store.queueData(JSON.stringify(scope), now, todayStart)
     // the counts of all decks come from the one read; a card is only looked for in the decks that can have one
     const queues = ids.map((id, i) => ({ id, config: configs[i], counts: this.store.studyQueue(id, now, todayStart, tree, data).counts }))
-    const folderCut = limits ? this.withinFolderLimits(ids, queues.map((q) => q.counts), this.folderRoom(limits, tree, todayStart)) : null
+    const folderCut = limits ? this.withinFolderLimits(ids, queues.map((q) => q.counts), this.folderRoom(limits, tree, this.folderDayStart())) : null
     if (folderCut) for (const q of queues) q.counts = { ...q.counts, ...folderCut.allowed.get(q.id) }
     const kindOf = (card: StoredCard): 'new' | 'review' | 'learning' => (card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning')
     let pick: { id: number; config: DeckConfig; card: StoredCard | null } = { id: ids[0], config: configs[0], card: null }

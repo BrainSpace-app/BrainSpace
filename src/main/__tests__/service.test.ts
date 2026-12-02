@@ -1797,6 +1797,26 @@ describe('daily limits of a folder or space', () => {
     return id
   }
 
+  it('counts a folder’s day as the window does, whatever hour the first deck’s day starts at', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 6)
+    store.setDeckConfig(bio, { rolloverHour: 0 })
+    service.setFolderOptions('School', { newPerDay: 3, reviewsPerDay: null })
+    for (let n = 0; n < 2; n++) service.answer(service.study([bio], 'School').item!.card.id, 3)
+    now = new Date(2026, 2, 11, 2).getTime()
+    expect(service.folderRooms().School.new).toBe(1)
+    expect(service.study([bio], 'School').counts.new).toBe(1)
+  })
+
+  it('counts decks with different day starts each on its own day when no limit covers them', () => {
+    const early = filedDeck('Early', 'School/Bio', 4)
+    const usual = filedDeck('Usual', 'School/Chem', 3)
+    store.setDeckConfig(early, { rolloverHour: 0, newPerDay: 2 })
+    service.setFolderOptions('Elsewhere', { newPerDay: 1, reviewsPerDay: null })
+    for (let n = 0; n < 2; n++) service.answer(service.study(early).item!.card.id, 3)
+    now = new Date(2026, 2, 11, 2).getTime()
+    expect(service.study([usual, early], 'School').counts.new).toBe(5)
+  })
+
   it('stores them by folder, and none by default', () => {
     expect(service.getFolderOptions('School')).toEqual({ newPerDay: null, reviewsPerDay: null })
     service.setFolderOptions('School', { newPerDay: 5, reviewsPerDay: null })
