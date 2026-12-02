@@ -29,7 +29,8 @@ describe('moveToTrash', () => {
     await expect(moveToTrash('/notes/a.pdf', () => false, 'win32', vi.fn<Run>())).rejects.toThrow('Could not move it to the Trash')
   })
 
-  it('keeps the freedesktop Trash on Linux, with where the item came from, and puts it back', async () => {
+  // a Windows path is not what the freedesktop Trash writes, and Windows has none
+  it.skipIf(process.platform === 'win32')('keeps the freedesktop Trash on Linux, with where the item came from, and puts it back', async () => {
     mkdirSync(join(dir, 'notes'))
     writeFileSync(join(dir, 'notes', 'My slides.pdf'), 'pdf')
     const trash = join(dir, 'Trash')
