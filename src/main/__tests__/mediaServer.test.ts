@@ -25,7 +25,7 @@ it('serves card images, refuses path traversal and a wrong token, and no longer 
     expect((await fetch(`${server.base}/chat`, { method: 'POST', body: 'x' })).status).toBe(404)
     expect((await fetch(`${server.base}/image.png`, { method: 'DELETE' })).status).toBe(404)
     expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/image.png`)).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 const routes = (calls: string[]): PluginRoutes => ({
@@ -61,7 +61,7 @@ it('serves a plug-in\'s module and styles with their types, for any origin, and 
     expect((await fetch(`${server.base}/plugin/p/ui/..%2Fsecret`)).status).toBe(404)
     expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/plugin/p/ui/ui/module.js`)).status).toBe(404)
     expect((await fetch(`${server.base}/plugin/p/ui/ui/module.js`, { method: 'POST', body: 'x' })).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('hands uploads to the plug-in and answers with what it says, and its errors as errors', async () => {
@@ -82,7 +82,7 @@ it('hands uploads to the plug-in and answers with what it says, and its errors a
     expect(big.status).toBe(413)
     expect(calls).toEqual(['upload p 10', 'upload p 3'])
     expect((await fetch(`${server.base}/plugin/p/upload`)).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('serves and removes the files of a plug-in', async () => {
@@ -99,7 +99,7 @@ it('serves and removes the files of a plug-in', async () => {
     expect((await fetch(`${server.base}/plugin/p/files/a%20b.mp3`, { method: 'DELETE' })).status).toBe(204)
     expect((await fetch(`${server.base}/plugin/p/files/bad.txt`, { method: 'DELETE' })).status).toBe(400)
     expect(calls).toEqual(['remove p a b.mp3', 'remove p bad.txt'])
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('has no plug-in routes without plug-ins', async () => {
@@ -107,7 +107,7 @@ it('has no plug-in routes without plug-ins', async () => {
   const server = await startMediaServer(new MediaStore(dir))
   try {
     expect((await fetch(`${server.base}/plugin/p/ui/module.js`)).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('serves what a plug-in manager offers: its module once it passed the checks, and what its script stores', async () => {
@@ -138,7 +138,7 @@ it('serves what a plug-in manager offers: its module once it passed the checks, 
     await manager.setEnabled('fake-hooks', false)
     expect((await fetch(server.base + source.module)).status).toBe(404)
     expect((await fetch(`${server.base}/plugin/fake-hooks/upload`, { method: 'POST', body: 'x' })).status).toBe(400)
-  } finally { manager.stop(); await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { manager.stop(); await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('serves the images of the notes folder, and nothing else from it', async () => {
@@ -156,7 +156,7 @@ it('serves the images of the notes folder, and nothing else from it', async () =
     expect((await fetch(`${server.base}/notes/Neuro/Synapses.md`)).status).toBe(404)
     expect((await fetch(`${server.base}/notes/..%2Foutside.png`)).status).toBe(404)
     expect((await fetch(`${server.base}/notes/%2E%2E/outside.png`)).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('takes dropped files as a stream into the notes folder, and only with the token', async () => {
@@ -173,7 +173,7 @@ it('takes dropped files as a stream into the notes folder, and only with the tok
     expect((await fetch(`${server.base}/notes-upload`, { method: 'GET' })).status).toBe(404)
     expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/notes-upload?${query.toString()}`, { method: 'POST', body: 'x' })).status).toBe(404)
     expect((await fetch(`${server.base}/notes-upload`, { method: 'OPTIONS' })).headers.get('access-control-allow-methods')).toBe('POST')
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('serves PDFs from the notes / spaces folder under /pdfs/, and nothing else', async () => {
@@ -191,5 +191,5 @@ it('serves PDFs from the notes / spaces folder under /pdfs/, and nothing else', 
     expect(await pdf.text()).toBe('%PDF-1.4 slides')
     expect((await fetch(`${server.base}/pdfs/Course/secret.md`)).status).toBe(404)
     expect((await fetch(`${server.base}/pdfs/..%2Foutside.pdf`)).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
