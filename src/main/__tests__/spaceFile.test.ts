@@ -105,7 +105,33 @@ describe('packing and unpacking a space', () => {
     await applySpaceFile({ file: readSpaceFile(bytes), into: '', ...b })
     const again = await applySpaceFile({ file: readSpaceFile(bytes), into: '', ...b })
     expect(again.folder).toBe('Italian 2')
-    expect(again.undoTokens).toHaveLength(1)
+    expect(again.stayed).toBe(1)
+    const deck = b.service.decks().find((d) => d.name === 'Verbs')!
+    expect(deck.folderPath).toBe('Italian/Week 1')
+    expect(readSpaces(b.service.settings().spaces)['Italian 2'].groups[0].modules[0]).toMatchObject({ kind: 'deck', deckId: deck.id })
+    b.service.undoChange(again.undoToken!)
+    expect(b.service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Italian/Week 1')
+    expect(Object.keys(readSpaces(b.service.settings().spaces))).toEqual(['Italian'])
+  })
+
+  it('takes back many decks, their folders and the page with one undo, and nothing that changed since', async () => {
+    build()
+    for (let i = 0; i < 52; i++) a.service.moveDeckToFolder(a.service.createDeck(`Deck ${i}`).id, 'Italian/Week 1', a.notes.tree())
+    const { bytes } = packFolder({ ...a, root: 'Italian', app: '' })
+    const before = b.service.decks().map((d) => d.name)
+    const result = await applySpaceFile({ file: readSpaceFile(bytes), into: '', ...b })
+    expect(result.deckIds).toHaveLength(53)
+
+    b.notes.createFolder('', 'Mine')
+    const mine = b.service.createDeck('Mine').id
+    b.service.moveDeckToFolder(mine, 'Mine', b.notes.tree())
+    const spaces = readSpaces(b.service.settings().spaces)
+    b.service.setSetting('spaces', { ...spaces, Mine: spaces.Italian })
+
+    b.service.undoChange(result.undoToken!)
+    expect(b.service.decks().map((d) => d.name).sort()).toEqual([...before, 'Mine'].sort())
+    expect(b.service.settings().deckFolders).toEqual({ [mine]: 'Mine' })
+    expect(Object.keys(readSpaces(b.service.settings().spaces))).toEqual(['Mine'])
   })
 
   it('packs a plain folder without a page, and refuses the notes folder itself or a missing folder', async () => {

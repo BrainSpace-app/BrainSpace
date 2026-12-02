@@ -8,7 +8,7 @@ import { SPACE_EXTENSION, isImportable, type ImportedIntoFolder } from '../share
 import { EXTENSION, readDeckFile } from './deckFile'
 import type { MediaStore } from './media'
 import type { Notes } from './notes'
-import type { Service } from './service'
+import type { FolderImport, Service } from './service'
 import { applySpaceFile, readSpaceFile } from './spaceFile'
 
 export interface ImportIntoArguments {
@@ -29,24 +29,23 @@ export interface ImportIntoArguments {
 export async function importIntoFolder({ path, into, service, media, notes, importAnki }: ImportIntoArguments): Promise<ImportedIntoFolder> {
   if (into) notes.ensureFolder(into)
   const extension = extname(path).slice(1).toLowerCase()
-  const target = into || null
 
   if (extension === SPACE_EXTENSION) {
     return applySpaceFile({ file: readSpaceFile(readFileSync(path)), into, service, media, notes })
   }
   if (extension === EXTENSION) {
     const { file } = readDeckFile(readFileSync(path))
-    const result = await service.importDeckFile(media, file, { progress: true, deleteRemoved: [], takeTheirs: [] })
-    service.moveDeckToFolder(result.deckId, target, notes.tree())
+    const done: FolderImport = { decks: [], folder: null }
+    const result = await service.importDeckInto(media, file, into || null, () => notes.tree(), done)
     const name = service.decks().find((d) => d.id === result.deckId)?.name ?? file.decks[0]?.name ?? 'the deck'
-    return { kind: 'deck', name, into, folder: null, isSpace: false, deckIds: [result.deckId], cards: result.added, undoTokens: [result.undoToken], skipped: [] }
+    return { kind: 'deck', name, into, folder: null, isSpace: false, deckIds: [result.deckId], cards: result.added, stayed: result.stayed ? 1 : 0, undoToken: service.rememberFolderImport(done), skipped: [] }
   }
   if (extension === 'apkg' || extension === 'colpkg') {
     const before = new Set(service.decks().map((d) => d.id))
     const result = await importAnki(path)
     const made = service.decks().filter((d) => !before.has(d.id))
-    for (const deck of made) service.moveDeckToFolder(deck.id, target, notes.tree())
-    return { kind: 'anki', name: path.split(/[/\\]/).at(-1) ?? 'the package', into, folder: null, isSpace: false, deckIds: made.map((d) => d.id), cards: result.added, undoTokens: [], skipped: [] }
+    for (const deck of made) service.moveDeckToFolder(deck.id, into || null, notes.tree())
+    return { kind: 'anki', name: path.split(/[/\\]/).at(-1) ?? 'the package', into, folder: null, isSpace: false, deckIds: made.map((d) => d.id), cards: result.added, stayed: 0, undoToken: null, skipped: [] }
   }
   throw new Error(`BrainSpace cannot import “${path.split(/[/\\]/).at(-1) ?? path}”: it takes deck files (.bsdeck), space files (.bsspace) and Anki packages`)
 }

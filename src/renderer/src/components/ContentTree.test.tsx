@@ -372,7 +372,7 @@ describe('ContentTree', () => {
   })
 
   it('imports a dropped deck file, space file or Anki package into the folder it lands on, instead of copying it', async () => {
-    const result = { kind: 'space', name: 'Course', into: 'Spanish', folder: 'Spanish/Course', isSpace: true, deckIds: [], cards: 0, undoTokens: [], skipped: [] }
+    const result = { kind: 'space', name: 'Course', into: 'Spanish', folder: 'Spanish/Course', isSpace: true, deckIds: [], cards: 0, stayed: 0, undoToken: 4, skipped: [] }
     const importFileInto = vi.fn(() => Promise.resolve(result))
     Object.assign((window as unknown as { api: object }).api, { importFileInto })
     const onImported = vi.fn()

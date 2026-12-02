@@ -40,11 +40,22 @@ it('puts the deck of a deck file in the folder, and at the top level when there 
   const into = await importIntoFolder({ path: deckFile(), into: 'Italian', service, media, notes, importAnki: noAnki })
   expect(into).toMatchObject({ kind: 'deck', name: 'Nouns', into: 'Italian', cards: 1 })
   expect(service.decks().find((d) => d.name === 'Nouns')?.folderPath).toBe('Italian')
-  expect(into.undoTokens).toHaveLength(1)
-  service.undoChange(into.undoTokens[0])
+  service.undoChange(into.undoToken!)
   expect(service.decks().some((d) => d.name === 'Nouns')).toBe(false)
   await importIntoFolder({ path: deckFile(), into: '', service, media, notes, importAnki: noAnki })
   expect(service.decks().find((d) => d.name === 'Nouns')?.folderPath).toBeNull()
+})
+
+it('leaves a deck that is here already in its folder, and undo does not move it either', async () => {
+  for (const folder of ['Italian', 'Other']) notes.createFolder('', folder)
+  const path = deckFile()
+  const first = await importIntoFolder({ path, into: 'Italian', service, media, notes, importAnki: noAnki })
+  const folderOf = (): string | null | undefined => service.decks().find((d) => d.id === first.deckIds[0])?.folderPath
+  const again = await importIntoFolder({ path, into: 'Other', service, media, notes, importAnki: noAnki })
+  expect(again).toMatchObject({ deckIds: first.deckIds, stayed: 1, cards: 0 })
+  expect(folderOf()).toBe('Italian')
+  service.undoChange(again.undoToken!)
+  expect(folderOf()).toBe('Italian')
 })
 
 it('makes a folder of a space file, and files the decks an Anki package makes', async () => {

@@ -154,8 +154,13 @@ A space file, a deck file or an Anki package can go into any folder:
 - **Import deck file** at the bottom of the sidebar, or a double-click on macOS, imports a space file at the top
   level.
 
-A space file always makes a new folder named after it, so it never mixes with what you have. If the name is taken, a
-number is added. The decks that came in can be undone afterwards.
+A space file always makes a new folder named after it. If the name is taken, a number is added.
+
+A deck that you have already, for example from importing the same file before, is updated and stays in the folder it is
+in. Only decks that are new to you go into the folder you import into. This is the same for a single deck file. The
+message after the import says how many decks stayed where they are. The page of an imported space shows these decks too.
+
+**Undo** in the message takes the whole import back at once. An Anki package cannot be taken back this way.
 
 ## Printing as PDF
 

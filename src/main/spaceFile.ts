@@ -16,7 +16,7 @@ import { readSpaces } from '../shared/spaces'
 import { readDeckFile, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
 import type { Notes } from './notes'
-import type { Service } from './service'
+import type { FolderImport, Service } from './service'
 
 // Packing a folder or a space into a .bsspace file and unpacking one into a folder. The format: shared/spaceFile.ts and
 // docs/space-format.md. No Electrobun import.
@@ -244,16 +244,16 @@ export async function applySpaceFile({ file, into, service, media, notes }: Appl
   }
 
   const deckIds: (number | null)[] = []
-  const undoTokens: number[] = []
+  const done: FolderImport = { decks: [], folder: target }
+  let stayed = 0
   let cards = 0
   for (const { entry, bytes } of file.decks) {
     try {
       const { file: deckFile } = readDeckFile(bytes)
-      const result = await service.importDeckFile(media, deckFile, { progress: true, deleteRemoved: [], takeTheirs: [] })
       const wanted = joinPath(target, entry.folder)
-      service.moveDeckToFolder(result.deckId, existsSync(notes.absolute(wanted)) ? wanted : target, notes.tree())
+      const result = await service.importDeckInto(media, deckFile, existsSync(notes.absolute(wanted)) ? wanted : target, () => notes.tree(), done)
       deckIds.push(result.deckId)
-      undoTokens.push(result.undoToken)
+      if (result.stayed) stayed++
       cards += result.added
     } catch (e) {
       deckIds.push(null)
@@ -289,7 +289,8 @@ export async function applySpaceFile({ file, into, service, media, notes }: Appl
     isSpace,
     deckIds: deckIds.filter((id): id is number => id !== null),
     cards,
-    undoTokens,
+    stayed,
+    undoToken: service.rememberFolderImport(done),
     skipped
   }
 }

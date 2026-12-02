@@ -1133,7 +1133,7 @@ describe('stat and action modules', () => {
 
 
 describe('importing and exporting a folder or a space', () => {
-  const result = { kind: 'deck', name: 'Nouns', into: 'Spanish', folder: null, isSpace: false, deckIds: [9], cards: 2, undoTokens: [4], skipped: [] }
+  const result = { kind: 'deck', name: 'Nouns', into: 'Spanish', folder: null, isSpace: false, deckIds: [9], cards: 2, stayed: 0, undoToken: 4, skipped: [] }
   const spaceWithFolder = (): Space => ({
     color: 'sky',
     pattern: 'dots',

@@ -498,14 +498,12 @@ export function App() {
     void (async () => {
       await reload()
       notesChanged()
-      const undo = result.undoTokens.length || result.folder
+      const { undoToken, folder } = result
+      const undo = undoToken !== null
         ? async (): Promise<void> => {
-            for (const token of [...result.undoTokens].reverse()) await window.api.undoChange(token)
-            if (result.folder) {
-              await window.api.deleteNote(result.folder)
-              noteMoved(result.folder, null)
-              setSpaces((now) => relocateSpaces(now, result.folder!, null))
-            }
+            await window.api.undoChange(undoToken)
+            if (folder) await window.api.deleteNote(folder)
+            if (folder) noteMoved(folder, null)
             await reload()
             notesChanged()
           }

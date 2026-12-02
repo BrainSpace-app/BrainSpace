@@ -110,7 +110,7 @@ export function fromFileSpace(raw: unknown, root: string, deckId: (index: number
   return readSpaces({ at: { ...(raw), groups: converted } }).at ?? null
 }
 
-/** What importing a file into a folder made: the window says it, and takes it back with `undoTokens` and `folder`. */
+/** What importing a file into a folder made: the window says it, and takes it back with `undoToken` and `folder`. */
 export interface ImportedIntoFolder {
   kind: 'deck' | 'space' | 'anki'
   /** What was imported, for the message: the deck's, the space's or the package's name. */
@@ -124,8 +124,10 @@ export interface ImportedIntoFolder {
   deckIds: number[]
   /** Cards that came in. */
   cards: number
-  /** `undoChange` takes back the decks of the import with these. */
-  undoTokens: number[]
+  /** How many of the decks were here before: they stay in the folders they are in. */
+  stayed: number
+  /** `undoChange` takes back the decks and spaces of the import with this; null when it cannot be taken back. */
+  undoToken: number | null
   /** Things that did not come in, with the reason, for the message. */
   skipped: string[]
 }

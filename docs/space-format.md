@@ -88,11 +88,12 @@ Modules that point at something that is not in the file are left out when it is 
   is added: `Name 2`, `Name 3`, … It never writes into an existing folder.
 - Subfolders, notes and files are written below it. A file that cannot be written is skipped, and the message after
   the import names it.
-- Each deck is imported like a deck file with its progress. It is filed in its folder, or in the new folder itself
-  when its folder did not come in.
-- The page is converted back: deck indexes become the new decks' ids, paths are put below the new folder, and
+- Each deck is imported like a deck file with its progress. A deck that is new here is filed in its folder, or in the
+  new folder itself when its folder did not come in. A deck that is here already (with the same `uid`) is updated and
+  stays in the folder it is in; the message after the import says how many did.
+- The page is converted back: deck indexes become the ids of the decks here, paths are put below the new folder, and
   pictures are saved to the app's media. Modules that point at something that did not come in are left out.
-- The import of the decks can be undone afterwards.
+- The whole import can be undone at once: the new folder, the decks it added and where they were filed, and the page.
 
 ## Safety
 
