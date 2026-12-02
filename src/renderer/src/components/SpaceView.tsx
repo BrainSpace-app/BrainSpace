@@ -6,6 +6,8 @@ import {
   ChevronRight,
   File,
   GraduationCap,
+  Import,
+  Upload,
   RotateCcw,
   Paperclip,
   FileText,
@@ -31,6 +33,7 @@ import { useFolderRooms } from '../folderRooms'
 import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
+import { importDropped, splitImportable } from '../importFiles'
 import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
 import { CARRY_TYPE, setActiveCarried } from '../dragItem'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
@@ -65,6 +68,7 @@ import {
 } from '../../../shared/spaces'
 import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
 import { DashboardBlock, type Block } from './DashboardSection'
@@ -264,6 +268,7 @@ export function SpaceView({
   onDeleteDeck = () => {},
   onShareDeck = () => {},
   onMoved = () => {},
+  onImported = () => {},
   onOpenDeck,
   onStudy,
   onOpenNote,
@@ -310,6 +315,8 @@ export function SpaceView({
   onShareDeck?: (deck: DeckInfo) => void
   /** A note, file or folder got a new path. */
   onMoved?: (from: string, to: string | null) => void
+  /** A file imported into this space's folder, or one inside it, made this: the app says it and offers the undo. */
+  onImported?: (result: ImportedIntoFolder) => void
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
@@ -849,9 +856,15 @@ export function SpaceView({
    * A bar shows how far the copy is.
    */
   const dropFiles = async (
-    dropped: { file: File | null; entry: FileSystemEntry | null }[],
+    all: { file: File | null; entry: FileSystemEntry | null }[],
     place: { group?: string; before?: string; into?: string }
   ): Promise<void> => {
+    // deck files, space files and Anki packages are imported, where they were dropped; the rest is copied
+    const { imports, rest: dropped } = splitImportable(all)
+    if (imports.length) {
+      await importDropped(imports, place.into ?? folder, onImported, notify)
+      if (!dropped.length) return
+    }
     let items: Dropped[]
     try {
       items = await readDropped(dropped)
@@ -986,7 +999,7 @@ export function SpaceView({
           ? [
               ['Open', () => onOpenDeck(deck.id)],
               ['Study', () => onStudy(deck.id)],
-              ['Share as deck file (.bsdeck)…', () => onShareDeck(deck)],
+              ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
               ['Remove from the space', () => removeModule(m.id)],
               ['Delete deck…', () => onDeleteDeck(deck), true]
             ]
@@ -1036,7 +1049,7 @@ export function SpaceView({
                             ? [
                                 ['Open', () => onOpenDeck(n.deck.id)],
                                 ['Study', () => onStudy(n.deck.id)],
-                                ['Share as deck file (.bsdeck)…', () => onShareDeck(n.deck)],
+                                ['Export deck file (.bsdeck)…', () => onShareDeck(n.deck)],
                                 ['Delete deck…', () => onDeleteDeck(n.deck), true]
                               ]
                             : folderMenu(n.entry.path)
@@ -1166,7 +1179,17 @@ export function SpaceView({
     ['Save a copy…', () => saveCopy(path)],
     trashItem(path, 'file')
   ]
-  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Save a copy…', () => saveCopy(path)], ...newMenu(path), trashItem(path, 'folder')]
+  const exportFolder = (path: string): void =>
+    void window.api.exportFolder(path).then(
+      (done) => done && notify(`Exported “${nameOf(path)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+    )
+  const importInto = (path: string): void =>
+    void window.api.importIntoFolder(path).then(
+      (result) => result && onImported(result),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+    )
+  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Import deck file, space or Anki package…', () => importInto(path)], [`Export ${spaceFolders?.has(path) ? 'space' : 'folder'} (.bsspace)…`, () => exportFolder(path)], ['Save a copy…', () => saveCopy(path)], ...newMenu(path), trashItem(path, 'folder')]
 
   const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
   const titleOf = (m: SpaceModule): string => {
@@ -1221,7 +1244,7 @@ export function SpaceView({
               context.show(e, [
                 ['Open', () => onOpenDeck(deck.id)],
                 ['Study', () => onStudy(deck.id)],
-                ['Share as deck file (.bsdeck)…', () => onShareDeck(deck)],
+                ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
                 ['Remove from the space', () => removeModule(m.id)],
                 ['Delete deck…', () => onDeleteDeck(deck), true]
               ])
@@ -1458,6 +1481,12 @@ export function SpaceView({
           <Undo2 /> Undo
         </Button>
         <span className={styles.spacer} />
+        <Button size="sm" variant="outline" onClick={() => importInto(folder)} title="Import a deck file, a space file (.bsspace) or an Anki package into this space; or drop it on the space">
+          <Import /> Import
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => exportFolder(folder)} title="Save this whole space, with its decks, notes, files and page, as a .bsspace file">
+          <Upload /> Export
+        </Button>
         {cards > 1 && (
           <Button size="sm" variant="outline" onClick={() => onGraph(allDecks.map((d) => d.id))} title="See which cards of the space are alike, grouped into topics">
             <Network /> Graph

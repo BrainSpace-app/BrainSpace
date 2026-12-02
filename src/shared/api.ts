@@ -9,6 +9,7 @@ import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
 
+import type { ImportedIntoFolder } from './spaceFile'
 export type { Heatmap, Stats }
 
 let mediaBase = ''
@@ -529,7 +530,7 @@ export interface BrainSpaceApi {
    * comes back as what importing it would do, and nothing changes yet; an Anki package (.apkg, .colpkg) is imported
    * at once, as with `importApkg`, and its result comes back instead.
    */
-  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null>
+  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | { space: ImportedIntoFolder } | null>
   /** Imports the deck file opened with `openDeckFile`; `onDeckFileProgress` tells how far it is. */
   importDeckFile(token: number, choices: DeckFileChoices): Promise<DeckFileResult>
   /**
@@ -628,6 +629,12 @@ export interface BrainSpaceApi {
   searchPdfs(query: string): Promise<PdfMatch[]>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   /** The favorite spaces, for the Spaces menu of the menu bar. */
+  /** Saves a folder or a space with its decks, notes, files and page as a .bsspace file the user names; null when cancelled. */
+  exportFolder(path: string): Promise<{ path: string; decks: number; notes: number; files: number } | null>
+  /** Asks for a deck file, a space file or an Anki package and imports it into a folder ('' for the top level); null when cancelled. */
+  importIntoFolder(into: string): Promise<ImportedIntoFolder | null>
+  /** Imports a file that was dropped into the window into a folder, sent over the local server. */
+  importFileInto(file: Blob, name: string, into: string): Promise<ImportedIntoFolder>
   /** Tells the main process what the window shows, for the MCP tool that tells an assistant where the user is. */
   setCurrentView(view: { kind: string; deckId?: number | null; path?: string }): Promise<void>
   /** Tells the main process which plug-in blocks a space can show, for the MCP tool that lists them. */

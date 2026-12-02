@@ -25,6 +25,7 @@ import type {
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
+import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from './notes'
 import { CARD_TYPE_SETTING, joinVariants, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
@@ -134,8 +135,15 @@ const record = (card: StoredCard): CardRecord => ({
 type Snapshot =
   | { cards: CardsSnapshot; decks?: DeckSnapshot[] }
   | { imported: ImportUndo }
+  | { folderImport: FolderImport }
   | { settings: Record<string, unknown> }
   | { bookmarks: { id: number; bookmarked: boolean }[] }
+
+/** What importing a file into a folder changed: the decks it imported, and the folder it made, if it made one. */
+export interface FolderImport {
+  decks: ImportUndo[]
+  folder: string | null
+}
 
 /** What `personalize` keeps: `parameters` is empty when the default parameters predicted the user better. */
 interface StoredFit {
@@ -411,6 +419,11 @@ export class Service {
     this.store.rewritePdfRefFields((html) => relinkPdfCardRefs(html, (path) => movedPath(path, from, to)))
   }
 
+  /** Points the PDF references in the cards an import added at where the PDFs are here; cards that were here keep theirs. */
+  relocateImportedPdfRefs(done: FolderImport, moved: (path: string) => string): void {
+    this.store.rewritePdfRefFields((html) => relinkPdfCardRefs(html, moved), new Set(done.decks.flatMap((undo) => undo.addedCards)))
+  }
+
   /** Deletes the deck with its subdecks and cards; returns a token for `undoChange`. */
   deleteDeck(id: number): number {
     const snapshot = this.store.deckSnapshot(id)
@@ -653,6 +666,7 @@ export class Service {
     if ('settings' in snapshot) for (const [key, value] of Object.entries(snapshot.settings)) this.setSetting(key, value)
     else if ('bookmarks' in snapshot) for (const { id, bookmarked } of snapshot.bookmarks) this.store.setBookmarked([id], bookmarked)
     else if ('imported' in snapshot) this.store.undoImport(snapshot.imported)
+    else if ('folderImport' in snapshot) this.undoFolderImport(snapshot.folderImport)
     else if (snapshot.decks) this.guardDuplicate(() => this.store.restoreDecks(snapshot.decks!, snapshot.cards))
     else relocated = this.store.restoreCards(snapshot.cards)
     this.undoStack.delete(token)
@@ -1170,6 +1184,41 @@ export class Service {
     if (choices.parentId != null && !this.decks().some((d) => d.id === choices.parentId)) throw new Error('That deck does not exist')
     const { result, undo } = await applyImport(this.store, media, file, choices, this.clock(), onProgress)
     return { ...result, undoToken: this.remember({ imported: undo }) }
+  }
+
+  /**
+   * Imports a deck file into a folder (null for the top level), as a part of `done`. A deck that was here before stays in
+   * the folder it is in (`stayed`).
+   */
+  async importDeckInto(
+    media: MediaStore,
+    file: DeckFile,
+    folder: string | null,
+    notes: () => readonly NoteEntry[],
+    done: FolderImport
+  ): Promise<{ deckId: number; added: number; stayed: boolean }> {
+    const { result, undo } = await applyImport(this.store, media, file, { progress: true, deleteRemoved: [], takeTheirs: [] }, this.clock())
+    done.decks.push(undo)
+    const stayed = !undo.addedDecks.includes(result.deckId)
+    if (!stayed) this.moveDeckToFolder(result.deckId, folder, notes())
+    return { deckId: result.deckId, added: result.added, stayed }
+  }
+
+  /** Keeps what an import into a folder changed; the token takes all of it back with `undoChange`. */
+  rememberFolderImport(done: FolderImport): number {
+    return this.remember({ folderImport: done })
+  }
+
+  /** Takes back the decks of an import into a folder, where they were filed, and the spaces of the folder it made. */
+  undoFolderImport(done: FolderImport): void {
+    this.store.transaction(() => {
+      for (const undo of [...done.decks].reverse()) this.store.undoImport(undo)
+      const left = new Set(this.store.listDecks().map((d) => d.id))
+      const folders = this.deckFolders()
+      for (const id of done.decks.flatMap((undo) => undo.addedDecks)) if (!left.has(id)) delete folders[id]
+      this.setSetting('deckFolders', folders)
+      if (done.folder !== null) this.setSetting('spaces', relocateSpaces(readSpaces(this.settings().spaces), done.folder, null))
+    })
   }
 
   /** All tags of the cards of a deck (with subdecks) or of all decks with how many cards have each, the most used first. */

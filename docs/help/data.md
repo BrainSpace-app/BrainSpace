@@ -126,6 +126,42 @@ is kept: no card starts over.
 - A card that both you and the file changed keeps your version, unless you tick **Use the file’s**.
 - Cards that are no longer in the deck stay with you, unless you choose to delete them.
 
+## Space files
+
+A space file ends in `.bsspace`. It holds a whole folder or space: its decks with your learning progress, its notes,
+PDFs with your highlights and comments, other files, its subfolders and the pages of the spaces in it. Use it to share a course, or to move it to another
+device.
+
+### Exporting a folder or space
+
+- In a space, click **Export** at the top right.
+- On a folder's page, click **Export**.
+- In the sidebar, right-click a space or folder and choose **Export space (.bsspace)…** or **Export folder
+  (.bsspace)…**.
+
+Choose where to save it. BrainSpace says how many decks, notes and files went into it.
+
+To export only one deck, right-click it in a folder or space and choose **Export deck file (.bsdeck)…**.
+
+### Importing into a folder
+
+A space file, a deck file or an Anki package can go into any folder:
+
+- **Drop it** on a space, or on a folder in the sidebar.
+- In a space, or on a folder's page, click **Import**.
+- In the sidebar, right-click a folder and choose **Import deck file, space or Anki package…**, or right-click a
+  space and choose **Import into this space…**.
+- **Import deck file** at the bottom of the sidebar, or a double-click on macOS, imports a space file at the top
+  level.
+
+A space file always makes a new folder named after it. If the name is taken, a number is added.
+
+A deck that you have already, for example from importing the same file before, is updated and stays in the folder it is
+in. Only decks that are new to you go into the folder you import into. This is the same for a single deck file. The
+message after the import says how many decks stayed where they are. The page of an imported space shows these decks too.
+
+**Undo** in the message takes the whole import back at once. An Anki package cannot be taken back this way.
+
 ## Printing as PDF
 
 You can turn a deck, with its subdecks, into a study sheet to print or read on a tablet. Choose

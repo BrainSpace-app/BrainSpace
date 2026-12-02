@@ -250,3 +250,22 @@ it('announces the size of the file it opened, when the file is replaced by a sho
     expect(await image.text()).toBe('short')
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })
+
+it('hands a file the window sends to the importer, and answers with what it made', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  const seen: { name: string; into: string; body: string }[] = []
+  const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, undefined, undefined, async (name, into, body) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of body) chunks.push(chunk as Buffer)
+    seen.push({ name, into, body: Buffer.concat(chunks).toString('utf8') })
+    return { kind: 'deck', name }
+  })
+  try {
+    const query = new URLSearchParams({ name: 'x.bsdeck', into: 'Italian' }).toString()
+    const sent = await fetch(`${server.base}/import-upload?${query}`, { method: 'POST', body: new Blob(['deck bytes']) })
+    expect(await sent.json()).toEqual({ kind: 'deck', name: 'x.bsdeck' })
+    expect(seen).toEqual([{ name: 'x.bsdeck', into: 'Italian', body: 'deck bytes' }])
+    expect((await fetch(`${server.base}/import-upload`, { method: 'GET' })).status).toBe(404)
+    expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/import-upload?${query}`, { method: 'POST', body: 'x' })).status).toBe(404)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
