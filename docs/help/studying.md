@@ -167,7 +167,9 @@ subfolders and spaces inside it, in the same way as the limits of a parent deck 
 - Cards you studied today count, also from decks you are not studying right now.
 - New cards you study also use up the reviews limit.
 - A folder inside another one can have its own limits too. They cut its own decks, and the outer ones cut all.
-- Studying one deck on its own, from its page, follows only that deck's options, like the limit of a parent deck.
+- The limits apply only when you study the folder itself, or a group of a space. Studying one deck on its own, from
+  its page, or **All decks** follows only each deck's own options, so the folder's limit can be exceeded that way.
+- A folder's day starts at 4 am, whatever hour a deck's own day starts at.
 
 The numbers on the folder's page, its Study buttons and in the sidebar are the ones studying the folder gives, with the limits
 applied. While the limits hold cards back, the study view says which folder's limits it is.
