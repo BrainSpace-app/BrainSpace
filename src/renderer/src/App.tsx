@@ -16,7 +16,7 @@ import { FolderRoomsContext, useLoadedFolderRooms } from './folderRooms'
 import { useRun } from './hooks'
 import { listenForShortcuts, listenForUndo } from './windowShortcuts'
 import { dropUndo, latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
-import { hasOwnTitleBar, isMac, platform } from './platform'
+import { hasOwnTitleBar, isMac, isMobile, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
 import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
@@ -225,7 +225,8 @@ export function App() {
     reload().catch((e) => notify(errorMessage(e), 'error'))
   }, [reload, notify])
 
-  useEffect(() => startPluginLoader(), [])
+  // plug-ins need the desktop app
+  useEffect(() => (isMobile ? undefined : startPluginLoader()), [])
 
   // an AI assistant changed cards through MCP, or a plug-in changed notes: show it (a burst of changes reloads once)
   useEffect(() => {
@@ -303,7 +304,31 @@ export function App() {
     setHistory(({ stack, at }) => ({ stack, at: Math.min(Math.max(at + by, 0), stack.length - 1) }))
   const open = (id: number | null): void => go({ page: 'deck', id })
   const openHelp = (to: string): void => setHelpAt(to)
-  const toggleSidebar = (): void => setAppearance({ sidebarHidden: !appearance.sidebarHidden })
+  // on a phone the sidebar slides over the page and starts closed, without changing the desktop's setting
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const sidebarHidden = isMobile ? !drawerOpen : appearance.sidebarHidden
+  const toggleSidebar = (): void => (isMobile ? setDrawerOpen(!drawerOpen) : setAppearance({ sidebarHidden: !appearance.sidebarHidden }))
+  // and closes when it took the user somewhere
+  useEffect(() => setDrawerOpen(false), [route])
+
+  // Android's back button and gesture (the mobile app): close the topmost thing that is open, else go back a page;
+  // on the first page, leave the app
+  const onBack = useRef<() => void>(() => {})
+  onBack.current = () => {
+    // menus close on a click elsewhere, which leaves the dialog below them open
+    if (document.querySelector('.menu, .tool-panel')) document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    // Radix's selects and menus close on Escape, which they listen for on the document, the topmost first; not
+    // bubbling, it leaves a Modal below them open
+    else if (document.querySelector('[data-radix-popper-content-wrapper]')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    // dialogs close on Escape, the topmost first: a Modal (Modal.tsx) listens on the window, Radix's dialogs (Settings,
+    // Help) on the document
+    else if (document.querySelector('.backdrop')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    else if (document.querySelector('[role="dialog"]')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    else if (drawerOpen) setDrawerOpen(false)
+    else if (history.at > 0) step(-1)
+    else void window.api.minimizeWindow()
+  }
+  useEffect(() => (isMobile ? window.api.onBack(() => onBack.current()) : undefined), [])
 
   const studying = route.page === 'study' || route.page === 'studyFolder'
   // a layout effect, so the sidebar shows before its own effects (focusing the search) run
@@ -389,8 +414,9 @@ export function App() {
   }
   useEffect(() => window.api.onMenu((command) => onMenu.current(command)), [])
 
-  // a deck file opened in Finder, now or before the window loaded
+  // a deck file opened in Finder, now or before the window loaded (the mobile app opens no deck files)
   useEffect(() => {
+    if (isMobile) return
     const open = (): void => void run(() => openDeckFile(setDeckFile, ankiImported, true))
     open()
     return window.api.onDeckFileOpened(open)
@@ -405,7 +431,8 @@ export function App() {
   // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
   // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
   useEffect(() => {
-    if (platform === 'darwin') return
+    // nor in the mobile app, which has no window to control
+    if (platform === 'darwin' || isMobile) return
     return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command), {
       shortcuts: () => pluginShortcuts.current,
       run: (pluginId, itemId) => runPluginItem.current(pluginId, itemId)
@@ -750,7 +777,8 @@ export function App() {
       <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
       <PluginHostProvider base={pluginHost}>
-      <div className="shell">
+      <div className={`shell ${drawerOpen ? 'drawer-open' : ''}`}>
+        {drawerOpen && <div className={styles.drawerBackdrop} onClick={() => setDrawerOpen(false)} />}
         <Sidebar
           decks={decks}
           activeId={'id' in route && !(route.page === 'graph' && route.id === null) ? route.id : undefined}
@@ -809,7 +837,7 @@ export function App() {
               onBack={() => step(-1)}
               onForward={() => step(1)}
               onToggleSidebar={studying ? undefined : toggleSidebar}
-              sidebarHidden={appearance.sidebarHidden}
+              sidebarHidden={sidebarHidden}
               showWindowControls={!panel}
               actions={
                 panels.length > 0 && (

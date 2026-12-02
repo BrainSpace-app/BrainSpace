@@ -1,0 +1,55 @@
+import { sha1 } from '@noble/hashes/legacy.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+
+// Stands in for Node's modules in the mobile app's bundle (vite.mobile.config.ts). The worker runs the desktop's
+// Store and Service, whose modules also hold what only the desktop uses: opening a database file (main/sqlite.ts)
+// and the media folder (main/media.ts). Those parts fail here with a clear message. Hashes and file name
+// extensions work, as deck files (main/deckFile.ts) need them in the worker.
+
+const unavailable =
+  (name: string) =>
+  (..._args: unknown[]): never => {
+    throw new Error(`${name} is not available in the mobile app`)
+  }
+
+const ALGORITHMS = { sha1, sha256 }
+
+// node:crypto, synchronous: hashes are made inside store transactions, where WebCrypto's digest cannot be awaited
+export function createHash(algorithm: string) {
+  const hash = ALGORITHMS[algorithm as keyof typeof ALGORITHMS]
+  if (!hash) throw new Error(`createHash('${algorithm}') is not available in the mobile app`)
+  const state = hash.create()
+  const self = {
+    update: (data: Uint8Array | string) => {
+      state.update(typeof data === 'string' ? utf8ToBytes(data) : data)
+      return self
+    },
+    digest: (_encoding: 'hex') => bytesToHex(state.digest())
+  }
+  return self
+}
+// node:fs
+export const existsSync = unavailable('existsSync')
+export const mkdirSync = unavailable('mkdirSync')
+export const mkdtempSync = unavailable('mkdtempSync')
+export const readFileSync = unavailable('readFileSync')
+export const writeFileSync = unavailable('writeFileSync')
+export const rmSync = unavailable('rmSync')
+// node:async_hooks; main/pluginEvents.ts names the plug-in that caused a change, and there are no plug-ins here
+export class AsyncLocalStorage<T> {
+  getStore(): T | undefined {
+    return undefined
+  }
+  run<R>(_store: T, work: () => R): R {
+    return work()
+  }
+}
+// node:module; main/sqlite.ts makes its `require` when it loads, and only uses it to open a database file
+export const createRequire = (_url: string) => unavailable('require')
+// node:os
+export const tmpdir = unavailable('tmpdir')
+export const availableParallelism = unavailable('availableParallelism')
+// node:path
+export const join = unavailable('join')
+export { extensionOf as extname } from '../shared/mediaNames'

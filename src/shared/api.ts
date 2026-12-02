@@ -714,6 +714,8 @@ export interface BrainSpaceApi {
   closeWindow(): Promise<void>
   /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */
   onWindowMaximized(handler: (maximized: boolean) => void): () => void
+  /** The mobile app: called on Android's back button or gesture. Returns the unsubscribe function. */
+  onBack(handler: () => void): () => void
 }
 
 /** The running app's version, and the git commit of its source when started with `pnpm dev`. */

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Segmented, SettingRow } from '@/components/ui'
 import { Button } from '@/components/shadcn/button'
+import { Label } from '@/components/shadcn/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/shadcn/select'
+import { Switch } from '@/components/shadcn/switch'
 import { useRun } from '@/hooks'
 import type { Notify } from '@/util'
 import { dialogClient, type DialogClient } from './client'
@@ -147,11 +149,10 @@ export function DialogSettings({ api, notify }: { api: PluginUiApi; notify: Noti
         )}
       </SettingRow>
       <SettingRow label="Card images">
-        <label className="switch">
-          <input type="checkbox" checked={status.sendImages} onChange={(e) => change({ sendImages: e.target.checked })} />
-          <span className="switch-track" />
+        <Label>
+          <Switch checked={status.sendImages} onCheckedChange={(sendImages) => change({ sendImages })} />
           {status.sendImages ? 'Sent to OpenAI' : 'Not sent'}
-        </label>
+        </Label>
       </SettingRow>
       <p className="muted small">
         {status.sendImages

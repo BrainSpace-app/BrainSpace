@@ -137,8 +137,8 @@ describe('the plug-in manager', () => {
 
   it('turns a plug-in on with its switch and checks it again on request', async () => {
     await show()
-    const toggle = host.querySelector<HTMLInputElement>('input[role="switch"]')!
-    expect(toggle.checked).toBe(false)
+    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
     await act(() => Promise.resolve(toggle.click()))
     expect(api.pluginSetEnabled).toHaveBeenCalledWith('voice', true)
     await act(() => Promise.resolve(button('Reload').click()))

@@ -1,8 +1,11 @@
+import { XIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import styles from '../css/Modal.module.css'
+import { isMobile } from '../platform'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
+import { IconButton } from './ui'
 
 export function Modal({
   title,
@@ -59,7 +62,13 @@ export function Modal({
       <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
-          {actions && <div className="modal-actions">{actions}</div>}
+          {(actions || isMobile) && (
+            <div className="modal-actions">
+              {actions}
+              {/* a phone has no Escape key, and a full-screen dialog nothing beside it to tap */}
+              {isMobile && <IconButton small icon={<XIcon />} title="Close" onClick={onClose} />}
+            </div>
+          )}
         </div>
         <div className="modal-body">{children}</div>
         {notice}

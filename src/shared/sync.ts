@@ -1,11 +1,17 @@
 // Sync across devices (see src/sync/): what the window and the main process tell each other about it.
 
-/** Where the data is synced to. */
+/**
+ * Where the data is synced to. A folder's `path` is a path on the desktop; in the mobile app it is what the system's
+ * folder picker gave (src/mobile/sync.ts), shown as its `label`.
+ */
+export type FolderTarget = { kind: 'folder'; path: string; label?: string }
 export type SyncTarget =
-  | { kind: 'folder'; path: string }
+  | FolderTarget
   | { kind: 'webdav'; url: string; user: string; password: string }
   /** A storage a plug-in provides (`syncTargets` in its manifest); its own settings hold what it needs to reach it. */
   | { kind: 'plugin'; pluginId: string; targetId: string }
+/** A target the app reaches itself, not through a plug-in. */
+export type OwnTarget = Exclude<SyncTarget, { kind: 'plugin' }>
 
 /** What is at a place the user named, before connecting to it. */
 export interface SyncInspect {
@@ -31,7 +37,7 @@ export interface SyncConnect {
 export interface SyncStatus {
   /** Null: sync is off. The WebDAV password stays in the main process. */
   target:
-    | { kind: 'folder'; path: string }
+    | FolderTarget
     | { kind: 'webdav'; url: string; user: string }
     | { kind: 'plugin'; pluginId: string; targetId: string; label: string; pluginName: string; problem: string | null }
     | null

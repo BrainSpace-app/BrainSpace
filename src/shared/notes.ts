@@ -107,3 +107,6 @@ export const NOTE_IMAGE_TYPES: Record<string, string> = {
 export const NOTE_IMAGE_BYTES = 15 * 1024 * 1024
 
 export const wordCount = (text: string): number => text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0
+
+/** Names Windows keeps for devices: no file or folder can be called so there, with any extension. */
+export const isReservedName = (name: string): boolean => /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)

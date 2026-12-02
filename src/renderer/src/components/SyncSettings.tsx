@@ -197,7 +197,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
         <SettingRow label={status.target.kind === 'folder' ? 'Folder' : status.target.kind === 'webdav' ? 'WebDAV' : 'Sync target'}>
           <code className={`selectable ${styles.path}`}>
             {status.target.kind === 'folder'
-              ? status.target.path
+              ? (status.target.label ?? status.target.path)
               : status.target.kind === 'webdav'
                 ? `${status.target.url} (${status.target.user})`
                 : `${status.target.label} (plug-in ${status.target.pluginName})`}
@@ -375,7 +375,7 @@ export function SyncSettings({ notify }: { notify: Notify }) {
         </SettingRow>
       ) : kind === 'folder' ? (
         <SettingRow label="Folder">
-          {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.path}</code>}
+          {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.label ?? found.target.path}</code>}
           <Button
             variant="outline"
               size="sm"

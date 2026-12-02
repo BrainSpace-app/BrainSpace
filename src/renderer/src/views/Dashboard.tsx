@@ -10,6 +10,7 @@ import {
   COLUMNS,
   DashboardBlock,
   DEFAULT_LAYOUT,
+  belongsInApp,
   isSection,
   readLayout,
   titleOf,
@@ -30,6 +31,7 @@ import { dueOf, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
+import { isMobile } from '../platform'
 import { usePluginFormatItems } from '../plugins/formats'
 import { PluginDashboardBlocks, PluginDeckActions, PluginStatsBlocks } from '../plugins/slots'
 import { HelpLink } from '../components/HelpLink'
@@ -111,8 +113,8 @@ export function Dashboard({
       const at = rest.findIndex((b) => b.id === target) + (after ? 1 : 0)
       return [...rest.slice(0, at), moving, ...rest.slice(at)]
     })
-  const visible = blocks.filter((b) => !b.hidden)
-  const offBoard = blocks.filter((b) => b.hidden)
+  const visible = blocks.filter((b) => !b.hidden && belongsInApp(b.kind))
+  const offBoard = blocks.filter((b) => b.hidden && belongsInApp(b.kind))
   const openSubdeckForm = (): void => {
     change('subdecks', { hidden: false, collapsed: false })
     setAddingSub(true)
@@ -140,13 +142,17 @@ export function Dashboard({
   const { counts, progress, total } = totals(decks)
 
 
+  // CSV files, plug-in formats and the card graph: not in the mobile app
+  const desktopOnly = (items: MenuItem[]): MenuItem[] => (isMobile ? [] : items)
   const pageItems: MenuItem[] = [
-        ['New deck', openSubdeckForm],
-        ['Import deck file…', onImportDeckFile],
-        ['Import Anki package…', () => run(() => importApkg(notify, reload))],
-        ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))],
-        ...pluginFormats.exports,
-        ['Card graph', () => onGraph(null)]
+    ['New deck', openSubdeckForm],
+    ['Import deck file…', onImportDeckFile],
+    ['Import Anki package…', () => run(() => importApkg(notify, reload))],
+    ...desktopOnly([
+      ['Export all cards (CSV)…', () => run(() => exportCsv(null, notify))],
+      ...pluginFormats.exports,
+      ['Card graph', () => onGraph(null)]
+    ])
   ]
   const menu: MenuItem[] = [['Edit dashboard', () => setEditing(true)], ...pageItems]
 
@@ -343,7 +349,8 @@ export function Dashboard({
               <PlusIcon size={18} /> Add cards
             </button>
             <PluginDeckActions deck={null} notify={notify} />
-            {total > 1 && (
+            {/* the card graph compares cards in the main process's workers and plug-ins */}
+            {total > 1 && !isMobile && (
               <button className="with-icon" onClick={() => onGraph(null)} title="See which cards are alike, grouped into topics">
                 <NetworkIcon size={15} /> Graph
               </button>

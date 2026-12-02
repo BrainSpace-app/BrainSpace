@@ -1,8 +1,27 @@
-// What differs between macOS and Windows/Linux in the window.
+// What differs between macOS, Windows/Linux and the mobile app in the window.
 
-export const isMac = navigator.userAgent.includes('Mac')
+export interface Platform {
+  mac: boolean
+  linux: boolean
+  /** The mobile app (Android, iOS; see src/mobile): no menu bar, no window buttons, touch first. */
+  mobile: boolean
+}
+
+/**
+ * The system the window runs on. iOS's user agent names "Mac OS X" and Android's names "Linux": in the mobile app
+ * (`mobileBuild`, or a phone's user agent) neither counts as the desktop system.
+ */
+export function detectPlatform(userAgent: string, mobileBuild: boolean): Platform {
+  const mobile = mobileBuild || /Android|iPhone|iPad|iPod/.test(userAgent)
+  const mac = !mobile && userAgent.includes('Mac')
+  return { mobile, mac, linux: !mobile && !mac && userAgent.includes('Linux') }
+}
+
+const detected = detectPlatform(navigator.userAgent, import.meta.env.MODE === 'mobile')
+export const isMobile = detected.mobile
+export const isMac = detected.mac
 /** Linux has no application menu: the window handles the menu's shortcuts itself. */
-export const isLinux = !isMac && navigator.userAgent.includes('Linux')
+export const isLinux = detected.linux
 /** The system as the main process names it, for the shortcuts the window catches (shared/shortcuts.ts). */
 export const platform = isMac ? 'darwin' : isLinux ? 'linux' : 'win32'
 

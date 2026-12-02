@@ -1,4 +1,4 @@
-import type { CardInput, DeckLook, DeckOptions, FolderOptions, GraphScope } from '../shared/api'
+import type { CardInput, DeckLook, DeckOptions, FolderOptions, GraphPositions, GraphScope } from '../shared/api'
 import type { Variant, VariantType, TypedJudgement } from '../shared/cardTypes'
 import type { CardsChangedEvent, DecksChangedEvent } from '../shared/plugins'
 import type { Rating } from '../shared/scheduler'
@@ -17,7 +17,8 @@ export type Handlers = Record<string, (...args: never[]) => unknown>
 /**
  * The handlers that only need the service: decks, cards, studying, statistics and settings. The app's handlers
  * (handlers.ts) are these and what needs the system (files, windows); the plug-in checks (pluginChecks.ts) serve
- * plug-ins from these too, on a scratch database. No Electrobun import.
+ * plug-ins from these too, on a scratch database, and the mobile app's database worker (src/mobile/worker.ts) answers
+ * with them. No Electrobun or Node import.
  */
 export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   const handlers: Handlers = {}
@@ -103,6 +104,9 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))
+  handle('cards:graphPositions', (scope: GraphScope, method: string, view: string, positions: GraphPositions) =>
+    service.saveGraphPositions(graphScope(scope), method, view, positions)
+  )
   handle('cards:strengths', (scope: GraphScope) => service.cardStrengths(graphScope(scope)))
   handle('cards:recent', (scope: GraphScope) => service.recentAnswers(graphScope(scope)))
   handle('cards:setVariants', (id: number, variants: Variant[]) => {
@@ -126,6 +130,9 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   handle('study:undo', () => service.undo())
   handle('stats:get', (scope: GraphScope) => service.stats(graphScope(scope)))
   handle('stats:heatmap', (scope: GraphScope) => service.heatmap(graphScope(scope)))
+  handle('fsrs:fit', () => service.fsrsFit())
+  handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
+  handle('fsrs:resetFit', () => service.resetFsrsFit())
 
   handle('settings:get', () => service.settings())
   handle('settings:set', (key: string, value: unknown) => service.setSetting(key, value))

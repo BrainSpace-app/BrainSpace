@@ -6,7 +6,7 @@ import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type Keybo
 import type { DeckInfo } from '../../../shared/api'
 import { joinVariants, plainText, typesToGenerate, type Variant } from '../../../shared/cardTypes'
 import { useRun } from '../hooks'
-import { keys } from '../platform'
+import { isMobile, keys } from '../platform'
 import { usePluginProvides } from '../plugins/info'
 import { useSetting } from '../settings'
 import { errorMessage, plural, type Notify } from '../util'
@@ -16,6 +16,8 @@ import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput'
 import { Modal, useDiscardQuestion } from './Modal'
 import { TagInput } from './TagInput'
+import { Label } from './shadcn/label'
+import { Switch } from './shadcn/switch'
 
 // loaded when first shown: adding plain cards needs none of it
 const VariantsEditor = lazy(() => import('./VariantsEditor').then((m) => ({ default: m.VariantsEditor })))
@@ -150,7 +152,7 @@ export function AddCardsDialog({
       notice={question}
       footer={
         <>
-          <span className="muted small">{added.length > 0 ? `${plural(added.length, 'card')} added` : `${keys('⌘↵')} adds the card`}</span>
+          <span className="muted small">{added.length > 0 ? `${plural(added.length, 'card')} added` : isMobile ? '' : `${keys('⌘↵')} adds the card`}</span>
           <span className="spacer" />
           <button onClick={() => close()}>Done</button>
           <button type="submit" form={FORM_ID} className="primary" disabled={!ready}>
@@ -169,12 +171,11 @@ export function AddCardsDialog({
           </button>
         </div>
         {cardTypes.on && canSuggest && (
-          <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with the AI plug-in">
+          <Label className={`${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with the AI plug-in">
             <SparklesIcon size={15} />
             Automatically add other card types
-            <input type="checkbox" checked={ai} onChange={(e) => changeCardTypes({ autoAi: e.target.checked })} />
-            <span className="switch-track" />
-          </label>
+            <Switch checked={ai} onCheckedChange={(autoAi) => changeCardTypes({ autoAi })} />
+          </Label>
         )}
       </div>
 

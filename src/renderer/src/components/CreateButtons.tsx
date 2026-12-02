@@ -10,15 +10,15 @@ export function CreateButtons({
   onSpace
 }: {
   onDeck: () => void
-  onNote: () => void
-  onFolder: () => void
+  onNote?: () => void
+  onFolder?: () => void
   onSpace?: () => void
 }) {
   const items = [
     ...(onSpace ? [{ label: 'Space', Icon: SquareDashedMousePointer, onClick: onSpace, title: 'New space' }] : []),
     { label: 'Deck', Icon: Layers, onClick: onDeck, title: 'New deck' },
-    { label: 'Note', Icon: FileText, onClick: onNote, title: 'New note' },
-    { label: 'Folder', Icon: Folder, onClick: onFolder, title: 'New folder' }
+    ...(onNote ? [{ label: 'Note', Icon: FileText, onClick: onNote, title: 'New note' }] : []),
+    ...(onFolder ? [{ label: 'Folder', Icon: Folder, onClick: onFolder, title: 'New folder' }] : [])
   ]
   return (
     <div className={styles.bar} role="group" aria-label="Create">

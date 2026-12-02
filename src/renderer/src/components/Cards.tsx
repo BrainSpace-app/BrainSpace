@@ -304,7 +304,7 @@ export function CardList({
                       <CardTypeIcons variants={c.variants} />
                     </td>
                   )}
-                  <td>
+                  <td className="col-status">
                     <span className={`pill ${c.suspended ? 'susp' : c.kind}`}>
                       {c.suspended ? 'Suspended' : KIND_LABEL[c.kind]}
                     </span>

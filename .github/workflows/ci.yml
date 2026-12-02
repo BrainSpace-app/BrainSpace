@@ -240,9 +240,62 @@ jobs:
           fi
           gh release upload "$TAG" dist/release/* --clobber
 
+  # the mobile app's debug APK (docs/mobile.md), as an artifact of the run. setup-android brings the SDK's command-line
+  # tools and accepts the licenses; the Android Gradle plugin downloads the platform and build tools it needs. Signed
+  # with a new debug key on every run, so an installed app has to be uninstalled before an APK from another run
+  # installs over it.
+  android:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: android
+    runs-on: [self-hosted, Linux, X64]
+    container: node:24-trixie
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      # Capacitor 8 needs JDK 21
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v4
+
+      # caches Gradle's distribution and dependencies
+      - uses: gradle/actions/setup-gradle@v6
+
+      - run: pnpm install --frozen-lockfile
+
+      # vite build -c vite.mobile.config.ts, cap sync, then ./gradlew assembleDebug
+      - run: pnpm mobile:apk
+
+      - name: Name the APK
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mkdir -p dist/android
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/android/BrainSpace-$version-android-debug.apk"
+
+      # like the packages, a pull request's APK is built but not kept, as it would count against the artifact storage
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: apk-android
+          path: dist/android/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
   check:
     name: Check
-    needs: [changes, build]
+    needs: [changes, build, android]
     # also after a failure or a cancellation, which would otherwise skip this job and count as passed
     if: always()
     runs-on: ubuntu-latest
@@ -253,10 +306,13 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
           BUILD: ${{ needs.build.result }}
+          ANDROID: ${{ needs.android.result }}
         run: |
-          echo "changes=$CHANGES code=$CODE build=$BUILD"
+          echo "changes=$CHANGES code=$CODE build=$BUILD android=$ANDROID"
           [ "$CHANGES" = success ] || exit 1
-          [ "$BUILD" = success ] || { [ "$CODE" = false ] && [ "$BUILD" = skipped ]; }
+          for result in "$BUILD" "$ANDROID"; do
+            [ "$result" = success ] || { [ "$CODE" = false ] && [ "$result" = skipped ]; } || exit 1
+          done
 
   # publishes the draft once every system's packages are attached; a release published by hand stays as it is.
   # GITHUB_TOKEN's events start no workflow, so publishing here does not build the release a second time.

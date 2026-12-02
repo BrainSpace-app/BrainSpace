@@ -1,13 +1,14 @@
 import { Updater, Utils } from 'electrobun/main'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget, VersionInfo } from '../shared/api'
+import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget, VersionInfo } from '../shared/api'
 import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
-import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
+import { deckFilePreview, EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
 import { dialogFileTypes } from './fileDialog'
 import { topicResolution } from './cardGraph'
@@ -138,7 +139,9 @@ export function ankiImporter(store: Store, media: MediaStore, emit: (name: strin
     importing = true
     const send = (progress: ImportProgress): void => emit('import:progress', progress)
     try {
-      return await importApkgFile(file, store, media, send)
+      // shown before the file is read, which takes a while for a large package
+      send({ phase: 'reading', done: 0, total: 1 })
+      return await importApkgFile(await readFile(file), store, media, send)
     } finally {
       send({ phase: 'done', done: 1, total: 1 })
       importing = false
@@ -204,12 +207,6 @@ export function createHandlers(
       .then((graph) => service.rememberGraph(deckId, graph))
   })
   handle('cards:graphMethods', () => graphMethods.list())
-  handle('cards:graphPositions', (scope: GraphScope, method: string, view: string, positions: GraphPositions) =>
-    service.saveGraphPositions(graphScope(scope), method, view, positions)
-  )
-  handle('fsrs:fit', () => service.fsrsFit())
-  handle('fsrs:setFitEnabled', (enabled: boolean) => service.setFsrsFitEnabled(enabled))
-  handle('fsrs:resetFit', () => service.resetFsrsFit())
   handle('settings:get', () => {
     const settings = service.settings()
     delete settings[SYNC_SETTING]
@@ -349,25 +346,8 @@ export function createHandlers(
     if (!path) return null
     if (isAnkiPackage(path)) return { anki: await importAnki(path) }
     const { file, skipped } = readDeckFile(readFileSync(path))
-    const top = file.decks[0]
-    const cover = top.cover ? file.images.get(top.cover) : undefined
     opened = { token: ++lastToken, file }
-    const m = file.manifest
-    return {
-      token: opened.token,
-      fileName: basename(path),
-      name: m.name,
-      icon: m.icon,
-      description: m.description,
-      author: m.author,
-      exportedAt: m.exportedAt,
-      decks: file.decks.length,
-      cards: file.cards.length,
-      progress: m.progress,
-      cover: cover && top.cover ? { name: top.cover, data: cover } : null,
-      skipped,
-      plan: planImport(store, media, file)
-    }
+    return deckFilePreview(opened.token, basename(path), file, skipped, planImport(store, media, file))
   })
 
   handle('data:importDeckFile', async (token: number, choices: DeckFileChoices): Promise<DeckFileResult> => {

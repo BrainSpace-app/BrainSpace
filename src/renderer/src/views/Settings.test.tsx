@@ -27,7 +27,8 @@ beforeEach(() => {
     exportCsv: exportAll,
     plugins: () => Promise.resolve([]),
     appInfo: () => Promise.resolve(appInfo),
-    onPluginsChanged: () => () => {}
+    onPluginsChanged: () => () => {},
+    onImportProgress: () => () => {}
   } as Partial<BrainSpaceApi> as BrainSpaceApi
   opener = document.createElement('button')
   document.body.append(opener)
@@ -155,7 +156,8 @@ it('persists the scheduling switch and displays the resulting status', async () 
   window.api = {
     appInfo: () => Promise.resolve(appInfo),
     fsrsFit: () => Promise.resolve({ enabled: false, last: null }),
-    setFsrsFitEnabled: setEnabled
+    setFsrsFitEnabled: setEnabled,
+    onImportProgress: () => () => {}
   } as Partial<BrainSpaceApi> as BrainSpaceApi
   await show()
   await act(() => { button('Study defaults').click(); return Promise.resolve() })

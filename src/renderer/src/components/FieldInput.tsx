@@ -50,7 +50,7 @@ import {
   type TextFormatType
 } from 'lexical'
 import { ChevronDownIcon, TextAlignCenterIcon, TextAlignEndIcon, TextAlignJustifyIcon, TextAlignStartIcon } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { $createImageNodes, ImageNode } from '../editor/ImageNode'
 import { $createPdfRefNode, PdfRefNode } from '../editor/PdfRefNode'
 import { matchPdfClipboard } from '../pdfClipboard'
@@ -64,7 +64,7 @@ import { $createCodeNode, $isCodeNode, CodeNode, OPEN_CODE_COMMAND } from '../ed
 import { normalizeCode } from '../code'
 import { imagesOf, readImage } from '../images'
 import { BACKGROUND_COLORS, cleanStyle, TEXT_COLORS } from '../../../shared/cardHtml'
-import { keys } from '../platform'
+import { isMobile, keys } from '../platform'
 import { PluginEditorTools } from '../plugins/EditorTools'
 
 const IMPORT_TAG = 'field-import'
@@ -404,6 +404,11 @@ function ToolMenu({
   children: (close: () => void) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
+  /**
+   * In the mobile app the toolbar is one row that scrolls sideways, which would cut off a panel inside it: there the
+   * panel is placed on the screen, below its button and within the screen's width.
+   */
+  const [place, setPlace] = useState<CSSProperties | undefined>()
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!open) return
@@ -411,7 +416,13 @@ function ToolMenu({
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
     window.addEventListener('mousedown', onDown)
-    return () => window.removeEventListener('mousedown', onDown)
+    // a placed panel (mobile) would stay behind when the toolbar or the page scrolls
+    const onScroll = (): void => setOpen(false)
+    if (isMobile) window.addEventListener('scroll', onScroll, true)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('scroll', onScroll, true)
+    }
   }, [open])
   return (
     <span className="tool-menu" ref={ref}>
@@ -420,13 +431,19 @@ function ToolMenu({
         title={title}
         className={`tool-menu-button ${wide ? 'wide' : ''} ${open ? 'active' : ''}`}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setOpen(!open)}
+        onClick={(e) => {
+          if (isMobile) {
+            const r = e.currentTarget.getBoundingClientRect()
+            setPlace({ position: 'fixed', top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - 248)) })
+          }
+          setOpen(!open)
+        }}
       >
         {label}
         <ChevronDownIcon className="tool-chevron" size={9} strokeWidth={2.6} />
       </button>
       {open && (
-        <div className="tool-panel" onMouseDown={(e) => e.preventDefault()}>
+        <div className="tool-panel" style={place} onMouseDown={(e) => e.preventDefault()}>
           {children(() => setOpen(false))}
         </div>
       )}

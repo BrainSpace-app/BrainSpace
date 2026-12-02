@@ -919,7 +919,7 @@ export class SyncEngine {
   private async hash(name: string): Promise<string | null> {
     const known = this.hashes.get(name)
     if (known) return known
-    const data = this.media?.read(name)
+    const data = await this.media?.read(name)
     if (!data) return null
     const hash = await sha256(data)
     this.hashes.set(name, hash)
@@ -981,6 +981,8 @@ export class SyncEngine {
   /** Notes in each changed document which image (by its content's hash) its names stand for. */
   private async registerMedia(): Promise<void> {
     if (!this.media) return
+    // also for transferMedia, which runs after this
+    await this.media.refresh?.()
     for (const id of [...this.mediaStale]) {
       const loaded = this.docs.get(id)
       this.mediaStale.delete(id)
@@ -1032,7 +1034,7 @@ export class SyncEngine {
         const has = new Map(wanted.map((hash, i) => [hash, there[i]]))
         for (const [name, hash] of send) {
           if (!has.get(hash)) {
-            await transport.putMedia(loaded.id, hash, this.media.read(name)!)
+            await transport.putMedia(loaded.id, hash, (await this.media.read(name))!)
             has.set(hash, true)
           }
           this.uploaded.add(`${loaded.id}/${hash}`)
@@ -1043,7 +1045,7 @@ export class SyncEngine {
             waiting = true
             continue
           }
-          this.media.write(as, data)
+          await this.media.write(as, data)
           this.hashes.set(as, hash)
           this.uploaded.add(`${loaded.id}/${hash}`)
           if (as !== name) renamed.set(name, as)

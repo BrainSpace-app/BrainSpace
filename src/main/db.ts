@@ -218,8 +218,9 @@ export const byDeckName = new Intl.Collator(undefined, { numeric: true, sensitiv
 export class Store {
   private readonly db: SqliteDatabase
 
-  constructor(file: string) {
-    this.db = openDatabase(file)
+  /** `source`: the database file, or a database opened another way (the mobile app's, see src/mobile). */
+  constructor(source: string | SqliteDatabase) {
+    this.db = typeof source === 'string' ? openDatabase(source) : source
     this.db.pragma('journal_mode = WAL')
     // with WAL, NORMAL waits for the disk at checkpoints, not at every commit (an answer): a crash can lose the last
     // answers, never corrupt the database

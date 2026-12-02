@@ -60,6 +60,7 @@ Database backups exclude card images: copy the media folder separately.
 
 - [Contributing](CONTRIBUTING.md)
 - [Builds, packaging, CI and source layout](docs/development.md)
+- [Mobile app for Android and iOS](docs/mobile.md) (Capacitor, installed by hand; not in the app stores)
 
 ## License
 

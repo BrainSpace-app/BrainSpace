@@ -7,6 +7,7 @@ import { Modal } from '../components/Modal'
 import { Alert, AlertDescription } from '../components/shadcn/alert'
 import { Button } from '../components/shadcn/button'
 import { Spinner } from '../components/shadcn/spinner'
+import { Switch } from '../components/shadcn/switch'
 import styles from '../css/Plugins.module.css'
 import { useRun } from '../hooks'
 import { refreshPluginInfos, usePlugins } from '../plugins/info'
@@ -142,17 +143,12 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
             {plugin.status === 'checking' ? <Spinner /> : plugin.status === 'failed' ? <TriangleAlertIcon /> : plugin.status === 'ok' ? <CheckIcon /> : null}
             {status.label}
           </span>
-          <label className="switch">
-            <input
-              type="checkbox"
-              role="switch"
-              aria-label={`Turn ${plugin.name} ${plugin.enabled ? 'off' : 'on'}`}
-              checked={plugin.enabled}
-              disabled={plugin.status === 'checking'}
-              onChange={(e) => void run(() => window.api.pluginSetEnabled(plugin.id, e.target.checked))}
-            />
-            <span className="switch-track" />
-          </label>
+          <Switch
+            aria-label={`Turn ${plugin.name} ${plugin.enabled ? 'off' : 'on'}`}
+            checked={plugin.enabled}
+            disabled={plugin.status === 'checking'}
+            onCheckedChange={(enabled) => void run(() => window.api.pluginSetEnabled(plugin.id, enabled))}
+          />
         </div>
       </div>
 
