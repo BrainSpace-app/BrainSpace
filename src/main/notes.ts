@@ -168,7 +168,8 @@ export class Notes {
   private create(folder: string, fileName: string, make: (file: string) => void): string {
     const path = folder ? `${folder}/${fileName}` : fileName
     const file = this.absolute(path)
-    mkdirSync(this.absolute(folder), { recursive: true })
+    mkdirSync(this.root, { recursive: true })
+    this.ensureFolder(folder)
     if (existsSync(file)) throw new Error(`“${fileName}” already exists`)
     make(file)
     return path

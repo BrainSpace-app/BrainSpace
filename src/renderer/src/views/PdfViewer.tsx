@@ -66,8 +66,9 @@ import { ToggleGroup, ToggleGroupItem } from '../components/shadcn/toggle-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/shadcn/tooltip'
 import { useRun } from '../hooks'
 import { useSetting } from '../settings'
-import { PDF_STUDY_PREFS, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
+import { PDF_STUDY_PREFS, patchStudyPref, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { errorMessage, type Notify } from '../util'
+import { inActivePane } from '../splitView'
 import styles from '../css/PdfViewer.module.css'
 
 type ToolMode = 'select' | 'region' | 'note'
@@ -244,11 +245,7 @@ export function PdfViewer({
   const [studyPrefs, setStudyPrefs] = useSetting(PDF_STUDY_PREFS, readStudyPrefs)
   const pref = studyPrefs[path] ?? {}
   const updatePref = useCallback(
-    (patch: Partial<PdfStudyPref>) =>
-      setStudyPrefs((prev) => ({
-        ...prev,
-        [path]: { ...(prev[path] ?? {}), ...patch }
-      })),
+    (patch: Partial<PdfStudyPref>) => setStudyPrefs((prev) => patchStudyPref(prev, path, patch)),
     [path, setStudyPrefs]
   )
 
@@ -490,6 +487,7 @@ export function PdfViewer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const act = keyActions.current
+      if (!inActivePane(hostRef.current)) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
         if (document.querySelector('.modal')) return
         e.preventDefault()

@@ -1,7 +1,7 @@
+import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useLoad } from '../hooks'
 import { plural, type Notify } from '../util'
-import { ChevronIcon } from './Icons'
 import { IconButton } from './ui'
 
 const DAY = 86_400_000
@@ -9,6 +9,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 const key = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+
+const showLatestWeeks = (grid: HTMLDivElement | null): void => {
+  if (grid) grid.scrollLeft = grid.scrollWidth
+}
 
 function formatTime(ms: number): string {
   const s = Math.round(ms / 1000)
@@ -56,16 +60,21 @@ export function Heatmap({ deckId, version, notify }: { deckId: number | null; ve
           {t.count > 0 && <span className="muted"> ({Math.round(t.ms / t.count / 1000)} s per card)</span>}
         </p>
         <div className="heatmap-nav">
-          <IconButton small icon={<ChevronIcon left />} title="Previous year" disabled={year <= firstYear} onClick={() => setYear(year - 1)} />
+          <IconButton small icon={<ChevronLeftIcon size={18} />} title="Previous year" disabled={year <= firstYear} onClick={() => setYear(year - 1)} />
           <button className="year" title="Back to this year" onClick={() => setYear(thisYear)}>
             {year}
           </button>
-          <IconButton small icon={<ChevronIcon />} title="Next year" disabled={year >= thisYear} onClick={() => setYear(year + 1)} />
+          <IconButton small icon={<ChevronRightIcon size={18} />} title="Next year" disabled={year >= thisYear} onClick={() => setYear(year + 1)} />
         </div>
       </div>
 
-      <div className="heatmap-grid" style={{ gridTemplateColumns: `auto repeat(${weeks.length}, minmax(0, 1fr))` }}>
-        <span />
+      <div
+        key={year}
+        ref={year === thisYear ? showLatestWeeks : undefined}
+        className="heatmap-grid"
+        style={{ gridTemplateColumns: `auto repeat(${weeks.length}, minmax(0.6rem, 1fr))` }}
+      >
+        <span className="heatmap-weekday" />
         {weeks.map((week, i) => {
           const first = week.find((d) => d.getDate() === 1 && d.getFullYear() === year)
           return (

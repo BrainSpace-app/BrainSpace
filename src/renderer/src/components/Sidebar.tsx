@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { CircleHelpIcon, Folder as FolderIcon, NetworkIcon, Presentation, SquareDashedMousePointer, Star } from 'lucide-react'
+import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, HouseIcon, NetworkIcon, Presentation, SearchIcon, SettingsIcon, SquareDashedMousePointer, Star } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { isWithin, noteName, parentPath, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import type { PdfMatch } from '../../../shared/pdfs'
+import type { OpenPane } from '../splitView'
 import { displayPath, totals } from '../decks'
 import {
   extractDroppedItems,
@@ -27,7 +28,7 @@ import { ContentTree } from './ContentTree'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { CreateButtons } from './CreateButtons'
 import { QueueCounts } from './CountChips'
-import { GearIcon, HomeIcon, Logo, NoteIcon, SearchIcon } from './Icons'
+import { Logo } from './Icons'
 import { SpaceIcon } from './SpaceIcon'
 import styles from '../css/Sidebar.module.css'
 import { DeckIcon } from './ui'
@@ -58,6 +59,7 @@ export function Sidebar({
   onOpenNote,
   activePdf = null,
   onOpenPdf,
+  onOpenBeside,
   activeFolder,
   onOpenFolder,
   spaceFolders,
@@ -105,6 +107,8 @@ export function Sidebar({
   onOpenNote: (path: string, line?: number) => void
   activePdf?: string | null
   onOpenPdf?: (path: string, page?: number, annotationId?: string | null) => void
+  /** Opens a note or PDF in the split view, next to the page that is open. */
+  onOpenBeside?: (pane: OpenPane) => void
   /** The folder whose page is open. */
   activeFolder: string | null
   onOpenFolder: (path: string) => void
@@ -316,7 +320,7 @@ export function Sidebar({
       </div>
 
       <label className="search">
-        <SearchIcon />
+        <SearchIcon size={18} />
         <input
           ref={searchInput}
           type="search"
@@ -406,7 +410,7 @@ export function Sidebar({
               }}
             >
               <span className="tree-icon">
-                <NoteIcon />
+                <FileTextIcon size={18} />
               </span>
               <span className="result-text">
                 <span>{n.name}</span>
@@ -494,7 +498,7 @@ export function Sidebar({
             }}
           >
             <span className="tree-icon">
-              <HomeIcon />
+              <HouseIcon size={18} />
             </span>
             <span className="tree-name">All decks</span>
             <QueueCounts counts={all.counts} />
@@ -621,6 +625,7 @@ export function Sidebar({
             onOpenDeck={onOpen}
             onOpenNote={onOpenNote}
             onOpenPdf={onOpenPdf}
+            onOpenBeside={onOpenBeside}
             activeFolder={activeFolder}
             onOpenFolder={onOpenFolder}
             spaceFolders={spaceFolders}
@@ -660,7 +665,7 @@ export function Sidebar({
       <div className="sidebar-foot">
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
           <span className="tree-icon">
-            <GearIcon />
+            <SettingsIcon size={18} />
           </span>
           <span className="tree-name">Settings</span>
         </button>

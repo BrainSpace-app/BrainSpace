@@ -7,6 +7,7 @@ import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { FolderPage } from './FolderPage'
+import { FolderRoomsContext } from '../folderRooms'
 import { clearUndo, pushUndo } from '../undo'
 
 const deck = (id: number, name: string, parentId: number | null, folderPath: string | null): DeckInfo => ({
@@ -47,6 +48,7 @@ beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
     pdfList: () => Promise.resolve([]),
+    getFolderOptions: () => Promise.resolve({ newPerDay: null, reviewsPerDay: null }),
     noteTree: () => Promise.resolve(notes),
     readNote: () => Promise.resolve('# Nouns'),
     createNote: (folder: string, name: string) => Promise.resolve(`${folder}/${name}.md`),
@@ -155,6 +157,11 @@ async function withSpace(start: Space | null, all = decks, extra: Partial<Parame
 
 const button = (label: string): HTMLButtonElement =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label)!
+
+it('marks a space as taking dropped items itself, which the split view leaves to it', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Notes', collapsed: false, modules: [] }] })
+  expect(host.querySelector('[data-takes-drops]')).not.toBeNull()
+})
 
 it('makes the folder a space with its decks, folders and notes in groups', async () => {
   const space = await withSpace(null)
@@ -1213,4 +1220,70 @@ const twoTextsSpace = (): Space => ({
   color: 'sky',
   pattern: 'dots',
   groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [{ id: 'a', kind: 'text', html: '<p>A</p>', w: 1, collapsed: false }] }]
+})
+
+describe('daily limits of a folder', () => {
+  const settle = () =>
+    act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    })
+  const button = (text: string): HTMLButtonElement => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!
+
+  it('shows the limits that are set, and nothing for a folder without', async () => {
+    await show('Spanish')
+    expect(host.querySelector('.dash-title')?.textContent).not.toContain('limit')
+    Object.assign((window as unknown as { api: object }).api, { getFolderOptions: () => Promise.resolve({ newPerDay: 10, reviewsPerDay: null }) })
+    await show('Spanish/Week 1')
+    await settle()
+    expect(host.querySelector('.dash-title')?.textContent).toContain('limit 10 new a day')
+  })
+
+  it('shows the counts studying the folder has, within the room the limits leave', async () => {
+    act(() =>
+      root.render(
+        <FolderRoomsContext.Provider value={{ Spanish: { new: 0, review: 0 } }}>
+          <FolderPage decks={decks.map((d) => ({ ...d, folderPath: 'Spanish', counts: { new: 5, learning: 0, review: 2 } }))} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} />
+        </FolderRoomsContext.Provider>
+      )
+    )
+    await settle()
+    expect(button('Daily limits')).toBeDefined()
+    expect([...document.querySelectorAll('button')].some((b) => b.textContent?.trim().startsWith('Study ('))).toBe(false)
+    act(() =>
+      root.render(
+        <FolderRoomsContext.Provider value={{ Spanish: { new: 1, review: null } }}>
+          <FolderPage decks={decks.map((d) => ({ ...d, folderPath: 'Spanish', counts: { new: 5, learning: 0, review: 2 } }))} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} />
+        </FolderRoomsContext.Provider>
+      )
+    )
+    await settle()
+    expect([...document.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith('Study ('))?.textContent).toContain('Study (3)')
+  })
+
+  it('opens the limits, saves what was typed and empties a field for no limit', async () => {
+    const setFolderOptions = vi.fn(() => Promise.resolve())
+    Object.assign((window as unknown as { api: object }).api, {
+      getFolderOptions: () => Promise.resolve({ newPerDay: 5, reviewsPerDay: null }),
+      setFolderOptions
+    })
+    await show('Spanish')
+    act(() => button('Daily limits').click())
+    await settle()
+    const [fresh, reviews] = [...document.querySelectorAll<HTMLInputElement>('.modal input[type="number"]')]
+    expect([fresh.value, reviews.value]).toEqual(['5', ''])
+
+    const type = (input: HTMLInputElement, value: string): void => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      act(() => {
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    type(fresh, '')
+    type(reviews, '40')
+    await act(async () => {
+      button('Save').click()
+      await Promise.resolve()
+    })
+    expect(setFolderOptions).toHaveBeenCalledWith('Spanish', { newPerDay: null, reviewsPerDay: 40 })
+  })
 })

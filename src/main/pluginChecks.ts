@@ -37,8 +37,12 @@ export interface CheckOptions {
 
 export const CHECK_TIMES = { processMs: 15_000, coreMs: 30_000, hookMs: 5_000 }
 
+/** The points that tell a script what happens in the app; the checks tell it each with a sample. */
+const EVENT_POINTS = ['cards.changed', 'decks.changed', 'app.ready', 'deck.opened', 'folder.opened', 'study.ended'] as const satisfies ExtensionPoint[]
+
 /** The extension points a script answers; each needs a handler of that name. */
 const BACKEND_POINTS: ExtensionPoint[] = [
+  'study.rating',
   'study.beforeAnswer',
   'study.afterAnswer',
   'study.outcome',
@@ -46,8 +50,29 @@ const BACKEND_POINTS: ExtensionPoint[] = [
   'cards.suggestVariants',
   'import.format',
   'export.format',
-  'mcp.tool'
+  'mcp.tool',
+  'sync.target',
+  ...EVENT_POINTS
 ]
+
+const sampleEvent = (point: (typeof EVENT_POINTS)[number], deckId: number, cardIds: number[]): Record<string, unknown> => {
+  switch (point) {
+    case 'cards.changed':
+      return { kind: 'updated', cardIds, deckId }
+    case 'decks.changed':
+      return { kind: 'renamed', deckId }
+    case 'app.ready':
+      return { reason: 'start' }
+    case 'deck.opened':
+      return { deckId }
+    case 'folder.opened':
+      return { path: 'Spaces/Check', space: true }
+    case 'study.ended':
+      return { deckId, deckIds: [deckId], answered: cardIds.length }
+  }
+}
+
+const refuseCalls = (): Promise<never> => Promise.reject(new Error('Calls to other plug-ins are not available while the plug-in is being checked'))
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -154,6 +179,10 @@ function batteryParts(plugin: InstalledPlugin, scratch: Scratch, hooks: ProcessH
       }
     ],
     ['Undoing an answer broke', () => assert(service.undo(), 'the answer could not be undone')],
+    ...EVENT_POINTS.filter((point) => manifest.extends.includes(point)).map((point): Part => [
+      `Telling it about ${point} broke`,
+      () => hooks.notify(point, sampleEvent(point, deckId, cards))
+    ]),
     [
       'CSV export and import broke',
       () => {
@@ -256,7 +285,7 @@ export async function runPluginChecks(plugin: InstalledPlugin, options: CheckOpt
         timeoutMs: processMs,
         idleMs: 0,
         env: { BRAINSPACE_PLUGIN_ID: manifest.id, BRAINSPACE_PLUGIN_DATA: scratch.settings.dir(manifest.id), BRAINSPACE_MEDIA_DIR: scratch.media.dir },
-        onHost: hostHandler(manifest.id, { handlers: () => handlers, settings: scratch.settings, mediaDir: scratch.media.dir, mcp: () => null, changed: () => {} }),
+        onHost: hostHandler(manifest.id, { handlers: () => handlers, settings: scratch.settings, mediaDir: scratch.media.dir, mcp: () => null, changed: () => {}, callPlugin: refuseCalls }),
         onEvent: () => {}
       })
       held.candidate = running
@@ -271,6 +300,8 @@ export async function runPluginChecks(plugin: InstalledPlugin, options: CheckOpt
             const offered = Array.isArray(hello?.handlers) ? (hello.handlers as unknown[]) : []
             const missing = BACKEND_POINTS.filter((point) => manifest.extends.includes(point) && !offered.includes(point))
             if (missing.length) throw new Error(`It says it hooks into ${missing.join(', ')} but does not answer ${missing.length === 1 ? 'it' : 'them'}`)
+            const unanswered = manifest.exports.filter((name) => !offered.includes(name))
+            if (unanswered.length) throw new Error(`It says it exports ${unanswered.join(', ')} but does not answer ${unanswered.length === 1 ? 'it' : 'them'}`)
           })(),
           processMs,
           () => `${manifest.name} did not answer in time`

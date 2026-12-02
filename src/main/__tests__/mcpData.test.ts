@@ -11,6 +11,7 @@ import { Service } from '../service'
 type Handler = (args: Record<string, unknown>) => Promise<{ structuredContent?: Record<string, unknown> }> | { structuredContent?: Record<string, unknown> }
 
 let dir: string
+let store: Store
 let service: Service
 let media: MediaStore
 let tools: Record<string, Handler>
@@ -28,7 +29,8 @@ const call = async (name: string, args: Record<string, unknown> = {}): Promise<R
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-mcp-data-'))
-  service = new Service(new Store(join(dir, 'test.db')))
+  store = new Store(join(dir, 'test.db'))
+  service = new Service(store)
   media = new MediaStore(join(dir, 'media'))
   reported = []
   data = { backup: vi.fn((path: string) => Promise.resolve(void writeFileSync(path, 'db'))), importAnki: vi.fn(() => Promise.resolve({ added: 3, updated: 0, duplicates: 0, skipped: 0, decksCreated: 1 })), appVersion: () => Promise.resolve('1.0.0'),
@@ -43,7 +45,10 @@ beforeEach(() => {
   }
   tools = register()
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  store.close()
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
 
 it('exports cards as CSV and imports them again, also to a file', async () => {
   const deck = service.createDeck('Verbs').id

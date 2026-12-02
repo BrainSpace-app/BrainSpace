@@ -1,0 +1,1 @@
+globalThis.BrainSpacePlugin = { activate: function () {} }

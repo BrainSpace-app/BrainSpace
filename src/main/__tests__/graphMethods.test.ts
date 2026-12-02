@@ -28,7 +28,7 @@ afterEach(() => {
   methods.stop()
   cache.close()
   store.close()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
 const install = (): void => cpSync(FIXTURE, join(dir, 'plugins', 'fake-embeddings'), { recursive: true })
@@ -131,7 +131,9 @@ describe('GraphMethods', () => {
     methods.prune(service)
     expect(cache.count()).toBe(1)
     expect(cache.methods()).toEqual(['fake-embeddings/fake@1.0.0'])
-    rmSync(join(dir, 'plugins', 'fake-embeddings'), { recursive: true })
+    // Windows does not delete the folder of a plug-in that is still running
+    methods.stop()
+    rmSync(join(dir, 'plugins', 'fake-embeddings'), { recursive: true, maxRetries: 5, retryDelay: 100 })
     methods.prune(service)
     expect(cache.methods()).toEqual([])
   })

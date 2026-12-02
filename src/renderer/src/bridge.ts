@@ -52,6 +52,8 @@ export const api: BrainSpaceApi = {
   copyText: call('app:copyText'),
   openExternal: call('app:openExternal'),
   checkForUpdate: call('app:checkForUpdate'),
+  appEvent: call('app:event'),
+  appInfo: call('app:info'),
 
   decks: call('decks:list'),
   recentDecks: call('decks:recent'),
@@ -68,6 +70,7 @@ export const api: BrainSpaceApi = {
   updateCard: call('cards:update'),
   deleteCards: call('cards:delete'),
   setSuspended: call('cards:suspend'),
+  setBookmarked: call('cards:bookmark'),
   resetCards: call('cards:reset'),
   moveCards: call('cards:move'),
   forgetDeck: call('decks:forget'),
@@ -78,6 +81,9 @@ export const api: BrainSpaceApi = {
   convertHeic: call('media:convertHeic'),
 
   study: call('study:session'),
+  getFolderOptions: call('folders:getOptions'),
+  getFolderRooms: call('folders:getRooms'),
+  setFolderOptions: call('folders:setOptions'),
   answer: call('study:answer'),
   undo: call('study:undo'),
   stats: call('stats:get'),
@@ -125,6 +131,7 @@ export const api: BrainSpaceApi = {
   judgeTypedAnswer: call('cardTypes:judge'),
 
   plugins: call('plugin:list'),
+  pluginThemes: call('plugin:themes'),
   pluginUiSources: call('plugin:uiSources'),
   pluginUiReport: call('plugin:uiReport'),
   pluginCall: call('plugin:call'),
@@ -183,6 +190,7 @@ export const api: BrainSpaceApi = {
   searchPdfs: call('pdfs:search'),
 
   onPluginsChanged: on<void>('plugins:changed'),
+  onPluginMenuItem: on<{ pluginId: string; itemId: string }>('plugins:menuItem'),
   onPluginNotice: on<PluginNotice>('plugins:notice'),
   onPluginMessage: on<{ id: string; name: string; payload: unknown }>('plugins:message'),
   setMenuSpaces: call('app:menuSpaces'),

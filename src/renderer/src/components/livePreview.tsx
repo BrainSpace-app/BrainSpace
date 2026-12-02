@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import { safeHref } from '../markdown'
 import { parsePdfRef } from '../../../shared/pdfs'
 import { openPdfReference } from '../pdfSession'
+import { calloutOf, CalloutTitle } from './callouts'
 import { Markdown } from './Markdown'
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode']
@@ -52,6 +53,24 @@ export const mathSyntax: MarkdownConfig = {
       }
       const end = pos + length + marks * 2
       return cx.addElement(cx.elt('Math', pos, end, [cx.elt('MathMark', pos, pos + marks), cx.elt('MathMark', end - marks, end)]))
+    }
+  }]
+}
+
+const HighlightDelimiter = { resolve: 'Highlight', mark: 'HighlightMark' }
+const SPACE = /\s|^$/
+
+/** Obsidian's `==highlight==`, which may hold other inline Markdown. */
+export const highlightSyntax: MarkdownConfig = {
+  defineNodes: [{ name: 'Highlight' }, { name: 'HighlightMark', style: tags.processingInstruction }],
+  parseInline: [{
+    name: 'Highlight',
+    after: 'Emphasis',
+    parse(cx, next, pos) {
+      if (next !== 61 || cx.char(pos + 1) !== 61 || cx.char(pos + 2) === 61 || cx.char(pos - 1) === 61) return -1
+      const spaceBefore = SPACE.test(cx.slice(pos - 1, pos))
+      const spaceAfter = SPACE.test(cx.slice(pos + 2, pos + 3))
+      return cx.addDelimiter(HighlightDelimiter, pos, pos + 2, !spaceAfter, !spaceBefore)
     }
   }]
 }
@@ -203,6 +222,11 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
     const marks = node.getChildren('LinkMark')
     return src ? { src, alt: marks.length >= 2 ? state.sliceDoc(marks[0].to, marks[1].from) : '' } : null
   }
+  // a picture stays in view below its source while the caret is in it, so the note does not jump
+  const preview = (from: number, to: number, widget: WidgetType, keepWhileEditing: boolean): void => {
+    if (!touches(from, to)) decorations.push(Decoration.replace({ widget }).range(from, to))
+    else if (keepWhileEditing) decorations.push(Decoration.widget({ widget, side: 1 }).range(to))
+  }
   const spaceAfter = (pos: number): number => (state.sliceDoc(pos, pos + 1) === ' ' ? pos + 1 : pos)
 
   syntaxTree(state).iterate({
@@ -231,6 +255,11 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           }
           return
         }
+        case 'Highlight': {
+          mark(node.from, node.to, { class: styles.highlight })
+          if (!touches(node.from, node.to)) for (const child of node.getChildren('HighlightMark')) hide(child.from, child.to)
+          return
+        }
         case 'Escape':
           if (!touches(node.from, node.to)) hide(node.from, node.from + 1)
           return false
@@ -241,8 +270,8 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           const pdfRef = url ? state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1') : ''
           if (image && parsePdfRef(pdfRef)) {
             const shown = imageOf(image)
-            if (!shown || touches(node.from, node.to)) return
-            decorations.push(Decoration.replace({ widget: new Image(shown.src, shown.alt, pdfRef) }).range(node.from, node.to))
+            if (!shown) return
+            preview(node.from, node.to, new Image(shown.src, shown.alt, pdfRef), true)
             return false
           }
           if (marks.length < 2) return
@@ -257,8 +286,7 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
         }
         case 'Image': {
           const shown = imageOf(node)
-          if (!shown || touches(node.from, node.to)) return false
-          decorations.push(Decoration.replace({ widget: new Image(shown.src, shown.alt) }).range(node.from, node.to))
+          if (shown) preview(node.from, node.to, new Image(shown.src, shown.alt), true)
           return false
         }
         case 'URL': {
@@ -294,12 +322,26 @@ function decorate(state: EditorState, imageSrc: (address: string) => string): De
           const display = state.sliceDoc(node.from, node.from + 2) === '$$'
           const marks = display ? 2 : 1
           if (touches(node.from, node.to)) mark(node.from, node.to, { class: styles.mathSource })
-          else decorations.push(Decoration.replace({ widget: new Formula(state.sliceDoc(node.from + marks, node.to - marks).trim(), display) }).range(node.from, node.to))
+          preview(node.from, node.to, new Formula(state.sliceDoc(node.from + marks, node.to - marks).trim(), display), display)
           return false
         }
-        case 'Blockquote':
-          lines(node.from, node.to, Decoration.line({ class: styles.quote }))
+        case 'Blockquote': {
+          const first = state.doc.lineAt(node.from)
+          const callout = calloutOf(state.sliceDoc(node.from, first.to))
+          if (!callout) {
+            lines(node.from, node.to, Decoration.line({ class: styles.quote }))
+            return
+          }
+          const last = state.doc.lineAt(node.to)
+          const tone = { 'data-tone': callout.tone }
+          decorations.push(Decoration.line({ class: `${styles.callout} ${styles.calloutTitle}`, attributes: tone }).range(first.from))
+          if (last.number > first.number) lines(state.doc.line(first.number + 1).from, last.to, Decoration.line({ class: styles.callout, attributes: tone }))
+          decorations.push(Decoration.line({ class: styles.calloutEnd }).range(last.from))
+          if (!onCaretLine(first.from)) {
+            decorations.push(Decoration.replace({ widget: new CalloutTitle(callout) }).range(node.from + callout.markFrom, node.from + callout.markTo))
+          }
           return
+        }
         case 'QuoteMark':
           if (!onCaretLine(node.from)) hide(node.from, spaceAfter(node.to))
           return

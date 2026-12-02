@@ -192,7 +192,7 @@ follow, each one once with the parts that come with it.
 | dompurify | 3.4.18 | (MPL-2.0 OR Apache-2.0) |
 | dunder-proto | 1.0.1 | MIT |
 | ee-first | 1.1.1 | MIT |
-| electrobun | 2.0.6 | MIT |
+| electrobun | 2.0.7 | MIT |
 | encodeurl | 2.0.0 | MIT |
 | es-define-property | 1.0.1 | MIT |
 | es-errors | 1.3.0 | MIT |
@@ -219,7 +219,7 @@ follow, each one once with the parts that come with it.
 | get-proto | 1.0.1 | MIT |
 | gopd | 1.2.0 | MIT |
 | has-symbols | 1.1.0 | MIT |
-| hash-wasm | 4.12.0 | MIT |
+| hash-wasm | 4.13.0 | MIT |
 | hasown | 2.0.4 | MIT |
 | hast-util-to-jsx-runtime | 2.3.7 | MIT |
 | hast-util-whitespace | 3.0.0 | MIT |
@@ -247,7 +247,7 @@ follow, each one once with the parts that come with it.
 | lexical | 0.53.0 | MIT |
 | lib0 | 0.2.120 | MIT |
 | longest-streak | 3.1.0 | MIT |
-| lucide-react | 1.76.0 | ISC |
+| lucide-react | 1.77.0 | ISC |
 | markdown-table | 3.1.0 | MIT |
 | marked | 18.2.1 | MIT |
 | math-intrinsics | 1.1.0 | MIT |
