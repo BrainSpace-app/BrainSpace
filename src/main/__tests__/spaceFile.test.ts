@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
@@ -8,6 +8,7 @@ import { Store } from '../db'
 import { writeDeckFile } from '../deckFile'
 import { MediaStore } from '../media'
 import { Notes } from '../notes'
+import { PdfAnnotations } from '../pdfAnnotations'
 import { Service } from '../service'
 import { applySpaceFile, packFolder, readSpaceFile } from '../spaceFile'
 
@@ -188,8 +189,10 @@ describe('packing and unpacking a space', () => {
   })
 
   it('gives folders and files with names that are not allowed here a safe one, everywhere the same', async () => {
-    const manifest = { format: 'brainspace-space', version: 1, compatible: 1, name: 'Aux' }
+    const manifest = { format: 'brainspace-space', version: 1, compatible: 1, name: 'Aux', path: 'Old/Aux' }
     const deck = a.service.createDeck('Verbs').id
+    const chip = (path: string): string => `<span data-pdf-ref="pdf:${path}#page=1">p. 1</span>`
+    a.service.addCard({ deckId: deck, front: chip('Old/Aux/What?/S:1.pdf'), back: 'essere', tags: '' })
     const module = (id: string, kind: string, path: string): object => ({ id, kind, path, w: 1, collapsed: false })
     const page = { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: '', collapsed: false, modules: [module('f', 'folder', 'What?'), module('n', 'note', 'What?/etc./con.md'), module('x', 'note', 'Gone.md')] }] }
     const bytes = zipSync({
@@ -199,6 +202,8 @@ describe('packing and unpacking a space', () => {
       'decks/0.bsdeck': writeDeckFile(a.service.packDeck(a.media, deck, { progress: true }, '')),
       'spaces.json': strToU8(JSON.stringify([{ folder: '', space: page }, { folder: 'What?', space: page }])),
       'files/What?/etc./con.md': strToU8('con'),
+      'files/What?/S:1.pdf': strToU8('pdf'),
+      'files/What?/links.md': strToU8('[[con]] [[Old/Aux/What?/etc./con]] [[pdf:Old/Aux/What?/S:1.pdf#page=1]]'),
       'files/What?/a:b.txt': strToU8('1'),
       'files/What?/a*b.txt': strToU8('2'),
       'files/What?/a-b.txt': strToU8('3'),
@@ -214,10 +219,57 @@ describe('packing and unpacking a space', () => {
     expect(read('Aux-/What- 2/a-b.txt')).toBe('3')
     const copies = readdirSync(b.notes.absolute('Aux-/What- 2')).filter((n) => n.endsWith('.txt'))
     expect(copies.map((n) => read(`Aux-/What- 2/${n}`)).sort()).toEqual(['1', '2', '3', '4'])
+    expect(read('Aux-/What- 2/links.md')).toBe('[[con-]] [[Aux-/What- 2/etc/con-]] [[pdf:Aux-/What- 2/S-1.pdf#page=1]]')
+    expect(b.service.searchCards('essere', null, 5)[0].front).toBe(chip('Aux-/What- 2/S-1.pdf'))
     expect(b.service.decks().find((d) => d.name === 'Verbs')?.folderPath).toBe('Aux-/What- 2/etc')
     const spaces = readSpaces(b.service.settings().spaces)
     expect(Object.keys(spaces).sort()).toEqual(['Aux-', 'Aux-/What- 2'])
     expect(spaces['Aux-'].groups[0].modules.map((m) => ('path' in m ? m.path : ''))).toEqual(['Aux-/What- 2', 'Aux-/What- 2/etc/con-.md'])
+  })
+
+  it('brings what was marked in PDFs, and points the references of the import, and only those, at the PDFs here', async () => {
+    const pdf = 'Uni/Math/Slides.pdf'
+    mkdirSync(a.notes.absolute('Uni/Math'), { recursive: true })
+    writeFileSync(a.notes.absolute(pdf), 'pdf')
+    const mark = new PdfAnnotations(a.notes).add(pdf, { page: 2, kind: 'highlight', color: 'green', rects: [{ x: 0, y: 0, w: 1, h: 0.1 }], quote: 'q', comment: 'c' })
+    const link = (path: string): string => `[[pdf:${path}#page=2&ann=${mark.id}|p. 2]]`
+    const chip = (path: string): string => `<span data-pdf-ref="pdf:${path}#page=2&amp;ann=${mark.id}">p. 2</span>`
+    writeFileSync(a.notes.absolute('Uni/Why.md'), 'why')
+    writeFileSync(a.notes.absolute('Uni/Note.md'), `${link(pdf)} ${link('Other/Slides.pdf')} [[Why]] [[Uni/Why]]`)
+    const deck = a.service.createDeck('Math').id
+    a.service.addCard({ deckId: deck, front: chip(pdf), back: 'shared', tags: '' })
+    a.service.moveDeckToFolder(deck, 'Uni', a.notes.tree())
+
+    b.notes.createFolder('', 'Uni')
+    b.notes.createNote('', 'Mine')
+    b.notes.write('Mine.md', link(pdf))
+    const mine = b.service.createDeck('Mine').id
+    b.service.addCard({ deckId: mine, front: chip(pdf), back: 'mine', tags: '' })
+
+    const bytes = packFolder({ ...a, root: 'Uni', app: '' }).bytes
+    const result = await applySpaceFile({ file: readSpaceFile(bytes), into: '', ...b })
+    expect(result).toMatchObject({ folder: 'Uni 2', skipped: [] })
+    const here = 'Uni 2/Math/Slides.pdf'
+    expect(new PdfAnnotations(b.notes).list(here)).toEqual([mark])
+    expect(b.notes.read('Uni 2/Note.md')).toBe(`${link(here)} ${link('Other/Slides.pdf')} [[Why]] [[Uni 2/Why]]`)
+    expect(b.notes.read('Mine.md')).toBe(link(pdf))
+    const front = (back: string): string => b.service.searchCards(back, null, 5)[0].front
+    expect(front('shared')).toBe(chip(here))
+    expect(front('mine')).toBe(chip(pdf))
+
+    // the cards are here already now, so a second import leaves their references alone
+    await applySpaceFile({ file: readSpaceFile(bytes), into: '', ...b })
+    expect(front('shared')).toBe(chip(here))
+    expect(b.notes.read('Uni 3/Note.md')).toContain(link('Uni 3/Math/Slides.pdf'))
+  })
+
+  it('leaves out annotations that are not whole', () => {
+    const manifest = strToU8(JSON.stringify({ format: 'brainspace-space', version: 1, compatible: 1, name: 'X' }))
+    const good = { id: 'a', page: 1, kind: 'note', color: 'blue', rects: [], quote: '', comment: 'c', createdAt: 1, updatedAt: 1 }
+    const list = [{ pdf: 'a.pdf', annotations: [good, null, { ...good, comment: 5 }, { ...good, rects: [null] }] }, { pdf: '../b.pdf', annotations: [good] }]
+    const file = readSpaceFile(zipSync({ 'manifest.json': manifest, 'annotations.json': strToU8(JSON.stringify(list)) }))
+    expect(file.annotations).toEqual([{ pdf: 'a.pdf', annotations: [good] }])
+    expect(file.skipped).toEqual(['annotations of a.pdf', 'annotations of ../b.pdf'])
   })
 
   it('packs a plain folder without a page, and refuses the notes folder itself or a missing folder', async () => {

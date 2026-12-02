@@ -419,6 +419,11 @@ export class Service {
     this.store.rewritePdfRefFields((html) => relinkPdfCardRefs(html, (path) => movedPath(path, from, to)))
   }
 
+  /** Points the PDF references in the cards an import added at where the PDFs are here; cards that were here keep theirs. */
+  relocateImportedPdfRefs(done: FolderImport, moved: (path: string) => string): void {
+    this.store.rewritePdfRefFields((html) => relinkPdfCardRefs(html, moved), new Set(done.decks.flatMap((undo) => undo.addedCards)))
+  }
+
   /** Deletes the deck with its subdecks and cards; returns a token for `undoChange`. */
   deleteDeck(id: number): number {
     const snapshot = this.store.deckSnapshot(id)

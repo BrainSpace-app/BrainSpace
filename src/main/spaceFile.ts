@@ -10,15 +10,18 @@ import {
   fromFileSpace,
   toFileSpace,
   type ImportedIntoFolder,
+  type SpaceFileAnnotations,
   type SpaceFileDeck,
   type SpaceFileSpace,
   type SpaceFileManifest
 } from '../shared/spaceFile'
-import { parentPath } from '../shared/notes'
+import { NOTE_EXTENSION, noteName, parentPath, relink, type NoteFile } from '../shared/notes'
+import { isPdfPath, pdfName, readPdfAnnotations, relinkPdfRefs, type PdfFile } from '../shared/pdfs'
 import { readSpaces, type Space } from '../shared/spaces'
 import { readDeckFile, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
 import { safeName, type Notes } from './notes'
+import { PdfAnnotations } from './pdfAnnotations'
 import type { FolderImport, Service } from './service'
 
 // Packing a folder or a space into a .bsspace file and unpacking one into a folder. The format: shared/spaceFile.ts and
@@ -31,11 +34,13 @@ const MAX_JSON_BYTES = 50 * 1024 * 1024
 const MAX_UNPACKED_BYTES = 2 * MAX_FILE_BYTES
 /** The most a zip can list without zip64, which fflate does not write. */
 const MAX_ENTRIES = 65_535
-const JSON_ENTRIES = ['manifest.json', 'decks.json', 'dirs.json', 'spaces.json']
+const JSON_ENTRIES = ['manifest.json', 'decks.json', 'dirs.json', 'spaces.json', 'annotations.json']
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 const joinPath = (root: string, rel: string): string => (rel ? (root ? `${root}/${rel}` : rel) : root)
+
+const isNotePath = (path: string): boolean => path.toLowerCase().endsWith(NOTE_EXTENSION)
 
 /** A path inside the file: relative, with `/`, no `.` or `..`, nothing hidden. */
 function safeRelative(path: unknown): string | null {
@@ -89,7 +94,7 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
         bytes += data.length
         if (bytes > MAX_FILE_BYTES) throw new Error('This folder is too large to export as one file (over 1 GB)')
         zip[`files/${child}`] = data
-        if (item.name.toLowerCase().endsWith('.md')) notesCount++
+        if (isNotePath(item.name)) notesCount++
         else files++
       }
     }
@@ -112,6 +117,12 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
     return folder === null || !folders.has(folder) ? [] : [{ folder, space: toFileSpace(space, root, deckIndex, imageKey) }]
   })
 
+  const pdfs = new PdfAnnotations(notes)
+  const annotations = pdfs.listPdfs(root).flatMap((pdf): SpaceFileAnnotations[] => {
+    const list = pdfs.list(pdf.path)
+    return list.length ? [{ pdf: below(root, pdf.path)!, annotations: list }] : []
+  })
+
   const manifest: SpaceFileManifest = {
     format: SPACE_FORMAT,
     version: SPACE_FORMAT_VERSION,
@@ -119,6 +130,7 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
     app,
     exportedAt: now(),
     name: root.split('/').at(-1) ?? root,
+    path: root,
     kind: spaces.some((s) => s.folder === '') ? 'space' : 'folder',
     decks: decks.length,
     notes: notesCount,
@@ -127,6 +139,7 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   zip['manifest.json'] = strToU8(JSON.stringify(manifest, null, 2))
   zip['decks.json'] = strToU8(JSON.stringify(deckEntries))
   zip['dirs.json'] = strToU8(JSON.stringify(dirs))
+  if (annotations.length) zip['annotations.json'] = strToU8(JSON.stringify(annotations))
   if (spaces.length) zip['spaces.json'] = strToU8(JSON.stringify(spaces))
   if (Object.keys(zip).length > maxEntries) throw new Error(`This folder holds too many files to export as one file (over ${maxEntries.toLocaleString('en')})`)
   return { bytes: zipSync(zip, { level: 1 }), manifest }
@@ -138,6 +151,7 @@ export interface ParsedSpaceFile {
   /** `index`: the deck's place in decks.json, which the pages name it by. */
   decks: { index: number; entry: SpaceFileDeck; bytes: Uint8Array }[]
   dirs: string[]
+  annotations: SpaceFileAnnotations[]
   files: Map<string, Uint8Array>
   media: Map<string, Uint8Array>
   /** Entries that were left out because their paths are not safe. */
@@ -206,6 +220,7 @@ export function readSpaceFile(bytes: Uint8Array): ParsedSpaceFile {
     app: typeof raw.app === 'string' ? raw.app : '',
     exportedAt: typeof raw.exportedAt === 'number' ? raw.exportedAt : 0,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Imported space',
+    path: safeRelative(raw.path) ?? '',
     kind: raw.kind === 'space' ? 'space' : 'folder',
     decks: typeof raw.decks === 'number' ? raw.decks : 0,
     notes: typeof raw.notes === 'number' ? raw.notes : 0,
@@ -239,6 +254,15 @@ export function readSpaceFile(bytes: Uint8Array): ParsedSpaceFile {
     skipped.push(`the page of ${String(folder)}`)
     return []
   })
+  const annotationsList = json(zip, 'annotations.json', false)
+  const annotations = (Array.isArray(annotationsList) ? annotationsList : []).flatMap((item: unknown): SpaceFileAnnotations[] => {
+    const { pdf, annotations: raw } = (item ?? {}) as { pdf?: unknown; annotations?: unknown }
+    const path = safeRelative(pdf)
+    const list = readPdfAnnotations(raw)
+    const left = Array.isArray(raw) ? raw.length - list.length : 0
+    if (path === null || left) skipped.push(`annotations of ${String(pdf)}`)
+    return path === null || !list.length ? [] : [{ pdf: path, annotations: list }]
+  })
   const files = new Map<string, Uint8Array>()
   const media = new Map<string, Uint8Array>()
   for (const [name, data] of Object.entries(zip)) {
@@ -248,7 +272,7 @@ export function readSpaceFile(bytes: Uint8Array): ParsedSpaceFile {
       else files.set(rel, data)
     } else if (name.startsWith('media/') && !name.endsWith('/')) media.set(name.slice('media/'.length), data)
   }
-  return { manifest, spaces, decks, dirs, files, media, skipped }
+  return { manifest, spaces, decks, dirs, annotations, files, media, skipped }
 }
 
 export interface ApplyArguments {
@@ -309,6 +333,15 @@ function pathsHere(paths: Iterable<string>): Map<string, string> {
   return here
 }
 
+/** Points the links of an imported note at the notes and PDFs that came with it, where they are here. */
+function relinkNotes(file: ParsedSpaceFile, moved: (path: string) => string): (text: string) => string {
+  const from = file.manifest.path
+  const paths = [...file.files.keys()].map((rel) => ({ path: joinPath(from, rel), name: rel.split('/').at(-1)! }))
+  const notes = paths.filter((f) => isNotePath(f.path)).map((f): NoteFile => ({ kind: 'note', path: f.path, name: noteName(f.name) }))
+  const pdfs = paths.filter((f) => isPdfPath(f.path)).map((f): PdfFile => ({ kind: 'pdf', path: f.path, name: pdfName(f.name) }))
+  return (text) => relinkPdfRefs(relink(text, notes, moved), pdfs, moved)
+}
+
 /**
  * Unpacks the file into a new folder in `into`: its folders, notes and files, its decks filed in them, and its page.
  * Should that fail, it takes back what it made.
@@ -322,6 +355,7 @@ export async function applySpaceFile(args: ApplyArguments): Promise<ImportedInto
     return await unpackInto(target, done, args)
   } catch (e) {
     rmSync(notes.absolute(target), { recursive: true, force: true })
+    new PdfAnnotations(notes).remove(target)
     service.undoFolderImport(done)
     throw e
   }
@@ -331,6 +365,13 @@ async function unpackInto(target: string, done: FolderImport, { file, into, serv
   const skipped = [...file.skipped]
   const here = pathsHere([...file.dirs, ...file.files.keys()])
   const pathOf = (rel: string): string | null => (here.has(rel) ? joinPath(target, here.get(rel)!) : null)
+
+  const from = file.manifest.path
+  const moved = (path: string): string => {
+    const rel = from ? below(from, path) : null
+    return (rel && pathOf(rel)) || path
+  }
+  const relinked = relinkNotes(file, moved)
 
   for (const dir of file.dirs) {
     try {
@@ -343,9 +384,21 @@ async function unpackInto(target: string, done: FolderImport, { file, into, serv
     try {
       const path = pathOf(rel)!
       notes.ensureFolder(parentPath(path))
-      writeFileSync(notes.absolute(path), data, { flag: 'wx' })
+      const text = isNotePath(rel) ? Buffer.from(data).toString('utf8') : ''
+      const next = relinked(text)
+      writeFileSync(notes.absolute(path), next === text ? data : next, { flag: 'wx' })
     } catch (e) {
       skipped.push(`${rel}: ${errorText(e)}`)
+    }
+  }
+
+  for (const { pdf, annotations } of file.annotations) {
+    const path = pathOf(pdf)
+    if (path === null || !existsSync(notes.absolute(path))) continue
+    try {
+      new PdfAnnotations(notes).restore([{ path, annotations }])
+    } catch (e) {
+      skipped.push(`annotations of ${pdf}: ${errorText(e)}`)
     }
   }
 
@@ -364,6 +417,8 @@ async function unpackInto(target: string, done: FolderImport, { file, into, serv
       skipped.push(`${entry.file}: ${errorText(e)}`)
     }
   }
+
+  service.relocateImportedPdfRefs(done, moved)
 
   const images = new Map<string, string | null>()
   const imageName = (key: string): string | null => {

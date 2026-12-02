@@ -2,7 +2,7 @@
 
 A space file holds a folder, or a space, with everything in it:
 - its decks, as deck files;
-- its notes, PDFs and other files;
+- its notes, PDFs and other files, with what was highlighted and commented in the PDFs;
 - its subfolders;
 - the pages of the spaces in it: its own, when the folder is a space, and those of its subfolders.
 
@@ -24,7 +24,8 @@ A zip archive:
 | `dirs.json`       | no       | The folder's subfolders, also the empty ones                                    |
 | `files/<path>`    | no       | The notes (`.md`) and other files of the folder, at their paths below it        |
 | `spaces.json`     | no       | The pages of the folder and its subfolders that are spaces                      |
-| `media/<name>`    | no       | The pictures of the page's image modules                                        |
+| `annotations.json` | no      | The highlights and comments in the folder's PDFs                                |
+| `media/<name>`    | no       | The pictures of the pages' image modules                                        |
 
 Paths in the file are relative to the exported folder and use `/`. Hidden files and folders, those whose names start
 with a dot, are left out.
@@ -41,6 +42,7 @@ A file holds at most 65,535 entries. The export refuses a folder that would need
   "app": "0.1.0",
   "exportedAt": 1795000000000,
   "name": "Analysis II",
+  "path": "Semester 2/Analysis II",
   "kind": "space",
   "decks": 3,
   "notes": 12,
@@ -56,6 +58,7 @@ A file holds at most 65,535 entries. The export refuses a folder that would need
 | `app`        | The BrainSpace version that wrote it                                               |
 | `exportedAt` | When it was written, in epoch milliseconds                                         |
 | `name`       | The folder's name; the import makes a folder of this name                          |
+| `path`       | The folder's path in the notes folder it came from; see [references](#references-to-pdfs-and-notes) |
 | `kind`       | `space` when the folder itself is a space, otherwise `folder`                      |
 | `decks`      | Number of decks in `decks/`                                                        |
 | `notes`      | Number of notes (`.md` files) in `files/`                                          |
@@ -92,19 +95,37 @@ independent of the computer it came from:
 
 Modules that point at something that is not in the file are left out when it is written.
 
+## `annotations.json`
+
+```json
+[{ "pdf": "Week 1/Slides.pdf", "annotations": [{ "id": "…", "page": 2, "kind": "highlight", "color": "yellow", "rects": [], "quote": "…", "comment": "…", "createdAt": 1795000000000, "updatedAt": 1795000000000 }] }]
+```
+
+`pdf` is the PDF's path below the exported folder. The annotations are as BrainSpace keeps them (see `PdfAnnotation` in
+`src/shared/pdfs.ts`).
+
+## References to PDFs and notes
+
+Notes and cards refer to a PDF, and notes to another note, by its path in the notes folder, as
+`[[pdf:Uni/Math/Slides.pdf#page=2]]`. The file keeps these references as they are. `path` in the manifest says where the exported
+folder was, so the import can point them at the new folder.
+
 ## Importing
 
 - The import makes a new folder, named after `name`, in the folder the user chose. If that name is taken, a number
   is added: `Name 2`, `Name 3`, … It never writes into an existing folder.
 - Subfolders, notes and files are written below it. A name that BrainSpace or Windows does not allow, such as `What?`,
   `etc.` or `Aux`, is changed to one that is: `What-`, `etc`, `Aux-`. If that name is taken in its folder, a number is
-  added. The decks and pages follow the new names.
+  added. The decks, pages and references follow the new names.
+- References below `path` to PDFs and notes of the file are changed to where they are now, in the imported notes and, for
+  PDFs, in the cards the import added. Notes and cards that were here before are not touched.
 - A file that cannot be written is skipped. The message after the import names the first few things that did not come in.
 - Each deck is imported like a deck file with its progress. A deck that is new here is filed in its folder, or in the
   new folder itself when its folder did not come in. A deck that is here already (with the same `uid`) is updated and
   stays in the folder it is in; the message after the import says how many did.
 - The pages are converted back: deck indexes become the ids of the decks here, paths are put below the new folder, and
   pictures are saved to the app's media. A picture that cannot be saved is left out and named in the message. Modules that point at something that did not come in are left out.
+- Annotations are added to their PDFs. An annotation that this version cannot read is left out.
 - If the import fails, everything it made is taken back.
 - The whole import can be undone at once: the new folder, the decks it added and where they were filed, and the page.
 
