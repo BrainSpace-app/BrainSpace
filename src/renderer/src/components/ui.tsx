@@ -1,6 +1,6 @@
+import { LayersIcon } from 'lucide-react'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { DecksIcon } from './Icons'
 
 // Small building blocks shared by the pages.
 
@@ -39,21 +39,26 @@ export function IconButton({
 
 /** The deck's emoji, or the generic deck icon. */
 export function DeckIcon({ deck, className = 'tree-icon' }: { deck: DeckInfo; className?: string }) {
-  return <span className={className}>{deck.icon ?? <DecksIcon />}</span>
+  return <span className={className}>{deck.icon ?? <LayersIcon size={18} />}</span>
 }
 
 /** Pick one of a few options, like a segmented control on macOS. */
 export function Segmented<T extends string>({
   value,
   options,
-  onChange
+  onChange,
+  small,
+  label
 }: {
   value: T
   options: [T, string][]
   onChange: (value: T) => void
+  small?: boolean
+  /** for screen readers, when no text beside it names the choice */
+  label?: string
 }) {
   return (
-    <div className="segmented" role="radiogroup">
+    <div className={small ? 'segmented small' : 'segmented'} role="radiogroup" aria-label={label}>
       {options.map(([v, label]) => (
         <button key={v} role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>
           {label}

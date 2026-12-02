@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { extname } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePlan, DeckFilePreview, DeckFileResult, ImportProgress } from '../shared/api'
+import { isDeckUid } from '../shared/syncId'
 import { imageRefs } from '../shared/cardHtml'
-import { parseVariants, type Variant } from '../shared/cardTypes'
+import { MAX_VARIANTS, parseVariants, splitVariants, type Variant } from '../shared/cardTypes'
 import type { CardState, Rating } from '../shared/scheduler'
 import type { CardSnapshot, CardsSnapshot, DeckSnapshot, Store, StoredProgress } from './db'
 import { IMAGE_EXTENSIONS, renameMediaRefs, type MediaFiles } from './media'
@@ -117,10 +118,11 @@ export const imageName = (name: string, data: Uint8Array): string => `${sha(data
 export const cardHash = (c: Pick<FileCard, 'front' | 'back' | 'tags' | 'variants'>): string =>
   sha(JSON.stringify(c.variants?.length ? [c.front, c.back, c.tags, c.variants] : [c.front, c.back, c.tags]), 16)
 
-/** A card's types as stored (JSON or null), or as a deck file has them; what cannot be read is left out. */
+/** A card's types as stored (JSON or null), or as a deck file has them; each entry that cannot be read is left out. */
 function readVariants(value: unknown): Variant[] {
   try {
-    return parseVariants(typeof value === 'string' ? JSON.parse(value) : value)
+    const list: unknown = typeof value === 'string' ? JSON.parse(value) : value
+    return parseVariants(splitVariants(list).known.slice(0, MAX_VARIANTS))
   } catch {
     return []
   }
@@ -369,7 +371,7 @@ export function readDeckFile(bytes: Uint8Array): { file: DeckFile; skipped: stri
 
   const decks: FileDeck[] = []
   for (const d of content.decks) {
-    if (!isObject(d) || typeof d.uid !== 'string' || !d.uid || typeof d.name !== 'string' || !d.name.trim()) continue
+    if (!isObject(d) || typeof d.uid !== 'string' || !isDeckUid(d.uid) || typeof d.name !== 'string' || !d.name.trim()) continue
     note('deck', d, KNOWN.deck)
     decks.push({
       uid: d.uid,

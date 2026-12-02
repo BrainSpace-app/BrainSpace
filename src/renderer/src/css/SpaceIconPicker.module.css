@@ -1,0 +1,28 @@
+.picker {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.bar {
+  display: flex;
+  gap: 0.5rem;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.4rem, 1fr));
+  max-height: 16rem;
+  overflow-y: auto;
+}
+.item {
+  min-height: 2.4rem;
+  padding: 0;
+}
+.item svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.credit {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}

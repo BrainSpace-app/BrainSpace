@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Store } from '../../main/db'
 import { layoutImages, readDeckFile, renameLayoutImages, writeDeckFile } from '../../main/deckFile'
 import { MediaStore } from '../../main/media'
+import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
 import { SyncEngine } from '../engine'
 import { MemoryTransport, sha256, type SyncMedia } from '../transport'
@@ -57,7 +58,15 @@ const cards = (d: Device, deck?: string) =>
     .sort((a, b) => (a.front < b.front ? -1 : 1))
 const deckId = (d: Device, path: string): number => d.service.decks().find((x) => x.path === path)!.id
 const cardId = (d: Device, front: string): number => d.service.searchCards(front, null, 10).find((c) => c.front === front)!.id
-const reviews = (d: Device): number => (new Database(d.file, { readonly: true }).prepare('SELECT COUNT(*) AS n FROM revlog').get() as { n: number }).n
+const count = (file: string, table: string): number => {
+  const db = new Database(file, { readonly: true })
+  try {
+    return (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n
+  } finally {
+    db.close()
+  }
+}
+const reviews = (d: Device): number => count(d.file, 'revlog')
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-sync-'))
@@ -67,7 +76,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const d of devices) d.store.close()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 describe('the first sync', () => {
@@ -199,8 +208,7 @@ describe('cards', () => {
     a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
     await a.sync()
     await b.sync()
-    const dirty = new Database(b.file, { readonly: true }).prepare('SELECT COUNT(*) AS n FROM sync_dirty').get() as { n: number }
-    expect(dirty.n).toBe(0)
+    expect(count(b.file, 'sync_dirty')).toBe(0)
     expect(b.engine.hasWork()).toBe(false)
   })
 })
@@ -428,6 +436,28 @@ describe('decks', () => {
   })
 })
 
+describe('turning subdecks into folders on synced devices', () => {
+  it('makes the same decks when both devices do it, without duplicates', async () => {
+    const [a, b] = await pair()
+    const chemistry = a.service.createDeck('Chemistry')
+    a.service.addCard({ deckId: chemistry.id, front: 'own', back: 'x', tags: '' })
+    const acids = a.service.createDeck('Acids', chemistry.id)
+    a.service.addCard({ deckId: acids.id, front: 'HCl', back: 'hydrochloric acid', tags: '' })
+    await settle(a, b)
+
+    await a.service.foldersFromSubdecks(new Notes(join(dir, 'notes-a')))
+    await b.service.foldersFromSubdecks(new Notes(join(dir, 'notes-b')))
+    await settle(a, b)
+
+    const expected = ['Acids', 'Biology', 'Default', 'Default (Chemistry)']
+    expect(names(a).sort()).toEqual(expected)
+    expect(names(b).sort()).toEqual(expected)
+    expect(cards(a)).toEqual(cards(b))
+    expect(a.service.hasSubdecks()).toBe(false)
+    expect(b.service.hasSubdecks()).toBe(false)
+  })
+})
+
 describe('other ways of writing', () => {
   it('sends an imported text file and three devices agree', async () => {
     const [a, b] = await pair()
@@ -517,8 +547,7 @@ describe('the database', () => {
   it('notes nothing while sync is not set up', () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'q', back: 'a', tags: '' })
-    const n = new Database(a.file, { readonly: true }).prepare('SELECT COUNT(*) AS n FROM sync_dirty').get() as { n: number }
-    expect(n.n).toBe(0)
+    expect(count(a.file, 'sync_dirty')).toBe(0)
   })
 })
 
@@ -572,7 +601,8 @@ describe('images', () => {
     const chart = new Uint8Array([3, 3, 3])
     const photo = new Uint8Array([4, 4, 4])
     a.media.set('chart.png', chart)
-    a.service.setDeckDashboard(deckId(a, 'Biology'), [{ id: 'img', kind: 'image', image: 'chart.png' }])
+    // a layout of the old deck dashboards, which still syncs
+    a.store.setDeckDashboard(deckId(a, 'Biology'), JSON.stringify([{ id: 'img', kind: 'image', image: 'chart.png' }]))
     b.media.set('chart.png', photo)
     const chemistry = b.service.createDeck('Chemistry')
     b.service.addCard({ deckId: chemistry.id, front: '<img src="chart.png">', back: 'photo', tags: '' })
@@ -616,6 +646,19 @@ describe('entries from other devices', () => {
     expect(reviews(b)).toBe(1)
   })
 
+  it('sets aside a deck whose uid could name a path, and does not make a document for it', async () => {
+    const [, b] = await pair()
+    const doc = new Y.Doc()
+    const deck = new Y.Map<unknown>()
+    deck.set('name', 'Evil')
+    doc.getMap('decks').set('/../../../tmp/pwn', deck)
+    await target.push('d-fine', Y.encodeStateAsUpdate(doc))
+    await settle(b)
+    expect(names(b)).not.toContain('Evil')
+    expect(b.engine.skipped()).toEqual([expect.stringMatching(/pwn/)])
+    expect([...target.docs.keys()].filter((id) => id.includes('/'))).toEqual([])
+  })
+
   it('does not let progress from a clock far ahead beat later answers', async () => {
     const [a, b] = await pair()
     const uid = uidOf(a, 'DNA')
@@ -630,6 +673,25 @@ describe('entries from other devices', () => {
     await settle(a, b)
     expect(cards(b)[0]).toMatchObject({ kind: 'review', reps: 1 })
     expect(b.service.getCard(cardId(b, 'DNA')).suspended).toBe(false)
+  })
+
+  it('sends bookmarks and taking them off, and keeps them when a device that does not know them sends progress', async () => {
+    const [a, b] = await pair()
+    now += MIN
+    a.service.setBookmarked([cardId(a, 'DNA')], true)
+    await settle(a, b)
+    expect(b.service.getCard(cardId(b, 'DNA')).bookmarked).toBe(true)
+
+    now += MIN
+    const older = { state: JSON.stringify({ kind: 'new', position: 0 }), due: now, reps: 0, lastReview: null, suspended: true, resetAfter: null, at: now }
+    inject((doc) => doc.getMap('progress').set(`${uidOf(a, 'DNA')}/x`, older))
+    await settle(a, b)
+    expect(b.service.getCard(cardId(b, 'DNA'))).toMatchObject({ suspended: true, bookmarked: true })
+
+    now += MIN
+    b.service.setBookmarked([cardId(b, 'DNA')], false)
+    await settle(a, b)
+    expect(a.service.getCard(cardId(a, 'DNA')).bookmarked).toBe(false)
   })
 })
 

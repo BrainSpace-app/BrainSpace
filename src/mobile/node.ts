@@ -36,6 +36,15 @@ export const mkdtempSync = unavailable('mkdtempSync')
 export const readFileSync = unavailable('readFileSync')
 export const writeFileSync = unavailable('writeFileSync')
 export const rmSync = unavailable('rmSync')
+// node:async_hooks; main/pluginEvents.ts names the plug-in that caused a change, and there are no plug-ins here
+export class AsyncLocalStorage<T> {
+  getStore(): T | undefined {
+    return undefined
+  }
+  run<R>(_store: T, work: () => R): R {
+    return work()
+  }
+}
 // node:module; main/sqlite.ts makes its `require` when it loads, and only uses it to open a database file
 export const createRequire = (_url: string) => unavailable('require')
 // node:os

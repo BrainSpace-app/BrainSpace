@@ -166,6 +166,22 @@ it('shows formulas set, and their source around the caret', async () => {
   expect(shown()[0]).toContain('costs $5 and $10.')
   await caret(view, 10)
   expect(shown()[0]).toContain('$E = mc^2$')
+  expect(host.querySelectorAll('[data-math]')).toHaveLength(1)
+  await caret(view, view.state.doc.length - 3)
+  expect(shown().join('\n')).toContain('\\int x')
+  expect(host.querySelectorAll('[data-math]')).toHaveLength(2)
+})
+
+it('keeps an image in view while its source is edited', async () => {
+  function Editor() {
+    return <MarkdownEditor text={'![a](pic.png)'} onChange={changed} onBlur={blurred} imageSrc={() => 'http://media/notes/pic.png'} />
+  }
+  act(() => root.render(<Editor />))
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  expect(shown()).toEqual([''])
+  await caret(view, 3)
+  expect(shown()).toEqual(['![a](pic.png)'])
+  expect(host.querySelectorAll('img[alt="a"]')).toHaveLength(1)
 })
 
 it('loads images only from where the note says they may', () => {
@@ -175,4 +191,77 @@ it('loads images only from where the note says they may', () => {
   }
   act(() => root.render(<Editor />))
   expect([...host.querySelectorAll('img[alt]')].map((image) => image.getAttribute('src'))).toEqual(['http://media/notes/pic.png'])
+})
+
+it('highlights ==text== and shows its marks around the caret', async () => {
+  const view = show('a ==marked **word**== here')
+  expect(shown()).toEqual(['a marked word here'])
+  expect(host.querySelector('[class*="highlight"]')?.textContent).toBe('marked word')
+  await caret(view, 5)
+  expect(shown()).toEqual(['a ==marked word== here'])
+})
+
+it('pairs backticks and brackets as they are typed', async () => {
+  const view = show('')
+  await caret(view, 0)
+  type(view, '`')
+  expect(view.state.doc.toString()).toBe('``')
+  type(view, 'x')
+  type(view, '`')
+  expect(view.state.doc.toString()).toBe('`x`')
+  expect(view.state.selection.main.head).toBe(3)
+  type(view, ' ')
+  type(view, '(')
+  expect(view.state.doc.toString()).toBe('`x` ()')
+})
+
+it('starts a code block from three backticks', async () => {
+  const view = show('')
+  await caret(view, 0)
+  type(view, '`')
+  type(view, '`')
+  type(view, '`')
+  expect(view.state.doc.toString()).toBe('```')
+  expect(view.state.selection.main.head).toBe(3)
+})
+
+it('shows callouts as boxes with their type as title', async () => {
+  const view = show('> [!warning]\n> Mind the gap\n\n> [!tip] Short way\n> Take the bridge')
+  await act(async () => {})
+  expect(shown()).toEqual(['Warning', 'Mind the gap', '', 'Short way', 'Take the bridge'])
+  expect([...host.querySelectorAll('[data-tone]')].map((line) => line.getAttribute('data-tone'))).toEqual(['hard', 'hard', 'good', 'good'])
+  expect(host.querySelectorAll('svg')).toHaveLength(2)
+  await caret(view, 3)
+  expect(shown()[0]).toBe('> [!warning]')
+})
+
+
+it('does not take runs of three = for highlight marks', () => {
+  show('===foo=== and x===y and a===b')
+  expect(host.querySelector('[class*="highlight"]')).toBeNull()
+})
+
+
+it('closes a code block with three backticks', async () => {
+  const view = show('```\ncode\n')
+  await caret(view, view.state.doc.length)
+  type(view, '`')
+  type(view, '`')
+  type(view, '`')
+  expect(view.state.doc.toString()).toBe('```\ncode\n```')
+})
+
+
+it('takes only [!type] followed by a space or the line end as a callout', async () => {
+  show('> [!note](https://x.org)\n\n> [!note]Title\n\n> [!a*b*] odd')
+  await act(async () => {})
+  expect(host.querySelectorAll('[data-tone]')).toHaveLength(0)
+})
+
+
+it('finds callouts inside lists and quotes, and hides all spaces before the type', async () => {
+  show('- > [!warning]\n\n> > [!tip] Inner\n\n>   [!bug] Spaced')
+  await act(async () => {})
+  expect([...host.querySelectorAll('[data-tone]')].map((line) => line.getAttribute('data-tone'))).toEqual(['hard', 'good', 'again'])
+  expect(shown()[4]).toBe('Spaced')
 })

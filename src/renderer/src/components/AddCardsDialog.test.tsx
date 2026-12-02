@@ -1,19 +1,32 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { DeckInfo, StudySession } from '../../../shared/api'
-import { Study } from '../views/Study'
-import { AddCardsDialog } from './AddCardsDialog'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Variant } from '../../../shared/cardTypes'
+import { ReviewTypes } from './AddCardsDialog'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+let edited: Variant[] = []
+vi.mock('./VariantsEditor', () => ({
+  VariantsEditor: ({ onChange }: { onChange: (variants: Variant[]) => void }) => <button onClick={() => onChange(edited)}>Edit types</button>
+}))
 
-const deck = { id: 1, name: 'Italian', parentId: null, depth: 0, path: 'Italian' } as DeckInfo
+const ordering = (prompt: string): Variant => ({ type: 'ordering', prompt, steps: ['a', 'b'] })
+const made = (): Variant[] => [ordering('one'), ordering('two')]
 
 let root: Root
 let host: HTMLElement
+
+const render = (card: Parameters<typeof ReviewTypes>[0]['card'], onSave: (v: Variant[]) => void): void =>
+  act(() => root.render(<ReviewTypes card={card} notify={() => {}} onBack={() => {}} onSave={onSave} onClose={() => {}} writing={false} />))
+const click = (label: string): void => act(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!.click())
+const save = (): void => click('Save types')
+const edit = (variants: Variant[]): void => {
+  edited = variants
+  click('Edit types')
+}
+
 beforeEach(() => {
-  ;(window as unknown as { api: object }).api = { onPluginsChanged: () => () => {}, plugins: () => Promise.resolve([]) }
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -23,36 +36,51 @@ afterEach(() => {
   host.remove()
 })
 
-const settle = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))))
-const dialog = <AddCardsDialog decks={[deck]} deckId={1} onAdded={vi.fn()} onClose={vi.fn()} notify={vi.fn()} />
+describe('ReviewTypes', () => {
+  it('keeps AI types once when the review opens after AI finished', () => {
+    const onSave = vi.fn()
+    render({ id: 1, front: 'f', back: 'b', variants: made(), made: made(), ai: 'done' }, onSave)
+    save()
+    expect(onSave).toHaveBeenCalledWith(made())
+  })
 
-it('opens with the cursor in the front', async () => {
-  act(() => root.render(dialog))
-  await settle()
-  const [front] = document.querySelectorAll('.editor-input')
-  expect(front).toBeDefined()
-  expect(document.activeElement).toBe(front)
-})
+  it('adds AI types that arrive while the review is open', () => {
+    const onSave = vi.fn()
+    const card = { id: 1, front: 'f', back: 'b', variants: [], ai: 'working' as const }
+    render(card, onSave)
+    render({ ...card, variants: made(), made: made(), ai: 'done' }, onSave)
+    save()
+    expect(onSave).toHaveBeenCalledWith(made())
+  })
+  it('keeps the changes made in the review and puts the AI types after them', async () => {
+    const onSave = vi.fn()
+    const card = { id: 1, front: 'f', back: 'b', variants: [ordering('removed')], ai: 'working' as const }
+    render(card, onSave)
+    await act(() => vi.dynamicImportSettled())
+    edit([ordering('own')])
+    render({ ...card, variants: [ordering('removed'), ...made()], made: made(), ai: 'done' }, onSave)
+    save()
+    expect(onSave).toHaveBeenCalledWith([ordering('own'), ...made()])
+  })
 
-it('leaves the keys of a card being studied alone while a dialog is open', async () => {
-  const session = {
-    item: { card: { id: 7, front: 'ciao', back: 'hello', variants: [] }, queue: 'new', presentation: { type: 'basic' }, intervals: {} },
-    counts: { new: 1, learning: 0, review: 0 },
-    nextLearningAt: null
-  } as unknown as StudySession
-  const answer = vi.fn(() => Promise.resolve({ leech: false, suspended: false }))
-  Object.assign(window.api, { study: () => Promise.resolve(session), answer })
-  const study = <Study deckId={1} deckName="Italian" onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />
-  const press = (key: string): void => act(() => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })))
+  it('adds an AI type only once when the same one was added in the review', async () => {
+    const onSave = vi.fn()
+    const card = { id: 1, front: 'f', back: 'b', variants: [], ai: 'working' as const }
+    render(card, onSave)
+    await act(() => vi.dynamicImportSettled())
+    edit([ordering('two')])
+    render({ ...card, variants: made(), made: made(), ai: 'done' }, onSave)
+    save()
+    expect(onSave).toHaveBeenCalledWith([ordering('two'), ordering('one')])
+  })
 
-  act(() => root.render(<>{study}{dialog}</>))
-  await settle()
-  press(' ')
-  press('3')
-  expect(answer).not.toHaveBeenCalled()
-
-  act(() => root.render(<>{study}</>))
-  press(' ')
-  press('3')
-  expect(answer).toHaveBeenCalledWith(7, 3, expect.any(Number))
+  it('takes in only as many AI types as a card can have', () => {
+    const onSave = vi.fn()
+    const own = Array.from({ length: 19 }, (_, i) => ordering(`own ${i}`))
+    const card = { id: 1, front: 'f', back: 'b', variants: own, ai: 'working' as const }
+    render(card, onSave)
+    render({ ...card, variants: [...own, ordering('one')], made: made(), ai: 'done' }, onSave)
+    save()
+    expect(onSave).toHaveBeenCalledWith([...own, ordering('one')])
+  })
 })

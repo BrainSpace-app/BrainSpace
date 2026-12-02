@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CheckIcon, FileUpIcon, FolderUpIcon, PuzzleIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
+import { CheckIcon, FileUpIcon, FolderUpIcon, PlayIcon, PuzzleIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { CHECK_STEP_LABELS, EXTENSION_POINTS, PERMISSIONS, type InstallPreview, type InstallResult, type PluginInfo, type PluginStatus } from '../../../shared/plugins'
 import { HelpLink } from '../components/HelpLink'
 import { InstallPluginDialog } from '../components/InstallPluginDialog'
@@ -11,14 +11,20 @@ import { Switch } from '../components/shadcn/switch'
 import styles from '../css/Plugins.module.css'
 import { useRun } from '../hooks'
 import { refreshPluginInfos, usePlugins } from '../plugins/info'
+import { useRunMenuItem } from '../plugins/menuItems'
+import { isMac } from '../platform'
+import { acceleratorLabel } from '../../../shared/shortcuts'
 import { errorMessage, type Notify } from '../util'
 
 const STATUS: Record<PluginStatus, { label: string; style: string }> = {
   ok: { label: 'Working', style: styles.statusOk },
   checking: { label: 'Checking…', style: styles.statusChecking },
   failed: { label: 'Turned off: failed its check', style: styles.statusFailed },
-  disabled: { label: 'Off', style: styles.statusDisabled }
+  disabled: { label: 'Off', style: styles.statusDisabled },
+  waiting: { label: 'Waiting for another plug-in', style: styles.statusChecking }
 }
+
+const nameOf = (plugins: readonly PluginInfo[], id: string): string => plugins.find((p) => p.id === id)?.name ?? id
 
 const checkTime = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -102,6 +108,7 @@ export function Plugins({ notify }: { notify: Notify }) {
             <PluginRow
               key={plugin.id}
               plugin={plugin}
+              plugins={plugins}
               notify={notify}
               onUninstall={() => setUninstalling(plugin)}
             />
@@ -112,13 +119,14 @@ export function Plugins({ notify }: { notify: Notify }) {
       {preview && (
         <InstallPluginDialog preview={preview} notify={notify} onInstalled={setResult} onClose={() => setPreview(null)} />
       )}
-      {uninstalling && <UninstallDialog plugin={uninstalling} notify={notify} onClose={() => setUninstalling(null)} />}
+      {uninstalling && <UninstallDialog plugin={uninstalling} plugins={plugins} notify={notify} onClose={() => setUninstalling(null)} />}
     </div>
   )
 }
 
-function PluginRow({ plugin, notify, onUninstall }: { plugin: PluginInfo; notify: Notify; onUninstall: () => void }) {
+function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInfo; plugins: readonly PluginInfo[]; notify: Notify; onUninstall: () => void }) {
   const run = useRun(notify)
+  const runItem = useRunMenuItem()
   const status = STATUS[plugin.status]
   const { check } = plugin
   return (
@@ -145,6 +153,18 @@ function PluginRow({ plugin, notify, onUninstall }: { plugin: PluginInfo; notify
       </div>
 
       {plugin.description && <p className={styles.description}>{plugin.description}</p>}
+
+      {(plugin.requires.length > 0 || plugin.neededBy.length > 0) && (
+        <div className={`muted small ${styles.relations}`}>
+          {plugin.requires.length > 0 && (
+            <p>
+              Needs: {plugin.requires.map((id) => `${nameOf(plugins, id)}${plugin.waitingFor.includes(id) ? ' (waiting)' : ''}`).join(', ')}
+            </p>
+          )}
+          {plugin.waitingReason && <p>{plugin.waitingReason}</p>}
+          {plugin.neededBy.length > 0 && <p>Needed by: {plugin.neededBy.map((id) => nameOf(plugins, id)).join(', ')}</p>}
+        </div>
+      )}
 
       <div className={styles.facts}>
         <div>
@@ -173,6 +193,23 @@ function PluginRow({ plugin, notify, onUninstall }: { plugin: PluginInfo; notify
           )}
         </div>
       </div>
+
+      {plugin.menuItems.length > 0 && (
+        <div className={styles.menuItems}>
+          <h3 className={styles.factTitle}>Menu items</h3>
+          <ul className={styles.items}>
+            {plugin.menuItems.map((item) => (
+              <li key={item.id} className={styles.item}>
+                <span>{item.label}</span>
+                {item.shortcut && <kbd>{acceleratorLabel(item.shortcut, isMac)}</kbd>}
+                <Button variant="outline" size="sm" disabled={plugin.status !== 'ok'} onClick={() => runItem(plugin.id, item.id)}>
+                  <PlayIcon /> Run
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className={styles.check}>
         <div className={styles.checkHead}>
@@ -226,10 +263,11 @@ function PluginRow({ plugin, notify, onUninstall }: { plugin: PluginInfo; notify
   )
 }
 
-function UninstallDialog({ plugin, notify, onClose }: { plugin: PluginInfo; notify: Notify; onClose: () => void }) {
+function UninstallDialog({ plugin, plugins, notify, onClose }: { plugin: PluginInfo; plugins: readonly PluginInfo[]; notify: Notify; onClose: () => void }) {
   const [removeData, setRemoveData] = useState(false)
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
+  const stopping = plugin.neededBy.filter((id) => plugins.find((p) => p.id === id)?.enabled).map((id) => nameOf(plugins, id))
   const uninstall = (): void => {
     setBusy(true)
     void run(async () => {
@@ -255,6 +293,11 @@ function UninstallDialog({ plugin, notify, onClose }: { plugin: PluginInfo; noti
       <p className={styles.confirmText}>
         {plugin.name} and its parts of the app go away. Your decks and cards stay as they are.
       </p>
+      {stopping.length > 0 && (
+        <p className={styles.confirmText}>
+          {stopping.join(', ')} {stopping.length === 1 ? 'needs' : 'need'} it and will stop.
+        </p>
+      )}
       <label className={styles.dataOption}>
         <input type="checkbox" checked={removeData} onChange={(e) => setRemoveData(e.target.checked)} />
         <span>

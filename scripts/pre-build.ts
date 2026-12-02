@@ -26,5 +26,8 @@ if (process.platform === 'darwin') {
   iconset(join(root, 'resources/icon.png'), join(root, 'build/icon.iconset'))
   const deckFile = join(root, 'build/deck-file.iconset')
   iconset(join(root, 'resources/deck-file.png'), deckFile)
-  execFileSync('iconutil', ['-c', 'icns', deckFile, '-o', join(root, 'build/deck-file.icns')])
+  // only when it changed: electrobun.config.ts names this file, so `electrobun dev --watch` would see it written
+  // on every build and rebuild again and again, closing and reopening the app each time
+  const icns = join(root, 'build/deck-file.icns')
+  if (!existsSync(icns) || statSync(icns).mtimeMs < statSync(deckFile).mtimeMs) execFileSync('iconutil', ['-c', 'icns', deckFile, '-o', icns])
 }

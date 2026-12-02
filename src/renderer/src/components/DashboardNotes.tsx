@@ -1,6 +1,6 @@
+import { FileTextIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { allNotes, noteName, parentPath, type NoteFile } from '../../../shared/notes'
-import { NoteIcon } from './Icons'
 import styles from '../css/DashboardNotes.module.css'
 
 const FILTER_FROM = 12
@@ -44,7 +44,7 @@ export function DashboardNotes({ onOpen }: { onOpen: (path: string) => void }) {
             return (
               <button key={note.path} className={styles.note} onClick={() => onOpen(note.path)} title={note.path}>
                 <span className={styles.icon}>
-                  <NoteIcon />
+                  <FileTextIcon size={18} />
                 </span>
                 <span className={styles.text}>
                   <span className={styles.name}>{note.name}</span>

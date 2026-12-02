@@ -139,6 +139,23 @@ describe('card renderers', () => {
       throw new Error('bad')
     })
     register.cardRenderer((() => 42) as never)
-    expect(renderCardHtml('x', { side: 'back', cardId: 1 })).toBe('x+back')
+    expect(renderCardHtml('x', { side: 'back', cardId: 1 }).html).toBe('x+back')
+  })
+})
+
+describe('card renderers that return a promise', () => {
+  it('are skipped in the first pass and finish the chain later', async () => {
+    const register = registrationsFor('a', ['card.render'], registry)
+    register.cardRenderer((html) => `${html}1`)
+    register.cardRenderer((html) => Promise.resolve(`${html}2`))
+    register.cardRenderer((html) => `${html}3`)
+    const run = renderCardHtml('x', { side: 'front', cardId: null })
+    expect(run.html).toBe('x13')
+    expect(await run.finish!()).toBe('x123')
+  })
+
+  it('leave no finish step when every renderer is synchronous', () => {
+    registrationsFor('a', ['card.render'], registry).cardRenderer((html) => html)
+    expect(renderCardHtml('x', { side: 'front', cardId: null }).finish).toBeNull()
   })
 })

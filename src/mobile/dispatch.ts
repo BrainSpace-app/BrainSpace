@@ -29,8 +29,23 @@ export async function dispatch(handlers: Handlers, { id, channel, args }: Worker
   }
 }
 
-/** Channels that need the desktop app, by prefix or name. */
-const DESKTOP_ONLY = ['plugin:', 'mcp:', 'data:', 'notes:', 'cardTypes:', 'cards:graph', 'cards:graphMethods', 'app:checkForUpdate']
+/** Channels that need the desktop app, by prefix or name: plug-ins, the notes folder with its folders and PDFs, and the menu bar. */
+const DESKTOP_ONLY = [
+  'plugin:',
+  'mcp:',
+  'data:',
+  'notes:',
+  'pdfs:',
+  'cardTypes:',
+  'cards:graph',
+  'cards:graphMethods',
+  'decks:moveToFolder',
+  'app:checkForUpdate',
+  'app:event',
+  'app:menuSpaces',
+  'app:pluginBlocks',
+  'app:currentView'
+]
 /** Deck files and Anki packages, which the mobile app has too. */
 const MOBILE_DATA = ['data:deckFileInfo', 'data:exportDeckFile', 'data:openDeckFile', 'data:importDeckFile', 'data:importApkg']
 
