@@ -1376,7 +1376,7 @@ export function SpaceView({
         )
       }
       case 'heatmap':
-        return <Heatmap deckId={null} version={version} notify={notify} />
+        return <Heatmap deckId={allDecks.map((d) => d.id)} version={version} notify={notify} />
       case 'plugin':
         return pluginBlocks.some((b) => b.pluginId === m.pluginId && b.id === m.blockId) ? (
           <PluginBlock pluginId={m.pluginId} blockId={m.blockId} deck={null} />
