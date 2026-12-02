@@ -7,6 +7,7 @@
 //            BrainSpace-<version>-win-<arch>.zip              the app itself, to run from any folder
 //   Linux    brainspace_<debian version>_<amd64|arm64>.deb    the app in /opt/BrainSpace, started as `brainspace`
 //            BrainSpace-<version>-linux-<arch>.AppImage       the app in one file (needs appimagetool)
+//            BrainSpace-<version>-linux-<arch>.AppImage.zsync for AppImageUpdate (not for a prerelease)
 //
 // Electrobun's own Linux installer (a .tar.gz with a self-extracting `installer`) and its update files
 // (.tar.zst, update.json; the app has no release.baseUrl, so nothing updates from them) are not release packages.
@@ -22,6 +23,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, re
 import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { zipSync } from 'fflate'
+import { appImageUpdateInformation } from './lib/appimage.mjs'
 import { extractTarZst } from './lib/archive.mjs'
 import { debianText, debianVersion } from './lib/debian.mjs'
 
@@ -56,7 +58,8 @@ function unpackApp() {
   return join(dir, entries[0])
 }
 
-const run = (cmd, args, env = {}) => execFileSync(cmd, args, { stdio: 'inherit', env: { ...process.env, ...env } })
+const run = (cmd, args, env = {}, cwd = undefined) =>
+  execFileSync(cmd, args, { stdio: 'inherit', cwd, env: { ...process.env, ...env } })
 
 function walk(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -153,12 +156,20 @@ function appImage(app) {
   copyFileSync(join(root, 'resources/icon.png'), join(appDir, '.DirIcon'))
   normalizeModes(appDir)
   const out = join(release, name('.AppImage'))
-  // APPIMAGE_EXTRACT_AND_RUN: appimagetool is an AppImage itself, and CI runners have no FUSE
-  run(tool, ['--no-appstream', appDir, out], {
-    ARCH: { x64: 'x86_64', arm64: 'aarch64' }[arch],
-    APPIMAGE_EXTRACT_AND_RUN: '1'
-  })
-  return out
+  const updateInformation = appImageUpdateInformation(version, arch)
+  const update = updateInformation ? ['--updateinformation', updateInformation] : []
+  // APPIMAGE_EXTRACT_AND_RUN: appimagetool is an AppImage itself, and CI runners have no FUSE. It writes the .zsync
+  // file into the current folder, hence release/.
+  run(
+    tool,
+    ['--no-appstream', ...update, appDir, out],
+    { ARCH: { x64: 'x86_64', arm64: 'aarch64' }[arch], APPIMAGE_EXTRACT_AND_RUN: '1' },
+    release
+  )
+  if (!updateInformation) return [out]
+  const zsync = `${out}.zsync`
+  if (!existsSync(zsync)) throw new Error(`appimagetool wrote no ${relative(root, zsync)}`)
+  return [out, zsync]
 }
 
 function zip(app) {
@@ -183,6 +194,6 @@ if (os === 'macos') {
   const app = unpackApp()
   made.push(deb(app))
   if (values['no-appimage']) console.log('AppImage skipped (--no-appimage)')
-  else made.push(appImage(app))
+  else made.push(...appImage(app))
 }
 for (const file of made) console.log(`${relative(root, file)}  ${(statSync(file).size / 1e6).toFixed(1)} MB`)
