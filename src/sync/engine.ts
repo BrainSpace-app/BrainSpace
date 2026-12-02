@@ -2,7 +2,7 @@ import * as Y from 'yjs'
 import type { Store } from '../main/db'
 import { imageRefs, renameMediaRefs } from '../shared/cardHtml'
 import { parseCardState } from '../shared/scheduler'
-import { isDeckUid } from '../shared/syncId'
+import { isDeckUid, isSyncId } from '../shared/syncId'
 import { SyncRows, type CardRow, type DeckRow, type DirtyKind, type ReviewRow } from './rows'
 import { sha256, type Pulled, type SyncMedia, type SyncTransport } from './transport'
 
@@ -486,6 +486,7 @@ export class SyncEngine {
 
     this.transact(LOCAL, () => {
       const listed = this.user.getMap('docs')
+      for (const id of [...listed.keys()]) if (!isSyncId(id)) listed.delete(id)
       for (const root of tree.roots()) if (!listed.has(deckDocId(root.uid))) listed.set(deckDocId(root.uid), 1)
       const deckDocs = this.deckDocs()
       /** Takes the deck or card out of every document but `keep`; whether it was in another one. */

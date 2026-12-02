@@ -577,6 +577,9 @@ describe('the database', () => {
     await settle(again, b)
     expect(names(b)).toEqual(['Default', 'Imported', 'Imported::Chapter'])
     expect(cards(b, 'Imported::Chapter').map((c) => c.front)).toEqual(['q'])
+    const user = new Y.Doc()
+    for (const update of target.docs.get('user')!) Y.applyUpdate(user, update)
+    expect([...user.getMap('docs').keys()].filter((id) => id.includes('/'))).toEqual([])
   })
 
   it('notes nothing while sync is not set up', () => {
