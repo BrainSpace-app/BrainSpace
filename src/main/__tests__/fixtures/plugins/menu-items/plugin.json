@@ -1,0 +1,11 @@
+{
+  "id": "menu-items",
+  "name": "Menu items",
+  "version": "1.0.0",
+  "ui": "ui/module.js",
+  "menuItems": [
+    { "id": "talk", "label": "Talk", "shortcut": "CommandOrControl+Shift+T" },
+    { "id": "plain", "label": "Plain" },
+    { "id": "taken", "label": "Taken", "shortcut": "Ctrl+N" }
+  ]
+}

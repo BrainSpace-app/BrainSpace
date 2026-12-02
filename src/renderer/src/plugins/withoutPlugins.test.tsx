@@ -42,6 +42,7 @@ const card: CardRecord = {
   deckName: 'Biology',
   tags: '',
   suspended: false,
+  bookmarked: false,
   kind: 'new',
   due: 0,
   reps: 0,
@@ -63,8 +64,19 @@ const info = (extendsPoints: ExtensionPoint[]): PluginInfo => ({
   mcpTools: [],
   importFormats: [],
   exportFormats: [],
+  cardTypes: [],
+  syncTargets: [],
+  graphViews: [],
+  statsBlocks: [],
   hasUi: true,
-  hasBackend: true
+  hasBackend: true,
+  requires: [],
+  exports: [],
+  waitingFor: [],
+  waitingReason: null,
+  neededBy: [],
+  menuItems: [],
+  themes: []
 })
 
 const answers: Record<string, unknown> = {
@@ -76,7 +88,8 @@ const answers: Record<string, unknown> = {
   fsrsFit: { enabled: false, last: null },
   mcpStatus: { enabled: false, running: false, port: 1, url: '', error: null, token: '' },
   notesFolder: '/notes',
-  checkForUpdate: null
+  checkForUpdate: null,
+  appInfo: { version: '1.0.0', commit: null }
 }
 
 let host: HTMLElement

@@ -6,6 +6,8 @@ interface Props {
   pluginId: string
   /** What shows in place of a part that threw: a small box saying so, or nothing (an icon, a button). */
   fallback?: 'box' | 'none'
+  /** Called when the part threw, e.g. to show something else in its place. */
+  onFail?: () => void
   children: ReactNode
 }
 
@@ -19,6 +21,7 @@ export class PluginBoundary extends Component<Props, { failed: boolean }> {
 
   componentDidCatch(error: unknown, _info: ErrorInfo): void {
     reportPartError(this.props.pluginId, error)
+    this.props.onFail?.()
   }
 
   render(): ReactNode {
@@ -33,8 +36,20 @@ export class PluginBoundary extends Component<Props, { failed: boolean }> {
 }
 
 /** Shows what a plug-in's `render` function makes, as a component of its own, so its hooks work. */
-export function PluginView<P extends object>({ pluginId, render, props, fallback = 'box' }: { pluginId: string; render: (props: P) => ReactNode; props: P; fallback?: 'box' | 'none' }) {
-  return <PluginBoundary pluginId={pluginId} fallback={fallback}>{createElement(render as ComponentType<P>, props)}</PluginBoundary>
+export function PluginView<P extends object>({
+  pluginId,
+  render,
+  props,
+  fallback = 'box',
+  onFail
+}: {
+  pluginId: string
+  render: (props: P) => ReactNode
+  props: P
+  fallback?: 'box' | 'none'
+  onFail?: () => void
+}) {
+  return <PluginBoundary pluginId={pluginId} fallback={fallback} onFail={onFail}>{createElement(render as ComponentType<P>, props)}</PluginBoundary>
 }
 
 /** An icon (or other small node) a plug-in gave, which must not break its surroundings. */

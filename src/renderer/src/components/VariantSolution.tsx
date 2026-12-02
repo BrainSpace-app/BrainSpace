@@ -88,5 +88,7 @@ export function VariantSolution({ variant, front, back }: { variant: Variant; fr
           <CardContent content={front} side="back" />
         </div>
       )
+    case 'plugin':
+      return null
   }
 }

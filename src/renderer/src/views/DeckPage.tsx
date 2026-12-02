@@ -2,6 +2,7 @@ import { NetworkIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { CardList } from '../components/Cards'
+import { BookmarkFilter } from '../components/Bookmark'
 import { CountChips } from '../components/CountChips'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
 import { PlusIcon, ShareIcon, StudyIcon } from '../components/Icons'
@@ -107,6 +108,7 @@ export function DeckPage({
           <h2>Cards</h2>
           <div className="section-extra">
             <span className="muted">{query ? `${count.count.toLocaleString()}${count.more ? '+' : ''}` : deck.total.toLocaleString()}</span>
+            <BookmarkFilter query={query} onChange={setQuery} />
             <input type="search" placeholder="Filter front, back or tags" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
         </div>

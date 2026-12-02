@@ -98,7 +98,7 @@ Cards:
 ## `progress.json`
 
 Only there when the sharer included their learning progress. It lists the cards they studied (or suspended); new
-cards have no entry:
+cards have no entry. A learner's bookmarks are their own and are never written to the file, with or without progress:
 
 ```json
 {

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
@@ -12,6 +12,7 @@ import { SpaceIcon } from './components/SpaceIcon'
 import { SpaceIconsContext } from './spaceIcons'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
+import { FolderRoomsContext, useLoadedFolderRooms } from './folderRooms'
 import { useRun } from './hooks'
 import { listenForShortcuts, listenForUndo } from './windowShortcuts'
 import { dropUndo, latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
@@ -29,7 +30,7 @@ import { DeckPage } from './views/DeckPage'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { NetworkIcon } from 'lucide-react'
-import { HomeIcon, NoteIcon, StudyIcon } from './components/Icons'
+import { HomeIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
@@ -43,16 +44,19 @@ import { Study } from './views/Study'
 import { Help } from './views/Help'
 import { Note } from './views/Note'
 import { isWithin, movedPath, noteName } from '../../shared/notes'
+import { notesChangedElsewhere } from './noteSession'
+import { runMenuItem, shortcutsOf } from './plugins/menuItems'
+import { usePlugins } from './plugins/info'
 import { pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
 import { Spinner } from './components/shadcn/spinner'
-import { errorMessage, type Notify } from './util'
+import { errorMessage, tellPlugins, type Notify } from './util'
 import { useContributions } from './plugins/registry'
-import { PluginHostProvider, type HostBase } from './plugins/host'
+import { PluginHostProvider, toPluginHost, type HostBase } from './plugins/host'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
-import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginPageTitle, type OpenPanel } from './plugins/slots'
+import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageTitle, type OpenPanel } from './plugins/slots'
 
 const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
 
@@ -106,6 +110,11 @@ export function App() {
     setFavorites((now) => (on ? [...now.filter((p) => p !== path), path] : now.filter((p) => p !== path)))
   const shownFavorites = favorites.filter((path) => spaceFolders.has(path))
   // all spaces in the menu bar's Spaces menu, the favorites marked
+  // the plug-in blocks a space can show, for an assistant that asks through MCP
+  const blocksKey = JSON.stringify(usePluginBlocks())
+  useEffect(() => {
+    void window.api.setPluginBlocks(JSON.parse(blocksKey) as { pluginId: string; id: string; title: string }[]).catch(() => {})
+  }, [blocksKey])
   const menuSpaces = JSON.stringify([...spaceFolders].sort().map((path) => [path, shownFavorites.includes(path)]))
   useEffect(() => {
     const list = JSON.parse(menuSpaces) as [string, boolean][]
@@ -148,7 +157,21 @@ export function App() {
   // pages visited, for back and forward
   const [history, setHistory] = useState<{ stack: Route[]; at: number }>({ stack: [{ page: 'deck', id: null }], at: 0 })
   const route = history.stack[history.at]
+  // what the window shows, for an assistant that asks through MCP where the user is
+  const viewKey = JSON.stringify(
+    route.page === 'deck' || route.page === 'study' || route.page === 'graph'
+      ? { kind: route.page, deckId: route.id }
+      : route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder'
+        ? { kind: spaceFolders.has(route.path) ? 'space' : 'folder', path: route.path, ...(route.page === 'folder' ? {} : { doing: route.page === 'studyFolder' ? 'studying' : 'card graph' }) }
+        : route.page === 'note'
+          ? { kind: 'note', path: route.path }
+          : { kind: route.page }
+  )
+  useEffect(() => {
+    void window.api.setCurrentView(JSON.parse(viewKey) as { kind: string }).catch(() => {})
+  }, [viewKey])
   const [decks, setDecks] = useState<DeckInfo[]>([])
+  const folderRooms = useLoadedFolderRooms(decks)
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
@@ -203,12 +226,15 @@ export function App() {
 
   useEffect(() => startPluginLoader(), [])
 
-  // an AI assistant changed cards through MCP: show it (a burst of changes reloads once)
+  // an AI assistant changed cards through MCP, or a plug-in changed notes: show it (a burst of changes reloads once)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const off = window.api.onDataChanged(() => {
       clearTimeout(timer)
-      timer = setTimeout(() => reloadSettings().then(reload).catch(() => {}), 300)
+      timer = setTimeout(() => {
+        reloadSettings().then(reload).catch(() => {})
+        notesChangedElsewhere()
+      }, 300)
     })
     return () => {
       clearTimeout(timer)
@@ -231,6 +257,7 @@ export function App() {
         tokens.length && tokens.length === changes.length
           ? async () => {
               for (const token of [...tokens].reverse()) await window.api.undoChange(token)
+              await reloadSettings()
               await reload()
             }
           : undefined
@@ -253,6 +280,18 @@ export function App() {
     if (routeId !== null && decks.length > 0 && !decks.some((d) => d.id === routeId)) go({ page: 'deck', id: null })
   }, [decks, routeId])
 
+  const openedDeck = route.page === 'deck' ? route.id : undefined
+  useEffect(() => {
+    if (openedDeck !== undefined) tellPlugins('deck.opened', { deckId: openedDeck })
+  }, [openedDeck])
+
+  const openedFolder = route.page === 'folder' ? route.path : undefined
+  useEffect(() => {
+    if (openedFolder !== undefined) tellPlugins('folder.opened', { path: openedFolder, space: spaceFolders.has(openedFolder) })
+    // the answer is the one when it opened; spaces changing later is not another opening
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openedFolder])
+
   const go = (next: Route): void =>
     setHistory(({ stack, at }) => {
       if (JSON.stringify(stack[at]) === JSON.stringify(next)) return { stack, at }
@@ -264,6 +303,13 @@ export function App() {
   const open = (id: number | null): void => go({ page: 'deck', id })
   const openHelp = (to: string): void => setHelpAt(to)
   const toggleSidebar = (): void => setAppearance({ sidebarHidden: !appearance.sidebarHidden })
+
+  const studying = route.page === 'study' || route.page === 'studyFolder'
+  // a layout effect, so the sidebar shows before its own effects (focusing the search) run
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-studying', studying)
+    return () => document.documentElement.removeAttribute('data-studying')
+  }, [studying])
 
   // the mouse's back and forward buttons move through the history (⌘[ and ⌘] are in the Go menu)
   useEffect(() => {
@@ -292,7 +338,12 @@ export function App() {
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
     const current = 'id' in route ? route.id : null
+    const leaveStudy = (): void => {
+      if (route.page === 'study') open(route.id)
+      if (route.page === 'studyFolder') openFolder(route.path)
+    }
     const showSidebar = (): void => {
+      leaveStudy()
       if (appearance.sidebarHidden) setAppearance({ sidebarHidden: false })
     }
     const actions: Record<MenuCommand, () => void> = {
@@ -319,7 +370,7 @@ export function App() {
       },
       backup: () => void run(() => backup(notify)),
       settings: () => openSettings(),
-      toggleSidebar,
+      toggleSidebar: studying ? showSidebar : toggleSidebar,
       allDecks: () => open(null),
       allSpaces: () => go({ page: 'spaces' }),
       back: () => step(-1),
@@ -344,11 +395,20 @@ export function App() {
     return window.api.onDeckFileOpened(open)
   }, [run, ankiImported])
 
+  // the menu items of plug-ins: chosen in the application menu (macOS, Windows), by their shortcut (Linux), or in the plug-in manager
+  const pluginShortcuts = useRef<ReturnType<typeof shortcutsOf>>([])
+  pluginShortcuts.current = shortcutsOf(usePlugins())
+  const runPluginItem = useRef<(pluginId: string, itemId: string) => void>(() => {})
+  useEffect(() => window.api.onPluginMenuItem(({ pluginId, itemId }) => runPluginItem.current(pluginId, itemId)), [])
+
   // off the Mac the window catches some shortcuts itself: on Linux, which has no application menu, the menu's, and
   // on both Linux and Windows the system's own (full screen, quit and close on Linux); see shared/shortcuts.ts
   useEffect(() => {
     if (platform === 'darwin') return
-    return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command))
+    return listenForShortcuts(window, platform, (action) => void window.api.windowAction(action), (command) => onMenu.current(command), {
+      shortcuts: () => pluginShortcuts.current,
+      run: (pluginId, itemId) => runPluginItem.current(pluginId, itemId)
+    })
   }, [])
 
   // the undo shortcut, set in the settings, takes back the newest change outside text fields (see undo.ts)
@@ -465,6 +525,8 @@ export function App() {
     windowControls: hasOwnTitleBar && panel ? <WindowControls /> : undefined
   }
 
+  runPluginItem.current = (pluginId, itemId) => runMenuItem(pluginId, itemId, toPluginHost(pluginHost, pluginId), notify)
+
   const pluginPage = usePluginPageTitle(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
   // where the page is: All decks › parent decks › the deck (› Study)
@@ -485,10 +547,7 @@ export function App() {
   else if (route.page === 'spaces') crumbs.push({ label: 'Spaces', icon: <SquareDashedMousePointer size={16} /> })
   else if (route.page === 'note' || route.page === 'pdf' || route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder') {
     const parts = route.path.split('/')
-    crumbs.push(
-      { label: 'Notes', icon: <NoteIcon /> },
-      ...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder')
-    )
+    crumbs.push(...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
     if (route.page === 'note') crumbs.push({ label: noteName(parts.at(-1)!) })
     if (route.page === 'pdf') crumbs.push({ label: pdfName(parts.at(-1)!) })
     if (route.page === 'studyFolder') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
@@ -581,6 +640,7 @@ export function App() {
         key={deck.id}
         deckId={deck.id}
         deckName={deck.name}
+        decks={decks}
         onDone={() => open(deck.id)}
         onChanged={() => void reload()}
         notify={notify}
@@ -593,8 +653,10 @@ export function App() {
     content = (
       <Study
         key={path}
+        folder={path}
         deckId={ids.filter((id) => deckOf(id))}
         deckName={noteName(path.split('/').at(-1)!)}
+        decks={decks}
         onDone={() => openFolder(path)}
         onChanged={() => void reload()}
         notify={notify}
@@ -670,6 +732,7 @@ export function App() {
   return (
     // the "?" links (HelpLink) open the help from anywhere, dialogs included
     <HelpContext.Provider value={openHelp}>
+      <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
       <PluginHostProvider base={pluginHost}>
       <div className="shell">
@@ -729,7 +792,7 @@ export function App() {
               canForward={history.at < history.stack.length - 1}
               onBack={() => step(-1)}
               onForward={() => step(1)}
-              onToggleSidebar={toggleSidebar}
+              onToggleSidebar={studying ? undefined : toggleSidebar}
               sidebarHidden={appearance.sidebarHidden}
               showWindowControls={!panel}
               actions={
@@ -868,6 +931,7 @@ export function App() {
       </div>
       </PluginHostProvider>
       </SpaceIconsContext.Provider>
+      </FolderRoomsContext.Provider>
     </HelpContext.Provider>
   )
 }

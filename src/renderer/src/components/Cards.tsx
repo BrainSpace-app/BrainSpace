@@ -1,4 +1,5 @@
 import tagStyles from '../css/TagInput.module.css'
+import styles from '../css/Cards.module.css'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { TagChip, TagInput, TagList } from './TagInput'
 import { parseTags } from '../tags'
@@ -17,9 +18,12 @@ import type { VariantsEditor as Editor } from './VariantsEditor'
 import { CardTypeIcon, TYPE_HINTS } from './CardTypeIcon'
 import { TYPE_LABELS, variantSummary, type Variant } from '../../../shared/cardTypes'
 import { useCardTypeSettings } from './CardTypeSettings'
-import { ChevronRightIcon } from 'lucide-react'
+import { Bookmark, ChevronRightIcon } from 'lucide-react'
+import bookmarkStyles from '../css/Bookmarks.module.css'
+import { BookmarkMark } from './Bookmark'
 import typeStyles from '../css/CardTypes.module.css'
 import { DialogButtons, IconButton } from './ui'
+import { Checkbox } from './shadcn/checkbox'
 import { usePluginCardMenu } from '../plugins/slots'
 
 const PAGE = 200
@@ -96,12 +100,14 @@ export function CardList({
   }
 
   /** Changes cards; the toast offers to undo it. */
-  const act = (ids: number[], action: 'suspend' | 'unsuspend' | 'reset' | 'delete'): void => {
+  const act = (ids: number[], action: 'suspend' | 'unsuspend' | 'bookmark' | 'unbookmark' | 'reset' | 'delete'): void => {
     if (ids.length === 0) return
     const what = ids.length === 1 ? 'Card' : plural(ids.length, 'card')
     const change = {
       suspend: [() => window.api.setSuspended(ids, true), 'suspended'],
       unsuspend: [() => window.api.setSuspended(ids, false), 'unsuspended'],
+      bookmark: [() => window.api.setBookmarked(ids, true), 'bookmarked'],
+      unbookmark: [() => window.api.setBookmarked(ids, false), 'no longer bookmarked'],
       reset: [() => window.api.resetCards(ids), 'reset to new'],
       delete: [() => window.api.deleteCards(ids), 'deleted']
     } as const
@@ -176,6 +182,8 @@ export function CardList({
             ...pluginCardMenu(card)
           ] as MenuItem[])
         : []),
+      ...(group.some((c) => !c.bookmarked) ? [[`Bookmark${n}`, () => act(ids, 'bookmark')] as MenuItem] : []),
+      ...(group.some((c) => c.bookmarked) ? [[`Remove bookmark${n === '' ? '' : ` from${n}`}`, () => act(ids, 'unbookmark')] as MenuItem] : []),
       ...(group.some((c) => !c.suspended) ? [[`Suspend${n}`, () => act(ids, 'suspend')] as MenuItem] : []),
       ...(group.some((c) => c.suspended) ? [[`Unsuspend${n}`, () => act(ids, 'unsuspend')] as MenuItem] : []),
       [`Move${n} to deck…`, () => setMoving(ids)],
@@ -195,6 +203,16 @@ export function CardList({
             <div className="bulk-bar">
               <b>{plural(chosen.length, 'card')} selected</b>
               <span className="spacer" />
+              {chosen.some((c) => !c.bookmarked) && (
+                <button className="with-icon" onClick={() => act(chosen.map((c) => c.id), 'bookmark')}>
+                  <Bookmark /> Bookmark
+                </button>
+              )}
+              {chosen.some((c) => c.bookmarked) && (
+                <button className="with-icon" onClick={() => act(chosen.map((c) => c.id), 'unbookmark')}>
+                  <Bookmark /> Remove bookmark
+                </button>
+              )}
               {chosen.some((c) => !c.suspended) && (
                 <button className="with-icon" onClick={() => act(chosen.map((c) => c.id), 'suspend')}>
                   <PauseIcon /> Suspend
@@ -234,14 +252,11 @@ export function CardList({
             <thead>
               <tr>
                 <th className="col-check">
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    aria-label={allChosen ? 'Select no cards' : 'Select all cards'}
                     title={allChosen ? 'Select none' : 'Select all'}
-                    checked={allChosen}
-                    ref={(box) => {
-                      if (box) box.indeterminate = chosen.length > 0 && !allChosen
-                    }}
-                    onChange={() => setSelected(allChosen ? new Set() : new Set(cards.map((c) => c.id)))}
+                    checked={allChosen ? true : chosen.length > 0 ? 'indeterminate' : false}
+                    onCheckedChange={() => setSelected(allChosen ? new Set() : new Set(cards.map((c) => c.id)))}
                   />
                 </th>
                 <th className="col-num">#</th>
@@ -271,15 +286,18 @@ export function CardList({
                     className="col-check"
                     onClick={(e) => {
                       e.stopPropagation()
-                      // the checkbox itself does not change: `select` decides, with Shift for ranges
-                      e.preventDefault()
                       select(i, e, true)
                     }}
                   >
-                    <input type="checkbox" checked={selected.has(c.id)} readOnly />
+                    <Checkbox aria-label={`Select card ${i + 1}`} checked={selected.has(c.id)} />
                   </td>
                   <td className="col-num">{i + 1}</td>
-                  <td>{previewText(c.front)}</td>
+                  <td>
+                    {c.bookmarked && <BookmarkMark className={bookmarkStyles.inline} />}
+                    <button type="button" className={styles.openCard}>
+                      {previewText(c.front)}
+                    </button>
+                  </td>
                   <td>{previewText(c.back)}</td>
                   <td className="col-tags"><TagList tags={c.tags} onTag={onTag} /></td>
                   {showTypes && (
@@ -296,6 +314,13 @@ export function CardList({
                   </td>
                   <td className="col-actions">
                     <div className="row-buttons">
+                      <IconButton
+                        small
+                        className={c.bookmarked ? bookmarkStyles.on : ''}
+                        icon={<Bookmark />}
+                        title={c.bookmarked ? 'Remove bookmark' : 'Bookmark'}
+                        onClick={() => act([c.id], c.bookmarked ? 'unbookmark' : 'bookmark')}
+                      />
                       {c.suspended ? (
                         <IconButton small icon={<PlayIcon />} title="Unsuspend" onClick={() => act([c.id], 'unsuspend')} />
                       ) : (
@@ -411,7 +436,13 @@ export function CardViewer({
     if (index + by >= cards.length - 1) onNeedMore?.()
   }
 
-  // ← → step through the cards, E edits; not while editing or typing
+  const toggleBookmark = (): void => {
+    if (!card) return
+    const message = card.bookmarked ? 'Bookmark removed' : 'Card bookmarked'
+    void run(() => changeCards(() => window.api.setBookmarked([card.id], !card.bookmarked), message, notify, onChanged))
+  }
+
+  // ← → step through the cards, E edits, M bookmarks; not while editing or typing
   useEffect(() => {
     if (editing) return
     const onKey = (e: KeyboardEvent): void => {
@@ -420,6 +451,7 @@ export function CardViewer({
       if (e.key === 'ArrowLeft') go(-1)
       else if (e.key === 'ArrowRight') go(1)
       else if (e.key.toLowerCase() === 'e') setEditing(true)
+      else if (e.key.toLowerCase() === 'm') toggleBookmark()
       else return
       e.preventDefault()
     }
@@ -461,6 +493,13 @@ export function CardViewer({
                 <IconButton small className="step" icon={<ChevronIcon />} title="Next card (→)" disabled={index >= cards.length - 1} onClick={() => go(1)} />
               </>
             )}
+            <IconButton
+              small
+              className={card.bookmarked ? bookmarkStyles.on : ''}
+              icon={<Bookmark />}
+              title={card.bookmarked ? 'Remove the bookmark (M)' : 'Bookmark this card (M)'}
+              onClick={toggleBookmark}
+            />
             <RowMenu
               items={[
                 ...pluginCardMenu(card),
@@ -534,6 +573,8 @@ function CardForm({
   const [tags, setTags] = useState(card.tags)
   const [deckId, setDeckId] = useState(card.deckId)
   const [variants, setVariants] = useState(card.variants)
+  const [bookmarked, setBookmarked] = useState(card.bookmarked)
+  useEffect(() => setBookmarked(card.bookmarked), [card.bookmarked])
   const [cardTypes] = useCardTypeSettings()
   const run = useRun(notify)
   // against what the form started with, not the card prop, which a reload can replace while the form is open
@@ -567,6 +608,16 @@ function CardForm({
       <div className="row-actions form-actions">
         <button className="danger" onClick={() => onUndoable(() => window.api.deleteCards([card.id]), 'Card deleted')}>
           Delete
+        </button>
+        <button
+          className={`with-icon ${bookmarked ? bookmarkStyles.on : ''}`}
+          title="Mark the card to find it again; it is saved at once"
+          onClick={() => {
+            setBookmarked(!bookmarked)
+            return onUndoable(() => window.api.setBookmarked([card.id], !bookmarked), bookmarked ? 'Bookmark removed' : 'Card bookmarked')
+          }}
+        >
+          <Bookmark /> {bookmarked ? 'Remove bookmark' : 'Bookmark'}
         </button>
         {card.kind !== 'new' && (
           <button title="Make the card new again" onClick={() => onUndoable(() => window.api.resetCards([card.id]), 'Progress reset')}>
@@ -642,11 +693,12 @@ function TypePreview({ card }: { card: CardRecord }) {
     setChecked(false)
     setRound((r) => r + 1)
   }
-  const variant = shown === null ? null : card.variants[shown]
+  const picked = shown === null ? null : card.variants[shown]
+  const variant = picked?.type === 'plugin' ? null : picked
   return (
     <div className={typeStyles.preview}>
       <div className={typeStyles.previewButtons} role="group" aria-label="Show the card as">
-        {card.variants.map((v, i) => (
+        {card.variants.map((v, i) => v.type !== 'plugin' && (
           <button
             key={i}
             type="button"

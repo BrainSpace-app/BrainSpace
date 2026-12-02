@@ -136,6 +136,24 @@ describe('listenForScrolling', () => {
     expect(scroll.mock.calls).toEqual([[main, 'y', 53]])
   })
 
+  it('reads the styles once for the wheel events of one gesture, and again for another element', () => {
+    listen()
+    const main = box('overflow-y: auto', { scrollHeight: 400 })
+    const row = box('', {}, main)
+    const other = box('', {}, main)
+    const styles = vi.spyOn(window, 'getComputedStyle')
+    roll(row, { deltaY: 10 })
+    const first = styles.mock.calls.length
+    expect(first).toBeGreaterThan(0)
+    roll(row, { deltaY: 10 })
+    roll(row, { deltaY: -10 })
+    expect(styles.mock.calls.length).toBe(first)
+    expect(scroll).toHaveBeenCalledTimes(2)
+    roll(other, { deltaY: 10 })
+    expect(styles.mock.calls.length).toBeGreaterThan(first)
+    styles.mockRestore()
+  })
+
   it('cancels the scroll even where nothing can scroll', () => {
     listen()
     expect(roll(box(''), { deltaY: 53 }).defaultPrevented).toBe(true)

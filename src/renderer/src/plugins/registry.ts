@@ -2,16 +2,21 @@ import { useSyncExternalStore } from 'react'
 import type { ExtensionPoint } from '../../../shared/plugins'
 import type {
   PluginCardMenuItem,
+  PluginCardType,
   PluginCardRenderer,
   PluginDashboardBlock,
   PluginDeckAction,
   PluginDeckMenuItem,
   PluginEditorTool,
+  PluginGraphView,
+  PluginMenuItemHandler,
   PluginNav,
+  PluginNoteTool,
   PluginPage,
   PluginPanel,
   PluginRegistrations,
-  PluginSettingsSection
+  PluginSettingsSection,
+  PluginStatsBlock
 } from '../../../shared/pluginUi'
 
 /** The shared interfaces declare functions as methods; here they are properties, so that they can be passed around. */
@@ -27,8 +32,13 @@ export interface ContributionTypes {
   deckMenu: Bound<PluginDeckMenuItem>
   cardMenu: Bound<PluginCardMenuItem>
   editorTool: Bound<PluginEditorTool>
+  noteTool: Bound<PluginNoteTool>
   cardRenderer: { render: PluginCardRenderer }
   settings: Bound<PluginSettingsSection>
+  menuItem: Bound<PluginMenuItemHandler>
+  cardType: Bound<PluginCardType>
+  graphView: Bound<PluginGraphView>
+  statsBlock: Bound<PluginStatsBlock>
 }
 
 export type ContributionKind = keyof ContributionTypes
@@ -43,8 +53,13 @@ export const POINT_OF: Record<ContributionKind, ExtensionPoint> = {
   deckMenu: 'deck.menu',
   cardMenu: 'card.menu',
   editorTool: 'editor.toolbar',
+  noteTool: 'note.toolbar',
   cardRenderer: 'card.render',
-  settings: 'settings'
+  settings: 'settings',
+  menuItem: 'menu.item',
+  cardType: 'card.type',
+  graphView: 'graph.view',
+  statsBlock: 'stats.block'
 }
 
 export interface Contribution<K extends ContributionKind> {
@@ -136,15 +151,31 @@ const SHAPES: Record<ContributionKind, (item: unknown) => string | null> = {
   deckMenu: (m) => need(m, 'a deck menu item', ['id', 'label'], ['onClick']),
   cardMenu: (m) => need(m, 'a card menu item', ['id', 'label'], ['onClick']),
   editorTool: (t) => need(t, 'an editor tool', ['id', 'label'], ['run']),
+  noteTool: (t) => need(t, 'a notes editor tool', ['id', 'label'], ['run']),
   cardRenderer: (r) => need(r, 'a card renderer', [], ['render']),
-  settings: (s) => need(s, 'a settings section', ['id', 'title'], ['render'])
+  settings: (s) => need(s, 'a settings section', ['id', 'title'], ['render']),
+  menuItem: (m) => need(m, 'a menu item', ['id'], ['run']),
+  cardType: (t) =>
+    need(t, 'a card type', ['id', 'label'], ['render']) ??
+    (['function', 'undefined'].includes(typeof (t as PluginCardType).edit) ? null : 'a card type’s edit must be a function'),
+  graphView: (v) => need(v, 'a graph view', ['id', 'label'], ['render']),
+  statsBlock: (b) => need(b, 'a statistics block', ['id', 'title'], ['render'])
 }
 
 /**
  * The `register` object a plug-in's module gets. A registration for a part of the app the manifest does not declare in
- * `extends`, or a malformed one, throws: the plug-in then fails to load.
+ * `extends`, or a malformed one, throws: the plug-in then fails to load. So does a menu item whose id is not in the
+ * manifest's `menuItems` (`menuItemIds`); likewise a card type not in `cardTypes` (`cardTypeIds`).
  */
-export function registrationsFor(pluginId: string, declared: readonly ExtensionPoint[], target: Registry = registry): PluginRegistrations {
+export function registrationsFor(
+  pluginId: string,
+  declared: readonly ExtensionPoint[],
+  target: Registry = registry,
+  menuItemIds: readonly string[] = [],
+  cardTypeIds: readonly string[] = [],
+  statsBlockIds: readonly string[] = [],
+  graphViewIds: readonly string[] = []
+): PluginRegistrations {
   const make =
     <K extends ContributionKind>(kind: K, wrap: (value: never) => ContributionTypes[K] = (value) => value) =>
     (value: never): void => {
@@ -154,6 +185,18 @@ export function registrationsFor(pluginId: string, declared: readonly ExtensionP
       const problem = SHAPES[kind](item)
       if (problem) throw new Error(`Invalid registration: ${problem}`)
       const id = idOf(item)
+      if (kind === 'menuItem' && !menuItemIds.includes(id!)) {
+        throw new Error(`The plug-in registers the menu item “${id}” but does not declare it in "menuItems" of plugin.json`)
+      }
+      if (kind === 'cardType' && !cardTypeIds.includes(id!)) {
+        throw new Error(`The plug-in registers the card type “${id}” but does not declare it in "cardTypes" of plugin.json`)
+      }
+      if (kind === 'graphView' && !graphViewIds.includes(id!)) {
+        throw new Error(`The plug-in registers the graph view “${id}” but does not declare it in "graphViews" of plugin.json`)
+      }
+      if (kind === 'statsBlock' && !statsBlockIds.includes(id!)) {
+        throw new Error(`The plug-in registers the statistics block “${id}” but does not declare it in "statsBlocks" of plugin.json`)
+      }
       if (id !== undefined && target.get(kind).some((c) => c.pluginId === pluginId && idOf(c.item) === id)) {
         throw new Error(`The plug-in registers ${point} “${id}” twice`)
       }
@@ -168,7 +211,12 @@ export function registrationsFor(pluginId: string, declared: readonly ExtensionP
     deckMenu: make('deckMenu'),
     cardMenu: make('cardMenu'),
     editorTool: make('editorTool'),
+    noteTool: make('noteTool'),
     cardRenderer: make('cardRenderer', (render) => ({ render })),
-    settings: make('settings')
+    settings: make('settings'),
+    menuItem: make('menuItem'),
+    cardType: make('cardType'),
+    graphView: make('graphView'),
+    statsBlock: make('statsBlock')
   }
 }

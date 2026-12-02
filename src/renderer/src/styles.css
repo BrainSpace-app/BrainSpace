@@ -206,8 +206,8 @@ h2:where(:not(.chat-ui *)) { margin: 0 0 0.6667rem; font-size: 1.05rem; letter-s
 :root[data-sidebar='right'] .app-sidebar { order: 2; border-right: 0; border-left: 1px solid var(--border); }
 main { overflow-y: auto; overflow-x: hidden; min-width: 0; min-height: 0; flex: 1; position: relative; }
 .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-:root[data-sidebar-hidden] .shell { grid-template-columns: minmax(0, 1fr); }
-:root[data-sidebar-hidden] .app-sidebar { display: none; }
+:root[data-sidebar-hidden] .shell, :root[data-studying] .shell { grid-template-columns: minmax(0, 1fr); }
+:root[data-sidebar-hidden] .app-sidebar, :root[data-studying] .app-sidebar { display: none; }
 /* widths are shares of the window; on small windows a page takes all of it */
 .page { max-width: max(80%, 45rem); margin: 0 auto; padding: 2rem 3rem 4rem; display: grid; gap: var(--gap); align-content: start; animation: fade-in 0.18s ease-out; }
 .page.wide { max-width: max(92%, 45rem); }
@@ -717,7 +717,6 @@ table.cards th.col-status { width: 10.6667rem; }
 table.cards th.col-tags { width: 11rem; }
 table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
 table.cards .col-check { width: 2.6667rem; padding-right: 0; }
-table.cards .col-check input { margin: 0; cursor: pointer; }
 table.cards .col-actions { width: 4.6667rem; padding: 0 0.5333rem; }
 .row-buttons { display: flex; gap: 0.1333rem; justify-content: flex-end; opacity: 0; transition: opacity 0.1s; }
 table.cards tr:hover .row-buttons, .row-buttons:focus-within { opacity: 1; }
@@ -788,7 +787,7 @@ table.cards tr.selected td { background: var(--accent-soft); }
 }
 .topbar button { -webkit-app-region: no-drag; }
 /* the macOS window buttons sit top left: make room when the sidebar is not there */
-:root[data-mac][data-sidebar-hidden] .topbar, :root[data-mac][data-sidebar='right'] .topbar { padding-left: 5.6rem; }
+:root[data-mac][data-sidebar-hidden] .topbar, :root[data-mac][data-studying] .topbar, :root[data-mac][data-sidebar='right'] .topbar { padding-left: 5.6rem; }
 .topbar-nav { display: flex; gap: 0.1333rem; }
 .topbar-nav .icon-button { width: 1.8667rem; height: 1.8667rem; border: 0; background: none; color: var(--muted); border-radius: 0.4667rem; }
 .topbar-nav .icon-button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
@@ -824,7 +823,7 @@ table.cards tr.selected td { background: var(--accent-soft); }
   box-shadow: 0 0.5333rem 2rem #0005; animation: toast-in 0.18s ease-out;
 }
 :root[data-sidebar='right'] .toast { left: calc(50% - var(--sidebar-col) / 2); }
-:root[data-sidebar-hidden] .toast { left: 50%; }
+:root[data-sidebar-hidden] .toast, :root[data-studying] .toast { left: 50%; }
 .toast.error { background: var(--again); color: #fff; }
 .toast { display: flex; align-items: center; gap: 0.9333rem; }
 .toast-undo { padding: 0.2rem 0.8rem; border: 0; border-radius: 66.6rem; background: color-mix(in srgb, var(--bg) 22%, transparent); color: inherit; font-weight: 700; }
@@ -1163,3 +1162,16 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 :root[data-linux] { --shadow: 0 1px 0.2rem #0000001f !important; }
 :root[data-linux] .topbar { backdrop-filter: none; background: var(--bg); }
 :root[data-linux] .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }
+/* The same for the big shadows set apart from --shadow, and for the fades of whole layers (the window, a dialog's
+   backdrop) that repaint everything under them on every frame. */
+:root[data-linux] .modal,
+:root[data-linux] .menu,
+:root[data-linux] .tool-panel { box-shadow: var(--shadow); }
+:root[data-linux] .toast { box-shadow: 0 1px 0.4rem #0004; }
+:root[data-linux] .modal-body { will-change: auto; }
+:root[data-linux] .page,
+:root[data-linux] .backdrop,
+:root[data-linux] .context-menu { animation: none; }
+@media (max-width: 1000px) {
+  :root[data-linux] .study-companion { box-shadow: none; border-left: 1px solid var(--border); }
+}
