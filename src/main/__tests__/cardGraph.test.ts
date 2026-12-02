@@ -236,6 +236,33 @@ describe('topics and groups of topics', () => {
   })
 })
 
+describe('groups of many topics', () => {
+  // 36 clusters of six cards in four families of nine, the clusters of a family a little alike
+  const clusters = 36
+  const family = (cluster: number): number => Math.floor(cluster / 9)
+  const cards = Array.from({ length: 6 * clusters }, (_, i) => card(`card ${i}`, ''))
+  const embeddings = new Map(
+    cards.map((c, i) => {
+      const cluster = Math.floor(i / 6)
+      const v = Float32Array.from({ length: clusters + 6 }, (_, d) =>
+        d === cluster ? 1 : d === clusters + family(cluster) ? 0.6 : d === clusters + 4 + (i % 2) ? 0.05 * (i % 3) : 0
+      )
+      const norm = Math.hypot(...v)
+      return [c.id, v.map((x) => x / norm)]
+    })
+  )
+  const graph = buildCardGraph(cards, { neighbours: 7, minSimilarity: 0.2, resolution: 0.2 }, embeddings)
+
+  it('makes no more groups and lone topics than about 1.5 × √(topics), each within a family', () => {
+    expect(graph.topics).toHaveLength(clusters)
+    const lobes = new Set(graph.topics.map((t) => (t.group === null ? `topic ${t.id}` : `group ${t.group}`)))
+    expect(lobes.size).toBeLessThanOrEqual(Math.round(1.5 * Math.sqrt(clusters)))
+    expect(graph.groups.length).toBeGreaterThanOrEqual(4)
+    const familyOf = (topic: number): number => family(Math.floor(cards.findIndex((c) => graph.nodes.find((n) => n.id === c.id)!.topic === topic) / 6))
+    for (const g of graph.groups) expect(new Set(graph.topics.filter((t) => t.group === g.id).map((t) => familyOf(t.id))).size).toBe(1)
+  })
+})
+
 describe('topic names', () => {
   // two topics that share a word, among many unrelated cards
   const along = (axis: number, i: number): Float32Array => {

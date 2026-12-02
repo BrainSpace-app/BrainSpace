@@ -20,6 +20,7 @@ import {
 import { $findMatchingParent, mergeRegister } from '@lexical/utils'
 import {
   $createParagraphNode,
+  $createTextNode,
   $getNearestNodeFromDOMNode,
   $getNodeByKey,
   $getRoot,
@@ -45,10 +46,14 @@ import {
   type LexicalNode,
   type LexicalEditor,
   type NodeKey,
+  PASTE_COMMAND,
   type TextFormatType
 } from 'lexical'
+import { ChevronDownIcon, TextAlignCenterIcon, TextAlignEndIcon, TextAlignJustifyIcon, TextAlignStartIcon } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { $createImageNodes, ImageNode } from '../editor/ImageNode'
+import { $createPdfRefNode, PdfRefNode } from '../editor/PdfRefNode'
+import { matchPdfClipboard } from '../pdfClipboard'
 import { errorMessage, type Notify } from '../util'
 import { $createMathNode, $isMathNode, MathNode, OPEN_MATH_COMMAND, registerMathTransform } from '../editor/MathNode'
 import { canCrop, CropDialog, type PendingImage } from './CropDialog'
@@ -66,21 +71,11 @@ const IMPORT_TAG = 'field-import'
 
 /** Paragraph alignments; text without one is centered, as on the cards. */
 const ALIGNMENTS: [align: ElementFormatType, title: string, icon: ReactNode][] = [
-  ['left', 'Align left', <AlignIcon key="l" lines={['M4 6h16', 'M4 10h10', 'M4 14h16', 'M4 18h10']} />],
-  ['center', 'Center', <AlignIcon key="c" lines={['M4 6h16', 'M7 10h10', 'M4 14h16', 'M7 18h10']} />],
-  ['right', 'Align right', <AlignIcon key="r" lines={['M4 6h16', 'M10 10h10', 'M4 14h16', 'M10 18h10']} />],
-  ['justify', 'Justify', <AlignIcon key="j" lines={['M4 6h16', 'M4 10h16', 'M4 14h16', 'M4 18h16']} />]
+  ['left', 'Align left', <TextAlignStartIcon key="l" size={15} />],
+  ['center', 'Center', <TextAlignCenterIcon key="c" size={15} />],
+  ['right', 'Align right', <TextAlignEndIcon key="r" size={15} />],
+  ['justify', 'Justify', <TextAlignJustifyIcon key="j" size={15} />]
 ]
-
-function AlignIcon({ lines }: { lines: string[] }) {
-  return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-      {lines.map((d) => (
-        <path key={d} d={d} />
-      ))}
-    </svg>
-  )
-}
 
 const escapeHtml = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -131,13 +126,14 @@ function $exportField(editor: LexicalEditor): string {
       const keep =
         (el.tagName === 'IMG' && (name === 'src' || name === 'width')) ||
         (el.tagName === 'PRE' && name === 'data-language') ||
+        (el.tagName === 'SPAN' && name === 'data-pdf-ref') ||
         (/^T[DH]$/.test(el.tagName) && (name === 'colspan' || name === 'rowspan') && el.getAttribute(name) !== '1')
       if (!keep) el.removeAttribute(name)
     }
     if (style) el.setAttribute('style', style)
   }
   // Lexical writes bold text as <b><strong>…</strong></b>, and plain text in spans
-  for (const el of body.querySelectorAll('span:not([style]), b strong, i em')) {
+  for (const el of body.querySelectorAll('span:not([style]):not([data-pdf-ref]), b strong, i em')) {
     const style = el.getAttribute('style')
     if (!style || el.tagName === 'SPAN') el.replaceWith(...el.childNodes)
     else {
@@ -191,6 +187,43 @@ function InputPlugin({ onImages }: { onImages: (files: File[]) => void }) {
   useEffect(
     () =>
       mergeRegister(
+        editor.registerCommand(
+          PASTE_COMMAND,
+          (event) => {
+            if (!(event instanceof ClipboardEvent)) return false
+            const pasted = event.clipboardData?.getData('text/plain') ?? ''
+            const snippet = matchPdfClipboard(pasted)
+            if (!snippet) return false
+            event.preventDefault()
+            void (async () => {
+              let imageName: string | null = null
+              if (snippet.image) {
+                try {
+                  imageName = await window.api.saveImage(`pdf-p${snippet.page}.png`, snippet.image.bytes)
+                } catch {
+                  // insert text and reference even if saving the image fails
+                }
+              }
+              editor.update(() => {
+                if (!$getSelection()) $getRoot().selectEnd()
+                const nodes: LexicalNode[] = []
+                if (imageName) nodes.push(...$createImageNodes([imageName]))
+                const text = [snippet.quote.trim(), snippet.comment.trim()].filter(Boolean).join('\n')
+                if (text) {
+                  const p = $createParagraphNode()
+                  p.append($createTextNode(text))
+                  nodes.push(p)
+                }
+                const refP = $createParagraphNode()
+                refP.append($createPdfRefNode(snippet.ref, snippet.label))
+                nodes.push(refP)
+                $insertNodes(nodes)
+              })
+            })()
+            return true
+          },
+          COMMAND_PRIORITY_HIGH
+        ),
         editor.registerCommand(
           DRAG_DROP_PASTE,
           (files) => {
@@ -390,9 +423,7 @@ function ToolMenu({
         onClick={() => setOpen(!open)}
       >
         {label}
-        <svg className="tool-chevron" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        <ChevronDownIcon className="tool-chevron" size={9} strokeWidth={2.6} />
       </button>
       {open && (
         <div className="tool-panel" onMouseDown={(e) => e.preventDefault()}>
@@ -470,7 +501,7 @@ function Toolbar({
       {label}
     </button>
   )
-  const currentAlign = ALIGNMENTS.find(([a]) => a === (align || 'center'))!
+  const currentAlign = ALIGNMENTS.find(([a]) => a === (align || 'center')) ?? ALIGNMENTS[0]
 
   return (
     <div className="editor-toolbar">
@@ -645,7 +676,7 @@ const FIELD_EXTENSION = defineExtension({
   name: '@brainspace/field',
   namespace: 'BrainSpaceField',
   dependencies: [RichTextExtension, HistoryExtension, ListExtension, TableExtension],
-  nodes: [ImageNode, MathNode, CodeNode],
+  nodes: [ImageNode, MathNode, CodeNode, PdfRefNode],
   html: { import: SPAN_IMPORT },
   theme: {
     paragraph: 'editor-p',

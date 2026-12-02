@@ -78,6 +78,19 @@ export function readApkg(data: Uint8Array): { rows: ImportRow[]; skipped: number
 }
 
 /**
+ * The collection with its header set to the rollback journal. Anki saves collections in WAL mode, and SQLite cannot
+ * open a WAL database read-only without its -shm file ("unable to open database file", #74); this copy is only read.
+ */
+export function withoutWal(bytes: Uint8Array): Uint8Array {
+  // bytes 18 and 19 of the header: the file format's write and read version, 2 for WAL, 1 for the rollback journal
+  if (bytes.length < 100 || (bytes[18] !== 2 && bytes[19] !== 2)) return bytes
+  const copy = new Uint8Array(bytes)
+  copy[18] = 1
+  copy[19] = 1
+  return copy
+}
+
+/**
  * The notes of a package as rows, and the images they show: zip entry -> file name.
  * The images themselves are read with `readMediaFiles`, which can be done in batches.
  */
@@ -97,7 +110,7 @@ export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: 
   let db: SqliteDatabase | undefined
   try {
     const path = join(dir, 'collection.db')
-    writeFileSync(path, bytes)
+    writeFileSync(path, withoutWal(bytes))
     db = openDatabase(path, { readonly: true, fileMustExist: true })
     const modern = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='decks'").get()
     const decks: Record<string, { name: string }> = modern
@@ -114,7 +127,9 @@ export function readCollection(data: Uint8Array): { rows: ImportRow[]; skipped: 
       .all() as ({ flds: string; tags: string; cid: number; did: number } & AnkiCard)[]
     const reviews = new Map<number, AnkiReview[]>()
     for (const r of db.prepare('SELECT id, cid, ease, ivl, lastIvl, time, type FROM revlog ORDER BY id').all() as (AnkiReview & { cid: number })[]) {
-      reviews.set(r.cid, [...(reviews.get(r.cid) ?? []), r])
+      const list = reviews.get(r.cid)
+      if (list) list.push(r)
+      else reviews.set(r.cid, [r])
     }
     const crt = (db.prepare('SELECT crt FROM col').get() as { crt: number } | undefined)?.crt ?? 0
     const rows: ImportRow[] = []

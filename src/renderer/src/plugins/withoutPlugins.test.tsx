@@ -7,7 +7,7 @@ import type { ExtensionPoint, PluginInfo } from '../../../shared/plugins'
 import { CardList } from '../components/Cards'
 import { CardTypeSettings } from '../components/CardTypeSettings'
 import { Settings } from '../views/Settings'
-import { Dashboard } from '../views/Dashboard'
+import { DeckPage } from '../views/DeckPage'
 import { DEFAULT_APPEARANCE } from '../appearance'
 import { setPluginInfos } from './info'
 import { registrationsFor, registry } from './registry'
@@ -42,6 +42,7 @@ const card: CardRecord = {
   deckName: 'Biology',
   tags: '',
   suspended: false,
+  bookmarked: false,
   kind: 'new',
   due: 0,
   reps: 0,
@@ -63,8 +64,19 @@ const info = (extendsPoints: ExtensionPoint[]): PluginInfo => ({
   mcpTools: [],
   importFormats: [],
   exportFormats: [],
+  cardTypes: [],
+  syncTargets: [],
+  graphViews: [],
+  statsBlocks: [],
   hasUi: true,
-  hasBackend: true
+  hasBackend: true,
+  requires: [],
+  exports: [],
+  waitingFor: [],
+  waitingReason: null,
+  neededBy: [],
+  menuItems: [],
+  themes: []
 })
 
 const answers: Record<string, unknown> = {
@@ -76,7 +88,8 @@ const answers: Record<string, unknown> = {
   fsrsFit: { enabled: false, last: null },
   mcpStatus: { enabled: false, running: false, port: 1, url: '', error: null, token: '' },
   notesFolder: '/notes',
-  checkForUpdate: null
+  checkForUpdate: null,
+  appInfo: { version: '1.0.0', commit: null }
 }
 
 let host: HTMLElement
@@ -113,12 +126,10 @@ const render = async (ui: React.ReactElement): Promise<string> => {
   return host.textContent ?? ''
 }
 const dashboard = (
-  <Dashboard
+  <DeckPage
+    deck={deck}
     decks={[deck]}
-    deckId={1}
     version={0}
-    layout="grid"
-    onOpen={vi.fn()}
     onStudy={vi.fn()}
     onGraph={vi.fn()}
     onAdd={vi.fn()}
@@ -126,8 +137,6 @@ const dashboard = (
     onForgetDeck={vi.fn()}
     onPrintDeck={vi.fn()}
     onShareDeck={vi.fn()}
-    onImportDeckFile={vi.fn()}
-    onOpenNote={vi.fn()}
     reload={() => Promise.resolve()}
     notify={vi.fn()}
   />
@@ -141,7 +150,7 @@ const openMenu = (button: HTMLElement): void =>
 const AI_WORDS = /Ask AI|Talk|study assistant|Study assistant|Claude|Dialog|voice|OpenAI/
 
 describe('without plug-ins', () => {
-  it('the dashboard has no voice or AI buttons', async () => {
+  it('the deck page has no voice or AI buttons', async () => {
     const text = await render(dashboard)
     expect(text).toContain('Biology')
     expect(text).toContain('Add cards')

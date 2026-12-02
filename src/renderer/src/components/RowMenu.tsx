@@ -1,6 +1,6 @@
+import { EllipsisIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { MoreIcon } from './Icons'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 
 export type MenuItem = [label: string, action: () => void, danger?: boolean]
@@ -61,7 +61,7 @@ export function RowMenu({ items, label }: { items: MenuItem[]; label?: ReactNode
         {/* without shadcn's data-slot: the shadcn base resets the look of such buttons, and this one keeps the app's */}
         <DropdownMenuTrigger asChild data-slot={undefined}>
           <button ref={trigger} className={label ? '' : 'icon-button'} title="More">
-            {label ?? <MoreIcon />}
+            {label ?? <EllipsisIcon size={18} />}
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" collisionBoundary={page} collisionPadding={8}>

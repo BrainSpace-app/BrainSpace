@@ -1,9 +1,26 @@
+import { cpSync, existsSync, statSync } from 'node:fs'
+import { basename } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
+import { dialogFileTypes } from './fileDialog'
 import { Notes } from './notes'
-import type { Handlers } from './handlers'
+import { PdfAnnotations, type PdfAnnotationBackup } from './pdfAnnotations'
+import { systemIcons } from './fileIcons'
+import { appName, appsFor, displayName, isApp, openWith } from './openWith'
+import { moveToTrash, putBack } from './trash'
+import type { AppInfo } from '../shared/api'
+import type { PdfAnnotationInput, PdfAnnotationPatch } from '../shared/pdfs'
+import { chooseSavePath, type Handlers } from './handlers'
 import type { Service } from './service'
 
 const FOLDER_SETTING = 'notesFolder'
+/** Where apps are looked for when one is chosen to open files with. */
+const appDialog = (platform: NodeJS.Platform): { startingFolder: string; allowedFileTypes: string } =>
+  platform === 'darwin'
+    ? { startingFolder: '/Applications', allowedFileTypes: 'app' }
+    : platform === 'win32'
+      ? { startingFolder: 'C:\\Program Files', allowedFileTypes: 'exe' }
+      : { startingFolder: '/usr/share/applications', allowedFileTypes: '*' }
 
 /** The notes folder as it is now: the one chosen in the notes view, else the default. */
 export const currentNotes = (service: Service, defaultFolder: string): Notes => {
@@ -13,6 +30,10 @@ export const currentNotes = (service: Service, defaultFolder: string): Notes => 
 
 export function notesHandlers(service: Service, defaultFolder: string): Handlers {
   const notes = (): Notes => currentNotes(service, defaultFolder)
+  const pdfs = (): PdfAnnotations => new PdfAnnotations(notes())
+  /** What was moved to the Trash and where it is there, by the token `notes:delete` gave, for undo. */
+  const trashed = new Map<number, { path: string; at: string; annotations: PdfAnnotationBackup }>()
+  let lastToken = 0
   return {
     'notes:folder': () => notes().root,
     'notes:chooseFolder': async (): Promise<string | null> => {
@@ -28,19 +49,106 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
     },
     'notes:tree': () => notes().tree(),
     'notes:read': (path: string) => notes().read(path),
+    'notes:dates': (path: string) => notes().dates(path),
     'notes:write': (path: string, text: string) => notes().write(path, text),
     'notes:createNote': (folder: string, name: string) => notes().createNote(folder, name),
     'notes:createFolder': (parent: string, name: string) => notes().createFolder(parent, name),
-    'notes:rename': (path: string, name: string) => notes().rename(path, name),
-    'notes:move': (path: string, folder: string) => notes().move(path, folder),
+    'decks:moveToFolder': (id: number, folder: string | null) => service.moveDeckToFolder(id, folder, notes().tree()),
+    'notes:rename': (path: string, name: string) => {
+      const store = notes()
+      const ann = new PdfAnnotations(store)
+      const before = ann.listPdfs('')
+      const to = store.rename(path, name)
+      ann.relocate(before, path, to)
+      service.relocateDeckFolders(path, to)
+      service.relocatePdfRefs(path, to)
+      return to
+    },
+    'notes:move': (path: string, folder: string) => {
+      const store = notes()
+      const ann = new PdfAnnotations(store)
+      const before = ann.listPdfs('')
+      const to = store.move(path, folder)
+      ann.relocate(before, path, to)
+      service.relocateDeckFolders(path, to)
+      service.relocatePdfRefs(path, to)
+      return to
+    },
     'notes:backlinks': (path: string) => notes().backlinks(path),
     'notes:search': (query: string) => notes().search(query),
     'notes:saveImage': (path: string, mediaType: string, base64: string) =>
       notes().saveImage(path, mediaType, Buffer.from(base64, 'base64')),
-    'notes:delete': (path: string) => {
+    'notes:delete': async (path: string): Promise<number | null> => {
       if (!path) throw new Error('The notes folder itself cannot be deleted')
-      if (!Utils.moveToTrash(notes().absolute(path))) throw new Error('Could not move it to the Trash')
+      const file = notes().absolute(path)
+      // gone already (deleted in Finder): nothing to move, only what points at it goes
+      const at = existsSync(file) ? await moveToTrash(file, (f) => Utils.moveToTrash(f)) : null
+      service.relocateDeckFolders(path, null)
+      const annotations = pdfs().remove(path)
+      if (at === null) return null
+      trashed.set(++lastToken, { path, at, annotations })
+      return lastToken
     },
-    'notes:reveal': (path: string) => Utils.showItemInFolder(notes().absolute(path))
+    'notes:restore': (token: number): string => {
+      const item = trashed.get(token)
+      if (!item) throw new Error('This can no longer be undone')
+      putBack(item.at, notes().absolute(item.path))
+      pdfs().restore(item.annotations)
+      trashed.delete(token)
+      return item.path
+    },
+    'notes:reveal': (path: string) => Utils.showItemInFolder(notes().absolute(path)),
+    'notes:files': (folder: string) => notes().files(folder),
+    'notes:addFiles': async (folder: string): Promise<string[]> => {
+      const chosen = await Utils.openFileDialog({
+        startingFolder: Utils.paths.downloads,
+        canChooseFiles: true,
+        canChooseDirectory: false,
+        allowsMultipleSelection: true
+      })
+      const files = chosen.filter((file) => file && statSync(file).isFile())
+      return files.length ? notes().addFiles(folder, files) : []
+    },
+    // the system's app for the file opens it: slides in Keynote or PowerPoint, a PDF in Preview
+    'notes:openFile': (path: string) => Utils.openExternal(pathToFileURL(notes().absolute(path)).href),
+    'notes:apps': (path: string) => appsFor(notes().absolute(path)),
+    'notes:openWith': (path: string, app: string) => openWith(notes().absolute(path), app),
+    'notes:fileIcons': async (paths: string[]): Promise<Record<string, string>> => {
+      const files = notes()
+      const drawn = await systemIcons(paths.map((path) => files.absolute(path)))
+      return Object.fromEntries(paths.flatMap((path) => (drawn[files.absolute(path)] ? [[path, drawn[files.absolute(path)]]] : [])))
+    },
+    // out of the app, where the user chooses: a copy, so what is in the space stays
+    'notes:saveCopy': async (path: string): Promise<string | null> => {
+      const source = notes().absolute(path)
+      const target = await chooseSavePath(basename(source))
+      if (!target) return null
+      cpSync(source, target, { recursive: true, errorOnExist: true, force: false })
+      Utils.showItemInFolder(target)
+      return target
+    },
+    'notes:chooseApp': async (): Promise<AppInfo | null> => {
+      const [app] = await Utils.openFileDialog({ ...appDialog(process.platform), canChooseFiles: true, canChooseDirectory: false, allowsMultipleSelection: false })
+      if (!app) return null
+      if (!isApp(app)) throw new Error(`${appName(app)} is not an app that opens files`)
+      return { path: app, name: displayName(app) }
+    },
+    'pdfs:list': (folder = '') => pdfs().listPdfs(folder),
+    'pdfs:import': async (folder: string): Promise<string[]> => {
+      const chosen = await Utils.openFileDialog({
+        startingFolder: Utils.paths.documents,
+        allowedFileTypes: dialogFileTypes(['pdf']),
+        canChooseFiles: true,
+        canChooseDirectory: false,
+        allowsMultipleSelection: true
+      })
+      const files = chosen.filter((file) => file && statSync(file).isFile())
+      return files.length ? notes().addFiles(folder, files) : []
+    },
+    'pdfs:annotations': (path: string) => pdfs().list(path),
+    'pdfs:addAnnotation': (path: string, input: PdfAnnotationInput) => pdfs().add(path, input),
+    'pdfs:updateAnnotation': (path: string, id: string, patch: PdfAnnotationPatch) => pdfs().update(path, id, patch),
+    'pdfs:deleteAnnotation': (path: string, id: string) => pdfs().delete(path, id),
+    'pdfs:search': (query: string) => pdfs().search(query)
   }
 }

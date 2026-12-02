@@ -3,6 +3,8 @@
 /* the note's name reads as its title and is typed over like one */
 .title { width: 100%; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; color: inherit; font: inherit; letter-spacing: -0.035em; text-overflow: ellipsis; }
 .title:focus { outline: none; box-shadow: none; }
+/* right under the title, closer to it than to the text */
+.dates { margin: -0.5rem 0 0.4rem; font-variant-numeric: tabular-nums; }
 
 /* with notes linking here, the room to write below the text comes after their list */
 .linked :global(.cm-content) { padding-bottom: 2rem; }
@@ -14,3 +16,5 @@
 
 .status { position: absolute; right: 1rem; bottom: 0.8rem; z-index: 4; margin: 0; padding: 0.15rem 0.6rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; pointer-events: none; }
 .failed { color: var(--again); border-color: currentColor; }
+
+.tools { display: flex; flex-wrap: wrap; gap: 0.2rem; }
