@@ -4,6 +4,7 @@ import type { ImportedProgress, ImportRow } from '../shared/csv'
 import { parseSearch } from '../shared/bookmarks'
 import { MAX_VARIANTS, splitVariants, type Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
+import { isDeckUid, isSyncId } from '../shared/syncId'
 import { readMemory, type GraphMemory } from './graphMemory'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
 import { DEFAULT_CONFIG, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
@@ -535,6 +536,7 @@ export class Store {
       })()
     }
     this.migrateSync(missing)
+    this.renewUnsafeDeckUids()
   }
 
   /**
@@ -607,6 +609,42 @@ export class Store {
         ])}
         ${triggers('revlog', [['review', 'card_id, rating, reviewed_at, state_before, state_after, due']])}
       `)
+    })()
+  }
+
+  /**
+   * A deck file imported before deck uids were checked could bring one that names a path outside the sync target.
+   * Its document could never be sent and stopped every sync (#238), so nothing on other devices refers to it: the
+   * deck gets a new uid, its documents are dropped, and while sync is set up its decks and cards are sent anew.
+   */
+  private renewUnsafeDeckUids(): void {
+    const decks = this.db.prepare(`SELECT id, uid FROM decks WHERE uid IS NOT NULL`).all() as { id: number; uid: string }[]
+    const unsafeDecks = decks.filter((d) => !isDeckUid(d.uid))
+    const docs = this.db.prepare(`SELECT doc_id AS docId FROM sync_docs`).all() as { docId: string }[]
+    const unsafeDocs = docs.filter((d) => !isSyncId(d.docId))
+    if (!unsafeDecks.length && !unsafeDocs.length) return
+    this.db.transaction(() => {
+      const renew = this.db.prepare(`UPDATE decks SET uid = ? WHERE id = ?`)
+      const noteDecks = this.db.prepare(
+        `INSERT OR IGNORE INTO sync_dirty (kind, uid) SELECT 'deck', uid FROM decks
+         WHERE id IN (SELECT value FROM json_each(?)) AND (SELECT tracking FROM sync_state)`
+      )
+      const noteCards = this.db.prepare(
+        `INSERT OR IGNORE INTO sync_dirty (kind, uid) SELECT 'card', uid FROM cards
+         WHERE uid IS NOT NULL AND deck_id IN (SELECT value FROM json_each(?)) AND (SELECT tracking FROM sync_state)`
+      )
+      for (const { id } of unsafeDecks) {
+        renew.run(crypto.randomUUID(), id)
+        const subtree = JSON.stringify(this.subtree(id))
+        noteDecks.run(subtree)
+        noteCards.run(subtree)
+      }
+      const dropLog = this.db.prepare(`DELETE FROM sync_log WHERE doc_id = ?`)
+      const dropDoc = this.db.prepare(`DELETE FROM sync_docs WHERE doc_id = ?`)
+      for (const { docId } of unsafeDocs) {
+        dropLog.run(docId)
+        dropDoc.run(docId)
+      }
     })()
   }
 
