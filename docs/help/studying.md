@@ -153,6 +153,27 @@ Example: "Languages" allows 20 new cards per day. Its subdecks "French" and "Spa
 New cards come deck by deck, in the order the decks appear in the sidebar. The same rules apply to
 reviews with "Max reviews per day".
 
+### Daily limits of a folder or space
+
+A folder or a [space](help:spaces) can have daily limits of its own, so you need not set them in every deck. Press
+**Daily limits** at the top of its page and fill in **New cards per day** and **Max reviews per day**. A field left
+empty means no limit.
+
+When you study the folder (or a group of a space), the limits count for all its decks together, also those in
+subfolders and spaces inside it, in the same way as the limits of a parent deck above:
+
+- A card is only shown while its deck, its folder and every folder around it still have room. Each deck's own
+  limits apply as well.
+- Cards you studied today count, also from decks you are not studying right now.
+- New cards you study also use up the reviews limit.
+- A folder inside another one can have its own limits too. They cut its own decks, and the outer ones cut all.
+- The limits apply only when you study the folder itself, or a group of a space. Studying one deck on its own, from
+  its page, or **All decks** follows only each deck's own options, so the folder's limit can be exceeded that way.
+- A folder's day starts at 4 am, whatever hour a deck's own day starts at.
+
+The numbers on the folder's page, its Study buttons and in the sidebar are the ones studying the folder gives, with the limits
+applied. While the limits hold cards back, the study view says which folder's limits it is.
+
 ## FSRS and SM-2
 
 Each deck uses one of two algorithms to decide when a card comes back.

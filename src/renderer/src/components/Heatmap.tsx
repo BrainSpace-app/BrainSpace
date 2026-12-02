@@ -10,6 +10,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const pad = (n: number): string => String(n).padStart(2, '0')
 const key = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
+const showLatestWeeks = (grid: HTMLDivElement | null): void => {
+  if (grid) grid.scrollLeft = grid.scrollWidth
+}
+
 function formatTime(ms: number): string {
   const s = Math.round(ms / 1000)
   if (s < 60) return `${s} s`
@@ -64,8 +68,13 @@ export function Heatmap({ deckId, version, notify }: { deckId: number | null; ve
         </div>
       </div>
 
-      <div className="heatmap-grid" style={{ gridTemplateColumns: `auto repeat(${weeks.length}, minmax(0, 1fr))` }}>
-        <span />
+      <div
+        key={year}
+        ref={year === thisYear ? showLatestWeeks : undefined}
+        className="heatmap-grid"
+        style={{ gridTemplateColumns: `auto repeat(${weeks.length}, minmax(0.6rem, 1fr))` }}
+      >
+        <span className="heatmap-weekday" />
         {weeks.map((week, i) => {
           const first = week.find((d) => d.getDate() === 1 && d.getFullYear() === year)
           return (

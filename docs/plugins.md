@@ -19,22 +19,27 @@ settings and files are kept apart from its code in `<data dir>/plugin-data/<id>/
 uninstalling can optionally delete the data too. `<data dir>/plugins.json` stores the user's on/off switch, the latest
 check result and a crash marker.
 
-`plugin.json` is parsed and validated by `parseManifest` in `src/shared/plugins.ts`. A plug-in has up to two parts:
+`plugin.json` is parsed and validated by `parseManifest` in `src/shared/plugins.ts`. A plug-in has up to two parts (and may consist of `themes` alone, which are plain data):
 
 - **A script (`main`)** runs in **its own process** (the app's own Bun). It talks to the app in JSON lines over
   stdin and stdout (`src/main/plugins.ts`; the plug-in's side is `serve(handlers)` in `src/shared/pluginBackend.ts`).
   A crash, a hang or a memory problem ends only that process. The plug-in's functions are called by name: the
-  extension points (`study.beforeAnswer`, `study.afterAnswer`, `study.outcome`, `study.judgeTypedAnswer`,
-  `cards.suggestVariants`, `import.format`, `export.format`, `mcp.tool`) and any other name its window module calls.
+  extension points (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`, `study.outcome`,
+  `study.judgeTypedAnswer`, `cards.suggestVariants`, `import.format`, `export.format`, `mcp.tool`, `sync.target`), the events it is
+  told about (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened`, `study.ended`, see 1.8), the names it
+  `exports` to plug-ins that need it (1.9), and any other name its window module calls.
 - **A window module (`ui`)** is one script (an IIFE that sets the global `BrainSpacePlugin`, with React taken from the
-  app through `window.__brainspaceHost`, so there is one React). The app loads the modules one after the other and
-  calls `activate(api)` with a `PluginUiApi` (`src/shared/pluginUi.ts`). The API lets it register pages, navigation
-  entries, panels, dashboard blocks, deck actions, deck menu items, card menu items, editor toolbar tools, card
-  renderers and settings sections, call its script, listen to its script's events, and use the app's API.
+  app through `window.__brainspaceHost`, so there is one React). The app loads the modules one after the other, the
+  ones a plug-in requires first, and calls `activate(api)` with a `PluginUiApi` (`src/shared/pluginUi.ts`). The API
+  lets it register pages, navigation entries, panels, dashboard blocks, deck actions, deck menu items, card menu
+  items, editor toolbar tools, notes editor tools, card renderers, card types, graph views, statistics blocks,
+  settings sections and the actions of its menu items, call its script, listen to its script's events, get what the window module of a required plug-in returned,
+  and use the app's API.
 
 What a script may ask of the app (`backend.host(...)`, `src/main/pluginHostApi.ts`): the app's own card, deck, study,
-stats and notes API (an allowlist of channels), its own settings, its folders, a "data changed" notice, and the
-address and token of an internal MCP server. Section 5 says what this allowlist is and is not.
+stats and notes API (an allowlist of channels; notes can be read, written and created, never deleted), its own
+settings, its folders, a "data changed" notice, the address and token of an internal MCP server, and calls to the
+exported handlers of the plug-ins it requires. Section 2 says what this allowlist is and is not.
 
 ### 1.2 The extension points
 
@@ -44,16 +49,29 @@ address and token of an internal MCP server. Section 5 says what this allowlist 
 | `panel` | window | a panel beside the page with a top-bar toggle |
 | `dashboard.block`, `deck.action`, `deck.menu`, `card.menu` | window | blocks, buttons and menu items on decks and cards |
 | `editor.toolbar` | window | a tool in the card editor (selected text, replace selection, insert HTML) |
-| `card.render` | window | changes how a card side is shown (the output is sanitized afterwards) |
+| `note.toolbar` | window | a tool in the notes editor (the note's text, selected text, replace selection, insert text) |
+| `card.render` | window | changes how a card side is shown; may return a promise (the output is sanitized afterwards) |
+| `card.type` | window | a card type of its own: how a card is asked and, optionally, edited (1.11) |
+| `graph.view` | window | another view of the card graph, next to the built-in one (1.13) |
+| `stats.block` | window | a block inside the dashboard's Statistics section, with the statistics as data (1.14); unlike `dashboard.block` |
 | `settings` | window | a plug-in's own settings section |
+| `theme` | manifest only | color themes, chosen in Settings › Appearance (1.12) |
+| `menu.item` | window | an item in the app's **Plug-ins** menu, declared in the manifest, with an optional shortcut (1.10) |
+| `study.rating` | script | may change the rating (1 to 4) of an answer before it is recorded |
 | `study.beforeAnswer`, `study.afterAnswer` | script | told before and after an answer is recorded |
-| `study.outcome` | script | may adjust the scheduler's due date; the core only accepts a sensible number |
+| `study.outcome` | script | may adjust the scheduler's decision: the due date or the number of days, and may suspend the card; the core only accepts sensible values |
 | `study.judgeTypedAnswer`, `cards.suggestVariants` | script | AI help for typed answers and card types |
-| `import.format`, `export.format` | script | file formats, offered in menus and Settings › Your data |
+| `cards.changed`, `decks.changed` | script | told when cards or decks were added, changed, moved or deleted (1.8) |
+| `app.ready` | script | told when the plug-in has been loaded and is running (1.8) |
+| `deck.opened`, `folder.opened`, `study.ended` | script | told when the user opens a deck, a folder or a space, and when a study session ends (1.8) |
+| `import.format`, `export.format` | script | file formats, offered in menus and Settings › Your data; an import may also carry card types, learning progress and images |
 | `mcp.tool` | script | extra tools on the external MCP server and the internal one |
+| `sync.target` | script | a storage the sync can use besides a folder or WebDAV (1.15) |
 | `graph.method` | script | embeddings for the card graph (the older protocol) |
 
-A window module may only register for points it declared in `extends`; anything else makes the load fail.
+A window module may only register for points it declared in `extends`; anything else makes the load fail. `card.type`,
+`graph.view`, `stats.block`, `theme` and `sync.target` are implied by the manifest fields `cardTypes`, `graphViews`,
+`statsBlocks`, `themes` and `syncTargets` (4.2).
 
 ### 1.3 Checks on every load
 
@@ -63,16 +81,25 @@ everything.
 1. **Manifest and files**: the manifest is valid, the id equals the folder name, the named files exist inside the
    folder.
 2. **Process**: the script starts without crashing and answers `$hello`, with a handler for every script-side point
-   the plug-in declared.
+   the plug-in declared (the events too) and for every name in its `exports`.
 3. **Core features**: the plug-in is run against a **scratch** database, service and media folder (its host calls are
    served from there) with its hooks active and strict: database integrity, create and list decks, add cards (one with
    a typed variant), edit one, search, set variants, the study queue, answers through the same `answerCard` the app
-   uses (so the study hooks and the scheduler adjustment are exercised), undo, CSV export and import round trip,
-   deck file pack and read round trip, the plug-in's own export formats, backup and integrity again, and its MCP tool
-   definitions. A hook that throws, hangs or returns nonsense fails the check, with a message that names the broken
-   part ("Studying broke: …").
+   uses (so `study.rating`, the other study hooks and the scheduler adjustment are exercised), undo, one sample of
+   each event the plug-in declared (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened`, `study.ended`), CSV
+   export and import round trip, deck file pack and read round trip, the plug-in's own export formats, backup and
+   integrity again, and its MCP tool definitions. A declared `sync.target` needs a handler, but the checks never call it:
+   there is no storage to try it on. A hook that throws, hangs or returns nonsense fails the check, with
+   a message that names the broken part ("Studying broke: …", "Telling it about cards.changed broke: …"). The plug-ins
+   it requires are not started in this run: its `plugin.call` is refused with "Calls to other plug-ins are not
+   available while the plug-in is being checked", so a handler that calls another plug-in has to cope with that. The
+   scratch app has no notes: `notes:tree`, `notes:search` and `notes:backlinks` answer with nothing, `notes:read`
+   fails, and writing or creating notes is not available.
 4. **Window**: the window loads the module and `activate` runs without throwing; it reports with `plugin:uiReport`.
    This step shows as pending until reported.
+
+A plug-in that requires others is checked only once all of them are running; until then it waits (1.9). Themes are
+data checked with the manifest (1.12).
 
 **What the checks are for.** They find plug-ins that crash, hang or break the app's core features. They do not find
 plug-ins that are harmful: a plug-in can tell that it runs against a scratch copy (for example from the data it is
@@ -89,11 +116,12 @@ safeguards:
   after the other.
 - **At runtime**: hook failures, timeouts and process crashes add a "strike"; successes remove one; five strikes turn
   the plug-in off. In the app the hooks are forgiving: a failing or slow plug-in is skipped and never changes what the
-  core does. A plug-in's answer to a filter hook is validated (a due date must be a finite number within a sane
-  range).
+  core does. Being told about an event counts like a hook. A plug-in's answer to a filter hook is validated (a rating
+  must be a whole number from 1 to 4, a due date a finite number within a sane range).
 - **Window**: every contributed part sits in an error boundary, so a throwing part shows a small error box and the rest
   of the window carries on. A throw in the first seconds is reported and turns the plug-in off. Card renderers run in
-  try/catch and fall back to the original HTML.
+  try/catch and fall back to the original HTML; a renderer that returns a promise that fails or takes longer than 3
+  seconds is skipped.
 
 ### 1.4 Installing, updating and removing
 
@@ -114,9 +142,13 @@ version aside first; if the new version fails its checks, the old one is put bac
 ### 1.5 The plug-in manager
 
 `src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings. It lists each plug-in with name, version, author,
-description, "Hooks into", what the plug-in says it does (its declared permissions), status, an on/off switch,
-**Reload**, **Uninstall…** (with a "delete its data too" choice) and the last check: each step with a tick or cross,
-its duration and the error text, plus errors recorded while running. Notices for turned-off plug-ins appear under the
+description, "Hooks into", what the plug-in says it does (its declared permissions), status (Working, Checking…, Off,
+Turned off: failed its check, or **Waiting for another plug-in**), an on/off switch, **Reload**, **Uninstall…** (with
+a "delete its data too" choice) and the last check: each step with a tick or cross, its duration and the error text,
+plus errors recorded while running. A plug-in that requires others shows "Needs: …" (with "(waiting)" behind each one
+that is not running, and the reason), and one that others require shows "Needed by: …"; uninstalling it warns that
+those will stop. A plug-in with menu items lists them with their shortcuts and a **Run** button (enabled while the
+plug-in is working). Notices for turned-off plug-ins appear under the
 update notice and can be dismissed; the page updates live.
 
 ### 1.6 Reload and change detection
@@ -137,6 +169,210 @@ external MCP server. A second, internal MCP server (127.0.0.1, free port, random
 plug-in asks for it with `backend.host('mcp')` and is stopped at quit. It exists so that a plug-in can give an AI
 program BrainSpace's tools over HTTP.
 
+### 1.8 Events to scripts
+
+A script is told what happens in the app by listing an event among its `extends` and handling it by name; what the
+handler returns is ignored. The payloads carry ids only, never card text or deck names; a handler that needs more asks
+the app with `backend.host('invoke', 'cards:get', id)` and the like.
+
+| Point | Sent when | Payload |
+| --- | --- | --- |
+| `cards.changed` | a call of the app's card API succeeded (from the window or from a plug-in) | `{ kind, cardIds, deckId?, source? }`; `kind` is `added`, `updated`, `deleted`, `moved`, `suspended`, `bookmarked`, `reset` or `variants`; `deckId` is there for `added`, `updated` and `moved` |
+| `decks.changed` | a call of the app's deck API succeeded | `{ kind, deckId, source? }`; `kind` is `created`, `renamed`, `moved`, `deleted`, `options`, `look` or `forgotten` |
+| `app.ready` | the plug-in passed its checks and is running; sent to that plug-in only | `{ reason }`: `start` (the app started), `install` (installed or updated), `enable` (the user switched it on), `reload` (reloaded, or back after a plug-in it requires came back) |
+| `deck.opened` | the window opened a deck's page | `{ deckId }`, `null` for All decks |
+| `folder.opened` | the window opened the page of a folder or of a space (a space is a folder) | `{ path, space }`: the notes path, and whether the folder is a space |
+| `study.ended` | the user left a study session after answering at least one card | `{ deckId, deckIds, answered }`; `deckId` is the deck, or `null` when a list of decks (a folder or a space) was studied; `deckIds` always lists the decks studied |
+
+- **One event per call**, sent after the change succeeded: moving three cards is one `cards.changed` with three ids.
+- **`source`:** when a plug-in's own `backend.host('invoke', …)` call made the change, the event goes to the other
+  plug-ins with `source` set to that plug-in's id, and the plug-in that made it is not told. This keeps a plug-in from
+  reacting to its own work. Two plug-ins that change cards in response to each other's events can still keep each
+  other busy.
+- **Fire and forget:** the app never waits for an event and never fails because of one. A handler has about 2 seconds
+  (the same as the other hooks); one that throws, is too slow or whose script crashed counts as a strike (1.3).
+- **`app.ready`** is a call like any other, so it starts the script (without `keepAlive` the script is stopped again
+  after a minute without requests). It does not wait for the plug-in's window module. Do the start-up work after
+  answering, not before: a handler that takes longer than 2 seconds earns a strike.
+- **`deck.opened`, `folder.opened` and `study.ended`** happen in the window, which reports them over the channel
+  `app:event`. That channel accepts only these three names and checks their payloads. Each is sent once when the page
+  opens, not again while the same deck or folder stays open (the app's development mode, which starts effects twice,
+  can show a second one). A script cannot call it, because it is not on the
+  host API's allowlist.
+- **What does not send an event:** imports (CSV, Anki, deck files and plug-in imports), the MCP
+  server's tools, undo, sync, notes, recording an answer (use the study hooks), and a suspension that a plug-in asked
+  for with `study.outcome`. The one-time move of decks with subdecks into folders (an older version's data, also after
+  an import that brings subdecks) changes the decks without a `decks.changed`, like an import: a plug-in that keeps deck
+  ids should read `decks:list` again when it is told `app.ready`. There is no event for the start of a study session.
+
+### 1.9 Plug-ins that need each other
+
+A plug-in can build on another. The manifest says so with two lists: `requires` (ids of the plug-ins it needs) and
+`exports` (names of its own script's handlers that the plug-ins which require it may call).
+
+- **Waiting:** a plug-in runs only when everything it requires is running (on, passed its checks, loaded). Until then
+  its status is "Waiting for another plug-in", the user's switch stays on, and it is not checked yet. The manager gives
+  the reason for each missing one: "Needs <name>, which is not installed", "…is off", "…failed its checks", "…is still
+  loading" or "…is waiting for what it needs". Required plug-ins load first, in the script and in the window.
+- **Stopping and coming back:** when a required plug-in is switched off, reloaded, updated, uninstalled or fails, the
+  plug-ins that require it stop, script and window module, and wait. They start again by themselves when it runs
+  again, and are told `app.ready` with the reason `reload`. The user's switch is not touched. The manager warns before
+  uninstalling a plug-in that others need.
+- **Cycles:** plug-ins that are on and need each other, directly or through others, cannot run. All of them are turned
+  off with the notice "These plug-ins need each other: A, B", and the notice says that they stay off, also after a
+  restart. That includes a plug-in the user switched on on purpose: it is switched off again until the circle is gone
+  and the user switches it on once more. An update that would close a cycle is rolled back like
+  any update that fails its checks.
+- **Script to script:** `backend.host('plugin.call', '<plug-in id>', '<name>', ...args)` calls an exported handler of a
+  required plug-in and returns its answer. The caller must list the target in `requires` and the target must list the
+  name in `exports`; arguments and answer are JSON; it may take up to 120 seconds. Otherwise it fails with a plain
+  message, for example "<name> does not export <handler>", "<name> does not list <id> in requires, so it may not call
+  it", or that the target is turned off, still being checked or waiting. The checks refuse it (1.3).
+- **Window to window:** what `activate` returns (it may be a promise) is the module's export. A plug-in that lists the
+  id in `requires` gets it with `await api.require('<plug-in id>')`, which waits until that module's `activate` has
+  finished and rejects for an id not in `requires`, for a plug-in without a window module, for one that failed to load
+  and after 10 seconds. When a required module is unloaded or reloaded, the modules that require it are unloaded and
+  activated again, so call `api.require` in `activate` and do not keep the result across reloads.
+- **The adapter pattern:** a base plug-in offers something that other plug-ins extend, for example a registry of
+  providers. Its `activate` returns an object, such as `{ register(provider) { … } }`. Each adapter plug-in lists the
+  base in `requires`, calls `const base = await api.require('<base>')` in its `activate` and registers through it. In a
+  script, the base lists a handler in `exports` and the adapter calls it with `plugin.call`. This replaces looking for
+  the other plug-in through a global variable of the window: the app loads the base first and keeps an adapter waiting
+  while the base is missing, off or broken.
+- **Not covered:** `requires` takes ids only (no version, no optional requirement), and the install confirmation does
+  not list it; the manager shows it afterwards.
+
+A base module and an adapter module, as plain functions (`plugin.json` of the adapter has `"requires": ["base"]`):
+
+```ts
+// ui.tsx of the plug-in "base"
+export function activate(api: PluginUiApi) {
+  const providers = new Map<string, Provider>()
+  return { register: (id: string, provider: Provider) => void providers.set(id, provider) }
+}
+
+// ui.tsx of an adapter
+export async function activate(api: PluginUiApi) {
+  const base = (await api.require('base')) as { register(id: string, provider: Provider): void }
+  base.register('my-adapter', myProvider)
+}
+```
+
+### 1.10 Menu items and shortcuts
+
+A plug-in lists menu items in its manifest and registers what each one does in its window module.
+
+- **Declare:** `menuItems: [{ "id": "…", "label": "…", "shortcut": "…" }]` (1.2 and 4.2). Declaring any adds the point
+  `menu.item`.
+- **Act:** `api.register.menuItem({ id, run(host) })` for each declared id; an id that is not declared fails the load.
+  A declared item without a handler shows the message "<name> has no action for this item" when chosen. An error
+  thrown by `run` shows as a message with the plug-in's name.
+- **Where it appears:** on macOS and Windows the application menu gets a **Plug-ins** menu after **Go**, with one group
+  per plug-in under its name; only plug-ins that are on and working are listed, and the menu changes when they do.
+  Choosing an item makes the main process send `plugins:menuItem` (`{ pluginId, itemId }`) to the window, which runs
+  the handler. Linux has no application menu: the window catches the accepted shortcuts itself, after the app's own.
+  On every system the manager lists the items with a **Run** button.
+- **Shortcut syntax:** modifiers joined by `+`, then one key. Modifiers are `CommandOrControl` (also `CmdOrCtrl`,
+  `Command`, `Cmd`, `Control`, `Ctrl`: ⌘ on a Mac, Ctrl elsewhere) and `Shift`, each at most once, with
+  `CommandOrControl` among them. `Alt` and `Option` are not offered: AltGr sends Ctrl+Alt on Windows and Linux (AltGr+Q
+  types @ on a German keyboard) and Option+letter types a character on a Mac, so such a shortcut would swallow typing.
+  The key is a letter, a digit, F1 to F12 or one of `, . / ; [ ] \ = -`.
+  A shortcut that does not fit makes the manifest invalid. Case does not matter; the app keeps the form
+  `CommandOrControl+Shift+T`.
+- **Conflicts:** the app's own shortcuts, and the ones the system takes (copy, paste, quit and so on, on any system),
+  always win. Between plug-ins, working plug-ins come first, then the lower id, then the order in the manifest. A
+  shortcut that is refused is not shown and does not work, but the item stays usable from the menu and the manager.
+- **Example use:** a plug-in such as a voice mode can bring its menu item and shortcut back this way.
+
+### 1.11 Card types
+
+A plug-in can bring card types of its own, next to the built-in ones.
+
+- **Declare:** `cardTypes: [{ "id": "…", "label": "…" }]` (at most 10; `id` matches `^[a-z][a-z0-9-]{0,39}$`; `label` at most
+  60 characters) and a `ui` module. This adds the point `card.type`.
+- **What is stored:** a card holds the type as one of its variants, `{ type: 'plugin', plugin, kind, data }`: the
+  plug-in's id, the declared `id` as `kind`, and `data`, any JSON of at most 16 KB (16384 bytes in UTF-8) and 20 levels
+  of nesting. The 20 variants a card may have are shared with the built-in types. The variant stays on the card when the
+  plug-in is switched off or uninstalled; it is just not asked then.
+- **Register:** `api.register.cardType({ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) })`
+  (an id that is not declared fails the load). `render` shows the question and lets the learner answer; it calls
+  `onAnswer({ verdict: 'right' | 'partly' | 'wrong', detail? })`. Only the first call counts. The app then shows the
+  card's back and the verdict, and suggests a rating: right is Good, partly is Hard, wrong is Again. `edit` is the part of
+  the card editor that changes `data` (the editor gets a chip for the type when it exists); without it the data comes
+  only from imports, MCP tools and plug-ins.
+- **When it is asked:** only when the plug-in is running, it declares that kind and the setting **Plug-in types**
+  (`pluginTypes`, on by default, in Settings › Card types) is on. It is one switch for all plug-ins.
+- **When it fails:** a `render` that throws, or a type that is not registered, leaves the plain card with its **Show
+  answer** button.
+- **Where it travels:** the variants go through CSV, deck files, the MCP server and plug-in imports (`variants`, 4.3).
+  They are not part of AI suggestions (`cards.suggestVariants` offers only the built-in types), the PDF print, or the
+  preview in the card viewer.
+
+### 1.12 Themes
+
+A plug-in can offer color themes, as data in the manifest, with no script or window module (a plug-in may consist only
+of `themes`).
+
+- **Declare:** `themes: [{ "id": "…", "label": "…", "light": { … }, "dark": { … } }]`: at most 10 themes, `id` as for card
+  types, `label` at most 60 characters, at least one of `light` and `dark`, and at most 60 entries in each. This adds
+  the point `theme`.
+- **What a theme may set:** the 16 variables of `THEME_VARIABLES` in `src/shared/pluginThemes.ts`: `--bg-base`,
+  `--surface`, `--surface-2-base`, `--text`, `--muted`, `--border-base`, `--accent`, `--accent-text`, `--new`,
+  `--learning`, `--review`, `--again`, `--hard`, `--good`, `--easy` and `--radius`. Colors are hex (`#rgb`, `#rgba`,
+  `#rrggbb`, `#rrggbbaa`) or `rgb()`, `rgba()`, `hsl()`, `hsla()` with plain numbers; `--radius` is `0` or a number
+  with `px`, `rem` or `em`. A value has at most 80 characters, so `url(`, `var(` and the like never pass. Anything else
+  makes the manifest invalid.
+- **How it is used:** the window gets the themes of plug-ins that are on through the channel `plugin:themes`
+  (`api.pluginThemes()`), checks them again and sets the variables on the page. The choice is the Appearance setting
+  `pluginTheme`, `plugin:<plugin id>/<theme id>`, made with **Plug-in theme** in Settings › Appearance. A theme that
+  has only `light` or only `dark` leaves the other mode as it is. When the plug-in is off or removed, the app falls
+  back to the normal look.
+
+### 1.13 Graph views
+
+- **Declare:** `graphViews: [{ "id": "…", "label": "…" }]` (at most 10; `label` at most 40 characters) and a `ui`
+  module. This adds the point `graph.view`.
+- **Register:** `api.register.graphView({ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) })`.
+  `graph` is a deep-frozen copy of the page's data, `{ nodes, edges, topics, groups, method }` (no notice and no node
+  positions), of the cards of the page's decks: all decks, one deck, or the decks of a folder or a space, on the card
+  graph of a folder or a space as on the main one. `deckIds` lists those decks, `null` for all. `onSelectCard(id)` does what clicking a card in the built-in graph does: it selects the card, marks its
+  topic and opens the practise dialog. `onEditCard(id)` loads the card and opens the editor.
+- **On the page:** while at least one view is loaded, a toggle group appears with **Graph** (the built-in view) and the
+  plug-in's views. A view that throws shows the standard error box, and the **Graph** tab brings the built-in view
+  back. When the plug-in is not loaded, the page shows the built-in graph.
+
+### 1.14 Statistics blocks
+
+- **Declare:** `statsBlocks: [{ "id": "…", "title": "…" }]` (at most 10; `title` at most 60 characters) and a `ui`
+  module. This adds the point `stats.block`.
+- **Register:** `api.register.statsBlock({ id, title, render({ host, deck, deckIds, stats, heatmap }) })`. `deckIds` are
+  the decks the numbers are of, `null` for all decks; `deck` is always null (there are no deck pages). `stats` and
+  `heatmap` are deep-frozen copies of the numbers of those decks, loaded for the block (`heatmap` is null until it has
+  loaded).
+- **On the page:** the blocks appear inside the start page's expanded **Statistics** section, after the built-in
+  charts (all decks), and in the **Statistics** module of a space and below the statistics of a folder (the decks in
+  it, with those of the folders inside). In a space whose statistics the user split into parts (tiles, counts,
+  progress, heatmap) the blocks go with the whole **Statistics** module only. Each is in an error boundary. This
+  differs from `dashboard.block`, which is free-form, gets no data and sits where the user put it.
+
+### 1.15 Sync targets
+
+- **Declare:** `syncTargets: [{ "id": "…", "label": "…" }]` (at most 5; needs `main`). This adds the point `sync.target`.
+- **Handler:** `sync.target(targetId, op, args)` in the script, with the operations `list { prefix }` (answers
+  `[{ path, size, modified }]`, the files whose path starts with the prefix), `read { path }` (`{ base64 }`, or
+  `{ base64: null }` for a file that is not there), `write { path, base64 }` and `delete { path }`. Paths are relative
+  with `/` and are checked by the app; `base64` is checked too, and a file is at most 64 MB either way. A listing may
+  have up to 100,000 entries, and a call may take up to 120 seconds (`src/main/pluginSync.ts`).
+- **Secrets:** keep passwords and keys in the plug-in's settings under keys starting with `_` (section 2); the
+  plug-in's own settings section configures them.
+- **In the app:** Settings › Sync lists the target next to **A folder** and **WebDAV**, and stores
+  `{ kind: 'plugin', pluginId, targetId }`. When the plug-in is off, not installed or no longer offers the target, the
+  sync is paused with a message, the synced data stays, and the sync resumes when the plug-in is on again.
+- **For authors of a store:** the sync keeps its locks as files and emulates "only if new" by reading first and then
+  writing, so a store has to make `write` atomic and show a written file to `list` and `read` at once. A local or network
+  folder does. A store that is eventually consistent, or that two devices can write to in the same instant without
+  one of them noticing, can let two devices take the same lock.
+
 ## 2. Security and trust
 
 **A plug-in is a program, and installing one means trusting its author.** Install plug-ins only from people you
@@ -152,6 +388,23 @@ trust. These are the facts behind that sentence.
 - **The host API allowlist is not a sandbox.** `backend.host('invoke', channel, …)` only reaches the channels of the
   app's API listed in `src/main/pluginHostApi.ts`; that limits what a plug-in can ask the app, not what the plug-in's
   own process can do. `settings:get` returns only an allow list of settings (`cardTypes`); every other setting, such as the MCP server's token, is hidden, and a new setting stays hidden until it is added to the list on purpose.
+- **A script can read and change the user's notes.** The allowlist includes `notes:write` (replace the text of an
+  existing note), `notes:createNote` and `notes:createFolder`, besides the read channels. It has no way to delete,
+  rename or move a note or folder, and no path may reach a hidden file or folder (a name starting with a dot). A write
+  replaces the whole text and the app keeps no earlier version; it does not check whether the note changed since the
+  plug-in read it, so a plug-in with `notes:write` can write over any note, also one the user is editing (the window
+  keeps unsaved typing and saves it over the plug-in's text). The manifest's `cards` permission says so to the user.
+- **Events carry ids only.** `cards.changed` and `decks.changed` name the kind of change and the ids, not card text or
+  deck names (1.8). The window reports `deck.opened`, `folder.opened` and `study.ended` over the channel `app:event`, which accepts only
+  those three events with checked payloads; it is not on the allowlist, so a script cannot send events.
+- **`plugin.call` is not a boundary between plug-ins.** It only reaches plug-ins listed in the caller's `requires`
+  and handlers listed in the target's `exports`, and carries JSON. Both plug-ins are still ordinary programs that can
+  read each other's files (1.9).
+- **What an import may carry is limited** so that nonsense cannot reach the database: at most 20 card types per card,
+  progress values within fixed ranges, and at most 200 images of up to 10 MB each and 100 MB together (4.3). This
+  protects the app's data, not the computer.
+- **A plug-in's menu shortcuts cannot replace the app's.** The app's own and the system's shortcuts always win, and
+  each plug-in may list at most 20 menu items (1.10).
 - **A plug-in's window module runs inside the app's own window.** It gets the whole app API (`api.app`, the same
   object as `window.api`), which is internal and has no version. It can do whatever the window can do, including
   reading the page.
@@ -177,17 +430,22 @@ declares and has been told to trust the source.
 
 ## 3. What a plug-in cannot do yet
 
-- A script gets no events when cards or decks change (only when answers are recorded and the other script-side points
-  fire).
-- No new card types: a plug-in can suggest the existing ones (`cards.suggestVariants`) but not define others.
-- `card.render` is synchronous only: it gets HTML and returns HTML at once.
-- The scheduler: only the due date can be adjusted (`study.outcome`), not the stability, difficulty or state.
-- An import carries only front, back and tags.
-- Notes are read-only for scripts.
-- No menu items or keyboard shortcuts in the application menu (so the dialog mode has no ⇧⌘D).
-- No themes, no sync targets.
-- Plug-ins cannot depend on each other.
-- No events for app start, deck open or end of studying.
+- Its card types are not suggested by AI (`cards.suggestVariants` offers only the built-in types), not printed in the
+  PDF quiz and not shown in the card viewer's preview (1.11).
+- The scheduler: a plug-in can change the rating, set the due date or the number of days, and suspend the card
+  (`study.rating`, `study.outcome`), but not the stability, difficulty or state.
+- Events do not cover everything: notes, imports, sync, undo, changes through the MCP server and the settings are not
+  announced (1.8).
+- Notes: a script can create notes and folders and replace the text of a note, but not delete, rename or move them or
+  add images. A notes editor tool works on the text of the open note.
+- Menu items are declared in the manifest and live in one **Plug-ins** menu: no items in other menus, no menu on
+  Linux (shortcuts and the manager's **Run** button instead).
+- A theme sets only the 16 variables of `THEME_VARIABLES`: no fonts, no images, no CSS of its own (1.12). A sync target
+  is plain file storage (list, read, write, delete): no locking and no "only if new" write (1.15). The app's sync keeps
+  its locks as files and emulates "only if new" by looking first and then writing, so two devices that write at the
+  same moment can both win: a store must make `write` atomic and `list`/`read` see it at once (a local or network
+  folder does; an eventually consistent store may not).
+- Plug-ins can require other plug-ins, but not a version of them, and not optionally.
 
 ## 4. How to write a plug-in
 
@@ -199,11 +457,12 @@ This section uses what exists in the repository: the contract in `specs/plugins.
 
 | It needs… | It has… | Example |
 | --- | --- | --- |
-| to react to studying, answer AI questions, read or write files, talk to a service, add MCP tools, import or export formats | a **script** (`main`) | `study.afterAnswer`, `import.format` |
-| to show something in the window: a page, button, menu item, panel, block, editor tool, card rendering, settings | a **window module** (`ui`) | `deck.action`, `settings` |
+| to react to studying or to changes in the app, answer AI questions, read or write files, talk to a service, add MCP tools, import or export formats | a **script** (`main`) | `study.afterAnswer`, `import.format` |
+| to show something in the window: a page, button, menu item, panel, block, editor tool, card rendering, settings, an item in the Plug-ins menu | a **window module** (`ui`) | `deck.action`, `settings` |
 | both | both; the window module calls the script with `api.call(name, ...)` | the dialog plug-in |
+| only colors | `themes` in the manifest, no script and no window module | a theme pack |
 
-At least one of `main` and `ui` is required. A plug-in that only has a `ui` has no process and cannot hook into the
+At least one of `main`, `ui` and `themes` is required. A plug-in that only has a `ui` has no process and cannot hook into the
 script-side points. A script never touches the window directly: it answers calls and sends events.
 
 ### 4.2 The manifest (`plugin.json`)
@@ -216,16 +475,25 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `name`, `version` | yes | shown in the manager; give every release a new `version` |
 | `author`, `description` | no | shown in the manager |
 | `api` | no | the plug-in interface it is written for (now `1`); a higher number than the app's is refused |
-| `main` | one of the two | the script, relative to the folder (built: `main.mjs`) |
-| `ui`, `styles` | one of the two | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
+| `main` | one of the two (or `themes`) | the script, relative to the folder (built: `main.mjs`) |
+| `ui`, `styles` | one of the two (or `themes`) | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
 | `extends` | no | the extension points it uses (table in 1.2); the manager shows them |
 | `permissions` | no | `cards`, `network`, `files`, `programs`; what the plug-in **says** it does, shown to the user before installing. Not enforced |
 | `mcpTools` | no | tools for the MCP server: `{ name, description, arguments: { <name>: { type: "string" \| "number" \| "boolean", description, optional? } } }` |
 | `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data |
 | `keepAlive` | no | keep the script running when idle (default: it is stopped after a minute without requests and started again by the next one) |
+| `requires` | no | ids of plug-ins that must be running before this one (at most 10; not itself, none twice); see 1.9 |
+| `exports` | no | names of script handlers that the plug-ins which require this one may call with `plugin.call` (at most 50; letters, digits, `_`, `.`, `-`, starting with a letter, at most 64 characters); each must be answered by the script |
+| `cardTypes` | no | `{ id, label }`, at most 10: `id` matches `^[a-z][a-z0-9-]{0,39}$` and is unique, `label` at most 60 characters. Needs `ui`; implies `card.type` (1.11) |
+| `themes` | no | `{ id, label, light?, dark? }`, at most 10: `id` as for card types, `label` at most 60 characters, at least one of `light` and `dark`, each a map of at most 60 variables from `THEME_VARIABLES` to values (1.12). Implies `theme`; a plug-in may have `themes` and neither `main` nor `ui` |
+| `graphViews` | no | `{ id, label }`, at most 10, `label` at most 40 characters. Needs `ui`; implies `graph.view` (1.13) |
+| `statsBlocks` | no | `{ id, title }`, at most 10, `title` at most 60 characters. Needs `ui`; implies `stats.block` (1.14) |
+| `syncTargets` | no | `{ id, label }`, at most 5, `label` at most 60 characters. Needs `main`; implies `sync.target` (1.15) |
+| `menuItems` | no | `{ id, label, shortcut? }`, at most 20: `id` is `a-z`, `0-9` and `-`, starts with a letter, at most 40 characters and unique; `label` at most 60 characters; `shortcut` as in 1.10. The window module registers what each one does |
 
-Paths must stay inside the folder; the files named must exist. Declaring `mcpTools`, `importFormats` or `exportFormats`
-also adds `mcp.tool`, `import.format` or `export.format` to `extends`.
+Paths must stay inside the folder; the files named must exist. Declaring `mcpTools`, `importFormats`, `exportFormats`,
+`menuItems`, `cardTypes`, `graphViews`, `statsBlocks`, `themes` or `syncTargets` also adds `mcp.tool`, `import.format`,
+`export.format`, `menu.item`, `card.type`, `graph.view`, `stats.block`, `theme` or `sync.target` to `extends`.
 
 The interface number `api: 1` covers only the manifest and the extension points (what you register in the window and
 the handlers a script offers). It does **not** cover `api.app`: that is the app's own internal interface
@@ -246,27 +514,92 @@ when the app changes; keep such use small and in one place.
 | `deck.menu` | `register.deckMenu` | `{ id, label, visible?(deck), onClick(deck, host) }` |
 | `card.menu` | `register.cardMenu` | `{ id, label, onClick(card, host) }` |
 | `editor.toolbar` | `register.editorTool` | `{ id, label, icon, run(editor, host) }` with `editor.selectedText()`, `replaceSelection(text)`, `insertHtml(html)` |
-| `card.render` | `register.cardRenderer` | `(html, { side, cardId }) => html`; synchronous and fast; the result is sanitized afterwards |
+| `note.toolbar` | `register.noteTool` | `{ id, label, icon, run(editor, host) }` with `editor.path`, `text()`, `selectedText()`, `replaceSelection(text)`, `insertText(text)` (Markdown source of the open note) |
+| `card.render` | `register.cardRenderer` | `(html, { side, cardId }) => html \| Promise<html>`; the result is sanitized afterwards |
 | `settings` | `register.settings` | `{ id, title, render({ host }) }`; the app draws the titled panel around it, so render only the content |
+| `menu.item` | `register.menuItem` | `{ id, run(host) }` for an item declared in the manifest's `menuItems` (1.10) |
+| `card.type` | `register.cardType` | `{ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) }` for a type declared in `cardTypes`; `onAnswer({ verdict: 'right' \| 'partly' \| 'wrong', detail? })` (1.11) |
+| `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
+| `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, deckIds, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
 | Point | Called with | Should return |
 | --- | --- | --- |
-| `study.beforeAnswer` | `{ cardId, deckId, rating, takenMs }` | nothing |
-| `study.afterAnswer` | the same plus `leech`, `suspended`, `due` | nothing |
-| `study.outcome` | `{ cardId, due, intervalDays }` | `{ ...outcome, due }` with a new due date (epoch ms, within a sane range), or null for no change; anything else is ignored |
+| `study.rating` | `{ cardId, deckId, rating, takenMs }` | `{ rating }` with a whole number from 1 to 4, or null for no change |
+| `study.beforeAnswer` | the same, with the final rating | nothing |
+| `study.afterAnswer` | the same plus `leech`, `suspended`, `due`, and `originalRating` when `study.rating` changed the rating | nothing |
+| `study.outcome` | `{ cardId, due, intervalDays }` | null for no change, or `{ due }`, `{ intervalDays }` and `{ suspend: true }` (alone or together); see "Answers to the study points" below |
 | `study.judgeTypedAnswer` | `(question, expected, given)` | `{ verdict: "right" \| "partly" \| "wrong", feedback }` |
 | `cards.suggestVariants` | `(front, back, types)` | `{ variants: [...] }` of the card types in `src/shared/cardTypes.ts`; invalid ones are dropped |
-| `import.format` | `(formatId, fileName, base64)` | `{ deck?: "Path::Of::Deck", cards: [{ front, back, tags? }] }` |
+| `import.format` | `(formatId, fileName, base64)` | `{ deck?: "Path::Of::Deck", cards: [{ front, back, tags?, variants?, progress? }], images?: [{ name, base64 }] }`; see "What an import may carry" below |
 | `export.format` | `(formatId, cards)` | `{ content, base64? }` (UTF-8 text, or base64 for binary) |
 | `mcp.tool` | `(toolName, args)` | text or any JSON value; an error becomes a tool error |
+| `sync.target` | `(targetId, op, args)` with `op` `list`, `read`, `write` or `delete` | `list`: `[{ path, size, modified }]`; `read`: `{ base64 }` or `{ base64: null }`; `write` and `delete`: nothing (1.15) |
+| `cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened`, `study.ended` | one payload object, see 1.8 | nothing (the answer is ignored) |
 
-Any other handler name is yours: the window module calls it with `api.call('name', ...args)`.
+Any other handler name is yours: the window module calls it with `api.call('name', ...args)`. A name listed in
+`exports` is also called by the script of a plug-in that requires this one.
+
+**Answers to the study points.** An answer goes through these steps (the same `answerCard` runs in the app and in the
+checks):
+
+1. `study.rating` may change the rating. Plug-ins are asked one after the other and each gets the rating the one before
+   chose. An answer that is not a whole number from 1 to 4 is skipped.
+2. `study.beforeAnswer` is told the final rating.
+3. The answer is recorded by the scheduler, with the final rating.
+4. `study.outcome` may change what the scheduler decided; each plug-in gets the result of the one before. `intervalDays`
+   in the payload is the number of days until due for a card in review and null for other cards. Answer with `{ due }`
+   (epoch ms, from a day ago to 36500 days ahead), or with `{ intervalDays }` (a whole number of days from 0; larger
+   than 36500 is cut to 36500; the card is then due that many days from now), or with `{ suspend: true }` to suspend
+   the card after the answer (only the boolean `true` counts). `due` wins when both are given, and a value equal to the
+   one the plug-in was given counts as not given. A value the app cannot use, such as a due date out of range or a
+   negative number of days, makes the whole answer skipped.
+5. The due date is set, and the card suspended if asked. A suspension by a plug-in does not send `cards.changed`.
+6. `study.afterAnswer` is told the final `rating`, the `due` after step 5 and, when `study.rating` changed it,
+   `originalRating`. Its `suspended` tells whether the app's own leech rule suspended the card, not whether a plug-in did.
+
+A plug-in that fails, is too slow (about 2 seconds) or answers with something the app cannot use earns a strike; its answer is left out and the others carry on. Undo takes back
+the answer (with the rating that was recorded) and the due date, but not a suspension by a plug-in: the card stays
+suspended until the user unsuspends it.
+
+**What an import may carry.** `import.format` answers with cards that all have a non-empty `front` and `back`
+(otherwise the import fails) and optionally `tags` (a string), `variants`, `progress`, and a list of `images`. What is
+not valid is left out and the rest is imported:
+
+- `variants`: an array of the card types in `src/shared/cardTypes.ts`, which may include a plug-in's own
+  (`{ type: 'plugin', plugin, kind, data }`, 1.11). Invalid ones are dropped, the card stays, and at
+  most the first 20 valid ones are kept.
+- `progress`: `{ state: "new" | "learning" | "review", due?, reps?, lapses?, intervalDays?, lastReview?, suspended? }`.
+  `due` and `lastReview` are whole epoch milliseconds (`due` from 2000-01-01 to 36500 days from now, `lastReview` from
+  2000-01-01 to a day from now), `reps` and `lapses` whole numbers from 0 to 100000, `intervalDays` a whole number from 0
+  to 36500. A field that is null counts as missing and unknown fields are ignored; if any field is not valid, the whole
+  `progress` is dropped and the card is imported as a new card. Defaults: `reps` 1; for a review card `intervalDays` at
+  least 1 and `due` that many days from now; for a learning card `due` now; `lastReview` for a review card one
+  interval before `due`. A `new` card gets no progress, only the suspension when `suspended` is true. The app creates no
+  review history from it, so the statistics do not count it as studied here.
+- A card with the same front and back that is in the deck already is not added again; if it was never studied, it takes
+  the progress (it counts as updated), otherwise it counts as a duplicate.
+- `images`: `{ name, base64 }` entries for the media folder, which cards refer to as `<img src="name">`. A name is a
+  plain file name (no `/`, `\`, `:`) with the extension png, jpg, jpeg, gif, webp, svg, avif or bmp. At most 200 images,
+  each at most 10 MB decoded and all together at most 100 MB. One that is not valid base64, has a bad name or type, is too
+  large or cannot be stored is skipped, as is everything beyond the limits, and `imagesSkipped` in the import result
+  counts them (the window does not show the number). When the media folder already holds a different file of that name,
+  the image is stored with a hash added to the name, and the `<img src>` values that match exactly are changed to it.
+- Card fields are stored as given and sanitized when they are shown, as with CSV. The number of cards in one import is
+  not limited.
+
+**Card renderers that wait.** A renderer registered with `register.cardRenderer` may return a promise. The card is shown
+at once, with the results of the synchronous renderers (sanitized), and replaced when the promises are done. The
+renderers run in the order they were registered, each getting the previous one's output; one that rejects, returns
+something other than a string or takes longer than 3 seconds is skipped (and reported like a part that fails, which
+turns the plug-in off if it happens within 5 seconds of loading). The result is sanitized like any card content, and a
+result for a card that is no longer shown is dropped. A renderer may be called again with a different input when an
+earlier renderer's result changed it.
 
 ### 4.4 A complete small example
 
-A plug-in "Answer counter": the script counts answers, the window shows the number on every deck dashboard and has a
+A plug-in "Answer counter": the script counts answers, the window shows the number on the start page and has a
 button to reset it. Put it in `plugins/answer-counter/` (id equals folder name).
 
 `plugins/answer-counter/plugin.json`
@@ -277,7 +610,7 @@ button to reset it. Put it in `plugins/answer-counter/` (id equals folder name).
   "name": "Answer counter",
   "version": "1.0.0",
   "author": "You",
-  "description": "Counts the answers you give and shows the number on the deck dashboard.",
+  "description": "Counts the answers you give and shows the number on the start page.",
   "api": 1,
   "main": "main.mjs",
   "ui": "ui.js",
@@ -368,11 +701,24 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   the script ends unexpectedly.
 - **Asking the app** with `backend.host(name, ...args)`:
   - `invoke(channel, ...args)`: the app's own API, for an allowlist of channels: `decks:*` (list, recent, create,
-    rename, move, setLook, setDashboard, getOptions, setOptions, delete, forget), `cards:*` (add, update, delete,
+    rename, move, setLook, getOptions, setOptions, delete, forget), `cards:*` (add, update, delete,
     suspend, reset, move, search, get, intervals, setVariants, addVariants), `study:session`, `study:answer`,
     `study:undo`, `stats:get`, `stats:heatmap`, `undo:change`, `settings:get` (only the `cardTypes` setting; every other
-    setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`. Other channels (files, windows,
-    other plug-ins) are refused. This is a limit on what the plug-in can ask the app, not a sandbox (section 2).
+    setting is hidden) and `notes:read`, `notes:tree`, `notes:search`, `notes:backlinks`, `notes:write`,
+    `notes:createNote`, `notes:createFolder`. Other channels (files, windows, other plug-ins, deleting, renaming or
+    moving notes) are refused. This is a limit on what the plug-in can ask the app, not a sandbox (section 2).
+    Changes made through `invoke` send the events of 1.8 to the other plug-ins, with your id as `source`.
+  - **Notes:** a path is relative to the notes folder, with `/` between its parts, and no part may start with a dot.
+    `notes:write(path, text)` replaces the text of an existing note: the path must end in `.md`, the text is a string
+    of at most 2 MB, and a note that is not there fails (create it first). `notes:createNote(folder, name)` makes an
+    empty note (give the name without `.md`; `folder` is "" for the top level; missing folders are made; it fails if
+    the note exists) and returns its path. `notes:createFolder(parent, name)` makes a folder and returns its path. A
+    name may not contain `/ \ : * ? " < > |` or start with a dot. After a successful write or create the window is told
+    as with `changed()`: the notes list is refreshed and the open note is read again. If the user has typed in that
+    note and not saved yet, the typing is kept and saved about 0.6 seconds later, replacing what the plug-in wrote.
+  - `plugin.call(pluginId, name, ...args)`: runs an exported handler of a plug-in you list in `requires` and returns its
+    answer (1.9). It fails with a message when the plug-in is not listed, does not export the name or is not
+    running, and always during the checks, so catch the error where a handler uses it.
   - `settings.all()` and `settings.set(key, value)`: the plug-in's own settings (null removes a key). **Keys starting
     with `_` are never given to the window.** They are still stored in plain text (section 2).
   - `paths()`: `{ data, media }`, the plug-in's own data folder and the folder of the card images.
@@ -381,11 +727,17 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   - `changed()`: tells the window that cards or decks changed, so it reloads them.
 - **Telling the window** with `backend.emit(name, payload)`; the window module listens with `api.on(name, handler)`.
   Both sides pass JSON only: send binary data as base64.
+- **Being told by the app:** list `cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened` or `study.ended` in
+  `extends` and handle it by name (1.8). The payload has ids only; the answer is ignored. Ask for details with
+  `invoke` (for example `cards:get`), and mind that an `app.ready` handler that does slow work earns a strike.
 - **Environment:** the script's environment is reduced (section 2). It has `BRAINSPACE_PLUGIN_ID`,
   `BRAINSPACE_PLUGIN_DATA` (your data folder, the same as `paths().data`) and `BRAINSPACE_MEDIA_DIR`. Do not expect
   variables such as API keys to be there; ask the user and keep them in the plug-in's settings. Keep state on disk,
   not only in memory: a script without `keepAlive` is stopped after a minute without requests.
-- **Time:** study hooks have about 2 seconds (`notify`, `study.outcome`); `study.judgeTypedAnswer`,
+- **Sync targets:** the handler `sync.target` answers the operations of 1.15; a call may take up to 120 seconds, and
+  the app checks every path and every answer. Keep the credentials under `_` keys of the settings.
+- **Time:** study hooks and events have about 2 seconds (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`,
+  `study.outcome`, `cards.changed` and the rest of 1.8); `study.judgeTypedAnswer`,
   `cards.suggestVariants` and window requests have up to 120 seconds. A hook that fails or is too slow is skipped, adds
   a "strike", and five strikes turn the plug-in off.
 - **Runtime:** the app's own Bun. SQLite works through `bun:sqlite` (see `src/main/sqlite.ts`, which also runs under
@@ -402,7 +754,9 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 
 - `activate(api)` is called once after the script passed its checks. `api` has: `call`, `on`, `app` (the app's API,
   `window.api`: internal, unversioned, see 4.2), `settings.all()` and `settings.set()` (the visible settings),
-  `fileUrl`, `uploadUrl`, `register`, `id` and `version`.
+  `fileUrl`, `uploadUrl`, `register`, `require`, `id` and `version`.
+- `activate` may return a value (or a promise of one) for the plug-ins that require this one; they get it with
+  `await api.require('<id>')` (1.9). `activate` must finish within 10 seconds.
 - Built as one script (IIFE `BrainSpacePlugin`). `react`, `react/jsx-runtime` and `react-dom` come from the app, so
   there is one React; do not bundle your own.
 - You may import the app's own components and helpers at build time through the `@/` alias
@@ -412,7 +766,18 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   the CSS variables, and check both themes.
 - Every part you register is wrapped in an error boundary. If a part throws, a small error box replaces it and the
   rest of the window carries on; a throw in the first seconds after loading turns the plug-in off. `card.render` runs
-  in a try/catch and falls back to the original HTML.
+  in a try/catch and falls back to the original HTML. A renderer may return a promise (see "Card renderers that wait"
+  in 4.3).
+- `register.menuItem({ id, run(host) })` gives a declared menu item its action (1.10); an id that is not in the
+  manifest's `menuItems` fails the load.
+- `register.noteTool({ id, label, icon, run(editor, host) })` adds an icon button in a row above the notes editor (the
+  row is not there when no plug-in registered a tool). `editor.text()` is the Markdown source of the open note and
+  `editor.path` its path. `replaceSelection` and `insertText` are changes of the editor, so the user can undo them, and
+  they are saved like typing; each `insertText` is one undo step. An error is shown as a message with the plug-in's
+  name.
+- `register.cardType`, `register.graphView` and `register.statsBlock` take what the manifest's `cardTypes`, `graphViews`
+  and `statsBlocks` declare (an id that is not declared fails the load), as described in 1.11, 1.13 and 1.14. Each
+  part sits in an error boundary like the others.
 - A window module that throws in `activate`, loads slowly (20 seconds) or registers a point it did not declare fails
   the window check and the plug-in is turned off with that message.
 
@@ -438,13 +803,18 @@ On every load (start, install, update, switching on, reload) the plug-in goes th
 
 - **manifest:** valid JSON, the id equals the folder name, every file you name exists. The message says what is wrong.
 - **process:** the script starts within 15 seconds and answers `$hello` (done for you by `serve`). It must not exit,
-  and must have a handler for every script-side point in `extends`. Do heavy start-up work lazily (load big libraries
+  and must have a handler for every script-side point in `extends` (the events too) and for every name in `exports`.
+  Do heavy start-up work lazily (load big libraries
   on first use), so a missing service or key never stops it from starting.
 - **core:** your hooks run for real against a scratch database: studying, import/export and the rest. So
-  `study.beforeAnswer`, `study.afterAnswer` and `study.outcome` must answer within 5 seconds, not throw, and
-  `study.outcome` must return a sane due date or null. Your `export.format` is called with the scratch cards and must
-  return `{ content }`.
+  `study.rating`, `study.beforeAnswer`, `study.afterAnswer` and `study.outcome` must answer within 5 seconds, not
+  throw, and answer with null or a value the app accepts (a rating from 1 to 4, a sane due date, a number of days; see
+  4.3). Each event you declare is called once with a sample payload and must answer within 5 seconds without throwing.
+  Your `export.format` is called with the scratch cards and must return `{ content }`. The plug-ins you require are
+  not running there, so `plugin.call` fails during the checks.
 - **window:** `activate` returns without throwing and only registers declared points.
+
+A declared `sync.target` needs a handler in the script, but the checks never call it.
 
 If a check fails the user sees which plug-in, which step and why, and the manager keeps the result.
 
@@ -477,6 +847,13 @@ To test your own plug-in:
 - The settings section renders only its content (the app draws the panel and the title).
 - Do not import large app components just for a small piece of UI; the window loads your `ui.js` when it starts.
 - Keep use of `api.app` small: it is not versioned.
+- A handler that calls `plugin.call` catches the error: during the checks (and while the other plug-in is off or
+  waiting) the call fails. The same goes for `api.require` in `activate`, which rejects when the other module is not
+  ready.
+- An `app.ready` handler (and any event handler) answers within 2 seconds: answer first and do slow work in the
+  background. A handler that reacts to `cards.changed` by changing cards does not start a loop with another plug-in.
+- Every name in `exports` has a handler, every plug-in you call with `plugin.call` or `api.require` is in your
+  `requires`, and every item in `menuItems` has a `register.menuItem` handler.
 
 ### 4.10 Writing a plug-in outside this repository
 
@@ -500,4 +877,8 @@ Treat it as legacy; new plug-ins use `serve`. Its README describes it.
 - `plugins/embeddings`: the older protocol described above.
 - `src/main/__tests__/fixtures/plugins/fake-hooks`: the smallest plug-in that uses most script-side points, with
   import and export formats and an MCP tool.
+- `src/main/__tests__/fixtures/plugins/base-provider` and `adapter`: a plug-in that others build on and one that
+  requires it (`exports`, `requires`, `plugin.call`, `api.require`); `fake-events` handles the events and `menu-items`
+  declares menu items. `card-types` declares a card type, `themes-only` is a plug-in made of themes alone and
+  `fake-sync-target` answers `sync.target` from a folder.
 - `src/shared/pluginUi.ts`: the exact types of everything `api.register` accepts.

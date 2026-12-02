@@ -995,8 +995,7 @@ export class Store {
 
   /** Every card of a deck and its subdecks, or of all decks, in creation order. */
   cardsForExport(deckId: number | readonly number[] | null): StoredCard[] {
-    // several decks: each with its subdecks
-    const scope = Array.isArray(deckId) ? JSON.stringify((deckId as readonly number[]).flatMap((id) => JSON.parse(this.scope(id)) as number[])) : this.scopeOrNull(deckId as number | null)
+    const scope = this.scopeOfDecks(deckId)
     const rows = this.db
       .prepare(`${CARD_SELECT} WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) ORDER BY c.id`)
       .all(scope, scope) as CardRow[]
@@ -1128,7 +1127,12 @@ export class Store {
     const learning = this.db
       .prepare(`SELECT deck_id AS deckId, COUNT(*) AS n FROM cards WHERE ${where} AND kind IN ${LEARNING} AND due <= ? GROUP BY deck_id`)
       .all(scope, scope, now + LEARN_AHEAD_MS) as { deckId: number; n: number }[]
-    const answered = this.db
+    return { reviews, fresh, learning: new Map(learning.map((l) => [l.deckId, l.n])), answered: this.answeredToday(scope, todayStart) }
+  }
+
+  /** What was answered since `todayStart` in the decks of `scope` (a JSON list of deck ids) or all decks, per deck and card kind. */
+  answeredToday(scope: string | null, todayStart: number): QueueData['answered'] {
+    return this.db
       .prepare(
         `SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind, COUNT(*) AS n
          FROM revlog r JOIN cards c ON c.id = r.card_id
@@ -1136,8 +1140,7 @@ export class Store {
            AND ${SINCE_RESET}
          GROUP BY c.deck_id, kind`
       )
-      .all(scope, scope, todayStart) as { deckId: number; kind: CardKind; n: number }[]
-    return { reviews, fresh, learning: new Map(learning.map((l) => [l.deckId, l.n])), answered }
+      .all(scope, scope, todayStart) as QueueData['answered']
   }
 
   /**
@@ -1145,14 +1148,16 @@ export class Store {
    * cards are taken in order while the card's deck and every deck above it have room in their daily limits;
    * the review limit also caps new cards, and new cards are taken deck by deck in tree order. New cards are
    * spread evenly between the reviews. A learning card due within the learn ahead limit is shown when nothing
-   * else is left. Pass `tree` and `data` to count many decks with one read (see `queueData`).
+   * else is left. Pass `tree` and `data` to count many decks with one read (see `queueData`). With `allow`, the
+   * next card is looked for as if the deck had no reviews, or no new cards, left (the counts then differ).
    */
   studyQueue(
     deckId: number,
     now: number,
     todayStart: number,
     tree = this.deckTree(),
-    data?: QueueData
+    data?: QueueData,
+    allow = { review: true, new: true }
   ): { counts: Counts; card: StoredCard | null } {
     const ids = tree.subtree(deckId)
     const inScope = new Set(ids)
@@ -1191,7 +1196,7 @@ export class Store {
     }
 
     const reviews: QueueRow[] = []
-    for (const row of data.reviews) {
+    for (const row of allow.review ? data.reviews : []) {
       if (reviewLeft.get(deckId)! <= 0) break
       if (!inScope.has(row.deckId)) continue
       const path = pathOf(row.deckId)
@@ -1201,7 +1206,7 @@ export class Store {
     }
     // new cards deck by deck in tree order, each deck's in the order they were added
     const position = new Map(ids.map((id, i) => [id, i]))
-    const candidates = data.fresh.filter((r) => inScope.has(r.deckId)).sort((a, b) => position.get(a.deckId)! - position.get(b.deckId)!)
+    const candidates = (allow.new ? data.fresh : []).filter((r) => inScope.has(r.deckId)).sort((a, b) => position.get(a.deckId)! - position.get(b.deckId)!)
     const fresh: QueueRow[] = []
     for (const row of candidates) {
       if (newLeft.get(deckId)! <= 0 || reviewLeft.get(deckId)! <= 0) break
@@ -1416,36 +1421,44 @@ export class Store {
 
   // --- stats ---
 
-  cardStatRows(deckId: number | null): CardStatRow[] {
+  /** The ids of a deck and its subdecks, of several decks each with its subdecks, as JSON; null for all decks. */
+  private scopeOfDecks(deckId: number | readonly number[] | null): string | null {
+    return Array.isArray(deckId) ? JSON.stringify((deckId as readonly number[]).flatMap((id) => JSON.parse(this.scope(id)) as number[])) : this.scopeOrNull(deckId as number | null)
+  }
+
+  cardStatRows(deckId: number | readonly number[] | null): CardStatRow[] {
+    const scope = this.scopeOfDecks(deckId)
     const rows = this.db
       .prepare(
         `SELECT kind, json_extract(state, '$.scheduledDays') AS scheduledDays, suspended, due
          FROM cards WHERE (? IS NULL OR deck_id ${IN_SCOPE})`
       )
-      .all(deckId, this.scopeOrNull(deckId)) as (Omit<CardStatRow, 'suspended'> & { suspended: number })[]
+      .all(scope, scope) as (Omit<CardStatRow, 'suspended'> & { suspended: number })[]
     return rows.map((r) => ({ ...r, suspended: r.suspended === 1 }))
   }
 
-  reviewStatRows(deckId: number | null, since: number): ReviewStatRow[] {
+  reviewStatRows(deckId: number | readonly number[] | null, since: number): ReviewStatRow[] {
+    const scope = this.scopeOfDecks(deckId)
     const rows = this.db
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.rating, json_extract(r.state_before, '$.kind') AS kind
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND r.reviewed_at >= ?`
       )
-      .all(deckId, this.scopeOrNull(deckId), since) as ReviewStatRow[]
+      .all(scope, scope, since) as ReviewStatRow[]
     return rows
   }
 
   /** Every answer ever given in the deck and its subdecks, or in all decks. */
-  heatmapRows(deckId: number | null): HeatmapRow[] {
+  heatmapRows(deckId: number | readonly number[] | null): HeatmapRow[] {
+    const scope = this.scopeOfDecks(deckId)
     return this.db
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.taken_ms AS takenMs
          FROM revlog r JOIN cards c ON c.id = r.card_id
          WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})`
       )
-      .all(deckId, this.scopeOrNull(deckId)) as HeatmapRow[]
+      .all(scope, scope) as HeatmapRow[]
   }
 
   // --- the card graph's memory ---

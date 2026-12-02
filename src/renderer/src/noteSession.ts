@@ -27,6 +27,12 @@ export function onNotesChanged(listener: () => void): () => void {
   return () => window.removeEventListener(CHANGED, listener)
 }
 
+/** Notes were changed behind the window's back (a plug-in): the tree lists them again and the open note is read again, unless it holds unsaved typing. */
+export function notesChangedElsewhere(): void {
+  notesChanged()
+  void rereadOpenNote().catch(() => {})
+}
+
 /** How often a window that shows looks for notes and files changed outside the app. */
 const LOOK_MS = 4000
 

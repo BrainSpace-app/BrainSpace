@@ -1,3 +1,4 @@
+import { CARD_TYPE_ID, PLUGIN_ID } from './plugins'
 import type { Rating } from './scheduler'
 
 // Card types (see specs/card-types.md). A card keeps one schedule; besides its front and back it can have variants,
@@ -5,7 +6,8 @@ import type { Rating } from './scheduler'
 // text. No Electrobun or DOM here: the main process, the window, the MCP server and the tests share it.
 
 export type VariantType = 'choice' | 'trueFalse' | 'matching' | 'cloze' | 'ordering' | 'typed' | 'reversed'
-export type CardType = 'basic' | VariantType
+/** What an icon or a label can be for: the basic card, a built-in type, or any card type of a plug-in. */
+export type CardType = 'basic' | VariantType | 'plugin'
 
 export const VARIANT_TYPES: readonly VariantType[] = ['choice', 'trueFalse', 'matching', 'cloze', 'ordering', 'typed', 'reversed']
 
@@ -17,7 +19,8 @@ export const TYPE_LABELS: Record<CardType, string> = {
   cloze: 'Cloze',
   ordering: 'Ordering',
   typed: 'Typed answer',
-  reversed: 'Reversed'
+  reversed: 'Reversed',
+  plugin: 'Plug-in'
 }
 
 export interface ChoiceOption {
@@ -71,7 +74,24 @@ export interface ReversedVariant {
   type: 'reversed'
 }
 
-export type Variant = ChoiceVariant | TrueFalseVariant | MatchingVariant | ClozeVariant | OrderingVariant | TypedVariant | ReversedVariant
+/**
+ * A card type of a plug-in (manifest `cardTypes`): `kind` is its id, `data` what the plug-in's own editor or import
+ * made, JSON of at most 16 KB. It is kept when the plug-in is off or removed, but only asked while it is running.
+ */
+export interface PluginVariant {
+  type: 'plugin'
+  plugin: string
+  kind: string
+  data: unknown
+}
+
+export type BuiltinVariant = ChoiceVariant | TrueFalseVariant | MatchingVariant | ClozeVariant | OrderingVariant | TypedVariant | ReversedVariant
+export type Variant = BuiltinVariant | PluginVariant
+
+export const MAX_PLUGIN_DATA_BYTES = 16 * 1024
+
+/** The key a card type of a plug-in goes by in the set of the ones that can be asked. */
+export const pluginTypeKey = (plugin: string, kind: string): string => `${plugin}/${kind}`
 
 /** What the user decides in Settings › Card types. */
 export interface CardTypeSettings {
@@ -83,6 +103,8 @@ export interface CardTypeSettings {
   typeAnyCard: boolean
   /** Let an AI plug-in judge typed answers that are not an exact match. */
   claudeChecks: boolean
+  /** Ask the card types that plug-ins offer (`PluginVariant`); a single switch for all of them. */
+  pluginTypes: boolean
   /** AI makes card types for every card added in the app ("Automatically add other card types" in Add cards). */
   autoAi: boolean
   /** The types there were when the settings were saved: a type added later starts enabled. */
@@ -99,6 +121,7 @@ export const DEFAULT_CARD_TYPE_SETTINGS: CardTypeSettings = {
   enabled: [...VARIANT_TYPES],
   typeAnyCard: false,
   claudeChecks: true,
+  pluginTypes: true,
   autoAi: false,
   known: [...VARIANT_TYPES]
 }
@@ -108,7 +131,7 @@ const FIRST_TYPES: readonly VariantType[] = ['choice', 'trueFalse', 'matching', 
 
 export function readCardTypeSettings(stored: unknown): CardTypeSettings {
   const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<CardTypeSettings>
-  const bool = (key: 'on' | 'typeAnyCard' | 'claudeChecks' | 'autoAi'): boolean =>
+  const bool = (key: 'on' | 'typeAnyCard' | 'claudeChecks' | 'autoAi' | 'pluginTypes'): boolean =>
     typeof s[key] === 'boolean' ? s[key] : DEFAULT_CARD_TYPE_SETTINGS[key]
   return {
     on: bool('on'),
@@ -118,7 +141,8 @@ export function readCardTypeSettings(stored: unknown): CardTypeSettings {
       : DEFAULT_CARD_TYPE_SETTINGS.enabled,
     known: [...VARIANT_TYPES],
     typeAnyCard: bool('typeAnyCard'),
-    claudeChecks: bool('claudeChecks')
+    claudeChecks: bool('claudeChecks'),
+    pluginTypes: bool('pluginTypes')
   }
 }
 
@@ -221,6 +245,26 @@ export function normalizeVariant(value: unknown): unknown {
   return v
 }
 
+/** Whether `value` is JSON (no undefined, functions, NaN or cycles), copied; throws otherwise. */
+function jsonValue(value: unknown, depth = 0): unknown {
+  if (depth > 20) throw new Error('The data of a plug-in card type is nested too deeply')
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (Array.isArray(value)) return value.map((v) => jsonValue(v, depth + 1))
+  if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype)
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, jsonValue(v, depth + 1)]))
+  throw new Error('The data of a plug-in card type must be JSON')
+}
+
+function pluginVariant(v: Record<string, unknown>): PluginVariant {
+  if (typeof v.plugin !== 'string' || !PLUGIN_ID.test(v.plugin)) throw new Error('A plug-in card type needs the id of its plug-in')
+  if (typeof v.kind !== 'string' || !CARD_TYPE_ID.test(v.kind)) throw new Error('A plug-in card type needs the id of its kind')
+  if (v.data === undefined) throw new Error('A plug-in card type needs data')
+  const data = jsonValue(v.data)
+  if (new TextEncoder().encode(JSON.stringify(data)).length > MAX_PLUGIN_DATA_BYTES) throw new Error('The data of a plug-in card type is too big (at most 16 KB)')
+  return { type: 'plugin', plugin: v.plugin, kind: v.kind, data }
+}
+
 /** How each type is written, for error messages. */
 const SHAPES: Record<VariantType, string> = {
   choice: '{"type":"choice","question":"…","options":[{"text":"…","correct":true},{"text":"…","correct":false}]}',
@@ -275,12 +319,21 @@ export function parseVariant(value: unknown): Variant {
       return { type: 'typed', question: str(v.question, 'The question', true), answer: str(v.answer, 'The expected answer') }
     case 'reversed':
       return { type: 'reversed' }
+    case 'plugin':
+      return pluginVariant(v)
     default:
       throw new Error(`Unknown card type ${JSON.stringify(v.type)}`)
   }
 }
 
 export const MAX_VARIANTS = 20
+
+/** Adds the types a card does not have yet, as many as fit; the ones it has all stay. */
+export function joinVariants(has: Variant[], more: Variant[]): Variant[] {
+  const known = new Set(has.map((v) => JSON.stringify(v)))
+  const added = more.filter((v) => !known.has(JSON.stringify(v)))
+  return [...has, ...added.slice(0, Math.max(0, MAX_VARIANTS - has.length))]
+}
 
 /**
  * The variants of a stored or imported list that this version can read, and the entries of a type it does not
@@ -352,15 +405,26 @@ function unit(seed: string): number {
 }
 
 /**
- * Chooses at random how the card is shown: the basic card or one of its variants whose type is enabled. The choice
+ * Whether a variant may be asked: a built-in one when its type is enabled; a plug-in's when the learner allows them
+ * and the plug-in is running and offers that kind (`offered` holds `pluginTypeKey`s).
+ */
+export const isAskable = (variant: Variant, settings: CardTypeSettings, offered: ReadonlySet<string>): boolean =>
+  variant.type === 'plugin' ? settings.pluginTypes && offered.has(pluginTypeKey(variant.plugin, variant.kind)) : settings.enabled.includes(variant.type)
+
+/**
+ * Chooses at random how the card is shown: the basic card or one of its variants that is askable. The choice
  * depends on the card and its number of reviews, so it stays while the card is on screen and changes on the next
  * review. With `typeAnyCard`, a typed answer of the card's back is one more choice.
  */
-export function presentationFor(card: { id: number; reps: number; back: string; variants: Variant[] }, settings: CardTypeSettings): Presentation {
+export function presentationFor(
+  card: { id: number; reps: number; back: string; variants: Variant[] },
+  settings: CardTypeSettings,
+  offered: ReadonlySet<string> = new Set()
+): Presentation {
   if (!settings.on) return { type: 'basic' }
   const choices: Presentation[] = [{ type: 'basic' }]
   card.variants.forEach((variant, index) => {
-    if (settings.enabled.includes(variant.type)) choices.push({ ...variant, index })
+    if (isAskable(variant, settings, offered)) choices.push({ ...variant, index })
   })
   const typed = settings.enabled.includes('typed')
   if (settings.typeAnyCard && typed && !card.variants.some((v) => v.type === 'typed'))
@@ -457,6 +521,7 @@ export function printedAnswer(variant: Variant, seed: string): string {
     case 'typed':
       return variant.answer
     case 'reversed':
+    case 'plugin':
       return ''
   }
 }
@@ -566,7 +631,8 @@ export function checkAnswer(variant: Variant, given: GivenAnswer): Verdict | nul
       if (given.type !== 'typed') break
       return compareTyped(given.text, variant.answer)
     case 'reversed':
-      // recalled and rated by the learner, like the basic card
+    case 'plugin':
+      // recalled and rated by the learner, like the basic card; a plug-in's type reports its own verdict
       break
   }
   throw new Error('The answer does not fit the card type')
@@ -653,7 +719,7 @@ export function parseSuggestions(value: unknown, types: readonly VariantType[]):
   return raw.flatMap((v) => {
     try {
       const variant = parseVariant(v)
-      return types.includes(variant.type) ? [variant] : []
+      return variant.type !== 'plugin' && types.includes(variant.type) ? [variant] : []
     } catch {
       return []
     }
@@ -677,5 +743,7 @@ export function variantSummary(v: Variant): string {
       return `${v.question || 'Front'} → ${v.answer}`
     case 'reversed':
       return 'Back → front'
+    case 'plugin':
+      return `${v.plugin} · ${v.kind}`
   }
 }

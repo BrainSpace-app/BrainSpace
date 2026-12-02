@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
+import { PLUGIN_EVENTS } from '../shared/plugins'
 import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import type { ExternalChange } from '../shared/api'
@@ -23,11 +24,13 @@ import type { SubdeckMigrationProgress } from '../shared/api'
 import { startMediaServer } from './mediaServer'
 import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
-import { buildMenu, setMenuSpaces } from './menu'
+import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
+import { parsePluginMenuAction, pluginMenu } from './pluginMenu'
 import type { MenuSpace } from '../shared/menuSpaces'
 import { Service } from './service'
 import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
+import { SYNC_TARGET_POINT } from './pluginSync'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
@@ -77,16 +80,23 @@ const emit = (name: string, payload?: unknown): void => {
   win?.webview.rpc?.send.event({ name, payload: toWire(payload) })
 }
 
+// the application menu lists the menu items of the plug-ins that work: it is built again when they change
+let refreshMenu = (): void => {}
+
 // plug-ins (specs/plugins.md): installed into <data dir>/plugins, checked each time they load, and the app's hooks while on
 const plugins = new PluginManager({
   pluginsDir: join(dataDir, 'plugins'),
   dataDir,
   mediaDir: media.dir,
   handlers: () => handlers,
-  emit,
+  emit: (name, payload) => {
+    emit(name, payload)
+    if (name === PLUGIN_EVENTS.changed) refreshMenu()
+  },
   mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
   runtime: process.execPath
 })
+service.offeredCardTypes = () => plugins.liveCardTypes()
 const mediaServer = await startMediaServer(
   media,
   (path) => currentNotes(service, notesFolder).absolute(path),
@@ -143,6 +153,10 @@ const sync = new SyncController({
   media,
   backupDir: join(dataDir, 'backups'),
   secrets: systemSecrets(),
+  pluginTargets: {
+    describe: (pluginId, targetId) => plugins.describeSyncTarget(pluginId, targetId),
+    call: (pluginId, targetId, op, args) => plugins.callPlugin(pluginId, SYNC_TARGET_POINT, targetId, op, args)
+  },
   emit: (status) => emit('sync:status', status),
   changed: () => {
     emit('data:changed')
@@ -266,10 +280,22 @@ const windowActions: Record<WindowAction, () => void> = {
   fullScreen: () => win?.setFullScreen(!win.isFullScreen())
 }
 buildMenu(dev, (action) => {
+  const pluginItem = parsePluginMenuAction(action)
   if (isWindowAction(action)) windowActions[action]()
+  else if (pluginItem) emit(PLUGIN_EVENTS.menuItem, pluginItem)
   // the window knows the open deck and page
   else emit('menu', action)
 })
+// the native menu is only set again when what it shows changed
+let shownMenu = ''
+refreshMenu = (): void => {
+  const infos = plugins.list()
+  const shown = JSON.stringify(pluginMenu(infos))
+  if (shown === shownMenu) return
+  shownMenu = shown
+  setMenuPlugins(infos)
+}
+refreshMenu()
 // the same from the window's own shortcuts, on Linux, which has no application menu
 handlers['app:currentView'] = (view: typeof currentView) => {
   currentView = view && typeof view.kind === 'string' ? { kind: view.kind, ...(typeof view.deckId === 'number' || view.deckId === null ? { deckId: view.deckId } : {}), ...(typeof view.path === 'string' ? { path: view.path } : {}) } : null

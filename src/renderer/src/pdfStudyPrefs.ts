@@ -14,6 +14,16 @@ export interface PdfStudyPref {
 export const readStudyPrefs = (stored: unknown): Record<string, PdfStudyPref> =>
   stored && typeof stored === 'object' && !Array.isArray(stored) ? (stored as Record<string, PdfStudyPref>) : {}
 
+export function patchStudyPref(
+  prefs: Record<string, PdfStudyPref>,
+  path: string,
+  patch: Partial<PdfStudyPref>
+): Record<string, PdfStudyPref> {
+  const pref = prefs[path] ?? {}
+  const changes = (Object.keys(patch) as (keyof PdfStudyPref)[]).some((field) => pref[field] !== patch[field])
+  return changes ? { ...prefs, [path]: { ...pref, ...patch } } : prefs
+}
+
 /** Keeps each PDF's place when it or its folder is moved or renamed (`to`), and forgets it when trashed (`to` null). */
 export function movePdfStudyPrefs(from: string, to: string | null): void {
   updateSetting(PDF_STUDY_PREFS, readStudyPrefs, (prefs) =>

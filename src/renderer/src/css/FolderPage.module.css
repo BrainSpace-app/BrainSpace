@@ -69,6 +69,7 @@
 }
 
 .stats {
+  container-type: inline-size;
   display: grid;
   gap: 1rem;
   padding: 1.2rem 1.4rem;
@@ -93,6 +94,7 @@
 }
 
 .bareStats {
+  container-type: inline-size;
   display: grid;
   gap: 1rem;
 }

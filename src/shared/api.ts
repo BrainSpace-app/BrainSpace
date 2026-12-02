@@ -3,6 +3,7 @@ import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
 import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, PdfMatch } from './pdfs'
 import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
+import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -87,6 +88,12 @@ export interface DeckOptions {
   showQuestionWithAnswer: boolean
   /** A leech (forgotten 8 times, then every 4 more) is tagged "leech"; "suspend" also takes it out of studying. */
   leechAction: 'tag' | 'suspend'
+}
+
+/** The daily limits of a folder or a space: all the decks in it, subfolders too, together. Null: no limit. */
+export interface FolderOptions {
+  newPerDay: number | null
+  reviewsPerDay: number | null
 }
 
 export interface CardView {
@@ -248,6 +255,8 @@ export interface StudySession {
   nextLearningAt: number | null
   /** The studied deck's option: keep the question in view when the answer shows. */
   showQuestionWithAnswer: boolean
+  /** The folders whose daily limits left out cards that the decks would have offered. */
+  limitedBy?: string[]
 }
 
 export interface ImportResult {
@@ -257,6 +266,8 @@ export interface ImportResult {
   duplicates: number
   skipped: number
   decksCreated: number
+  /** Images of a plug-in's import that were not stored (wrong type, too large, too many, not base64). */
+  imagesSkipped?: number
 }
 
 /** Sent while an Anki package is imported. `done` stops it; the import has then finished or failed. */
@@ -412,6 +423,8 @@ export interface BrainSpaceApi {
   openExternal(url: string): Promise<void>
   /** Compares the app's version with the latest release's; null when up to date, when the update can wait, or when the check could not be made. */
   checkForUpdate(): Promise<UpdateInfo | null>
+  /** Tells the plug-ins something that happened in the window: `deck.opened`, `folder.opened` or `study.ended` (shared/plugins.ts). Throws for any other name or a bad payload. */
+  appEvent(name: string, payload: unknown): Promise<void>
   /** The running app's version, and the git commit of the source when started with `pnpm dev` (otherwise null). */
   appInfo(): Promise<VersionInfo>
   decks(): Promise<DeckInfo[]>
@@ -453,16 +466,21 @@ export interface BrainSpaceApi {
   convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }>
 
   /** One deck, or several together (a folder or a space). */
-  study(deckId: number | readonly number[]): Promise<StudySession>
+  /** `folder`: the folder or space the decks are studied from; its daily limits (and those around it) apply. */
+  study(deckId: number | readonly number[], folder?: string): Promise<StudySession>
+  getFolderOptions(path: string): Promise<FolderOptions>
+  /** What the daily limits of the folders leave for today, by folder path; folders without limits are left out. */
+  getFolderRooms(): Promise<Record<string, { new: number | null; review: number | null }>>
+  setFolderOptions(path: string, options: FolderOptions): Promise<void>
   /** `takenMs`: time from showing the card to answering it. */
   /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
   answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>
   /** Undo the most recent answer. Returns false when there is nothing to undo. */
   undo(): Promise<boolean>
 
-  stats(deckId: number | null): Promise<Stats>
+  stats(deckId: GraphScope): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */
-  heatmap(deckId: number | null): Promise<Heatmap>
+  heatmap(deckId: GraphScope): Promise<Heatmap>
   /**
    * Which cards of the deck (with subdecks) or of all decks are alike, and the topics they form, compared with a
    * method from `cardGraphMethods` (words by default). A plug-in method may download its model first, which the
@@ -637,6 +655,8 @@ export interface BrainSpaceApi {
   /** The installed plug-ins, with where they are in their checks (shared/plugins.ts). */
   plugins(): Promise<PluginInfo[]>
   /** What the window loads for each enabled plug-in that passed the script checks. */
+  /** The color themes of the plug-ins that are on (shared/pluginThemes.ts). */
+  pluginThemes(): Promise<PluginThemeGroup[]>
   pluginUiSources(): Promise<PluginUiSource[]>
   /** The window module of a plug-in loaded and registered (`ok`), or why not; a plug-in that failed is turned off. */
   pluginUiReport(id: string, ok: boolean, error: string | null): Promise<void>
@@ -668,6 +688,8 @@ export interface BrainSpaceApi {
   exportPlugin(pluginId: string, formatId: string, deckId: number | null): Promise<ExportResult | null>
   /** The plug-in list or a plug-in's state changed. Returns the unsubscribe function. */
   onPluginsChanged(handler: () => void): () => void
+  /** A menu item of a plug-in was chosen in the application menu. Returns the unsubscribe function. */
+  onPluginMenuItem(handler: (item: { pluginId: string; itemId: string }) => void): () => void
   /** A plug-in was turned off, with why. Returns the unsubscribe function. */
   onPluginNotice(handler: (notice: PluginNotice) => void): () => void
   /** What a plug-in's script told the window (`backend.emit`). Returns the unsubscribe function. */

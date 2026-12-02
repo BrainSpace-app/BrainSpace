@@ -211,7 +211,7 @@ describe('deck files', () => {
     const top = sharer.service.createDeck('Cells').id
     const quiz = { type: 'trueFalse' as const, statement: 'Ribosomes make ATP', correct: false }
     const card = sharer.service.addCard({ deckId: top, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
-    const stored = JSON.stringify([{ type: 'plugin', plugin: 'demo-cardtype', kind: 'colour', data: {} }, quiz])
+    const stored = JSON.stringify([{ type: 'sketch', strokes: [] }, quiz])
     sharer.store.connection().prepare('UPDATE cards SET variants = ? WHERE id = ?').run(stored, card.id)
     expect(exportDeck(sharer, top).cards[0].variants).toEqual([quiz])
   })
@@ -396,6 +396,20 @@ describe('reading deck files', () => {
     )
     expect(file.decks.map((d) => [d.uid, d.parent])).toEqual([['a', null], ['b', 'a'], ['c', 'a'], ['x', 'a'], ['y', 'a']])
     expect(file.cards[0].deck).toBe('a')
+  })
+
+  it('leaves out decks whose uid could name a path', () => {
+    const { file } = readDeckFile(
+      zip(manifest, {
+        decks: [
+          { uid: '/../../../tmp/pwn', parent: null, name: 'Evil' },
+          { uid: 'fine', parent: null, name: 'Fine' }
+        ],
+        cards: [{ uid: 'c1', deck: '/../../../tmp/pwn', front: 'Q', back: 'A' }]
+      })
+    )
+    expect(file.decks.map((d) => d.uid)).toEqual(['fine'])
+    expect(file.cards[0].deck).toBe('fine')
   })
 
   it('imports a file of every format version', async () => {

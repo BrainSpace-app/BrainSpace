@@ -1,0 +1,8 @@
+{
+  "id": "base-provider",
+  "name": "Base provider",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "ui": "ui/module.js",
+  "exports": ["listProviders"]
+}

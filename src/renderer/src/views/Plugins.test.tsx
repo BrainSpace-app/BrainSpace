@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import type { InstallPreview, InstallResult, PluginInfo } from '../../../shared/plugins'
 import { setPluginInfos } from '../plugins/info'
+import { registrationsFor, registry } from '../plugins/registry'
 // the shadcn components import their styles through the "@" alias, which the Node test run does not know
 vi.mock('../components/shadcn/alert', async () => (await import('../plugins/shadcnTesting')).alert)
 vi.mock('../components/shadcn/button', async () => (await import('../plugins/shadcnTesting')).button)
@@ -38,8 +39,19 @@ const failed: PluginInfo = {
   mcpTools: [],
   importFormats: [],
   exportFormats: [],
+  cardTypes: [],
+  syncTargets: [],
+  graphViews: [],
+  statsBlocks: [],
   hasUi: true,
-  hasBackend: true
+  hasBackend: true,
+  requires: [],
+  exports: [],
+  waitingFor: [],
+  waitingReason: null,
+  neededBy: [],
+  menuItems: [],
+  themes: []
 }
 
 const preview: InstallPreview = {
@@ -143,6 +155,107 @@ describe('the plug-in manager', () => {
     expect(api.pluginUninstall).toHaveBeenCalledWith('voice', true)
   })
 
+  describe('plug-ins that need each other', () => {
+    const base: PluginInfo = { ...failed, id: 'base', name: 'Base provider', enabled: true, status: 'ok', check: null, runtimeErrors: [], neededBy: ['adapter', 'idle'] }
+    const adapter: PluginInfo = {
+      ...base,
+      id: 'adapter',
+      name: 'Adapter',
+      status: 'waiting',
+      requires: ['base', 'ghost'],
+      waitingFor: ['ghost'],
+      waitingReason: 'Needs ghost, which is not installed',
+      neededBy: [],
+      menuItems: []
+    }
+    const idle: PluginInfo = { ...adapter, id: 'idle', name: 'Idle', enabled: false, status: 'disabled', requires: ['base'], waitingFor: [], waitingReason: null }
+    const card = (name: string): HTMLElement => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!
+
+    it('shows what a plug-in needs, which of it waits, and what needs it', async () => {
+      api.plugins.mockResolvedValue([base, adapter, idle])
+      await show()
+      expect(card('Adapter').textContent).toContain('Needs: Base provider, ghost (waiting)')
+      expect(card('Adapter').textContent).toContain('Needs ghost, which is not installed')
+      expect(card('Adapter').textContent).toContain('Waiting for another plug-in')
+      expect(card('Adapter').textContent).not.toContain('Needed by')
+      expect(card('Base provider').textContent).toContain('Needed by: Adapter, Idle')
+      expect(card('Base provider').textContent).not.toContain('Needs:')
+    })
+
+    it('shows nothing about it for a plug-in that is on its own', async () => {
+      await show()
+      expect(host.textContent).not.toContain('Needs:')
+      expect(host.textContent).not.toContain('Needed by')
+    })
+
+    it('warns before uninstalling a plug-in that others need, naming those that are on', async () => {
+      api.plugins.mockResolvedValue([base, adapter, idle])
+      await show()
+      act(() => [...card('Base provider').querySelectorAll('button')].find((b) => b.textContent?.includes('Uninstall'))!.click())
+      expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Adapter needs it and will stop.')
+    })
+
+    it('names several plug-ins that need the one to uninstall, and says nothing when none does', async () => {
+      const second: PluginInfo = { ...adapter, id: 'idle', name: 'Idle', enabled: true, requires: ['base'], waitingFor: [], waitingReason: null }
+      api.plugins.mockResolvedValue([base, adapter, second])
+      await show()
+      act(() => [...card('Base provider').querySelectorAll('button')].find((b) => b.textContent?.includes('Uninstall'))!.click())
+      expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Adapter, Idle need it and will stop.')
+    })
+
+    it('does not warn when the plug-in is not needed', async () => {
+      await show()
+      act(() => button('Uninstall…').click())
+      expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain('will stop')
+    })
+  })
+
+  describe('menu items', () => {
+    const talker: PluginInfo = {
+      ...failed,
+      id: 'talker',
+      name: 'Talker',
+      enabled: true,
+      status: 'ok',
+      check: null,
+      runtimeErrors: [],
+      extends: ['menu.item'],
+      menuItems: [
+        { id: 'talk', label: 'Talk to a deck', shortcut: 'CommandOrControl+Shift+T' },
+        { id: 'plain', label: 'Plain', shortcut: null }
+      ]
+    }
+    const runButtons = (): HTMLButtonElement[] => [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('Run'))
+
+    afterEach(() => registry.clear())
+
+    it('lists the items with their shortcut and a Run button that runs the registered handler', async () => {
+      const run = vi.fn()
+      registrationsFor('talker', ['menu.item'], registry, ['talk']).menuItem({ id: 'talk', run })
+      api.plugins.mockResolvedValue([talker])
+      await show()
+      const text = host.textContent ?? ''
+      expect(text).toContain('Talk to a deck')
+      expect(text).toContain('Ctrl+Shift+T')
+      expect(text).toContain('Plain')
+      expect(runButtons()).toHaveLength(2)
+      await act(() => Promise.resolve(runButtons()[0].click()))
+      expect(run).toHaveBeenCalledTimes(1)
+    })
+
+    it('disables Run while the plug-in is not working', async () => {
+      api.plugins.mockResolvedValue([{ ...talker, enabled: false, status: 'disabled' }])
+      await show()
+      expect(runButtons().map((b) => b.disabled)).toEqual([true, true])
+    })
+
+    it('shows nothing for a plug-in without items', async () => {
+      await show()
+      expect(host.textContent).not.toContain('Menu items')
+      expect(runButtons()).toHaveLength(0)
+    })
+  })
+
   it('says that a plug-in without declared permissions is not thereby limited', async () => {
     api.plugins.mockResolvedValue([{ ...failed, permissions: [] }])
     await show()
@@ -170,7 +283,7 @@ describe('the plug-in manager', () => {
       expect(text).toContain('Install it only if you trust who made it. BrainSpace cannot check that.')
       expect(text).toContain('What the plug-in says it does (not checked by BrainSpace)')
       expect(text).toContain('A page of its own, for example a new study mode')
-      expect(text).toContain('Says it reads and changes your decks and cards')
+      expect(text).toContain('Says it reads and changes your decks and cards, and may read notes and write over their text')
       expect(text).toContain('Update from 1.2.0 to 1.3.0')
       expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('Newly declared: Says it connects to the internet')
       expect(api.pluginInstall).not.toHaveBeenCalled()

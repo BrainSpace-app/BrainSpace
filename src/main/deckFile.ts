@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { extname } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePlan, DeckFileResult, ImportProgress } from '../shared/api'
+import { isDeckUid } from '../shared/syncId'
 import { imageRefs } from '../shared/cardHtml'
 import { MAX_VARIANTS, parseVariants, splitVariants, type Variant } from '../shared/cardTypes'
 import type { CardState, Rating } from '../shared/scheduler'
@@ -375,7 +376,7 @@ export function readDeckFile(bytes: Uint8Array): { file: DeckFile; skipped: stri
 
   const decks: FileDeck[] = []
   for (const d of content.decks) {
-    if (!isObject(d) || typeof d.uid !== 'string' || !d.uid || typeof d.name !== 'string' || !d.name.trim()) continue
+    if (!isObject(d) || typeof d.uid !== 'string' || !isDeckUid(d.uid) || typeof d.name !== 'string' || !d.name.trim()) continue
     note('deck', d, KNOWN.deck)
     decks.push({
       uid: d.uid,
