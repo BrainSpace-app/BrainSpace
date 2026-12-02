@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, type ReadStream } from 'node:fs'
+import { get } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -8,12 +9,18 @@ import { Notes } from '../notes'
 import { PluginManager } from '../pluginManager'
 import { copyFixture } from './pluginFixtures'
 
+const opened = vi.hoisted(() => [] as ReadStream[])
+
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>()
   return {
     ...fs,
-    // a path below a file never opens, unlike chmod 000, which root and Windows ignore
-    createReadStream: (file: string) => fs.createReadStream(file.endsWith('locked.png') ? join(file, 'below') : file)
+    createReadStream: (file: string) => {
+      // a path below a file never opens, unlike chmod 000, which root and Windows ignore
+      const stream = fs.createReadStream(file.endsWith('locked.png') ? join(file, 'below') : file)
+      opened.push(stream)
+      return stream
+    }
   }
 })
 
@@ -211,5 +218,22 @@ it('answers 404 for a file it cannot read, and keeps serving', async () => {
   try {
     expect((await fetch(`${server.base}/locked.png`)).status).toBe(404)
     expect(await (await fetch(`${server.base}/open.png`)).text()).toBe('card image')
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('closes the file when the window stops loading it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  writeFileSync(join(dir, 'big.png'), Buffer.alloc(32 * 1024 * 1024))
+  const server = await startMediaServer(new MediaStore(dir))
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const request = get(`${server.base}/big.png`, (res) => {
+        res.once('data', () => { res.destroy(); resolve() })
+      })
+      request.once('error', reject)
+    })
+    const file = opened.find((stream) => String(stream.path).endsWith('big.png'))!
+    await expect.poll(() => file.closed).toBe(true)
+    expect(file.readableEnded).toBe(false)
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })

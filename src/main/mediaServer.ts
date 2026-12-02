@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { createReadStream, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname } from 'node:path'
-import type { Readable } from 'node:stream'
+import { pipeline, type Readable } from 'node:stream'
 import type { MediaStore } from './media'
 
 // Card images are files in the media folder. The window loads them from this small server on 127.0.0.1,
@@ -98,7 +98,7 @@ function sendFile(res: ServerResponse, file: string | null, types: Record<string
   const stream = createReadStream(file)
   stream.once('open', () => {
     res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': size, 'Cache-Control': cache })
-    stream.pipe(res)
+    pipeline(stream, res, () => {})
   })
   stream.once('error', () => (res.headersSent ? res.destroy() : res.writeHead(404).end()))
 }
