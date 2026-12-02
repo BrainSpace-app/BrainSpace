@@ -10,9 +10,10 @@ import {
   toFileSpace,
   type ImportedIntoFolder,
   type SpaceFileDeck,
+  type SpaceFileSpace,
   type SpaceFileManifest
 } from '../shared/spaceFile'
-import { readSpaces } from '../shared/spaces'
+import { readSpaces, type Space } from '../shared/spaces'
 import { readDeckFile, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
 import type { Notes } from './notes'
@@ -28,7 +29,7 @@ const MAX_JSON_BYTES = 50 * 1024 * 1024
 const MAX_UNPACKED_BYTES = 2 * MAX_FILE_BYTES
 /** The most a zip can list without zip64, which fflate does not write. */
 const MAX_ENTRIES = 65_535
-const JSON_ENTRIES = ['manifest.json', 'decks.json', 'dirs.json', 'space.json']
+const JSON_ENTRIES = ['manifest.json', 'decks.json', 'dirs.json', 'spaces.json']
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -55,7 +56,7 @@ export interface PackArguments {
   maxEntries?: number
 }
 
-/** The folder with its decks, notes, files and, when it is a space, its page, as the bytes of a .bsspace file. */
+/** The folder with its decks, notes, files and the pages of the spaces in it, as the bytes of a .bsspace file. */
 export function packFolder({ service, media, notes, root, app, progress = true, now = Date.now, maxEntries = MAX_ENTRIES }: PackArguments): { bytes: Uint8Array; manifest: SpaceFileManifest } {
   if (!root) throw new Error('Choose a folder: the notes folder itself cannot be exported')
   const node = findFolderNode(contentTree(service.decks(), notes.tree()), root)
@@ -93,18 +94,21 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   }
   walk('')
 
-  const space = readSpaces(service.settings().spaces)[root]
   const imageKeys = new Map<string, string>()
-  const fileSpace = space
-    ? toFileSpace(space, root, new Map(decks.map((d, i) => [d.id, i])), (image) => {
-        if (imageKeys.has(image)) return imageKeys.get(image)!
-        const path = media.path(image)
-        if (!path || !existsSync(path)) return null
-        zip[`media/${image}`] = readFileSync(path)
-        imageKeys.set(image, image)
-        return image
-      })
-    : null
+  const imageKey = (image: string): string | null => {
+    if (imageKeys.has(image)) return imageKeys.get(image)!
+    const path = media.path(image)
+    if (!path || !existsSync(path)) return null
+    zip[`media/${image}`] = readFileSync(path)
+    imageKeys.set(image, image)
+    return image
+  }
+  const deckIndex = new Map(decks.map((d, i) => [d.id, i]))
+  const folders = new Set(['', ...dirs])
+  const spaces = Object.entries(readSpaces(service.settings().spaces)).flatMap(([path, space]): SpaceFileSpace[] => {
+    const folder = below(root, path)
+    return folder === null || !folders.has(folder) ? [] : [{ folder, space: toFileSpace(space, root, deckIndex, imageKey) }]
+  })
 
   const manifest: SpaceFileManifest = {
     format: SPACE_FORMAT,
@@ -113,7 +117,7 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
     app,
     exportedAt: now(),
     name: root.split('/').at(-1) ?? root,
-    kind: space ? 'space' : 'folder',
+    kind: spaces.some((s) => s.folder === '') ? 'space' : 'folder',
     decks: decks.length,
     notes: notesCount,
     files
@@ -121,15 +125,16 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   zip['manifest.json'] = strToU8(JSON.stringify(manifest, null, 2))
   zip['decks.json'] = strToU8(JSON.stringify(deckEntries))
   zip['dirs.json'] = strToU8(JSON.stringify(dirs))
-  if (fileSpace) zip['space.json'] = strToU8(JSON.stringify(fileSpace))
+  if (spaces.length) zip['spaces.json'] = strToU8(JSON.stringify(spaces))
   if (Object.keys(zip).length > maxEntries) throw new Error(`This folder holds too many files to export as one file (over ${maxEntries.toLocaleString('en')})`)
   return { bytes: zipSync(zip, { level: 1 }), manifest }
 }
 
 export interface ParsedSpaceFile {
   manifest: SpaceFileManifest
-  space: unknown
-  decks: { entry: SpaceFileDeck; bytes: Uint8Array }[]
+  spaces: { folder: string; space: unknown }[]
+  /** `index`: the deck's place in decks.json, which the pages name it by. */
+  decks: { index: number; entry: SpaceFileDeck; bytes: Uint8Array }[]
   dirs: string[]
   files: Map<string, Uint8Array>
   media: Map<string, Uint8Array>
@@ -206,7 +211,7 @@ export function readSpaceFile(bytes: Uint8Array): ParsedSpaceFile {
   }
   const skipped: string[] = []
   const listed = json(zip, 'decks.json', false)
-  const decks = (Array.isArray(listed) ? listed : []).flatMap((item: unknown) => {
+  const decks = (Array.isArray(listed) ? listed : []).flatMap((item: unknown, index) => {
     const entry = item as Partial<SpaceFileDeck> | null
     const file = typeof entry?.file === 'string' ? entry.file : ''
     const folder = typeof entry?.folder === 'string' ? entry.folder : ''
@@ -217,13 +222,20 @@ export function readSpaceFile(bytes: Uint8Array): ParsedSpaceFile {
     }
     unpacked += unpackedBytes(zipEntries(data) ?? [])
     if (unpacked > MAX_UNPACKED_BYTES) throw new Error('This file is too large to import')
-    return [{ entry: { file, folder }, bytes: data }]
+    return [{ index, entry: { file, folder }, bytes: data }]
   })
   const dirsList = json(zip, 'dirs.json', false)
   const dirs = (Array.isArray(dirsList) ? dirsList : []).flatMap((d: unknown) => {
     const safe = safeRelative(d)
     if (safe === null) skipped.push(String(d))
     return safe === null ? [] : [safe]
+  })
+  const spacesList = json(zip, 'spaces.json', false)
+  const spaces = (Array.isArray(spacesList) ? spacesList : []).flatMap((item: unknown) => {
+    const { folder, space } = (item ?? {}) as { folder?: unknown; space?: unknown }
+    if (folder === '' || safeRelative(folder) !== null) return [{ folder: folder as string, space }]
+    skipped.push(`the page of ${String(folder)}`)
+    return []
   })
   const files = new Map<string, Uint8Array>()
   const media = new Map<string, Uint8Array>()
@@ -234,7 +246,7 @@ export function readSpaceFile(bytes: Uint8Array): ParsedSpaceFile {
       else files.set(rel, data)
     } else if (name.startsWith('media/') && !name.endsWith('/')) media.set(name.slice('media/'.length), data)
   }
-  return { manifest, space: json(zip, 'space.json', false), decks, dirs, files, media, skipped }
+  return { manifest, spaces, decks, dirs, files, media, skipped }
 }
 
 export interface ApplyArguments {
@@ -294,55 +306,49 @@ async function unpackInto(target: string, done: FolderImport, { file, into, serv
     }
   }
 
-  const deckIds: (number | null)[] = []
+  const deckIds = new Map<number, number>()
   let stayed = 0
   let cards = 0
-  for (const { entry, bytes } of file.decks) {
+  for (const { index, entry, bytes } of file.decks) {
     try {
       const { file: deckFile } = readDeckFile(bytes)
       const wanted = joinPath(target, entry.folder)
       const result = await service.importDeckInto(media, deckFile, existsSync(notes.absolute(wanted)) ? wanted : target, () => notes.tree(), done)
-      deckIds.push(result.deckId)
+      deckIds.set(index, result.deckId)
       if (result.stayed) stayed++
       cards += result.added
     } catch (e) {
-      deckIds.push(null)
       skipped.push(`${entry.file}: ${errorText(e)}`)
     }
   }
 
-  let isSpace = false
-  if (file.space) {
-    const images = new Map<string, string | null>()
-    const space = fromFileSpace(
-      file.space,
-      target,
-      (index) => deckIds[index] ?? null,
-      (key) => {
-        if (!images.has(key)) {
-          const data = file.media.get(key)
-          try {
-            images.set(key, data ? media.saveImage(key, data) : null)
-          } catch (e) {
-            images.set(key, null)
-            skipped.push(`${key}: ${errorText(e)}`)
-          }
-        }
-        return images.get(key) ?? null
+  const images = new Map<string, string | null>()
+  const imageName = (key: string): string | null => {
+    if (!images.has(key)) {
+      const data = file.media.get(key)
+      try {
+        images.set(key, data ? media.saveImage(key, data) : null)
+      } catch (e) {
+        images.set(key, null)
+        skipped.push(`${key}: ${errorText(e)}`)
       }
-    )
-    if (space) {
-      service.setSetting('spaces', { ...readSpaces(service.settings().spaces), [target]: space })
-      isSpace = true
     }
+    return images.get(key) ?? null
   }
+  const spaces: Record<string, Space> = {}
+  for (const { folder, space: raw } of file.spaces) {
+    const path = joinPath(target, folder)
+    const space = existsSync(notes.absolute(path)) ? fromFileSpace(raw, target, (index) => deckIds.get(index) ?? null, imageName) : null
+    if (space) spaces[path] = space
+  }
+  if (Object.keys(spaces).length) service.setSetting('spaces', { ...readSpaces(service.settings().spaces), ...spaces })
   return {
     kind: 'space',
     name: file.manifest.name,
     into,
     folder: target,
-    isSpace,
-    deckIds: deckIds.filter((id): id is number => id !== null),
+    isSpace: Object.hasOwn(spaces, target),
+    deckIds: [...deckIds.values()],
     cards,
     stayed,
     undoToken: service.rememberFolderImport(done),

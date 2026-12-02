@@ -3,8 +3,8 @@ import { readSpaces, type Space, type SpaceModule } from './spaces'
 
 // Space files (.bsspace): a space or a plain folder with everything in it, to share or to move to another device. A zip
 // with manifest.json, decks/<n>.bsdeck (each deck of the folder as a deck file), decks.json (which folder each one was
-// filed in), files/… (the notes and files of the folder), dirs.json (its folders, also the empty ones), space.json (the
-// space's page, when there is one) and media/… (the pictures of its image modules). See docs/space-format.md. Every later
+// filed in), files/… (the notes and files of the folder), dirs.json (its folders, also the empty ones), spaces.json (the
+// pages of the spaces in it) and media/… (the pictures of its image modules). See docs/space-format.md. Every later
 // version of BrainSpace must read every earlier file.
 
 export const SPACE_FORMAT = 'brainspace-space'
@@ -27,7 +27,7 @@ export interface SpaceFileManifest {
   exportedAt: number
   /** The folder's name; the import makes a folder of that name. */
   name: string
-  /** A space has its page in `space.json`; a folder does not. */
+  /** Whether the exported folder itself is a space; folders in it can be spaces either way. */
   kind: 'space' | 'folder'
   decks: number
   notes: number
@@ -38,6 +38,12 @@ export interface SpaceFileManifest {
 export interface SpaceFileDeck {
   file: string
   folder: string
+}
+
+/** The page of a space in the file: its folder below the exported one ('' for the exported folder itself). */
+export interface SpaceFileSpace {
+  folder: string
+  space: FileSpace
 }
 
 /** A space as the file keeps it: modules point at decks by their place in the file, at folders, notes and files by paths below the exported folder, and at pictures by their name in `media/`. */

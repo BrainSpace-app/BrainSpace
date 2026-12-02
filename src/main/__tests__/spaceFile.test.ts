@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { strToU8, unzipSync, zipSync } from 'fflate'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readSpaces, type Space } from '../../shared/spaces'
 import { Store } from '../db'
@@ -149,6 +149,43 @@ describe('packing and unpacking a space', () => {
     expect(Object.keys(readSpaces(b.service.settings().spaces))).toEqual(['Mine'])
   })
 
+  it('brings the pages of spaces inside the folder, of a space and of a plain folder', async () => {
+    const { deckId } = build()
+    const page: Space = { color: 'sun', pattern: 'dots', groups: [{ id: 'g', title: 'Week', collapsed: false, modules: [
+      { id: 'd', kind: 'deck', deckId, w: 1, collapsed: false },
+      { id: 'n', kind: 'note', path: 'Italian/Week 1/Verbs.md', w: 1, collapsed: false }
+    ] }] }
+    const spaces = readSpaces(a.service.settings().spaces)
+    a.service.setSetting('spaces', { ...spaces, 'Italian/Week 1': page, Other: page })
+    const inSpace = await applySpaceFile({ file: readSpaceFile(packFolder({ ...a, root: 'Italian', app: '' }).bytes), into: 'Uni', ...b })
+    expect(inSpace.isSpace).toBe(true)
+    const here = readSpaces(b.service.settings().spaces)
+    expect(Object.keys(here).sort()).toEqual(['Uni/Italian', 'Uni/Italian/Week 1'])
+    expect(here['Uni/Italian/Week 1']).toMatchObject({ color: 'sun', groups: [{ modules: [{ deckId: inSpace.deckIds[0] }, { path: 'Uni/Italian/Week 1/Verbs.md' }] }] })
+
+    a.service.setSetting('spaces', { 'Italian/Week 1': page })
+    const { bytes, manifest } = packFolder({ ...a, root: 'Italian', app: '' })
+    expect(manifest.kind).toBe('folder')
+    const inFolder = await applySpaceFile({ file: readSpaceFile(bytes), into: 'Plain', ...b })
+    expect(inFolder.isSpace).toBe(false)
+    expect(Object.keys(readSpaces(b.service.settings().spaces))).toContain('Plain/Italian/Week 1')
+  })
+
+  it('keeps the modules at their decks when a deck of the file is left out', async () => {
+    const { deckId } = build()
+    const first = a.service.createDeck('Adverbs').id
+    a.service.moveDeckToFolder(first, 'Italian', a.notes.tree())
+    const zip = unzipSync(packFolder({ ...a, root: 'Italian', app: '' }).bytes)
+    const listed = JSON.parse(strFromU8(zip['decks.json'])) as { file: string; folder: string }[]
+    const left = listed.findIndex((d) => d.folder === '')
+    listed[left].folder = '../up'
+    const result = await applySpaceFile({ file: readSpaceFile(zipSync({ ...zip, 'decks.json': strToU8(JSON.stringify(listed)) })), into: '', ...b })
+    expect(result.deckIds).toHaveLength(1)
+    const modules = readSpaces(b.service.settings().spaces).Italian.groups[0].modules
+    expect(a.service.decks().find((d) => d.id === deckId)?.name).toBe('Verbs')
+    expect(modules.find((m) => m.kind === 'deck')).toMatchObject({ deckId: b.service.decks().find((d) => d.name === 'Verbs')!.id })
+  })
+
   it('packs a plain folder without a page, and refuses the notes folder itself or a missing folder', async () => {
     a.notes.createFolder('', 'Plain')
     a.notes.createNote('Plain', 'One')
@@ -184,8 +221,8 @@ describe('packing and unpacking a space', () => {
     build()
     const file = readSpaceFile(packFolder({ ...a, root: 'Italian', app: '' }).bytes)
     const [name, data] = [...file.media][0]
-    const page = JSON.stringify(file.space).replaceAll(name, 'photo.heic')
-    const result = await applySpaceFile({ file: { ...file, space: JSON.parse(page), media: new Map([['photo.heic', data]]) }, into: '', ...b })
+    const page = JSON.stringify(file.spaces).replaceAll(name, 'photo.heic')
+    const result = await applySpaceFile({ file: { ...file, spaces: JSON.parse(page), media: new Map([['photo.heic', data]]) }, into: '', ...b })
     expect(result.skipped).toEqual([expect.stringContaining('photo.heic')])
     const modules = readSpaces(b.service.settings().spaces).Italian.groups[0].modules
     expect(modules.find((m) => m.kind === 'image')).toMatchObject({ image: null })

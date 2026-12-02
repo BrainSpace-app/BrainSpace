@@ -4,7 +4,7 @@ A space file holds a folder, or a space, with everything in it:
 - its decks, as deck files;
 - its notes, PDFs and other files;
 - its subfolders;
-- when the folder is a space, its page.
+- the pages of the spaces in it: its own, when the folder is a space, and those of its subfolders.
 
 Use it to share a whole course, or to move it to another device. The code is in:
 - `src/main/spaceFile.ts`: packing and unpacking;
@@ -23,7 +23,7 @@ A zip archive:
 | `decks/<n>.bsdeck` | no       | Each deck of the folder as a [deck file](deck-format.md), with its progress     |
 | `dirs.json`       | no       | The folder's subfolders, also the empty ones                                    |
 | `files/<path>`    | no       | The notes (`.md`) and other files of the folder, at their paths below it        |
-| `space.json`      | no       | The space's page, only when the folder is a space                               |
+| `spaces.json`     | no       | The pages of the folder and its subfolders that are spaces                      |
 | `media/<name>`    | no       | The pictures of the page's image modules                                        |
 
 Paths in the file are relative to the exported folder and use `/`. Hidden files and folders, those whose names start
@@ -56,7 +56,7 @@ A file holds at most 65,535 entries. The export refuses a folder that would need
 | `app`        | The BrainSpace version that wrote it                                               |
 | `exportedAt` | When it was written, in epoch milliseconds                                         |
 | `name`       | The folder's name; the import makes a folder of this name                          |
-| `kind`       | `space` when the file has a page in `space.json`, otherwise `folder`               |
+| `kind`       | `space` when the folder itself is a space, otherwise `folder`                      |
 | `decks`      | Number of decks in `decks/`                                                        |
 | `notes`      | Number of notes (`.md` files) in `files/`                                          |
 | `files`      | Number of other files in `files/`                                                  |
@@ -73,10 +73,18 @@ A file holds at most 65,535 entries. The export refuses a folder that would need
 `folder` is the subfolder the deck was filed in, relative to the exported folder. `""` is the exported folder itself.
 Each deck file holds the cards' learning progress, because a space file is meant to move a whole course.
 
-## `space.json`
+## `spaces.json`
 
-The space's page, as BrainSpace keeps it (see `src/shared/spaces.ts`), with references made independent of the
-computer it came from:
+```json
+[
+  { "folder": "", "space": { "color": "sky", "pattern": "dots", "groups": [] } },
+  { "folder": "Week 1", "space": { "color": "mint", "pattern": "grid", "groups": [] } }
+]
+```
+
+`folder` is the subfolder that is a space, relative to the exported folder. `""` is the exported folder itself. A plain
+folder can hold spaces too. `space` is the page as BrainSpace keeps it (see `src/shared/spaces.ts`), with references made
+independent of the computer it came from:
 
 - **A deck module** names its deck by its index in `decks.json` (`"deck": 0`), not by a database id.
 - **A folder, note or file module** names its target by its path below the exported folder.
@@ -93,7 +101,7 @@ Modules that point at something that is not in the file are left out when it is 
 - Each deck is imported like a deck file with its progress. A deck that is new here is filed in its folder, or in the
   new folder itself when its folder did not come in. A deck that is here already (with the same `uid`) is updated and
   stays in the folder it is in; the message after the import says how many did.
-- The page is converted back: deck indexes become the ids of the decks here, paths are put below the new folder, and
+- The pages are converted back: deck indexes become the ids of the decks here, paths are put below the new folder, and
   pictures are saved to the app's media. A picture that cannot be saved is left out and named in the message. Modules that point at something that did not come in are left out.
 - If the import fails, everything it made is taken back.
 - The whole import can be undone at once: the new folder, the decks it added and where they were filed, and the page.

@@ -129,7 +129,7 @@ is kept: no card starts over.
 ## Space files
 
 A space file ends in `.bsspace`. It holds a whole folder or space: its decks with your learning progress, its notes,
-PDFs and other files, its subfolders and, for a space, its page. Use it to share a course, or to move it to another
+PDFs and other files, its subfolders and the pages of the spaces in it. Use it to share a course, or to move it to another
 device.
 
 ### Exporting a folder or space
