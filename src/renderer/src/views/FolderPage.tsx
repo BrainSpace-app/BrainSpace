@@ -1,6 +1,7 @@
-import { Folder, GraduationCapIcon, SlidersHorizontal, Sparkles } from 'lucide-react'
+import { Folder, GraduationCapIcon, Import, SlidersHorizontal, Sparkles, Upload } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { DeckInfo, FolderOptions } from '../../../shared/api'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { contentTree, countContent, decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { noteName, type NoteEntry } from '../../../shared/notes'
 import type { PdfFile } from '../../../shared/pdfs'
@@ -17,7 +18,7 @@ import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/s
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import { isAttachmentPath } from '../dragItem'
 import { PluginStatsBlocks } from '../plugins/slots'
-import type { Notify } from '../util'
+import { plural, type Notify } from '../util'
 import { onNotesMaybeChanged, unlessSame } from '../noteSession'
 import styles from '../css/FolderPage.module.css'
 
@@ -50,6 +51,7 @@ export function FolderPage({
   onGraph = () => {},
   reloadDecks = () => Promise.resolve(),
   onMoved = () => {},
+  onImported = () => {},
   onDeleteDeck = () => {},
   onShareDeck = () => {},
   onForgetAll = () => {},
@@ -90,6 +92,8 @@ export function FolderPage({
   reloadDecks?: () => Promise<void>
   /** A note, file or folder got a new path. */
   onMoved?: (from: string, to: string | null) => void
+  /** A file imported into this folder made this. */
+  onImported?: (result: ImportedIntoFolder) => void
   /** Asks to delete a deck, with its cards. */
   onDeleteDeck?: (deck: DeckInfo) => void
   onShareDeck?: (deck: DeckInfo) => void
@@ -158,6 +162,16 @@ export function FolderPage({
   }
 
   const showSpace = space !== null
+  const exportHere = (): void =>
+    void window.api.exportFolder(path).then(
+      (done) => done && notify(`Exported “${name}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+    )
+  const importHere = (): void =>
+    void window.api.importIntoFolder(path).then(
+      (result) => result && onImported(result),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+    )
   const below = decksBelow(folder.children)
   const due = dueIn(cappedCounts(below, rooms))
   return (
@@ -179,6 +193,16 @@ export function FolderPage({
             <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
               <GraduationCapIcon size={18} /> Study ({due})
             </Button>
+          )}
+          {!showSpace && (
+            <>
+              <Button variant="outline" onClick={importHere} title="Import a deck file, a space file (.bsspace) or an Anki package into this folder">
+                <Import /> Import
+              </Button>
+              <Button variant="outline" onClick={exportHere} title="Save this folder, with its decks, notes and files, as a .bsspace file">
+                <Upload /> Export
+              </Button>
+            </>
           )}
           {!showSpace && spaceDefaults && (
             <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
@@ -212,6 +236,7 @@ export function FolderPage({
           onGraph={onGraph}
           onCardsChanged={() => void reloadDecks()}
           onMoved={onMoved}
+          onImported={onImported}
           onDeleteDeck={onDeleteDeck}
           onShareDeck={onShareDeck}
           onForgetAll={onForgetAll}

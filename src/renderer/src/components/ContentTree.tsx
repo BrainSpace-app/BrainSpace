@@ -1,4 +1,5 @@
 import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, decksBelow, type ContentNode, type TreeFile } from '../../../shared/folders'
@@ -25,7 +26,7 @@ import { useRequest, useRun } from '../hooks'
 import { notesChanged, onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { useSetting } from '../settings'
 import { copyDroppedFiles } from '../sidebarDrop'
-import type { Notify } from '../util'
+import { plural, type Notify } from '../util'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { FileIcon } from './FileIcon'
@@ -91,6 +92,7 @@ export function ContentTree({
   onOpenBeside,
   onOpenFolder,
   onNoteMoved,
+  onImported,
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
@@ -130,6 +132,8 @@ export function ContentTree({
   onOpenFolder?: (path: string) => void
   /** A note or folder got a new path (renamed, moved), or none (moved to the Trash). */
   onNoteMoved: (from: string, to: string | null) => void
+  /** A file imported by dropping it or by the Import menu item made this: the app says it and offers the undo. */
+  onImported?: (result: ImportedIntoFolder) => void
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
@@ -351,6 +355,20 @@ export function ContentTree({
       notify(`Moved “${entry.name}” to the Trash`)
     })
 
+  const exportFolder = (folder: string, what: 'folder' | 'space'): void =>
+    void run(async () => {
+      const done = await window.api.exportFolder(folder)
+      if (done) notify(`Exported the ${what} “${folder.split('/').at(-1)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`)
+    })
+
+  const importInto = (folder: string): void =>
+    void run(async () => {
+      const result = await window.api.importIntoFolder(folder)
+      if (!result) return
+      if (folder) toggleFolders([folder], true)
+      onImported?.(result)
+    })
+
   const importPdfs = (folder: string): void =>
     void run(async () => {
       const added = await window.api.importPdfs(folder)
@@ -407,7 +425,7 @@ export function ContentTree({
       return [
         ['Open', () => onOpenDeck(deck.id)],
         ...moveItem(node, e),
-        ['Share…', () => onShareDeck(deck)],
+        ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
         ['Print as PDF…', () => onPrintDeck(deck)],
         ['Forget & relearn…', () => onForgetDeck(deck)],
         ['Delete…', () => onDeleteDeck(deck), true]
@@ -418,6 +436,8 @@ export function ContentTree({
     if (isSpace(node))
       return [
         ['Open', () => onOpenFolder?.(entry.path)],
+        ['Export space (.bsspace)…', () => exportFolder(entry.path, 'space')],
+        ['Import into this space…', () => importInto(entry.path)],
         ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
         ...(onUnspace ? [['Turn into a folder', () => onUnspace(entry.path)] satisfies MenuItem] : []),
         ['Delete space…', () => onDeleteSpace?.(entry.path), true]
@@ -428,6 +448,8 @@ export function ContentTree({
             ['New deck', () => startDeck(null, entry.path)] satisfies MenuItem,
             ['New note', () => startNote('note', entry.path)] satisfies MenuItem,
             ['Import PDF…', () => importPdfs(entry.path)] satisfies MenuItem,
+            ['Import deck file, space or Anki package…', () => importInto(entry.path)] satisfies MenuItem,
+            ['Export folder (.bsspace)…', () => exportFolder(entry.path, 'folder')] satisfies MenuItem,
             ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem
           ]
         : entry.kind === 'pdf'
@@ -563,6 +585,7 @@ export function ContentTree({
       void copyDroppedFiles(dropped, folder, {
         copy: { start: startCopy },
         notify,
+        onImported,
         onRemoved: (removed) => {
           for (const path of removed) onNoteMoved(path, null)
         },
