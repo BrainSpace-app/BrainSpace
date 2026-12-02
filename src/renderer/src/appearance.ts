@@ -1,9 +1,13 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { findTheme, themeVariables, type PluginThemeGroup } from '../../shared/pluginThemes'
+import { applyThemeVariables, usePluginThemes } from './plugins/themes'
 import { useSetting } from './settings'
 
 /** How the app looks. Stored in the database with the other settings. */
 export interface Appearance {
   theme: 'system' | 'light' | 'dark'
+  /** A color theme from a plug-in, `plugin:<plug-in id>/<theme id>`, or null. */
+  pluginTheme: string | null
   /** Tint mixed into the background, or null for the plain background. */
   background: string | null
   accent: string | null
@@ -19,6 +23,7 @@ export interface Appearance {
 
 export const DEFAULT_APPEARANCE: Appearance = {
   theme: 'system',
+  pluginTheme: null,
   background: null,
   accent: null,
   sidebarSide: 'left',
@@ -55,7 +60,7 @@ export const SIDEBAR_MAX = 520
 /** Earlier versions kept the appearance in localStorage. */
 const LEGACY_KEY = 'brainspace.appearance'
 
-function read(stored: unknown): Appearance {
+export function readAppearance(stored: unknown): Appearance {
   let saved = stored
   if (saved === undefined) {
     try {
@@ -68,11 +73,13 @@ function read(stored: unknown): Appearance {
   // earlier versions stored 'narrow' | 'normal' | 'wide'
   if (typeof a.sidebarWidth !== 'number')
     a.sidebarWidth = SIDEBAR_PRESETS[a.sidebarWidth as keyof typeof SIDEBAR_PRESETS] ?? DEFAULT_APPEARANCE.sidebarWidth
+  if (typeof a.pluginTheme !== 'string') a.pluginTheme = null
   return a
 }
 
-function apply(a: Appearance): void {
+export function apply(a: Appearance, themes: readonly PluginThemeGroup[] = [], systemScheme: 'light' | 'dark' = 'light'): void {
   const root = document.documentElement
+  applyThemeVariables(root, {})
   root.dataset.theme = a.theme
   root.dataset.density = a.density
   root.dataset.sidebar = a.sidebarSide
@@ -85,10 +92,28 @@ function apply(a: Appearance): void {
   if (a.accent) root.style.setProperty('--accent', a.accent)
   else root.style.removeProperty('--accent')
   root.toggleAttribute('data-custom-accent', a.accent !== null)
+  applyThemeVariables(root, themeVariables(findTheme(themes, a.pluginTheme), a.theme === 'system' ? systemScheme : a.theme))
+}
+
+const DARK_QUERY = '(prefers-color-scheme: dark)'
+
+function useSystemScheme(): 'light' | 'dark' {
+  const [dark, setDark] = useState(() => window.matchMedia?.(DARK_QUERY).matches ?? false)
+  useEffect(() => {
+    const query = window.matchMedia?.(DARK_QUERY)
+    if (!query) return
+    const update = (): void => setDark(query.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  return dark ? 'dark' : 'light'
 }
 
 export function useAppearance(): [Appearance, (change: Partial<Appearance>) => void] {
-  const [appearance, setAppearance] = useSetting('appearance', read)
-  useEffect(() => apply(appearance), [appearance])
+  const [appearance, setAppearance] = useSetting('appearance', readAppearance)
+  const themes = usePluginThemes()
+  const systemScheme = useSystemScheme()
+  // before the children's effects, so the sidebar the menu's search shows is visible when it focuses its field
+  useLayoutEffect(() => apply(appearance, themes, systemScheme), [appearance, themes, systemScheme])
   return [appearance, (change) => setAppearance((a) => ({ ...a, ...change }))]
 }

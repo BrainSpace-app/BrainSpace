@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -220,6 +220,30 @@ describe('a folder', () => {
     await a.sync()
     await b.sync()
     expect(fronts(b)).toHaveLength(56)
+  })
+
+  it('refuses a path that leaves the folder', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    for (const path of ['docs/../../escaped', 'docs/./x', 'docs//x', 'docs/a\\..\\..\\x', 'docs/a\0b']) {
+      await expect(files.write(path, new Uint8Array([1]))).rejects.toThrow(/not a valid sync path/)
+      await expect(files.read(path)).rejects.toThrow(/not a valid sync path/)
+      await expect(files.list(path)).rejects.toThrow(/not a valid sync path/)
+      await expect(files.remove(path)).rejects.toThrow(/not a valid sync path/)
+    }
+    expect(readdirSync(dir)).not.toContain('escaped')
+  })
+
+  it('ignores documents and devices whose names are not sync ids', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    await new FileTransport(files, 'a', plainCodec).push('d-x', new Uint8Array([1, 2, 3]))
+    const docs = join(dir, 'cloud', 'docs')
+    for (const name of ['.hidden', 'bad name']) cpSync(join(docs, 'd-x', 'a'), join(docs, 'd-x', name), { recursive: true })
+    for (const name of ['.hidden', 'd-x y']) mkdirSync(join(docs, name))
+    const reader = new FileTransport(files, 'b', plainCodec)
+    expect(await reader.listDocs()).toEqual(['d-x'])
+    const pulled = await reader.pull('d-x', null)
+    expect(pulled.sources).toHaveLength(1)
+    expect(pulled.sources![0]).toMatch(/^docs\/d-x\/a\//)
   })
 
   it('refuses a target made by a newer version', async () => {
@@ -484,6 +508,24 @@ describe('WebDAV', () => {
     await files.write('format.json', new Uint8Array([1]), { replace: true })
     await expect(files.write('format.json', new Uint8Array([1]))).rejects.toMatchObject({ name: 'FileExists', path: 'format.json' })
     expect(puts).toEqual([null, '*'])
+  })
+
+  it('refuses a path that leaves the folder, without asking the server', async () => {
+    const asked: string[] = []
+    const fetch = ((url: string) => {
+      asked.push(url)
+      return Promise.resolve(new Response(null, { status: 201 }))
+    }) as unknown as typeof globalThis.fetch
+    const files = webdavFiles({ url: 'https://cloud.example.org/dav', user: 'ada', password: 'pw', fetch })
+    for (const path of ['docs/../../escaped', 'docs/./x', 'docs/d-/../x/1.yupd']) {
+      // the message itself: a refused path is not a connection problem
+      const refused = { message: `${path} is not a valid sync path` }
+      await expect(files.write(path, new Uint8Array([1]))).rejects.toMatchObject(refused)
+      await expect(files.remove(path)).rejects.toMatchObject(refused)
+      await expect(files.read(path)).rejects.toMatchObject(refused)
+      await expect(files.list(path)).rejects.toMatchObject(refused)
+    }
+    expect(asked).toEqual([])
   })
 
   it('reads a listing with escaped names, and skips a name it cannot read', async () => {

@@ -1,7 +1,7 @@
+import { PencilIcon, SearchIcon, Trash2Icon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import styles from '../css/IgnoredWords.module.css'
 import { addWords, removeWord, renameWord, searchWords } from '../ignoredWords'
-import { EditIcon, SearchIcon, TrashIcon } from './Icons'
 import { Modal } from './Modal'
 import { DialogButtons, IconButton } from './ui'
 
@@ -62,7 +62,7 @@ export function IgnoredWordsDialog({ words, onSave, onClose }: { words: string[]
         </button>
       </form>
       <label className={`search ${styles.search}`}>
-        <SearchIcon />
+        <SearchIcon size={18} />
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search ignored words" />
       </label>
       <ul className={styles.list}>
@@ -89,8 +89,8 @@ export function IgnoredWordsDialog({ words, onSave, onClose }: { words: string[]
                 {word}
               </button>
             )}
-            <IconButton small icon={<EditIcon />} title={`Change ${word}`} onClick={() => startEditing(word)} />
-            <IconButton small icon={<TrashIcon />} title={`Remove ${word}`} onClick={() => setList(removeWord(list, word))} />
+            <IconButton small icon={<PencilIcon size={18} />} title={`Change ${word}`} onClick={() => startEditing(word)} />
+            <IconButton small icon={<Trash2Icon size={18} />} title={`Remove ${word}`} onClick={() => setList(removeWord(list, word))} />
           </li>
         ))}
       </ul>

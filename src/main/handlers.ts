@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
+import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget, VersionInfo } from '../shared/api'
 import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
@@ -18,6 +18,7 @@ import { helperPath } from './native'
 import { chromiumCandidates, chromiumPdfArgs, pageFooterCss, withoutPageMarks } from './studySheet'
 import { newToken, type McpController } from './mcp'
 import type { McpConfig } from '../shared/mcpTools'
+import { windowEvent } from './appEvents'
 import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
@@ -101,6 +102,17 @@ async function appVersion(): Promise<string> {
   }
 }
 
+/** The short git commit of the source `pnpm dev` runs, null elsewhere (the packaged app has no checkout). */
+function devCommit(): Promise<string | null> {
+  const project = process.env.BRAINSPACE_PROJECT_DIR
+  if (!project) return Promise.resolve(null)
+  return new Promise((resolve) =>
+    execFile('git', ['-C', project, 'rev-parse', '--short', 'HEAD'], { timeout: 5_000 }, (error, out) =>
+      resolve(error ? null : out.trim() || null)
+    )
+  )
+}
+
 /** One file with one of these extensions, or null when cancelled. */
 async function chooseFile(extensions: string[]): Promise<string | null> {
   const [file] = await Utils.openFileDialog({
@@ -173,6 +185,12 @@ export function createHandlers(
     return current ? checkForUpdateIfOn(current, service) : null
   })
 
+  handle('app:event', (name: string, payload: unknown) => windowEvent(hooks, name, payload))
+  handle('app:info', async (): Promise<VersionInfo> => {
+    const [version, commit] = await Promise.all([appVersion(), devCommit()])
+    return { version, commit }
+  })
+
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
   handle('media:convertHeic', (name: string, data: Uint8Array) => heicToJpeg(name, data))
 
@@ -224,6 +242,7 @@ export function createHandlers(
   handle('sync:disconnect', () => sync.disconnect())
 
   handle('plugin:list', () => plugins.list())
+  handle('plugin:themes', () => plugins.themes())
   handle('plugin:uiSources', () => plugins.uiSources())
   handle('plugin:uiReport', (id: string, ok: boolean, error: string | null) => plugins.reportUi(id, ok, error))
   handle('plugin:call', (id: string, name: string, args: unknown[]) => plugins.call(id, name, args ?? []))
@@ -255,7 +274,7 @@ export function createHandlers(
     if (!format) throw new Error('That import format is not available')
     const file = await chooseFile(format.extensions)
     if (!file) return null
-    return importWithPlugin(service, hooks, pluginId, formatId, basename(file), readFileSync(file).toString('base64'), deckId)
+    return importWithPlugin(service, hooks, media, pluginId, formatId, basename(file), readFileSync(file).toString('base64'), deckId)
   })
 
   handle('data:exportPlugin', async (pluginId: string, formatId: string, deckId: number | null): Promise<ExportResult | null> => {

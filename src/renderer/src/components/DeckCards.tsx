@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
+import { BookmarkFilter } from './Bookmark'
 import { CardList } from './Cards'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
@@ -43,6 +44,7 @@ export function DeckCards({ deck, decks, version, notify, onChanged }: { deck: D
   return (
     <div className={styles.panel}>
       <div className={styles.head}>
+        <BookmarkFilter query={query} onChange={setQuery} />
         <Input type="search" value={query} placeholder="Filter front, back or tags" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
         <span className={styles.count}>{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
       </div>

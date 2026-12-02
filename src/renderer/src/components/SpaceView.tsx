@@ -26,6 +26,8 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'rea
 import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
 import { isPdfPath } from '../../../shared/pdfs'
 import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
+import { cappedCounts, dueIn } from '../../../shared/folderLimits'
+import { useFolderRooms } from '../folderRooms'
 import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
@@ -61,7 +63,7 @@ import {
   type SpaceModuleKind,
   type SpacePattern
 } from '../../../shared/spaces'
-import { PluginBlock, usePluginBlocks } from '../plugins/slots'
+import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
 import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
@@ -321,8 +323,9 @@ export function SpaceView({
   /** A note, file or folder asked about before it goes to the Trash. */
   const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module' | 'group'; id: string; title: string } | null>(null)
   const openDecks = useOpenDecks()
+  const rooms = useFolderRooms()
   const allDecks = decksBelow(nodes)
-  const due = allDecks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+  const due = dueIn(cappedCounts(allDecks, rooms))
   const cards = allDecks.reduce((n, d) => n + d.total, 0)
   const [dragged, setDragged] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
@@ -775,7 +778,7 @@ export function SpaceView({
   const studyButton = (n: ContentNode, size: 'icon-xs' | 'icon-sm' = 'icon-xs'): ReactNode => {
     if (n.kind !== 'deck' && n.kind !== 'folder') return <span />
     const list = n.kind === 'deck' ? [n.deck] : decksBelow(n.children)
-    const due = list.reduce((sum, d) => sum + d.counts.new + d.counts.learning + d.counts.review, 0)
+    const due = n.kind === 'deck' ? dueIn(n.deck.counts) : dueIn(cappedCounts(list, rooms))
     if (!due) return <span />
     const label = `Study ${n.kind === 'deck' ? n.deck.name : n.entry.name} (${due})`
     return (
@@ -1345,7 +1348,12 @@ export function SpaceView({
       case 'todo':
         return <TodoList module={m} editing={editing} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
       case 'stats':
-        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+        return (
+          <>
+            <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+            <PluginStatsBlocks deckIds={allDecks.map((d) => d.id)} version={version} notify={notify} />
+          </>
+        )
       case 'tiles':
         return <StatTiles nodes={nodes} />
       case 'counts':
@@ -1355,7 +1363,7 @@ export function SpaceView({
       case 'study':
       case 'forget': {
         const list = decksOfGroup(group, nodes, decks)
-        const due = list.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+        const due = dueIn(cappedCounts(list, rooms))
         const started = list.reduce((n, d) => n + d.total - d.progress.new, 0)
         return m.kind === 'study' ? (
           <Button disabled={due === 0} onClick={() => onStudyAll(list.map((d) => d.id))} title={`Study the cards due in the decks of ${group.title || 'this group'}`}>
@@ -1381,6 +1389,7 @@ export function SpaceView({
   return (
     <div
       className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
+      data-takes-drops
       onContextMenu={(e) => {
         if (editing || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
         notePoint(e)

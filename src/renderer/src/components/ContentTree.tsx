@@ -2,9 +2,12 @@ import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network,
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, decksBelow, type ContentNode, type TreeFile } from '../../../shared/folders'
+import { cappedCounts, dueIn } from '../../../shared/folderLimits'
+import { useFolderRooms } from '../folderRooms'
 import { isWithin, movedPath, parentPath, type NoteEntry } from '../../../shared/notes'
 import type { PdfFile } from '../../../shared/pdfs'
 import { displayPath } from '../decks'
+import type { OpenPane } from '../splitView'
 import {
   extractDroppedItems,
   getActiveCarried,
@@ -85,6 +88,7 @@ export function ContentTree({
   onOpenDeck,
   onOpenNote,
   onOpenPdf,
+  onOpenBeside,
   onOpenFolder,
   onNoteMoved,
   onDeleteDeck,
@@ -120,6 +124,8 @@ export function ContentTree({
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
   onOpenPdf?: (path: string) => void
+  /** Opens a note or PDF in the split view, next to the page that is open. */
+  onOpenBeside?: (pane: OpenPane) => void
   /** Opens the page that lists everything in a folder. */
   onOpenFolder?: (path: string) => void
   /** A note or folder got a new path (renamed, moved), or none (moved to the Trash). */
@@ -157,13 +163,14 @@ export function ContentTree({
   const tree = useRef<HTMLDivElement>(null)
   const context = useContextMenu()
   const run = useRun(notify)
+  const rooms = useFolderRooms()
   const picked = useRef<(() => void) | null>(null)
 
   /** The button next to a deck, folder or space to study what is due in it; none when nothing is. */
   const studyButton = (node: ContentNode): ReactNode => {
     if (node.kind !== 'deck' && node.kind !== 'folder') return null
     const decks = node.kind === 'deck' ? [node.deck] : decksBelow(node.children)
-    const due = decks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+    const due = node.kind === 'deck' ? dueIn(node.deck.counts) : dueIn(cappedCounts(decks, rooms))
     const study = node.kind === 'deck' ? onStudyDeck && (() => onStudyDeck(node.deck.id)) : onStudyFolder && (() => onStudyFolder(node.entry.path, decks.map((d) => d.id)))
     if (!due || !study) return null
     const label = `Study ${node.kind === 'deck' ? node.deck.name : node.entry.name} (${due})`
@@ -386,6 +393,9 @@ export function ContentTree({
           })
       ])
 
+  const besideItem = (page: OpenPane['page'], path: string): MenuItem[] =>
+    onOpenBeside ? [['Open in split view', () => onOpenBeside({ page, path })]] : []
+
   const menu = (node: ContentNode): MenuItem[] => {
     if (node.kind === 'deck') {
       const { deck } = node
@@ -416,10 +426,10 @@ export function ContentTree({
             ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem
           ]
         : entry.kind === 'pdf'
-          ? [['Open', () => onOpenPdf?.(entry.path)] satisfies MenuItem]
+          ? [['Open', () => onOpenPdf?.(entry.path)] satisfies MenuItem, ...besideItem('pdf', entry.path)]
           : entry.kind === 'file'
             ? [['Open', () => void run(() => window.api.openNoteFile(entry.path))] satisfies MenuItem]
-            : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem]),
+            : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem, ...besideItem('note', entry.path)]),
       ...moveItems(node),
       ...(entry.kind !== 'file' ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
@@ -756,7 +766,7 @@ export function ContentTree({
                 onDragStart={(e) => {
                   const carried = carriedOf(node)
                   e.dataTransfer.effectAllowed = 'copyMove'
-                  writeCarried(e.dataTransfer, carried, name)
+                  writeCarried(e.dataTransfer, carried, name, 'sidebar')
                   setDragged(carried)
                 }}
                 {...dropProps(node, true)}
