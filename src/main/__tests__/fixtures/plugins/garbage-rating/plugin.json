@@ -1,0 +1,9 @@
+{
+  "id": "garbage-rating",
+  "name": "Garbage rating",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": [
+    "study.rating"
+  ]
+}

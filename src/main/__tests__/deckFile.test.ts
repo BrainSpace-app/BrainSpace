@@ -123,6 +123,19 @@ describe('deck files', () => {
     expect(receiver.service.heatmap(withProgress.deckId).days.length).toBeGreaterThan(0)
   })
 
+  it('leave out the bookmarks, with or without progress', async () => {
+    const { top } = biology()
+    const [card] = cardsOf(sharer, top)
+    sharer.service.setBookmarked([card.id], true)
+    sharer.service.answer(card.id, 3)
+    for (const progress of [false, true]) {
+      const file = exportDeck(sharer, top, progress)
+      const r = await receiver.service.importDeckFile(receiver.media, file, { ...NONE, progress })
+      expect(cardsOf(receiver, r.deckId).some((c) => c.bookmarked)).toBe(false)
+    }
+    expect(sharer.service.getCard(card.id).bookmarked).toBe(true)
+  })
+
   it('never replace progress the receiver has', async () => {
     const { top } = biology()
     const file = exportDeck(sharer, top)
@@ -198,7 +211,7 @@ describe('deck files', () => {
     const top = sharer.service.createDeck('Cells').id
     const quiz = { type: 'trueFalse' as const, statement: 'Ribosomes make ATP', correct: false }
     const card = sharer.service.addCard({ deckId: top, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
-    const stored = JSON.stringify([{ type: 'plugin', plugin: 'demo-cardtype', kind: 'colour', data: {} }, quiz])
+    const stored = JSON.stringify([{ type: 'sketch', strokes: [] }, quiz])
     sharer.store.connection().prepare('UPDATE cards SET variants = ? WHERE id = ?').run(stored, card.id)
     expect(exportDeck(sharer, top).cards[0].variants).toEqual([quiz])
   })

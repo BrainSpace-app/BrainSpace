@@ -108,6 +108,17 @@ describe('spaces', () => {
     expect(ids(moveModule(space, 'a', { group: 'two', after: 'c' }))).toEqual([['b'], ['c', 'a']])
     expect(ids(moveModule(space, 'c', { group: 'one' }))).toEqual([['a', 'b', 'c'], []])
   })
+
+  it('keeps a module when the target group is missing, and does not jump it to the top for a missing target', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => ({ ...newModule({ kind: 'stats' }), id }))
+    const space: Space = { color: 'plain', pattern: 'none', groups: [{ ...newGroup('One', [a, b, c]), id: 'one' }] }
+    const ids = (s: Space): string[][] => s.groups.map((g) => g.modules.map((m) => m.id))
+    expect(moveModule(space, 'c', { group: 'gone' })).toBe(space)
+    expect(moveModule(space, 'c', { group: 'one', before: 'c' })).toBe(space)
+    expect(moveModule(space, 'c', { group: 'one', after: 'c' })).toBe(space)
+    expect(ids(moveModule(space, 'a', { group: 'one', before: 'missing' }))).toEqual([['b', 'c', 'a']])
+    expect(ids(moveModule(space, 'a', { group: 'one', after: 'missing' }))).toEqual([['b', 'c', 'a']])
+  })
 })
 
 it('keeps the icon of a space by its name in Lucide, and leaves out one that is not a name', async () => {

@@ -1,0 +1,7 @@
+{
+  "id": "missing-event-handler",
+  "name": "Misses an event handler",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": ["app.ready", "cards.changed"]
+}

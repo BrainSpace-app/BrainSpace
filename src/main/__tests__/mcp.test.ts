@@ -139,6 +139,16 @@ it('lets an assistant add, find, study, delete and restore cards', async () => {
   await call(client, 'undo_change', { token: undo_token })
   expect(service.searchCards('arithmetic', null)).toHaveLength(1)
 
+  const { undo_token: marked } = (await call(client, 'bookmark_cards', { ids: [found[0].id] })) as { undo_token: number }
+  expect(service.getCard(found[0].id).bookmarked).toBe(true)
+  expect(await call(client, 'search_cards', { query: 'is:bookmarked' })).toMatchObject([{ id: found[0].id, bookmarked: true }])
+  expect(await call(client, 'get_card', { id: found[0].id })).toMatchObject({ bookmarked: true })
+  await call(client, 'undo_change', { token: marked })
+  expect(service.getCard(found[0].id).bookmarked).toBe(false)
+  await call(client, 'bookmark_cards', { ids: [found[0].id] })
+  await call(client, 'bookmark_cards', { ids: [found[0].id], bookmarked: false })
+  expect(service.searchCards('is:bookmarked', null)).toHaveLength(0)
+
   expect(await call(client, 'get_stats')).toMatchObject({ total: 2, reviewsToday: 1 })
 
   // all cards of a deck, page by page, oldest first

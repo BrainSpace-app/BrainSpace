@@ -114,9 +114,9 @@ describe('on Linux', () => {
   it('looks in the launchers of Flatpak and Snap too', () => {
     const dirs = desktopDirs({ XDG_DATA_HOME: '/home/me/data', XDG_DATA_DIRS: '/usr/share' }, '/home/me')
     expect(dirs).toEqual([
-      '/home/me/data/applications',
-      '/usr/share/applications',
-      '/home/me/data/flatpak/exports/share/applications',
+      join('/home/me/data', 'applications'),
+      join('/usr/share', 'applications'),
+      join('/home/me/data', 'flatpak', 'exports', 'share', 'applications'),
       '/var/lib/flatpak/exports/share/applications',
       '/var/lib/snapd/desktop/applications'
     ])

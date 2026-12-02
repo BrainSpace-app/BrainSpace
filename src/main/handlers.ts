@@ -18,6 +18,7 @@ import { helperPath } from './native'
 import { chromiumCandidates, chromiumPdfArgs, pageFooterCss, withoutPageMarks } from './studySheet'
 import { newToken, type McpController } from './mcp'
 import type { McpConfig } from '../shared/mcpTools'
+import { windowEvent } from './appEvents'
 import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
@@ -184,6 +185,7 @@ export function createHandlers(
     return current ? checkForUpdateIfOn(current, service) : null
   })
 
+  handle('app:event', (name: string, payload: unknown) => windowEvent(hooks, name, payload))
   handle('app:info', async (): Promise<VersionInfo> => {
     const [version, commit] = await Promise.all([appVersion(), devCommit()])
     return { version, commit }
@@ -240,6 +242,7 @@ export function createHandlers(
   handle('sync:disconnect', () => sync.disconnect())
 
   handle('plugin:list', () => plugins.list())
+  handle('plugin:themes', () => plugins.themes())
   handle('plugin:uiSources', () => plugins.uiSources())
   handle('plugin:uiReport', (id: string, ok: boolean, error: string | null) => plugins.reportUi(id, ok, error))
   handle('plugin:call', (id: string, name: string, args: unknown[]) => plugins.call(id, name, args ?? []))
@@ -271,7 +274,7 @@ export function createHandlers(
     if (!format) throw new Error('That import format is not available')
     const file = await chooseFile(format.extensions)
     if (!file) return null
-    return importWithPlugin(service, hooks, pluginId, formatId, basename(file), readFileSync(file).toString('base64'), deckId)
+    return importWithPlugin(service, hooks, media, pluginId, formatId, basename(file), readFileSync(file).toString('base64'), deckId)
   })
 
   handle('data:exportPlugin', async (pluginId: string, formatId: string, deckId: number | null): Promise<ExportResult | null> => {
