@@ -30,7 +30,7 @@ the release packages in `dist/release/`:
 | ------- | -------- |
 | macOS   | `BrainSpace-<version>-macos-<arch>.dmg` (Electrobun's) |
 | Windows | `BrainSpace-<version>-win-<arch>-Setup.zip` (Electrobun's installer, a Setup.exe with its payload), `BrainSpace-<version>-win-<arch>.zip` (the app itself, runs from any folder) |
-| Linux   | `brainspace_<debian version>_<amd64\|arm64>.deb` (installs to `/opt/BrainSpace`, starts as `brainspace`), `BrainSpace-<version>-linux-<arch>.AppImage` |
+| Linux   | `brainspace_<debian version>_<amd64\|arm64>.deb` (installs to `/opt/BrainSpace`, starts as `brainspace`), `BrainSpace-<version>-linux-<arch>.AppImage` and its `.zsync` file for AppImageUpdate |
 
 Electrobun's stable build in `out/app/` is only a launcher that unpacks the app from an archive on first start
 (into `~/.local/share/com.brainspace.app` on Linux); the .deb, the AppImage and the Windows .zip are made from
@@ -39,7 +39,9 @@ Electrobun's update archive `dist/stable-<os>-<arch>-BrainSpace.tar.zst`, which 
 PATH; `pnpm dist:packages --no-appimage` skips it). The Linux packages use the system's WebKitGTK and GTK
 (`libwebkit2gtk-4.1-0`, `libgtk-3-0t64`, `libsoup-3.0-0`, `libayatana-appindicator3-1`), which the .deb depends on.
 Electrobun's own Linux installer (`*-Setup.tar.gz`) and the update files are not released: the app has no
-`release.baseUrl`, so it does not update itself.
+`release.baseUrl`, so it does not update itself. The AppImage carries update information
+(`scripts/lib/appimage.mjs`) that points AppImageUpdate at the `.zsync` file of the latest GitHub release; a
+prerelease carries none.
 
 At startup the app compares its version with the tag of the latest GitHub release (`src/main/updateCheck.ts`, rules in
 `src/shared/version.ts`) and shows a notice when it is a major version behind (before 1.0: a newer minor version), or when
