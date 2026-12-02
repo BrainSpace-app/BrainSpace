@@ -10,7 +10,6 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const pad = (n: number): string => String(n).padStart(2, '0')
 const key = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
-/** In a window too narrow for the whole year, the grid scrolls sideways: start at the latest weeks. */
 const showLatestWeeks = (grid: HTMLDivElement | null): void => {
   if (grid) grid.scrollLeft = grid.scrollWidth
 }

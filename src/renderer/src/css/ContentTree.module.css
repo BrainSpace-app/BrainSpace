@@ -199,7 +199,7 @@ button.chevron:hover {
 }
 
 /* until the row is pointed at or focused, its buttons take no room, so the name gets the width */
-.row:not(:hover, :focus-within) :is(.rowAdd:not([data-state='open']), .more, .study) {
+.row:not(:hover, :focus-within, :has([data-state='open'])) :is(.rowAdd, .more) {
   width: 0;
   min-width: 0;
   margin-left: -0.4rem;

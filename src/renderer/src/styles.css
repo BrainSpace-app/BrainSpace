@@ -57,7 +57,6 @@
 :root[data-theme='dark'] { color-scheme: dark; }
 :root[data-density='compact'] { font-size: 87.5%; --gap: 1.2rem; --pad: 1.0667rem; }
 :root { --gap: 2rem; --pad: 1.6rem; --sidebar-w: 17.6rem; }
-/* the chosen width, but never more than a share of a small window */
 :root { --sidebar-col: min(var(--sidebar-w), max(200px, 36vw)); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -389,7 +388,6 @@ kbd {
 .queue-counts.head .learning { color: var(--learning); }
 .queue-counts.head .review { color: var(--review); }
 .queue-counts.head > span { overflow: hidden; }
-/* a narrow sidebar keeps room for the names */
 @container sidebar (max-width: 250px) { .queue-counts { gap: 0.2rem; } .queue-counts > span { width: 2rem; } }
 
 /* dashboard */
@@ -795,8 +793,8 @@ table.cards tr.selected td { background: var(--accent-soft); }
 .topbar-nav .icon-button svg { width: 1.0667rem; height: 1.0667rem; }
 .topbar-crumbs { display: flex; align-items: center; min-width: 0; flex: 1; overflow: hidden; font-size: 0.9rem; }
 .crumb { display: flex; align-items: center; min-width: 0; flex-shrink: 1; }
-/* the crumbs before the current page give way first, down to a few letters */
-.crumb:not(:last-child) { flex-shrink: 100; min-width: 4rem; overflow: hidden; }
+.crumb:not(:last-child) { flex-shrink: 100; overflow: hidden; }
+.crumb:last-child { min-width: min(8rem, 50%); }
 .crumb-sep { color: var(--muted); margin: 0 0.2667rem; opacity: 0.6; }
 .crumb-link, .crumb-current { display: flex; align-items: center; gap: 0.4rem; min-width: 0; padding: 0.2667rem 0.5333rem; border-radius: 0.4667rem; }
 .crumb-link { border: 0; background: none; color: var(--muted); font-weight: 500; }
@@ -837,7 +835,6 @@ table.cards tr.selected td { background: var(--accent-soft); }
 @container (max-width: 40rem) {
   .tiles { grid-template-columns: repeat(2, 1fr); }
   .charts { grid-template-columns: 1fr; }
-  .dash-section.w1, .dash-section.w2, .dash-section.w3 { grid-column: span 4; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
@@ -1094,7 +1091,7 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 @container (max-width: 44rem) {
   .dash-section.w1, .dash-section.w3 { grid-column: span 2; }
 }
-@container (max-width: 30rem) {
+@container (max-width: 40rem) {
   .dash-section.w1, .dash-section.w2, .dash-section.w3 { grid-column: span 4; }
 }
 .dash-section.headless:not(.editing):not(.bare) > .section-body { padding: var(--pad); }
