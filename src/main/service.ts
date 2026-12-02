@@ -26,7 +26,7 @@ import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type Impor
 import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
 import { relinkPdfCardRefs } from '../shared/pdfs'
-import { isReservedName } from './notes'
+import { isReservedName } from '../shared/notes'
 import { CARD_TYPE_SETTING, joinVariants, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'

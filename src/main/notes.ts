@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import { join } from 'node:path'
 import {
   allNotes,
+  isReservedName,
   isWithin,
   linkedNote,
   linkTargets,
@@ -22,9 +23,6 @@ import {
 } from '../shared/notes'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-
-/** Names Windows keeps for devices: no file or folder can be called so there, with any extension. */
-export const isReservedName = (name: string): boolean => /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)
 
 /** `extension`: a note's name, which gets ".md" after it, so that a dot at its end is fine. */
 function checkName(name: string, extension = false): string {
