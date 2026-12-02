@@ -20,6 +20,7 @@ import { isAttachmentPath } from '../dragItem'
 import { PluginStatsBlocks } from '../plugins/slots'
 import type { Notify } from '../util'
 import { DeckIcon } from '../components/ui'
+import { DeckCards, DeckToggle, useOpenDecks } from '../components/DeckCards'
 import { onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { plural } from '../util'
 import styles from '../css/FolderPage.module.css'
@@ -119,6 +120,7 @@ export function FolderPage({
   const [notes, setNotes] = useState<NoteEntry[] | null>(null)
   const [pdfs, setPdfs] = useState<PdfFile[]>([])
   const [otherFiles, setOtherFiles] = useState<{ path: string; name: string; bytes: number }[]>([])
+  const openDecks = useOpenDecks()
   const reload = useCallback(() => {
     void window.api.noteTree().then(
       (tree) => setNotes(unlessSame<NoteEntry[] | null>(tree)),
@@ -287,26 +289,37 @@ export function FolderPage({
                     : node.kind === 'file'
                       ? void window.api.openNoteFile?.(node.entry.path)
                       : onOpenFolder(node.entry.path)
+            const deckOpen = node.kind === 'deck' && openDecks.isOpen(node.deck.id)
             return (
-              <button key={key} type="button" role="treeitem" className={styles.row} style={{ paddingLeft: 12 + depth * 22 }} onClick={open}>
-                <span className={styles.icon}>
-                  {node.kind === 'deck' ? (
-                    <DeckIcon deck={node.deck} className={styles.deckIcon} />
-                  ) : node.kind === 'folder' ? (
-                    <Folder />
-                  ) : node.kind === 'pdf' ? (
-                    <Presentation />
-                  ) : node.kind === 'file' ? (
-                    <FileIcon path={node.entry.path} />
-                  ) : (
-                    <FileText />
-                  )}
-                </span>
-                <span className={`${styles.name} ${node.kind === 'folder' ? styles.folder : ''}`}>
-                  {node.kind === 'deck' ? node.deck.name.split('::').at(-1) : node.entry.name}
-                </span>
-                {node.kind === 'deck' && <QueueCounts counts={node.deck.counts} />}
-              </button>
+              <div key={key} className={styles.line} style={{ paddingLeft: depth * 22 }}>
+                <div className={styles.lineHead}>
+                  <span className={styles.toggle}>
+                    {node.kind === 'deck' && <DeckToggle deck={node.deck} open={deckOpen} onToggle={() => openDecks.toggle(node.deck.id)} />}
+                  </span>
+                  <button type="button" role="treeitem" className={styles.row} onClick={open}>
+                    <span className={styles.icon}>
+                      {node.kind === 'deck' ? (
+                        <DeckIcon deck={node.deck} className={styles.deckIcon} />
+                      ) : node.kind === 'folder' ? (
+                        <Folder />
+                      ) : node.kind === 'pdf' ? (
+                        <Presentation />
+                      ) : node.kind === 'file' ? (
+                        <FileIcon path={node.entry.path} />
+                      ) : (
+                        <FileText />
+                      )}
+                    </span>
+                    <span className={`${styles.name} ${node.kind === 'folder' ? styles.folder : ''}`}>
+                      {node.kind === 'deck' ? node.deck.name.split('::').at(-1) : node.entry.name}
+                    </span>
+                    {node.kind === 'deck' && <QueueCounts counts={node.deck.counts} />}
+                  </button>
+                </div>
+                {node.kind === 'deck' && deckOpen && (
+                  <DeckCards deck={node.deck} decks={decks} version={version} notify={notify} onChanged={() => void reloadDecks()} />
+                )}
+              </div>
             )
           })}
         </div>
