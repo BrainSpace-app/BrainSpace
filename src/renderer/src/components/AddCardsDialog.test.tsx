@@ -62,4 +62,25 @@ describe('ReviewTypes', () => {
     save()
     expect(onSave).toHaveBeenCalledWith([ordering('own'), ...made()])
   })
+
+  it('adds an AI type only once when the same one was added in the review', async () => {
+    const onSave = vi.fn()
+    const card = { id: 1, front: 'f', back: 'b', variants: [], ai: 'working' as const }
+    render(card, onSave)
+    await act(() => vi.dynamicImportSettled())
+    edit([ordering('two')])
+    render({ ...card, variants: made(), made: made(), ai: 'done' }, onSave)
+    save()
+    expect(onSave).toHaveBeenCalledWith([ordering('two'), ordering('one')])
+  })
+
+  it('takes in only as many AI types as a card can have', () => {
+    const onSave = vi.fn()
+    const own = Array.from({ length: 19 }, (_, i) => ordering(`own ${i}`))
+    const card = { id: 1, front: 'f', back: 'b', variants: own, ai: 'working' as const }
+    render(card, onSave)
+    render({ ...card, variants: [...own, ordering('one')], made: made(), ai: 'done' }, onSave)
+    save()
+    expect(onSave).toHaveBeenCalledWith([...own, ordering('one')])
+  })
 })

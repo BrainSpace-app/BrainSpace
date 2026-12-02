@@ -282,6 +282,13 @@ export function parseVariant(value: unknown): Variant {
 
 export const MAX_VARIANTS = 20
 
+/** Adds the types a card does not have yet, as many as fit; the ones it has all stay. */
+export function joinVariants(has: Variant[], more: Variant[]): Variant[] {
+  const known = new Set(has.map((v) => JSON.stringify(v)))
+  const added = more.filter((v) => !known.has(JSON.stringify(v)))
+  return [...has, ...added.slice(0, Math.max(0, MAX_VARIANTS - has.length))]
+}
+
 /**
  * The variants of a stored or imported list that this version can read, and the entries of a type it does not
  * know (another version's, e.g. a plug-in's), which a write must leave in place. An entry of a known type that

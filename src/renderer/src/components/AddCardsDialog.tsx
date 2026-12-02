@@ -4,7 +4,7 @@ import type { LexicalEditor } from 'lexical'
 import { ArrowLeftIcon, CheckIcon, LoaderCircleIcon, RectangleHorizontalIcon, SlidersHorizontalIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react'
 import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { plainText, typesToGenerate, type Variant } from '../../../shared/cardTypes'
+import { joinVariants, plainText, typesToGenerate, type Variant } from '../../../shared/cardTypes'
 import { useRun } from '../hooks'
 import { keys } from '../platform'
 import { usePluginProvides } from '../plugins/info'
@@ -269,7 +269,7 @@ export function ReviewTypes({
   const madeAtOpen = useRef(card.made)
   // AI finished while the review was open: its types join the list, after what was changed here
   useEffect(() => {
-    if (card.made && card.made !== madeAtOpen.current) setVariants((now) => [...now, ...card.made!])
+    if (card.made && card.made !== madeAtOpen.current) setVariants((now) => joinVariants(now, card.made!))
   }, [card.made])
   return (
     <Modal
