@@ -123,5 +123,6 @@ keeps working:
 appimageupdatetool --overwrite BrainSpace-*.AppImage
 ```
 
-This works for versions newer than 0.3.2, and only for releases: a prerelease (a version such as `1.0.0-beta.1`) is not
-updated this way. Download it again from the release page instead.
+If AppImageUpdate says the AppImage has no update information, it is an older version: download the current one once
+from the release page, and from then on it can be updated this way. A prerelease (a version such as `1.0.0-beta.1`)
+is never updated this way; download it from the release page instead.
