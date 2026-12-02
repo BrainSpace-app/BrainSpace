@@ -27,7 +27,7 @@ import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from './notes'
-import { CARD_TYPE_SETTING, MAX_VARIANTS, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
+import { CARD_TYPE_SETTING, joinVariants, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
@@ -592,9 +592,7 @@ export class Service {
   addCardVariants(id: number, variants: Variant[]): Variant[] | null {
     const card = this.store.getCard(id)
     if (!card) return null
-    const has = new Set(card.variants.map((v) => JSON.stringify(v)))
-    const added = parseVariants(variants).filter((v) => !has.has(JSON.stringify(v)))
-    const all = parseVariants([...card.variants, ...added].slice(0, MAX_VARIANTS))
+    const all = parseVariants(joinVariants(card.variants, parseVariants(variants)))
     this.store.updateCard(id, { deckId: card.deckId, front: card.front, back: card.back, tags: card.tags, variants: all })
     return all
   }
