@@ -185,7 +185,7 @@ jobs:
       # (scripts/pre-build.ts) builds the Swift helpers through native/build.mjs, which does nothing outside macOS.
       - run: pnpm dist
 
-      # dist/release/: the .dmg; the Windows installer and .zip; the .deb and AppImage (scripts/package.mjs)
+      # dist/release/: the .dmg; the Windows installer and .zip; the .deb, the AppImage and its .zsync (scripts/package.mjs)
       - run: pnpm dist:packages
 
       # the packaged app with an empty data folder: the window loads and renders, the database is created, the
@@ -222,6 +222,8 @@ jobs:
           targets=(dist/release/* dist/stable-${{ matrix.os }}-${{ matrix.arch }}-*.tar.zst)
           [ ${#targets[@]} -gt 1 ] || { echo "::error::no packages in dist/release/"; exit 1; }
           for target in "${targets[@]}"; do
+            # the AppImage's update file (scripts/package.mjs) holds no binaries
+            [[ "$target" == *.zsync ]] && continue
             node scripts/check-binaries.mjs "$target" \
               --platform ${{ matrix.os == 'macos' && 'darwin' || matrix.os == 'win' && 'win32' || 'linux' }} --arch ${{ matrix.arch }}
           done
