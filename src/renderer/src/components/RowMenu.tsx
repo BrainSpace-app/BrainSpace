@@ -1,5 +1,5 @@
 import { EllipsisIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 
@@ -76,6 +76,11 @@ export function RowMenu({ items, label }: { items: MenuItem[]; label?: ReactNode
   )
 }
 
+const WINDOW_MARGIN = 8
+
+const insideWindow = (pointer: number, size: number, windowSize: number): number =>
+  Math.max(WINDOW_MARGIN, Math.min(pointer, windowSize - size - WINDOW_MARGIN))
+
 /**
  * A right-click menu. Call `show` from an `onContextMenu` handler and render `menu` anywhere.
  * The menu opens at the pointer and closes after a pick, a click elsewhere or Escape.
@@ -88,15 +93,20 @@ export function useContextMenu(): { show: (e: MouseEvent, items: MenuItem[]) => 
   const show = (e: MouseEvent, items: MenuItem[]): void => {
     e.preventDefault()
     e.stopPropagation()
-    // keep the menu inside the window
-    setState({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 40 * items.length - 16), items })
+    setState({ x: e.clientX, y: e.clientY, items })
   }
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!state || !el) return
+    el.style.left = `${insideWindow(state.x, el.offsetWidth, window.innerWidth)}px`
+    el.style.top = `${insideWindow(state.y, el.offsetHeight, window.innerHeight)}px`
+  }, [state])
   // on the body, so no scroll box or section around the clicked element covers or clips it
   const menu =
     state &&
     createPortal(
       // React passes a portal's clicks on to the component that rendered it; keep them from reaching e.g. a row
-      <div ref={ref} className="menu context-menu" role="menu" style={{ left: state.x, top: state.y }} onClick={(e) => e.stopPropagation()}>
+      <div ref={ref} className="menu context-menu" role="menu" onClick={(e) => e.stopPropagation()}>
         <MenuList items={state.items} onPick={close} />
       </div>,
       document.body

@@ -325,14 +325,20 @@ describe('ContentTree', () => {
   })
 
   it('moves a deck into a shared folder and back using the organize menu', async () => {
+    const menuItems = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    const pick = (label: string): void => act(() => menuItems().find((b) => b.textContent === label)!.click())
     await showTree()
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Organize Cells"]')!.click())
-    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Move to Neuroscience')!.click())
+    expect(menuItems().map((b) => b.textContent)).toEqual(['Open', 'Move to…', 'Share…', 'Print as PDF…', 'Forget & relearn…', 'Delete…'])
+    pick('Move to…')
+    expect(menuItems().map((b) => b.textContent)).toEqual(['Neuroscience', 'Neuroscience/Lectures', 'Spanish'])
+    pick('Neuroscience')
     await settle()
     expect(decks.find((d) => d.id === 1)?.folderPath).toBe('Neuroscience')
     expect(row('Cells').getAttribute('aria-level')).toBe('2')
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Organize Cells"]')!.click())
-    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Move to Contents')!.click())
+    pick('Move to…')
+    pick('Contents')
     await settle()
     expect(row('Cells').getAttribute('aria-level')).toBe('1')
   })

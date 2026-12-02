@@ -520,7 +520,11 @@ kbd {
 .menu button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 .menu button.danger-item { color: var(--again); }
 .menu button.danger-item:hover:not(:disabled) { background: color-mix(in srgb, var(--again) 12%, transparent); color: var(--again); }
-.context-menu { position: fixed; right: auto; top: 0; z-index: 30; animation: fade-in 0.08s ease-out; }
+.context-menu {
+  position: fixed; right: auto; left: 0; top: 0; z-index: 30; animation: fade-in 0.08s ease-out;
+  max-width: min(26rem, calc(100vw - 16px)); max-height: min(28rem, calc(100vh - 16px)); overflow-y: auto; overscroll-behavior: contain;
+}
+.context-menu button { overflow-wrap: anywhere; }
 button.danger-solid { background: var(--again); border-color: var(--again); color: #fff; font-weight: 600; }
 button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background: var(--again); }
 .dialog-text { margin: 0; line-height: 1.5; }
