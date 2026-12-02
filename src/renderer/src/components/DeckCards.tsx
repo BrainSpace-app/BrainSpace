@@ -1,0 +1,55 @@
+import { ChevronRight } from 'lucide-react'
+import { useState } from 'react'
+import type { DeckInfo } from '../../../shared/api'
+import { updateSetting, useSetting } from '../settings'
+import { plural, type Notify } from '../util'
+import { BookmarkFilter } from './Bookmark'
+import { CardList } from './Cards'
+import { Button } from './shadcn/button'
+import { Input } from './shadcn/input'
+import styles from '../css/DeckCards.module.css'
+
+const OPEN_DECKS = 'spaceOpenDecks'
+const readOpen = (stored: unknown): number[] => (Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : [])
+
+/** The decks folded open to show their cards, shared by spaces and folder pages so a deck stays open in both. */
+export function useOpenDecks(): { isOpen: (id: number) => boolean; toggle: (id: number) => void } {
+  const [open] = useSetting(OPEN_DECKS, readOpen)
+  return {
+    isOpen: (id) => open.includes(id),
+    toggle: (id) => updateSetting(OPEN_DECKS, readOpen, (now) => (now.includes(id) ? now.filter((d) => d !== id) : [...now, id]))
+  }
+}
+
+export function DeckToggle({ deck, open, onToggle }: { deck: DeckInfo; open: boolean; onToggle: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-expanded={open}
+      aria-label={open ? `Hide the cards of ${deck.name}` : `Show the cards of ${deck.name}`}
+      onClick={(e) => {
+        e.stopPropagation()
+        onToggle()
+      }}
+    >
+      <ChevronRight className={`${styles.chevron} ${open ? styles.open : ''}`} />
+    </Button>
+  )
+}
+
+/** A deck's cards below its row: searched, scrolled through and edited without leaving the page. */
+export function DeckCards({ deck, decks, version, notify, onChanged }: { deck: DeckInfo; decks: DeckInfo[]; version: number; notify: Notify; onChanged: () => void }) {
+  const [query, setQuery] = useState('')
+  const [count, setCount] = useState({ count: deck.total, more: false })
+  return (
+    <div className={styles.panel}>
+      <div className={styles.head}>
+        <BookmarkFilter query={query} onChange={setQuery} />
+        <Input type="search" value={query} placeholder="Filter front, back or tags" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
+        <span className={styles.count}>{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
+      </div>
+      <CardList decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
+    </div>
+  )
+}

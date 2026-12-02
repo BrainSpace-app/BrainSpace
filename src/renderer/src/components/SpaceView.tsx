@@ -40,6 +40,7 @@ import { latestUndo, pushUndo, undoLatest, useLatestUndo, type Undoable } from '
 import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '../undoFiles'
 import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
+import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { SpaceIcon } from './SpaceIcon'
 import { FILE_MANAGER, useOpener } from '../openWith'
@@ -66,8 +67,6 @@ import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slot
 import { plural, type Notify } from '../util'
 import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
-import { CardList } from './Cards'
-import { BookmarkFilter } from './Bookmark'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
 import { FieldInput } from './FieldInput'
@@ -153,24 +152,6 @@ export function SpaceLookFields({
         ))}
       </ToggleGroup>
     </>
-  )
-}
-
-/** A deck's cards in a module: searched, scrolled through and edited without leaving the space. */
-function DeckCards({ deck, decks, version, notify, onChanged }: { deck: DeckInfo; decks: DeckInfo[]; version: number; notify: Notify; onChanged: () => void }) {
-  const [query, setQuery] = useState('')
-  const [count, setCount] = useState({ count: deck.total, more: false })
-  return (
-    <div className={styles.deckCards}>
-      <div className={styles.deckCardsHead}>
-        <BookmarkFilter query={query} onChange={setQuery} />
-        <Input type="search" value={query} placeholder="Filter front, back or tags" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
-        <span className="muted small">{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
-      </div>
-      <div className={styles.deckCardsList}>
-        <CardList decks={decks} deckId={deck.id} query={query} version={version} onCount={(n, more) => setCount({ count: n, more })} onChanged={onChanged} onTag={setQuery} notify={notify} />
-      </div>
-    </div>
   )
 }
 
@@ -341,12 +322,7 @@ export function SpaceView({
   const [forgetting, setForgetting] = useState<{ decks: DeckInfo[]; what: string } | null>(null)
   /** A note, file or folder asked about before it goes to the Trash. */
   const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module' | 'group'; id: string; title: string } | null>(null)
-  /** The decks of folder modules folded open to show their cards. */
-  const [openDeckList, setOpenDecks] = useSetting('spaceOpenDecks', (stored: unknown): number[] =>
-    Array.isArray(stored) ? stored.filter((id): id is number => typeof id === 'number') : []
-  )
-  const openDecks = new Set(openDeckList)
-  const toggleDeck = (id: number): void => setOpenDecks((now) => (now.includes(id) ? now.filter((d) => d !== id) : [...now, id]))
+  const openDecks = useOpenDecks()
   const rooms = useFolderRooms()
   const allDecks = decksBelow(nodes)
   const due = dueIn(cappedCounts(allDecks, rooms))
@@ -1071,15 +1047,7 @@ export function SpaceView({
                         : landing(rowKey(n), (item) => moveInto(item, n.entry.path)))}
                     >
                     {n.kind === 'deck' ? (
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-expanded={openDecks.has(n.deck.id)}
-                        aria-label={openDecks.has(n.deck.id) ? `Hide the cards of ${n.deck.name}` : `Show the cards of ${n.deck.name}`}
-                        onClick={() => toggleDeck(n.deck.id)}
-                      >
-                        <ChevronRight className={openDecks.has(n.deck.id) ? styles.open : ''} />
-                      </Button>
+                      <DeckToggle deck={n.deck} open={openDecks.isOpen(n.deck.id)} onToggle={() => openDecks.toggle(n.deck.id)} />
                     ) : (
                       <Button
                         variant="ghost"
@@ -1103,7 +1071,7 @@ export function SpaceView({
                     </Button>
                     {studyButton(n)}
                     </div>
-                    {n.kind === 'deck' && openDecks.has(n.deck.id) && (
+                    {n.kind === 'deck' && openDecks.isOpen(n.deck.id) && (
                       <DeckCards deck={n.deck} decks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
                     )}
                     {n.kind === 'folder' && openFolders.has(n.entry.path) && <ul className={`${styles.folderDecks} ${styles.nested}`}>{folderList(n.children, n.entry.path)}</ul>}

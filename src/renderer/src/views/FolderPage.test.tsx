@@ -95,6 +95,30 @@ it('opens a deck, a note or a folder from its line', async () => {
   expect(handlers.onOpenFolder).toHaveBeenCalledWith('Spanish/Week 1')
 })
 
+it('folds a deck open below its line to show its cards, without opening the deck', async () => {
+  const searchCards = vi.fn(() =>
+    Promise.resolve([{ id: 1, deckId: 1, deckName: 'Grammar', front: 'essere', back: 'to be', tags: '', variants: [], suspended: false, kind: 'new', due: 0, reps: 0, lapses: 0 }])
+  )
+  Object.assign((window as unknown as { api: object }).api, { searchCards })
+  const handlers = await show('Spanish')
+  const toggle = (): HTMLButtonElement => host.querySelector<HTMLButtonElement>('button[aria-label$="the cards of Grammar"]')!
+  expect(toggle().getAttribute('aria-expanded')).toBe('false')
+  expect(host.querySelector('button[aria-label$="the cards of Week 1"]')).toBeNull()
+
+  act(() => toggle().click())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(handlers.onOpenDeck).not.toHaveBeenCalled()
+  expect(toggle().getAttribute('aria-expanded')).toBe('true')
+  expect(searchCards).toHaveBeenCalledWith('', 1, expect.any(Number))
+  expect(host.textContent).toContain('essere')
+  expect(button('Bookmarked')).toBeDefined()
+
+  act(() => toggle().click())
+  expect(host.textContent).not.toContain('essere')
+})
+
 it('says so when the folder is gone', async () => {
   await show('Gone')
   expect(host.textContent).toContain('This folder does not exist any more.')
@@ -265,6 +289,18 @@ it('folds a deck of a folder module open to search and scroll through its cards'
     await new Promise((resolve) => setTimeout(resolve, 400))
   })
   expect(searchCards).toHaveBeenLastCalledWith('av', 3, expect.any(Number))
+})
+
+it('keeps the decks folded open when a space becomes a folder again', async () => {
+  const setSetting = vi.fn(() => Promise.resolve())
+  Object.assign((window as unknown as { api: object }).api, { searchCards: () => Promise.resolve([]), setSetting })
+  const all = [...decks, deck(71, 'Verbs', null, 'Spanish/Week 1'), deck(72, 'Idioms', null, 'Spanish/Week 1')]
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] }, all)
+  act(() => button('Show the cards of Verbs').click())
+  await withSpace(null, all)
+  expect(button('Hide the cards of Verbs')).toBeDefined()
+  act(() => button('Show the cards of Idioms').click())
+  expect(setSetting).toHaveBeenLastCalledWith('spaceOpenDecks', expect.arrayContaining([71, 72]))
 })
 
 it('makes a new folder from Add, and a new deck inside a folder module', async () => {
