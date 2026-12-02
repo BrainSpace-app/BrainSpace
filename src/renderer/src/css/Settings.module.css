@@ -140,3 +140,9 @@ button.activeSection:hover:not(:disabled) {
 
 .headerText { display: grid; gap: 0.3rem; }
 .scope { margin: 0; font-size: 0.8rem; color: var(--muted); }
+
+.spaceLook {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: end;
+}

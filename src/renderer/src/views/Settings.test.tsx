@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { AppInfo, BrainSpaceApi } from '../../../shared/api'
+import type { BrainSpaceApi, VersionInfo } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, type Appearance } from '../appearance'
 import { Dialog, DialogContent, DialogTitle } from '../components/shadcn/dialog'
 import { registrationsFor, registry } from '../plugins/registry'
@@ -16,7 +16,7 @@ let opener: HTMLButtonElement
 const onClose = vi.fn()
 const onChange = vi.fn()
 const exportAll = vi.fn(() => Promise.resolve(null))
-let appInfo: AppInfo = { version: '1.2.3', commit: null }
+let appInfo: VersionInfo = { version: '1.2.3', commit: null }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -86,7 +86,7 @@ it('opens an accessible overlay, switches sections, and keeps the existing actio
   await act(() => { button('Data & storage').click(); return Promise.resolve() })
   expect(dialog.textContent).not.toContain('Accent color')
   expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
-  expect(dialog.textContent).toContain('Notes storage')
+  expect(dialog.textContent).toContain('Where notes, files and spaces are kept')
   await act(() => { button('Export all cards (CSV)').click(); return Promise.resolve() })
   expect(exportAll).toHaveBeenCalledWith(null)
   act(() => button('Close settings').click())
@@ -189,7 +189,7 @@ it('includes the Plug-ins manager and plug-in settings inside the Plug-ins secti
   await show()
   const tablist = document.querySelector('[role="tablist"][aria-label="Settings sections"]')!
   expect([...tablist.querySelectorAll('[role="tab"]')].map((element) => element.textContent)).toEqual([
-    'Appearance', 'Study defaults', 'Sync', 'Integrations', 'Plug-ins', 'Data & storage'
+    'Appearance', 'Study defaults', 'Spaces', 'Sync', 'Integrations', 'Plug-ins', 'Data & storage'
   ])
 
   const register = registrationsFor('sample', ['settings'], registry)
@@ -205,7 +205,7 @@ it('includes the Plug-ins manager and plug-in settings inside the Plug-ins secti
 it('opens directly in the requested settings section', async () => {
   await show(false, DEFAULT_APPEARANCE, 'data')
   expect(button('Data & storage').getAttribute('aria-selected')).toBe('true')
-  expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Notes storage')
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Where notes, files and spaces are kept')
 })
 
 it('navigates settings tabs with arrow, Home, and End keys', async () => {

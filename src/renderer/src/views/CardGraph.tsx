@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ScanIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
-import { WORDS_METHOD, type CardGraphResult, type CardRecord, type DeckInfo, type GraphMethod, type GraphProgress, type TopicSize } from '../../../shared/api'
+import { WORDS_METHOD, type CardGraphResult, type CardRecord, type DeckInfo, type GraphMethod, type GraphProgress, type GraphScope, type TopicSize } from '../../../shared/api'
 import { BrainLoader } from '../components/BrainLoader'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
 import { Modal } from '../components/Modal'
+import { ToggleGroup, ToggleGroupItem } from '../components/shadcn/toggle-group'
 import { DialogButtons, IconButton, Segmented } from '../components/ui'
 import styles from '../css/CardGraph.module.css'
 import { deckLook } from '../graph/deckLook'
@@ -14,8 +15,12 @@ import type { DeckLook, GraphView, Recent, Scene, Strengths } from '../graph/sce
 import { createStage, ZOOM_STEP, type Stage } from '../graph/stage'
 import { useLoad } from '../hooks'
 import { readWords } from '../ignoredWords'
+import { PluginNode, PluginView } from '../plugins/PluginBoundary'
+import { useHostFor } from '../plugins/host'
+import { useContributions } from '../plugins/registry'
 import { useSetting } from '../settings'
 import type { Notify } from '../util'
+import type { PluginGraphData } from '../../../shared/pluginUi'
 
 
 /** ms, as the fade in CardGraph.module.css */
@@ -35,6 +40,19 @@ function progressText(progress: GraphProgress | null): string {
     : `Comparing cards… ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
 }
 
+const BUILT_IN_VIEW = 'graph'
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    Object.values(value).forEach(deepFreeze)
+  }
+  return value
+}
+
+const frozenGraph = (graph: CardGraphResult): PluginGraphData =>
+  deepFreeze(structuredClone({ nodes: graph.nodes, edges: graph.edges, topics: graph.topics, groups: graph.groups, method: graph.method }))
+
 export function CardGraph({
   deckId,
   decks,
@@ -42,7 +60,7 @@ export function CardGraph({
   onAnswered,
   notify
 }: {
-  deckId: number | null
+  deckId: GraphScope
   decks: DeckInfo[]
   onEditCard: (card: CardRecord) => void
   /** After a card was answered in practice mode. */
@@ -59,10 +77,13 @@ export function CardGraph({
   const [ignoredWords, setIgnoredWords] = useSetting('graphIgnoredWords', readWords)
   const [editingWords, setEditingWords] = useState(false)
   const ignoredKey = ignoredWords.join('\n')
+  // a list of decks is the same graph while it lists the same decks
+  const scopeKey = JSON.stringify(deckId)
+  const scopeIds = useMemo(() => (deckId === null ? null : typeof deckId === 'number' ? [deckId] : [...deckId]), [scopeKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const graph = useLoad(
-    () => window.api.cardGraph(deckId, method, { topicSize, ignoredWords }),
+    () => window.api.cardGraph(JSON.parse(scopeKey) as GraphScope, method, { topicSize, ignoredWords }),
     // the words by their content, not the array
-    [deckId, method, topicSize, ignoredKey],
+    [scopeKey, method, topicSize, ignoredKey],
     notify
   )
   // again after each graph: making one may have downloaded a model, so that method no longer asks
@@ -75,6 +96,12 @@ export function CardGraph({
   // a method that downloads its model first, until the user agreed
   const [asking, setAsking] = useState<GraphMethod | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
+  const [selectedCard, setSelectedCard] = useState<number | null>(null)
+  const pluginViews = useContributions('graphView')
+  const hostFor = useHostFor()
+  const [pluginView, setPluginView] = useState(BUILT_IN_VIEW)
+  const activeView = pluginViews.find((v) => `${v.pluginId}/${v.item.id}` === pluginView)
+  const pluginGraph = useMemo(() => (graph && activeView ? frozenGraph(graph) : null), [graph, activeView])
   const [colorOf, setColorOf] = useState<(topic: number) => string>(() => topicColor)
   useEffect(() => window.api.onGraphProgress(setProgress), [])
   useEffect(() => setProgress(null), [graph])
@@ -101,7 +128,7 @@ export function CardGraph({
   // anew only when an icon or the decks' tree changes, not with each count after an answer
   const lookKey = decks.map((d) => `${d.id}:${d.parentId ?? ''}:${d.icon ?? ''}`).join('\n')
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const look = useMemo(() => deckLook(decks, deckId), [lookKey, deckId])
+  const look = useMemo(() => deckLook(decks, typeof deckId === 'number' ? deckId : null), [lookKey, deckId])
 
   if (!graph) {
     return (
@@ -118,6 +145,18 @@ export function CardGraph({
     setStudying([id, ...others])
   }
 
+  const selectCard = (id: number): void => {
+    const node = graph.nodes.find((n) => n.id === id)
+    if (!node) return
+    setSelectedCard(id)
+    setSelected(node.topic)
+    study(id)
+  }
+
+  const editCard = (id: number): void => {
+    window.api.getCard(id).then(onEditCard, (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error'))
+  }
+
   const choose = (id: string): void => {
     const chosen = methods?.find((m) => m.id === id)
     if (chosen && !chosen.ready && chosen.download > 0) setAsking(chosen)
@@ -128,21 +167,39 @@ export function CardGraph({
 
   return (
     <div className={styles.root}>
-      <GraphCanvas
-        deckId={deckId}
-        graph={graph}
-        view={view}
-        onView={setViewId}
-        selected={selected}
-        bundled={bundled}
-        motion={motion}
-        strengths={glow && view.strengths ? strengths : null}
-        recent={glow && view.strengths ? recent : null}
-        variant={rearranged[view.id] ?? 0}
-        look={look}
-        onOpenCard={study}
-        onColors={(color) => setColorOf(() => color)}
-      />
+      {activeView && pluginGraph ? (
+        <div className={styles.pluginView}>
+          <PluginView
+            key={pluginView}
+            pluginId={activeView.pluginId}
+            render={activeView.item.render}
+            props={{
+              graph: pluginGraph,
+              deckIds: scopeIds,
+              host: hostFor(activeView.pluginId),
+              selectedCardId: selectedCard,
+              onSelectCard: selectCard,
+              onEditCard: editCard
+            }}
+          />
+        </div>
+      ) : (
+        <GraphCanvas
+          deckId={deckId}
+          graph={graph}
+          view={view}
+          onView={setViewId}
+          selected={selected}
+          bundled={bundled}
+          motion={motion}
+          strengths={glow && view.strengths ? strengths : null}
+          recent={glow && view.strengths ? recent : null}
+          variant={rearranged[view.id] ?? 0}
+          look={look}
+          onOpenCard={study}
+          onColors={(color) => setColorOf(() => color)}
+        />
+      )}
       {working && (
         <div className={styles.working}>
           <BrainLoader small text={progressText(progress)} share={progressShare(progress)} />
@@ -193,6 +250,23 @@ export function CardGraph({
         />
       )}
       <aside className={styles.topics}>
+        {pluginViews.length > 0 && (
+          <ToggleGroup
+            type="single"
+            className={styles.views}
+            value={activeView ? pluginView : BUILT_IN_VIEW}
+            aria-label="Graph view"
+            onValueChange={(next) => next && setPluginView(next)}
+          >
+            <ToggleGroupItem value={BUILT_IN_VIEW}>Graph</ToggleGroupItem>
+            {pluginViews.map(({ pluginId, item }) => (
+              <ToggleGroupItem key={`${pluginId}/${item.id}`} value={`${pluginId}/${item.id}`}>
+                <PluginNode pluginId={pluginId} node={item.icon} />
+                {item.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        )}
         {methods && methods.length > 1 && (
           <label className={styles.method}>
             Compare by
@@ -306,7 +380,7 @@ function GraphCanvas({
   onOpenCard,
   onColors
 }: {
-  deckId: number | null
+  deckId: GraphScope
   graph: CardGraphResult
   view: GraphView
   onView: (id: string) => void
@@ -333,7 +407,7 @@ function GraphCanvas({
   const layouts = useRef(new WeakMap<CardGraphResult, Map<string, { variant: number; layout: unknown }>>())
   const lastVariant = useRef<Record<string, number>>({})
   const shownView = useRef<string | null>(null)
-  const shown = useRef<{ view: GraphView; layout: unknown; graph: CardGraphResult; deckId: number | null; scene: Scene } | null>(null)
+  const shown = useRef<{ view: GraphView; layout: unknown; graph: CardGraphResult; deckId: GraphScope; scene: Scene } | null>(null)
   // while a large graph is being laid out
   const [laying, setLaying] = useState(false)
   const [fading, setFading] = useState(false)

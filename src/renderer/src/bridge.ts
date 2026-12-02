@@ -1,5 +1,5 @@
 import { Electroview, type RPCSchema } from 'electrobun/view'
-import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand } from '../../shared/api'
+import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand, SubdeckMigrationProgress } from '../../shared/api'
 import type { PluginNotice } from '../../shared/plugins'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
 import { fromWire, toWire } from '../../shared/wire'
@@ -51,6 +51,7 @@ export const api: BrainSpaceApi = {
   copyText: call('app:copyText'),
   openExternal: call('app:openExternal'),
   checkForUpdate: call('app:checkForUpdate'),
+  appEvent: call('app:event'),
   appInfo: call('app:info'),
 
   decks: call('decks:list'),
@@ -58,8 +59,8 @@ export const api: BrainSpaceApi = {
   createDeck: call('decks:create'),
   renameDeck: call('decks:rename'),
   moveDeck: call('decks:move'),
+  moveDeckToFolder: call('decks:moveToFolder'),
   setDeckLook: call('decks:setLook'),
-  setDeckDashboard: call('decks:setDashboard'),
   deleteDeck: call('decks:delete'),
   getDeckOptions: call('decks:getOptions'),
   setDeckOptions: call('decks:setOptions'),
@@ -68,6 +69,7 @@ export const api: BrainSpaceApi = {
   updateCard: call('cards:update'),
   deleteCards: call('cards:delete'),
   setSuspended: call('cards:suspend'),
+  setBookmarked: call('cards:bookmark'),
   resetCards: call('cards:reset'),
   moveCards: call('cards:move'),
   forgetDeck: call('decks:forget'),
@@ -78,6 +80,9 @@ export const api: BrainSpaceApi = {
   convertHeic: call('media:convertHeic'),
 
   study: call('study:session'),
+  getFolderOptions: call('folders:getOptions'),
+  getFolderRooms: call('folders:getRooms'),
+  setFolderOptions: call('folders:setOptions'),
   answer: call('study:answer'),
   undo: call('study:undo'),
   stats: call('stats:get'),
@@ -125,6 +130,7 @@ export const api: BrainSpaceApi = {
   judgeTypedAnswer: call('cardTypes:judge'),
 
   plugins: call('plugin:list'),
+  pluginThemes: call('plugin:themes'),
   pluginUiSources: call('plugin:uiSources'),
   pluginUiReport: call('plugin:uiReport'),
   pluginCall: call('plugin:call'),
@@ -144,6 +150,21 @@ export const api: BrainSpaceApi = {
 
   notesFolder: call('notes:folder'),
   chooseNotesFolder: call('notes:chooseFolder'),
+  noteFiles: call('notes:files'),
+  addNoteFiles: call('notes:addFiles'),
+  openNoteFile: call('notes:openFile'),
+  noteApps: call('notes:apps'),
+  saveNoteCopy: call('notes:saveCopy'),
+  openNoteWith: call('notes:openWith'),
+  chooseApp: call('notes:chooseApp'),
+  noteFileIcons: call('notes:fileIcons'),
+  saveNoteFile: async (folder: string, name: string, file: Blob): Promise<string> => {
+    const base = (await call('app:mediaBase')()) as string
+    const query = new URLSearchParams({ folder, name }).toString()
+    const response = await fetch(`${base}/notes-upload?${query}`, { method: 'POST', body: file })
+    if (!response.ok) throw new Error((await response.text()) || 'Could not write the file')
+    return ((await response.json()) as { path: string }).path
+  },
   noteTree: call('notes:tree'),
   readNote: call('notes:read'),
   noteDates: call('notes:dates'),
@@ -156,17 +177,32 @@ export const api: BrainSpaceApi = {
   searchNotes: call('notes:search'),
   saveNoteImage: call('notes:saveImage'),
   deleteNote: call('notes:delete'),
+  restoreNote: call('notes:restore'),
   revealNote: call('notes:reveal'),
 
+  pdfList: call('pdfs:list'),
+  importPdfs: call('pdfs:import'),
+  pdfAnnotations: call('pdfs:annotations'),
+  addPdfAnnotation: call('pdfs:addAnnotation'),
+  updatePdfAnnotation: call('pdfs:updateAnnotation'),
+  deletePdfAnnotation: call('pdfs:deleteAnnotation'),
+  searchPdfs: call('pdfs:search'),
+
   onPluginsChanged: on<void>('plugins:changed'),
+  onPluginMenuItem: on<{ pluginId: string; itemId: string }>('plugins:menuItem'),
   onPluginNotice: on<PluginNotice>('plugins:notice'),
   onPluginMessage: on<{ id: string; name: string; payload: unknown }>('plugins:message'),
+  setMenuSpaces: call('app:menuSpaces'),
+  setPluginBlocks: call('app:pluginBlocks'),
+  setCurrentView: call('app:currentView'),
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
   onExternalChange: on<ExternalChange>('mcp:changed'),
   onDeckFileOpened: on<void>('deckFile:opened'),
   onDeckFileProgress: on<ImportProgress>('deckFile:progress'),
   onImportProgress: on<ImportProgress>('import:progress'),
+  subdeckMigration: call('migration:progress'),
+  onSubdeckMigration: on<SubdeckMigrationProgress>('migration:progress'),
   onGraphProgress: on<GraphProgress>('graph:progress'),
 
   ownTitleBar: call('window:ownTitleBar'),

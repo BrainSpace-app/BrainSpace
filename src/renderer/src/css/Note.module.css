@@ -16,3 +16,5 @@
 
 .status { position: absolute; right: 1rem; bottom: 0.8rem; z-index: 4; margin: 0; padding: 0.15rem 0.6rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; pointer-events: none; }
 .failed { color: var(--again); border-color: currentColor; }
+
+.tools { display: flex; flex-wrap: wrap; gap: 0.2rem; }

@@ -1,6 +1,6 @@
+import { LayersIcon } from 'lucide-react'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { DecksIcon } from './Icons'
 
 // Small building blocks shared by the pages.
 
@@ -39,7 +39,7 @@ export function IconButton({
 
 /** The deck's emoji, or the generic deck icon. */
 export function DeckIcon({ deck, className = 'tree-icon' }: { deck: DeckInfo; className?: string }) {
-  return <span className={className}>{deck.icon ?? <DecksIcon />}</span>
+  return <span className={className}>{deck.icon ?? <LayersIcon size={18} />}</span>
 }
 
 /** Pick one of a few options, like a segmented control on macOS. */

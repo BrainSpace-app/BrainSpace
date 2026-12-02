@@ -1,7 +1,9 @@
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
+import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, PdfMatch } from './pdfs'
 import type { SyncConnect, SyncConnected, SyncInspect, SyncStatus, SyncTarget } from './sync'
+import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -16,6 +18,8 @@ export const setMediaBase = (base: string): void => {
 export const mediaUrl = (name: string): string => `${mediaBase}/${encodeURIComponent(name)}`
 /** An image in the notes folder, by its path there. */
 export const noteFileUrl = (path: string): string => `${mediaBase}/notes/${path.split('/').map(encodeURIComponent).join('/')}`
+/** A PDF in the notes / spaces folder, by its path there. */
+export const pdfFileUrl = (path: string): string => `${mediaBase}/pdfs/${path.split('/').map(encodeURIComponent).join('/')}`
 
 export type CardKind = 'new' | 'learning' | 'review' | 'relearning'
 
@@ -31,6 +35,8 @@ export interface DeckInfo {
   /** The deck's own name, e.g. "Analysis". */
   name: string
   parentId: number | null
+  /** Organizational folder in the notes tree; independent of the study deck hierarchy. */
+  folderPath?: string | null
   /** Anki-style full name, e.g. "Semester 1::Math::Analysis". */
   path: string
   /** 0 for top-level decks. */
@@ -84,6 +90,12 @@ export interface DeckOptions {
   leechAction: 'tag' | 'suspend'
 }
 
+/** The daily limits of a folder or a space: all the decks in it, subfolders too, together. Null: no limit. */
+export interface FolderOptions {
+  newPerDay: number | null
+  reviewsPerDay: number | null
+}
+
 export interface CardView {
   id: number
   front: string
@@ -97,6 +109,8 @@ export interface CardRecord extends CardView {
   deckName: string
   tags: string
   suspended: boolean
+  /** Marked by the learner to come back to; does not change the schedule. */
+  bookmarked: boolean
   kind: CardKind
   /** Epoch ms. */
   due: number
@@ -207,6 +221,7 @@ export interface CardInput {
 
 export interface StudyItem {
   card: CardView
+  bookmarked: boolean
   /** Next interval for each button, e.g. "10m", "1d". Order: Again, Hard, Good, Easy. */
   intervals: [string, string, string, string]
   /** Which of the three counts the card is from. */
@@ -230,6 +245,9 @@ export interface FsrsFitStatus {
   } | null
 }
 
+/** What a card graph shows: a deck with its subdecks, several decks (a space), or all decks (null). */
+export type GraphScope = number | readonly number[] | null
+
 export interface StudySession {
   item: StudyItem | null
   counts: Counts
@@ -237,6 +255,8 @@ export interface StudySession {
   nextLearningAt: number | null
   /** The studied deck's option: keep the question in view when the answer shows. */
   showQuestionWithAnswer: boolean
+  /** The folders whose daily limits left out cards that the decks would have offered. */
+  limitedBy?: string[]
 }
 
 export interface ImportResult {
@@ -246,9 +266,18 @@ export interface ImportResult {
   duplicates: number
   skipped: number
   decksCreated: number
+  /** Images of a plug-in's import that were not stored (wrong type, too large, too many, not base64). */
+  imagesSkipped?: number
 }
 
 /** Sent while an Anki package is imported. `done` stops it; the import has then finished or failed. */
+/** How far the move from subdecks to folders is: making the folders, then moving the decks. TODO(remove after v0.4) */
+export interface SubdeckMigrationProgress {
+  phase: 'folders' | 'decks' | 'done'
+  done: number
+  total: number
+}
+
 export interface ImportProgress {
   phase: 'reading' | 'images' | 'cards' | 'done'
   done: number
@@ -369,6 +398,7 @@ export type MenuCommand =
   | 'settings'
   | 'toggleSidebar'
   | 'allDecks'
+  | 'allSpaces'
   | 'back'
   | 'forward'
   | 'search'
@@ -376,6 +406,14 @@ export type MenuCommand =
   | 'help'
 
 /** The main process's API, as `window.api` in the window (see bridge.ts and handlers.ts). */
+/** An app on this computer: where it is, and its name as shown. */
+export interface AppInfo {
+  path: string
+  name: string
+  /** Its icon as a data URL, where the system gives one (macOS). */
+  icon?: string
+}
+
 export interface BrainSpaceApi {
   /** Where card images are served, see `mediaUrl`. */
   mediaBase(): Promise<string>
@@ -385,8 +423,10 @@ export interface BrainSpaceApi {
   openExternal(url: string): Promise<void>
   /** Compares the app's version with the latest release's; null when up to date, when the update can wait, or when the check could not be made. */
   checkForUpdate(): Promise<UpdateInfo | null>
+  /** Tells the plug-ins something that happened in the window: `deck.opened`, `folder.opened` or `study.ended` (shared/plugins.ts). Throws for any other name or a bad payload. */
+  appEvent(name: string, payload: unknown): Promise<void>
   /** The running app's version, and the git commit of the source when started with `pnpm dev` (otherwise null). */
-  appInfo(): Promise<AppInfo>
+  appInfo(): Promise<VersionInfo>
   decks(): Promise<DeckInfo[]>
   /** The ids of the decks studied last, newest first. */
   recentDecks(): Promise<number[]>
@@ -394,10 +434,9 @@ export interface BrainSpaceApi {
   createDeck(name: string, parentId: number | null): Promise<DeckInfo>
   renameDeck(id: number, name: string): Promise<void>
   moveDeck(id: number, parentId: number | null): Promise<void>
+  moveDeckToFolder(id: number, folder: string | null): Promise<void>
   /** Icon and dashboard background image (a file name from `saveImage`). */
   setDeckLook(id: number, look: DeckLook): Promise<void>
-  /** Stores the deck's own dashboard layout; null goes back to the default one. */
-  setDeckDashboard(id: number, layout: unknown): Promise<void>
   /** Deletes the deck with its subdecks and cards. Returns a token for `undoChange`. */
   deleteDeck(id: number): Promise<number>
   getDeckOptions(id: number): Promise<DeckOptions>
@@ -408,6 +447,7 @@ export interface BrainSpaceApi {
   // These return a token for `undoChange`.
   deleteCards(ids: number[]): Promise<number>
   setSuspended(ids: number[], suspended: boolean): Promise<number>
+  setBookmarked(ids: number[], bookmarked: boolean): Promise<number>
   /** Make a card new again; its review history is kept. */
   resetCards(ids: number[]): Promise<number>
   moveCards(ids: number[], deckId: number): Promise<number>
@@ -425,24 +465,31 @@ export interface BrainSpaceApi {
   /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
   convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }>
 
-  study(deckId: number): Promise<StudySession>
+  /** One deck, or several together (a folder or a space). */
+  /** `folder`: the folder or space the decks are studied from; its daily limits (and those around it) apply. */
+  study(deckId: number | readonly number[], folder?: string): Promise<StudySession>
+  getFolderOptions(path: string): Promise<FolderOptions>
+  /** What the daily limits of the folders leave for today, by folder path; folders without limits are left out. */
+  getFolderRooms(): Promise<Record<string, { new: number | null; review: number | null }>>
+  setFolderOptions(path: string, options: FolderOptions): Promise<void>
   /** `takenMs`: time from showing the card to answering it. */
   /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
   answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>
   /** Undo the most recent answer. Returns false when there is nothing to undo. */
   undo(): Promise<boolean>
 
-  stats(deckId: number | null): Promise<Stats>
+  stats(deckId: GraphScope): Promise<Stats>
   /** Every study day, for the dashboard heatmap. */
-  heatmap(deckId: number | null): Promise<Heatmap>
+  heatmap(deckId: GraphScope): Promise<Heatmap>
   /**
    * Which cards of the deck (with subdecks) or of all decks are alike, and the topics they form, compared with a
    * method from `cardGraphMethods` (words by default). A plug-in method may download its model first, which the
    * window asks about before; `onGraphProgress` tells how far it is.
    */
-  cardGraph(deckId: number | null, method?: string, request?: GraphRequest): Promise<CardGraphResult>
+  /** `deckId`: a deck, the decks of a space (a list), or all decks (null). */
+  cardGraph(deckId: GraphScope, method?: string, request?: GraphRequest): Promise<CardGraphResult>
   /** Remembers where the topics lie in a view, for the next time this graph (deck and method) is shown in it. */
-  saveGraphPositions(deckId: number | null, method: string, view: string, positions: GraphPositions): Promise<void>
+  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions): Promise<void>
   /** The ways to compare cards: words, and those of installed plug-ins. */
   cardGraphMethods(): Promise<GraphMethod[]>
   /** One card, e.g. to edit it from the card graph. */
@@ -450,9 +497,9 @@ export interface BrainSpaceApi {
   /** When the card would be due next for each answer (Again, Hard, Good, Easy), e.g. "10m" or "4d". */
   cardIntervals(id: number): Promise<[string, string, string, string]>
   /** By card id: the probability of recalling it now, null for a card not studied yet. */
-  cardStrengths(deckId: number | null): Promise<Record<number, number | null>>
+  cardStrengths(deckId: GraphScope): Promise<Record<number, number | null>>
   /** By card id: when each card answered in the last three days was last answered. */
-  recentAnswers(deckId: number | null): Promise<Record<number, number>>
+  recentAnswers(deckId: GraphScope): Promise<Record<number, number>>
 
   /** Whether FSRS is fitted to the user's answers, and how the last fit went. */
   fsrsFit(): Promise<FsrsFitStatus>
@@ -522,6 +569,24 @@ export interface BrainSpaceApi {
   notesFolder(): Promise<string>
   /** Asks for another notes folder and uses it from now on; null when cancelled. */
   chooseNotesFolder(): Promise<string | null>
+  /** The files in a notes folder that are not notes, like slides or PDFs. */
+  noteFiles(folder: string): Promise<{ path: string; name: string; bytes: number }[]>
+  /** Asks for files and copies them into a notes folder; returns their paths. */
+  addNoteFiles(folder: string): Promise<string[]>
+  /** Writes a file dropped into the window into a notes folder, streamed over the local server; returns its path. */
+  saveNoteFile(folder: string, name: string, file: Blob): Promise<string>
+  /** Opens a file of the notes folder in the system's app for it. */
+  openNoteFile(path: string): Promise<void>
+  /** The apps that can open a file or folder of the notes folder, the system's default first; only macOS lists them. */
+  noteApps(path: string): Promise<AppInfo[]>
+  /** Copies a file or folder of the notes folder to a folder the user chooses and shows it there; null when cancelled. */
+  saveNoteCopy(path: string): Promise<string | null>
+  /** Opens a file or folder of the notes folder with an app from `noteApps` or `chooseApp`. */
+  openNoteWith(path: string, app: string): Promise<void>
+  /** Asks for an app to open files with; null when cancelled. */
+  chooseApp(): Promise<AppInfo | null>
+  /** The system's icons of files of the notes folder as data URLs, by path; only macOS gives them. */
+  noteFileIcons(paths: string[]): Promise<Record<string, string>>
   /** The notes folder's folders and `.md` files. */
   noteTree(): Promise<NoteEntry[]>
   readNote(path: string): Promise<string>
@@ -543,11 +608,31 @@ export interface BrainSpaceApi {
   searchNotes(query: string): Promise<NoteMatch[]>
   /** Keeps an image (base64) beside the note. Returns its address for the note's Markdown. */
   saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
-  /** Moves a note or folder to the system's Trash. */
-  deleteNote(path: string): Promise<void>
+  /**
+   * Moves a note, file or folder to the system's Trash. Returns a token for `restoreNote` where the system says where
+   * it went (macOS), else null.
+   */
+  deleteNote(path: string): Promise<number | null>
+  /** Puts what `deleteNote` moved to the Trash back where it was; returns its path. */
+  restoreNote(token: number): Promise<string>
   /** Shows a note or folder in Finder (Explorer, the file manager). */
   revealNote(path: string): Promise<void>
+  /** All `.pdf` files in the notes / spaces folder (or a subfolder of it). */
+  pdfList(folder?: string): Promise<PdfFile[]>
+  /** Asks for one or more PDF files and copies them into `folder` ('' for top level). Returns their paths. */
+  importPdfs(folder: string): Promise<string[]>
+  pdfAnnotations(path: string): Promise<PdfAnnotation[]>
+  addPdfAnnotation(path: string, input: PdfAnnotationInput): Promise<PdfAnnotation>
+  updatePdfAnnotation(path: string, id: string, patch: PdfAnnotationPatch): Promise<PdfAnnotation>
+  deletePdfAnnotation(path: string, id: string): Promise<void>
+  searchPdfs(query: string): Promise<PdfMatch[]>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
+  /** The favorite spaces, for the Spaces menu of the menu bar. */
+  /** Tells the main process what the window shows, for the MCP tool that tells an assistant where the user is. */
+  setCurrentView(view: { kind: string; deckId?: number | null; path?: string }): Promise<void>
+  /** Tells the main process which plug-in blocks a space can show, for the MCP tool that lists them. */
+  setPluginBlocks(blocks: { pluginId: string; id: string; title: string }[]): Promise<void>
+  setMenuSpaces(spaces: { path: string; name: string; favorite?: boolean }[]): Promise<void>
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
   onDataChanged(handler: () => void): () => void
@@ -570,6 +655,8 @@ export interface BrainSpaceApi {
   /** The installed plug-ins, with where they are in their checks (shared/plugins.ts). */
   plugins(): Promise<PluginInfo[]>
   /** What the window loads for each enabled plug-in that passed the script checks. */
+  /** The color themes of the plug-ins that are on (shared/pluginThemes.ts). */
+  pluginThemes(): Promise<PluginThemeGroup[]>
   pluginUiSources(): Promise<PluginUiSource[]>
   /** The window module of a plug-in loaded and registered (`ok`), or why not; a plug-in that failed is turned off. */
   pluginUiReport(id: string, ok: boolean, error: string | null): Promise<void>
@@ -601,6 +688,8 @@ export interface BrainSpaceApi {
   exportPlugin(pluginId: string, formatId: string, deckId: number | null): Promise<ExportResult | null>
   /** The plug-in list or a plug-in's state changed. Returns the unsubscribe function. */
   onPluginsChanged(handler: () => void): () => void
+  /** A menu item of a plug-in was chosen in the application menu. Returns the unsubscribe function. */
+  onPluginMenuItem(handler: (item: { pluginId: string; itemId: string }) => void): () => void
   /** A plug-in was turned off, with why. Returns the unsubscribe function. */
   onPluginNotice(handler: (notice: PluginNotice) => void): () => void
   /** What a plug-in's script told the window (`backend.emit`). Returns the unsubscribe function. */
@@ -608,6 +697,9 @@ export interface BrainSpaceApi {
 
   /** Subscribe to progress of `importApkg`. Returns the unsubscribe function. */
   onImportProgress(handler: (progress: ImportProgress) => void): () => void
+  /** TODO(remove after v0.4): the move from subdecks to folders, while it runs; null when there is none. */
+  subdeckMigration(): Promise<SubdeckMigrationProgress | null>
+  onSubdeckMigration(handler: (progress: SubdeckMigrationProgress) => void): () => void
   /** Subscribe to progress of `cardGraph` with a plug-in method. Returns the unsubscribe function. */
   onGraphProgress(handler: (progress: GraphProgress) => void): () => void
 
@@ -624,7 +716,8 @@ export interface BrainSpaceApi {
   onWindowMaximized(handler: (maximized: boolean) => void): () => void
 }
 
-export interface AppInfo {
+/** The running app's version, and the git commit of its source when started with `pnpm dev`. */
+export interface VersionInfo {
   version: string
   commit: string | null
 }

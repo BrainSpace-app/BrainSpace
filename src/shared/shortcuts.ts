@@ -25,6 +25,7 @@ export const SHORTCUTS: Partial<Record<MenuCommand | WindowAction, string>> = {
   zoomIn: 'CommandOrControl+=',
   zoomOut: 'CommandOrControl+-',
   allDecks: 'CommandOrControl+Shift+H',
+  allSpaces: 'CommandOrControl+Shift+J',
   back: 'CommandOrControl+[',
   forward: 'CommandOrControl+]',
   search: 'CommandOrControl+K',
@@ -59,6 +60,7 @@ export const MENU_LABELS: Record<MenuCommand | WindowAction, string> = {
   zoomIn: 'Zoom In',
   zoomOut: 'Zoom Out',
   allDecks: 'All Decks',
+  allSpaces: 'All Spaces',
   back: 'Back',
   forward: 'Forward',
   search: 'Search Decks & Cards',
@@ -114,6 +116,15 @@ const MAC_ROLE_SHORTCUTS: Record<string, string> = {
 export const roleShortcut = (role: string, platform: string): string | undefined =>
   platform === 'darwin' ? MAC_ROLE_SHORTCUTS[role] : undefined
 
+/** Every shortcut the app or the system takes, on any platform. */
+export const coreAccelerators = (): string[] => [
+  ...Object.values(SHORTCUTS),
+  ...Object.values(MAC_SHORTCUTS),
+  ...Object.values(OFF_MAC_SHORTCUTS.win32),
+  ...Object.values(OFF_MAC_SHORTCUTS.linux),
+  ...Object.values(MAC_ROLE_SHORTCUTS)
+]
+
 export const isWindowAction = (action: string): action is WindowAction =>
   ['reload', 'devTools', 'zoomIn', 'zoomOut', 'resetZoom', 'quit', 'close', 'fullScreen'].includes(action)
 
@@ -159,4 +170,59 @@ export function windowShortcut(e: KeyPress, platform: string): MenuCommand | Win
   const shortcuts = { ...(platform === 'linux' ? SHORTCUTS : {}), ...OFF_MAC_SHORTCUTS[platform] }
   const hit = Object.entries(shortcuts).find(([, accelerator]) => isShortcut(accelerator, e))
   return hit ? (hit[0] as MenuCommand | WindowAction) : null
+}
+
+/** What undoes the last change outside text fields, until another shortcut is set in the settings. */
+export const DEFAULT_UNDO_SHORTCUT = 'CommandOrControl+Z'
+
+/**
+ * The key of a press as an accelerator names it: "Z", "F5", "[", "Plus". With ⌥ the Mac types another character
+ * ("Ω" for Z), so then the key's place counts.
+ */
+function acceleratorKey(e: KeyPress & { code?: string }): string {
+  const place = e.altKey ? /^(?:Key([A-Z])|Digit(\d))$/.exec(e.code ?? '') : null
+  const key = place ? (place[1] ?? place[2]) : e.key
+  return key === '+' ? 'Plus' : key.length === 1 ? key.toUpperCase() : key
+}
+
+/** Whether a key press is the accelerator, with ⌘ on the Mac and Ctrl elsewhere for CommandOrControl. */
+export function matchesShortcut(accelerator: string, e: KeyPress & { code?: string }, mac: boolean): boolean {
+  const parts = accelerator.split('+')
+  const key = parts.pop()!
+  const has = (mod: string): boolean => parts.includes(mod)
+  return (
+    acceleratorKey(e).toLowerCase() === key.toLowerCase() &&
+    (mac ? e.metaKey : e.ctrlKey) === has('CommandOrControl') &&
+    !(mac ? e.ctrlKey : e.metaKey) &&
+    e.shiftKey === has('Shift') &&
+    e.altKey === has('Option')
+  )
+}
+
+/** The accelerator a key press makes when a shortcut is set; null until it holds ⌘ (Ctrl) and a key, or is F1–F24. */
+export function acceleratorOf(e: KeyPress & { code?: string }, mac: boolean): string | null {
+  if (['Meta', 'Control', 'Shift', 'Alt', 'OS', 'Dead'].includes(e.key)) return null
+  const command = mac ? e.metaKey : e.ctrlKey
+  if (!command && !/^F\d{1,2}$/.test(e.key)) return null
+  return [command && 'CommandOrControl', e.shiftKey && 'Shift', e.altKey && 'Option', acceleratorKey(e)].filter(Boolean).join('+')
+}
+
+const sameAccelerator = (a: string, b: string): boolean => {
+  const norm = (acc: string): string => {
+    const parts = acc.replace(/^Command\+/, 'CommandOrControl+').split('+')
+    const key = parts.pop()!.toLowerCase()
+    return [...parts.sort(), key].join('+')
+  }
+  return norm(a) === norm(b)
+}
+
+/** What a shortcut is used for already (a menu item, or the system's quit, copy, …), so it cannot undo; else null. */
+export function shortcutTaken(accelerator: string, mac: boolean): string | null {
+  for (const action of Object.keys(SHORTCUTS) as (MenuCommand | WindowAction)[]) {
+    const own = shortcutFor(action, mac)
+    if (own && sameAccelerator(own, accelerator)) return MENU_LABELS[action].replace(/…$/, '')
+  }
+  const roles = Object.entries(MAC_ROLE_SHORTCUTS).filter(([role]) => role !== 'undo' && role !== 'redo')
+  const role = roles.find(([, own]) => sameAccelerator(own, accelerator))
+  return role ? role[0].replace(/([A-Z])/g, ' $1').toLowerCase().replace(/^./, (c) => c.toUpperCase()) : null
 }

@@ -1,5 +1,5 @@
+import { ChevronLeftIcon, ChevronRightIcon, CopyIcon, MinusIcon, PanelLeftIcon, SquareIcon, XIcon } from 'lucide-react'
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
-import { ChevronIcon, CloseIcon, MaximizeIcon, MinimizeIcon, RestoreIcon, SidebarIcon } from './Icons'
 import { IconButton } from './ui'
 import { hasOwnTitleBar, keys } from '../platform'
 
@@ -8,6 +8,8 @@ export interface Crumb {
   icon?: ReactNode
   /** Missing for the current page. */
   onClick?: () => void
+  /** A space: stands out from the folders and decks around it. */
+  space?: boolean
 }
 
 /**
@@ -32,7 +34,8 @@ export function TopBar({
   canForward: boolean
   onBack: () => void
   onForward: () => void
-  onToggleSidebar: () => void
+  /** Missing while studying, when the sidebar cannot be shown. */
+  onToggleSidebar?: () => void
   sidebarHidden: boolean
   actions?: ReactNode
   /** Whether the window buttons are here, where the top bar is the title bar (Linux). */
@@ -41,21 +44,21 @@ export function TopBar({
   return (
     <header className="topbar" onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
       <div className="topbar-nav">
-        <IconButton small icon={<SidebarIcon />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />
-        <IconButton small icon={<ChevronIcon left />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
-        <IconButton small icon={<ChevronIcon />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />
+        {onToggleSidebar && <IconButton small icon={<PanelLeftIcon size={18} />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />}
+        <IconButton small icon={<ChevronLeftIcon size={18} />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
+        <IconButton small icon={<ChevronRightIcon size={18} />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />
       </div>
       <nav className="topbar-crumbs" aria-label="Breadcrumb">
         {crumbs.map((c, i) => (
           <span key={i} className="crumb">
             {i > 0 && <span className="crumb-sep">›</span>}
             {c.onClick ? (
-              <button className="crumb-link" onClick={c.onClick} title={c.label}>
+              <button className={`crumb-link ${c.space ? 'crumb-space' : ''}`} onClick={c.onClick} title={c.label}>
                 {c.icon}
                 <span>{c.label}</span>
               </button>
             ) : (
-              <span className="crumb-current" aria-current="page" title={c.label}>
+              <span className={`crumb-current ${c.space ? 'crumb-space' : ''}`} aria-current="page" title={c.label}>
                 {c.icon}
                 <span>{c.label}</span>
               </span>
@@ -115,14 +118,14 @@ export function WindowControls() {
   }, [])
   return (
     <div className="window-controls">
-      <IconButton small icon={<MinimizeIcon />} title="Minimize" onClick={() => void window.api.minimizeWindow()} />
+      <IconButton small icon={<MinusIcon size={18} />} title="Minimize" onClick={() => void window.api.minimizeWindow()} />
       <IconButton
         small
-        icon={maximized ? <RestoreIcon /> : <MaximizeIcon />}
+        icon={maximized ? <CopyIcon size={18} /> : <SquareIcon size={18} />}
         title={maximized ? 'Restore' : 'Maximize'}
         onClick={() => void window.api.toggleMaximizeWindow().then(setMaximized)}
       />
-      <IconButton small className="window-close" icon={<CloseIcon />} title="Close" onClick={() => void window.api.closeWindow()} />
+      <IconButton small className="window-close" icon={<XIcon size={18} />} title="Close" onClick={() => void window.api.closeWindow()} />
     </div>
   )
 }

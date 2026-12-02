@@ -70,12 +70,21 @@ export class ProcessHooks implements Hooks {
     }
   }
 
-  async notify(point: ExtensionPoint, payload: unknown): Promise<void> {
+  private async tell(targets: HookTarget[], point: ExtensionPoint, payload: unknown): Promise<void> {
     await Promise.all(
-      this.hooking(point).map(async (target) => {
+      targets.map(async (target) => {
         if ((await this.ask(target, point, [payload], this.timeouts.notify)).ok) this.observer?.worked(target)
       })
     )
+  }
+
+  notify(point: ExtensionPoint, payload: unknown, except?: string): Promise<void> {
+    return this.tell(this.hooking(point).filter((t) => t.id !== except), point, payload)
+  }
+
+  /** Like `notify`, to one plug-in only (when it hooks into `point`). */
+  notifyOne(id: string, point: ExtensionPoint, payload: unknown): Promise<void> {
+    return this.tell(this.hooking(point).filter((t) => t.id === id), point, payload)
   }
 
   async filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null): Promise<T> {

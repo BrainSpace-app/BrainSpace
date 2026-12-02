@@ -1,0 +1,137 @@
+.dialog {
+  --dialog-width: min(880px, calc(100vw - 48px));
+  height: min(600px, calc(100dvh - 48px));
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.2rem 1.4rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.title {
+  margin: 0 0 0.2rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.nav {
+  display: grid;
+  align-content: start;
+  gap: 0.2rem;
+  padding: 0.8rem;
+  border-right: 1px solid var(--border);
+}
+
+.navItem,
+.active {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.body {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  padding: 1.2rem 1.4rem;
+  overflow-y: auto;
+}
+
+.target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.select {
+  min-width: 12rem;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
+  gap: 0.8rem;
+}
+
+.tile {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 0.3rem;
+  height: auto;
+  min-height: 7.5rem;
+  padding: 1rem;
+  white-space: normal;
+  text-align: left;
+}
+
+.tileIcon {
+  width: 1.4rem !important;
+  height: 1.4rem !important;
+  color: var(--accent);
+}
+
+.tileTitle {
+  font-weight: 600;
+}
+
+.tileText {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+/* phones: the categories become a row above the tiles */
+@media (max-width: 40rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .nav {
+    grid-auto-flow: column;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+.naming {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.8rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.6rem;
+}
+
+.naming input {
+  flex: 1;
+  min-width: 12rem;
+}

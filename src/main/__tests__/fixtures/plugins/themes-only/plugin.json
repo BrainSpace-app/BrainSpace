@@ -1,0 +1,9 @@
+{
+  "id": "themes-only",
+  "name": "Themes only",
+  "version": "1.0.0",
+  "themes": [
+    { "id": "night", "label": "Night", "dark": { "--bg-base": "#101820", "--accent": "#ffcc00" } },
+    { "id": "paper", "label": "Paper", "light": { "--bg-base": "#fbf5e6", "--radius": "0.4rem" }, "dark": { "--text": "rgb(240 230 210)" } }
+  ]
+}

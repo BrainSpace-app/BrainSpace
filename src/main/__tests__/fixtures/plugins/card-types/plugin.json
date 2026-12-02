@@ -1,0 +1,10 @@
+{
+  "id": "card-types",
+  "name": "Card types",
+  "version": "1.0.0",
+  "ui": "ui/module.js",
+  "cardTypes": [
+    { "id": "spell", "label": "Spelling" },
+    { "id": "draw", "label": "Drawing" }
+  ]
+}
