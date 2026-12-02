@@ -15,11 +15,16 @@ export function splitImportable<T extends DroppedItem>(items: readonly T[]): { i
   return { imports, rest }
 }
 
+const SKIPPED_SHOWN = 3
+
 /** Says what an import made, for the message after it. */
 export function importedMessage(result: ImportedIntoFolder): string {
   const where = result.into ? ` into “${result.into.split('/').at(-1)}”` : ''
   const stayed = result.stayed ? `; ${plural(result.stayed, 'deck')} ${result.stayed === 1 ? 'was here already and stays where it is' : 'were here already and stay where they are'}` : ''
-  const skipped = result.skipped.length ? `; ${plural(result.skipped.length, 'thing')} did not come in` : ''
+  const more = result.skipped.length - SKIPPED_SHOWN
+  const skipped = result.skipped.length
+    ? `; ${plural(result.skipped.length, 'thing')} did not come in: ${result.skipped.slice(0, SKIPPED_SHOWN).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+    : ''
   if (result.kind === 'space') {
     const noun = result.isSpace ? 'space' : 'folder'
     return `Imported the ${noun} “${result.name}” with ${plural(result.deckIds.length, 'deck')} and ${plural(result.cards, 'card')}${where}${stayed}${skipped}`

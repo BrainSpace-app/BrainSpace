@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { extname } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { DeckInfo } from '../shared/api'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
@@ -13,10 +14,11 @@ import {
   type SpaceFileSpace,
   type SpaceFileManifest
 } from '../shared/spaceFile'
+import { parentPath } from '../shared/notes'
 import { readSpaces, type Space } from '../shared/spaces'
 import { readDeckFile, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
-import type { Notes } from './notes'
+import { safeName, type Notes } from './notes'
 import type { FolderImport, Service } from './service'
 
 // Packing a folder or a space into a .bsspace file and unpacking one into a folder. The format: shared/spaceFile.ts and
@@ -260,12 +262,51 @@ export interface ApplyArguments {
 
 /** A folder name that is free in `into`, made from `name` ("Name", "Name 2", …). */
 function freeFolder(notes: Notes, into: string, name: string): string {
-  const clean = name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').replace(/[. ]+$/, '').trim() || 'Imported space'
+  const clean = safeName(name, 'Imported space')
   for (let n = 1; ; n++) {
     const candidate = n === 1 ? clean : `${clean} ${n}`
     const path = joinPath(into, candidate)
     if (!existsSync(notes.absolute(path))) return path
   }
+}
+
+/**
+ * What each path of the file is called here: the same, except that names that are not allowed get one that is, and that no
+ * two names in a folder differ only in capitals. The paths include the folders above them.
+ */
+function pathsHere(paths: Iterable<string>): Map<string, string> {
+  const inFolder = new Map<string, Set<string>>()
+  for (const path of paths) {
+    const parts = path.split('/')
+    parts.forEach((part, i) => {
+      const folder = parts.slice(0, i).join('/')
+      inFolder.set(folder, (inFolder.get(folder) ?? new Set()).add(part))
+    })
+  }
+  const here = new Map([['', '']])
+  const visit = (folder: string): void => {
+    const taken = new Set<string>()
+    const tries = new Map<string, number>()
+    const free = (name: string): string => {
+      const key = (s: string): string => s.normalize('NFC').toLowerCase()
+      const extension = extname(name)
+      let candidate = name
+      for (let n = tries.get(key(name)) ?? 2; taken.has(key(candidate)); n++) {
+        candidate = `${name.slice(0, name.length - extension.length)} ${n}${extension}`
+        tries.set(key(name), n + 1)
+      }
+      taken.add(key(candidate))
+      return candidate
+    }
+    const names = [...(inFolder.get(folder) ?? [])]
+    // names that are allowed keep theirs
+    for (const name of [...names.filter((n) => safeName(n) === n), ...names.filter((n) => safeName(n) !== n)]) {
+      here.set(joinPath(folder, name), joinPath(here.get(folder)!, free(safeName(name))))
+      visit(joinPath(folder, name))
+    }
+  }
+  visit('')
+  return here
 }
 
 /**
@@ -288,19 +329,21 @@ export async function applySpaceFile(args: ApplyArguments): Promise<ImportedInto
 
 async function unpackInto(target: string, done: FolderImport, { file, into, service, media, notes }: ApplyArguments): Promise<ImportedIntoFolder> {
   const skipped = [...file.skipped]
+  const here = pathsHere([...file.dirs, ...file.files.keys()])
+  const pathOf = (rel: string): string | null => (here.has(rel) ? joinPath(target, here.get(rel)!) : null)
 
   for (const dir of file.dirs) {
     try {
-      notes.ensureFolder(joinPath(target, dir))
+      notes.ensureFolder(pathOf(dir)!)
     } catch (e) {
       skipped.push(`${dir}: ${errorText(e)}`)
     }
   }
   for (const [rel, data] of file.files) {
     try {
-      const parent = rel.split('/').slice(0, -1).join('/')
-      if (parent) notes.ensureFolder(joinPath(target, parent))
-      writeFileSync(notes.absolute(joinPath(target, rel)), data, { flag: 'wx' })
+      const path = pathOf(rel)!
+      notes.ensureFolder(parentPath(path))
+      writeFileSync(notes.absolute(path), data, { flag: 'wx' })
     } catch (e) {
       skipped.push(`${rel}: ${errorText(e)}`)
     }
@@ -312,8 +355,8 @@ async function unpackInto(target: string, done: FolderImport, { file, into, serv
   for (const { index, entry, bytes } of file.decks) {
     try {
       const { file: deckFile } = readDeckFile(bytes)
-      const wanted = joinPath(target, entry.folder)
-      const result = await service.importDeckInto(media, deckFile, existsSync(notes.absolute(wanted)) ? wanted : target, () => notes.tree(), done)
+      const wanted = pathOf(entry.folder)
+      const result = await service.importDeckInto(media, deckFile, wanted !== null && existsSync(notes.absolute(wanted)) ? wanted : target, () => notes.tree(), done)
       deckIds.set(index, result.deckId)
       if (result.stayed) stayed++
       cards += result.added
@@ -337,8 +380,9 @@ async function unpackInto(target: string, done: FolderImport, { file, into, serv
   }
   const spaces: Record<string, Space> = {}
   for (const { folder, space: raw } of file.spaces) {
-    const path = joinPath(target, folder)
-    const space = existsSync(notes.absolute(path)) ? fromFileSpace(raw, target, (index) => deckIds.get(index) ?? null, imageName) : null
+    const path = pathOf(folder)
+    if (path === null || !existsSync(notes.absolute(path))) continue
+    const space = fromFileSpace(raw, pathOf, (index) => deckIds.get(index) ?? null, imageName)
     if (space) spaces[path] = space
   }
   if (Object.keys(spaces).length) service.setSetting('spaces', { ...readSpaces(service.settings().spaces), ...spaces })

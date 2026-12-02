@@ -96,8 +96,10 @@ Modules that point at something that is not in the file are left out when it is 
 
 - The import makes a new folder, named after `name`, in the folder the user chose. If that name is taken, a number
   is added: `Name 2`, `Name 3`, … It never writes into an existing folder.
-- Subfolders, notes and files are written below it. A file that cannot be written is skipped, and the message after
-  the import names it.
+- Subfolders, notes and files are written below it. A name that BrainSpace or Windows does not allow, such as `What?`,
+  `etc.` or `Aux`, is changed to one that is: `What-`, `etc`, `Aux-`. If that name is taken in its folder, a number is
+  added. The decks and pages follow the new names.
+- A file that cannot be written is skipped. The message after the import names the first few things that did not come in.
 - Each deck is imported like a deck file with its progress. A deck that is new here is filed in its folder, or in the
   new folder itself when its folder did not come in. A deck that is here already (with the same `uid`) is updated and
   stays in the folder it is in; the message after the import says how many did.

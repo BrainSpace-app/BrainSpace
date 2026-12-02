@@ -60,8 +60,6 @@ export interface FileSpace extends Omit<Space, 'groups'> {
 /** The path below `root`, or null when `path` is not in it; '' for the root itself. */
 export const below = (root: string, path: string): string | null => (isWithin(path, root) ? path.slice(root.length).replace(/^\//, '') : null)
 
-const join = (root: string, rel: string): string => (rel ? (root ? `${root}/${rel}` : rel) : root)
-
 /**
  * The space made independent of where it is: decks become their index in `deckIndex`, paths become relative to `root`, and
  * pictures become the names `imageKey` gives them. Modules that point at something that is not in the file are left out.
@@ -86,10 +84,10 @@ export function toFileSpace(space: Space, root: string, deckIndex: ReadonlyMap<n
 }
 
 /**
- * The space of a file as it is at `root` in this app: decks by the ids `deckId` gives, paths below `root`, pictures by the
+ * The space of a file as it is in this app: decks by the ids `deckId` gives, paths as `pathOf` gives them, pictures by the
  * names `imageName` gives (saved from the file). What cannot be read, or points at something that did not come in, is left out.
  */
-export function fromFileSpace(raw: unknown, root: string, deckId: (index: number) => number | null, imageName: (key: string) => string | null): Space | null {
+export function fromFileSpace(raw: unknown, pathOf: (rel: string) => string | null, deckId: (index: number) => number | null, imageName: (key: string) => string | null): Space | null {
   if (!raw || typeof raw !== 'object') return null
   const groups = Array.isArray((raw as { groups?: unknown }).groups) ? ((raw as { groups: unknown[] }).groups) : []
   const converted = groups.map((g) => {
@@ -101,8 +99,8 @@ export function fromFileSpace(raw: unknown, root: string, deckId: (index: number
         return id === null ? [] : [{ ...mod, deckId: id, deck: undefined }]
       }
       if (mod.kind === 'folder' || mod.kind === 'note' || mod.kind === 'file') {
-        const rel = typeof mod.path === 'string' ? mod.path : null
-        return rel === null || rel.split('/').some((part) => part === '..' || part === '.') ? [] : [{ ...mod, path: join(root, rel) }]
+        const path = typeof mod.path === 'string' ? pathOf(mod.path) : null
+        return path === null ? [] : [{ ...mod, path }]
       }
       if (mod.kind === 'image') {
         const name = typeof mod.image === 'string' ? imageName(mod.image) : null

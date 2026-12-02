@@ -5,6 +5,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readSpaces, type Space } from '../../shared/spaces'
 import { Store } from '../db'
+import { writeDeckFile } from '../deckFile'
 import { MediaStore } from '../media'
 import { Notes } from '../notes'
 import { Service } from '../service'
@@ -184,6 +185,39 @@ describe('packing and unpacking a space', () => {
     const modules = readSpaces(b.service.settings().spaces).Italian.groups[0].modules
     expect(a.service.decks().find((d) => d.id === deckId)?.name).toBe('Verbs')
     expect(modules.find((m) => m.kind === 'deck')).toMatchObject({ deckId: b.service.decks().find((d) => d.name === 'Verbs')!.id })
+  })
+
+  it('gives folders and files with names that are not allowed here a safe one, everywhere the same', async () => {
+    const manifest = { format: 'brainspace-space', version: 1, compatible: 1, name: 'Aux' }
+    const deck = a.service.createDeck('Verbs').id
+    const module = (id: string, kind: string, path: string): object => ({ id, kind, path, w: 1, collapsed: false })
+    const page = { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: '', collapsed: false, modules: [module('f', 'folder', 'What?'), module('n', 'note', 'What?/etc./con.md'), module('x', 'note', 'Gone.md')] }] }
+    const bytes = zipSync({
+      'manifest.json': strToU8(JSON.stringify(manifest)),
+      'dirs.json': strToU8(JSON.stringify(['What?', 'What-', 'What?/etc.', 'nul'])),
+      'decks.json': strToU8(JSON.stringify([{ file: 'decks/0.bsdeck', folder: 'What?/etc.' }])),
+      'decks/0.bsdeck': writeDeckFile(a.service.packDeck(a.media, deck, { progress: true }, '')),
+      'spaces.json': strToU8(JSON.stringify([{ folder: '', space: page }, { folder: 'What?', space: page }])),
+      'files/What?/etc./con.md': strToU8('con'),
+      'files/What?/a:b.txt': strToU8('1'),
+      'files/What?/a*b.txt': strToU8('2'),
+      'files/What?/a-b.txt': strToU8('3'),
+      'files/What?/A-B.txt': strToU8('4'),
+      'files/What-/ok.txt': strToU8('ok')
+    })
+    const result = await applySpaceFile({ file: readSpaceFile(bytes), into: '', ...b })
+    expect(result).toMatchObject({ folder: 'Aux-', skipped: [] })
+    const read = (path: string): string => readFileSync(b.notes.absolute(path), 'utf8')
+    expect(read('Aux-/What-/ok.txt')).toBe('ok')
+    expect(read('Aux-/What- 2/etc/con-.md')).toBe('con')
+    expect(readdirSync(b.notes.absolute('Aux-')).sort()).toEqual(['What-', 'What- 2', 'nul-'])
+    expect(read('Aux-/What- 2/a-b.txt')).toBe('3')
+    const copies = readdirSync(b.notes.absolute('Aux-/What- 2')).filter((n) => n.endsWith('.txt'))
+    expect(copies.map((n) => read(`Aux-/What- 2/${n}`)).sort()).toEqual(['1', '2', '3', '4'])
+    expect(b.service.decks().find((d) => d.name === 'Verbs')?.folderPath).toBe('Aux-/What- 2/etc')
+    const spaces = readSpaces(b.service.settings().spaces)
+    expect(Object.keys(spaces).sort()).toEqual(['Aux-', 'Aux-/What- 2'])
+    expect(spaces['Aux-'].groups[0].modules.map((m) => ('path' in m ? m.path : ''))).toEqual(['Aux-/What- 2', 'Aux-/What- 2/etc/con-.md'])
   })
 
   it('packs a plain folder without a page, and refuses the notes folder itself or a missing folder', async () => {
