@@ -1,0 +1,8 @@
+{
+  "id": "calls-on-ready",
+  "name": "Calls on ready",
+  "version": "1.0.0",
+  "main": "main.mjs",
+  "extends": ["app.ready"],
+  "requires": ["base-provider"]
+}

@@ -243,6 +243,18 @@
   color: var(--muted);
 }
 
+.pluginView {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.views {
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;

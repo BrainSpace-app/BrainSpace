@@ -1,4 +1,5 @@
 import type { CardRecord } from '../../shared/api'
+import type { DeckOpenedEvent, FolderOpenedEvent, StudyEndedEvent } from '../../shared/plugins'
 
 /** Shows a toast. With `undo`, the toast has an Undo button that runs it. */
 export type Notify = (message: string, kind?: 'ok' | 'error', undo?: () => Promise<void>) => void
@@ -9,6 +10,11 @@ export const plural = (n: number, word: string): string => `${n} ${word}${n === 
 /** The message of an error, e.g. one the main process sent back (see bridge.ts). */
 export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
+}
+
+/** Tells the plug-ins what happened in the window (`app:event`); an error never reaches the user. */
+export function tellPlugins(name: 'deck.opened' | 'folder.opened' | 'study.ended', payload: DeckOpenedEvent | FolderOpenedEvent | StudyEndedEvent): void {
+  window.api.appEvent(name, payload).catch(() => {})
 }
 
 /** A field's HTML as one line of text for lists; images show as a marker. */

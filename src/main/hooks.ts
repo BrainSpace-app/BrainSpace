@@ -5,8 +5,11 @@ import type { ExtensionPoint } from '../shared/plugins'
 // plug-in that fails or is slow never changes what the core does: its answer is left out.
 
 export interface Hooks {
-  /** Tells every plug-in that hooks into `point`; waits for them (briefly), and goes on whatever they answer. */
-  notify(point: ExtensionPoint, payload: unknown): Promise<void>
+  /**
+   * Tells every plug-in that hooks into `point`, except `except` (a plug-in's id); waits for them (briefly), and goes on
+   * whatever they answer.
+   */
+  notify(point: ExtensionPoint, payload: unknown, except?: string): Promise<void>
   /**
    * Gives `value` to the plug-ins that hook into `point`, one after the other, each getting what the one before made
    * of it. An answer that `accept` does not take is dropped, so a bad plug-in cannot hand the core nonsense.

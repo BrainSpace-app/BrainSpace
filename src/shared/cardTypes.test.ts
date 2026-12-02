@@ -8,6 +8,8 @@ import {
   clozeGaps,
   fromAnkiCloze,
   joinVariants,
+  isAskable,
+  pluginTypeKey,
   printOrder,
   missedPairs,
   printedAnswer,
@@ -99,6 +101,38 @@ describe('variants', () => {
     expect(() => parseVariants('choice')).toThrow(/list/)
   })
 
+  it('accepts a plug-in variant and keeps its data', () => {
+    const variant = { type: 'plugin', plugin: 'spell-quiz', kind: 'spell', data: { word: 'Straße', hints: [1, null, true] } }
+    expect(parseVariant(variant)).toEqual(variant)
+    expect(parseVariants([choice, variant])).toEqual([choice, variant])
+    // a plug-in that is off or gone is not asked, but its card types are kept
+    expect(parseVariant({ ...variant, plugin: 'gone', kind: 'unknown' })).toMatchObject({ plugin: 'gone', kind: 'unknown' })
+    expect(variantSummary(parseVariant(variant))).toBe('spell-quiz · spell')
+  })
+
+  it('refuses plug-in variants with a bad id, no data, data that is not JSON or over 16 KB', () => {
+    const ok = { type: 'plugin', plugin: 'spell-quiz', kind: 'spell', data: {} }
+    expect(() => parseVariant({ ...ok, plugin: 'Bad Id' })).toThrow(/id of its plug-in/)
+    expect(() => parseVariant({ ...ok, plugin: undefined })).toThrow(/id of its plug-in/)
+    expect(() => parseVariant({ ...ok, kind: '1x' })).toThrow(/id of its kind/)
+    expect(() => parseVariant({ type: 'plugin', plugin: 'a', kind: 'b' })).toThrow(/needs data/)
+    expect(() => parseVariant({ ...ok, data: () => 1 })).toThrow(/JSON/)
+    expect(() => parseVariant({ ...ok, data: { n: NaN } })).toThrow(/JSON/)
+    expect(() => parseVariant({ ...ok, data: new Date() })).toThrow(/JSON/)
+    const cycle: Record<string, unknown> = {}
+    cycle.self = cycle
+    expect(() => parseVariant({ ...ok, data: cycle })).toThrow(/too deeply/)
+    expect(parseVariant({ ...ok, data: { text: 'x'.repeat(16 * 1024 - 11) } })).toMatchObject({ kind: 'spell' })
+    expect(() => parseVariant({ ...ok, data: { text: 'x'.repeat(16 * 1024) } })).toThrow(/too big/)
+    expect(() => parseVariant({ ...ok, data: { text: 'ä'.repeat(9000) } })).toThrow(/too big/)
+    expect(() => parseVariants([ok, { ...ok, kind: 'Bad' }])).toThrow(/Card type 2/)
+  })
+
+  it('does not take plug-in variants as AI suggestions', () => {
+    const plugin = { type: 'plugin', plugin: 'a', kind: 'b', data: 1 }
+    expect(parseSuggestions({ variants: [plugin, cloze] }, VARIANT_TYPES)).toEqual([cloze])
+  })
+
   it('finds the gaps of a cloze text', () => {
     expect(clozeGaps('The {{mitochondrion}} makes {{ ATP }}.')).toEqual(['mitochondrion', 'ATP'])
   })
@@ -138,6 +172,45 @@ describe('choosing how a card is shown', () => {
     expect(seen.get('typed')).toEqual({ type: 'typed', question: '', answer: 'Mitochondria', index: null })
     // not when typed answers are switched off
     for (let id = 1; id < 100; id++) expect(presentationFor(card(id, []), { ...settings, enabled: ['choice'] }).type).toBe('basic')
+  })
+
+  describe('plug-in card types', () => {
+    const spell: Variant = { type: 'plugin', plugin: 'spell-quiz', kind: 'spell', data: {} }
+    const offered = new Set([pluginTypeKey('spell-quiz', 'spell')])
+    const kinds = (variants: Variant[], settings: CardTypeSettings, set: ReadonlySet<string>): Set<string> => {
+      const seen = new Set<string>()
+      for (let id = 1; id < 200; id++) seen.add(presentationFor(card(id, variants), settings, set).type)
+      return seen
+    }
+
+    it('asks one only while its plug-in is running and offers that kind, and the learner allows plug-in types', () => {
+      expect(isAskable(spell, DEFAULT_CARD_TYPE_SETTINGS, offered)).toBe(true)
+      expect(isAskable(spell, DEFAULT_CARD_TYPE_SETTINGS, new Set())).toBe(false)
+      expect(isAskable(spell, DEFAULT_CARD_TYPE_SETTINGS, new Set([pluginTypeKey('spell-quiz', 'other')]))).toBe(false)
+      expect(isAskable(spell, DEFAULT_CARD_TYPE_SETTINGS, new Set([pluginTypeKey('other', 'spell')]))).toBe(false)
+      expect(isAskable(spell, { ...DEFAULT_CARD_TYPE_SETTINGS, pluginTypes: false }, offered)).toBe(false)
+      // the list of built-in types does not matter to it, and its switch does not matter to them
+      expect(isAskable(spell, { ...DEFAULT_CARD_TYPE_SETTINGS, enabled: [] }, offered)).toBe(true)
+      expect(isAskable(cloze, { ...DEFAULT_CARD_TYPE_SETTINGS, pluginTypes: false }, offered)).toBe(true)
+    })
+
+    it('chooses it among the others and remembers which variant it is', () => {
+      expect([...kinds([cloze, spell], DEFAULT_CARD_TYPE_SETTINGS, offered)].sort()).toEqual(['basic', 'cloze', 'plugin'])
+      const chosen = [...Array(200).keys()].map((id) => presentationFor(card(id + 1, [cloze, spell]), DEFAULT_CARD_TYPE_SETTINGS, offered)).find((p) => p.type === 'plugin')
+      expect(chosen).toMatchObject({ kind: 'spell', index: 1 })
+    })
+
+    it('never chooses it when it is not offered, off, or card types are off', () => {
+      expect([...kinds([spell], DEFAULT_CARD_TYPE_SETTINGS, new Set())]).toEqual(['basic'])
+      expect([...kinds([spell], { ...DEFAULT_CARD_TYPE_SETTINGS, pluginTypes: false }, offered)]).toEqual(['basic'])
+      expect([...kinds([spell], { ...DEFAULT_CARD_TYPE_SETTINGS, on: false }, offered)]).toEqual(['basic'])
+      expect(presentationFor(card(1, [spell]), DEFAULT_CARD_TYPE_SETTINGS)).toEqual({ type: 'basic' })
+    })
+
+    it('reads the switch, on by default', () => {
+      expect(readCardTypeSettings({ on: true }).pluginTypes).toBe(true)
+      expect(readCardTypeSettings({ pluginTypes: false }).pluginTypes).toBe(false)
+    })
   })
 
   it('shows every card as it is when card types are off', () => {

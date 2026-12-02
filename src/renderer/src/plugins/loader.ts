@@ -80,9 +80,19 @@ export const domEnv: LoaderEnv = {
 
 interface Entry {
   key: string
+  requires: string[]
   /** The result was told to the main process. */
   reported: boolean
   dispose: (() => void)[]
+  /** `activate` has finished; `exports` is what it returned. */
+  activated: boolean
+  exports: unknown
+  failed: boolean
+}
+
+interface Waiter {
+  resolve: (exports: unknown) => void
+  reject: (error: Error) => void
 }
 
 /** Where a file of the plug-in's window module is: `module` is the path the media server serves (or, bare, a file in ui/). */
@@ -92,10 +102,28 @@ export function addressOf(mediaBase: string, pluginId: string, file: string): st
   return `${mediaBase}/plugin/${encodeURIComponent(pluginId)}/ui/${file.split('/').map(encodeURIComponent).join('/')}`
 }
 
-const keyOf = (s: PluginUiSource): string => [s.version, s.module, s.styles ?? '', s.extends.join()].join('|')
+const keyOf = (s: PluginUiSource): string => [s.version, s.module, s.styles ?? '', s.extends.join(), s.requires.join()].join('|')
+
+/** The sources with every plug-in after the ones it requires. */
+function inLoadOrder(sources: readonly PluginUiSource[]): PluginUiSource[] {
+  const byId = new Map(sources.map((s) => [s.id, s]))
+  const ordered: PluginUiSource[] = []
+  const seen = new Set<string>()
+  const visit = (source: PluginUiSource): void => {
+    if (seen.has(source.id)) return
+    seen.add(source.id)
+    for (const id of source.requires) {
+      const required = byId.get(id)
+      if (required) visit(required)
+    }
+    ordered.push(source)
+  }
+  sources.forEach(visit)
+  return ordered
+}
 
 /** The plug-in's window module as `activate` gets it. */
-function createApi(source: PluginUiSource, entry: Entry): PluginUiApi {
+function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['require'], declared: { menuItemIds: readonly string[]; cardTypeIds: readonly string[]; statsBlockIds: readonly string[]; graphViewIds: readonly string[] }): PluginUiApi {
   const { id } = source
   const fileBase = async (): Promise<string> => `${await window.api.mediaBase()}/plugin/${encodeURIComponent(id)}`
   return {
@@ -121,7 +149,8 @@ function createApi(source: PluginUiSource, entry: Entry): PluginUiApi {
     },
     fileUrl: async (name) => `${await fileBase()}/files/${encodeURIComponent(name)}`,
     uploadUrl: async () => `${await fileBase()}/upload`,
-    register: registrationsFor(id, source.extends)
+    register: registrationsFor(id, source.extends, registry, declared.menuItemIds, declared.cardTypeIds, declared.statsBlockIds, declared.graphViewIds),
+    require
   }
 }
 
@@ -135,6 +164,8 @@ export class PluginLoader {
   private queue: Promise<void> = Promise.resolve()
   /** Plug-ins whose current "checking" state was already answered with a reload. */
   private rechecked = new Set<string>()
+  private waiters = new Map<string, Waiter[]>()
+  private infos: readonly PluginInfo[] = []
 
   constructor(private env: LoaderEnv = domEnv) {}
 
@@ -151,33 +182,65 @@ export class PluginLoader {
 
   private async apply(sources: readonly PluginUiSource[], infos: readonly PluginInfo[]): Promise<void> {
     const wanted = new Map(sources.map((s) => [s.id, s]))
+    this.infos = infos
     for (const info of infos) {
       if (info.status !== 'checking') this.rechecked.delete(info.id)
     }
     const checking = new Set(infos.filter((i) => i.status === 'checking').map((i) => i.id))
     for (const [id, entry] of [...this.entries]) {
+      if (this.entries.get(id) !== entry) continue
       const source = wanted.get(id)
       // a plug-in that is checked again reports again; once per check
       const again = checking.has(id) && !this.rechecked.has(id) && entry.reported
       if (!source || keyOf(source) !== entry.key || again) this.unload(id)
     }
     for (const id of checking) this.rechecked.add(id)
-    for (const source of sources) {
+    for (const source of inLoadOrder(sources)) {
       if (!this.entries.has(source.id)) await this.load(source)
     }
   }
 
+  /** Unloads a plug-in and those that require it, which activate again against what it gives afresh. */
   unload(pluginId: string): void {
     const entry = this.entries.get(pluginId)
     for (const dispose of entry?.dispose ?? []) dispose()
     this.entries.delete(pluginId)
     registry.removePlugin(pluginId)
     this.env.remove(pluginId)
+    for (const [id, other] of [...this.entries]) if (other.requires.includes(pluginId)) this.unload(id)
+  }
+
+  private require(from: PluginUiSource, id: string): Promise<unknown> {
+    if (!from.requires.includes(id)) return Promise.reject(new Error(`${from.id} did not list ${id} in requires`))
+    const required = this.entries.get(id)
+    if (required?.activated) return Promise.resolve(required.exports)
+    if (!required && this.infos.some((i) => i.id === id && !i.hasUi)) return Promise.reject(new Error(`${id} has no window module`))
+    const ready = new Promise<unknown>((resolve, reject) => this.waiters.set(id, [...(this.waiters.get(id) ?? []), { resolve, reject }]))
+    return withTimeout(ready, `Waiting for the plug-in ${id} to be ready`)
+  }
+
+  private settle(id: string, outcome: { exports: unknown } | { error: Error }): void {
+    for (const waiter of this.waiters.get(id) ?? []) {
+      if ('error' in outcome) waiter.reject(outcome.error)
+      else waiter.resolve(outcome.exports)
+    }
+    this.waiters.delete(id)
+  }
+
+  private declaredIdsOf(pluginId: string): { menuItemIds: string[]; cardTypeIds: string[]; statsBlockIds: string[]; graphViewIds: string[] } {
+    const info = this.infos.find((i) => i.id === pluginId)
+    return {
+      menuItemIds: info?.menuItems.map((item) => item.id) ?? [],
+      cardTypeIds: info?.cardTypes.map((type) => type.id) ?? [],
+      statsBlockIds: info?.statsBlocks.map((block) => block.id) ?? [],
+      graphViewIds: info?.graphViews.map((view) => view.id) ?? []
+    }
   }
 
   private async load(source: PluginUiSource): Promise<void> {
     const { id } = source
-    const entry: Entry = { key: keyOf(source), reported: false, dispose: [] }
+    if (source.requires.some((required) => this.entries.get(required)?.failed)) return
+    const entry: Entry = { key: keyOf(source), requires: source.requires, reported: false, dispose: [], activated: false, exports: undefined, failed: false }
     this.entries.set(id, entry)
     let failure: string | null = null
     try {
@@ -190,11 +253,15 @@ export class PluginLoader {
       window.BrainSpacePlugin = undefined
       if (!module || typeof module.activate !== 'function') throw new Error('The plug-in’s module does not define BrainSpacePlugin.activate')
       registry.markLoaded(id)
-      await withTimeout(Promise.resolve().then(() => module.activate(createApi(source, entry))), 'activate of the plug-in')
+      entry.exports = await withTimeout(Promise.resolve().then(() => module.activate(createApi(source, entry, (required) => this.require(source, required), this.declaredIdsOf(id)))), 'activate of the plug-in')
+      entry.activated = true
+      this.settle(id, { exports: entry.exports })
     } catch (e) {
       failure = errorMessage(e)
     }
     if (failure !== null) {
+      entry.failed = true
+      this.settle(id, { error: new Error(`The plug-in ${id} failed to load: ${failure}`) })
       for (const dispose of entry.dispose) dispose()
       entry.dispose = []
       registry.removePlugin(id)

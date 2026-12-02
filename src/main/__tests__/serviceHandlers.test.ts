@@ -49,7 +49,7 @@ it('has nothing that needs files, windows or the system', () => {
 })
 
 it('is all a plug-in’s script can reach, and nothing else', async () => {
-  const host = hostHandler('p', { handlers: () => handlers, settings: new PluginSettings(join(dir, 'plugin-data')), mediaDir: dir, mcp: () => null, changed: () => {} })
+  const host = hostHandler('p', { handlers: () => handlers, settings: new PluginSettings(join(dir, 'plugin-data')), mediaDir: dir, mcp: () => null, changed: () => {}, callPlugin: () => Promise.reject(new Error('no plug-ins here')) })
   expect(((await host('invoke', ['decks:list'])) as DeckInfo[]).length).toBe(1)
   await expect(host('invoke', ['data:backup'])).rejects.toThrow('may not call')
   await expect(host('invoke', ['plugin:list'])).rejects.toThrow('may not call')
