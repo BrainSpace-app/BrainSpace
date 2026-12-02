@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
@@ -20,7 +20,6 @@ import { listenForShortcuts, listenForUndo } from './windowShortcuts'
 import { dropUndo, latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
 import { hasOwnTitleBar, isMac, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
-import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
@@ -29,7 +28,6 @@ import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { SpacesPage } from './views/SpacesPage'
 import { spaceBackdrop } from './components/SpaceView'
 import { DeckPage } from './views/DeckPage'
-import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
@@ -37,12 +35,8 @@ import { TopBar, WindowControls, type Crumb } from './components/TopBar'
 import { UpdateNotice } from './components/UpdateNotice'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
-import { CardGraph } from './views/CardGraph'
-import { Settings, type SettingsSectionId } from './views/Settings'
+import type { SettingsSectionId } from './views/Settings'
 import { FolderPage } from './views/FolderPage'
-import { Study } from './views/Study'
-import { Help } from './views/Help'
-import { Note } from './views/Note'
 import { isWithin, movedPath, noteName } from '../../shared/notes'
 import { notesChangedElsewhere } from './noteSession'
 import { runMenuItem, shortcutsOf } from './plugins/menuItems'
@@ -61,6 +55,16 @@ import { PluginNotices } from './plugins/PluginNotices'
 import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageTitle, type OpenPanel } from './plugins/slots'
 
 const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
+
+// What is not needed to show the first screen loads when it is first used: the editors (Lexical, CodeMirror) and the
+// card graph are a large part of the window's script
+const AddCardsDialog = lazy(() => import('./components/AddCardsDialog').then((m) => ({ default: m.AddCardsDialog })))
+const PrintDialog = lazy(() => import('./components/PrintDialog').then((m) => ({ default: m.PrintDialog })))
+const CardGraph = lazy(() => import('./views/CardGraph').then((m) => ({ default: m.CardGraph })))
+const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })))
+const Study = lazy(() => import('./views/Study').then((m) => ({ default: m.Study })))
+const Help = lazy(() => import('./views/Help').then((m) => ({ default: m.Help })))
+const Note = lazy(() => import('./views/Note').then((m) => ({ default: m.Note })))
 
 /** What the main area shows. A null deck id stands for "All decks". */
 type Route =
@@ -612,8 +616,10 @@ export function App() {
   )
 
   const notePage = (path: string, line: number | undefined, onOpen: (path: string, line?: number) => void): ReactNode => (
-    <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={line} notify={notify} onOpenNote={onOpen}
-      onRenamed={noteMoved} />
+    <Suspense fallback={<div className="page"><Spinner /></div>}>
+      <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={line} notify={notify} onOpenNote={onOpen}
+        onRenamed={noteMoved} />
+    </Suspense>
   )
   const pdfPage = (pdf: { path: string; pageNumber?: number; annotationId?: string | null }, onOpen: (path: string, line?: number) => void): ReactNode => (
     <Suspense fallback={<div className="page"><Spinner /></div>}>
@@ -862,7 +868,9 @@ export function App() {
               onOpenMain={(pane) => (pane.page === 'note' ? openNote(pane.path) : openPdf(pane.path))}
               renderPage={(pane) => (pane.page === 'note' ? notePage(pane.path, undefined, openNoteBeside) : pdfPage(pane, openNoteBeside))}
             >
-              <main key={mainKey(route)}>{content}</main>
+              <main key={mainKey(route)}>
+                <Suspense fallback={null}>{content}</Suspense>
+              </main>
             </SplitView>
           </div>
 
@@ -870,13 +878,15 @@ export function App() {
         </div>
 
         {addingTo !== null && (
-          <AddCardsDialog
-            decks={decks}
-            deckId={addingTo}
-            onAdded={() => void reload()}
-            onClose={() => setAddingTo(null)}
-            notify={notify}
-          />
+          <Suspense fallback={null}>
+            <AddCardsDialog
+              decks={decks}
+              deckId={addingTo}
+              onAdded={() => void reload()}
+              onClose={() => setAddingTo(null)}
+              notify={notify}
+            />
+          </Suspense>
         )}
 
         {deleting && (
@@ -887,7 +897,11 @@ export function App() {
           <ForgetDeckDialog deck={forgetting} onConfirm={() => void forgetDeck(forgetting)} onClose={() => setForgetting(null)} />
         )}
 
-        {printing && <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />}
+        {printing && (
+          <Suspense fallback={null}>
+            <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />
+          </Suspense>
+        )}
 
         {sharing && <ExportDeckFileDialog deck={sharing} notify={notify} onClose={() => setSharing(null)} />}
 
@@ -919,23 +933,29 @@ export function App() {
         )}
 
         {settingsOpen && (
-          <Settings
-            decks={decks}
-            appearance={appearance}
-            onChange={setAppearance}
-            onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported))}
-            onClose={() => setSettingsOpen(false)}
-            initialSection={settingsSection}
-            spaceDefaults={spaceDefaults}
-            onSpaceDefaults={setSpaceDefaults}
-            undoShortcut={undoShortcut}
-            onUndoShortcut={setUndoShortcut}
-            reload={reload}
-            notify={notify}
-          />
+          <Suspense fallback={null}>
+            <Settings
+              decks={decks}
+              appearance={appearance}
+              onChange={setAppearance}
+              onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported))}
+              onClose={() => setSettingsOpen(false)}
+              initialSection={settingsSection}
+              spaceDefaults={spaceDefaults}
+              onSpaceDefaults={setSpaceDefaults}
+              undoShortcut={undoShortcut}
+              onUndoShortcut={setUndoShortcut}
+              reload={reload}
+              notify={notify}
+            />
+          </Suspense>
         )}
 
-        {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
+        {helpAt !== null && (
+          <Suspense fallback={null}>
+            <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />
+          </Suspense>
+        )}
 
         <Dialog open={deletingSpace !== null} onOpenChange={(open) => !open && setDeletingSpace(null)}>
           <DialogContent>

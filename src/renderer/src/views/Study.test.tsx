@@ -80,7 +80,7 @@ it('opens the card being studied in the editor from the Edit button or the E key
   act(() => edit.click())
   await settle()
   expect(dialog()?.textContent).toContain('Edit card')
-  expect(dialog()?.textContent).toContain('essere')
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
 
   act(() => root.render(<></>))
   act(() => root.render(<Study key="again" deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
@@ -90,7 +90,7 @@ it('opens the card being studied in the editor from the Edit button or the E key
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true, cancelable: true }))
   })
   await settle()
-  expect(dialog()?.textContent).toContain('essere')
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
 })
 
 it('bookmarks the card being studied from the button or the M key, and keeps the answer on screen', async () => {
