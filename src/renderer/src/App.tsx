@@ -48,6 +48,8 @@ import { usePlugins } from './plugins/info'
 import { pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
+import { splitAfterMove, type OpenPane } from './splitView'
+import { SplitView } from './components/SplitView'
 import { Spinner } from './components/shadcn/spinner'
 import { errorMessage, tellPlugins, type Notify } from './util'
 import { useContributions } from './plugins/registry'
@@ -181,6 +183,7 @@ export function App() {
   }
   /** The plug-in panel beside the page, one at a time. */
   const [panel, setPanel] = useState<OpenPanel | null>(null)
+  const [split, setSplit] = useState<OpenPane | null>(null)
   const panelRequests = useRef(0)
   const panels = useContributions('panel')
   /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
@@ -492,6 +495,7 @@ export function App() {
       setSpaces((now) => relocateSpaces(now, from, to))
     movePdfStudyPrefs(from, to)
     followMove(from, to)
+    setSplit((now) => now && splitAfterMove(now, from, to))
   }
   const followMove = (from: string, to: string | null): void =>
     setHistory(({ stack, at }) => ({
@@ -577,6 +581,36 @@ export function App() {
   const pageSpace = spaceOf(
     'path' in route ? route.path : (route.page === 'deck' || route.page === 'study' || route.page === 'graph') && route.id !== null ? deckOf(route.id)?.folderPath : null
   )
+
+  const notePage = (path: string, line: number | undefined, onOpen: (path: string, line?: number) => void): ReactNode => (
+    <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={line} notify={notify} onOpenNote={onOpen}
+      onRenamed={noteMoved} />
+  )
+  const pdfPage = (pdf: { path: string; pageNumber?: number; annotationId?: string | null }, onOpen: (path: string, line?: number) => void): ReactNode => (
+    <Suspense fallback={<div className="page"><Spinner /></div>}>
+      <PdfViewer
+        key={pdf.path}
+        path={pdf.path}
+        initialPage={pdf.pageNumber}
+        initialAnnotationId={pdf.annotationId ?? null}
+        decks={decks}
+        onOpenNote={onOpen}
+        onCardsChanged={() => void reload()}
+        notify={notify}
+      />
+    </Suspense>
+  )
+  // two editors of one note would save over each other's typing
+  const openInMain = route.page === 'note' ? route.path : null
+  const openBeside = (pane: OpenPane): void => {
+    if (pane.page === 'note' && pane.path === openInMain) return notify('This note is already open')
+    setSplit(pane)
+  }
+  useEffect(() => {
+    if (split?.page === 'note' && split.path === openInMain) setSplit(null)
+  }, [split, openInMain])
+  // what opens from the split view stays in it
+  const openNoteBeside = (path: string): void => openBeside({ page: 'note', path })
 
   let content: ReactNode
   const openDeck = route.page === 'deck' && route.id !== null ? deckOf(route.id) : undefined
@@ -703,26 +737,9 @@ export function App() {
       />
     )
   } else if (route.page === 'note') {
-    const { path } = route
-    content = (
-      <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={route.line} notify={notify} onOpenNote={openNote}
-        onRenamed={noteMoved} />
-    )
+    content = notePage(route.path, route.line, openNote)
   } else if (route.page === 'pdf') {
-    content = (
-      <Suspense fallback={<div className="page"><Spinner /></div>}>
-        <PdfViewer
-          key={route.path}
-          path={route.path}
-          initialPage={route.pageNumber}
-          initialAnnotationId={route.annotationId ?? null}
-          decks={decks}
-          onOpenNote={openNote}
-          onCardsChanged={() => void reload()}
-          notify={notify}
-        />
-      </Suspense>
-    )
+    content = pdfPage(route, openNote)
   } else {
     content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={() => open(null)} />
   }
@@ -752,6 +769,7 @@ export function App() {
           activeFolder={route.page === 'folder' ? route.path : null}
           onOpenNote={openNote}
           onOpenPdf={openPdf}
+          onOpenBeside={openBeside}
           onOpenFolder={openFolder}
           spaceFolders={spaceFolders}
           onDeleteSpace={setDeletingSpace}
@@ -807,7 +825,14 @@ export function App() {
             />
             <UpdateNotice />
             <PluginNotices onOpenManager={() => openSettings('plugins')} />
-            <main key={mainKey(route)}>{content}</main>
+            <SplitView
+              pane={split}
+              onChange={(pane) => (pane ? openBeside(pane) : setSplit(null))}
+              onOpenMain={(pane) => (pane.page === 'note' ? openNote(pane.path) : openPdf(pane.path))}
+              renderPage={(pane) => (pane.page === 'note' ? notePage(pane.path, undefined, openNoteBeside) : pdfPage(pane, openNoteBeside))}
+            >
+              <main key={mainKey(route)}>{content}</main>
+            </SplitView>
           </div>
 
           {panel && <PluginPanelHost open={panel} onClose={() => setPanel(null)} />}

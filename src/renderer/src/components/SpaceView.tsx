@@ -1421,6 +1421,7 @@ export function SpaceView({
   return (
     <div
       className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
+      data-takes-drops
       onContextMenu={(e) => {
         if (editing || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
         notePoint(e)

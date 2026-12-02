@@ -7,6 +7,7 @@ import { useFolderRooms } from '../folderRooms'
 import { isWithin, movedPath, parentPath, type NoteEntry } from '../../../shared/notes'
 import type { PdfFile } from '../../../shared/pdfs'
 import { displayPath } from '../decks'
+import type { OpenPane } from '../splitView'
 import {
   extractDroppedItems,
   getActiveCarried,
@@ -87,6 +88,7 @@ export function ContentTree({
   onOpenDeck,
   onOpenNote,
   onOpenPdf,
+  onOpenBeside,
   onOpenFolder,
   onNoteMoved,
   onDeleteDeck,
@@ -122,6 +124,8 @@ export function ContentTree({
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
   onOpenPdf?: (path: string) => void
+  /** Opens a note or PDF in the split view, next to the page that is open. */
+  onOpenBeside?: (pane: OpenPane) => void
   /** Opens the page that lists everything in a folder. */
   onOpenFolder?: (path: string) => void
   /** A note or folder got a new path (renamed, moved), or none (moved to the Trash). */
@@ -389,6 +393,9 @@ export function ContentTree({
           })
       ])
 
+  const besideItem = (page: OpenPane['page'], path: string): MenuItem[] =>
+    onOpenBeside ? [['Open in split view', () => onOpenBeside({ page, path })]] : []
+
   const menu = (node: ContentNode): MenuItem[] => {
     if (node.kind === 'deck') {
       const { deck } = node
@@ -419,10 +426,10 @@ export function ContentTree({
             ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem
           ]
         : entry.kind === 'pdf'
-          ? [['Open', () => onOpenPdf?.(entry.path)] satisfies MenuItem]
+          ? [['Open', () => onOpenPdf?.(entry.path)] satisfies MenuItem, ...besideItem('pdf', entry.path)]
           : entry.kind === 'file'
             ? [['Open', () => void run(() => window.api.openNoteFile(entry.path))] satisfies MenuItem]
-            : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem]),
+            : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem, ...besideItem('note', entry.path)]),
       ...moveItems(node),
       ...(entry.kind !== 'file' ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
@@ -759,7 +766,7 @@ export function ContentTree({
                 onDragStart={(e) => {
                   const carried = carriedOf(node)
                   e.dataTransfer.effectAllowed = 'copyMove'
-                  writeCarried(e.dataTransfer, carried, name)
+                  writeCarried(e.dataTransfer, carried, name, 'sidebar')
                   setDragged(carried)
                 }}
                 {...dropProps(node, true)}

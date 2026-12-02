@@ -3,6 +3,7 @@ import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, HouseIcon, NetworkI
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import { isWithin, noteName, parentPath, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import type { PdfMatch } from '../../../shared/pdfs'
+import type { OpenPane } from '../splitView'
 import { displayPath, totals } from '../decks'
 import {
   extractDroppedItems,
@@ -57,6 +58,7 @@ export function Sidebar({
   onOpenNote,
   activePdf = null,
   onOpenPdf,
+  onOpenBeside,
   activeFolder,
   onOpenFolder,
   spaceFolders,
@@ -103,6 +105,8 @@ export function Sidebar({
   onOpenNote: (path: string, line?: number) => void
   activePdf?: string | null
   onOpenPdf?: (path: string, page?: number, annotationId?: string | null) => void
+  /** Opens a note or PDF in the split view, next to the page that is open. */
+  onOpenBeside?: (pane: OpenPane) => void
   /** The folder whose page is open. */
   activeFolder: string | null
   onOpenFolder: (path: string) => void
@@ -616,6 +620,7 @@ export function Sidebar({
             onOpenDeck={onOpen}
             onOpenNote={onOpenNote}
             onOpenPdf={onOpenPdf}
+            onOpenBeside={onOpenBeside}
             activeFolder={activeFolder}
             onOpenFolder={onOpenFolder}
             spaceFolders={spaceFolders}

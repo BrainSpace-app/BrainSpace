@@ -158,6 +158,11 @@ async function withSpace(start: Space | null, all = decks, extra: Partial<Parame
 const button = (label: string): HTMLButtonElement =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label)!
 
+it('marks a space as taking dropped items itself, which the split view leaves to it', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Notes', collapsed: false, modules: [] }] })
+  expect(host.querySelector('[data-takes-drops]')).not.toBeNull()
+})
+
 it('makes the folder a space with its decks, folders and notes in groups', async () => {
   const space = await withSpace(null)
   act(() => button('Make it a space').click())

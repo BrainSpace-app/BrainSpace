@@ -20,6 +20,7 @@ import { PluginQuestion, cardTypeOf } from '../plugins/PluginQuestion'
 import { useContributions } from '../plugins/registry'
 import { reportPartError } from '../plugins/report'
 import { errorMessage, formatIn, tellPlugins, type Notify } from '../util'
+import { inActivePane } from '../splitView'
 import { noteName } from '../../../shared/notes'
 
 // loaded with the first card that is asked as one of its other types
@@ -287,8 +288,10 @@ export function Study({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      const tag = (e.target as HTMLElement).tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      const target = e.target as HTMLElement
+      const tag = target.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return
+      if (!inActivePane(document.querySelector('[data-pane="main"]'))) return
       // a button reached with the keyboard (an option, a pair, a step's arrows, a rating) is pressed with Enter or
       // space as usual; one only clicked keeps the shortcuts, so Enter after picking an option still checks
       // a dialog over the study keeps its keys
