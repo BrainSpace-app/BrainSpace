@@ -1722,6 +1722,24 @@ describe('subdecks become folders', () => {
   })
 })
 
+describe('the activity of some decks', () => {
+  it('counts only the reviews of the decks asked for, with their subdecks', () => {
+    const a = service.createDeck('A', null).id
+    const sub = service.createDeck('Sub', a).id
+    const b = service.createDeck('B', null).id
+    const inSub = service.addCard({ deckId: sub, front: 'in sub', back: 'x', tags: '' })
+    const inB = service.addCard({ deckId: b, front: 'in b', back: 'x', tags: '' })
+    service.answer(inSub.id, 3)
+    service.answer(inB.id, 3)
+    const days = (scope: Parameters<Service['heatmap']>[0]): number => service.heatmap(scope).days.reduce((n, d) => n + d.count, 0)
+    expect(days(null)).toBe(2)
+    expect(days([a])).toBe(1)
+    expect(days([b])).toBe(1)
+    expect(days([a, b])).toBe(2)
+    expect(days([])).toBe(0)
+  })
+})
+
 describe('the deck list', () => {
   it('counts the cards of a deck with its subdecks by progress, in one pass over the cards', () => {
     const parent = service.createDeck('Parent', null).id
@@ -1775,6 +1793,146 @@ describe('studying several decks together', () => {
     expect(together.item?.intervals).toEqual(each.item?.intervals)
     expect(together.nextLearningAt).toEqual(each.nextLearningAt)
     expect(together.showQuestionWithAnswer).toBe(each.showQuestionWithAnswer)
+  })
+})
+
+describe('daily limits of a folder or space', () => {
+  const tree = [
+    {
+      kind: 'folder' as const,
+      path: 'School',
+      name: 'School',
+      children: [
+        { kind: 'folder' as const, path: 'School/Bio', name: 'Bio', children: [] },
+        { kind: 'folder' as const, path: 'School/Chem', name: 'Chem', children: [] }
+      ]
+    }
+  ]
+  const filedDeck = (name: string, folder: string, cards: number): number => {
+    const id = service.createDeck(name, null).id
+    service.moveDeckToFolder(id, folder, tree)
+    for (let n = 0; n < cards; n++) service.addCard({ deckId: id, front: `${name} ${n}`, back: 'x', tags: '' })
+    return id
+  }
+
+  it('counts a folder’s day as the window does, whatever hour the first deck’s day starts at', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 6)
+    store.setDeckConfig(bio, { rolloverHour: 0 })
+    service.setFolderOptions('School', { newPerDay: 3, reviewsPerDay: null })
+    for (let n = 0; n < 2; n++) service.answer(service.study([bio], 'School').item!.card.id, 3)
+    now = new Date(2026, 2, 11, 2).getTime()
+    expect(service.folderRooms().School.new).toBe(1)
+    expect(service.study([bio], 'School').counts.new).toBe(1)
+  })
+
+  it('counts decks with different day starts each on its own day when no limit covers them', () => {
+    const early = filedDeck('Early', 'School/Bio', 4)
+    const usual = filedDeck('Usual', 'School/Chem', 3)
+    store.setDeckConfig(early, { rolloverHour: 0, newPerDay: 2 })
+    service.setFolderOptions('Elsewhere', { newPerDay: 1, reviewsPerDay: null })
+    for (let n = 0; n < 2; n++) service.answer(service.study(early).item!.card.id, 3)
+    now = new Date(2026, 2, 11, 2).getTime()
+    expect(service.study([usual, early], 'School').counts.new).toBe(5)
+  })
+
+  it('stores them by folder, and none by default', () => {
+    expect(service.getFolderOptions('School')).toEqual({ newPerDay: null, reviewsPerDay: null })
+    service.setFolderOptions('School', { newPerDay: 5, reviewsPerDay: null })
+    expect(new Service(store, () => now).getFolderOptions('School')).toEqual({ newPerDay: 5, reviewsPerDay: null })
+    service.setFolderOptions('School', { newPerDay: null, reviewsPerDay: null })
+    expect(service.getFolderOptions('School')).toEqual({ newPerDay: null, reviewsPerDay: null })
+    expect(() => service.setFolderOptions('School', { newPerDay: -1, reviewsPerDay: null })).toThrow('0 or more')
+    expect(() => service.setFolderOptions('School', { newPerDay: 1.5, reviewsPerDay: null })).toThrow('0 or more')
+    expect(() => service.setFolderOptions('', { newPerDay: 1, reviewsPerDay: null })).toThrow('Choose a folder')
+  })
+
+  it('keeps them with a folder that is moved or renamed, and drops them with one that is trashed', () => {
+    service.setFolderOptions('School/Bio', { newPerDay: 3, reviewsPerDay: 9 })
+    service.setFolderOptions('School', { newPerDay: 4, reviewsPerDay: null })
+    service.relocateDeckFolders('School', 'Term 1/School')
+    expect(service.getFolderOptions('Term 1/School/Bio')).toEqual({ newPerDay: 3, reviewsPerDay: 9 })
+    expect(service.getFolderOptions('Term 1/School')).toEqual({ newPerDay: 4, reviewsPerDay: null })
+    expect(service.getFolderOptions('School/Bio')).toEqual({ newPerDay: null, reviewsPerDay: null })
+    service.relocateDeckFolders('Term 1/School/Bio', null)
+    expect(service.getFolderOptions('Term 1/School/Bio')).toEqual({ newPerDay: null, reviewsPerDay: null })
+    expect(service.getFolderOptions('Term 1/School').newPerDay).toBe(4)
+  })
+
+  it('caps the new cards of all decks studied through the folder together, with what is left after answers', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 4)
+    const chem = filedDeck('Chem', 'School/Chem', 4)
+    service.setFolderOptions('School', { newPerDay: 3, reviewsPerDay: null })
+
+    const session = service.study([bio, chem], 'School')
+    expect(session.counts.new).toBe(3)
+    expect(session.limitedBy).toEqual(['School'])
+    expect(service.study([bio, chem]).counts.new).toBe(8)
+    expect(service.study([bio, chem]).limitedBy).toBeUndefined()
+    expect(service.study(bio).counts.new).toBe(4)
+
+    service.answer(session.item!.card.id, 3)
+    service.answer(service.study([bio, chem], 'School').item!.card.id, 3)
+    const left = service.study([bio, chem], 'School')
+    expect(left.counts.new).toBe(1)
+    service.answer(left.item!.card.id, 3)
+    const done = service.study([bio, chem], 'School')
+    expect(done.counts.new).toBe(0)
+    expect(done.item?.queue).not.toBe('new')
+  })
+
+  it('counts what was answered in the folder when only some of its decks are studied', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 3)
+    const chem = filedDeck('Chem', 'School/Chem', 3)
+    service.setFolderOptions('School', { newPerDay: 2, reviewsPerDay: null })
+    service.answer(service.study([chem], 'School').item!.card.id, 3)
+    expect(service.study([bio], 'School').counts.new).toBe(1)
+  })
+
+  it('shows reviews that a deck still has when its new cards are cut, and new cards when its reviews are', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 2)
+    const chem = filedDeck('Chem', 'School/Chem', 2)
+    const first = service.searchCards('Bio 0', null, 1)[0]
+    service.answer(first.id, 4)
+    now += 60 * DAY
+    service.setFolderOptions('School', { newPerDay: 0, reviewsPerDay: null })
+    const noNew = service.study([bio, chem], 'School')
+    expect(noNew.counts).toMatchObject({ new: 0, review: 1 })
+    expect(noNew.item?.card.id).toBe(first.id)
+
+    service.setFolderOptions('School', { newPerDay: null, reviewsPerDay: 0 })
+    const noReviews = service.study([bio, chem], 'School')
+    expect(noReviews.counts).toMatchObject({ new: 0, review: 0 })
+    expect(noReviews.item).toBeNull()
+  })
+
+  it('applies a nested folder’s own limit to its decks and the outer limit to all', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 5)
+    const chem = filedDeck('Chem', 'School/Chem', 5)
+    service.setFolderOptions('School', { newPerDay: 6, reviewsPerDay: null })
+    service.setFolderOptions('School/Bio', { newPerDay: 2, reviewsPerDay: null })
+    const session = service.study([bio, chem], 'School')
+    expect(session.counts.new).toBe(6)
+    expect(service.study([bio], 'School/Bio').counts.new).toBe(2)
+    expect(service.study([chem], 'School/Chem').counts.new).toBe(5)
+  })
+
+  it('tells what is left of each limit today, for the window to show the same counts as studying', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 4)
+    expect(service.folderRooms()).toEqual({})
+    service.setFolderOptions('School', { newPerDay: 3, reviewsPerDay: 10 })
+    service.setFolderOptions('School/Chem', { newPerDay: null, reviewsPerDay: 7 })
+    expect(service.folderRooms()).toEqual({ School: { new: 3, review: 10 }, 'School/Chem': { new: null, review: 7 } })
+    service.answer(service.study([bio], 'School').item!.card.id, 3)
+    expect(service.folderRooms()).toEqual({ School: { new: 2, review: 9 }, 'School/Chem': { new: null, review: 7 } })
+    now += DAY
+    expect(service.folderRooms().School).toEqual({ new: 3, review: 10 })
+  })
+
+  it('keeps each deck’s own limits as well', () => {
+    const bio = filedDeck('Bio', 'School/Bio', 5)
+    service.setDeckOptions(bio, { ...service.getDeckOptions(bio), newPerDay: 2 })
+    service.setFolderOptions('School', { newPerDay: 10, reviewsPerDay: null })
+    expect(service.study([bio], 'School').counts.new).toBe(2)
   })
 })
 

@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
-import { SquareDashedMousePointer } from 'lucide-react'
+import { GraduationCapIcon, HouseIcon, NetworkIcon, SquareDashedMousePointer } from 'lucide-react'
 import { notesChanged } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
@@ -12,6 +12,7 @@ import { SpaceIcon } from './components/SpaceIcon'
 import { SpaceIconsContext } from './spaceIcons'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
+import { FolderRoomsContext, useLoadedFolderRooms } from './folderRooms'
 import { useRun } from './hooks'
 import { listenForShortcuts, listenForUndo } from './windowShortcuts'
 import { dropUndo, latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
@@ -28,8 +29,6 @@ import { spaceBackdrop } from './components/SpaceView'
 import { DeckPage } from './views/DeckPage'
 import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
-import { NetworkIcon } from 'lucide-react'
-import { HomeIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
@@ -49,6 +48,8 @@ import { usePlugins } from './plugins/info'
 import { pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
+import { splitAfterMove, type OpenPane } from './splitView'
+import { SplitView } from './components/SplitView'
 import { Spinner } from './components/shadcn/spinner'
 import { errorMessage, tellPlugins, type Notify } from './util'
 import { useContributions } from './plugins/registry'
@@ -170,6 +171,7 @@ export function App() {
     void window.api.setCurrentView(JSON.parse(viewKey) as { kind: string }).catch(() => {})
   }, [viewKey])
   const [decks, setDecks] = useState<DeckInfo[]>([])
+  const folderRooms = useLoadedFolderRooms(decks)
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
@@ -181,6 +183,7 @@ export function App() {
   }
   /** The plug-in panel beside the page, one at a time. */
   const [panel, setPanel] = useState<OpenPanel | null>(null)
+  const [split, setSplit] = useState<OpenPane | null>(null)
   const panelRequests = useRef(0)
   const panels = useContributions('panel')
   /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
@@ -492,6 +495,7 @@ export function App() {
       setSpaces((now) => relocateSpaces(now, from, to))
     movePdfStudyPrefs(from, to)
     followMove(from, to)
+    setSplit((now) => now && splitAfterMove(now, from, to))
   }
   const followMove = (from: string, to: string | null): void =>
     setHistory(({ stack, at }) => ({
@@ -548,21 +552,21 @@ export function App() {
     crumbs.push(...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
     if (route.page === 'note') crumbs.push({ label: noteName(parts.at(-1)!) })
     if (route.page === 'pdf') crumbs.push({ label: pdfName(parts.at(-1)!) })
-    if (route.page === 'studyFolder') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
+    if (route.page === 'studyFolder') crumbs.push({ label: 'Study', icon: <GraduationCapIcon size={18} /> })
     if (route.page === 'graphFolder') crumbs.push({ label: 'Card graph' })
   } else {
     const deck = deckOf(route.id)
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
-    crumbs.push({ label: 'All decks', icon: <HomeIcon />, onClick: last >= 0 ? () => open(null) : undefined })
+    crumbs.push({ label: 'All decks', icon: <HouseIcon size={18} />, onClick: last >= 0 ? () => open(null) : undefined })
     // where the deck is filed: its folders and spaces
     if (deck?.folderPath) crumbs.push(...folderCrumbs(deck.folderPath.split('/'), true))
     path.forEach((d, i) =>
       crumbs.push({ label: d.name, icon: d.icon ? <span className="crumb-emoji">{d.icon}</span> : undefined, onClick: i < last ? () => open(d.id) : undefined })
     )
-    if (route.page === 'study') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
-    if (route.page === 'graph') crumbs.push({ label: 'Card graph', icon: <NetworkIcon size={18} strokeWidth={1.8} /> })
+    if (route.page === 'study') crumbs.push({ label: 'Study', icon: <GraduationCapIcon size={18} /> })
+    if (route.page === 'graph') crumbs.push({ label: 'Card graph', icon: <NetworkIcon size={18} /> })
   }
 
   // the space the page is in (a folder, a note, a deck or what is studied there): the whole view takes its look
@@ -577,6 +581,36 @@ export function App() {
   const pageSpace = spaceOf(
     'path' in route ? route.path : (route.page === 'deck' || route.page === 'study' || route.page === 'graph') && route.id !== null ? deckOf(route.id)?.folderPath : null
   )
+
+  const notePage = (path: string, line: number | undefined, onOpen: (path: string, line?: number) => void): ReactNode => (
+    <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={line} notify={notify} onOpenNote={onOpen}
+      onRenamed={noteMoved} />
+  )
+  const pdfPage = (pdf: { path: string; pageNumber?: number; annotationId?: string | null }, onOpen: (path: string, line?: number) => void): ReactNode => (
+    <Suspense fallback={<div className="page"><Spinner /></div>}>
+      <PdfViewer
+        key={pdf.path}
+        path={pdf.path}
+        initialPage={pdf.pageNumber}
+        initialAnnotationId={pdf.annotationId ?? null}
+        decks={decks}
+        onOpenNote={onOpen}
+        onCardsChanged={() => void reload()}
+        notify={notify}
+      />
+    </Suspense>
+  )
+  // two editors of one note would save over each other's typing
+  const openInMain = route.page === 'note' ? route.path : null
+  const openBeside = (pane: OpenPane): void => {
+    if (pane.page === 'note' && pane.path === openInMain) return notify('This note is already open')
+    setSplit(pane)
+  }
+  useEffect(() => {
+    if (split?.page === 'note' && split.path === openInMain) setSplit(null)
+  }, [split, openInMain])
+  // what opens from the split view stays in it
+  const openNoteBeside = (path: string): void => openBeside({ page: 'note', path })
 
   let content: ReactNode
   const openDeck = route.page === 'deck' && route.id !== null ? deckOf(route.id) : undefined
@@ -651,6 +685,7 @@ export function App() {
     content = (
       <Study
         key={path}
+        folder={path}
         deckId={ids.filter((id) => deckOf(id))}
         deckName={noteName(path.split('/').at(-1)!)}
         decks={decks}
@@ -702,26 +737,9 @@ export function App() {
       />
     )
   } else if (route.page === 'note') {
-    const { path } = route
-    content = (
-      <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={route.line} notify={notify} onOpenNote={openNote}
-        onRenamed={noteMoved} />
-    )
+    content = notePage(route.path, route.line, openNote)
   } else if (route.page === 'pdf') {
-    content = (
-      <Suspense fallback={<div className="page"><Spinner /></div>}>
-        <PdfViewer
-          key={route.path}
-          path={route.path}
-          initialPage={route.pageNumber}
-          initialAnnotationId={route.annotationId ?? null}
-          decks={decks}
-          onOpenNote={openNote}
-          onCardsChanged={() => void reload()}
-          notify={notify}
-        />
-      </Suspense>
-    )
+    content = pdfPage(route, openNote)
   } else {
     content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={() => open(null)} />
   }
@@ -729,6 +747,7 @@ export function App() {
   return (
     // the "?" links (HelpLink) open the help from anywhere, dialogs included
     <HelpContext.Provider value={openHelp}>
+      <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
       <PluginHostProvider base={pluginHost}>
       <div className="shell">
@@ -750,6 +769,7 @@ export function App() {
           activeFolder={route.page === 'folder' ? route.path : null}
           onOpenNote={openNote}
           onOpenPdf={openPdf}
+          onOpenBeside={openBeside}
           onOpenFolder={openFolder}
           spaceFolders={spaceFolders}
           onDeleteSpace={setDeletingSpace}
@@ -805,7 +825,14 @@ export function App() {
             />
             <UpdateNotice />
             <PluginNotices onOpenManager={() => openSettings('plugins')} />
-            <main key={mainKey(route)}>{content}</main>
+            <SplitView
+              pane={split}
+              onChange={(pane) => (pane ? openBeside(pane) : setSplit(null))}
+              onOpenMain={(pane) => (pane.page === 'note' ? openNote(pane.path) : openPdf(pane.path))}
+              renderPage={(pane) => (pane.page === 'note' ? notePage(pane.path, undefined, openNoteBeside) : pdfPage(pane, openNoteBeside))}
+            >
+              <main key={mainKey(route)}>{content}</main>
+            </SplitView>
           </div>
 
           {panel && <PluginPanelHost open={panel} onClose={() => setPanel(null)} />}
@@ -927,6 +954,7 @@ export function App() {
       </div>
       </PluginHostProvider>
       </SpaceIconsContext.Provider>
+      </FolderRoomsContext.Provider>
     </HelpContext.Provider>
   )
 }

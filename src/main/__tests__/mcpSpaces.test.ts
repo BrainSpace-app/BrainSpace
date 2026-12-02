@@ -12,6 +12,7 @@ import { Service } from '../service'
 type Handler = (args: Record<string, unknown>) => { structuredContent?: Record<string, unknown> }
 
 let dir: string
+let store: Store
 let service: Service
 let notes: Notes
 let tools: Record<string, Handler>
@@ -20,7 +21,8 @@ let trashed: string[]
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-mcp-spaces-'))
-  service = new Service(new Store(join(dir, 'test.db')))
+  store = new Store(join(dir, 'test.db'))
+  service = new Service(store)
   notes = new Notes(join(dir, 'Notes'))
   tools = {}
   reported = []
@@ -33,7 +35,10 @@ beforeEach(() => {
   )
 })
 
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  store.close()
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
 
 const call = (name: string, args: Record<string, unknown> = {}): Record<string, unknown> => tools[name](args).structuredContent ?? {}
 const groupsOf = (path: string): { id: string; title: string; modules: { id: string; kind: string }[] }[] =>

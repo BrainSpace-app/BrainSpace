@@ -1,6 +1,6 @@
 import { CardContent } from '../components/CardContent'
 import { CardEditor } from '../components/Cards'
-import { Bookmark } from 'lucide-react'
+import { Bookmark, CheckIcon, ClockIcon } from 'lucide-react'
 import { BookmarkMark } from '../components/Bookmark'
 import bookmarkStyles from '../css/Bookmarks.module.css'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
@@ -20,6 +20,8 @@ import { PluginQuestion, cardTypeOf } from '../plugins/PluginQuestion'
 import { useContributions } from '../plugins/registry'
 import { reportPartError } from '../plugins/report'
 import { errorMessage, formatIn, tellPlugins, type Notify } from '../util'
+import { inActivePane } from '../splitView'
+import { noteName } from '../../../shared/notes'
 
 // loaded with the first card that is asked as one of its other types
 const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
@@ -33,6 +35,7 @@ const BUTTONS: { rating: Rating; label: string }[] = [
 
 export function Study({
   deckId,
+  folder,
   deckName,
   decks,
   onDone,
@@ -41,6 +44,8 @@ export function Study({
 }: {
   /** One deck, or the decks of a folder or a space together. */
   deckId: number | readonly number[]
+  /** The folder or space the decks are studied from; its daily limits apply. */
+  folder?: string
   deckName: string
   decks: DeckInfo[]
   onDone: () => void
@@ -85,7 +90,7 @@ export function Study({
   }, [scope])
 
   const load = useCallback(async () => {
-    setSession(await window.api.study(JSON.parse(scope) as number | number[]))
+    setSession(await window.api.study(JSON.parse(scope) as number | number[], folder))
     // a new attempt, also when the same card comes again the same way: its question starts empty
     setAttempt((n) => n + 1)
     setRevealed(false)
@@ -94,7 +99,7 @@ export function Study({
     judgement.current++
     early.current.clear()
     clearTimeout(draftTimer.current)
-  }, [scope])
+  }, [scope, folder])
 
   useEffect(() => {
     load().catch((e) => notify(errorMessage(e), 'error'))
@@ -283,8 +288,10 @@ export function Study({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      const tag = (e.target as HTMLElement).tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      const target = e.target as HTMLElement
+      const tag = target.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return
+      if (!inActivePane(document.querySelector('[data-pane="main"]'))) return
       // a button reached with the keyboard (an option, a pair, a step's arrows, a rating) is pressed with Enter or
       // space as usual; one only clicked keeps the shortcuts, so Enter after picking an option still checks
       // a dialog over the study keeps its keys
@@ -337,6 +344,11 @@ export function Study({
         <div>
           <h1>{deckName}</h1>
           <CountChips counts={counts} active={item?.queue} />
+          {!!session.limitedBy?.length && (
+            <p className="muted small">
+              Held back today by the daily limits of {session.limitedBy.map((path) => `“${noteName(path.split('/').at(-1)!)}”`).join(' and ')}
+            </p>
+          )}
         </div>
         <div className="row-actions">
           <StudyTimer />
@@ -462,16 +474,7 @@ export function Study({
       ) : (
         <div className="panel done">
           <div className="done-icon">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              {session.nextLearningAt ? (
-                <>
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 7v5l3 2" />
-                </>
-              ) : (
-                <path d="m5 12.5 4.5 4.5L19 7.5" />
-              )}
-            </svg>
+            {session.nextLearningAt ? <ClockIcon size={28} /> : <CheckIcon size={28} />}
           </div>
           <h2>{session.nextLearningAt ? 'Waiting for the next card' : 'All done for today'}</h2>
           {session.nextLearningAt ? (

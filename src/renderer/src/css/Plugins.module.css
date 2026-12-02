@@ -25,7 +25,7 @@
 .statusOk { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--border)); }
 .statusFailed { color: var(--again); border-color: color-mix(in srgb, var(--again) 55%, var(--border)); }
 .statusDisabled, .statusChecking { color: var(--muted); }
-.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.9333rem 1.6rem; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 0.9333rem 1.6rem; }
 .factTitle { margin: 0 0 0.2667rem; color: var(--muted); font-size: 0.7333rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .bullets { margin: 0; padding-left: 1.1333rem; display: grid; gap: 0.1333rem; font-size: 0.9rem; }
 .check { display: grid; gap: 0.4rem; padding-top: 0.8rem; border-top: 1px solid var(--border); }

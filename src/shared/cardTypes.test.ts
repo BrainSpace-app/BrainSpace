@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_CARD_TYPE_SETTINGS,
+  MAX_VARIANTS,
   VARIANT_TYPES,
   checkAnswer,
   cardTypesStatus,
   clozeGaps,
   fromAnkiCloze,
+  joinVariants,
   isAskable,
   pluginTypeKey,
   printOrder,
@@ -412,5 +414,14 @@ describe('card types written by AI assistants', () => {
       'Card type 2 (trueFalse): Say whether the statement is true or false. Write it as {"type":"trueFalse","statement":"…","correct":true}.'
     )
     expect(() => parseVariants([{ type: 'drawing' }])).toThrow(/^Card type 1: Unknown card type "drawing"\.$/)
+  })
+})
+
+describe('joinVariants', () => {
+  const typed = (answer: string): Variant => ({ type: 'typed', question: '', answer })
+
+  it('never drops types that are there already, even over the limit', () => {
+    const own = Array.from({ length: MAX_VARIANTS + 1 }, (_, i) => typed(`${i}`))
+    expect(joinVariants(own, [typed('more')])).toEqual(own)
   })
 })

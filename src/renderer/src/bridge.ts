@@ -80,6 +80,9 @@ export const api: BrainSpaceApi = {
   convertHeic: call('media:convertHeic'),
 
   study: call('study:session'),
+  getFolderOptions: call('folders:getOptions'),
+  getFolderRooms: call('folders:getRooms'),
+  setFolderOptions: call('folders:setOptions'),
   answer: call('study:answer'),
   undo: call('study:undo'),
   stats: call('stats:get'),

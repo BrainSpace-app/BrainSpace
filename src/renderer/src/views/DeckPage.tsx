@@ -1,11 +1,10 @@
-import { NetworkIcon } from 'lucide-react'
+import { GraduationCapIcon, NetworkIcon, PlusIcon, ShareIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { CardList } from '../components/Cards'
 import { BookmarkFilter } from '../components/Bookmark'
 import { CountChips } from '../components/CountChips'
 import { DeckLookModal, DeckOptionsModal } from '../components/DeckDialogs'
-import { PlusIcon, ShareIcon, StudyIcon } from '../components/Icons'
 import { RowMenu, type MenuItem } from '../components/RowMenu'
 import { DeckIcon } from '../components/ui'
 import { exportCsv, importCsv } from '../data'
@@ -83,10 +82,10 @@ export function DeckPage({
         </div>
         <div className="row-actions dash-actions">
           <button className="primary with-icon" disabled={due === 0} onClick={() => onStudy(deck.id)}>
-            <StudyIcon /> Study{due > 0 ? ` (${due})` : ''}
+            <GraduationCapIcon size={18} /> Study{due > 0 ? ` (${due})` : ''}
           </button>
           <button className="with-icon" onClick={() => onAdd(deck.id)}>
-            <PlusIcon /> Add cards
+            <PlusIcon size={18} /> Add cards
           </button>
           <PluginDeckActions deck={deck} notify={notify} />
           {deck.total > 1 && (
@@ -95,7 +94,7 @@ export function DeckPage({
             </button>
           )}
           <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
-            <ShareIcon /> Share
+            <ShareIcon size={18} /> Share
           </button>
           <RowMenu items={menu} />
         </div>
@@ -103,7 +102,7 @@ export function DeckPage({
 
       <CountChips counts={deck.counts} />
 
-      <section className="dash-section w4">
+      <section className="dash-section">
         <div className="section-head">
           <h2>Cards</h2>
           <div className="section-extra">
