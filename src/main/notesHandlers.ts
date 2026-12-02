@@ -2,11 +2,14 @@ import { cpSync, existsSync, statSync } from 'node:fs'
 import { basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
+import { dialogFileTypes } from './fileDialog'
 import { Notes } from './notes'
+import { PdfAnnotations, type PdfAnnotationBackup } from './pdfAnnotations'
 import { systemIcons } from './fileIcons'
 import { appName, appsFor, displayName, isApp, openWith } from './openWith'
 import { moveToTrash, putBack } from './trash'
 import type { AppInfo } from '../shared/api'
+import type { PdfAnnotationInput, PdfAnnotationPatch } from '../shared/pdfs'
 import { chooseSavePath, type Handlers } from './handlers'
 import type { Service } from './service'
 
@@ -27,8 +30,9 @@ export const currentNotes = (service: Service, defaultFolder: string): Notes => 
 
 export function notesHandlers(service: Service, defaultFolder: string): Handlers {
   const notes = (): Notes => currentNotes(service, defaultFolder)
+  const pdfs = (): PdfAnnotations => new PdfAnnotations(notes())
   /** What was moved to the Trash and where it is there, by the token `notes:delete` gave, for undo. */
-  const trashed = new Map<number, { path: string; at: string }>()
+  const trashed = new Map<number, { path: string; at: string; annotations: PdfAnnotationBackup }>()
   let lastToken = 0
   return {
     'notes:folder': () => notes().root,
@@ -51,13 +55,23 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
     'notes:createFolder': (parent: string, name: string) => notes().createFolder(parent, name),
     'decks:moveToFolder': (id: number, folder: string | null) => service.moveDeckToFolder(id, folder, notes().tree()),
     'notes:rename': (path: string, name: string) => {
-      const to = notes().rename(path, name)
+      const store = notes()
+      const ann = new PdfAnnotations(store)
+      const before = ann.listPdfs('')
+      const to = store.rename(path, name)
+      ann.relocate(before, path, to)
       service.relocateDeckFolders(path, to)
+      service.relocatePdfRefs(path, to)
       return to
     },
     'notes:move': (path: string, folder: string) => {
-      const to = notes().move(path, folder)
+      const store = notes()
+      const ann = new PdfAnnotations(store)
+      const before = ann.listPdfs('')
+      const to = store.move(path, folder)
+      ann.relocate(before, path, to)
       service.relocateDeckFolders(path, to)
+      service.relocatePdfRefs(path, to)
       return to
     },
     'notes:backlinks': (path: string) => notes().backlinks(path),
@@ -70,14 +84,16 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       // gone already (deleted in Finder): nothing to move, only what points at it goes
       const at = existsSync(file) ? await moveToTrash(file, (f) => Utils.moveToTrash(f)) : null
       service.relocateDeckFolders(path, null)
+      const annotations = pdfs().remove(path)
       if (at === null) return null
-      trashed.set(++lastToken, { path, at })
+      trashed.set(++lastToken, { path, at, annotations })
       return lastToken
     },
     'notes:restore': (token: number): string => {
       const item = trashed.get(token)
       if (!item) throw new Error('This can no longer be undone')
       putBack(item.at, notes().absolute(item.path))
+      pdfs().restore(item.annotations)
       trashed.delete(token)
       return item.path
     },
@@ -116,6 +132,23 @@ export function notesHandlers(service: Service, defaultFolder: string): Handlers
       if (!app) return null
       if (!isApp(app)) throw new Error(`${appName(app)} is not an app that opens files`)
       return { path: app, name: displayName(app) }
-    }
+    },
+    'pdfs:list': (folder = '') => pdfs().listPdfs(folder),
+    'pdfs:import': async (folder: string): Promise<string[]> => {
+      const chosen = await Utils.openFileDialog({
+        startingFolder: Utils.paths.documents,
+        allowedFileTypes: dialogFileTypes(['pdf']),
+        canChooseFiles: true,
+        canChooseDirectory: false,
+        allowsMultipleSelection: true
+      })
+      const files = chosen.filter((file) => file && statSync(file).isFile())
+      return files.length ? notes().addFiles(folder, files) : []
+    },
+    'pdfs:annotations': (path: string) => pdfs().list(path),
+    'pdfs:addAnnotation': (path: string, input: PdfAnnotationInput) => pdfs().add(path, input),
+    'pdfs:updateAnnotation': (path: string, id: string, patch: PdfAnnotationPatch) => pdfs().update(path, id, patch),
+    'pdfs:deleteAnnotation': (path: string, id: string) => pdfs().delete(path, id),
+    'pdfs:search': (query: string) => pdfs().search(query)
   }
 }

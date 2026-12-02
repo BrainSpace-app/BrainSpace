@@ -1,21 +1,41 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CircleHelpIcon, Folder as FolderIcon, NetworkIcon, SquareDashedMousePointer, Star } from 'lucide-react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, HouseIcon, NetworkIcon, Presentation, SearchIcon, SettingsIcon, SquareDashedMousePointer, Star } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
-import { noteName, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
+import { isWithin, noteName, parentPath, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
+import type { PdfMatch } from '../../../shared/pdfs'
+import type { OpenPane } from '../splitView'
 import { displayPath, totals } from '../decks'
+import {
+  extractDroppedItems,
+  FAVORITE_TYPE,
+  getActiveCarried,
+  hasCarried,
+  hasExternalFiles,
+  hasFavoriteDrag,
+  isDragOutside,
+  readCarried,
+  setActiveCarried,
+  type CarriedItem
+} from '../dragItem'
+import { useRun } from '../hooks'
+import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { keys } from '../platform'
 import { PluginNavSection } from '../plugins/slots'
+import { copyDroppedFiles } from '../sidebarDrop'
 import { errorMessage, previewText, type Notify } from '../util'
 import { ContentTree } from './ContentTree'
+import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { CreateButtons } from './CreateButtons'
 import { QueueCounts } from './CountChips'
-import { GearIcon, HomeIcon, Logo, NoteIcon, SearchIcon } from './Icons'
+import { Logo } from './Icons'
 import { SpaceIcon } from './SpaceIcon'
+import styles from '../css/Sidebar.module.css'
 import { DeckIcon } from './ui'
 
 const FOLDER_RESULTS = 8
 const CARD_RESULTS = 12
 const NOTE_RESULTS = 8
+const PDF_RESULTS = 8
 
 const foldersIn = (entries: readonly NoteEntry[]): NoteFolder[] =>
   entries.flatMap((entry) => (entry.kind === 'folder' ? [entry, ...foldersIn(entry.children)] : []))
@@ -36,12 +56,17 @@ export function Sidebar({
   onShareDeck,
   activeNote,
   onOpenNote,
+  activePdf = null,
+  onOpenPdf,
+  onOpenBeside,
   activeFolder,
   onOpenFolder,
   spaceFolders,
   onDeleteSpace,
   onUnspace,
   favoriteSpaces = [],
+  onReorderFavorites,
+  onFavoriteSpace,
   onStudyDeck,
   onStudyFolder,
   onGraphFolder,
@@ -78,6 +103,10 @@ export function Sidebar({
   onShareDeck: (deck: DeckInfo) => void
   activeNote: string | null
   onOpenNote: (path: string, line?: number) => void
+  activePdf?: string | null
+  onOpenPdf?: (path: string, page?: number, annotationId?: string | null) => void
+  /** Opens a note or PDF in the split view, next to the page that is open. */
+  onOpenBeside?: (pane: OpenPane) => void
   /** The folder whose page is open. */
   activeFolder: string | null
   onOpenFolder: (path: string) => void
@@ -92,6 +121,10 @@ export function Sidebar({
   onCreateSpace?: (path: string) => void
   /** The spaces kept at the top. */
   favoriteSpaces?: readonly string[]
+  /** Saves a new order for the favorite spaces. */
+  onReorderFavorites?: (next: string[]) => void
+  /** Adds or removes a space from favorites. */
+  onFavoriteSpace?: (path: string, on: boolean) => void
   /** Whether the page of all spaces is open. */
   spacesOpen?: boolean
   onSpaces?: () => void
@@ -114,12 +147,132 @@ export function Sidebar({
   const [query, setQuery] = useState('')
   const [cards, setCards] = useState<CardRecord[]>([])
   const [notes, setNotes] = useState<NoteMatch[]>([])
+  const [pdfs, setPdfs] = useState<PdfMatch[]>([])
   const [folders, setFolders] = useState<NoteFolder[]>([])
   const searchInput = useRef<HTMLInputElement>(null)
   const [deckClicks, setDeckClicks] = useState(0)
   const [noteClicks, setNoteClicks] = useState(0)
   const [folderClicks, setFolderClicks] = useState(0)
   const [spaceClicks, setSpaceClicks] = useState(0)
+  const [draggedFav, setDraggedFav] = useState<string | null>(null)
+  const [favDrop, setFavDrop] = useState<{ path: string; kind: 'into' | 'before' | 'after' } | null>(null)
+  const [favHeaderDrop, setFavHeaderDrop] = useState(false)
+  const [allDecksDrop, setAllDecksDrop] = useState(false)
+  const [copyTarget, setCopyTarget] = useState('Contents')
+  const { copying, start: startCopy } = useCopyProgress()
+  const run = useRun(notify)
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const clear = (): void => {
+      setDraggedFav(null)
+      setFavDrop(null)
+      setFavHeaderDrop(false)
+      setAllDecksDrop(false)
+    }
+    const scheduleClear = (): void => {
+      clearTimeout(timer)
+      timer = setTimeout(clear, 0)
+    }
+    window.addEventListener('dragend', clear, true)
+    window.addEventListener('drop', scheduleClear, true)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('dragend', clear, true)
+      window.removeEventListener('drop', scheduleClear, true)
+    }
+  }, [])
+
+  const canMoveIntoFavorite = (item: CarriedItem, targetFolder: string): boolean => {
+    if (item.kind === 'image') return false
+    if (item.kind === 'deck') {
+      const deck = decks.find((d) => d.id === item.id)
+      return !deck || deck.parentId !== null || (deck.folderPath ?? '') !== targetFolder
+    }
+    if (parentPath(item.path) === targetFolder) return false
+    return !(item.kind === 'folder' && isWithin(targetFolder, item.path))
+  }
+
+  const moveItemIntoFavorite = (item: CarriedItem, targetFolder: string): void => {
+    if (!canMoveIntoFavorite(item, targetFolder)) return
+    if (item.kind === 'deck') {
+      const deck = decks.find((d) => d.id === item.id)
+      const prevParentId = deck?.parentId ?? null
+      const prevFolder = deck?.folderPath ?? null
+      return void run(async () => {
+        await window.api.moveDeckToFolder(item.id, targetFolder)
+        await reload()
+        notesChanged()
+        notify(`Moved “${deck?.name ?? 'deck'}” into “${noteName(targetFolder.split('/').at(-1)!)}”`, 'ok', async () => {
+          if (prevParentId !== null) await window.api.moveDeck(item.id, prevParentId)
+          else await window.api.moveDeckToFolder(item.id, prevFolder)
+          await reload()
+          notesChanged()
+        })
+      })
+    }
+    if (item.kind === 'image') return
+    const prevFolder = parentPath(item.path)
+    const itemName = item.path.split('/').at(-1)?.replace(/\.md$/i, '') ?? item.path
+    void run(async () => {
+      await saveOpenNote()
+      const to = await window.api.moveNote(item.path, targetFolder)
+      await reload()
+      notesChanged()
+      if (to !== item.path) onNoteMoved(item.path, to)
+      await rereadOpenNote()
+      notify(`Moved “${itemName}” into “${noteName(targetFolder.split('/').at(-1)!)}”`, 'ok', async () => {
+        await saveOpenNote()
+        const back = await window.api.moveNote(to, prevFolder)
+        await reload()
+        notesChanged()
+        if (back !== to) onNoteMoved(to, back)
+        await rereadOpenNote()
+      })
+    })
+  }
+
+  const dropOnFavorite = (e: DragEvent, targetPath: string): void => {
+    const favSource = draggedFav ?? e.dataTransfer.getData(FAVORITE_TYPE)
+    if (favSource && onReorderFavorites && favSource !== targetPath && favoriteSpaces.includes(favSource)) {
+      e.preventDefault()
+      e.stopPropagation()
+      const position = favDrop?.path === targetPath && favDrop.kind === 'after' ? 'after' : 'before'
+      const without = favoriteSpaces.filter((p) => p !== favSource)
+      const at = without.indexOf(targetPath)
+      if (at >= 0) {
+        without.splice(position === 'after' ? at + 1 : at, 0, favSource)
+        onReorderFavorites(without)
+      }
+      setDraggedFav(null)
+      setFavDrop(null)
+      return
+    }
+    const carried = readCarried(e.dataTransfer)
+    if (carried) {
+      e.preventDefault()
+      e.stopPropagation()
+      setFavDrop(null)
+      setActiveCarried(null)
+      moveItemIntoFavorite(carried, targetPath)
+      return
+    }
+    if (hasExternalFiles(e.dataTransfer)) {
+      const dropped = extractDroppedItems(e.dataTransfer)
+      e.preventDefault()
+      e.stopPropagation()
+      setFavDrop(null)
+      if (!dropped.length) return
+      setCopyTarget(`“${noteName(targetPath.split('/').at(-1)!)}”`)
+      void copyDroppedFiles(dropped, targetPath, {
+        copy: { start: startCopy },
+        notify,
+        onRemoved: (removed) => {
+          for (const path of removed) onNoteMoved(path, null)
+        }
+      })
+    }
+  }
 
   useEffect(() => {
     if (!searchRequest) return
@@ -130,6 +283,7 @@ export function Sidebar({
   useEffect(() => {
     if (!query.trim()) {
       setNotes([])
+      setPdfs([])
       setFolders([])
       return setCards([])
     }
@@ -139,6 +293,7 @@ export function Sidebar({
         .then(setCards)
         .catch((e) => notify(errorMessage(e), 'error'))
       window.api.searchNotes(query).then(setNotes, () => setNotes([]))
+      window.api.searchPdfs(query).then(setPdfs, () => setPdfs([]))
       window.api.noteTree().then((tree) => setFolders(foldersIn(tree)), () => setFolders([]))
     }, 150)
     return () => clearTimeout(timer)
@@ -152,7 +307,7 @@ export function Sidebar({
   const all = totals(decks)
 
   return (
-    <aside className="sidebar">
+    <aside className="app-sidebar">
       {resizer}
       <div className="brand">
         <Logo />
@@ -160,7 +315,7 @@ export function Sidebar({
       </div>
 
       <label className="search">
-        <SearchIcon />
+        <SearchIcon size={18} />
         <input
           ref={searchInput}
           type="search"
@@ -250,11 +405,31 @@ export function Sidebar({
               }}
             >
               <span className="tree-icon">
-                <NoteIcon />
+                <FileTextIcon size={18} />
               </span>
               <span className="result-text">
                 <span>{n.name}</span>
                 {n.snippet && <span className="muted small">{n.snippet}</span>}
+              </span>
+            </button>
+          ))}
+          {pdfs.length > 0 && <div className="tree-label">PDFs</div>}
+          {pdfs.slice(0, PDF_RESULTS).map((p) => (
+            <button
+              key={`${p.path}:${p.annotationId ?? ''}`}
+              className="result"
+              title={p.path}
+              onClick={() => {
+                onOpenPdf?.(p.path, p.page ?? undefined, p.annotationId)
+                setQuery('')
+              }}
+            >
+              <span className="tree-icon">
+                <Presentation size={15} />
+              </span>
+              <span className="result-text">
+                <span>{p.name}</span>
+                {p.snippet && <span className="muted small">{p.snippet}</span>}
               </span>
             </button>
           ))}
@@ -278,9 +453,47 @@ export function Sidebar({
         </div>
       ) : (
         <nav className="tree">
-          <button className={`tree-row home ${activeId === null ? 'active' : ''}`} onClick={() => onOpen(null)}>
+          <button
+            className={`tree-row home ${activeId === null ? 'active' : ''} ${allDecksDrop ? styles.favoriteDropInto : ''}`}
+            onClick={() => onOpen(null)}
+            onDragOver={(e) => {
+              const active = getActiveCarried()
+              if (active?.kind !== 'deck') return
+              const deck = decks.find((d) => d.id === active.id)
+              if (deck && deck.parentId === null && !deck.folderPath) return
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              if (!allDecksDrop) setAllDecksDrop(true)
+            }}
+            onDragLeave={(e) => {
+              if (isDragOutside(e)) setAllDecksDrop(false)
+            }}
+            onDrop={(e) => {
+              setAllDecksDrop(false)
+              const carried = readCarried(e.dataTransfer)
+              if (carried?.kind !== 'deck') return
+              const deck = decks.find((d) => d.id === carried.id)
+              if (deck && deck.parentId === null && !deck.folderPath) return
+              e.preventDefault()
+              e.stopPropagation()
+              setActiveCarried(null)
+              const prevParentId = deck?.parentId ?? null
+              const prevFolder = deck?.folderPath ?? null
+              void run(async () => {
+                await window.api.moveDeckToFolder(carried.id, null)
+                await reload()
+                notesChanged()
+                notify(`Moved “${deck?.name ?? 'deck'}” to the top level`, 'ok', async () => {
+                  if (prevParentId !== null) await window.api.moveDeck(carried.id, prevParentId)
+                  else await window.api.moveDeckToFolder(carried.id, prevFolder)
+                  await reload()
+                  notesChanged()
+                })
+              })
+            }}
+          >
             <span className="tree-icon">
-              <HomeIcon />
+              <HouseIcon size={18} />
             </span>
             <span className="tree-name">All decks</span>
             <QueueCounts counts={all.counts} />
@@ -299,17 +512,103 @@ export function Sidebar({
           </button>
           {favoriteSpaces.length > 0 && (
             <div role="group" aria-label="Favorites">
-              <div className="tree-label">
+              <div
+                className={`tree-label ${favHeaderDrop ? styles.favoritesHeaderDrop : ''}`}
+                onDragOver={(e) => {
+                  if (!onFavoriteSpace || draggedFav || hasFavoriteDrag(e.dataTransfer)) return
+                  const active = getActiveCarried()
+                  if (active) {
+                    if (active.kind !== 'folder' || !spaceFolders?.has(active.path) || favoriteSpaces.includes(active.path)) return
+                  } else if (!hasCarried(e.dataTransfer)) {
+                    return
+                  }
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'copy'
+                  if (!favHeaderDrop) setFavHeaderDrop(true)
+                }}
+                onDragLeave={(e) => {
+                  if (isDragOutside(e)) setFavHeaderDrop(false)
+                }}
+                onDrop={(e) => {
+                  setFavHeaderDrop(false)
+                  if (!onFavoriteSpace || draggedFav || hasFavoriteDrag(e.dataTransfer)) return
+                  const carried = readCarried(e.dataTransfer)
+                  setActiveCarried(null)
+                  if (carried?.kind === 'folder' && spaceFolders?.has(carried.path)) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    onFavoriteSpace(carried.path, true)
+                    notify(`Pinned “${noteName(carried.path.split('/').at(-1)!)}” to Favorites`)
+                  }
+                }}
+              >
                 <Star size={12} /> Favorites
               </div>
-              {favoriteSpaces.map((path) => (
-                <button key={path} className={`tree-row ${activeFolder === path ? 'active' : ''}`} title={path} onClick={() => onOpenFolder(path)}>
-                  <span className="tree-icon">
-                    <SpaceIcon path={path} size={16} />
-                  </span>
-                  <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
-                </button>
-              ))}
+              {favoriteSpaces.map((path) => {
+                const dropState = favDrop?.path === path ? favDrop.kind : null
+                return (
+                  <button
+                    key={path}
+                    className={[
+                      'tree-row',
+                      activeFolder === path ? 'active' : '',
+                      draggedFav === path ? styles.favoriteDragging : '',
+                      dropState === 'into' ? styles.favoriteDropInto : '',
+                      dropState === 'before' ? styles.favoriteBefore : '',
+                      dropState === 'after' ? styles.favoriteAfter : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    title={path}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move'
+                      e.dataTransfer.setData(FAVORITE_TYPE, path)
+                      e.dataTransfer.setData('text/plain', noteName(path.split('/').at(-1) ?? path))
+                      setDraggedFav(path)
+                    }}
+                    onDragOver={(e) => {
+                      const isFav = draggedFav !== null || hasFavoriteDrag(e.dataTransfer)
+                      if (isFav && onReorderFavorites) {
+                        if (draggedFav === path) return
+                        e.preventDefault()
+                        e.dataTransfer.dropEffect = 'move'
+                        const box = e.currentTarget.getBoundingClientRect()
+                        const kind = e.clientY < box.top + box.height / 2 ? 'before' : 'after'
+                        if (favDrop?.path !== path || favDrop.kind !== kind) setFavDrop({ path, kind })
+                        return
+                      }
+                      const isFiles = hasExternalFiles(e.dataTransfer)
+                      if (!isFiles) {
+                        const active = getActiveCarried()
+                        if (active) {
+                          if (!canMoveIntoFavorite(active, path)) return
+                        } else if (!hasCarried(e.dataTransfer)) {
+                          return
+                        }
+                      }
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = isFiles ? 'copy' : 'move'
+                      if (favDrop?.path !== path || favDrop.kind !== 'into') setFavDrop({ path, kind: 'into' })
+                    }}
+                    onDragLeave={(e) => {
+                      if (isDragOutside(e)) setFavDrop((cur) => (cur?.path === path ? null : cur))
+                    }}
+                    onDrop={(e) => dropOnFavorite(e, path)}
+                    onClick={() => onOpenFolder(path)}
+                  >
+                    <span className="tree-icon">
+                      <SpaceIcon path={path} size={16} />
+                    </span>
+                    <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {copying && (
+            <div className={styles.copyWrap}>
+              <CopyProgress copying={copying} into={copyTarget} />
             </div>
           )}
 
@@ -317,8 +616,11 @@ export function Sidebar({
             decks={decks}
             activeDeckId={activeId}
             activeNote={activeNote}
+            activePdf={activePdf}
             onOpenDeck={onOpen}
             onOpenNote={onOpenNote}
+            onOpenPdf={onOpenPdf}
+            onOpenBeside={onOpenBeside}
             activeFolder={activeFolder}
             onOpenFolder={onOpenFolder}
             spaceFolders={spaceFolders}
@@ -357,7 +659,7 @@ export function Sidebar({
       <div className="sidebar-foot">
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
           <span className="tree-icon">
-            <GearIcon />
+            <SettingsIcon size={18} />
           </span>
           <span className="tree-name">Settings</span>
         </button>

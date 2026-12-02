@@ -24,11 +24,15 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
+import { isPdfPath } from '../../../shared/pdfs'
 import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
+import { cappedCounts, dueIn } from '../../../shared/folderLimits'
+import { useFolderRooms } from '../folderRooms'
 import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
 import { useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
+import { CARRY_TYPE, setActiveCarried } from '../dragItem'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
 import { DEFAULT_UNDO_SHORTCUT, acceleratorLabel } from '../../../shared/shortcuts'
@@ -58,11 +62,12 @@ import {
   type SpaceModuleKind,
   type SpacePattern
 } from '../../../shared/spaces'
-import { PluginBlock, usePluginBlocks } from '../plugins/slots'
+import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
 import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
 import { CardList } from './Cards'
+import { BookmarkFilter } from './Bookmark'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
 import { FieldInput } from './FieldInput'
@@ -158,6 +163,7 @@ function DeckCards({ deck, decks, version, notify, onChanged }: { deck: DeckInfo
   return (
     <div className={styles.deckCards}>
       <div className={styles.deckCardsHead}>
+        <BookmarkFilter query={query} onChange={setQuery} />
         <Input type="search" value={query} placeholder="Filter front, back or tags" aria-label={`Search the cards of ${deck.name}`} onChange={(e) => setQuery(e.target.value)} />
         <span className="muted small">{query ? `${count.count}${count.more ? '+' : ''} of ${deck.total}` : plural(deck.total, 'card')}</span>
       </div>
@@ -280,6 +286,7 @@ export function SpaceView({
   onOpenDeck,
   onStudy,
   onOpenNote,
+  onOpenPdf,
   onOpenFolder
 }: {
   folder: string
@@ -325,6 +332,7 @@ export function SpaceView({
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
+  onOpenPdf?: (path: string) => void
   onOpenFolder: (path: string) => void
 }) {
   const [editing, setEditing] = useState(false)
@@ -339,8 +347,9 @@ export function SpaceView({
   )
   const openDecks = new Set(openDeckList)
   const toggleDeck = (id: number): void => setOpenDecks((now) => (now.includes(id) ? now.filter((d) => d !== id) : [...now, id]))
+  const rooms = useFolderRooms()
   const allDecks = decksBelow(nodes)
-  const due = allDecks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+  const due = dueIn(cappedCounts(allDecks, rooms))
   const cards = allDecks.reduce((n, d) => n + d.total, 0)
   const [dragged, setDragged] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
@@ -513,16 +522,20 @@ export function SpaceView({
   // --- moving what is in the space: drag a deck, note, file or folder onto a folder to put it there, or onto
   // another deck, note or file to put both into a new folder, as apps on a phone
 
-  const CARRY = 'application/x-brainspace-item'
+  const CARRY = CARRY_TYPE
   const [over, setOver] = useState<string | null>(null)
   /** The module being carried, drawn faded where it was. */
   const [lifted, setLifted] = useState<string | null>(null)
   const carrying = (e: DragEvent): boolean => [...e.dataTransfer.types].includes(CARRY)
   const carry = (item: Carried) => ({
     draggable: true,
-    onDragEnd: (): void => setLifted(null),
+    onDragEnd: (): void => {
+      setLifted(null)
+      setActiveCarried(null)
+    },
     onDragStart: (e: DragEvent<HTMLElement>): void => {
       e.stopPropagation()
+      setActiveCarried(item)
       e.dataTransfer.effectAllowed = 'copyMove'
       e.dataTransfer.setData(CARRY, JSON.stringify(item))
       // the whole module, not just its body, hangs under the pointer
@@ -787,9 +800,9 @@ export function SpaceView({
 
   /** A button to study a deck or a folder's decks, when something is due. */
   const studyButton = (n: ContentNode, size: 'icon-xs' | 'icon-sm' = 'icon-xs'): ReactNode => {
-    if (n.kind === 'note') return <span />
+    if (n.kind !== 'deck' && n.kind !== 'folder') return <span />
     const list = n.kind === 'deck' ? [n.deck] : decksBelow(n.children)
-    const due = list.reduce((sum, d) => sum + d.counts.new + d.counts.learning + d.counts.review, 0)
+    const due = n.kind === 'deck' ? dueIn(n.deck.counts) : dueIn(cappedCounts(list, rooms))
     if (!due) return <span />
     const label = `Study ${n.kind === 'deck' ? n.deck.name : n.entry.name} (${due})`
     return (
@@ -1019,7 +1032,7 @@ export function SpaceView({
   const folderList = (list: readonly ContentNode[], inPath: string): ReactNode => (
     <>
               {list.filter((n) => n.kind === 'deck' || !isLeaving(n.entry.path)).map((n) =>
-                n.kind === 'note' ? (
+                n.kind === 'pdf' || n.kind === 'file' ? null : n.kind === 'note' ? (
                   <li key={n.entry.path}>
                     <div
                       className={`${styles.folderRow} ${over === `on:${n.entry.path}` ? styles.over : ''}`}
@@ -1115,9 +1128,9 @@ export function SpaceView({
                         variant="ghost"
                         size="sm"
                         className={styles.folderDeck}
-                        title={`${nameOf(path)}: double-click to open`}
-                        onClick={() => isPicture(path) && setViewing(path)}
-                        onDoubleClick={() => opener.open(path)}
+                        title={isPdfPath(path) && onOpenPdf ? `${nameOf(path)}: click to open PDF` : `${nameOf(path)}: double-click to open`}
+                        onClick={() => (isPicture(path) ? setViewing(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : undefined)}
+                        onDoubleClick={() => (isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))}
                       >
                         <FileIcon path={path} className={styles.rowFileIcon} /> <span>{path.split('/').at(-1)}</span>
                       </Button>
@@ -1177,8 +1190,9 @@ export function SpaceView({
       (saved) => saved && notify(`Saved a copy of “${nameOf(path)}” in “${saved.split(/[/\\]/).at(-2) ?? ''}”`),
       (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
     )
+  const openFile = (path: string): void => (isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))
   const fileMenu = (path: string): MenuItem[] => [
-    ['Open', () => opener.open(path)],
+    ['Open', () => openFile(path)],
     openWithItem(path, false),
     ['Show in folder', () => void window.api.revealNote(path)],
     ['Save a copy…', () => saveCopy(path)],
@@ -1327,10 +1341,10 @@ export function SpaceView({
             className={styles.file}
             role="button"
             tabIndex={0}
-            title={`${m.path.split('/').at(-1)}: double-click to open`}
-            onClick={() => isPicture(m.path) && setViewing(m.path)}
-            onDoubleClick={() => opener.open(m.path)}
-            onKeyDown={(e) => e.key === 'Enter' && opener.open(m.path)}
+            title={isPdfPath(m.path) && onOpenPdf ? `${m.path.split('/').at(-1)}: click to open PDF` : `${m.path.split('/').at(-1)}: double-click to open`}
+            onClick={() => (isPicture(m.path) ? setViewing(m.path) : isPdfPath(m.path) && onOpenPdf ? onOpenPdf(m.path) : undefined)}
+            onDoubleClick={() => openFile(m.path)}
+            onKeyDown={(e) => e.key === 'Enter' && openFile(m.path)}
             onContextMenu={(e) => {
               notePoint(e)
               context.show(e, fileMenu(m.path))
@@ -1366,7 +1380,12 @@ export function SpaceView({
       case 'todo':
         return <TodoList module={m} editing={editing} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
       case 'stats':
-        return <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+        return (
+          <>
+            <FolderStats nodes={nodes} celebrate={defaults.playful} bare onForget={() => setForgetting({ decks: allDecks, what: name })} />
+            <PluginStatsBlocks deckIds={allDecks.map((d) => d.id)} version={version} notify={notify} />
+          </>
+        )
       case 'tiles':
         return <StatTiles nodes={nodes} />
       case 'counts':
@@ -1376,7 +1395,7 @@ export function SpaceView({
       case 'study':
       case 'forget': {
         const list = decksOfGroup(group, nodes, decks)
-        const due = list.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+        const due = dueIn(cappedCounts(list, rooms))
         const started = list.reduce((n, d) => n + d.total - d.progress.new, 0)
         return m.kind === 'study' ? (
           <Button disabled={due === 0} onClick={() => onStudyAll(list.map((d) => d.id))} title={`Study the cards due in the decks of ${group.title || 'this group'}`}>
@@ -1402,6 +1421,7 @@ export function SpaceView({
   return (
     <div
       className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
+      data-takes-drops
       onContextMenu={(e) => {
         if (editing || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
         notePoint(e)

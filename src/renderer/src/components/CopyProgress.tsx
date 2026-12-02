@@ -55,13 +55,13 @@ export function useCopyProgress() {
   }
 }
 
-export function CopyProgress({ copying }: { copying: Copying }) {
+export function CopyProgress({ copying, into = 'the space' }: { copying: Copying; into?: string }) {
   const percent = copying.total ? Math.round((copying.done / copying.total) * 100) : 0
   return (
     <div className={styles.copy} role="status" aria-live="polite">
       <div className={styles.line}>
         <Spinner />
-        <span className={styles.label}>Copying {copying.label} into the space</span>
+        <span className={styles.label}>Copying {copying.label} into {into}</span>
         <span className="muted small">{copying.total > 1 ? `${copying.done.toLocaleString()} of ${copying.total.toLocaleString()} files` : ''}</span>
       </div>
       <Progress value={percent} aria-label={`Copying ${copying.label}`} />

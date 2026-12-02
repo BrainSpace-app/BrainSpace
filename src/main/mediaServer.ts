@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, fstatSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname } from 'node:path'
-import type { Readable } from 'node:stream'
+import { pipeline, type Readable } from 'node:stream'
 import type { MediaStore } from './media'
 
 // Card images are files in the media folder. The window loads them from this small server on 127.0.0.1,
@@ -82,10 +82,17 @@ async function uploadToPlugin(req: IncomingMessage, res: ServerResponse, plugins
   }
 }
 
+/** The headers go out only once the file is open, so that a file that cannot be read is a 404, not a crash. */
 function sendFile(res: ServerResponse, file: string | null, types: Record<string, string>, cache: string): void {
-  if (!file || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end()
-  res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache })
-  createReadStream(file).pipe(res)
+  if (file === null) return void res.writeHead(404).end()
+  const stream = createReadStream(file)
+  stream.once('open', (fd) => {
+    const stat = fstatSync(fd)
+    if (!stat.isFile()) return void stream.destroy(new Error('not a file'))
+    res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': stat.size, 'Cache-Control': cache })
+    pipeline(stream, res, () => {})
+  })
+  stream.once('error', () => (res.headersSent ? res.destroy() : res.writeHead(404).end()))
 }
 
 /** The plug-in routes after the token: plugin/<id>/ui/<file…>, plugin/<id>/upload, plugin/<id>/files/<name>. */
@@ -146,20 +153,22 @@ export function startMediaServer(media: MediaStore, noteFile?: (path: string) =>
     if (first === token && rest[0] === 'plugin' && rest.length >= 3) return pluginRoute(req, res, rest, plugins)
     if (first === token && rest.length === 1 && rest[0] === 'notes-upload') return uploadNote(req, res, noteUpload)
     let file: string | null = null
+    let types = TYPES
     try {
       if (first === token && rest.length === 1) file = media.path(decodeURIComponent(rest[0]))
       // only the images of the notes folder, never the notes themselves
       if (first === token && rest.length >= 2 && rest[0] === 'notes' && noteFile && TYPES[extname(rest.at(-1)!).toLowerCase()])
         file = noteFile(rest.slice(1).map(decodeURIComponent).join('/'))
+      // PDFs inside the notes / spaces folder, for the built-in PDF viewer
+      if (first === token && rest.length >= 2 && rest[0] === 'pdfs' && noteFile && extname(rest.at(-1)!).toLowerCase() === '.pdf') {
+        file = noteFile(rest.slice(1).map(decodeURIComponent).join('/'))
+        types = { '.pdf': 'application/pdf' }
+      }
     } catch {
       // malformed escape sequence, or a path outside the notes folder
     }
-    if (req.method !== 'GET' || !file || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end()
-    res.writeHead(200, {
-      'Content-Type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'Cache-Control': 'private, max-age=3600'
-    })
-    createReadStream(file).pipe(res)
+    if (req.method !== 'GET') return void res.writeHead(404).end()
+    sendFile(res, file, types, 'private, max-age=3600')
   })
   return new Promise((resolve, reject) => {
     server.once('error', reject)

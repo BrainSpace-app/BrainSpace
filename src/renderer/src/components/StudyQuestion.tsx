@@ -5,7 +5,7 @@ import styles from '../css/CardTypes.module.css'
 import { CardContent } from './CardContent'
 import { CardTypeIcon } from './CardTypeIcon'
 
-type Shown = Exclude<Presentation, { type: 'basic' }>
+type Shown = Exclude<Presentation, { type: 'basic' | 'plugin' }>
 
 /** What checking said: the verdict (null: for the learner to judge), and Claude's explanation, if any. */
 export interface CheckResult {

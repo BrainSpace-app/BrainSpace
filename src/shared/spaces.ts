@@ -201,23 +201,35 @@ export function unsorted(space: Space, children: readonly ContentNode[], files: 
   const has = (test: (m: SpaceModule) => boolean): boolean => shown.some(test)
   const showsPath = (path: string): boolean => has((m) => 'path' in m && m.path === path)
   const content = children.flatMap((n): SpaceModuleKind[] => {
+    if (n.kind === 'pdf' || n.kind === 'file') return []
     if (n.kind === 'deck') return has((m) => m.kind === 'deck' && m.deckId === n.deck.id) ? [] : [{ kind: 'deck', deckId: n.deck.id }]
     return showsPath(n.entry.path) ? [] : [{ kind: n.kind, path: n.entry.path }]
   })
   return [...content, ...files.filter((path) => !showsPath(path)).map((path): SpaceModuleKind => ({ kind: 'file', path }))]
 }
 
-/** A first space for a folder: an overview with its statistics, then its decks, folders and notes, each in a group. */
+/** A first space for a folder: an overview with its statistics, then its decks, folders, notes and PDFs, each in a group. */
 export function generateSpace(children: readonly ContentNode[], defaults: SpaceDefaults): Space {
   const of = (kind: ContentNode['kind']): SpaceModule[] =>
     children.flatMap((n): SpaceModule[] =>
-      n.kind !== kind ? [] : [newModule(n.kind === 'deck' ? { kind: 'deck', deckId: n.deck.id } : { kind: n.kind, path: n.entry.path })]
+      n.kind !== kind
+        ? []
+        : [
+            newModule(
+              n.kind === 'deck'
+                ? { kind: 'deck', deckId: n.deck.id }
+                : n.kind === 'pdf'
+                  ? { kind: 'file', path: n.entry.path }
+                  : { kind: n.kind, path: n.entry.path }
+            )
+          ]
     )
   const groups = [
     newGroup('Overview', [newModule({ kind: 'stats' })]),
     newGroup('Decks', of('deck')),
     newGroup('Folders', of('folder')),
-    newGroup('Notes', of('note'))
+    newGroup('Notes', of('note')),
+    newGroup('PDFs', of('pdf'))
   ].filter((g) => g.modules.length > 0)
   return { color: defaults.color, pattern: defaults.pattern, groups }
 }
@@ -225,15 +237,16 @@ export function generateSpace(children: readonly ContentNode[], defaults: SpaceD
 /** Moves a module before or after another one, or to the end of a group, also into another group. */
 export function moveModule(space: Space, id: string, to: { group: string; before?: string; after?: string }): Space {
   const moving = space.groups.flatMap((g) => g.modules).find((m) => m.id === id)
-  if (!moving) return space
+  const target = to.before ?? to.after
+  if (!moving || target === id || !space.groups.some((g) => g.id === to.group)) return space
   const groups = space.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== id) }))
   return {
     ...space,
     groups: groups.map((g) => {
       if (g.id !== to.group) return g
-      const target = to.before ?? to.after
-      const at = target ? g.modules.findIndex((m) => m.id === target) + (to.after ? 1 : 0) : g.modules.length
-      return { ...g, modules: [...g.modules.slice(0, Math.max(at, 0)), moving, ...g.modules.slice(Math.max(at, 0))] }
+      const found = target ? g.modules.findIndex((m) => m.id === target) : -1
+      const at = found === -1 ? g.modules.length : found + (to.after ? 1 : 0)
+      return { ...g, modules: [...g.modules.slice(0, at), moving, ...g.modules.slice(at)] }
     })
   }
 }

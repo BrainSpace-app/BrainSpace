@@ -111,6 +111,18 @@ describe('folders', () => {
     })
   })
 
+  it('counts what is left to study within the room the folders’ daily limits leave', () => {
+    const counted = decks.map((d) => ({
+      ...d,
+      folderPath: d.id <= 2 ? 'Chemistry' : null,
+      counts: { new: d.id * 2, learning: 1, review: 2 }
+    }))
+    const folder = findFolderNode(contentTree(counted, notes), 'Chemistry')!
+    expect(folderStats(folder.children).counts).toEqual({ new: 6, learning: 2, review: 4 })
+    expect(folderStats(folder.children, { Chemistry: { new: 3, review: 5 } }).counts).toEqual({ new: 1, learning: 2, review: 4 })
+    expect(folderStats(folder.children, { Elsewhere: { new: 0, review: 0 } }).counts).toEqual({ new: 6, learning: 2, review: 4 })
+  })
+
   it('lists decks, folders and notes in groups, each alphabetically, at every level', () => {
     const many: DeckInfo[] = [deck(1, 'zebra'), deck(2, 'Apple'), deck(3, 'deck 10'), deck(4, 'deck 2'), deck(5, 'sub b', 2), deck(6, 'Sub a', 2)]
     const mixed: NoteEntry[] = [
@@ -134,5 +146,24 @@ describe('folders', () => {
   it('keeps decks visible at the top when their folder is missing', () => {
     const orphaned = decks.map((d) => (d.id === 1 ? { ...d, folderPath: 'Missing/Folder' } : d))
     expect(shape(contentTree(orphaned, notes))).toEqual(shape(contentTree(decks, notes)))
+  })
+
+  it('places other files in their folders and does not duplicate PDFs', () => {
+    const pdfs = [{ kind: 'pdf' as const, path: 'Chemistry/Lecture.pdf', name: 'Lecture' }]
+    const otherFiles = [
+      { path: 'Chemistry/Lecture.pdf', name: 'Lecture.pdf' },
+      { path: 'Chemistry/Diagram.png', name: 'Diagram.png' },
+      { path: 'Syllabus.pptx', name: 'Syllabus.pptx' }
+    ]
+    const tree = contentTree(decks, notes, pdfs, otherFiles)
+    const chem = findFolderNode(tree, 'Chemistry')!
+    expect(chem.children.map((n) => `${n.kind}:${n.kind === 'deck' ? n.deck.name : n.entry.name}`)).toEqual([
+      'folder:Week 1',
+      'note:Cheat sheet',
+      'pdf:Lecture',
+      'file:Diagram.png'
+    ])
+    expect(tree.at(-1)).toEqual({ kind: 'file', entry: { kind: 'file', path: 'Syllabus.pptx', name: 'Syllabus.pptx' } })
+    expect(countContent(chem.children)).toEqual({ decks: 0, notes: 2, folders: 1, pdfs: 1, files: 1 })
   })
 })

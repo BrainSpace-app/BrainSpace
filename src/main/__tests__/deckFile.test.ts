@@ -123,6 +123,19 @@ describe('deck files', () => {
     expect(receiver.service.heatmap(withProgress.deckId).days.length).toBeGreaterThan(0)
   })
 
+  it('leave out the bookmarks, with or without progress', async () => {
+    const { top } = biology()
+    const [card] = cardsOf(sharer, top)
+    sharer.service.setBookmarked([card.id], true)
+    sharer.service.answer(card.id, 3)
+    for (const progress of [false, true]) {
+      const file = exportDeck(sharer, top, progress)
+      const r = await receiver.service.importDeckFile(receiver.media, file, { ...NONE, progress })
+      expect(cardsOf(receiver, r.deckId).some((c) => c.bookmarked)).toBe(false)
+    }
+    expect(sharer.service.getCard(card.id).bookmarked).toBe(true)
+  })
+
   it('never replace progress the receiver has', async () => {
     const { top } = biology()
     const file = exportDeck(sharer, top)
@@ -192,6 +205,15 @@ describe('deck files', () => {
     expect(local('Edited by both').back).toBe('sharer')
     expect(local('Dropped')).toBeUndefined()
     expect(planImport(receiver.store, receiver.media, update)).toMatchObject({ cards: { add: 0, update: 0, unchanged: 5 }, removed: [], conflicts: [] })
+  })
+
+  it('leaves out only the card type this version cannot read, not all of the card\'s', () => {
+    const top = sharer.service.createDeck('Cells').id
+    const quiz = { type: 'trueFalse' as const, statement: 'Ribosomes make ATP', correct: false }
+    const card = sharer.service.addCard({ deckId: top, front: 'What makes ATP?', back: 'Mitochondria', tags: '', variants: [quiz] })
+    const stored = JSON.stringify([{ type: 'sketch', strokes: [] }, quiz])
+    sharer.store.connection().prepare('UPDATE cards SET variants = ? WHERE id = ?').run(stored, card.id)
+    expect(exportDeck(sharer, top).cards[0].variants).toEqual([quiz])
   })
 
   it('carry card types, and bring changes to them', async () => {
@@ -374,6 +396,20 @@ describe('reading deck files', () => {
     )
     expect(file.decks.map((d) => [d.uid, d.parent])).toEqual([['a', null], ['b', 'a'], ['c', 'a'], ['x', 'a'], ['y', 'a']])
     expect(file.cards[0].deck).toBe('a')
+  })
+
+  it('leaves out decks whose uid could name a path', () => {
+    const { file } = readDeckFile(
+      zip(manifest, {
+        decks: [
+          { uid: '/../../../tmp/pwn', parent: null, name: 'Evil' },
+          { uid: 'fine', parent: null, name: 'Fine' }
+        ],
+        cards: [{ uid: 'c1', deck: '/../../../tmp/pwn', front: 'Q', back: 'A' }]
+      })
+    )
+    expect(file.decks.map((d) => d.uid)).toEqual(['fine'])
+    expect(file.cards[0].deck).toBe('fine')
   })
 
   it('imports a file of every format version', async () => {
