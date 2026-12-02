@@ -1,5 +1,6 @@
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
+import type { GraphScope } from '../../../shared/api'
 import { useLoad } from '../hooks'
 import { plural, type Notify } from '../util'
 import { IconButton } from './ui'
@@ -22,8 +23,10 @@ function formatTime(ms: number): string {
 }
 
 /** A year of study days as a calendar grid (weeks are columns, Monday on top), like Anki's Review Heatmap. */
-export function Heatmap({ deckId, version, notify }: { deckId: number | null; version: number; notify: Notify }) {
-  const data = useLoad(() => window.api.heatmap(deckId), [deckId, version], notify)
+export function Heatmap({ deckId, version, notify }: { deckId: GraphScope; version: number; notify: Notify }) {
+  // a list of decks is the same scope while it lists the same decks
+  const scope = JSON.stringify(deckId)
+  const data = useLoad(() => window.api.heatmap(JSON.parse(scope) as GraphScope), [scope, version], notify)
   const thisYear = new Date().getFullYear()
   const [year, setYear] = useState(thisYear)
 

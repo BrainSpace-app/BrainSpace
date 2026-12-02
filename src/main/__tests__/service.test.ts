@@ -1722,6 +1722,24 @@ describe('subdecks become folders', () => {
   })
 })
 
+describe('the activity of some decks', () => {
+  it('counts only the reviews of the decks asked for, with their subdecks', () => {
+    const a = service.createDeck('A', null).id
+    const sub = service.createDeck('Sub', a).id
+    const b = service.createDeck('B', null).id
+    const inSub = service.addCard({ deckId: sub, front: 'in sub', back: 'x', tags: '' })
+    const inB = service.addCard({ deckId: b, front: 'in b', back: 'x', tags: '' })
+    service.answer(inSub.id, 3)
+    service.answer(inB.id, 3)
+    const days = (scope: Parameters<Service['heatmap']>[0]): number => service.heatmap(scope).days.reduce((n, d) => n + d.count, 0)
+    expect(days(null)).toBe(2)
+    expect(days([a])).toBe(1)
+    expect(days([b])).toBe(1)
+    expect(days([a, b])).toBe(2)
+    expect(days([])).toBe(0)
+  })
+})
+
 describe('the deck list', () => {
   it('counts the cards of a deck with its subdecks by progress, in one pass over the cards', () => {
     const parent = service.createDeck('Parent', null).id
