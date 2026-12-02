@@ -115,11 +115,12 @@ way.
 
 The AppImage can update itself in place with [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) or
 an app manager built on it, such as AppImageLauncher. It finds the latest BrainSpace release on GitHub and downloads
-only the parts of the file that changed. The AppImage keeps its name and place, so your launcher entry
-still works. With AppImageUpdate's command line tool:
+only the parts of the file that changed. The new version is saved next to the old one, under its own name. With
+AppImageUpdate's command line tool, `--overwrite` replaces the old file instead, so a launcher entry that points to it
+keeps working:
 
 ```
-appimageupdatetool BrainSpace-*.AppImage
+appimageupdatetool --overwrite BrainSpace-*.AppImage
 ```
 
 This works for versions newer than 0.3.2, and only for releases: a prerelease (a version such as `1.0.0-beta.1`) is not
