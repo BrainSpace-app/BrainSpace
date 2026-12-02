@@ -1,13 +1,16 @@
-import { FileText, Folder, Presentation, Sparkles } from 'lucide-react'
+import { FileText, Folder, Presentation, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { StudyIcon } from '../components/Icons'
 import { useCallback, useEffect, useState } from 'react'
-import type { DeckInfo } from '../../../shared/api'
+import type { DeckInfo, FolderOptions } from '../../../shared/api'
 import { contentTree, countContent, decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { noteName, type NoteEntry } from '../../../shared/notes'
 import type { PdfFile } from '../../../shared/pdfs'
 import { QueueCounts, QueueCountsHeader } from '../components/CountChips'
 import { FileIcon } from '../components/FileIcon'
 import { FolderStats } from '../components/FolderStats'
+import { FolderLimitsDialog } from '../components/FolderLimitsDialog'
+import { cappedCounts, dueIn } from '../../../shared/folderLimits'
+import { useFolderRooms } from '../folderRooms'
 import { SpaceView } from '../components/SpaceView'
 import { NamedIcon } from '../components/SpaceIcon'
 import { Button } from '../components/shadcn/button'
@@ -24,6 +27,12 @@ import styles from '../css/FolderPage.module.css'
 interface Line {
   node: ContentNode
   depth: number
+}
+
+/** "10 new and 50 reviews a day", for the limits that are set; empty without any. */
+const limitSummary = (limits: FolderOptions | null): string => {
+  const parts = [limits?.newPerDay != null && `${limits.newPerDay} new`, limits?.reviewsPerDay != null && `${limits.reviewsPerDay} reviews`].filter(Boolean)
+  return parts.length ? `${parts.join(' and ')} a day` : ''
 }
 
 const flatten = (nodes: readonly ContentNode[], depth = 0): Line[] =>
@@ -126,6 +135,14 @@ export function FolderPage({
     return onNotesMaybeChanged(reload)
   }, [reload])
 
+  const rooms = useFolderRooms()
+  const [limits, setLimits] = useState<FolderOptions | null>(null)
+  const [editingLimits, setEditingLimits] = useState(false)
+  const loadLimits = useCallback(() => {
+    void window.api.getFolderOptions(path).then(setLimits, () => setLimits(null))
+  }, [path])
+  useEffect(loadLimits, [loadLimits])
+
   const folder = notes && findFolderNode(contentTree(decks, notes, pdfs, otherFiles), path)
   const name = noteName(path.split('/').at(-1) ?? path)
   if (!folder) {
@@ -149,13 +166,14 @@ export function FolderPage({
     counts.notes ? plural(counts.notes, 'note') : '',
     counts.pdfs ? plural(counts.pdfs, 'PDF') : '',
     counts.files ? plural(counts.files, 'file') : '',
-    counts.folders ? plural(counts.folders, 'folder') : ''
+    counts.folders ? plural(counts.folders, 'folder') : '',
+    limitSummary(limits) && `limit ${limitSummary(limits)}`
   ].filter(Boolean)
   const lines = flatten(folder.children)
 
   const showSpace = space !== null
   const below = decksBelow(folder.children)
-  const due = below.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+  const due = dueIn(cappedCounts(below, rooms))
   return (
     <div className="page wide">
       <header className="dash-header">
@@ -165,17 +183,25 @@ export function FolderPage({
           </h1>
           <p className="muted">{summary.length ? summary.join(' · ') : 'Empty'}</p>
         </div>
-        {!showSpace && due > 0 && (
-          <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
-            <StudyIcon /> Study ({due})
-          </Button>
-        )}
-        {!showSpace && spaceDefaults && (
-          <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
-            <Sparkles /> Make it a space
-          </Button>
-        )}
+        <div className="row-actions">
+          {counts.decks > 0 && (
+            <Button variant="outline" onClick={() => setEditingLimits(true)} title="How many new cards and reviews all the decks in here may have each day">
+              <SlidersHorizontal /> Daily limits
+            </Button>
+          )}
+          {!showSpace && due > 0 && (
+            <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
+              <StudyIcon /> Study ({due})
+            </Button>
+          )}
+          {!showSpace && spaceDefaults && (
+            <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
+              <Sparkles /> Make it a space
+            </Button>
+          )}
+        </div>
       </header>
+      {editingLimits && <FolderLimitsDialog path={path} name={name} notify={notify} onClose={() => setEditingLimits(false)} onSaved={loadLimits} />}
       {showSpace && spaceDefaults && (
         <SpaceView
           folder={path}

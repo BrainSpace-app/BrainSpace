@@ -90,6 +90,12 @@ export interface DeckOptions {
   leechAction: 'tag' | 'suspend'
 }
 
+/** The daily limits of a folder or a space: all the decks in it, subfolders too, together. Null: no limit. */
+export interface FolderOptions {
+  newPerDay: number | null
+  reviewsPerDay: number | null
+}
+
 export interface CardView {
   id: number
   front: string
@@ -249,6 +255,8 @@ export interface StudySession {
   nextLearningAt: number | null
   /** The studied deck's option: keep the question in view when the answer shows. */
   showQuestionWithAnswer: boolean
+  /** The folders whose daily limits left out cards that the decks would have offered. */
+  limitedBy?: string[]
 }
 
 export interface ImportResult {
@@ -458,7 +466,12 @@ export interface BrainSpaceApi {
   convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }>
 
   /** One deck, or several together (a folder or a space). */
-  study(deckId: number | readonly number[]): Promise<StudySession>
+  /** `folder`: the folder or space the decks are studied from; its daily limits (and those around it) apply. */
+  study(deckId: number | readonly number[], folder?: string): Promise<StudySession>
+  getFolderOptions(path: string): Promise<FolderOptions>
+  /** What the daily limits of the folders leave for today, by folder path; folders without limits are left out. */
+  getFolderRooms(): Promise<Record<string, { new: number | null; review: number | null }>>
+  setFolderOptions(path: string, options: FolderOptions): Promise<void>
   /** `takenMs`: time from showing the card to answering it. */
   /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
   answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>

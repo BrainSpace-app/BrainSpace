@@ -133,3 +133,19 @@ it('bookmarks the card being studied from the button or the M key, and keeps the
   expect(bookmarkButton().getAttribute('aria-pressed')).toBe('false')
   expect(host.querySelector('[aria-label="Bookmarked"]')).toBeNull()
 })
+
+it('studies a folder with its path, and says which folder holds cards back', async () => {
+  const study = vi.fn(() => Promise.resolve({ ...session, limitedBy: ['School/Bio', 'School'] }))
+  Object.assign((window as unknown as { api: object }).api, { study })
+  act(() => root.render(<Study deckId={[1, 2]} folder="School/Bio" deckName="Bio" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(study).toHaveBeenCalledWith([1, 2], 'School/Bio')
+  expect(host.querySelector('.study-header')?.textContent).toContain('Held back today by the daily limits of “Bio” and “School”')
+})
+
+it('says nothing about folder limits when none holds cards back', async () => {
+  Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve(session) })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(host.querySelector('.study-header')?.textContent).not.toContain('Held back')
+})

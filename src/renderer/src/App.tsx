@@ -12,6 +12,7 @@ import { SpaceIcon } from './components/SpaceIcon'
 import { SpaceIconsContext } from './spaceIcons'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
+import { FolderRoomsContext, useLoadedFolderRooms } from './folderRooms'
 import { useRun } from './hooks'
 import { listenForShortcuts, listenForUndo } from './windowShortcuts'
 import { dropUndo, latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
@@ -170,6 +171,7 @@ export function App() {
     void window.api.setCurrentView(JSON.parse(viewKey) as { kind: string }).catch(() => {})
   }, [viewKey])
   const [decks, setDecks] = useState<DeckInfo[]>([])
+  const folderRooms = useLoadedFolderRooms(decks)
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
@@ -651,6 +653,7 @@ export function App() {
     content = (
       <Study
         key={path}
+        folder={path}
         deckId={ids.filter((id) => deckOf(id))}
         deckName={noteName(path.split('/').at(-1)!)}
         decks={decks}
@@ -729,6 +732,7 @@ export function App() {
   return (
     // the "?" links (HelpLink) open the help from anywhere, dialogs included
     <HelpContext.Provider value={openHelp}>
+      <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
       <PluginHostProvider base={pluginHost}>
       <div className="shell">
@@ -927,6 +931,7 @@ export function App() {
       </div>
       </PluginHostProvider>
       </SpaceIconsContext.Provider>
+      </FolderRoomsContext.Provider>
     </HelpContext.Provider>
   )
 }
