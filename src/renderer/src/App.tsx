@@ -8,6 +8,8 @@ import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
+import type { ImportedIntoFolder } from '../../shared/spaceFile'
+import { importedMessage } from './importFiles'
 import { SpaceIcon } from './components/SpaceIcon'
 import { SpaceIconsContext } from './spaceIcons'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
@@ -339,6 +341,9 @@ export function App() {
     },
     [notify, reload]
   )
+  // a space file opened with Import deck file, or in Finder, is imported at once; the handler is the one below, as it is now
+  const importedRef = useRef<(result: ImportedIntoFolder) => void>(() => {})
+  const spaceImported = useCallback((result: ImportedIntoFolder): void => importedRef.current(result), [])
   const onMenu = useRef<(command: MenuCommand) => void>(() => {})
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
@@ -362,7 +367,7 @@ export function App() {
         current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
       exportDeck: () => void run(() => exportCsv(current, notify)),
       exportAll: () => void run(() => exportCsv(null, notify)),
-      importDeckFile: () => void run(() => openDeckFile(setDeckFile, ankiImported)),
+      importDeckFile: () => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported)),
       exportDeckFile: () => {
         const deck = current === null ? undefined : deckOf(current)
         if (deck) setSharing(deck)
@@ -395,10 +400,10 @@ export function App() {
 
   // a deck file opened in Finder, now or before the window loaded
   useEffect(() => {
-    const open = (): void => void run(() => openDeckFile(setDeckFile, ankiImported, true))
+    const open = (): void => void run(() => openDeckFile(setDeckFile, ankiImported, true, spaceImported))
     open()
     return window.api.onDeckFileOpened(open)
-  }, [run, ankiImported])
+  }, [run, ankiImported, spaceImported])
 
   // the menu items of plug-ins: chosen in the application menu (macOS, Windows), by their shortcut (Linux), or in the plug-in manager
   const pluginShortcuts = useRef<ReturnType<typeof shortcutsOf>>([])
@@ -491,6 +496,30 @@ export function App() {
   const openFolder = (path: string): void => go({ page: 'folder', path })
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
+
+  /** Something was imported into a folder: reload, say what came in, and offer to take it back (not for an Anki package). */
+  const imported = (result: ImportedIntoFolder): void => {
+    void (async () => {
+      // the main process changed the spaces: a change here would otherwise write the old ones back
+      await reloadSettings()
+      await reload()
+      notesChanged()
+      const { undoToken, folder } = result
+      const undo = undoToken !== null
+        ? async (): Promise<void> => {
+            await window.api.undoChange(undoToken)
+            if (folder) await window.api.deleteNote(folder)
+            await reloadSettings()
+            if (folder) noteMoved(folder, null)
+            await reload()
+            notesChanged()
+          }
+        : undefined
+      notify(importedMessage(result), 'ok', undo)
+    })()
+  }
+
+  importedRef.current = imported
 
   const noteMoved = (from: string, to: string | null): void => {
     if (favorites.some((path) => isWithin(path, from)))
@@ -651,7 +680,7 @@ export function App() {
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
-        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
+        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported))}
         onOpenNote={openNote}
         favoriteSpaces={shownFavorites}
         onOpenSpace={openFolder}
@@ -736,6 +765,7 @@ export function App() {
         onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
         reloadDecks={reload}
         onMoved={noteMoved}
+        onImported={imported}
         onDeleteDeck={askDelete}
         onShareDeck={setSharing}
         onForgetAll={(list) => forgetMany(route.path, list)}
@@ -793,6 +823,7 @@ export function App() {
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
           onNoteMoved={noteMoved}
+          onImported={imported}
           settingsOpen={settingsOpen}
           activePluginPage={route.page === 'plugin' ? { pluginId: route.pluginId, pageId: route.pageId } : null}
           onOpenPluginPage={(pluginId, pageId, params) => go({ page: 'plugin', pluginId, pageId, params: params ?? {} })}
@@ -907,7 +938,7 @@ export function App() {
               decks={decks}
               appearance={appearance}
               onChange={setAppearance}
-              onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
+              onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported))}
               onClose={() => setSettingsOpen(false)}
               initialSection={settingsSection}
               spaceDefaults={spaceDefaults}

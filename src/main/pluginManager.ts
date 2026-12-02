@@ -26,6 +26,7 @@ import { ProcessHooks, type HookTarget, type HookTimeouts } from './pluginHooks'
 import { hostHandler, type McpEndpoint } from './pluginHostApi'
 import { readManifest, stageArchive, stageFolder, type StagedPlugin } from './pluginInstall'
 import { PluginSettings, PluginStateFile } from './pluginStore'
+import type { SecretStore } from './secrets'
 import type { PluginTool, PluginTools } from './pluginTools'
 import { PluginProcess, type InstalledPlugin } from './plugins'
 import { safeMediaName } from './media'
@@ -61,6 +62,8 @@ export interface PluginManagerOptions {
   mcpEndpoint: () => Promise<McpEndpoint | null> | McpEndpoint | null
   /** The program that runs the plug-ins' scripts; the app's own runtime when left out. */
   runtime?: string
+  /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
+  secrets?: SecretStore | null
   timing?: Partial<PluginTiming>
 }
 
@@ -140,7 +143,6 @@ function signatureOf(dir: string, manifest: PluginManifest | undefined): string 
 
 const revisionOf = (signature: string): string => createHash('sha1').update(signature).digest('hex').slice(0, 8)
 
-const urlPath = (file: string): string => file.split('/').map(encodeURIComponent).join('/')
 
 export class PluginManager implements Hooks {
   private readonly entries = new Map<string, Entry>()
@@ -163,7 +165,7 @@ export class PluginManager implements Hooks {
 
   constructor(private readonly o: PluginManagerOptions) {
     this.state = new PluginStateFile(join(o.dataDir, 'plugins.json'))
-    this.settings = new PluginSettings(join(o.dataDir, 'plugin-data'))
+    this.settings = new PluginSettings(join(o.dataDir, 'plugin-data'), o.secrets ?? null)
     this.stagingDir = join(o.dataDir, 'plugin-staging')
     this.backupDir = join(o.dataDir, 'plugin-backup')
     const timing = o.timing ?? {}
@@ -212,8 +214,7 @@ export class PluginManager implements Hooks {
     for (const entry of this.entries.values()) {
       const manifest = entry.plugin?.manifest
       if (!entry.live || !manifest?.ui) continue
-      const address = (file: string): string => `/plugin/${manifest.id}/ui/${urlPath(file)}?v=${encodeURIComponent(manifest.version)}-${revisionOf(entry.signature)}`
-      sources.push({ id: manifest.id, version: manifest.version, module: address(manifest.ui), styles: manifest.styles ? address(manifest.styles) : null, extends: manifest.extends, requires: manifest.requires })
+      sources.push({ id: manifest.id, version: manifest.version, revision: revisionOf(entry.signature), module: manifest.ui, styles: manifest.styles ?? null, extends: manifest.extends, requires: manifest.requires })
     }
     return sources
   }
@@ -240,9 +241,9 @@ export class PluginManager implements Hooks {
     return this.settings.visible(id)
   }
 
-  setPluginSetting(id: string, key: string, value: unknown): void {
+  async setPluginSetting(id: string, key: string, value: unknown): Promise<void> {
     this.installed(id)
-    this.settings.set(id, key, value)
+    await this.settings.setWithSecrets(id, key, value)
   }
 
   /** A request of a plug-in's window module to its script. */
@@ -284,6 +285,13 @@ export class PluginManager implements Hooks {
     const wanted = posix.normalize(file.replace(/\\/g, '/'))
     const declared = [manifest.ui, manifest.styles].filter((f): f is string => !!f).find((f) => posix.normalize(f.replace(/\\/g, '/')) === wanted)
     return declared ? join(entry.dir, declared) : null
+  }
+
+  /** The text of a file of the plug-in's window module (its script or styles), which the window loads from memory. */
+  readUiFile(id: string, file: string): string {
+    const path = this.uiFile(id, file)
+    if (!path) throw new Error(`${id} has no window file ${file}`)
+    return readFileSync(path, 'utf8')
   }
 
   /** A file the plug-in stored in its folder of files. */
@@ -499,7 +507,8 @@ export class PluginManager implements Hooks {
       this.state.forget(id)
       this.noticeList.delete(id)
       rmSync(entry.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-      if (removeData) rmSync(this.settings.dir(id), { recursive: true, force: true })
+      // the keychain entries go in the background, in order with the plug-in's other calls
+      if (removeData) void this.settings.remove(id)
       this.changed()
     })
   }

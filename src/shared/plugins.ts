@@ -451,7 +451,9 @@ export interface PluginInfo {
 export interface PluginUiSource {
   id: string
   version: string
-  /** The module's address, served by the app on this computer. */
+  /** Changes when the plug-in's files change, so that the window loads the new ones. */
+  revision: string
+  /** The module's file in the plug-in's folder, as the manifest names it; `pluginUiFile` gives its text. */
   module: string
   styles: string | null
   extends: ExtensionPoint[]

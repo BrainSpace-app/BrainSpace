@@ -25,8 +25,8 @@ characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, a
   `app.ready`, `deck.opened`, `folder.opened`, `study.ended`), the names in its `exports`, and any other name its window module calls
   with `api.call`. `backend.host(name, ...)` asks the app (`src/main/pluginHostApi.ts`); `backend.emit(name, payload)`
   tells the window.
-  Keys of its settings that start with `_` (e.g. an API key) never reach the window; they are stored in plain text like the
-  others. `settings:get` (the app's settings, through `invoke`) returns only an allow list of settings to a script (`cardTypes`); every other setting is hidden, and a new setting stays hidden until it is added to the list on purpose.
+  Keys of its settings that start with `_` (e.g. an API key) are secrets: they never reach the window and are kept in the
+  system's keychain (see "Where the secrets are kept"). `settings:get` (the app's settings, through `invoke`) returns only an allow list of settings to a script (`cardTypes`); every other setting is hidden, and a new setting stays hidden until it is added to the list on purpose.
   The script runs with an allowlisted environment (PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_*, TZ, temp dirs, Windows
   system variables, XDG_*, proxy and SSL certificate variables, DISPLAY and Wayland variables, and everything starting with
   `BRAINSPACE_`); other variables, such as API keys and tokens, are not passed on. The host API is an allowlist of what a
@@ -107,6 +107,36 @@ after **Go** with the items of plug-ins that are on and working (action `plugin:
 the event `plugins:menuItem`. Linux has no application menu: the window catches the accepted shortcuts after the app's own.
 The manager lists every item with a **Run** button.
 
+## Where the secrets are kept
+
+Settings are JSON in `<data dir>/plugin-data/<id>/settings.json`, written to a temporary file, flushed and renamed, with
+mode 0600 in a 0700 folder (macOS and Linux; on Windows the user's profile permissions apply). Settings whose key starts
+with `_` go to the system's keychain instead, which `Bun.secrets` reaches (service `BrainSpace plug-ins`, name
+`<id>/<key>`, the value as JSON); the file lists their names under `$keychain`, as a keychain cannot be listed. Options
+considered, per platform:
+
+| Platform | Store | Used |
+| --- | --- | --- |
+| macOS | Keychain | yes, through `Bun.secrets` |
+| Windows | Credential Manager | yes, through `Bun.secrets` |
+| Linux | Secret Service (GNOME Keyring, KWallet) over libsecret | yes, through `Bun.secrets`; without one a secret cannot be stored |
+| any | an encrypted file with a key the app keeps | no: the key would have to be next to the file, which protects nothing |
+| any | the file only (0600) | only where there is no keychain object at all: a check's scratch copy and tests |
+
+The sync already keeps its keys the same way (`src/main/secrets.ts`), so no new dependency. Rules:
+
+- The keychain is the only home of a secret. When it cannot keep one (locked, no Secret Service, no answer within 60 s),
+  `settings.set` fails with an error that says so and nothing is written: the secret is never put into the file as a
+  fallback, and an older value is not overwritten.
+- A secret that an older version left in the file stays there, and is still given to the plug-in, until the plug-in's
+  next `settings.all` moves it to the keychain and reads it back. If that fails it stays in the file and is tried again.
+- Clearing a secret deletes the entry; when the keychain cannot, the call fails and the name stays listed.
+- A plug-in's calls to the keychain run one after the other, per plug-in. Uninstalling with its data removes the folder
+  at once and deletes the entries in the background, after the plug-in's calls that were still waiting and before any
+  call made after a reinstall; calls that were waiting when the data was removed do nothing.
+- Not protected: the plug-in's own script gets its secrets when it asks, and any program running as the same user can
+  ask the keychain or read the file.
+
 ## Checks on every load (src/main/pluginChecks.ts)
 
 1. manifest and files; 2. the script starts and answers (`$hello`), with a handler for each script point it declares
@@ -130,7 +160,7 @@ and `themes` (`{ id, label }`).
 
 ## Channels (window → main)
 
-`plugin:list` → `PluginInfo[]`; `plugin:themes` → `PluginThemeGroup[]` (`{ pluginId, pluginName, themes }` of the plug-ins that are on; `api.pluginThemes()`); `plugin:uiSources` → `PluginUiSource[]`; `plugin:uiReport(id, ok, error)`;
+`plugin:list` → `PluginInfo[]`; `plugin:themes` → `PluginThemeGroup[]` (`{ pluginId, pluginName, themes }` of the plug-ins that are on; `api.pluginThemes()`); `plugin:uiSources` → `PluginUiSource[]` (the module's and styles' file names as the manifest gives them, and a `revision` that changes when the plug-in's files do); `plugin:uiFile(id, file)` → the text of that file, for a plug-in that is on and a file its manifest names as `ui` or `styles` (the window loads the module from a `blob:` URL and the styles as a `<style>` element, so its content security policy names no port); `plugin:uiReport(id, ok, error)`;
 `plugin:call(id, name, args)`; `plugin:settings(id)`; `plugin:setSetting(id, key, value)`; `plugin:setEnabled(id, on)`;
 `plugin:reload(id)`; `plugin:uninstall(id, removeData)`; installing takes two steps: `plugin:stage()` (a file the user picks)
 or `plugin:stageFolder()` (a folder) unpack the plug-in into a staging folder and return what the manager shows in its
@@ -145,7 +175,6 @@ Events (main → window): `plugins:changed`, `plugins:notice` (`PluginNotice`), 
 
 ## Served by the media server (`{mediaBase}` = `http://127.0.0.1:<port>/<token>`)
 
-`{mediaBase}/plugin/<id>/ui/<file>` the plug-in's module and styles (only for enabled plug-ins that passed the script
-checks); `POST {mediaBase}/plugin/<id>/upload` forwards the body to the script's `upload(base64)` and answers with its
+`POST {mediaBase}/plugin/<id>/upload` forwards the body to the script's `upload(base64)` and answers with its
 JSON; `GET|DELETE {mediaBase}/plugin/<id>/files/<name>` serves / removes (script's `removeUpload(name)`) files of
 `<plugin data>/files/`.

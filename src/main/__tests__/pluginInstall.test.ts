@@ -2,10 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
 import { PluginManager } from '../pluginManager'
+import { PluginSettings } from '../pluginStore'
+import { MemorySecrets, type SecretStore } from '../secrets'
 import { packFolder, readManifest, stageArchive } from '../pluginInstall'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
@@ -19,19 +21,23 @@ let manager: PluginManager
 const dataDir = (): string => join(root, 'data')
 const pluginsDir = (): string => join(dataDir(), 'plugins')
 
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'brainspace-plugin-install-'))
-  store = new Store(join(root, 'test.db'))
-  service = new Service(store)
-  manager = new PluginManager({
+const create = (secrets?: SecretStore): PluginManager =>
+  new PluginManager({
     pluginsDir: pluginsDir(),
     dataDir: dataDir(),
     mediaDir: join(root, 'media'),
     handlers: () => serviceHandlers(service, manager),
     emit: () => {},
     mcpEndpoint: () => null,
+    secrets,
     timing: { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 }, hooks: { notify: 600, filter: 600 }, windowMs: 400, requestMs: 3000 }
   })
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'brainspace-plugin-install-'))
+  store = new Store(join(root, 'test.db'))
+  service = new Service(store)
+  manager = create()
 })
 afterEach(() => {
   manager.stop()
@@ -110,7 +116,7 @@ describe('update', () => {
   it('replaces the code, keeps the data, and runs the new version', async () => {
     const folder = source('fake-hooks')
     await manager.install(folder)
-    manager.setPluginSetting('fake-hooks', 'language', 'de')
+    await manager.setPluginSetting('fake-hooks', 'language', 'de')
     const card = service.addCard({ deckId: 1, front: 'Q', back: 'A', tags: '' }).id
     await answerCard(service, manager, card, 3, 10)
     withVersion(folder, '2.0.0')
@@ -156,7 +162,7 @@ describe('update', () => {
 describe('uninstall', () => {
   it('removes the code and what is remembered of the plug-in, and keeps its data unless asked', async () => {
     await manager.install(source('fake-hooks'))
-    manager.setPluginSetting('fake-hooks', 'language', 'de')
+    await manager.setPluginSetting('fake-hooks', 'language', 'de')
     await manager.uninstall('fake-hooks', false)
     expect(info('fake-hooks')).toBeUndefined()
     expect(existsSync(join(pluginsDir(), 'fake-hooks'))).toBe(false)
@@ -168,6 +174,97 @@ describe('uninstall', () => {
     expect(manager.pluginSettings('fake-hooks')).toEqual({ language: 'de' })
     await manager.uninstall('fake-hooks', true)
     expect(existsSync(join(dataDir(), 'plugin-data', 'fake-hooks'))).toBe(false)
+  })
+
+  describe('with a keychain', () => {
+    let keychain: MemorySecrets
+
+    beforeEach(async () => {
+      manager.stop()
+      keychain = new MemorySecrets()
+      manager = create(keychain)
+      await manager.install(source('fake-hooks'))
+      await new PluginSettings(join(dataDir(), 'plugin-data'), keychain).setWithSecrets('fake-hooks', '_apiKey', 'secret')
+    })
+
+    it('deletes the plug-in\'s secrets with its data', async () => {
+      await manager.uninstall('fake-hooks', true)
+      expect(keychain.values.size).toBe(0)
+      expect(existsSync(join(dataDir(), 'plugin-data', 'fake-hooks'))).toBe(false)
+    })
+
+    it('keeps them with the data', async () => {
+      await manager.uninstall('fake-hooks', false)
+      expect([...keychain.values.keys()]).toEqual(['fake-hooks/_apiKey'])
+    })
+
+    it('goes on when the keychain cannot delete them', async () => {
+      keychain.delete = () => Promise.reject(new Error('locked'))
+      await manager.uninstall('fake-hooks', true)
+      expect(info('fake-hooks')).toBeUndefined()
+      expect(existsSync(join(dataDir(), 'plugin-data', 'fake-hooks'))).toBe(false)
+    })
+
+    it('does not wait for a keychain that does not answer', async () => {
+      const deleted = vi.fn(() => new Promise<void>(() => {}))
+      keychain.delete = deleted
+      await manager.uninstall('fake-hooks', true)
+      await vi.waitFor(() => expect(deleted).toHaveBeenCalled())
+      expect(info('fake-hooks')).toBeUndefined()
+      expect(existsSync(join(dataDir(), 'plugin-data', 'fake-hooks'))).toBe(false)
+      expect(deleted).toHaveBeenCalledWith('fake-hooks/_apiKey')
+      await expect(manager.install(source('fake-hooks'))).resolves.toBeDefined()
+    })
+
+    it('deletes every secret, also when one cannot be deleted', async () => {
+      await manager.setPluginSetting('fake-hooks', '_token', 'abc')
+      const del = keychain.delete.bind(keychain)
+      keychain.delete = (name) => (name.endsWith('_apiKey') ? Promise.reject(new Error('locked')) : del(name))
+      await manager.uninstall('fake-hooks', true)
+      await vi.waitFor(() => expect([...keychain.values.keys()]).toEqual(['fake-hooks/_apiKey']))
+    })
+
+    it('does not delete a secret that is entered after a reinstall', async () => {
+      let release: (() => void) | undefined
+      const del = keychain.delete.bind(keychain)
+      keychain.delete = (name) => new Promise((resolve) => (release = () => resolve(del(name))))
+      await manager.uninstall('fake-hooks', true)
+      await vi.waitFor(() => expect(release).toBeDefined())
+      await manager.install(source('fake-hooks'))
+      const entered = manager.setPluginSetting('fake-hooks', '_apiKey', 'new')
+      release?.()
+      await entered
+      expect([...keychain.values.entries()]).toEqual([['fake-hooks/_apiKey', '"new"']])
+    })
+
+    it('does not bring the data back when a secret was being stored during the uninstall', async () => {
+      let fail = (_: Error): void => {}
+      keychain.set = () => new Promise((_, reject) => (fail = reject))
+      const storing = manager.setPluginSetting('fake-hooks', '_token', 'abc').catch((e: Error) => e.message)
+      await manager.uninstall('fake-hooks', true)
+      fail(new Error('The keychain did not answer.'))
+      expect(await storing).toMatch(/did not answer/)
+      expect(existsSync(join(dataDir(), 'plugin-data', 'fake-hooks'))).toBe(false)
+    })
+
+    it('tells the window when the keychain cannot keep a secret, and keeps it out of the settings file', async () => {
+      keychain.set = () => Promise.reject(new Error('locked'))
+      await expect(manager.setPluginSetting('fake-hooks', '_token', 'abc')).rejects.toThrow(/keychain could not keep _token/)
+      expect(readFileSync(join(dataDir(), 'plugin-data', 'fake-hooks', 'settings.json'), 'utf8')).not.toContain('abc')
+    })
+
+    it('keeps a secret the window sets in the keychain, and removes it when the window clears it', async () => {
+      await manager.setPluginSetting('fake-hooks', '_token', 'abc')
+      expect(keychain.values.get('fake-hooks/_token')).toBe('"abc"')
+      expect(readFileSync(join(dataDir(), 'plugin-data', 'fake-hooks', 'settings.json'), 'utf8')).not.toContain('abc')
+      await manager.setPluginSetting('fake-hooks', '_token', null)
+      expect([...keychain.values.keys()]).toEqual(['fake-hooks/_apiKey'])
+    })
+
+    it('says so when the keychain cannot remove a secret the window clears', async () => {
+      keychain.delete = () => Promise.reject(new Error('locked'))
+      await expect(manager.setPluginSetting('fake-hooks', '_apiKey', null)).rejects.toThrow('locked')
+    })
   })
 
   it('rejects an unknown plug-in and a path that leads out', async () => {

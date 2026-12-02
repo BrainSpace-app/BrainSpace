@@ -154,8 +154,7 @@ update notice and can be dismissed; the page updates live.
 ### 1.6 Reload and change detection
 
 - `PluginManager.reload(id)` reads the plug-in's files again, stops the old process, runs the checks and starts it
-  anew. The window reloads the module because a rebuilt plug-in's module address carries a hash of its files
-  (`?v=<version>-<hash>`).
+  anew. The window reloads the module because a rebuilt plug-in's `revision` (a hash of its files) changes.
 - `PluginManager.watch()` looks every 1.5 seconds at the size and modification time of each plug-in's `plugin.json`,
   script, module and styles. A change that holds still for **two looks** (so a build that is still writing is not
   loaded half done) reloads that plug-in; a removed folder drops the plug-in; a folder copied in is taken in. A plug-in
@@ -414,15 +413,23 @@ trust. These are the facts behind that sentence.
   1.3). A plug-in can recognize the scratch copy.
 - **A plug-in can change its own files and other plug-ins' files**, since all of them are ordinary files in the data
   folder, and the app reloads a plug-in when its files change.
-- **Plug-in settings are stored in plain text** in `<data dir>/plugin-data/<id>/settings.json`, an API key included.
-  Settings whose name starts with `_` are only kept from the window module (it never receives them); they are not
-  encrypted. The plug-in's script reads them as it likes.
+- **Plug-in settings are stored as plain JSON** in `<data dir>/plugin-data/<id>/settings.json`. On macOS and Linux only
+  the user can read the file (mode 0600, folder 0700; an older, more open file is tightened the next time the app reads
+  or writes it). On Windows the file relies on the permissions of the user's profile folder. Settings whose name starts
+  with `_` are secrets, an API key for example. They are kept in the system's keychain (the Keychain on macOS, the
+  Credential Manager on Windows, the Secret Service on Linux), service `BrainSpace plug-ins`, name `<id>/<key>`, and the
+  file only lists their names under `$keychain`. **When the keychain cannot keep a secret (locked, no Secret Service,
+  no answer within a minute), `settings.set` fails with an error and nothing is stored**: a secret is never written to
+  the file instead. A secret an older version left in the file stays there, and is still given to the plug-in, until the
+  plug-in reads its settings and the app has moved it to the keychain and read it back; if that fails it is tried
+  again at the next read. An older app version does not find a moved secret. The window module never receives `_`
+  settings. The keychain protects copies of the data folder and backups, not against a plug-in or any program running
+  as the same user: the app gives a plug-in its own secrets when it asks. Uninstalling a plug-in with its data removes
+  the folder at once and deletes its secrets from the keychain in the background (before anything the plug-in stores
+  after a reinstall); if the keychain does not answer they stay there. When a plug-in clears a secret and the keychain
+  cannot delete it, the call fails and the name stays listed.
 - **`backend.host('mcp')` hands out the internal MCP server** with its whole tool set: the address and token let a
   plug-in (or a program it starts) read, change and delete cards, as the tools allow.
-- **The window's content security policy allows scripts and styles from `http://127.0.0.1:*`**, any local port, so
-  that the plug-in files the app serves can load (`src/renderer/index.html`). This is a known loosening: it should be
-  narrowed to the media server's port. Until then, a script served by any other program on a local port would also be allowed
-  to load in the window.
 - **There is no signing and no publisher check.** BrainSpace cannot tell who made a `.bsplugin` file.
 
 The install confirmation (section 1.4) is there so that nothing of a plug-in runs before the user has seen what it
@@ -720,7 +727,7 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     answer (1.9). It fails with a message when the plug-in is not listed, does not export the name or is not
     running, and always during the checks, so catch the error where a handler uses it.
   - `settings.all()` and `settings.set(key, value)`: the plug-in's own settings (null removes a key). **Keys starting
-    with `_` are never given to the window.** They are still stored in plain text (section 2).
+    with `_` are never given to the window.** They are kept in the system's keychain; if it cannot keep one, `settings.set` rejects with an error and nothing is stored (section 2). The plug-in always gets its own secrets back.
   - `paths()`: `{ data, media }`, the plug-in's own data folder and the folder of the card images.
   - `mcp()`: address and token of the internal MCP server (loopback, random token) for a plug-in that lets an AI use
     BrainSpace's tools; null if unavailable. It gives access to the whole tool set.
@@ -838,7 +845,7 @@ To test your own plug-in:
 - Every point you register or handle is in `extends`; every script-side point in `extends` has a handler.
 - Nothing writes to stdout in the script.
 - Secrets are stored under keys starting with `_`, so the window never sees them, and the plug-in's settings UI shows
-  only what it needs (for example "key ends in …1234"). They are still in plain text on disk: tell the user where.
+  only what it needs (for example "key ends in …1234"). They are in the system's keychain, which any program running as the user can ask; handle a rejected `settings.set` and tell the user the key was not saved.
 - Permissions in the manifest say what the plug-in really does (network, programs, files, cards). Users decide on
   them, but nothing enforces them.
 - The version is raised for every release, so that the manager shows an update and the window loads the new module
