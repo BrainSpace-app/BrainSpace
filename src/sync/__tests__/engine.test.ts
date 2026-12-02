@@ -571,11 +571,12 @@ describe('the database', () => {
     a.store.close()
 
     const again = device('a again', a.file)
+    expect(count(a.file, `sync_docs WHERE doc_id LIKE '%/%'`)).toBe(0)
+    await again.sync()
     const b = device('b')
     await settle(again, b)
     expect(names(b)).toEqual(['Default', 'Imported', 'Imported::Chapter'])
     expect(cards(b, 'Imported::Chapter').map((c) => c.front)).toEqual(['q'])
-    expect([...target.docs.keys()].filter((id) => id.includes('/'))).toEqual([])
   })
 
   it('notes nothing while sync is not set up', () => {
