@@ -496,6 +496,8 @@ export function App() {
   /** Something was imported into a folder: reload, say what came in, and offer to take it back (not for an Anki package). */
   const imported = (result: ImportedIntoFolder): void => {
     void (async () => {
+      // the main process changed the spaces: a change here would otherwise write the old ones back
+      await reloadSettings()
       await reload()
       notesChanged()
       const { undoToken, folder } = result
@@ -503,6 +505,7 @@ export function App() {
         ? async (): Promise<void> => {
             await window.api.undoChange(undoToken)
             if (folder) await window.api.deleteNote(folder)
+            await reloadSettings()
             if (folder) noteMoved(folder, null)
             await reload()
             notesChanged()

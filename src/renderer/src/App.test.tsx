@@ -1,0 +1,83 @@
+// @vitest-environment happy-dom
+import { act, type ComponentProps } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { ImportedIntoFolder } from '../../shared/spaceFile'
+import type { Space } from '../../shared/spaces'
+import { App } from './App'
+import type { Sidebar } from './components/Sidebar'
+import { loadSettings } from './settings'
+
+type SidebarProps = ComponentProps<typeof Sidebar>
+let sidebar: SidebarProps
+vi.mock('./components/Sidebar', () => ({
+  Sidebar: (props: SidebarProps) => {
+    sidebar = props
+    return null
+  }
+}))
+vi.mock('./plugins/loader', async (original) => ({ ...(await original<object>()), startPluginLoader: () => {} }))
+vi.mock('./views/Dashboard', () => ({ Dashboard: () => null }))
+
+const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
+const result: ImportedIntoFolder = { kind: 'space', name: 'Course', into: '', folder: 'Course', isSpace: true, deckIds: [], cards: 0, stayed: 0, undoToken: 7, skipped: [] }
+
+let stored: Record<string, unknown>
+let root: Root
+let host: HTMLElement
+const undoChange = vi.fn(() => {
+  stored = { ...stored, spaces: { Old: space } }
+  return Promise.resolve({ relocated: 0 })
+})
+const deleteNote = vi.fn(() => Promise.resolve(1))
+
+beforeEach(async () => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  stored = { spaces: { Old: space } }
+  const known: Record<string, unknown> = {
+    settings: () => Promise.resolve(structuredClone(stored)),
+    setSetting: (key: string, value: unknown) => {
+      stored = { ...stored, [key]: value }
+      return Promise.resolve()
+    },
+    decks: () => Promise.resolve([]),
+    undoChange,
+    deleteNote
+  }
+  // the rest of the app's calls: subscriptions give their unsubscribe function, requests give nothing
+  window.api = new Proxy(known, {
+    get: (target, name: string) => target[name] ?? (name.startsWith('on') ? () => () => {} : () => Promise.resolve(null))
+  }) as unknown as typeof window.api
+  await loadSettings()
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  await act(async () => root.render(<App />))
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+})
+
+const importSpace = async (): Promise<void> => {
+  stored = { ...stored, spaces: { Old: space, Course: space } }
+  await act(async () => sidebar.onImported!(result))
+}
+
+it('shows an imported space as a space at once, and keeps it when another space changes', async () => {
+  await importSpace()
+  expect([...sidebar.spaceFolders!]).toEqual(['Old', 'Course'])
+  act(() => sidebar.onUnspace!('Old'))
+  expect(Object.keys(stored.spaces as object)).toEqual(['Course'])
+})
+
+it('takes an imported space back with one undo and the folder, also from what the window shows', async () => {
+  await importSpace()
+  const undo = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Undo')!
+  await act(async () => undo.click())
+  expect(undoChange).toHaveBeenCalledExactlyOnceWith(7)
+  expect(deleteNote).toHaveBeenCalledExactlyOnceWith('Course')
+  expect([...sidebar.spaceFolders!]).toEqual(['Old'])
+  expect(Object.keys(stored.spaces as object)).toEqual(['Old'])
+})
