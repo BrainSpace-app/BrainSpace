@@ -7,7 +7,7 @@ import * as fs from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Store } from '../../main/db'
 import { Service } from '../../main/service'
-import { changePassword, createVault, EncryptedCodec, parseRecoveryKey, recoveryKey, unlockVault } from '../crypto'
+import { changePassword, createVault, EncryptedCodec, parseRecoveryKey, readKeyPair, readVerified, recoveryKey, unlockVault, writeVerified } from '../crypto'
 import { SyncEngine } from '../engine'
 import { DeviceIdTaken, FileExists, FileTransport, plainCodec, readFormat, writeFormat, type Codec, type Files } from '../files'
 import { folderFiles } from '../folder'
@@ -376,6 +376,17 @@ describe('encryption', () => {
     await expect(unlockVault(files, 'old')).rejects.toThrow()
     expect(await unlockVault(files, 'new')).toEqual(vault)
     expect(await unlockVault(files, recoveryKey(vault))).toEqual(vault)
+  })
+
+  it('keeps the key pair and the verified members when the password changes', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    const vault = await createVault(files, 'old', COST, { keyPair: true })
+    const pair = await readKeyPair(files, vault)
+    const verified = { bob: { publicKey: 'BOB', keyVersion: 1, signature: 'signed' } }
+    await writeVerified(files, vault, verified)
+    await changePassword(files, vault, 'new', COST)
+    expect((await readKeyPair(files, vault))?.publicKey).toBe(pair?.publicKey)
+    expect(await readVerified(files, vault)).toEqual(verified)
   })
 
   it('rejects a changed blob, a blob moved to another document, and another target\'s key', async () => {

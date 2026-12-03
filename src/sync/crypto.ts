@@ -288,10 +288,10 @@ export async function openWithVault(vault: Uint8Array, sealed: string): Promise<
   return data && new TextDecoder().decode(data)
 }
 
-/** Sets another password; the vault key, and with it the recovery key, the key pair and what the other devices hold, stays. */
+/** Sets another password; the vault key, and with it the recovery key, the key pair, the verified members and what the other devices hold, stays. */
 export async function changePassword(where: Files | VaultStore, vault: Uint8Array, password: string, cost = ARGON2_COST): Promise<void> {
-  const { publicKey, privateKey } = await readKeys(where)
-  await writeKeys(where, { ...(await wrapVault(vault, password, cost)), ...(publicKey && privateKey ? { publicKey, privateKey } : {}) })
+  const { publicKey, privateKey, verified } = await readKeys(where)
+  await writeKeys(where, { ...(await wrapVault(vault, password, cost)), ...(publicKey && privateKey ? { publicKey, privateKey } : {}), ...(verified ? { verified } : {}) })
 }
 
 // --- document keys ---
