@@ -94,9 +94,9 @@ export function ShareDialog({
                     <Button
                       variant="outline"
                       size="xs"
-                      disabled={busy}
+                      disabled={busy || (!member.verified && !member.fingerprint)}
                       title={member.verified ? 'No longer mark their key as verified' : 'Mark their key as verified, after comparing the words with them'}
-                      onClick={() => work(async () => setInfo(await window.api.syncVerifyMember(deck.id, member.name, !member.verified)))}
+                      onClick={() => work(async () => setInfo(await window.api.syncVerifyMember(deck.id, member.name, !member.verified, member.fingerprint)))}
                     >
                       {member.verified ? <ShieldCheck size={14} /> : <Shield size={14} />}
                       {member.verified ? 'Verified' : 'Verify'}

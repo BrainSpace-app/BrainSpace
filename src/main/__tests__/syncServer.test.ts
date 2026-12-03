@@ -147,8 +147,8 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     const bob = device('m-bob', 'bob')
     await bob.sync.connect({ target: (await bob.sync.signIn(server.url, 'browser')).target, password: "bob's sync password" })
     expect((await both.sync.share(deck.id, 'bob', 'write', (await both.sync.sharePerson('bob')).fingerprint)).members).toEqual([
-      { name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, verified: false, keyChanged: false },
-      { name: 'bob', role: 'write', state: 'member', fingerprintWords: expect.any(String) as string, verified: false, keyChanged: false }
+      { name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, fingerprint: null, verified: false, keyChanged: false },
+      { name: 'bob', role: 'write', state: 'member', fingerprintWords: expect.any(String) as string, fingerprint: expect.stringMatching(/^([0-9A-F]{4}-){7}[0-9A-F]{4}$/) as string, verified: false, keyChanged: false }
     ])
     await bob.sync.now()
     bob.service.addCard({ deckId: bob.service.decks().find((d) => d.path === 'History')!.id, front: 'from bob', back: 'x', tags: '' })
@@ -215,7 +215,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
       reason: null,
       me: 'ada',
       role: 'owner',
-      members: [{ name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, verified: false, keyChanged: false }],
+      members: [{ name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, fingerprint: null, verified: false, keyChanged: false }],
       meFingerprintWords: expect.any(String) as string
     })
 
@@ -237,19 +237,29 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
 
     const shared = await ada.sync.share(deck.id, 'bob', 'write', bobs.fingerprint)
     expect(shared.members).toEqual([
-      { name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, verified: false, keyChanged: false },
-      { name: 'bob', role: 'write', state: 'member', fingerprintWords: expect.any(String) as string, verified: false, keyChanged: false }
+      { name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, fingerprint: null, verified: false, keyChanged: false },
+      { name: 'bob', role: 'write', state: 'member', fingerprintWords: expect.any(String) as string, fingerprint: bobs.fingerprint, verified: false, keyChanged: false }
     ])
     // the owner marks bob's key as verified: signed with the owner's key, kept in the vault, shown in the list
-    expect((await ada.sync.verifyMember(deck.id, 'bob', true)).members.find((m) => m.name === 'bob')).toMatchObject({ verified: true, keyChanged: false, fingerprintWords: expect.any(String) as string })
-    expect((await ada.sync.verifyMember(deck.id, 'bob', false)).members.find((m) => m.name === 'bob')).toMatchObject({ verified: false })
+    await expect(ada.sync.verifyMember(deck.id, 'bob', true, null)).rejects.toThrow(/another key for bob than the one shown/)
+    await expect(ada.sync.verifyMember(deck.id, 'bob', true, '0000-0000-0000-0000-0000-0000-0000-0000')).rejects.toThrow(/another key for bob than the one shown/)
+    expect((await ada.sync.verifyMember(deck.id, 'bob', true, bobs.fingerprint)).members.find((m) => m.name === 'bob')).toMatchObject({ verified: true, keyChanged: false, fingerprint: bobs.fingerprint })
+    expect((await ada.sync.verifyMember(deck.id, 'bob', false, null)).members.find((m) => m.name === 'bob')).toMatchObject({ verified: false })
+    // a key that differs from the one this device pinned for bob is not verified, even when the dialog showed it
+    const config = (ada.sync as unknown as { config: { server: { pins: Record<string, string> } } }).config.server
+    const pinned = config.pins.bob
+    config.pins = { ...config.pins, bob: 'BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }
+    const forged = (await ada.sync.shareInfo(deck.id)).members.find((m) => m.name === 'bob')!
+    await expect(ada.sync.verifyMember(deck.id, 'bob', true, forged.fingerprint)).rejects.toThrow(/another key for bob than the one shown/)
+    await expect(ada.sync.verifyMember(deck.id, 'bob', true, bobs.fingerprint)).rejects.toThrow(/another key for bob than when you shared/)
+    config.pins = { ...config.pins, bob: pinned }
     await bob.sync.now()
     expect(names(bob)).toEqual(expect.arrayContaining(['Chemistry', 'Chemistry::Acids']))
     expect(fronts(bob, 'Chemistry')).toEqual(['HCl'])
     const there = bob.service.decks().find((d) => d.path === 'Chemistry')!
     expect(await bob.sync.shareInfo(there.id)).toMatchObject({ available: true, me: 'bob', role: 'write' })
     // only the owner of a deck may mark a member as verified
-    await expect(bob.sync.verifyMember(there.id, 'ada', true)).rejects.toThrow(/Only the owner/)
+    await expect(bob.sync.verifyMember(there.id, 'ada', true, null)).rejects.toThrow(/Only the owner/)
     bob.service.addCard({ deckId: there.id, front: 'NaOH', back: 'a base', tags: '' })
     await bob.sync.now()
     await ada.sync.now()
@@ -274,7 +284,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     expect(ada.sync.cardVersions(naoh.id).at(-1)!.by).toContain('ada')
 
     const ended = await ada.sync.unshare(deck.id, 'bob')
-    expect(ended.members).toEqual([{ name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, verified: false, keyChanged: false }])
+    expect(ended.members).toEqual([{ name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, fingerprint: null, verified: false, keyChanged: false }])
     ada.service.addCard({ deckId: deck.id, front: 'after', back: 'x', tags: '' })
     await ada.sync.now()
     await bob.sync.now()
@@ -287,7 +297,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await bob.sync.now()
     const physics = bob.service.decks().find((d) => d.path === 'Physics')!
     expect(await bob.sync.unshare(physics.id, 'bob')).toMatchObject({ available: false, role: null })
-    expect((await ada.sync.shareInfo(second.id)).members).toEqual([{ name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, verified: false, keyChanged: false }])
+    expect((await ada.sync.shareInfo(second.id)).members).toEqual([{ name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, fingerprint: null, verified: false, keyChanged: false }])
     expect(names(bob)).toContain('Physics')
 
     // the server hands out another key for bob than the one ada shared with: it is shown, and not used

@@ -578,8 +578,8 @@ export interface BrainSpaceApi {
   syncSharePerson(name: string): Promise<SyncPerson>
   /** `confirmed` is the code of the key the user was shown (SyncPerson.fingerprint). With `invite`, the user is invited first and gets nothing until they accept. */
   syncShare(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean): Promise<SyncShare>
-  /** Marks a member of the deck as verified (owner only); returns the refreshed share info. */
-  syncVerifyMember(deckId: number, name: string, verified: boolean): Promise<SyncShare>
+  /** Marks a member of the deck as verified (owner only); `shown` is the code of the key the dialog showed (the member's `fingerprint`). Returns the refreshed share info. */
+  syncVerifyMember(deckId: number, name: string, verified: boolean, shown: string | null): Promise<SyncShare>
   /** The versions of a card in a shared deck that the sync recorded, oldest first. */
   syncCardVersions(cardId: number): Promise<SyncCardVersion[]>
   /** When offline changes of two authors to the card were merged, who they were; null otherwise. */

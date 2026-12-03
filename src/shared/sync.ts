@@ -117,8 +117,10 @@ export interface SyncShare {
     name: string
     role: SyncRole
     state?: 'member' | 'invited'
-    /** Their key as words, when this device knows their key; compare it with them by another way than the server. */
+    /** Their key as words: the one this device pinned for them, else the server's; compare it with them by another way than the server. */
     fingerprintWords: string | null
+    /** The short code of that same key; marking the member as verified names it, so only the key that was shown is verified. */
+    fingerprint: string | null
     /** Whether this user marked their key as verified. */
     verified: boolean
     /** A verified member whose key changed since: it may not be them any more. */

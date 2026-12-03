@@ -878,9 +878,11 @@ export class SyncController {
     const enriched = await Promise.all(list.map(async (member) => {
       const pin = pins[member.name]
       const record = await this.validVerified(found.side, member.name, verified[member.name])
+      const shown = pin ?? (member.name === me ? null : await this.serverKey(found.side, member.name))
       return {
         ...member,
-        fingerprintWords: pin ? await fingerprintWords(pin) : null,
+        fingerprintWords: shown ? await fingerprintWords(shown) : null,
+        fingerprint: shown ? await fingerprint(shown) : null,
         verified: !!record,
         keyChanged: !!record && !!pin && pin !== record.publicKey
       }
@@ -924,8 +926,17 @@ export class SyncController {
     return (await verifySignature(side.publicKey, verifiedMessage(name, record.publicKey, record.keyVersion), record.signature)) ? record : null
   }
 
-  /** Marks a member of the deck as verified (only the owner): their key then, signed with the owner's key, in the vault. */
-  async verifyMember(deckId: number, name: string, verified: boolean): Promise<SyncShare> {
+  /** A member's key as the server gives it now, for a member this device has no pin for; null when it gives none. */
+  private async serverKey(side: ServerSide, name: string): Promise<string | null> {
+    return lookUp(side.client, name).then((user) => user.publicKey, () => null)
+  }
+
+  /**
+   * Marks a member of the deck as verified (only the owner): their key, signed with the owner's key, in the vault.
+   * `shown` is the code of the key the owner compared; a server that gives another key now is refused, and so is a
+   * key that differs from the one this device pinned for them.
+   */
+  async verifyMember(deckId: number, name: string, verified: boolean, shown: string | null): Promise<SyncShare> {
     const found = await this.sharing(deckId)
     if (typeof found === 'string') throw new Error(found)
     const { side } = found
@@ -935,16 +946,17 @@ export class SyncController {
     if (!vault) throw new Error('Unlock the sync server in Settings › Sync first.')
     const where = serverVault(side.client)
     const key = fromBase64(vault)
-    const person = await lookUp(side.client, name)
     const records = await readVerified(where, key)
     if (verified) {
+      const person = await lookUp(side.client, name)
+      if (!shown || person.fingerprint !== shown) throw new Error(`The sync server now gives another key for ${person.name} than the one shown. Open the dialog again and compare the words with them.`)
+      await this.samePin(person.name, person.publicKey)
       const keyVersion = person.keyVersion ?? 0
       records[person.name] = { publicKey: person.publicKey, keyVersion, signature: await signWithKeyPair(where, key, verifiedMessage(person.name, person.publicKey, keyVersion)) }
     } else {
-      delete records[person.name]
+      delete records[name]
     }
     await writeVerified(where, key, records)
-    this.pin(person.name, person.publicKey)
     return this.shareInfo(deckId)
   }
 
