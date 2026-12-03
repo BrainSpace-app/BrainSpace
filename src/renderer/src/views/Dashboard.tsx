@@ -424,7 +424,7 @@ export function Dashboard({
               </DashboardBlock>
             )
           })}
-          {!editing && <PluginDashboardBlocks deck={null} />}
+          {!editing && <PluginDashboardBlocks deck={null} version={version} />}
         </div>
         {context.menu}
       </div>

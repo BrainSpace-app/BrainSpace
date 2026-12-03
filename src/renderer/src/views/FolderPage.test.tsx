@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
+import { registrationsFor, registry } from '../plugins/registry'
 import { FolderPage } from './FolderPage'
 import { FolderRoomsContext } from '../folderRooms'
 import { clearUndo, pushUndo } from '../undo'
@@ -64,6 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  registry.clear()
 })
 
 const show = async (path: string, handlers = { onOpenDeck: vi.fn(), onOpenNote: vi.fn(), onOpenFolder: vi.fn() }) => {
@@ -1303,6 +1305,27 @@ it('shows the activity of the decks of the space only', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Activity', collapsed: false, modules: [{ id: 'h', kind: 'heatmap', w: 4, collapsed: false }] }] })
   await settle()
   expect(heatmap).toHaveBeenCalledWith([1])
+})
+
+it('gives a plug-in block the decks of the space and of its group, within the space', async () => {
+  registry.markLoaded('a', Date.now() - 60_000)
+  const seen = vi.fn()
+  registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({
+    id: 'time',
+    title: 'Time',
+    render: ({ deckIds, groupDeckIds }) => {
+      seen(deckIds, groupDeckIds)
+      return <p>plug-in block</p>
+    }
+  })
+  const modules = [
+    { id: 'p', kind: 'plugin', pluginId: 'a', blockId: 'time', w: 2, collapsed: false },
+    { id: 'd', kind: 'deck', deckId: 1, w: 1, collapsed: false },
+    { id: 'o', kind: 'deck', deckId: 2, w: 1, collapsed: false }
+  ]
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Time', collapsed: false, modules }] } as never)
+  expect(host.textContent).toContain('plug-in block')
+  expect(seen).toHaveBeenLastCalledWith([1], [1])
 })
 
 describe('daily limits of a folder', () => {

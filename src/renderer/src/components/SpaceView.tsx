@@ -1402,7 +1402,14 @@ export function SpaceView({
         return <Heatmap deckId={allDecks.map((d) => d.id)} version={version} notify={notify} />
       case 'plugin':
         return pluginBlocks.some((b) => b.pluginId === m.pluginId && b.id === m.blockId) ? (
-          <PluginBlock pluginId={m.pluginId} blockId={m.blockId} deck={null} />
+          <PluginBlock
+            pluginId={m.pluginId}
+            blockId={m.blockId}
+            deck={null}
+            version={version}
+            deckIds={allDecks.map((d) => d.id)}
+            groupDeckIds={decksOfGroup(group, nodes, allDecks).map((d) => d.id)}
+          />
         ) : (
           <p className="muted small">Its plug-in is off. The block comes back when it is on.</p>
         )

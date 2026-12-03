@@ -71,10 +71,16 @@ export interface PluginPanel {
   render(props: PanelProps): ReactNode
 }
 
+/**
+ * A free block on the deck dashboard, and a module a user can add to a group of a space. In a space, `deckIds` are all
+ * decks of the space and `groupDeckIds` those of the group the block is in (its deck modules and the decks in its
+ * folder modules); both are null elsewhere, and `deck` is null in a space. `version` goes up each time the app reloads its
+ * data, for example after studying, so a block can load its numbers again.
+ */
 export interface PluginDashboardBlock {
   id: string
   title: string
-  render(props: { host: PluginHost; deck: DeckInfo | null }): ReactNode
+  render(props: { host: PluginHost; deck: DeckInfo | null; deckIds: readonly number[] | null; groupDeckIds: readonly number[] | null; version: number }): ReactNode
 }
 
 /** A button among the deck dashboard's actions (like Study). */
