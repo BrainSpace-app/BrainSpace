@@ -1009,10 +1009,19 @@ export class SyncController {
     return sessions(side.client)
   }
 
-  /** Signs the account out on the server on every device, this one too, and ends the sync with it here. */
+  /**
+   * Signs the account out on the server on every device, this one too, and ends the sync with it here. When the
+   * server does not confirm it, this device stays connected and the error says so: the other sign-ins still work.
+   */
   async signOutEverywhere(): Promise<SyncStatus> {
     const stored = this.config.server
-    if (stored?.target.kind === 'server' && stored.tokens) await logoutAll(this.client(stored.target.url, stored.tokens)).catch(() => {})
+    if (stored?.target.kind === 'server' && stored.tokens) {
+      try {
+        await logoutAll(this.client(stored.target.url, stored.tokens))
+      } catch (e) {
+        throw new Error(`The sync server did not sign out the other devices, so their sign-ins still work. Try again. (${e instanceof Error ? e.message : String(e)})`, { cause: e })
+      }
+    }
     return this.disconnect('server')
   }
 

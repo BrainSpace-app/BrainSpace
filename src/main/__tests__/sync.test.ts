@@ -458,6 +458,17 @@ describe('sync in the app', () => {
     expect((await again.sync.now()).cloud.error).toBeNull()
   })
 
+  it('stays connected and says so when the server does not sign out the other devices', async () => {
+    const store = new Store(join(dir, 'everywhere.db'))
+    const service = new Service(store)
+    service.setSetting(SYNC_SETTING, { device: 'd', cloud: null, server: { target: { kind: 'server', url: 'https://sync.example.org', user: 'ada' }, vault: null, tokens: { access: 'a', refresh: 'r' }, lastSync: null }, hints: {} })
+    const failing = (() => Promise.resolve(new Response(JSON.stringify({ error: 'down' }), { status: 503 }))) as unknown as typeof fetch
+    const sync = new SyncController({ store, service, media: new MediaStore(join(dir, 'everywhere-media')), backupDir: join(dir, 'everywhere-backups'), emit: () => {}, changed: () => {}, fetch: failing })
+    open.push({ store, sync })
+    await expect(sync.signOutEverywhere()).rejects.toThrow(/did not sign out the other devices/)
+    expect(sync.status().server.target).toMatchObject({ kind: 'server', user: 'ada' })
+  })
+
   it('shows an error instead of failing when the saved WebDAV address is not valid', async () => {
     const a = device('a')
     const webdav = { kind: 'webdav' as const, url: '', user: 'ada', password: 'webdav secret' }
