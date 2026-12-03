@@ -76,6 +76,17 @@ export function ShareDialog({
             learning progress. The sync server passes it on encrypted and cannot read it. Folders and spaces are not shared:
             they get the deck at the top level, without the notes and PDFs next to it.
           </p>
+          {info.pendingRemovals.map((name) => (
+            <Alert key={name}>
+              <AlertDescription>
+                Removal of {name} is not finished: the deck has not got its new key and snapshot yet, so they could still
+                read what is added to it.{' '}
+                <Button variant="link" className={styles.link} disabled={busy} onClick={() => work(async () => setInfo(await window.api.syncRetryRekey(deck.id)))}>
+                  Finish it now
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ))}
           <ul className={styles.members}>
             {info.members.map((member) => (
               <li key={member.name} className={styles.member}>

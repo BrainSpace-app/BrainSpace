@@ -180,6 +180,13 @@ same encrypted blobs, always encrypted. What differs from a folder:
   before the member is removed (`DELETE /docs/{doc}/members/{name}`), so a key that cannot be looked up or checked
   stops the removal before anything changed. The other members' devices read the document's key list again once per
   sync before they first write to it, and from then on write with the new key.
+- **An unfinished rekey is retried, not dropped.** The removing app keeps one "rekey pending" entry per document in
+  its settings from when the removal starts, and clears it only after the new key, all wrapped copies and the
+  snapshot under the new key are uploaded. On every start and every sync the pending rekeys are retried before
+  anything is written to those documents (they are not written to while a rekey is pending), and the share dialog
+  offers to finish one ("Removal of X not finished") even though the member is no longer listed. A crash after the
+  member DELETE therefore cannot leave the remaining members without the new key, or the stored updates readable
+  under the old one.
 - A key's short code, shown to compare before sharing, is the first 16 bytes of the SHA-256 of the public key, in hex,
   in groups of four (128 bits). As words to read out, it is the first 121 bits of that hash, 11 bits per word in the
   BIP39 English wordlist: eleven words (the remaining 7 bits of the 16 bytes are not shown as words).
@@ -244,7 +251,10 @@ What the encryption does not protect against a server that cannot be trusted:
   as ECDSA, to sign the verified records. No practical attack on this is known for P-256, but using one key for two
   algorithms is advised against; a separate signing key in the vault would avoid it.
 - Removing a member is not fenced on the server: a member's device that wrote under the old key before it read the
-  new key list can still have its update stored under the old key, which the removed member can open.
+  new key list can still have its update stored under the old key, which the removed member can open. The server-side
+  write fence for this is tracked in
+  [BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61); the app side (retrying an
+  unfinished rekey before writing to the document, see above) is part of this format version.
 
 Signing wrapped keys, invitations and updates with the sender's key would close the first three points; it is not
 part of this format version.

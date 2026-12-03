@@ -54,6 +54,12 @@ interface StoredPlace {
   encrypted?: boolean
   /** On a sync server: the public keys of the users this device shared with, by name, to notice when one changes. */
   pins?: Record<string, string>
+  /**
+   * On a sync server: removals whose rekey is not finished, by document id, naming the removed member. The new key
+   * and its wrapped copies, and the snapshot under it, are still to be uploaded; until then the document is not
+   * written to, and the rekey is retried on every start and sync.
+   */
+  rekeyPending?: Record<string, string>
   /** From before `Stored.othersDocs`: taken over from there. */
   othersDocs?: string[]
   /**
@@ -760,7 +766,11 @@ export class SyncController {
       const old = tooOld(features)
       if (old) throw old
       live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null, publicKey: pair?.publicKey ?? null, features }
-      live.transport = new ServerTransport(client, codec)
+      const transport = new ServerTransport(client, codec)
+      // a document whose rekey after a removal is not finished is not written to until the rekey is done
+      const roles = transport.canWrite.bind(transport)
+      transport.canWrite = (doc) => roles(doc) && !this.pendingRekeys()[doc]
+      live.transport = transport
     } else {
       const files = this.files(target)
       const format = await readFormat(files)
@@ -808,6 +818,8 @@ export class SyncController {
   /** One place after the other: the engine talks to one target at a time. A place that fails does not stop the other. */
   private async run(places: readonly SyncPlace[]): Promise<void> {
     let changed = false
+    // a rekey that did not finish is retried before anything is written to the document
+    if (places.includes('server')) await this.retryPendingRekeys()
     for (const place of places) changed = (await this.syncWith(place)) || changed
     // what a later place brought goes to the earlier ones at once
     for (const place of places) {
@@ -912,7 +924,8 @@ export class SyncController {
   async shareInfo(deckId: number): Promise<SyncShare> {
     const found = await this.sharing(deckId)
     const me = this.config.server?.target.kind === 'server' ? this.config.server.target.user : ''
-    if (typeof found === 'string') return { available: false, reason: found, me, role: null, members: [], meFingerprintWords: null }
+    if (typeof found === 'string') return { available: false, reason: found, me, role: null, members: [], meFingerprintWords: null, pendingRemovals: [] }
+    const pendingRemovals = Object.entries(this.pendingRekeys()).filter(([doc]) => doc === found.doc).map(([, name]) => name)
     let list = await members(found.side.client, found.doc)
     if (!list.length) {
       // a deck the server has not got yet
@@ -920,7 +933,7 @@ export class SyncController {
       list = await members(found.side.client, found.doc)
     }
     const role = list.find((m) => m.name === me)?.role ?? null
-    if (!role) return { available: false, reason: this.live.server.error ?? 'This deck has not reached the sync server yet.', me, role, members: [], meFingerprintWords: null }
+    if (!role) return { available: false, reason: this.live.server.error ?? 'This deck has not reached the sync server yet.', me, role, members: [], meFingerprintWords: null, pendingRemovals }
     const verified = await this.verifiedUsers(found.side)
     const pins = this.config.server?.pins ?? {}
     const enriched = await Promise.all(list.map(async (member) => {
@@ -935,7 +948,7 @@ export class SyncController {
         keyChanged: !!record && !!pin && pin !== record.publicKey
       }
     }))
-    return { available: true, reason: null, me, role, members: enriched, meFingerprintWords: found.side.publicKey ? await fingerprintWords(found.side.publicKey) : null }
+    return { available: true, reason: null, me, role, members: enriched, meFingerprintWords: found.side.publicKey ? await fingerprintWords(found.side.publicKey) : null, pendingRemovals }
   }
 
   /** Looks another user up before sharing with them. */
@@ -1172,6 +1185,69 @@ export class SyncController {
     return this.shareInfo(deckId)
   }
 
+  /** Removals whose rekey is not finished, by document id, naming the removed member. */
+  private pendingRekeys(): Record<string, string> {
+    return this.config.server?.rekeyPending ?? {}
+  }
+
+  /** The documents whose rekey is running now, so a sync it starts does not retry it again. */
+  private readonly rekeying = new Set<string>()
+
+  /** Remembers a rekey as pending, or clears it when it is done; kept in the settings, so it survives a crash. */
+  private setRekeyPending(doc: string, name: string | null): void {
+    const server = this.config.server
+    if (!server) return
+    const rekeyPending = { ...server.rekeyPending }
+    if (name) rekeyPending[doc] = name
+    else delete rekeyPending[doc]
+    this.config = { ...this.config, server: { ...server, rekeyPending } }
+    this.writeSettings()
+  }
+
+  /**
+   * Removes a member for good: the document gets a new key, every remaining member gets a wrapped copy of it, and the
+   * document's updates are replaced by a snapshot under the new key. With `pushFirst`, what changed here is synced
+   * first (not from inside a sync that is already running, which would wait for itself).
+   */
+  private async rekeyDoc(doc: string, name: string, pushFirst: boolean): Promise<void> {
+    this.rekeying.add(doc)
+    try {
+      const side = await this.serverSide()
+      await unshare(side.client, side.codec, side.user, doc, name, this.samePin)
+      // everything again under the new key, in place of what the removed user could read
+      if (pushFirst) await this.now(['server'])
+      else this.note()
+      const state = this.engine.state(doc)
+      const { transport } = this.live.server
+      if (state && transport instanceof ServerTransport) await transport.snapshot(doc, state)
+    } finally {
+      this.rekeying.delete(doc)
+    }
+  }
+
+  /** Retries the rekeys that did not finish, before anything is written to those documents. */
+  private async retryPendingRekeys(docs?: string[]): Promise<void> {
+    const pending = this.pendingRekeys()
+    for (const doc of Object.keys(pending)) {
+      if ((docs && !docs.includes(doc)) || this.rekeying.has(doc)) continue
+      try {
+        await this.rekeyDoc(doc, pending[doc], false)
+        this.setRekeyPending(doc, null)
+      } catch (e) {
+        // it stays pending and is retried on the next start and sync
+        this.live.server.error = e instanceof Error ? e.message : String(e)
+      }
+    }
+  }
+
+  /** Finishes a removal whose rekey did not complete, e.g. after a crash; the share dialog offers this. */
+  async retryRekey(deckId: number): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    await this.retryPendingRekeys([found.doc])
+    return this.shareInfo(deckId)
+  }
+
   /** Ends sharing with a user; naming oneself leaves a deck someone else shared. */
   async unshare(deckId: number, name: string): Promise<SyncShare> {
     const found = await this.sharing(deckId)
@@ -1180,14 +1256,13 @@ export class SyncController {
     if (name === side.user) {
       await side.client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
       await this.now(['server'])
-      return { available: false, reason: 'You left this deck. What you have of it stays on this device as your own copy.', me: side.user, role: null, members: [], meFingerprintWords: null }
+      return { available: false, reason: 'You left this deck. What you have of it stays on this device as your own copy.', me: side.user, role: null, members: [], meFingerprintWords: null, pendingRemovals: [] }
     }
-    await unshare(side.client, side.codec, side.user, doc, name, this.samePin)
-    // everything again under the new key, in place of what the removed user could read
-    await this.now(['server'])
-    const state = this.engine.state(doc)
-    const { transport } = this.live.server
-    if (state && transport instanceof ServerTransport) await transport.snapshot(doc, state)
+    // remembered until the new key, its copies and the snapshot under it are all uploaded: a crash after the member
+    // is removed leaves the rekey to be retried on the next start and sync, before the document is written to
+    this.setRekeyPending(doc, name)
+    await this.rekeyDoc(doc, name, true)
+    this.setRekeyPending(doc, null)
     return this.shareInfo(deckId)
   }
 
@@ -1287,7 +1362,7 @@ export class SyncController {
   /** Starts syncing in the background when a place is set up. */
   start(): void {
     this.timer = setInterval(() => this.tick(), TICK_MS)
-    if (this.connected().length) void this.now()
+    if (this.connected().length) void this.retryPendingRekeys().then(() => this.now())
   }
 
   /**

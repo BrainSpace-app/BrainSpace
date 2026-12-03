@@ -263,6 +263,7 @@ export function createHandlers(
   handle('sync:unblockUser', (name: string) => sync.unblockServerUser(name))
   handle('sync:blocked', () => sync.serverBlocked())
   handle('sync:unshare', (deckId: number, name: string) => sync.unshare(deckId, name))
+  handle('sync:retryRekey', (deckId: number) => sync.retryRekey(deckId))
   handle('sync:sessions', () => sync.serverSessions())
   handle('sync:endSession', (id: string) => sync.endServerSession(id))
   handle('sync:signOutEverywhere', () => sync.signOutEverywhere())

@@ -128,6 +128,8 @@ export interface SyncShare {
   }[]
   /** This user's own key as words, which others compare with the one they see for them. */
   meFingerprintWords: string | null
+  /** Removals whose rekey is not finished (the new key or the snapshot under it was not uploaded yet), by member name. */
+  pendingRemovals: string[]
 }
 
 /** Another user of the server, before a deck is shared with them. */

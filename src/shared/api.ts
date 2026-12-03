@@ -596,6 +596,8 @@ export interface BrainSpaceApi {
   syncOfferOwnership(deckId: number, name: string): Promise<SyncShare>
   /** Ends sharing with a user; with the own name, leaves a deck someone else shared. */
   syncUnshare(deckId: number, name: string): Promise<SyncShare>
+  /** Finishes a removal whose rekey did not complete (e.g. after a crash); returns the refreshed share info. */
+  syncRetryRekey(deckId: number): Promise<SyncShare>
   /** The decks offered to this account on the server, not answered yet. */
   syncInvitations(): Promise<SyncInvitation[]>
   /** Accepts an invitation; the deck comes with the next sync. Returns the rest. */

@@ -8,7 +8,7 @@ import { account, ServerClient, type Tokens } from '../../sync/server'
 import { Store } from '../db'
 import { MediaStore } from '../media'
 import { Service } from '../service'
-import { SYNC_SETTING, SyncController } from '../sync'
+import { SYNC_SETTING, SyncController, type SyncDeps } from '../sync'
 
 let server: TestServer
 let dir: string
@@ -22,7 +22,7 @@ interface Device {
 }
 
 /** A device whose "browser" signs in as `user`, the way someone fills in the server's page. */
-function device(id: string, user: string, password = `password of ${user}`): Device {
+function device(id: string, user: string, password = `password of ${user}`, extra: Partial<SyncDeps> = {}): Device {
   const store = new Store(join(dir, `${id}.db`))
   const service = new Service(store)
   const d: Device = { store, service, statuses: [], sync: null as unknown as SyncController }
@@ -34,7 +34,8 @@ function device(id: string, user: string, password = `password of ${user}`): Dev
     emit: (s) => d.statuses.push(s),
     changed: () => {},
     // the server sends the window back to the app's listener on this computer
-    openExternal: (page) => void fillInSignIn(page, user, password).then((back) => fetch(back), () => d.sync.stopSignIn())
+    openExternal: (page) => void fillInSignIn(page, user, password).then((back) => fetch(back), () => d.sync.stopSignIn()),
+    ...extra
   })
   open.push(d)
   return d
@@ -279,7 +280,8 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
       me: 'ada',
       role: 'owner',
       members: [{ name: 'ada', role: 'owner', state: 'member', fingerprintWords: null, fingerprint: null, verified: false, keyChanged: false }],
-      meFingerprintWords: expect.any(String) as string
+      meFingerprintWords: expect.any(String) as string,
+      pendingRemovals: []
     })
 
     await expect(ada.sync.sharePerson('nobody')).rejects.toThrow(/no user "nobody"/)
@@ -379,5 +381,49 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     // without a server there is nothing to share through
     const local = device('local', 'ada')
     expect(await local.sync.shareInfo(1)).toMatchObject({ available: false, reason: expect.stringMatching(/sync server/) as string })
+  }, 60_000)
+
+  it('retries a removal whose rekey was interrupted after the member was removed', async () => {
+    // the upload of the new key fails after the member was deleted, as a crash would
+    let failKeys = false
+    const ada = device('r-ada', 'ada', undefined, {
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : input.toString()
+        if (failKeys && init?.method === 'PUT' && /\/docs\/[^/]+\/keys\/[^/]+$/.test(url)) throw new Error('the key upload failed')
+        return fetch(input, init)
+      }) as typeof fetch
+    })
+    await ada.sync.connect({ target: (await ada.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    const bob = device('r-bob', 'bob')
+    await bob.sync.connect({ target: (await bob.sync.signIn(server.url, 'browser')).target, password: "bob's sync password" })
+    const deck = ada.service.createDeck('Geology')
+    ada.service.addCard({ deckId: deck.id, front: 'basalt', back: 'volcanic rock', tags: '' })
+    await ada.sync.share(deck.id, 'bob', 'write', (await ada.sync.sharePerson('bob')).fingerprint)
+    await bob.sync.now()
+    expect(fronts(bob, 'Geology')).toEqual(['basalt'])
+    const doc = `d-${(ada.store.connection().prepare('SELECT uid FROM decks WHERE id = ?').get(deck.id) as { uid: string }).uid}`
+
+    // the member is removed, then the key upload fails: the removal is remembered as not finished
+    failKeys = true
+    await expect(ada.sync.unshare(deck.id, 'bob')).rejects.toThrow(/key upload failed/)
+    failKeys = false
+    const pending = () => ((ada.service.settings()[SYNC_SETTING] as { server: { rekeyPending?: Record<string, string> } }).server.rekeyPending) ?? {}
+    expect(pending()).toEqual({ [doc]: 'bob' })
+    // the share dialog still offers to finish it, though bob is no longer listed
+    expect((await ada.sync.shareInfo(deck.id)).pendingRemovals).toEqual(['bob'])
+
+    // a start of the app again retries it before the document is written to, and finishes it
+    await ada.sync.stop()
+    const again = device('r-ada', 'ada')
+    expect(again.sync.status().server.locked).toEqual({ syncPassword: true, webdavPassword: false })
+    await again.sync.unlock('server', { password: 'the sync password', webdavPassword: null })
+    again.service.addCard({ deckId: deck.id, front: 'after the interrupted removal', back: 'x', tags: '' })
+    await again.sync.now()
+    expect(((again.service.settings()[SYNC_SETTING] as { server: { rekeyPending?: Record<string, string> } }).server.rekeyPending) ?? {}).toEqual({})
+    expect((await again.sync.shareInfo(deck.id)).pendingRemovals).toEqual([])
+    // what was added goes to the server under the new key; the removed member gets nothing of it
+    await bob.sync.now()
+    expect(fronts(bob, 'Geology')).toEqual(['basalt'])
+    expect(bob.sync.status().server.error).toBeNull()
   }, 60_000)
 })
