@@ -243,10 +243,12 @@ jobs:
           gh release upload "$TAG" dist/release/* --clobber
 
   # the app against the real sync server, built from the ref server-version.json names (or downloaded from its newest
-  # release when there is no ref): its own repository, where its tests, licenses and Docker image are checked
+  # release when there is no ref): its own repository, where its tests, licenses and Docker image are checked.
+  # Pull requests from forks get no secrets, so they cannot read the private server repository: the job is skipped
+  # for them, and the server tests run once the change is in a branch of this repository.
   server:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && !github.event.pull_request.head.repo.fork
     name: sync server
     runs-on: ubuntu-latest
     container: node:24-trixie
@@ -274,13 +276,18 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Get the server
+        id: get
+        env:
+          # the server's repository is private for now: SERVER_REPO_TOKEN may read it. Only this step has the token;
+          # the server program runs in the next step, without it
+          GH_TOKEN: ${{ secrets.SERVER_REPO_TOKEN || github.token }}
+        run: echo "path=$(node scripts/sync-server.mjs --to "$RUNNER_TEMP/sync-server")" >> "$GITHUB_OUTPUT"
+
       - name: The app against the server
         env:
-          # the server's repository is private for now: SERVER_REPO_TOKEN may read it
-          GH_TOKEN: ${{ secrets.SERVER_REPO_TOKEN || github.token }}
-        run: |
-          server=$(node scripts/sync-server.mjs --to "$RUNNER_TEMP/sync-server")
-          BRAINSPACE_SYNC_SERVER="$server" pnpm run test:server
+          BRAINSPACE_SYNC_SERVER: ${{ steps.get.outputs.path }}
+        run: pnpm run test:server
 
   check:
     name: Check
@@ -296,11 +303,12 @@ jobs:
           CODE: ${{ needs.changes.outputs.code }}
           BUILD: ${{ needs.build.result }}
           SERVER: ${{ needs.server.result }}
+          FORK: ${{ github.event.pull_request.head.repo.fork == true }}
         run: |
-          echo "changes=$CHANGES code=$CODE build=$BUILD server=$SERVER"
+          echo "changes=$CHANGES code=$CODE build=$BUILD server=$SERVER fork=$FORK"
           [ "$CHANGES" = success ] || exit 1
           [ "$BUILD" = success ] || { [ "$CODE" = false ] && [ "$BUILD" = skipped ]; }
-          [ "$SERVER" = success ] || { [ "$CODE" = false ] && [ "$SERVER" = skipped ]; }
+          [ "$SERVER" = success ] || { { [ "$CODE" = false ] || [ "$FORK" = true ]; } && [ "$SERVER" = skipped ]; }
 
   # publishes the draft once every system's packages are attached; a release published by hand stays as it is.
   # GITHUB_TOKEN's events start no workflow, so publishing here does not build the release a second time.
