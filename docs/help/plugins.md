@@ -133,6 +133,7 @@ If BrainSpace was closed while a plug-in was still loading, that plug-in is turn
 
 ## Themes, sync targets, graph views, statistics and card types
 
+- **Icon:** a plug-in can bring a picture of its own, which the plug-in manager shows beside its name. Without one it shows a puzzle piece.
 - **Themes:** a plug-in can offer color themes. Choose one with **Plug-in theme** in **Settings › Appearance**. A theme may
   style only the light or only the dark mode; the other mode stays as it is. When the plug-in is off or removed,
   BrainSpace looks as usual again.

@@ -160,7 +160,7 @@ and `themes` (`{ id, label }`).
 
 ## Channels (window → main)
 
-`plugin:list` → `PluginInfo[]`; `plugin:themes` → `PluginThemeGroup[]` (`{ pluginId, pluginName, themes }` of the plug-ins that are on; `api.pluginThemes()`); `plugin:uiSources` → `PluginUiSource[]` (the module's and styles' file names as the manifest gives them, and a `revision` that changes when the plug-in's files do); `plugin:uiFile(id, file)` → the text of that file, for a plug-in that is on and a file its manifest names as `ui` or `styles` (the window loads the module from a `blob:` URL and the styles as a `<style>` element, so its content security policy names no port); `plugin:uiReport(id, ok, error)`;
+`plugin:list` → `PluginInfo[]` (`icon` is the manifest's `icon` file as a `data:` address, or null); `plugin:themes` → `PluginThemeGroup[]` (`{ pluginId, pluginName, themes }` of the plug-ins that are on; `api.pluginThemes()`); `plugin:uiSources` → `PluginUiSource[]` (the module's and styles' file names as the manifest gives them, and a `revision` that changes when the plug-in's files do); `plugin:uiFile(id, file)` → the text of that file, for a plug-in that is on and a file its manifest names as `ui` or `styles` (the window loads the module from a `blob:` URL and the styles as a `<style>` element, so its content security policy names no port); `plugin:uiReport(id, ok, error)`;
 `plugin:call(id, name, args)`; `plugin:settings(id)`; `plugin:setSetting(id, key, value)`; `plugin:setEnabled(id, on)`;
 `plugin:reload(id)`; `plugin:uninstall(id, removeData)`; installing takes two steps: `plugin:stage()` (a file the user picks)
 or `plugin:stageFolder()` (a folder) unpack the plug-in into a staging folder and return what the manager shows in its

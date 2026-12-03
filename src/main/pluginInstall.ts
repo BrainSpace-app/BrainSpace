@@ -108,7 +108,7 @@ export function readManifest(dir: string): PluginManifest {
     throw new Error('plugin.json cannot be read')
   }
   const manifest = parseManifest(json)
-  for (const [what, file] of [['main script', manifest.main], ['ui module', manifest.ui], ['styles', manifest.styles]] as const) {
+  for (const [what, file] of [['main script', manifest.main], ['ui module', manifest.ui], ['styles', manifest.styles], ['icon', manifest.icon]] as const) {
     if (!file) continue
     const path = resolve(dir, file)
     if (!path.startsWith(resolve(dir) + sep) || !existsSync(path) || !statSync(path).isFile()) throw new Error(`The ${what} ${file} is missing`)

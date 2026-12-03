@@ -5,6 +5,7 @@
   "author": "BrainSpace",
   "description": "Study by talking: each due card is asked aloud, you answer out loud, and an OpenAI model grades the answer. Needs an OpenAI API key; speech recognition is macOS only.",
   "api": 1,
+  "icon": "icon.svg",
   "main": "main.mjs",
   "ui": "ui.js",
   "styles": "ui.css",
