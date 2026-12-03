@@ -826,6 +826,7 @@ table.cards tr.selected td { background: var(--accent-soft); }
 }
 :root[data-sidebar='right'] .toast { left: calc(50% - var(--sidebar-col) / 2); }
 :root[data-sidebar-hidden] .toast, :root[data-studying] .toast { left: 50%; }
+:root[data-mobile]:not([data-docked]) .toast { left: 50%; }
 .toast.error { background: var(--again); color: #fff; }
 .toast { display: flex; align-items: center; gap: 0.9333rem; }
 .toast-undo { padding: 0.2rem 0.8rem; border: 0; border-radius: 66.6rem; background: color-mix(in srgb, var(--bg) 22%, transparent); color: inherit; font-weight: 700; }
