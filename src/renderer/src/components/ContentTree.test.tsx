@@ -331,7 +331,7 @@ describe('ContentTree', () => {
     const pick = (label: string): void => act(() => menuItems().find((b) => b.textContent === label)!.click())
     await showTree()
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Organize Cells"]')!.click())
-    expect(menuItems().map((b) => b.textContent)).toEqual(['Open', 'Move to…', 'Export deck file (.bsdeck)…', 'Print as PDF…', 'Forget & relearn…', 'Delete…'])
+    expect(menuItems().map((b) => b.textContent)).toEqual(['Open', 'Move to…', 'Share…', 'Print as PDF…', 'Forget & relearn…', 'Delete…'])
     pick('Move to…')
     expect(menuItems().map((b) => b.textContent)).toEqual(['Neuroscience', 'Neuroscience/Lectures', 'Spanish'])
     pick('Neuroscience')

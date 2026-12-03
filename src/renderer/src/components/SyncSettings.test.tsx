@@ -124,7 +124,7 @@ describe('the Sync settings', () => {
     api.syncSignIn = vi.fn(() => Promise.resolve({ target: SERVER, exists: false, encrypted: true }))
     api.syncConnect.mockResolvedValueOnce({ status: { ...OFF, server: { ...NONE, target: SERVER, encrypted: true, state: 'idle', lastSync: 1, fingerprint: '1A2B-3C4D-5E6F-7A8B' } }, recoveryKey: 'CCCC-DDDD' })
     // the server has a section of its own, next to the one for a folder or WebDAV
-    expect(host.textContent).toContain('together with the sync through a folder or WebDAV')
+    expect(host.textContent).toContain('together with the sync through a folder, WebDAV or a plug-in’s storage')
     await type('https://sync.example.org', 'sync.example.org')
     await click('Check')
     expect(host.textContent).toContain('with your email and password, through Company')
@@ -235,7 +235,7 @@ describe('the Sync settings', () => {
   it('shows why a chosen target whose plug-in is off does not sync, once, and offers to stop syncing', async () => {
     act(() => root.unmount())
     const problem = 'The sync target “Memory” comes from the plug-in Memory store, which is not running.'
-    api.syncStatus.mockResolvedValue({ ...OFF, target: { ...PLUGIN, label: 'Memory', pluginName: 'Memory store', problem }, state: 'error', lastSync: 1, error: problem })
+    api.syncStatus.mockResolvedValue({ ...OFF, cloud: { ...NONE, target: { ...PLUGIN, label: 'Memory', pluginName: 'Memory store', problem }, state: 'error', lastSync: 1, error: problem } })
     root = createRoot(host)
     act(() => root.render(<SyncSettings notify={() => {}} />))
     await flush()
