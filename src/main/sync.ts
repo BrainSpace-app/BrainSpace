@@ -240,6 +240,8 @@ export class SyncController {
   private readonly live: Record<SyncPlace, Live> = { cloud: idle(), server: idle() }
   private timer: ReturnType<typeof setInterval> | null = null
   private running: Promise<void> | null = null
+  /** The places the running sync covers. */
+  private runningPlaces: readonly SyncPlace[] = []
   private lastActive = 0
   /** The sign-in to a server that is under way; a newer one, or cancelling, gives it up. */
   private signInAttempt: { cancel: () => void; cancelled: boolean } | null = null
@@ -777,12 +779,20 @@ export class SyncController {
     live.server = null
   }
 
-  /** Syncs now (with the given places, else with every one set up), or waits for the sync that is running; errors show in the status. */
+  /**
+   * Syncs now (with the given places, else with every one set up), or waits for the sync that is running when it
+   * covers them; a place it does not cover is synced after it. Errors show in the status.
+   */
   now(places?: readonly SyncPlace[]): Promise<SyncStatus> {
-    this.running ??= this.run(places ?? this.connected()).finally(() => {
-      this.running = null
-      this.tell()
-    })
+    const wanted = places ?? this.connected()
+    if (this.running && !wanted.every((place) => this.runningPlaces.includes(place))) return this.running.then(() => this.now(wanted))
+    if (!this.running) {
+      this.runningPlaces = wanted
+      this.running = this.run(wanted).finally(() => {
+        this.running = null
+        this.tell()
+      })
+    }
     return this.running.then(() => this.status())
   }
 

@@ -170,6 +170,12 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await onCloud.sync.now()
     expect(names(onCloud)).not.toContain('From Bob')
 
+    // asking for the server while a sync with the cloud alone runs waits for a sync with the server too
+    both.service.addCard({ deckId: deck.id, front: 'asked for during a cloud sync', back: 'x', tags: '' })
+    const cloudOnly = both.sync.now(['cloud'])
+    expect((await both.sync.now(['server'])).server.pending).toBe(false)
+    await cloudOnly
+
     // one place is disconnected: the other goes on
     expect(await both.sync.disconnect('cloud')).toMatchObject({ cloud: { target: null, state: 'off' }, server: { state: 'idle' } })
     both.service.addCard({ deckId: deck.id, front: 'server only now', back: 'x', tags: '' })
