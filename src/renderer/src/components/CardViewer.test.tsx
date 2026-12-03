@@ -41,7 +41,9 @@ it('shows and restores only the history of the card shown, also when an older an
   api.syncRestoreCardVersion = restore
   act(() => root.render(<CardViewer cards={[card(1, 'hola'), card(2, 'adiós')]} startId={1} decks={[]} notify={() => {}} onClose={() => {}} onChanged={() => Promise.resolve()} />))
   await flush()
-  act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })))
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+  })
   await flush()
   expect(document.body.textContent).toContain('History (2)')
   answerFirst([version('hola'), version('hola 2'), version('hola 3')])

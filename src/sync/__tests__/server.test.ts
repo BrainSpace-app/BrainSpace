@@ -99,7 +99,7 @@ async function rawEvents(client: ServerClient): Promise<{ until(text: string): P
   const reading = (async () => {
     try {
       for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-        text += decoder.decode(chunk.value, { stream: true })
+        text += decoder.decode(chunk.value as Uint8Array, { stream: true })
         for (const w of waiting.filter((w) => text.includes(w.text))) w.resolve()
       }
     } catch {

@@ -66,7 +66,7 @@ export async function startTestServer(users: string[], extraEnv: Record<string, 
       execFileSync(go!, ['build', '-o', binary, './cmd/brainspace-sync'], { cwd: source, stdio: 'inherit' })
     }
     const url = `http://127.0.0.1:${await freePort()}`
-    const inherited = Object.fromEntries(ALLOWED_ENV.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]!]])))
+    const inherited = Object.fromEntries(Object.entries(process.env).filter(([name, value]) => ALLOWED_ENV.includes(name) && value !== undefined))
     const env = { ...inherited, DATA_DIR: join(work, 'data'), PUBLIC_URL: url, PORT: new URL(url).port, CONFIG_FILE: '', RATE_LIMIT: '0', ...extraEnv }
     for (const user of users) execFileSync(binary, ['user', 'add', user], { env: { ...env, PASSWORD: `password of ${user}` } })
     server = spawn(binary, [], { env, stdio: 'ignore' })
