@@ -1407,7 +1407,7 @@ export function SpaceView({
             blockId={m.blockId}
             deck={null}
             deckIds={allDecks.map((d) => d.id)}
-            groupDeckIds={decksOfGroup(group, nodes, decks).map((d) => d.id)}
+            groupDeckIds={decksOfGroup(group, nodes, allDecks).map((d) => d.id)}
           />
         ) : (
           <p className="muted small">Its plug-in is off. The block comes back when it is on.</p>

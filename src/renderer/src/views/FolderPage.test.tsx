@@ -1306,7 +1306,7 @@ it('shows the activity of the decks of the space only', async () => {
   expect(heatmap).toHaveBeenCalledWith([1])
 })
 
-it('gives a plug-in block the decks of the space and of its group', async () => {
+it('gives a plug-in block the decks of the space and of its group, within the space', async () => {
   registry.markLoaded('a', Date.now() - 60_000)
   const seen = vi.fn()
   registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({
@@ -1319,7 +1319,8 @@ it('gives a plug-in block the decks of the space and of its group', async () => 
   })
   const modules = [
     { id: 'p', kind: 'plugin', pluginId: 'a', blockId: 'time', w: 2, collapsed: false },
-    { id: 'd', kind: 'deck', deckId: 1, w: 1, collapsed: false }
+    { id: 'd', kind: 'deck', deckId: 1, w: 1, collapsed: false },
+    { id: 'o', kind: 'deck', deckId: 2, w: 1, collapsed: false }
   ]
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Time', collapsed: false, modules }] } as never)
   expect(host.textContent).toContain('plug-in block')
