@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -237,6 +237,32 @@ describe('sync in the app', () => {
       await b.sync.connect({ target: folder(), password: 'correct horse battery' })
       expect(fronts(b)).toEqual(['after the start', 'secret'])
     }
+  })
+
+  it('does not keep the keys of a target that was replaced while they were being read', async () => {
+    const a = device('a')
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    type Controller = { readKeysFile(target: { kind: string; path?: string }, tokens: null): Promise<string | null>; sealLocally(fresh: boolean): Promise<void>; keychainWrites: Promise<void> }
+    const controller = a.sync as unknown as Controller
+    const read = controller.readKeysFile.bind(controller)
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    controller.readKeysFile = async (target, tokens) => {
+      const keys = await read(target, tokens)
+      if (target.path === cloud) await gate
+      return keys
+    }
+    const sealing = controller.sealLocally(true)
+    await a.sync.disconnect('cloud')
+    const other = join(dir, 'other')
+    mkdirSync(other)
+    await a.sync.connect({ target: { kind: 'folder', path: other }, password: 'another sync password' })
+    await controller.keychainWrites
+    release()
+    await sealing
+    await controller.keychainWrites
+    const kept = (a.service.settings()[SYNC_SETTING] as { cloud: { local: { keys: string } } }).cloud.local.keys
+    expect(kept).toBe(readFileSync(join(other, 'keys.json'), 'utf8'))
   })
 
   it('unlocks after a start without a keychain while the target cannot be reached', async () => {

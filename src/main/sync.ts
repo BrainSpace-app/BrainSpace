@@ -119,6 +119,9 @@ const unusable = (problem: string): Files => {
   return { list: fail, read: fail, write: fail, remove: fail }
 }
 
+const sameTarget = (a: SyncTarget, b: SyncTarget): boolean => JSON.stringify(publicPart(a)) === JSON.stringify(publicPart(b))
+const publicPart = (target: SyncTarget): SyncTarget => (target.kind === 'webdav' ? { ...target, password: '' } : target)
+
 const base64 = (data: Uint8Array): string => Buffer.from(data).toString('base64')
 const fromBase64 = (value: string): Uint8Array => new Uint8Array(Buffer.from(value, 'base64'))
 
@@ -364,7 +367,8 @@ export class SyncController {
       if (!keys) continue
       const secrets = await sealWithVault(fromBase64(stored.vault), JSON.stringify({ tokens: this.config[place]?.tokens ?? tokens }))
       const now = this.config[place]
-      if (now) this.config = { ...this.config, [place]: { ...now, local: { keys, secrets } } }
+      // the place may have been disconnected, or set up with another target, meanwhile: what was read is not its
+      if (now && sameTarget(now.target, target) && now.vault === stored.vault) this.config = { ...this.config, [place]: { ...now, local: { keys, secrets } } }
     }
     this.writeSettings()
   }
