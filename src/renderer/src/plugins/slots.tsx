@@ -100,11 +100,27 @@ export function usePluginBlocks(): { pluginId: string; id: string; title: string
 }
 
 /** One plug-in dashboard block on its own, e.g. in a space; null while its plug-in is off. */
-export function PluginBlock({ pluginId, blockId, deck }: { pluginId: string; blockId: string; deck: DeckInfo | null }) {
+export function PluginBlock({
+  pluginId,
+  blockId,
+  deck,
+  deckIds = null,
+  groupDeckIds = null
+}: {
+  pluginId: string
+  blockId: string
+  deck: DeckInfo | null
+  deckIds?: readonly number[] | null
+  groupDeckIds?: readonly number[] | null
+}) {
   const block = useContributions('dashboardBlock').find((b) => b.pluginId === pluginId && b.item.id === blockId)
   const hostFor = useHostFor()
+  // the same lists in new arrays must not make the plug-in's effects run again
+  const decksKey = JSON.stringify([deckIds, groupDeckIds])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stable = useMemo(() => ({ deckIds, groupDeckIds }), [decksKey])
   if (!block) return null
-  return <PluginView pluginId={pluginId} render={block.item.render} props={{ host: hostFor(pluginId), deck }} />
+  return <PluginView pluginId={pluginId} render={block.item.render} props={{ host: hostFor(pluginId), deck, ...stable }} />
 }
 
 /** The plug-ins' settings sections, one panel each. */
