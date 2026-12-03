@@ -15,6 +15,11 @@ describe("a sync server's info", () => {
     expect((await serverInfo('https://sync.example.org', answering({ name: 'brainspace-sync', api: 1 }))).features).toEqual([])
   })
 
+  it('refuses a server that names no API version as a number', async () => {
+    await expect(serverInfo('https://sync.example.org', answering({ name: 'brainspace-sync', api: 'unknown' }))).rejects.toThrow(/does not say which API/)
+    await expect(serverInfo('https://sync.example.org', answering({ name: 'brainspace-sync' }))).rejects.toThrow(/does not say which API/)
+  })
+
   it('names each provider, and one the server cannot reach as unavailable (feature oidc-available)', async () => {
     const info = await serverInfo('https://sync.example.org', answering({
       name: 'brainspace-sync',

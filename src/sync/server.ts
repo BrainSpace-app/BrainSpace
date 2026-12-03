@@ -111,14 +111,16 @@ export async function serverInfo(address: string, request: typeof fetch = fetch)
   }
   type Info = {
     name?: string
-    api?: number
+    api?: unknown
     features?: unknown
     auth?: { local?: boolean; registration?: boolean; registrationMode?: string; oidc?: { id?: string; name?: string; available?: boolean }[] }
   }
   const info = response.ok ? ((await response.json().catch(() => null)) as Info | null) : null
   if (info?.name !== 'brainspace-sync') throw new Error('There is no BrainSpace sync server at this address.')
-  if ((info.api ?? 0) > SERVER_API) throw new Error('This sync server is newer than this BrainSpace. Update BrainSpace to use it.')
-  if ((info.api ?? 0) < SERVER_API) throw new Error('This sync server is older than this BrainSpace. Ask whoever runs it to update it.')
+  const api = typeof info.api === 'number' && Number.isInteger(info.api) ? info.api : null
+  if (api === null) throw new Error('This sync server does not say which API it speaks, so BrainSpace cannot use it.')
+  if (api > SERVER_API) throw new Error('This sync server is newer than this BrainSpace. Update BrainSpace to use it.')
+  if (api < SERVER_API) throw new Error('This sync server is older than this BrainSpace. Ask whoever runs it to update it.')
   const features = Array.isArray(info.features) ? info.features.filter((f): f is string => typeof f === 'string') : []
   const providers = (info.auth?.oidc ?? []).map((p) => ({ id: p.id ?? p.name ?? '', name: p.name ?? p.id ?? '', available: p.available ?? true }))
   return { url, local: !!info.auth?.local, registration: !!info.auth?.registration, registrationMode: info.auth?.registrationMode ?? null, providers, features }
