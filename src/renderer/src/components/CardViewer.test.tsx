@@ -55,3 +55,14 @@ it('shows and restores only the history of the card shown, also when an older an
   expect(restore).toHaveBeenCalledWith(2, 0)
 })
 
+it('repeats the presence while the card is being edited', async () => {
+  vi.useFakeTimers()
+  const presence = vi.fn(() => Promise.resolve())
+  api.syncPresence = presence
+  api.syncCardVersions = () => Promise.resolve([])
+  act(() => root.render(<CardViewer cards={[card(1, 'hola')]} startId={1} startEditing decks={[]} notify={() => {}} onClose={() => {}} onChanged={() => Promise.resolve()} />))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(25_000)
+  })
+  expect(presence.mock.calls.length).toBeGreaterThanOrEqual(3)
+})

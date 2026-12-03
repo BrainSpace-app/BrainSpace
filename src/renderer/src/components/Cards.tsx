@@ -505,7 +505,11 @@ export function CardViewer({
   }, [card])
   // tell the deck's other members that this card is being edited now (never while studying)
   useEffect(() => {
-    if (editing && card) void window.api.syncPresence(card.id)
+    if (!editing || !card) return
+    void window.api.syncPresence(card.id)
+    // other devices drop an editor they have not heard of for 30 seconds
+    const timer = setInterval(() => void window.api.syncPresence(card.id), 10_000)
+    return () => clearInterval(timer)
   }, [editing, card])
   // the card is being changed: a click next to the dialog keeps it, Escape and Cancel ask first (#90)
   const unsaved = editing && formDirty
