@@ -69,7 +69,8 @@ export interface Pending {
   whole: boolean
   /** The last log entry the updates include. */
   lastId: number
-  updates: Uint8Array[]
+  /** The log entries, oldest first. */
+  updates: { id: number; data: Uint8Array }[]
 }
 
 const DECK = `id, uid, parent_id, name, config, created_at, icon, cover, description, dashboard`
@@ -368,7 +369,7 @@ export class SyncRows {
     for (const row of rows) {
       const entry = out.get(row.doc_id) ?? { whole: false, lastId: 0, updates: [] }
       entry.lastId = row.id
-      entry.updates.push(bytes(row.data))
+      entry.updates.push({ id: row.id, data: bytes(row.data) })
       out.set(row.doc_id, entry)
     }
     return out

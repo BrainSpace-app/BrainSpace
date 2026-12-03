@@ -102,20 +102,24 @@ export const unwrapUpdate = (data: Uint8Array): { author: UpdateAuthor | null; u
   }
 }
 
-/** Batches log entries for one push: consecutive ones by the same author merge into a single update. */
-export const mergeEnvelopes = (entries: readonly Uint8Array[]): Uint8Array[] => {
-  const out: Uint8Array[] = []
+/**
+ * Batches log entries for one push: consecutive ones by the same author merge into a single update. Each batch
+ * names the last log entry in it, so a target can be marked as having it as soon as it took the batch.
+ */
+export const mergeEnvelopes = (entries: readonly { id: number; data: Uint8Array }[]): { data: Uint8Array; lastId: number }[] => {
+  const out: { data: Uint8Array; lastId: number }[] = []
   let key: string | null = null
   let author: UpdateAuthor | null = null
   let parts: Uint8Array[] = []
+  let lastId = 0
   const flush = (): void => {
     if (!parts.length) return
     const merged = parts.length === 1 ? parts[0] : Y.mergeUpdates(parts)
-    out.push(author ? wrapUpdate(author, merged) : merged)
+    out.push({ data: author ? wrapUpdate(author, merged) : merged, lastId })
     parts = []
   }
   for (const entry of entries) {
-    const parsed = unwrapUpdate(entry)
+    const parsed = unwrapUpdate(entry.data)
     const next = parsed.author ? `${parsed.author.user}\n${parsed.author.device}` : ''
     if (next !== key) {
       flush()
@@ -123,6 +127,7 @@ export const mergeEnvelopes = (entries: readonly Uint8Array[]): Uint8Array[] => 
       author = parsed.author
     }
     parts.push(parsed.update)
+    lastId = entry.id
   }
   flush()
   return out
@@ -1139,9 +1144,12 @@ export class SyncEngine {
           this.unsent.delete(docId)
           continue
         }
-        // each batch goes as one update, with the author of the changes in it
-        for (const batch of mergeEnvelopes(pending.updates)) await transport.push(docId, batch)
-        this.rows.setSent(target, docId, pending.lastId)
+        // each batch goes as one update, with the author of the changes in it; the target has it once it took it,
+        // so a refusal of a later batch does not send this one again
+        for (const batch of mergeEnvelopes(pending.updates)) {
+          await transport.push(docId, batch.data)
+          this.rows.setSent(target, docId, batch.lastId)
+        }
         this.unsent.delete(docId)
         pushed += pending.updates.length
       } catch (e) {

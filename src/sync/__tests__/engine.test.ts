@@ -850,6 +850,31 @@ describe('write limits', () => {
     expect(replacement.pushed).toBeGreaterThan(0)
     expect(a.engine.hasWork([{ target: 'server' }])).toBe(false)
   })
+
+  it('does not send a batch again that the target took before it refused the next one', async () => {
+    const a = device('a')
+    const deck = a.service.createDeck('Batches')
+    a.service.addCard({ deckId: deck.id, front: 'one', back: '1', tags: '' })
+    const t = new Limiting()
+    await a.engine.sync(t, 'server')
+    const doc = a.engine.deckDoc(deck.id)!
+    const before = t.docs.get(doc)!.length
+    // two authors' changes: two batches; the target takes the first and refuses the second
+    a.service.addCard({ deckId: deck.id, front: 'two', back: '2', tags: '' })
+    a.engine.flush()
+    a.engine.setUser('ada')
+    a.service.addCard({ deckId: deck.id, front: 'three', back: '3', tags: '' })
+    t.accept = 1
+    await a.engine.sync(t, 'server')
+    expect(t.docs.get(doc)!.length).toBe(before + 1)
+    now += 2 * MIN
+    t.accept = Infinity
+    await a.engine.sync(t, 'server')
+    expect(t.docs.get(doc)!.length).toBe(before + 2)
+    const b = device('b')
+    await b.engine.sync(t, 'server')
+    expect(cards(b).map((c) => c.front)).toEqual(['one', 'three', 'two'])
+  })
 })
 
 describe('several targets', () => {
