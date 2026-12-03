@@ -375,6 +375,21 @@ export class SyncRows {
     return out
   }
 
+  /** Notes a card changed here that no target has yet. */
+  noteUnsent(docId: string, cardUid: string): void {
+    this.db.prepare(`INSERT OR IGNORE INTO sync_unsent (doc_id, card_uid) VALUES (?, ?)`).run(docId, cardUid)
+  }
+
+  /** The cards of the document changed here that no target has yet. */
+  unsent(docId: string): Set<string> {
+    return new Set((this.db.prepare(`SELECT card_uid FROM sync_unsent WHERE doc_id = ?`).all(docId) as { card_uid: string }[]).map((r) => r.card_uid))
+  }
+
+  /** A target has got the document's changes. */
+  clearUnsent(docId: string): void {
+    this.db.prepare(`DELETE FROM sync_unsent WHERE doc_id = ?`).run(docId)
+  }
+
   /** The target lost the document, or never had it: it is read from the start again, and gets all of it. */
   resend(target: string, docId: string): void {
     this.db.prepare(`DELETE FROM sync_cursors WHERE target = ? AND doc_id = ?`).run(target, docId)
@@ -402,6 +417,6 @@ export class SyncRows {
 
   /** Forgets the sync: the documents, what was noted, and that changes are noted at all. The data stays. */
   forget(): void {
-    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; UPDATE sync_state SET tracking = 0`)
+    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0`)
   }
 }

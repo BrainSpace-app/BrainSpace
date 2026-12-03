@@ -815,6 +815,31 @@ describe('what cannot be used', () => {
     expect(b.engine.conflictOf(uid)).toBeNull()
   })
 
+  it('still notices a conflict when the device restarted before it sent its offline change', async () => {
+    const a = device('a')
+    const b = device('b')
+    const deck = a.service.createDeck('Restart')
+    a.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+    await settle(a, b)
+    const uid = a.store.cardUid(cardId(a, 'q'))!
+    a.service.updateCard(cardId(a, 'q'), { deckId: deckId(a, 'Restart'), front: 'q by a', back: 'a', tags: '' })
+    a.engine.flush()
+    b.service.updateCard(cardId(b, 'q'), { deckId: deckId(b, 'Restart'), front: 'q', back: 'a by b', tags: '' })
+    await b.sync()
+    // a restarts: a new engine on the same database
+    const restarted = new SyncEngine({ store: a.store, device: 'a', clock: () => now, media: memoryMedia(a.media), layoutImages, renameLayoutImages })
+    a.engine = restarted
+    a.sync = async () => (await restarted.sync(target)).changed
+    await settle(a, b)
+    expect(['a and b', 'b and a']).toContain(a.engine.conflictOf(uid))
+    // what was sent is no longer pending: a later edit by b alone is no conflict
+    a.service.updateCard(cardId(a, 'q by a'), { deckId: deckId(a, 'Restart'), front: 'q by a', back: 'answered', tags: '' })
+    await settle(a, b)
+    b.service.updateCard(cardId(b, 'q by a'), { deckId: deckId(b, 'Restart'), front: 'q by a', back: 'by b alone', tags: '' })
+    await settle(b, a)
+    expect(a.engine.conflictOf(uid)).toBeNull()
+  })
+
   it('on a snapshot the target refuses (409), reads everything first and tries again', async () => {
     const t = new Conflicting()
     const a = device('a')

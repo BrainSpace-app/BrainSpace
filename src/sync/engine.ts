@@ -444,8 +444,6 @@ export class SyncEngine {
   private incoming: Uint8Array | null = null
   /** Until when a target refused writes into a document (429 with Retry-After), by `target/doc`. */
   private readonly limitedUntil = new Map<string, number>()
-  /** Cards with changes made here that no target has yet, by document: merged with another author's offline changes, that is a conflict. */
-  private readonly unsent = new Map<string, Set<string>>()
 
   /** Whether the target refused writes into the document for now; the time passed, it is tried again. */
   private limited(target: string, doc: string): boolean {
@@ -598,8 +596,10 @@ export class SyncEngine {
     this.noteVersions(docId, events)
     const author = unwrapUpdate(this.incoming ?? new Uint8Array(0)).author
     const loaded = this.docs.get(docId)
-    const pending = this.unsent.get(docId)
-    if (!author || !loaded || !pending?.size) return
+    if (!author || !loaded) return
+    // cards with changes made here that no target has yet: merged with another author's offline changes, that is a conflict
+    const pending = this.rows.unsent(docId)
+    if (!pending.size) return
     const me = this.author.user ? `${this.author.user}@${this.author.device}` : this.author.device
     const them = author.user ? `${author.user}@${author.device}` : author.device
     const conflicts = loaded.doc.getMap<string>('conflicts')
@@ -796,9 +796,7 @@ export class SyncEngine {
         this.noteVersion(target, uid, this.author)
         // a change made here clears a conflict marker: this edit answers it
         this.docs.get(target)?.doc.getMap('conflicts').delete(uid)
-        const pending = this.unsent.get(target) ?? new Set<string>()
-        pending.add(uid)
-        this.unsent.set(target, pending)
+        this.rows.noteUnsent(target, uid)
       }
 
       const reviews = this.user.getMap('reviews')
@@ -1152,7 +1150,7 @@ export class SyncEngine {
             pushed++
           }
           this.rows.setSent(target, docId, lastId)
-          this.unsent.delete(docId)
+          this.rows.clearUnsent(docId)
           continue
         }
         // each batch goes as one update, with the author of the changes in it; the target has it once it took it,
@@ -1161,7 +1159,7 @@ export class SyncEngine {
           await transport.push(docId, batch.data)
           this.rows.setSent(target, docId, batch.lastId)
         }
-        this.unsent.delete(docId)
+        this.rows.clearUnsent(docId)
         pushed += pending.updates.length
       } catch (e) {
         if (e instanceof WriteLimited) {

@@ -548,6 +548,7 @@ export class Store {
    * targets at once (cloud storage and a sync server): `sync_cursors` holds how far each has been read, `sync_sent`
    * up to which log entry each has got a document. An update that came from a target (`source`) is not sent back to
    * it, but goes to the others. A target without a `sync_sent` row for a document gets the whole document.
+   * `sync_unsent` holds the cards changed here that no target has yet, to notice another author's offline change.
    */
   private migrateSync(missing: (table: string, column: string) => boolean): void {
     this.db.transaction(() => {
@@ -615,6 +616,11 @@ export class Store {
           doc_id  TEXT    NOT NULL,
           last_id INTEGER NOT NULL,
           PRIMARY KEY (target, doc_id)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_unsent (
+          doc_id   TEXT NOT NULL,
+          card_uid TEXT NOT NULL,
+          PRIMARY KEY (doc_id, card_uid)
         ) WITHOUT ROWID;
         ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
         ${triggers('cards', [

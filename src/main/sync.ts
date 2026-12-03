@@ -157,7 +157,7 @@ export function scrubBackup(file: string): void {
   const db = openDatabase(file, { fileMustExist: true })
   try {
     db.prepare(`DELETE FROM settings WHERE key = ?`).run(SYNC_SETTING)
-    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; UPDATE sync_state SET tracking = 0, applying = 0`)
+    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0, applying = 0`)
   } finally {
     db.close()
   }
