@@ -221,6 +221,18 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     expect((sync as unknown as { signedIn: { user: string } }).signedIn.user).toBe('zoe')
   })
 
+  it('names the invitations that remain after one is declined', async () => {
+    const ada = device('i-ada', 'ada')
+    await ada.sync.connect({ target: (await ada.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    const bob = device('i-bob', 'bob')
+    await bob.sync.connect({ target: (await bob.sync.signIn(server.url, 'browser')).target, password: "bob's sync password" })
+    const code = (await ada.sync.sharePerson('bob')).fingerprint
+    for (const name of ['First invitation', 'Second invitation']) await ada.sync.share(ada.service.createDeck(name).id, 'bob', 'read', code, true)
+    const offered = await bob.sync.serverInvitations()
+    const first = offered.find((i) => i.deckName === 'First invitation')!
+    expect((await bob.sync.declineServerInvitation(first.owner, first.doc)).map((i) => i.deckName)).toEqual(['Second invitation'])
+  })
+
   it('signs out everywhere on the server and ends the sync with it here', async () => {
     const a = device('o-ada', 'ada')
     await a.sync.connect({ target: (await a.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })

@@ -1073,10 +1073,12 @@ export class SyncController {
 
   // --- invitations and blocking (feature `collab`) ---
 
-  /** The decks offered to this account who have not answered yet, oldest first. */
-  /** The decks offered to this account, with the deck's name opened when the inviting app sent it along. */
+  /** The decks offered to this account, oldest first, with the deck's name opened when the inviting app sent it along. */
   async serverInvitations(): Promise<SyncInvitation[]> {
-    const side = await this.serverSide()
+    return this.openInvitations(await this.serverSide())
+  }
+
+  private async openInvitations(side: ServerSide): Promise<SyncInvitation[]> {
     return Promise.all(
       (await invitations(side.client)).map(async ({ doc, deckName, ...rest }) => ({
         ...rest,
@@ -1091,14 +1093,14 @@ export class SyncController {
     const side = await this.serverSide()
     await acceptInvitation(side.client, owner, doc)
     await this.now(['server'])
-    return invitations(side.client)
+    return this.openInvitations(side)
   }
 
   /** Declines an invitation. */
   async declineServerInvitation(owner: string, doc: string): Promise<SyncInvitation[]> {
     const side = await this.serverSide()
     await declineInvitation(side.client, owner, doc)
-    return invitations(side.client)
+    return this.openInvitations(side)
   }
 
   /** Blocks a user on the server: to them, this account then answers like a name without one. */
