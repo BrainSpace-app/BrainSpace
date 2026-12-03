@@ -75,7 +75,7 @@ export function PluginDeckActions({ deck, notify }: { deck: DeckInfo | null; not
 }
 
 /** The plug-ins' blocks on the deck dashboard, after the built-in sections. */
-export function PluginDashboardBlocks({ deck }: { deck: DeckInfo | null }) {
+export function PluginDashboardBlocks({ deck, version }: { deck: DeckInfo | null; version: number }) {
   const blocks = useContributions('dashboardBlock')
   const hostFor = useHostFor()
   return (
@@ -86,7 +86,7 @@ export function PluginDashboardBlocks({ deck }: { deck: DeckInfo | null }) {
             <h2>{item.title}</h2>
           </div>
           <div className="section-body">
-            <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck, deckIds: null, groupDeckIds: null }} />
+            <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck, deckIds: null, groupDeckIds: null, version }} />
           </div>
         </section>
       ))}
@@ -104,12 +104,14 @@ export function PluginBlock({
   pluginId,
   blockId,
   deck,
+  version,
   deckIds = null,
   groupDeckIds = null
 }: {
   pluginId: string
   blockId: string
   deck: DeckInfo | null
+  version: number
   deckIds?: readonly number[] | null
   groupDeckIds?: readonly number[] | null
 }) {
@@ -120,7 +122,7 @@ export function PluginBlock({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stable = useMemo(() => ({ deckIds: frozenIds(deckIds), groupDeckIds: frozenIds(groupDeckIds) }), [decksKey])
   if (!block) return null
-  return <PluginView pluginId={pluginId} render={block.item.render} props={{ host: hostFor(pluginId), deck, ...stable }} />
+  return <PluginView pluginId={pluginId} render={block.item.render} props={{ host: hostFor(pluginId), deck, version, ...stable }} />
 }
 
 function frozenIds(ids: readonly number[] | null): readonly number[] | null {

@@ -1406,6 +1406,7 @@ export function SpaceView({
             pluginId={m.pluginId}
             blockId={m.blockId}
             deck={null}
+            version={version}
             deckIds={allDecks.map((d) => d.id)}
             groupDeckIds={decksOfGroup(group, nodes, allDecks).map((d) => d.id)}
           />

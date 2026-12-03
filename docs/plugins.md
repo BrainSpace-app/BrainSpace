@@ -516,7 +516,7 @@ when the app changes; keep such use small and in one place.
 | `page` | `register.page` | `{ id, title, icon?, render({ host, params }) }`; open it with `host.openPage(id, params)` |
 | `nav` | `register.nav` | `{ id, label, icon?, pageId, params? }`: a sidebar entry that opens one of your pages |
 | `panel` | `register.panel` | `{ id, title, icon, render({ host, request, requestId, close }) }`; the top bar gets a toggle button; `host.openPanel(id, request)` opens it with a request |
-| `dashboard.block` | `register.dashboardBlock` | `{ id, title, render({ host, deck, deckIds, groupDeckIds }) }`; a user can also add it to a group of a space, where `deckIds` are the decks of the space and `groupDeckIds` those of the group (both null elsewhere, `deck` null in a space) |
+| `dashboard.block` | `register.dashboardBlock` | `{ id, title, render({ host, deck, deckIds, groupDeckIds, version }) }`; a user can also add it to a group of a space, where `deckIds` are the decks of the space and `groupDeckIds` those of the group (both null elsewhere, `deck` null in a space); `version` goes up each time the app reloads its data, such as after studying |
 | `deck.action` | `register.deckAction` | `{ id, label, icon?, title?, visible?(deck), disabled?(deck), onClick(deck, host) }` (`deck` is null on "All decks") |
 | `deck.menu` | `register.deckMenu` | `{ id, label, visible?(deck), onClick(deck, host) }` |
 | `card.menu` | `register.cardMenu` | `{ id, label, onClick(card, host) }` |

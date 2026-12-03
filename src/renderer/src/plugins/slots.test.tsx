@@ -94,7 +94,7 @@ describe('the slots', () => {
     registry.markLoaded('a', Date.now() - 60_000)
     registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({ id: 'bad', title: 'Broken', render: Boom })
     registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({ id: 'ok', title: 'Fine', render: () => <p>works</p> })
-    act(() => root.render(<PluginDashboardBlocks deck={null} />))
+    act(() => root.render(<PluginDashboardBlocks deck={null} version={0} />))
     expect(host.textContent).toContain('Broken')
     expect(host.textContent).toContain('a failed')
     expect(host.textContent).toContain('Fine')
@@ -108,16 +108,16 @@ describe('the slots', () => {
       id: 'time',
       title: 'Time',
       render: (props) => {
-        seen.push([props.deck, props.deckIds, props.groupDeckIds])
+        seen.push([props.deck, props.deckIds, props.groupDeckIds, props.version])
         return <p>{`${props.deckIds?.length} of ${props.groupDeckIds?.length}`}</p>
       }
     })
     const render = (deckIds: number[]): void =>
-      act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} deckIds={deckIds} groupDeckIds={[deckIds[0]]} />))
+      act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} version={deckIds.length} deckIds={deckIds} groupDeckIds={[deckIds[0]]} />))
     render([1, 2])
     expect(host.textContent).toBe('2 of 1')
     render([1, 2])
-    expect(seen.at(-1)).toEqual([null, [1, 2], [1]])
+    expect(seen.at(-1)).toEqual([null, [1, 2], [1], 2])
     render([1, 2, 3])
     expect(host.textContent).toBe('3 of 1')
   })
@@ -134,7 +134,7 @@ describe('the slots', () => {
       }
     })
     const deckIds = [1, 2]
-    act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} deckIds={deckIds} groupDeckIds={[1]} />))
+    act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} version={0} deckIds={deckIds} groupDeckIds={[1]} />))
     expect(tries).toEqual([true])
     expect(Object.isFrozen(deckIds)).toBe(false)
   })
@@ -146,9 +146,9 @@ describe('the slots', () => {
       title: 'Time',
       render: ({ deckIds, groupDeckIds }) => <p>{String(deckIds === null && groupDeckIds === null)}</p>
     })
-    act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} />))
+    act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} version={0} />))
     expect(host.textContent).toBe('true')
-    act(() => root.render(<PluginDashboardBlocks deck={null} />))
+    act(() => root.render(<PluginDashboardBlocks deck={null} version={0} />))
     expect(host.textContent).toContain('true')
   })
 
