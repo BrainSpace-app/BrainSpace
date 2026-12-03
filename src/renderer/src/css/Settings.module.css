@@ -161,3 +161,9 @@ button.activeSection:hover:not(:disabled) {
   border-radius: 0;
 }
 :global(:root[data-mobile]:not([data-docked])) .content { padding-bottom: calc(1.4rem + env(safe-area-inset-bottom)); }
+/* an iPad with the sidebar docked: centred in the space above the on-screen keyboard */
+:global(:root[data-mobile][data-docked]) .dialog {
+  top: calc((100dvh - var(--keyboard, 0px)) / 2);
+  height: min(760px, calc(100dvh - var(--keyboard, 0px) - 64px));
+  --dialog-max-height: calc(100dvh - var(--keyboard, 0px) - 64px);
+}
