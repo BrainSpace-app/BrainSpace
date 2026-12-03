@@ -535,11 +535,13 @@ export class ServerTransport implements SyncTransport {
   /**
    * `state` holds everything read from the server so far: it replaces those updates. `X-Seq` tells the server the
    * last update this app had read when it built the state; a 409 means the snapshot would replace updates not read
-   * yet, so the caller reads them all first and tries again.
+   * yet, so the caller reads them all first and tries again. Whether the snapshot was stored: false when the
+   * document was not read this session, so the caller reads it first; true when the server holds no updates of it.
    */
-  async snapshot(doc: string, state: Uint8Array): Promise<void> {
+  async snapshot(doc: string, state: Uint8Array): Promise<boolean> {
     const read = this.read.get(doc)
-    if (!read?.seq) return
+    if (!read) return false
+    if (!read.seq) return true
     const response = await this.client.call('PUT', `/docs/${doc}/snapshot?upto=${read.seq}`, {
       body: await this.sealFresh(doc, 'update', state),
       headers: { 'X-Seq': String(read.seq) }
@@ -547,6 +549,7 @@ export class ServerTransport implements SyncTransport {
     if (response.status === 409) throw new SnapshotConflict()
     if (!response.ok && response.status !== 404) throw await problem(response)
     read.count = 1
+    return true
   }
 
   async hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]> {

@@ -146,7 +146,7 @@ class Conflicting extends MemoryTransport {
   wantsSnapshot(doc: string): boolean {
     return doc.startsWith('d-')
   }
-  snapshot(doc: string, state: Uint8Array): Promise<void> {
+  snapshot(doc: string, state: Uint8Array): Promise<boolean> {
     if (!this.refusedDocs.has(doc)) {
       this.refusedDocs.add(doc)
       this.events.push(`refused ${doc}`)
@@ -154,7 +154,7 @@ class Conflicting extends MemoryTransport {
     }
     this.events.push(`snapshot ${doc}`)
     this.docs.set(doc, [state])
-    return Promise.resolve()
+    return Promise.resolve(true)
   }
   override async pull(doc: string, cursor: string | null) {
     if (cursor === null) this.events.push(`pulled all of ${doc}`)

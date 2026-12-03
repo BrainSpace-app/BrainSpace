@@ -258,7 +258,7 @@ export class FileTransport implements SyncTransport {
   }
 
   /** `state` holds everything this device has pushed: it replaces the device's updates. */
-  async snapshot(doc: string, state: Uint8Array): Promise<void> {
+  async snapshot(doc: string, state: Uint8Array): Promise<boolean> {
     const mine = await this.mine(doc)
     const dir = `docs/${doc}/${this.device}`
     const before = (await this.files.list(dir)).filter((n) => SNAPSHOT.test(n))
@@ -271,6 +271,7 @@ export class FileTransport implements SyncTransport {
       mine.updates.delete(seq)
     }
     for (const old of before) if (old !== name) await this.files.remove(`${dir}/${old}`)
+    return true
   }
 
   async hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]> {

@@ -25,7 +25,8 @@ export interface SyncTransport {
   canWrite?(doc: string): boolean
   /** Whether the target would like the document's whole state, to replace many small updates. */
   wantsSnapshot?(doc: string): boolean
-  snapshot?(doc: string, state: Uint8Array): Promise<void>
+  /** Replaces the target's updates of the document by `state`; whether it was stored (false: read the document first). */
+  snapshot?(doc: string, state: Uint8Array): Promise<boolean>
   /** For each image of the document, by the SHA-256 of its content, whether the target has it. */
   hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]>
   getMedia(doc: string, hash: string): Promise<Uint8Array | null>
