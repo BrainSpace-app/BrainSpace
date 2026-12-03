@@ -13,7 +13,7 @@ import { errorMessage, plural, type Notify } from '../util'
 import { useCardTypeSettings } from './CardTypeSettings'
 import { CardTypeIcon } from './CardTypeIcon'
 import { DeckSelect } from './DeckSelect'
-import { FieldInput } from './FieldInput'
+import { FieldInput } from './FieldInput.lazy'
 import { Modal, useDiscardQuestion } from './Modal'
 import { TagInput } from './TagInput'
 
