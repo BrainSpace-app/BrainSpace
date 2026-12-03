@@ -64,7 +64,7 @@ export function registerDataTools(
     {
       description: `The cards of a deck (with its subdecks), or of all decks, as CSV text: front, back, tags, deck, and the card types when there are some. Longer than ${MAX_CSV_CHARS} characters, it is cut: give a path (an .csv file on this computer, not for plug-ins' assistants) to write all of it there.`,
       inputSchema: { deck_id: deckId.optional().describe('Leave out for all decks'), path: z.string().optional(), overwrite: z.boolean().optional() },
-      annotations: writesFile
+      annotations: files ? writesFile : read
     },
     ({ deck_id, path, overwrite }) => {
       const { text: csv, count } = service.exportText(deck_id ?? null)
