@@ -453,6 +453,9 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
 
     // ada, which has the image, saw the forged bytes too, and uploads it under a new id (a new document key gives one)
     expect(await ada.transport.getMedia(doc, hash)).toBeNull()
+    // with the forged id as the only one, an upload cannot repair it: the image stays marked
+    await ada.transport.putMedia(doc, hash, image)
+    expect(ada.transport.corrupt(doc, hash)).toBe(true)
     await unshare(ada.client, ada.codec, 'ada', doc, 'bob')
     const ids = await ada.codec.mediaIds(doc, hash)
     expect(ids).toHaveLength(2)

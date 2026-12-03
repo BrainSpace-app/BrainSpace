@@ -573,9 +573,10 @@ export class ServerTransport implements SyncTransport {
 
   async putMedia(doc: string, hash: string, data: Uint8Array): Promise<void> {
     const bad = this.corruptMedia.get(doc)
-    // under a new id when the server already holds other bytes under the usual one: an upload under an existing id changes nothing
-    const ids = await this.codec.mediaIds(doc, hash)
-    const id = ids.find((candidate) => !bad?.has(candidate)) ?? ids[0]
+    // under a new id when the server already holds other bytes under the usual one: an upload under an existing id
+    // changes nothing, so with no free id the image stays marked until a new document key gives one
+    const id = (await this.codec.mediaIds(doc, hash)).find((candidate) => !bad?.has(candidate))
+    if (!id) return
     const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body: await this.sealFresh(doc, 'media', data) })
     if (response.status === 429) throw new WriteLimited(retryAfter(response))
     if (!response.ok) throw await problem(response)
