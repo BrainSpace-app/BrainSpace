@@ -224,7 +224,14 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     open.push({ store, service, sync, statuses: [] })
     const first = sync.signIn(server.url, 'browser')
     const firstDone = first.then(() => 'finished', (e: Error) => e.message)
-    while (exchanges === 0) await new Promise((resolve) => setTimeout(resolve, 20))
+    // wait until the first sign-in asks the server for its tokens, but not forever: it may fail before that
+    let asked = false
+    for (let waited = 0; waited < 10_000 && !asked; waited += 20) {
+      const tick = new Promise<'tick'>((resolve) => setTimeout(() => resolve('tick'), 20))
+      if ((await Promise.race([tick, firstDone.then(() => 'done' as const)])) === 'done') throw new Error(`The first sign-in ended before it asked for tokens: ${await firstDone}`)
+      asked = exchanges > 0
+    }
+    expect(asked).toBe(true)
     const second = await sync.signIn(server.url, 'browser')
     expect(second.target).toMatchObject({ user: 'zoe' })
     release()
@@ -340,7 +347,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     expect(versions.length).toBe(2)
     expect(versions[1]).toMatchObject({ back: 'a base, edited' })
     expect(versions[1].by).toContain('bob')
-    ada.sync.restoreCardVersion(naoh.id, 0)
+    ada.sync.restoreCardVersion(naoh.id, versions[0])
     await ada.sync.now()
     await bob.sync.now()
     expect(ada.service.searchCards('NaOH', null, 10)[0].back).toBe('a base')
