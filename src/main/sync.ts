@@ -356,6 +356,16 @@ export class SyncController {
     this.deps.service.setSetting(SYNC_SETTING, { device: this.config.device, cloud: strip(this.config.cloud), server: strip(this.config.server), hints: this.config.hints, keychain: this.keychain, othersDocs: this.config.othersDocs })
   }
 
+  /**
+   * A seal of the local keys queued behind the ones already running, so a seal that read the keys before another
+   * change (e.g. a new sync password) cannot write them back after the newer seal.
+   */
+  private async sealLocallyQueued(fresh = false): Promise<void> {
+    const seal = this.keychainWrites.then(() => this.sealLocally(fresh))
+    this.keychainWrites = seal.catch(() => {})
+    await seal
+  }
+
   private queueKeychain(write: () => Promise<void>): void {
     this.keychainWrites = this.keychainWrites.then(write).catch(() => {
       // the keychain cannot be used here (e.g. Linux without a Secret Service): the places are unlocked after each start
@@ -426,7 +436,7 @@ export class SyncController {
     this.config = { ...this.config, [place]: { ...stored, target, vault, tokens } }
     this.live[place].error = null
     this.persist()
-    if (renewKept && !this.keychain) await this.sealLocally(true)
+    if (renewKept && !this.keychain) await this.sealLocallyQueued(true)
     return this.now([place])
   }
 
@@ -890,7 +900,7 @@ export class SyncController {
       await this.open(place)
       await changePassword(serverVault(this.live[place].server!.client), fromBase64(stored.vault), password)
     } else await changePassword(this.files(stored.target), fromBase64(stored.vault), password)
-    if (!this.keychain) await this.sealLocally(true)
+    if (!this.keychain) await this.sealLocallyQueued(true)
     return this.status()
   }
 
@@ -945,7 +955,8 @@ export class SyncController {
         fingerprintWords: shown ? await fingerprintWords(shown) : null,
         fingerprint: shown ? await fingerprint(shown) : null,
         verified: !!record,
-        keyChanged: !!record && !!pin && pin !== record.publicKey
+        // the key shown is the pinned one, or the one the server gives now when there is no pin: either way it must match the verified record
+        keyChanged: !!record && !!shown && shown !== record.publicKey
       }
     }))
     return { available: true, reason: null, me, role, members: enriched, meFingerprintWords: found.side.publicKey ? await fingerprintWords(found.side.publicKey) : null, pendingRemovals }
@@ -1007,17 +1018,20 @@ export class SyncController {
     if (!vault) throw new Error('Unlock the sync server in Settings › Sync first.')
     const where = serverVault(side.client)
     const key = fromBase64(vault)
-    const records = await readVerified(where, key)
     if (verified) {
       const person = await lookUp(side.client, name)
       if (!shown || person.fingerprint !== shown) throw new Error(`The sync server now gives another key for ${person.name} than the one shown. Open the dialog again and compare the words with them.`)
       await this.samePin(person.name, person.publicKey)
       const keyVersion = person.keyVersion ?? 0
-      records[person.name] = { publicKey: person.publicKey, keyVersion, signature: await signWithKeyPair(where, key, verifiedMessage(person.name, person.publicKey, keyVersion)) }
+      const record: VerifiedUser = { publicKey: person.publicKey, keyVersion, signature: await signWithKeyPair(where, key, verifiedMessage(person.name, person.publicKey, keyVersion)) }
+      await writeVerified(where, key, (records) => ({ ...records, [person.name]: record }))
     } else {
-      delete records[name]
+      await writeVerified(where, key, (records) => {
+        const next = { ...records }
+        delete next[name]
+        return next
+      })
     }
-    await writeVerified(where, key, records)
     return this.shareInfo(deckId)
   }
 
@@ -1047,8 +1061,11 @@ export class SyncController {
    * server does not confirm it, this device stays connected and the error says so: the other sign-ins still work.
    */
   async signOutEverywhere(): Promise<SyncStatus> {
+    // the keychain read may still be running: until it is done, a sign-in can look absent while it is only sealed
+    await this.secretsLoaded
     const stored = this.config.server
-    if (stored?.target.kind === 'server' && stored.tokens) {
+    if (stored?.target.kind === 'server') {
+      if (!stored.tokens) throw new Error('Unlock the sync server in Settings › Sync first: its sign-in is needed to sign out on every device.')
       try {
         await logoutAll(this.client(stored.target.url, stored.tokens))
       } catch (e) {
@@ -1216,10 +1233,17 @@ export class SyncController {
       await unshare(side.client, side.codec, side.user, doc, name, this.samePin)
       // everything again under the new key, in place of what the removed user could read
       if (pushFirst) await this.now(['server'])
-      else this.note()
+      else {
+        // the retry may run before the first pull: read what the server holds, so the snapshot replaces all of it
+        this.note()
+        const transport = await this.open('server')
+        if (transport) await this.engine.sync(transport, 'server')
+      }
       const state = this.engine.state(doc)
       const { transport } = this.live.server
-      if (state && transport instanceof ServerTransport) await transport.snapshot(doc, state)
+      if (state && transport instanceof ServerTransport && !(await transport.snapshot(doc, state))) {
+        throw new Error('The document was not read from the sync server yet, so its old updates are still there.')
+      }
     } finally {
       this.rekeying.delete(doc)
     }
@@ -1347,12 +1371,13 @@ export class SyncController {
   }
 
   /** Restores an old version of a card; the restored content is a new change by this device. */
-  restoreCardVersion(cardId: number, index: number): void {
+  restoreCardVersion(cardId: number, wanted: SyncCardVersion): void {
     const uid = this.deps.store.cardUid(cardId)
     const card = this.deps.store.getCard(cardId)
     if (!uid || !card) throw new Error('There is no such card.')
-    const version = this.engine.versionsOf(uid)[index]
-    if (!version) throw new Error('There is no such version of this card.')
+    // the version as the user saw it in the history: its position moves when the history changes, its content does not
+    const version = this.engine.versionsOf(uid).find((v) => v.by === wanted.by && v.at === wanted.at && v.front === wanted.front && v.back === wanted.back && v.tags === wanted.tags && v.variants === wanted.variants)
+    if (!version) throw new Error('That version is not in the card’s history any more.')
     this.deps.service.updateCard(cardId, { deckId: card.deckId, front: version.front, back: version.back, tags: version.tags, variants: version.variants ? (JSON.parse(version.variants) as never) : [] })
     this.engine.flush()
   }
