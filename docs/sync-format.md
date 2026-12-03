@@ -4,7 +4,9 @@ A sync target is a set of files in a folder (kept in sync by a cloud client) or 
 changes only through these files. The code is in `src/sync/`: `files.ts` (the layout), `crypto.ts` (encryption),
 `folder.ts` and `webdav.ts` (where the files are), `engine.ts` (what the files mean).
 
-This document describes **format version 1**.
+This document describes **format version 2**. Version 1 (v0.3.0–v0.3.2) is still read: a target made by it is rewritten to
+version 2 on the first sync of a newer app (see `format.json` below). The lowest reader version is the one that knows
+format 2 — this app; a BrainSpace that knows only version 1 refuses a version 2 target when it reads its `format.json`.
 
 ## Layout
 
@@ -39,19 +41,31 @@ snapshot of that device covers the gap.
 ## `format.json`
 
 ```json
-{ "format": "brainspace-sync", "version": 1, "compatible": 1, "encryption": "aes-256-gcm" }
+{ "format": "brainspace-sync", "version": 2, "compatible": 2, "encryption": "aes-256-gcm" }
 ```
 
-- `version`: the format version the target was created with.
+- `version`: the format version the target was created with. A target made with version 1 is rewritten to version 2
+  (`compatible: 2`) on the first sync of an app that knows version 2.
 - `compatible`: the oldest format version that can use the target. A BrainSpace older than that refuses it and asks
-  to be updated.
+  to be updated ("This sync folder was made by a newer BrainSpace. Update BrainSpace to use it.") — that is how
+  `readFormat` in `src/sync/files.ts` decides. A v0.3.x device reads `format.json` when it connects to a target or is
+  asked about one, so with `compatible: 2` it refuses a target this app has written to. A v0.3.x device that is
+  already connected does not read `format.json` again while it syncs, so it keeps syncing and sets the new updates
+  aside — the version bump protects devices that (re)connect, not ones that never look at `format.json` again.
 - `encryption`: `none` or `aes-256-gcm`.
+
+What version 2 adds over version 1: updates carry a `BSU1` author envelope (below) on **every** target, folder and
+WebDAV included — in version 1 only a sync server had them. A version 1 reader cannot unwrap them: it fails to apply
+the update, sets it aside, and still advances its cursor, so it would silently miss the edits in it. That is why a
+version 2 target says `compatible: 2`: a version 1 device that reads `format.json` refuses the target instead.
 
 ## Documents
 
 Updates and snapshots are [Yjs](https://yjs.dev) updates (`Y.encodeStateAsUpdate`, update format 1). Applying them
-in any order, any number of times, gives the same document. On a sync server, what an update holds after decrypting
-can also be a `BSU1` envelope that names the author — the Yjs update is inside it (see below).
+in any order, any number of times, gives the same document. In format version 2, what an update holds after
+decrypting (or as it is, when unencrypted) can also be a `BSU1` envelope that names the author — the Yjs update is
+inside it (see below); a plain Yjs update is one from format version 1, and is read as it is. Snapshots stay plain
+Yjs updates.
 
 - `d-<uid of a top-level deck>`: that deck with its subdecks and their cards. A deck document never holds progress
   or reviews — those are only in the `user` document. Folders and spaces are in no document: which folder or space a
@@ -120,7 +134,7 @@ Not protected:
 - Completeness and freshness. Blobs are bound to their document and kind, not to their number or device, and
   nothing records how many files there should be. Whoever can change the files cannot read or alter an update, but
   can hold back the newest files or put back an older snapshot, and no device notices. A signed list of the last
-  number per device would close this; format version 1 has none.
+  number per device would close this; neither format version has one.
 - Unencrypted targets: anyone who can write to the target can add or change decks, cards and progress.
 
 ```json

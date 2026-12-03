@@ -17,7 +17,9 @@ import { isSyncId } from '../shared/syncId'
 
 export const FORMAT = 'brainspace-sync'
 /** The version this BrainSpace writes; `compatible` is the oldest version that can read a target. */
-export const FORMAT_VERSION = 1
+export const FORMAT_VERSION = 2
+/** The oldest version that can read what this one writes; a reader that knows less refuses the target. */
+export const COMPATIBLE_VERSION = 2
 
 export interface WriteOptions {
   /** Replace the file when it exists; without this, writing a file that exists throws FileExists. */
@@ -127,8 +129,17 @@ export async function readFormat(files: Files): Promise<Format | null> {
 }
 
 export async function writeFormat(files: Files, encryption: Format['encryption']): Promise<void> {
-  const format: Format = { format: FORMAT, version: FORMAT_VERSION, compatible: 1, encryption }
+  const format: Format = { format: FORMAT, version: FORMAT_VERSION, compatible: COMPATIBLE_VERSION, encryption }
   await files.write('format.json', text.encode(JSON.stringify(format, null, 2)), { replace: true })
+}
+
+/**
+ * Rewrites the format.json of a target an older BrainSpace made. Version 2 writes author envelopes into updates,
+ * which a reader that knows only version 1 cannot read but would still advance its cursor past, so it would silently
+ * miss edits; with `compatible` raised, such a reader refuses the target when it reads format.json.
+ */
+export async function upgradeFormat(files: Files, format: Format): Promise<void> {
+  if (format.version < FORMAT_VERSION) await writeFormat(files, format.encryption)
 }
 
 const SEQ = /^(\d{12})\.yupd$/

@@ -6,7 +6,7 @@ import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, openWithVault, readKeyPair, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VerifiedUser } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
-import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
+import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
 import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
@@ -763,6 +763,10 @@ export class SyncController {
       live.transport = new ServerTransport(client, codec)
     } else {
       const files = this.files(target)
+      const format = await readFormat(files)
+      // a target of an older BrainSpace is raised to this format at once, so a device of that older version refuses
+      // it (when it reads format.json) instead of silently skipping the author envelopes this one writes
+      if (format) await upgradeFormat(files, format)
       const transport = new FileTransport(files, this.config.device, vault ? new EncryptedCodec(files, fromBase64(vault)) : plainCodec)
       // other people's decks stay off storage that the cloud provider can read
       if (!vault) transport.canWrite = (doc) => !this.config.othersDocs?.includes(doc)
