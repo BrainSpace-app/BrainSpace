@@ -248,7 +248,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     name: sync server
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     container: node:24-trixie
     timeout-minutes: 15
     defaults:
