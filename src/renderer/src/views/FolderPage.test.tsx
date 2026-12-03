@@ -65,6 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  registry.clear()
 })
 
 const show = async (path: string, handlers = { onOpenDeck: vi.fn(), onOpenNote: vi.fn(), onOpenFolder: vi.fn() }) => {
@@ -1325,7 +1326,6 @@ it('gives a plug-in block the decks of the space and of its group, within the sp
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Time', collapsed: false, modules }] } as never)
   expect(host.textContent).toContain('plug-in block')
   expect(seen).toHaveBeenLastCalledWith([1], [1])
-  registry.clear()
 })
 
 describe('daily limits of a folder', () => {
