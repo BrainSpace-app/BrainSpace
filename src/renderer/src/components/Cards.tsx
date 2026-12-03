@@ -631,7 +631,7 @@ export function CardViewer({
                       title={index === versions.length - 1 ? 'This is the current version' : 'Make this version the card again, as a new change'}
                       onClick={() =>
                         run(async () => {
-                          await window.api.syncRestoreCardVersion(card.id, index)
+                          await window.api.syncRestoreCardVersion(card.id, version)
                           notify('Version restored')
                           await onChanged()
                         })

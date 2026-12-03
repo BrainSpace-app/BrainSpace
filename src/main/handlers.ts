@@ -26,7 +26,7 @@ import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
 import { graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import type { Service } from './service'
-import type { SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
+import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
 
@@ -252,7 +252,7 @@ export function createHandlers(
   handle('sync:verifyMember', (deckId: number, name: string, verified: boolean, shown: string | null) => sync.verifyMember(deckId, name, verified, shown))
   handle('sync:cardVersions', (cardId: number) => sync.cardVersions(cardId))
   handle('sync:cardConflict', (cardId: number) => sync.cardConflict(cardId))
-  handle('sync:restoreCardVersion', (cardId: number, index: number) => sync.restoreCardVersion(cardId, index))
+  handle('sync:restoreCardVersion', (cardId: number, version: SyncCardVersion) => sync.restoreCardVersion(cardId, version))
   handle('sync:presence', (cardId: number) => sync.sendPresence(cardId))
   handle('sync:deleteUpdate', (deckId: number, seq: number) => sync.deleteUpdate(deckId, seq))
   handle('sync:offerOwnership', (deckId: number, name: string) => sync.offerOwnership(deckId, name))

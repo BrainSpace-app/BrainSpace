@@ -54,7 +54,7 @@ it('shows and restores only the history of the card shown, also when an older an
   const older = [...document.querySelectorAll('button')].filter((b) => b.textContent === 'Restore this version').find((b) => !b.disabled)!
   act(() => older.click())
   await flush()
-  expect(restore).toHaveBeenCalledWith(2, 0)
+  expect(restore).toHaveBeenCalledWith(2, version('adiós'))
 })
 
 it('repeats the presence while the card is being edited', async () => {

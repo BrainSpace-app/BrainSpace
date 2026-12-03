@@ -584,8 +584,8 @@ export interface BrainSpaceApi {
   syncCardVersions(cardId: number): Promise<SyncCardVersion[]>
   /** When offline changes of two authors to the card were merged, who they were; null otherwise. */
   syncCardConflict(cardId: number): Promise<string | null>
-  /** Restores an old version of a card; the restored content is a new change by this device. */
-  syncRestoreCardVersion(cardId: number, index: number): Promise<void>
+  /** Restores an old version of a card (one of `syncCardVersions`); the restored content is a new change by this device. */
+  syncRestoreCardVersion(cardId: number, version: SyncCardVersion): Promise<void>
   /** Tells the deck's other members that this user is editing the card now; never called while studying. */
   syncPresence(cardId: number): Promise<void>
   /** Another member's presence in a shared deck, as it arrives. */
