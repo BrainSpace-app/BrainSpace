@@ -1139,7 +1139,7 @@ export class SyncController {
     const list = await members(found.side.client, found.doc)
     if (list.find((m) => m.name === found.side.user)?.role !== 'owner') throw new Error('Only the owner of a deck can give it away.')
     const deckName = this.deps.store.listDecks().find((d) => d.id === deckId)?.name
-    await offerOwnership(found.side.client, found.doc, name, deckName)
+    await offerOwnership(found.side.client, found.doc, name, deckName, this.samePin)
     return this.shareInfo(deckId)
   }
 

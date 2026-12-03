@@ -712,8 +712,10 @@ export async function share(client: ServerClient, codec: EncryptedCodec, doc: st
 }
 
 /** Offers the deck to a member with `write`; they become its owner when they accept the invitation (feature `transfer-ownership`), which carries the deck's `deckName` wrapped for their public key. */
-export async function offerOwnership(client: ServerClient, doc: string, name: string, deckName?: string): Promise<void> {
-  const wrapped = deckName ? await wrapNameForUser((await lookUp(client, name)).publicKey, doc, deckName) : null
+export async function offerOwnership(client: ServerClient, doc: string, name: string, deckName?: string, check?: KeyCheck): Promise<void> {
+  const user = deckName ? await lookUp(client, name) : null
+  if (user) await check?.(user.name, user.publicKey)
+  const wrapped = user && deckName ? await wrapNameForUser(user.publicKey, doc, deckName) : null
   const response = await client.call('POST', `/docs/${doc}/owner`, {
     body: JSON.stringify({ name, ...(wrapped ? { deckName: base64(wrapped) } : {}) }),
     headers: { 'Content-Type': 'application/json' }
