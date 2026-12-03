@@ -54,15 +54,20 @@ in any order, any number of times, gives the same document. On a sync server, wh
 can also be a `BSU1` envelope that names the author — the Yjs update is inside it (see below).
 
 - `d-<uid of a top-level deck>`: that deck with its subdecks and their cards. A deck document never holds progress
-  or reviews — those are only in the `user` document.
+  or reviews — those are only in the `user` document. Folders and spaces are in no document: which folder or space a
+  deck is in (the `deckFolders` setting, by local deck id), notes, PDFs and space pages stay on each device, so a deck
+  arrives at the top level on another device and is shared without its folder or space. Syncing them is tracked in
+  [#244](https://github.com/BrainSpace-app/BrainSpace/issues/244) and [#245](https://github.com/BrainSpace-app/BrainSpace/issues/245).
   - `decks`: map of deck uid → map `name`, `parent` (uid or null), `description`, `icon`, `cover`, `dashboard`
     (JSON text or null), `config` (JSON text of the study options that differ from the defaults), `createdAt`.
   - `cards`: map of card uid → map `deck` (uid), `front`, `back`, `tags`, `variants` (the card's
     variants as a JSON array in a string, or null), `createdAt`.
   - `media`: map of image file name → SHA-256 of its content (hex).
-  - `history`: map of card uid → JSON text of the card's recorded versions, oldest first, at most 50 entries:
-    `{ by, at, front, back, tags, variants }`, where `by` is `user@device` on a server (just the device in a
-    folder), and `at` is epoch milliseconds. Written when an update that carries an author changes the card.
+  - `history/<card uid>`: an array (one per card, at the top of the document) of JSON texts, the card's recorded
+    versions, at most 50: `{ by, at, front, back, tags, variants }`, where `by` is `user@device` on a server (just the
+    device in a folder), and `at` is epoch milliseconds. Each device appends; versions two devices append while
+    offline are both kept. Readers sort them by `at` and leave out entries that are not such an object. Written when
+    an update that carries an author changes the card.
   - `conflicts`: map of card uid → the two authors whose offline edits of the card merged, as `"them and me"`;
     removed when one of them edits the card again.
 - `user`: what is the user's own.
@@ -157,10 +162,15 @@ same encrypted blobs, always encrypted. What differs from a folder:
   `BSE1`). The key to write with is the document's first in the list every device sees. When sharing ends, the owner
   makes a new key, gives the remaining members their copies (PUT `/docs/{doc}/keys/{id}` with one wrapped copy per
   member), and replaces the document's updates by a snapshot under it — so every stored ciphertext from then on names
-  the new id, and the removed member, who has only the old keys, cannot open any of them.
+  the new id, and the removed member, who has only the old keys, cannot open any of them. All the copies are made
+  before the member is removed (`DELETE /docs/{doc}/members/{name}`), so a key that cannot be looked up or checked
+  stops the removal before anything changed. The other members' devices read the document's key list again once per
+  sync before they first write to it, and from then on write with the new key.
 - A key's short code, shown to compare before sharing, is the first 16 bytes of the SHA-256 of the public key, in hex,
-  in groups of four (128 bits). As words to read out, it is the first 128 bits of that hash, 11 bits per word in the
-  BIP39 English wordlist: eleven words.
+  in groups of four (128 bits). As words to read out, it is the first 121 bits of that hash, 11 bits per word in the
+  BIP39 English wordlist: eleven words (the remaining 7 bits of the 16 bytes are not shown as words).
+- Marking a member as verified carries the short code of the key the dialog showed; the app refuses when the server's
+  key for them does not have that code, or differs from the key the device remembered for them.
 - A device remembers the public key of each user it shared with. When the server later gives another key for that
   user, the device shows it before sharing again and does not use it to give that user a new key when sharing ends
   for someone else.
@@ -186,12 +196,41 @@ same encrypted blobs, always encrypted. What differs from a folder:
   passes it only to the document's other members, as the `presence` event above, where each opens `data` with the
   document key. Too often is answered 429 with `Retry-After`.
 - **Write limits**: `POST /docs/{doc}/updates`, `PUT /docs/{doc}/media/{id}` and `POST /docs/{doc}/presence` answer
-  429 with a `Retry-After` header when the member writes too often; the app waits that out per document. An update
+  429 with a `Retry-After` header (seconds, or an HTTP date; 60 seconds when it is neither) when the member writes too
+  often; the app waits that out per document. Each batch of updates a target took counts as sent at once, so a 429
+  for a later batch does not send an earlier one again. An update
   that cannot be applied is set aside by its number, and the owner can delete one update of a document
   (`DELETE /docs/{doc}/updates/{n}`; 409 when a snapshot already stands for it).
 - **Images**: after decrypting, the app checks the content's SHA-256 against the hash the id promises; bytes that do
   not match are discarded (remembered per document), and the own copy is uploaded again under another id — each
   document key gives the image another id.
-- Trusted to the server: who is a member, and the "read" role. Readers hold the same document keys as writers and
-  updates are not signed, so a server that ignores the role could let a reader's changes through. The server also
-  tells signed-in users whether a user name exists (`GET /users/<name>/key`).
+- **Presence**, as the app reads it: the document and the sender (`from`) are the server's; of the opened content only
+  `card` is used.
+- Decks other users shared with this user are kept out of an unencrypted cloud target. The app keeps their ids in its
+  settings, also after the server is disconnected; a deck leaves that list only when the server lists this user as
+  its owner (e.g. after leaving the deck, which makes the copy the user's own).
+- Requests to the server follow no redirects, so tokens and passwords go only to the configured address.
+
+### Trusted to the server
+
+What the encryption does not protect against a server that cannot be trusted:
+
+- Who is a member, and the "read" role. Readers hold the same document keys as writers and updates are not signed,
+  so a server that ignores the role could let a reader's changes through. The server also tells signed-in users
+  whether a user name exists (`GET /users/<name>/key`).
+- **Wrapped keys and invitations do not name their sender cryptographically.** `BSK3` copies and wrapped deck names
+  are anonymous ECIES: the recipient can open them but cannot tell who made them. A server could therefore create an
+  invitation "from Ada" that carries document keys it knows, and read what the recipient then writes into that deck.
+  Comparing key codes protects the direction from the one who shares to the member, not the member checking the one
+  who shares.
+- **"Edited by" is claimed by the writer.** The author in a `BSU1` envelope (and so `by` in a card's history and the
+  names in `conflicts`) is what the writing member's app put there. A member can name another member; it tells which
+  app sent a change only when every member's app is honest.
+- **One key for two uses.** The user's P-256 key pair is used for ECDH (wrapping keys for them) and, imported again
+  as ECDSA, to sign the verified records. No practical attack on this is known for P-256, but using one key for two
+  algorithms is advised against; a separate signing key in the vault would avoid it.
+- Removing a member is not fenced on the server: a member's device that wrote under the old key before it read the
+  new key list can still have its update stored under the old key, which the removed member can open.
+
+Signing wrapped keys, invitations and updates with the sender's key would close the first three points; it is not
+part of this format version.
