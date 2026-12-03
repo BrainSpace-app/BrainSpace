@@ -7,8 +7,14 @@ app, through a folder on the phone (one that Syncthing or a cloud app keeps in s
 picker) or a WebDAV server. The sync's keys and the WebDAV password are kept in the Android Keystore or the iOS
 Keychain.
 
-The mobile app has no plug-ins, MCP server, notes, PDF study sheets, card graph, CSV import or export, or backups.
-Their buttons are hidden.
+The mobile app has no plug-ins, MCP server, notes, PDFs, folders, spaces, card graph, CSV import or export, or
+backups. Their buttons are hidden.
+
+Folders, spaces and the notes folder are not part of the sync yet, so the phone shows a flat list of decks. A deck
+with subdecks that the desktop turned into a folder arrives as separate decks, plus a "Default (<name>)" deck with
+the parent deck's own cards. No cards or progress are lost, only the grouping. Syncing folders and spaces is
+[#244](https://github.com/BrainSpace-app/BrainSpace/issues/244); syncing notes, PDFs and other files is
+[#245](https://github.com/BrainSpace-app/BrainSpace/issues/245).
 
 The app is not in an app store, so you install it yourself (see below). Publishing it in a store has not been decided
 yet. The Play Store would be possible as far as the license is concerned. Apple's App Store would be a problem:
