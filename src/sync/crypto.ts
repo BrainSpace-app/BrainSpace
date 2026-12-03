@@ -322,7 +322,7 @@ async function agreed(privateKey: CryptoKey, publicKey: Uint8Array, aad: Uint8Ar
 }
 
 /**
- * Wraps a document key for another user's public key: `BSK2`, a public key made for this one wrapping, a nonce, and
+ * Wraps a document key for another user's public key: `BSK3`, a public key made for this one wrapping, a nonce, and
  * the key encrypted with what that key and the user's agree on. Only the user's private key opens it.
  */
 export async function wrapForUser(publicKey: string, doc: string, id: string, raw: Uint8Array): Promise<Uint8Array> {
