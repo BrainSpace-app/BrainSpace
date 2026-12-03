@@ -10,6 +10,7 @@ import { MediaStore } from '../../main/media'
 import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
 import { SyncEngine } from '../engine'
+import { safePath } from '../files'
 import { MemoryTransport, sha256, type SyncMedia } from '../transport'
 
 const MIN = 60_000
@@ -67,6 +68,19 @@ const count = (file: string, table: string): number => {
   }
 }
 const reviews = (d: Device): number => count(d.file, 'revlog')
+
+/** A target that refuses document ids that could name a path, as the file targets do. */
+class PathCheckingTransport extends MemoryTransport {
+  override pull(doc: string, cursor: string | null) {
+    safePath(`docs/${doc}`)
+    return super.pull(doc, cursor)
+  }
+
+  override push(doc: string, update: Uint8Array) {
+    safePath(`docs/${doc}`)
+    return super.push(doc, update)
+  }
+}
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-sync-'))
@@ -542,6 +556,30 @@ describe('the database', () => {
       expect(rows[0].uid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     }
     check.close()
+  })
+
+  it('gives a deck whose uid could name a path a new uid at start, so it no longer stops the sync', async () => {
+    target = new PathCheckingTransport()
+    const a = device('a')
+    await a.sync()
+    // imported from a hand-made deck file before such uids were refused
+    const imported = a.service.createDeck('Imported')
+    const sub = a.service.createDeck('Chapter', imported.id)
+    a.service.addCard({ deckId: sub.id, front: 'q', back: 'a', tags: '' })
+    a.store.connection().prepare(`UPDATE decks SET uid = '/../../tmp/x' WHERE id = ?`).run(imported.id)
+    await expect(a.sync()).rejects.toThrow(/not a valid sync path/)
+    a.store.close()
+
+    const again = device('a again', a.file)
+    expect(count(a.file, `sync_docs WHERE doc_id LIKE '%/%'`)).toBe(0)
+    await again.sync()
+    const b = device('b')
+    await settle(again, b)
+    expect(names(b)).toEqual(['Default', 'Imported', 'Imported::Chapter'])
+    expect(cards(b, 'Imported::Chapter').map((c) => c.front)).toEqual(['q'])
+    const user = new Y.Doc()
+    for (const update of target.docs.get('user')!) Y.applyUpdate(user, update)
+    expect([...user.getMap('docs').keys()].filter((id) => id.includes('/'))).toEqual([])
   })
 
   it('notes nothing while sync is not set up', () => {
