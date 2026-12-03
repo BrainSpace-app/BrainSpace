@@ -202,7 +202,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
       changed: () => {},
       // the first sign-in's code exchange is held until the second sign-in is done
       fetch: (async (input: string | URL | Request, init?: RequestInit) => {
-        if (String(input).endsWith('/token') && exchanges++ === 0) await held
+        if ((input instanceof Request ? input.url : input.toString()).endsWith('/token') && exchanges++ === 0) await held
         return fetch(input, init)
       }) as typeof fetch,
       openExternal: (page) => {

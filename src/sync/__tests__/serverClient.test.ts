@@ -22,7 +22,7 @@ function renewingServer() {
   const fetch = ((url: string, init: RequestInit = {}) => {
     requests.push(init)
     if (url.endsWith('/token')) {
-      const refresh = new URLSearchParams(String(init.body)).get('refresh_token')!
+      const refresh = new URLSearchParams(init.body as string).get('refresh_token')!
       if (spent.has(refresh) || refresh !== `r${generation}`) return Promise.resolve(new Response(null, { status: 400 }))
       spent.add(refresh)
       generation++
