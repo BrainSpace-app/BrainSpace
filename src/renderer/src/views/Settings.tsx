@@ -58,6 +58,7 @@ export function Settings({
   onChange,
   onImportDeckFile,
   onClose,
+  sidebarDrawer = false,
   initialSection = 'appearance',
   spaceDefaults = DEFAULT_SPACE_DEFAULTS,
   onSpaceDefaults = () => {},
@@ -77,6 +78,8 @@ export function Settings({
   undoShortcut?: string
   onUndoShortcut?: (accelerator: string) => void
   onClose: () => void
+  /** The sidebar slides over the page (a phone), so its width does not matter. */
+  sidebarDrawer?: boolean
   initialSection?: SettingsSectionId
   reload: () => Promise<void>
   notify: Notify
@@ -210,9 +213,8 @@ export function Settings({
                       onChange={(sidebarSide) => onChange({ sidebarSide })}
                     />
                   </Row>
-                  {/* the width only matters beside the page, set with a mouse; on a phone the sidebar slides over it */}
-                  {!isMobile && (
-                    <Row label="Sidebar width" description="Choose a preset, or drag the sidebar’s edge.">
+                  {!sidebarDrawer && (
+                    <Row label="Sidebar width" description={isMobile ? 'Choose a preset.' : 'Choose a preset, or drag the sidebar’s edge.'}>
                       <SettingsSelect
                         placeholder={`Custom (${appearance.sidebarWidth}px)`}
                         value={(Object.entries(SIDEBAR_PRESETS).find(([, px]) => px === appearance.sidebarWidth)?.[0] ?? '') as keyof typeof SIDEBAR_PRESETS}

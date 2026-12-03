@@ -717,7 +717,8 @@ table.cards th.col-deck { width: 8rem; }
 table.cards th.col-status { width: 10.6667rem; }
 table.cards th.col-tags { width: 11rem; }
 table.cards .due { margin-left: 0.5333rem; font-size: 0.82rem; }
-table.cards .col-check { width: 2.6667rem; padding-right: 0; }
+/* a checkbox wider than its column (iOS) must not be cut off with an ellipsis, a "." next to every card */
+table.cards .col-check { width: 2.6667rem; padding-right: 0; overflow: visible; text-overflow: clip; }
 table.cards .col-actions { width: 4.6667rem; padding: 0 0.5333rem; }
 .row-buttons { display: flex; gap: 0.1333rem; justify-content: flex-end; opacity: 0; transition: opacity 0.1s; }
 table.cards tr:hover .row-buttons, .row-buttons:focus-within { opacity: 1; }
@@ -825,6 +826,7 @@ table.cards tr.selected td { background: var(--accent-soft); }
 }
 :root[data-sidebar='right'] .toast { left: calc(50% - var(--sidebar-col) / 2); }
 :root[data-sidebar-hidden] .toast, :root[data-studying] .toast { left: 50%; }
+:root[data-mobile]:not([data-docked]) .toast { left: 50%; }
 .toast.error { background: var(--again); color: #fff; }
 .toast { display: flex; align-items: center; gap: 0.9333rem; }
 .toast-undo { padding: 0.2rem 0.8rem; border: 0; border-radius: 66.6rem; background: color-mix(in srgb, var(--bg) 22%, transparent); color: inherit; font-weight: 700; }
@@ -1172,14 +1174,15 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
    (App.tsx keeps it open or closed), pages take the whole width, and what is tapped is at least 44 px high. The
    page keeps clear of the notch and the system bars (safe areas). */
 :root[data-mobile] { --gap: 1.2rem; --pad: 1.2rem; -webkit-tap-highlight-color: transparent; }
-:root[data-mobile] .shell { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
-:root[data-mobile] .shell .app-sidebar {
+:root[data-mobile] .shell { height: 100dvh; }
+:root[data-mobile]:not([data-docked]) .shell { grid-template-columns: minmax(0, 1fr); }
+:root[data-mobile]:not([data-docked]) .shell .app-sidebar {
   display: flex; position: fixed; z-index: 40; inset: 0 auto 0 0; width: min(20rem, 85vw); order: 0;
   padding: calc(0.8rem + env(safe-area-inset-top)) 0.6667rem calc(0.8rem + env(safe-area-inset-bottom)) calc(0.6667rem + env(safe-area-inset-left));
   border-right: 1px solid var(--border); border-left: 0; transform: translateX(-100%); visibility: hidden;
   transition: transform 0.2s ease-out, visibility 0.2s;
 }
-:root[data-mobile] .shell.drawer-open .app-sidebar { transform: none; visibility: visible; box-shadow: var(--shadow); }
+:root[data-mobile]:not([data-docked]) .shell.drawer-open .app-sidebar { transform: none; visibility: visible; box-shadow: var(--shadow); }
 :root[data-mobile] .sidebar-resizer, :root[data-mobile] .search kbd, :root[data-mobile] .study kbd { display: none; }
 :root[data-mobile] .tree-row { min-height: 2.75rem; }
 :root[data-mobile] .content { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
@@ -1232,3 +1235,26 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 :root[data-mobile] .table-wrap table.cards th.col-status { width: 6.5rem; }
 :root[data-mobile] table.cards td, :root[data-mobile] table.cards th { padding-inline: 0.6rem; }
 :root[data-mobile] table.cards tbody td { padding-block: 0.9rem; }
+
+/* A wide tablet (an iPad across, a large iPad): the sidebar stays beside the page, as on the desktop (App.tsx) */
+:root[data-mobile][data-docked] .app-sidebar { padding-top: calc(0.8rem + env(safe-area-inset-top)); padding-bottom: calc(0.8rem + env(safe-area-inset-bottom)); }
+
+/* iOS zooms into a field with text smaller than 16 px when it is tapped, and stays zoomed: the page then spills
+   over the screen and under the status bar */
+:root[data-mobile] input:not([type='checkbox']):not([type='radio']),
+:root[data-mobile] textarea,
+:root[data-mobile] select,
+:root[data-mobile] [contenteditable='true'] { font-size: max(16px, 1em); }
+
+/* the on-screen keyboard (--keyboard, main.tsx): a full-screen dialog ends above it, so its buttons stay in reach */
+:root[data-mobile] .backdrop:has(> .modal.wide) { align-items: flex-start; }
+:root[data-mobile] .modal.wide { height: calc(100dvh - var(--keyboard, 0px)); }
+:root[data-mobile] .backdrop { padding-bottom: calc(1.6rem + var(--keyboard, 0px)); }
+:root[data-mobile] .modal:not(.wide) { max-height: calc(100dvh - var(--keyboard, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem); }
+:root[data-mobile][data-keyboard] .modal.wide .modal-footer { padding-bottom: 0.8rem; }
+
+/* Settings on a phone: the label above its choices, which wrap instead of running off the card */
+@media (max-width: 40rem) {
+  :root[data-mobile] .setting-row { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
+}
+:root[data-mobile] .segmented { flex-wrap: wrap; max-width: 100%; }

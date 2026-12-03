@@ -1,7 +1,7 @@
 import { ChevronLeftIcon, ChevronRightIcon, CopyIcon, MinusIcon, PanelLeftIcon, SquareIcon, XIcon } from 'lucide-react'
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { IconButton } from './ui'
-import { hasOwnTitleBar, keys } from '../platform'
+import { hasOwnTitleBar, isMobile, keys } from '../platform'
 
 export interface Crumb {
   label: string
@@ -44,7 +44,7 @@ export function TopBar({
   return (
     <header className="topbar" onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
       <div className="topbar-nav">
-        {onToggleSidebar && <IconButton small icon={<PanelLeftIcon size={18} />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />}
+        {onToggleSidebar && <IconButton small icon={<PanelLeftIcon size={18} />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar${isMobile ? '' : ` (${keys('⌘\\')})`}`} onClick={onToggleSidebar} />}
         <IconButton small icon={<ChevronLeftIcon size={18} />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
         <IconButton small icon={<ChevronRightIcon size={18} />} title={`Forward (${keys('⌘]')})`} disabled={!canForward} onClick={onForward} />
       </div>

@@ -88,6 +88,26 @@ interface Toast {
   undo?: Undoable
 }
 
+/** In the mobile app, whether the screen is wide enough for the sidebar beside the page (an iPad across). */
+function useDocked(): boolean {
+  const query = '(min-width: 60rem)'
+  const markDocked = (docked: boolean): boolean => {
+    if (docked) document.documentElement.dataset.docked = ''
+    else delete document.documentElement.dataset.docked
+    return docked
+  }
+  // marked before the first frame, which would otherwise hide the sidebar of a wide iPad for a moment
+  const [docked, setDocked] = useState(() => isMobile && markDocked(window.matchMedia(query).matches))
+  useEffect(() => {
+    if (!isMobile) return
+    const list = window.matchMedia(query)
+    const apply = (): void => setDocked(markDocked(list.matches))
+    list.addEventListener('change', apply)
+    return () => list.removeEventListener('change', apply)
+  }, [])
+  return docked
+}
+
 const readShortcut = (stored: unknown): string => (typeof stored === 'string' && stored ? stored : DEFAULT_UNDO_SHORTCUT)
 
 const mainKey = (route: Route): string =>
@@ -304,12 +324,15 @@ export function App() {
     setHistory(({ stack, at }) => ({ stack, at: Math.min(Math.max(at + by, 0), stack.length - 1) }))
   const open = (id: number | null): void => go({ page: 'deck', id })
   const openHelp = (to: string): void => setHelpAt(to)
-  // on a phone the sidebar slides over the page and starts closed, without changing the desktop's setting
+  // on a phone (and a tablet held upright) the sidebar slides over the page and starts closed, without changing the
+  // desktop's setting; on a wide tablet it stays beside the page, as on the desktop
+  const docked = useDocked()
+  const drawer = isMobile && !docked
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const sidebarHidden = isMobile ? !drawerOpen : appearance.sidebarHidden
-  const toggleSidebar = (): void => (isMobile ? setDrawerOpen(!drawerOpen) : setAppearance({ sidebarHidden: !appearance.sidebarHidden }))
-  // and closes when it took the user somewhere
-  useEffect(() => setDrawerOpen(false), [route])
+  const sidebarHidden = drawer ? !drawerOpen : appearance.sidebarHidden
+  const toggleSidebar = (): void => (drawer ? setDrawerOpen(!drawerOpen) : setAppearance({ sidebarHidden: !appearance.sidebarHidden }))
+  // and closes when it took the user somewhere, or docked beside the page
+  useEffect(() => setDrawerOpen(false), [route, docked])
 
   // Android's back button and gesture (the mobile app): close the topmost thing that is open, else go back a page;
   // on the first page, leave the app
@@ -777,8 +800,8 @@ export function App() {
       <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
       <PluginHostProvider base={pluginHost}>
-      <div className={`shell ${drawerOpen ? 'drawer-open' : ''}`}>
-        {drawerOpen && <div className={styles.drawerBackdrop} onClick={() => setDrawerOpen(false)} />}
+      <div className={`shell ${drawer && drawerOpen ? 'drawer-open' : ''}`}>
+        {drawer && drawerOpen && <div className={styles.drawerBackdrop} onClick={() => setDrawerOpen(false)} />}
         <Sidebar
           decks={decks}
           activeId={'id' in route && !(route.page === 'graph' && route.id === null) ? route.id : undefined}
@@ -922,6 +945,7 @@ export function App() {
             onChange={setAppearance}
             onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
             onClose={() => setSettingsOpen(false)}
+            sidebarDrawer={drawer}
             initialSection={settingsSection}
             spaceDefaults={spaceDefaults}
             onSpaceDefaults={setSpaceDefaults}

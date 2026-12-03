@@ -1,6 +1,7 @@
 import { HistoryExtension } from '@lexical/history'
 import { $generateHtmlFromNodes, $generateNodesFromDOM } from '@lexical/html'
 import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND, ListExtension } from '@lexical/list'
+import { AutoFocusPlugin } from '@lexical/react/LexicalAutoFocusPlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { EditorRefPlugin } from '@lexical/react/LexicalEditorRefPlugin'
@@ -19,6 +20,7 @@ import {
 } from '@lexical/table'
 import { $findMatchingParent, mergeRegister } from '@lexical/utils'
 import {
+  SKIP_DOM_SELECTION_TAG,
   $createParagraphNode,
   $createTextNode,
   $getNearestNodeFromDOMNode,
@@ -160,7 +162,10 @@ function ValuePlugin({ value, onChange }: { value: string; onChange: (value: str
   useEffect(() => {
     if (value === last.current) return
     last.current = value
-    editor.update(() => $importField(editor, value), { tag: IMPORT_TAG, discrete: true })
+    // a field that is not being typed in does not take the focus: else loading or clearing the back after the front
+    // put the cursor into the back (Add cards opened, and after each card added)
+    const typing = !!editor.getRootElement()?.contains(document.activeElement)
+    editor.update(() => $importField(editor, value), { tag: typing ? IMPORT_TAG : [IMPORT_TAG, SKIP_DOM_SELECTION_TAG], discrete: true })
     editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
   }, [editor, value])
 
@@ -883,7 +888,7 @@ export function FieldInput({
           ) : (
             <>
               <Toolbar notify={notify} onAddImage={() => fileRef.current?.click()} onAddMath={addMath} onAddCode={addCode} onShowHtml={() => setSource(true)} />
-              <ContentEditable id={id} className="editor-input" autoFocus={autoFocus} />
+              <ContentEditable id={id} className="editor-input" />
             </>
           )}
         </div>
@@ -893,6 +898,7 @@ export function FieldInput({
         <MathPlugin onOpen={(key, tex, display) => setMath({ key, tex, display, selection: null })} />
         <CodePlugin onOpen={(key, text, language) => setCode({ key, code: text, language, selection: null })} />
         <EditorRefPlugin editorRef={ref} />
+        {autoFocus && <AutoFocusPlugin defaultSelection="rootStart" />}
       </LexicalExtensionComposer>
       <input
         ref={fileRef}
