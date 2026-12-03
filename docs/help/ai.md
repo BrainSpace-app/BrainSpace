@@ -31,9 +31,10 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 | `problem_cards` | Lists the cards you forget most often. |
 | `card_history` | Shows a card's answers over time. |
 | `suspend_cards` | Suspends cards, or unsuspends them. |
+| `bookmark_cards` | Bookmarks cards, or takes the bookmark off. Can be undone. `search_cards` finds them with the term `is:bookmarked`. |
 | `move_cards` | Moves cards to another deck. Can be undone. |
 | `delete_cards` | Deletes cards. Can be undone. |
-| `undo_change` | Undoes deleting a deck or cards, or moving or suspending cards. |
+| `undo_change` | Undoes deleting a deck or cards, or moving, suspending or bookmarking cards. |
 | `get_stats` | Card counts, retention, reviews and streaks of a deck or all decks. |
 | `study_next` | The next card to study in a deck, with the intervals of the four answers. |
 | `answer_card` | Answers a card while studying: 1 Again, 2 Hard, 3 Good, 4 Easy. |
@@ -98,7 +99,7 @@ installed on your computer.
 - The server only listens on this computer (`127.0.0.1`). Other computers on your network cannot reach it.
 - It only runs while BrainSpace is open and the switch is on.
 - Every request needs the token. The setups you copy contain it, so keep them to yourself.
-- An assistant can change and delete cards. Deleting, moving and suspending can be undone, so you can ask it
+- An assistant can change and delete cards. Deleting, moving, suspending and bookmarking can be undone, so you can ask it
   to take a change back.
 
 ## Dialog mode
@@ -164,6 +165,8 @@ voices are free.
 - **Your voice is not sent to OpenAI.** The speech recognition is done by macOS, on your Mac for languages
   that support it. For other languages, macOS may use Apple's servers. BrainSpace only sends the recognized
   text to OpenAI.
-- **Your API key** is stored as plain text in the plug-in's settings folder on this computer and only used to talk to OpenAI. The
-  BrainSpace window never sees it, but it is not encrypted: anyone who can read your files can read it. Remove it
-  when you stop using the plug-in.
+- **Your API key** is only used to talk to OpenAI. The BrainSpace window never sees it. It is kept in your system's
+  keychain (Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux). If the keychain cannot keep
+  it (it is locked, does not answer within a minute, or your system has none), BrainSpace tells you and does not save
+  the key anywhere else; enter it again once the keychain works. A key an older version saved in the plug-in's settings folder (readable only by your user account on macOS and Linux) is moved to the keychain by itself; an older BrainSpace version will not find it there. Any program that runs as you
+  can still ask the keychain. Remove the key, or uninstall the plug-in with its data, when you stop using it.

@@ -5,7 +5,7 @@ import styles from '../css/CardTypes.module.css'
 import { CardContent } from './CardContent'
 import { CardTypeIcon } from './CardTypeIcon'
 
-type Shown = Exclude<Presentation, { type: 'basic' }>
+type Shown = Exclude<Presentation, { type: 'basic' | 'plugin' }>
 
 /** What checking said: the verdict (null: for the learner to judge), and Claude's explanation, if any. */
 export interface CheckResult {
@@ -87,6 +87,16 @@ const CheckButton = ({ onClick, disabled }: { onClick: () => void; disabled?: bo
     Check <kbd>↵</kbd>
   </button>
 )
+
+/** Checks what was written; while nothing is, gives up on the question instead. */
+const CheckOrGiveUp = ({ answered, onCheck, onGiveUp }: { answered: boolean; onCheck: () => void; onGiveUp: () => void }) =>
+  answered ? (
+    <CheckButton onClick={onCheck} />
+  ) : (
+    <button type="button" className="big" onClick={onGiveUp}>
+      Don’t know
+    </button>
+  )
 
 function Choice({ shown, seed, checked, onCheck, checkRef, question }: Props<'choice'> & { seed: string; question: React.ReactNode }) {
   const order = useMemo(() => shuffled(shown.options.map((_, i) => i), seed), [shown, seed])
@@ -336,7 +346,7 @@ function Cloze({ shown, checked, onCheck, checkRef }: Props<'cloze'>) {
           </span>
         ))}
       </p>
-      {!checked && <CheckButton onClick={check} disabled={!answered} />}
+      {!checked && <CheckOrGiveUp answered={answered} onCheck={check} onGiveUp={() => onCheck({ type: 'cloze', gaps: given })} />}
     </>
   )
 }
@@ -431,7 +441,7 @@ function Typed({
           <span className="spinner" /> Checking your answer…
         </p>
       ) : (
-        !checked && <CheckButton onClick={check} disabled={!answered} />
+        !checked && <CheckOrGiveUp answered={answered} onCheck={check} onGiveUp={() => onCheck({ type: 'typed', text: '' })} />
       )}
     </>
   )

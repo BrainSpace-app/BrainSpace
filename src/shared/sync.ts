@@ -4,6 +4,8 @@
 export type SyncTarget =
   | { kind: 'folder'; path: string }
   | { kind: 'webdav'; url: string; user: string; password: string }
+  /** A storage a plug-in provides (`syncTargets` in its manifest); its own settings hold what it needs to reach it. */
+  | { kind: 'plugin'; pluginId: string; targetId: string }
   /** BrainSpace's own sync server; `user` is the account that signed in. */
   | { kind: 'server'; url: string; user: string }
 
@@ -29,8 +31,9 @@ export interface SyncConnect {
 }
 
 /**
- * The two places the data can be synced to, each on its own or both at once: cloud storage (a folder or a WebDAV
- * server) and a BrainSpace sync server. Both get everything; decks are shared with other people through the server.
+ * The two places the data can be synced to, each on its own or both at once: cloud storage (a folder, a WebDAV
+ * server or a plug-in's storage) and a BrainSpace sync server. Both get everything; decks are shared with other
+ * people through the server.
  */
 export type SyncPlace = 'cloud' | 'server'
 
@@ -41,7 +44,12 @@ export const syncPlaceOf = (target: Pick<SyncTarget, 'kind'>): SyncPlace => (tar
 /** The sync with one of the two places. */
 export interface SyncPlaceStatus {
   /** Null: not set up. The WebDAV password stays in the main process. */
-  target: { kind: 'folder'; path: string } | { kind: 'webdav'; url: string; user: string } | { kind: 'server'; url: string; user: string } | null
+  target:
+    | { kind: 'folder'; path: string }
+    | { kind: 'webdav'; url: string; user: string }
+    | { kind: 'plugin'; pluginId: string; targetId: string; label: string; pluginName: string; problem: string | null }
+    | { kind: 'server'; url: string; user: string }
+    | null
   encrypted: boolean
   state: 'off' | 'idle' | 'syncing' | 'error'
   /** Epoch ms of the last successful sync. */

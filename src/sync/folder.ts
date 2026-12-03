@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { link, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { FileExists, type Files } from './files'
+import { FileExists, safePath, type Files } from './files'
 
 const code = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code
 const missing = (e: unknown): boolean => code(e) === 'ENOENT' || code(e) === 'ENOTDIR'
@@ -72,7 +72,7 @@ async function createFrom(temporary: string, file: string, path: string): Promis
 
 /** The files of a sync target in a folder on this computer, e.g. one that iCloud Drive or Dropbox keeps in sync. */
 export function folderFiles(root: string): Files {
-  const at = (path: string): string => join(root, ...path.split('/'))
+  const at = (path: string): string => join(root, ...safePath(path))
   const tidied = new Set<string>()
   return {
     async list(dir) {

@@ -1,9 +1,11 @@
 import type { CSSProperties } from 'react'
 import { Check, Monitor, Moon, Sun } from 'lucide-react'
 import { ACCENTS, BACKGROUNDS, type Appearance } from '../appearance'
+import { pluginThemeKey } from '../../../shared/pluginThemes'
+import { usePluginThemes } from '../plugins/themes'
 import { selectedTheme, THEMES } from '../themes'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
-import { SettingRow, SettingsChoices, SettingsDetails, SettingsSwatches } from './SettingsFields'
+import { SettingRow, SettingsChoices, SettingsDetails, SettingsSelect, SettingsSwatches } from './SettingsFields'
 import styles from '../css/ThemeGallery.module.css'
 
 export function ThemeGallery({ appearance, onChange }: {
@@ -11,6 +13,10 @@ export function ThemeGallery({ appearance, onChange }: {
   onChange: (change: Partial<Appearance>) => void
 }) {
   const selected = selectedTheme(appearance)
+  const pluginThemes = usePluginThemes()
+  const pluginOptions = pluginThemes.flatMap((group) =>
+    group.themes.map((theme): [string, string] => [pluginThemeKey(group.pluginId, theme.id), `${theme.label} (${group.pluginName})`])
+  )
   return (
     <section className={styles.root} aria-label="Theme settings">
       <SettingRow label="Color mode" description="Follow your device, or always use light or dark.">
@@ -41,6 +47,12 @@ export function ThemeGallery({ appearance, onChange }: {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      {pluginOptions.length > 0 && (
+        <SettingRow label="Plug-in theme" description="Colors from a plug-in, on top of the palette. A theme may style only light or only dark.">
+          <SettingsSelect value={appearance.pluginTheme ?? ''} options={[['', 'None'], ...pluginOptions]}
+            onChange={(pluginTheme) => onChange({ pluginTheme: pluginTheme || null })} />
+        </SettingRow>
+      )}
       <p className={styles.hint}><Monitor size={14} aria-hidden="true" />
         {appearance.theme === 'system' ? 'Light and dark switch automatically with your device.' : `${appearance.theme === 'light' ? 'Light' : 'Dark'} appearance is always on.`}
       </p>

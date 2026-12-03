@@ -34,6 +34,7 @@ export interface CardRow {
   reps: number
   last_review: number | null
   suspended: number
+  bookmarked: number
   /** The uid of the review a reset came after, or null. */
   reset_uid: string | null
   /** When the card was last reset, or null. */
@@ -72,7 +73,7 @@ export interface Pending {
 }
 
 const DECK = `id, uid, parent_id, name, config, created_at, icon, cover, description, dashboard`
-const CARD = `c.id, c.uid, c.deck_id, c.front, c.back, c.tags, c.variants, c.created_at, c.state, c.due, c.reps, c.last_review, c.suspended, c.reset_at,
+const CARD = `c.id, c.uid, c.deck_id, c.front, c.back, c.tags, c.variants, c.created_at, c.state, c.due, c.reps, c.last_review, c.suspended, c.bookmarked, c.reset_at,
   (SELECT r.uid FROM revlog r WHERE r.id = c.reset_after_review_id) AS reset_uid`
 const REVIEW = `r.uid, c.uid AS card_uid, r.rating, r.reviewed_at, r.state_before, r.state_after, r.due, r.prev_due, r.prev_last_review,
   r.taken_ms, r.imported, r.leech_tagged, r.leech_suspended`
@@ -246,15 +247,18 @@ export class SyncRows {
     this.db.prepare(`DELETE FROM cards WHERE id = ?`).run(id)
   }
 
-  /** `reset_at` null: from a device that does not send it, so the time of the review the reset came after. */
-  setProgress(id: number, p: { state: string; due: number; reps: number; last_review: number | null; suspended: number; reset_uid: string | null; reset_at: number | null }): void {
+  /**
+   * `reset_at` null: from a device that does not send it, so the time of the review the reset came after.
+   * `bookmarked` null: from a device that does not send it, so the card keeps its bookmark.
+   */
+  setProgress(id: number, p: { state: string; due: number; reps: number; last_review: number | null; suspended: number; bookmarked: number | null; reset_uid: string | null; reset_at: number | null }): void {
     this.db
       .prepare(
-        `UPDATE cards SET state = ?, due = ?, reps = ?, last_review = ?, suspended = ?,
+        `UPDATE cards SET state = ?, due = ?, reps = ?, last_review = ?, suspended = ?, bookmarked = COALESCE(?, bookmarked),
            reset_after_review_id = IFNULL((SELECT id FROM revlog WHERE uid = ?), 0),
            reset_at = COALESCE(?, (SELECT reviewed_at FROM revlog WHERE uid = ?)) WHERE id = ?`
       )
-      .run(p.state, p.due, p.reps, p.last_review, p.suspended, p.reset_uid, p.reset_at, p.reset_uid, id)
+      .run(p.state, p.due, p.reps, p.last_review, p.suspended, p.bookmarked, p.reset_uid, p.reset_at, p.reset_uid, id)
   }
 
   // --- reviews ---

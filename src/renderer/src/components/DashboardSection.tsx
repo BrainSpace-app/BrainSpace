@@ -1,5 +1,5 @@
+import { ChevronRightIcon } from 'lucide-react'
 import type { DragEvent, ReactNode } from 'react'
-import { ChevronIcon } from './Icons'
 
 // --- the start page's layout: blocks on a grid of four columns, in order, each one to four columns wide ---
 
@@ -189,7 +189,7 @@ export function DashboardBlock({
               onClick={() => onChange({ collapsed: !block.collapsed })}
             >
               <span className={`chevron ${collapsed ? '' : 'open'}`}>
-                <ChevronIcon />
+                <ChevronRightIcon size={18} />
               </span>
               <h2>{title}</h2>
             </button>

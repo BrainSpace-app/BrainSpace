@@ -4,11 +4,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget } from '../shared/api'
+import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget, VersionInfo } from '../shared/api'
 import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { importApkgFile } from './importApkg'
+import { SPACE_EXTENSION, type ImportedIntoFolder } from '../shared/spaceFile'
 import { dialogFileTypes } from './fileDialog'
 import { topicResolution } from './cardGraph'
 import { WORDS, type GraphMethods } from './graphMethods'
@@ -18,6 +19,7 @@ import { helperPath } from './native'
 import { chromiumCandidates, chromiumPdfArgs, pageFooterCss, withoutPageMarks } from './studySheet'
 import { newToken, type McpController } from './mcp'
 import type { McpConfig } from '../shared/mcpTools'
+import { windowEvent } from './appEvents'
 import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
 import type { PluginManager } from './pluginManager'
@@ -71,7 +73,7 @@ const run = (file: string, args: string[]): Promise<void> =>
     )
   })
 
-const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
+export const safeFileName = (name: string): string => name.replace(/[/\\:*?"<>|]/g, '-').trim() || 'BrainSpace'
 
 /** The folder exports were last saved in, offered first the next time. */
 let lastFolder: string | null = null
@@ -93,7 +95,7 @@ export async function chooseSavePath(fileName: string): Promise<string | null> {
 }
 
 /** The app's version, written into deck files. */
-async function appVersion(): Promise<string> {
+export async function appVersion(): Promise<string> {
   try {
     return (await Updater.getLocalInfo()).version
   } catch {
@@ -101,8 +103,19 @@ async function appVersion(): Promise<string> {
   }
 }
 
+/** The short git commit of the source `pnpm dev` runs, null elsewhere (the packaged app has no checkout). */
+function devCommit(): Promise<string | null> {
+  const project = process.env.BRAINSPACE_PROJECT_DIR
+  if (!project) return Promise.resolve(null)
+  return new Promise((resolve) =>
+    execFile('git', ['-C', project, 'rev-parse', '--short', 'HEAD'], { timeout: 5_000 }, (error, out) =>
+      resolve(error ? null : out.trim() || null)
+    )
+  )
+}
+
 /** One file with one of these extensions, or null when cancelled. */
-async function chooseFile(extensions: string[]): Promise<string | null> {
+export async function chooseFile(extensions: string[]): Promise<string | null> {
   const [file] = await Utils.openFileDialog({
     startingFolder: lastFolder ?? Utils.paths.documents,
     allowedFileTypes: dialogFileTypes(extensions),
@@ -113,9 +126,30 @@ async function chooseFile(extensions: string[]): Promise<string | null> {
   return file ?? null
 }
 
+/**
+ * Imports an Anki package, one at a time: ⌘O and ⇧⌘I still work while the window shows the progress of one. Shared by the
+ * window's handlers and the MCP server, so that they take turns.
+ */
+export function ankiImporter(store: Store, media: MediaStore, emit: (name: string, payload?: unknown) => void): (file: string) => Promise<ImportResult> {
+  let importing = false
+  return async (file) => {
+    if (importing) throw new Error('An Anki package is being imported already. Wait until it is done.')
+    const size = statSync(file).size
+    if (size > MAX_ANKI_BYTES) throw new Error(`This package is too large to import (${(size / 2 ** 30).toFixed(1)} GB, at most ${MAX_ANKI_BYTES / 2 ** 30} GB). Export the decks you need from Anki as an .apkg instead.`)
+    importing = true
+    const send = (progress: ImportProgress): void => emit('import:progress', progress)
+    try {
+      return await importApkgFile(file, store, media, send)
+    } finally {
+      send({ phase: 'done', done: 1, total: 1 })
+      importing = false
+    }
+  }
+}
+
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile }: {
+  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, importAnki, importInto }: {
     service: Service
     store: Store
     media: MediaStore
@@ -129,6 +163,10 @@ export function createHandlers(
     mediaBase: string
     /** The deck file opened in Finder that the window has not taken yet, if any; taking it clears it. */
     takeOpenedFile: () => string | null
+    /** Imports an Anki package, one at a time (see `ankiImporter`). */
+    importAnki: (file: string) => Promise<ImportResult>
+    /** Imports a file into a folder: a deck file, a space file or an Anki package. */
+    importInto: (path: string, into: string) => Promise<ImportedIntoFolder>
   },
   emit: Emit
 ): Handlers {
@@ -148,6 +186,12 @@ export function createHandlers(
   handle('app:checkForUpdate', async () => {
     const current = await appVersion()
     return current ? checkForUpdateIfOn(current, service) : null
+  })
+
+  handle('app:event', (name: string, payload: unknown) => windowEvent(hooks, name, payload))
+  handle('app:info', async (): Promise<VersionInfo> => {
+    const [version, commit] = await Promise.all([appVersion(), devCommit()])
+    return { version, commit }
   })
 
   handle('media:saveImage', (name: string, data: Uint8Array) => media.saveImage(name, data))
@@ -230,7 +274,9 @@ export function createHandlers(
   handle('sync:storage', () => sync.serverStorage())
 
   handle('plugin:list', () => plugins.list())
+  handle('plugin:themes', () => plugins.themes())
   handle('plugin:uiSources', () => plugins.uiSources())
+  handle('plugin:uiFile', (id: string, file: string) => plugins.readUiFile(id, file))
   handle('plugin:uiReport', (id: string, ok: boolean, error: string | null) => plugins.reportUi(id, ok, error))
   handle('plugin:call', (id: string, name: string, args: unknown[]) => plugins.call(id, name, args ?? []))
   handle('plugin:settings', (id: string) => plugins.pluginSettings(id))
@@ -261,7 +307,7 @@ export function createHandlers(
     if (!format) throw new Error('That import format is not available')
     const file = await chooseFile(format.extensions)
     if (!file) return null
-    return importWithPlugin(service, hooks, pluginId, formatId, basename(file), readFileSync(file).toString('base64'), deckId)
+    return importWithPlugin(service, hooks, media, pluginId, formatId, basename(file), readFileSync(file).toString('base64'), deckId)
   })
 
   handle('data:exportPlugin', async (pluginId: string, formatId: string, deckId: number | null): Promise<ExportResult | null> => {
@@ -279,22 +325,6 @@ export function createHandlers(
     const file = await chooseFile(['csv', 'tsv', 'txt'])
     return file ? service.importText(readFileSync(file, 'utf8'), deckId) : null
   })
-
-  // one Anki import at a time: ⌘O and ⇧⌘I still work while the window shows the progress of one
-  let importingAnki = false
-  const importAnki = async (file: string): Promise<ImportResult> => {
-    if (importingAnki) throw new Error('An Anki package is being imported already. Wait until it is done.')
-    const size = statSync(file).size
-    if (size > MAX_ANKI_BYTES) throw new Error(`This package is too large to import (${(size / 2 ** 30).toFixed(1)} GB, at most ${MAX_ANKI_BYTES / 2 ** 30} GB). Export the decks you need from Anki as an .apkg instead.`)
-    importingAnki = true
-    const send = (progress: ImportProgress): void => emit('import:progress', progress)
-    try {
-      return await importApkgFile(file, store, media, send)
-    } finally {
-      send({ phase: 'done', done: 1, total: 1 })
-      importingAnki = false
-    }
-  }
 
   handle('data:importApkg', async (): Promise<ImportResult | null> => {
     const file = await chooseFile(ANKI_EXTENSIONS)
@@ -346,10 +376,12 @@ export function createHandlers(
     return { count: file.cards.length, path }
   })
 
-  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null> => {
+  handle('data:openDeckFile', async (fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | { space: ImportedIntoFolder } | null> => {
     // the import buttons take Anki packages too, so they are found where people look for them (#75)
-    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION, ...ANKI_EXTENSIONS])
+    const path = fromFinder ? takeOpenedFile() : await chooseFile([EXTENSION, SPACE_EXTENSION, ...ANKI_EXTENSIONS])
     if (!path) return null
+    // a space file makes a folder, and a space, at the top level
+    if (path.toLowerCase().endsWith(`.${SPACE_EXTENSION}`)) return { space: await importInto(path, '') }
     if (isAnkiPackage(path)) return { anki: await importAnki(path) }
     const { file, skipped } = readDeckFile(readFileSync(path))
     const top = file.decks[0]

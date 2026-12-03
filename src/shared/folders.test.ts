@@ -111,6 +111,18 @@ describe('folders', () => {
     })
   })
 
+  it('counts what is left to study within the room the folders’ daily limits leave', () => {
+    const counted = decks.map((d) => ({
+      ...d,
+      folderPath: d.id <= 2 ? 'Chemistry' : null,
+      counts: { new: d.id * 2, learning: 1, review: 2 }
+    }))
+    const folder = findFolderNode(contentTree(counted, notes), 'Chemistry')!
+    expect(folderStats(folder.children).counts).toEqual({ new: 6, learning: 2, review: 4 })
+    expect(folderStats(folder.children, { Chemistry: { new: 3, review: 5 } }).counts).toEqual({ new: 1, learning: 2, review: 4 })
+    expect(folderStats(folder.children, { Elsewhere: { new: 0, review: 0 } }).counts).toEqual({ new: 6, learning: 2, review: 4 })
+  })
+
   it('lists decks, folders and notes in groups, each alphabetically, at every level', () => {
     const many: DeckInfo[] = [deck(1, 'zebra'), deck(2, 'Apple'), deck(3, 'deck 10'), deck(4, 'deck 2'), deck(5, 'sub b', 2), deck(6, 'Sub a', 2)]
     const mixed: NoteEntry[] = [

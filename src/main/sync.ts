@@ -16,12 +16,13 @@ import { layoutImages, renameLayoutImages } from './deckFile'
 import type { MediaStore } from './media'
 import type { Service } from './service'
 import type { SecretStore } from './secrets'
+import { pluginFiles, type PluginSyncHost } from './pluginSync'
 import { openDatabase } from './sqlite'
 
 // Sync in the app: keeps the targets and their secrets (in the settings, never sent to the window), builds the
 // transports, and runs the engine at start, after changes, when a target changes and every few minutes.
 //
-// There are two places to sync with, and each can be set up on its own: cloud storage (a folder or WebDAV) and a
+// There are two places to sync with, and each can be set up on its own: cloud storage (a folder, WebDAV or a plug-in's storage) and a
 // BrainSpace sync server. With both, both get everything; what one brings is passed on to the other.
 
 /** The setting that holds the sync's configuration; private, like the dialog mode's API key. */
@@ -35,7 +36,7 @@ const FOLDER_INTERVAL_MS = 20_000
 const INTERVAL_MS = 5 * 60_000
 const RETRY_MS = 15_000
 /** The least time between two syncs with a server. */
-const SERVER_GAP_MS: Record<SyncTarget['kind'], number> = { folder: 0, webdav: 30_000, server: 5_000 }
+const SERVER_GAP_MS: Record<SyncTarget['kind'], number> = { folder: 0, webdav: 30_000, plugin: 30_000, server: 5_000 }
 /** The engine's documents leave the memory after this long without anything to sync. */
 const RELEASE_MS = 2 * 60_000
 /** How long a sign-in may take before the app stops waiting for it. */
@@ -113,6 +114,11 @@ interface StoredBefore extends Partial<StoredPlace> {
   device?: string
 }
 
+const unusable = (problem: string): Files => {
+  const fail = (): Promise<never> => Promise.reject(new Error(problem))
+  return { list: fail, read: fail, write: fail, remove: fail }
+}
+
 const base64 = (data: Uint8Array): string => Buffer.from(data).toString('base64')
 const fromBase64 = (value: string): Uint8Array => new Uint8Array(Buffer.from(value, 'base64'))
 
@@ -181,6 +187,8 @@ export interface SyncDeps {
   /** The system's keychain for the vault keys, sign-ins and WebDAV passwords; without one they stay in the settings. */
   secrets?: SecretStore | null
   clock?: () => number
+  /** The sync targets of plug-ins. */
+  pluginTargets?: PluginSyncHost
   /** For tests. */
   fetch?: typeof fetch
 }
@@ -436,7 +444,24 @@ export class SyncController {
   }
 
   private files(target: Exclude<SyncTarget, { kind: 'server' }>): Files {
-    return target.kind === 'folder' ? folderFiles(target.path) : webdavFiles({ ...target, fetch: this.deps.fetch })
+    if (target.kind === 'folder') return folderFiles(target.path)
+    if (target.kind === 'webdav') return webdavFiles({ ...target, fetch: this.deps.fetch })
+    const problem = this.pluginProblem(target)
+    const host = this.deps.pluginTargets
+    if (problem || !host) return unusable(problem ?? 'Plug-in sync targets are not available.')
+    const described = host.describe(target.pluginId, target.targetId)!
+    return pluginFiles({
+      name: `“${described.label}” (${described.pluginName})`,
+      call: (op, args) => host.call(target.pluginId, target.targetId, op, args)
+    })
+  }
+
+  /** Why a plug-in's target cannot be used now, or null. The data here stays and syncs once the plug-in is on again. */
+  private pluginProblem(target: Extract<SyncTarget, { kind: 'plugin' }>): string | null {
+    const described = this.deps.pluginTargets?.describe(target.pluginId, target.targetId)
+    if (!described) return `The sync target comes from the plug-in “${target.pluginId}”, which is not installed or no longer offers it. Your data here is kept; install the plug-in again or disconnect.`
+    if (!described.live) return `The sync target “${described.label}” comes from the plug-in ${described.pluginName}, which is not running. Turn it on in Settings under Plug-ins; syncing goes on then, and your data here is kept.`
+    return null
   }
 
   private client(url: string, tokens: Tokens): ServerClient {
@@ -455,7 +480,7 @@ export class SyncController {
     const live = this.live[place]
     const target = stored?.target
     return {
-      target: !target ? null : target.kind === 'webdav' ? { kind: 'webdav', url: target.url, user: target.user } : target,
+      target: !target ? null : this.publicTarget(target),
       encrypted: !!stored?.vault || !!stored?.encrypted,
       state: !target ? 'off' : live.syncing ? 'syncing' : live.error ? 'error' : 'idle',
       lastSync: stored?.lastSync ?? null,
@@ -471,6 +496,20 @@ export class SyncController {
 
   status(): SyncStatus {
     return { cloud: this.placeStatus('cloud'), server: this.placeStatus('server') }
+  }
+
+  private publicTarget(target: SyncTarget): NonNullable<SyncPlaceStatus['target']> {
+    if (target.kind === 'folder' || target.kind === 'server') return target
+    if (target.kind === 'webdav') return { kind: 'webdav', url: target.url, user: target.user }
+    const described = this.deps.pluginTargets?.describe(target.pluginId, target.targetId)
+    return {
+      kind: 'plugin',
+      pluginId: target.pluginId,
+      targetId: target.targetId,
+      label: described?.label ?? target.targetId,
+      pluginName: described?.pluginName ?? target.pluginId,
+      problem: this.pluginProblem(target)
+    }
   }
 
   /**
@@ -504,6 +543,10 @@ export class SyncController {
   /** What is at the place: BrainSpace data, encrypted or not, or nothing yet. */
   async inspect(target: SyncTarget): Promise<SyncInspect> {
     if (target.kind === 'server') throw new Error('Sign in to the sync server first.')
+    if (target.kind === 'plugin') {
+      const format = await readFormat(this.files(target))
+      return { target, exists: !!format, encrypted: format?.encryption === 'aes-256-gcm' }
+    }
     if (target.kind === 'webdav') {
       const clean = { ...target, url: webdavUrl(target.url), user: target.user.trim() }
       const format = await readFormat(this.files(clean))
@@ -739,13 +782,18 @@ export class SyncController {
   /** Syncs with one place; whether the database changed. An error shows in the place's status. */
   private async syncWith(place: SyncPlace): Promise<boolean> {
     await this.secretsLoaded
-    if (!this.config[place] || this.locked(place)) return false
+    const stored = this.config[place]
+    if (!stored || this.locked(place)) return false
     const live = this.live[place]
     live.poked = false
     live.lastAttempt = this.clock()
     live.syncing = true
     this.tell()
     try {
+      if (stored.target.kind === 'plugin') {
+        const problem = this.pluginProblem(stored.target)
+        if (problem) throw new Error(problem)
+      }
       const result = await this.syncOnce(place)
       live.error = null
       live.failures = 0

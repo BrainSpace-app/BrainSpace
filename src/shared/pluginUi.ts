@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { BrainSpaceApi } from './api'
-import type { CardRecord, DeckInfo } from './api'
+import type { CardGraphEdge, CardGraphGroup, CardGraphNode, CardGraphTopic, CardRecord, DeckInfo, Heatmap, Stats } from './api'
 
 // What a plug-in's window module (manifest `ui`) gets and can register. The module is built as one script (an IIFE that sets
 // the global `BrainSpacePlugin`, with React taken from the app: `react`, `react/jsx-runtime` and `react-dom` are globals
@@ -71,10 +71,16 @@ export interface PluginPanel {
   render(props: PanelProps): ReactNode
 }
 
+/**
+ * A free block on the deck dashboard, and a module a user can add to a group of a space. In a space, `deckIds` are all
+ * decks of the space and `groupDeckIds` those of the group the block is in (its deck modules and the decks in its
+ * folder modules); both are null elsewhere, and `deck` is null in a space. `version` goes up each time the app reloads its
+ * data, for example after studying, so a block can load its numbers again.
+ */
 export interface PluginDashboardBlock {
   id: string
   title: string
-  render(props: { host: PluginHost; deck: DeckInfo | null }): ReactNode
+  render(props: { host: PluginHost; deck: DeckInfo | null; deckIds: readonly number[] | null; groupDeckIds: readonly number[] | null; version: number }): ReactNode
 }
 
 /** A button among the deck dashboard's actions (like Study). */
@@ -117,8 +123,100 @@ export interface PluginEditorTool {
   run(editor: EditorHandle, host: PluginHost): void | Promise<void>
 }
 
-/** Changes how a card's side is shown; returns HTML (sanitized afterwards). Must be fast and must not throw. */
-export type PluginCardRenderer = (html: string, context: { side: 'front' | 'back'; cardId: number | null }) => string
+/** The open note's text, as a notes toolbar tool sees it. The text is the note's Markdown source; changes can be undone and are saved like typing. */
+export interface NoteEditorHandle {
+  /** The note's path in the notes folder, e.g. `Biology/Cells.md`. */
+  path: string
+  text(): string
+  selectedText(): string
+  replaceSelection(text: string): void
+  /** Inserts at the cursor, leaving the cursor after it. */
+  insertText(text: string): void
+}
+
+export interface PluginNoteTool {
+  id: string
+  label: string
+  icon: ReactNode
+  run(editor: NoteEditorHandle, host: PluginHost): void | Promise<void>
+}
+
+/**
+ * Changes how a card's side is shown; returns HTML (sanitized afterwards). Must be fast and must not throw.
+ * A renderer that has to load something first may return a promise: the card shows at once without its
+ * result and is replaced when it arrives (after 3 seconds, or on an error, the renderer is skipped).
+ */
+export type PluginCardRenderer = (html: string, context: { side: 'front' | 'back'; cardId: number | null }) => string | Promise<string>
+
+/** What a declared menu item (manifest `menuItems`) does when it is chosen in the Plug-ins menu, with its shortcut, or from the plug-in manager. */
+export interface PluginMenuItemHandler {
+  id: string
+  run(host: PluginHost): void | Promise<void>
+}
+
+/** How a plug-in's card type went: what `onAnswer` is given. `right` suggests Good, `partly` Hard, `wrong` Again. */
+export interface PluginCardTypeAnswer {
+  verdict: 'right' | 'partly' | 'wrong'
+  /** One line shown beside the verdict, e.g. what was missing. */
+  detail?: string
+}
+
+/**
+ * A card type declared in the manifest's `cardTypes`. `render` shows the question and lets the learner answer, calling
+ * `onAnswer` once; the app then shows the card's back and the suggested rating. A `render` that throws, or a type that is
+ * not registered, leaves the plain card. `edit` shows the fields of `data` in the card editor; without it the type's data
+ * can only come from imports, MCP or plug-ins. `data` is JSON, at most 16 KB, kept on the card.
+ */
+export interface PluginCardType {
+  id: string
+  label: string
+  render(props: { card: { id: number; front: string; back: string }; data: unknown; host: PluginHost; onAnswer: (answer: PluginCardTypeAnswer) => void }): ReactNode
+  edit?(props: { data: unknown; onChange: (data: unknown) => void; host: PluginHost }): ReactNode
+}
+
+/**
+ * A block among the statistics, declared in the manifest's `statsBlocks`, shown after the built-in statistics under
+ * its title: on the start page (all decks) and in a space's Statistics module (the space's decks). `deckIds` are the
+ * decks the numbers are of (null: all decks); `deck` is null, as in `dashboardBlock`. `stats` and `heatmap` are
+ * read-only plain objects for those decks; `heatmap` is null until it has loaded.
+ */
+export interface PluginStatsBlock {
+  id: string
+  title: string
+  render(props: { host: PluginHost; deck: DeckInfo | null; deckIds: readonly number[] | null; stats: Readonly<Stats>; heatmap: Readonly<Heatmap> | null }): ReactNode
+}
+
+/** What a graph view is given: the page's own graph data as a deep-frozen copy (read-only; a write throws in strict mode). */
+export interface PluginGraphData {
+  nodes: readonly Readonly<CardGraphNode>[]
+  edges: readonly Readonly<CardGraphEdge>[]
+  topics: readonly Readonly<CardGraphTopic>[]
+  groups: readonly Readonly<CardGraphGroup>[]
+  /** The id of the method that made the graph (`words` or a plug-in's). */
+  method: string
+}
+
+/**
+ * A view of the card graph declared in the manifest's `graphViews`, offered on the graph page beside the built-in one while
+ * there is at least one. `render` fills the page's graph area. `onSelectCard` is what clicking a card does on the page
+ * (its topic is marked in the side panel and the card is practised); `onEditCard` opens the card in the editor. A `render`
+ * that throws shows the standard error box and the page goes back to the built-in view.
+ */
+export interface PluginGraphView {
+  id: string
+  label: string
+  /** A small node shown before the label in the view switcher. */
+  icon?: ReactNode
+  render(props: {
+    graph: PluginGraphData
+    /** The decks the graph is of (a deck, the decks of a folder or a space), or null for all decks. */
+    deckIds: readonly number[] | null
+    host: PluginHost
+    selectedCardId: number | null
+    onSelectCard: (cardId: number) => void
+    onEditCard: (cardId: number) => void
+  }): ReactNode
+}
 
 export interface PluginSettingsSection {
   id: string
@@ -135,8 +233,17 @@ export interface PluginRegistrations {
   deckMenu(item: PluginDeckMenuItem): void
   cardMenu(item: PluginCardMenuItem): void
   editorTool(tool: PluginEditorTool): void
+  noteTool(tool: PluginNoteTool): void
   cardRenderer(render: PluginCardRenderer): void
   settings(section: PluginSettingsSection): void
+  /** The handler of an item declared in the manifest's `menuItems`; an id that is not declared fails the load. */
+  menuItem(item: PluginMenuItemHandler): void
+  /** A card type declared in the manifest's `cardTypes`; an id that is not declared fails the load. */
+  cardType(type: PluginCardType): void
+  /** A graph view declared in the manifest's `graphViews`; an id that is not declared fails the load. */
+  graphView(view: PluginGraphView): void
+  /** A block declared in the manifest's `statsBlocks`; an id that is not declared fails the load. */
+  statsBlock(block: PluginStatsBlock): void
 }
 
 export interface PluginUiApi {
@@ -157,9 +264,14 @@ export interface PluginUiApi {
   fileUrl(name: string): Promise<string>
   uploadUrl(): Promise<string>
   register: PluginRegistrations
+  /**
+   * What `activate` of a plug-in listed in the manifest's `requires` returned, once that has finished. Rejects for a
+   * plug-in that is not listed, that has no window module, or that is not ready in 10 seconds.
+   */
+  require(pluginId: string): Promise<unknown>
 }
 
-/** What a plug-in's script exports to the app as `BrainSpacePlugin`. */
+/** What a plug-in's script exports to the app as `BrainSpacePlugin`. What `activate` returns is given to the plug-ins that require this one (`api.require`). */
 export interface PluginModule {
-  activate(api: PluginUiApi): void | Promise<void>
+  activate(api: PluginUiApi): unknown
 }

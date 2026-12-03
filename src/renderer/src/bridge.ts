@@ -1,6 +1,7 @@
 import { Electroview, type RPCSchema } from 'electrobun/view'
 import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand, SubdeckMigrationProgress } from '../../shared/api'
 import type { PluginNotice } from '../../shared/plugins'
+import type { ImportedIntoFolder } from '../../shared/spaceFile'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
 import { fromWire, toWire } from '../../shared/wire'
 
@@ -51,6 +52,8 @@ export const api: BrainSpaceApi = {
   copyText: call('app:copyText'),
   openExternal: call('app:openExternal'),
   checkForUpdate: call('app:checkForUpdate'),
+  appEvent: call('app:event'),
+  appInfo: call('app:info'),
 
   decks: call('decks:list'),
   recentDecks: call('decks:recent'),
@@ -67,6 +70,7 @@ export const api: BrainSpaceApi = {
   updateCard: call('cards:update'),
   deleteCards: call('cards:delete'),
   setSuspended: call('cards:suspend'),
+  setBookmarked: call('cards:bookmark'),
   resetCards: call('cards:reset'),
   moveCards: call('cards:move'),
   forgetDeck: call('decks:forget'),
@@ -77,6 +81,9 @@ export const api: BrainSpaceApi = {
   convertHeic: call('media:convertHeic'),
 
   study: call('study:session'),
+  getFolderOptions: call('folders:getOptions'),
+  getFolderRooms: call('folders:getRooms'),
+  setFolderOptions: call('folders:setOptions'),
   answer: call('study:answer'),
   undo: call('study:undo'),
   stats: call('stats:get'),
@@ -154,7 +161,9 @@ export const api: BrainSpaceApi = {
   judgeTypedAnswer: call('cardTypes:judge'),
 
   plugins: call('plugin:list'),
+  pluginThemes: call('plugin:themes'),
   pluginUiSources: call('plugin:uiSources'),
+  pluginUiFile: call('plugin:uiFile'),
   pluginUiReport: call('plugin:uiReport'),
   pluginCall: call('plugin:call'),
   pluginSettings: call('plugin:settings'),
@@ -212,9 +221,21 @@ export const api: BrainSpaceApi = {
   searchPdfs: call('pdfs:search'),
 
   onPluginsChanged: on<void>('plugins:changed'),
+  onPluginMenuItem: on<{ pluginId: string; itemId: string }>('plugins:menuItem'),
   onPluginNotice: on<PluginNotice>('plugins:notice'),
   onPluginMessage: on<{ id: string; name: string; payload: unknown }>('plugins:message'),
   setMenuSpaces: call('app:menuSpaces'),
+  setPluginBlocks: call('app:pluginBlocks'),
+  setCurrentView: call('app:currentView'),
+  exportFolder: call('notes:exportFolder'),
+  importIntoFolder: call('notes:importIntoFolder'),
+  importFileInto: async (file: Blob, name: string, into: string): Promise<ImportedIntoFolder> => {
+    const base = (await call('app:mediaBase')()) as string
+    const query = new URLSearchParams({ name, into }).toString()
+    const response = await fetch(`${base}/import-upload?${query}`, { method: 'POST', body: file })
+    if (!response.ok) throw new Error((await response.text()) || 'Could not import the file')
+    return (await response.json()) as ImportedIntoFolder
+  },
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
   onExternalChange: on<ExternalChange>('mcp:changed'),

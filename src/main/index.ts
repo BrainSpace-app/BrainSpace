@@ -1,31 +1,38 @@
 // first: importing it starts the start check for CI, and imports run in this order, before this file's own code
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
-import Electrobun, { BrowserView, BrowserWindow, Utils, type RPCSchema } from 'electrobun/main'
-import { mkdirSync } from 'node:fs'
+import Electrobun, { BrowserView, BrowserWindow, Updater, Utils, type RPCSchema } from 'electrobun/main'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, hostname, platform } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
+import { PLUGIN_EVENTS } from '../shared/plugins'
 import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import type { ExternalChange } from '../shared/api'
 import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
-import { createHandlers, type Handlers } from './handlers'
+import { SPACE_EXTENSION } from '../shared/spaceFile'
+import { ankiImporter, createHandlers, type Handlers } from './handlers'
+import { importFromStream, importIntoFolder } from './importInto'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
 import type { NotesAccess } from './mcpSpaces'
+import type { DataAccess } from './mcpData'
+import { scrubBackup } from './sync'
 import { currentNotes, notesHandlers } from './notesHandlers'
 import type { SubdeckMigrationProgress } from '../shared/api'
 import { startMediaServer } from './mediaServer'
 import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
-import { buildMenu, setMenuSpaces } from './menu'
+import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
+import { parsePluginMenuAction, pluginMenu } from './pluginMenu'
 import type { MenuSpace } from '../shared/menuSpaces'
 import { Service } from './service'
 import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
+import { SYNC_TARGET_POINT } from './pluginSync'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
@@ -75,21 +82,32 @@ const emit = (name: string, payload?: unknown): void => {
   win?.webview.rpc?.send.event({ name, payload: toWire(payload) })
 }
 
+// the application menu lists the menu items of the plug-ins that work: it is built again when they change
+let refreshMenu = (): void => {}
+
 // plug-ins (specs/plugins.md): installed into <data dir>/plugins, checked each time they load, and the app's hooks while on
 const plugins = new PluginManager({
   pluginsDir: join(dataDir, 'plugins'),
   dataDir,
   mediaDir: media.dir,
   handlers: () => handlers,
-  emit,
+  emit: (name, payload) => {
+    emit(name, payload)
+    if (name === PLUGIN_EVENTS.changed) refreshMenu()
+  },
   mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
-  runtime: process.execPath
+  runtime: process.execPath,
+  secrets: systemSecrets('BrainSpace plug-ins')
 })
+service.offeredCardTypes = () => plugins.liveCardTypes()
+// the window's imports of Anki packages and the MCP server's take turns
+const importAnki = ankiImporter(store, media, emit)
 const mediaServer = await startMediaServer(
   media,
   (path) => currentNotes(service, notesFolder).absolute(path),
   plugins,
-  (folder, name, body) => currentNotes(service, notesFolder).saveStream(folder, name, body)
+  (folder, name, body) => currentNotes(service, notesFolder).saveStream(folder, name, body),
+  (name, into, body) => importFromStream({ name, into, body, service, media, notes: currentNotes(service, notesFolder), importAnki })
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
 const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id))
@@ -107,9 +125,30 @@ const onMcpChange = (change: ExternalChange): void => {
 // reloads, as its own changes and MCP's tell it themselves
 const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
 
-const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path) }
-const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess)
-const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess)
+// what the window tells of the blocks that plug-ins offer for a space, for the MCP tool that lists them
+let pluginBlocks: { pluginId: string; id: string; title: string }[] = []
+// and of what the window shows now
+let currentView: { kind: string; deckId?: number | null; path?: string } | null = null
+const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks, currentView: () => currentView }
+const dataAccess: DataAccess = {
+  importAnki,
+  sync: { status: () => sync.status(), now: () => sync.now() },
+  plugins: { list: () => plugins.list(), setEnabled: (id, on) => plugins.setEnabled(id, on) },
+  appVersion: async () => {
+    try {
+      return (await Updater.getLocalInfo()).version
+    } catch {
+      return ''
+    }
+  },
+  backup: async (path) => {
+    await store.backup(path)
+    // without the sync's secrets and state: a restored copy sets sync up anew
+    scrubBackup(path)
+  }
+}
+const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
+const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
 const sync = new SyncController({
@@ -118,6 +157,10 @@ const sync = new SyncController({
   media,
   backupDir: join(dataDir, 'backups'),
   secrets: systemSecrets(),
+  pluginTargets: {
+    describe: (pluginId, targetId) => plugins.describeSyncTarget(pluginId, targetId),
+    call: (pluginId, targetId, op, args) => plugins.callPlugin(pluginId, SYNC_TARGET_POINT, targetId, op, args)
+  },
   emit: (status) => emit('sync:status', status),
   onPresence: (presence) => emit('sync:presence', presence),
   changed: () => {
@@ -147,7 +190,7 @@ const sync = new SyncController({
 let openedFile: string | null = null
 Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
   const url = new URL(e.data.url)
-  if (url.protocol !== 'file:' || !url.pathname.endsWith(`.${EXTENSION}`)) return
+  if (url.protocol !== 'file:' || !(url.pathname.endsWith(`.${EXTENSION}`) || url.pathname.endsWith(`.${SPACE_EXTENSION}`))) return
   openedFile = fileURLToPath(url)
   emit('deckFile:opened')
 })
@@ -191,8 +234,8 @@ const runMigration = async (): Promise<void> => {
 
 const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
-  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile }, emit),
-  ...notesHandlers(service, notesFolder),
+  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
+  ...notesHandlers(service, notesFolder, { media, importAnki }),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }
@@ -220,6 +263,9 @@ const rpc = BrowserView.defineRPC<BrainSpaceRPC>({
 })
 
 const dev = !Electrobun.BuildConfig.getSync().isPackaged
+// set by `pnpm dev` (scripts/dev.mjs): left behind when the app quits, so the script can tell a closed window from a rebuild
+const devQuitFile = dev ? process.env.BRAINSPACE_DEV_QUIT_FILE : undefined
+if (devQuitFile) rmSync(devQuitFile, { force: true })
 
 win = new BrowserWindow({
   title: 'BrainSpace',
@@ -231,7 +277,7 @@ win = new BrowserWindow({
   preload: smokeTest ? smokePreload : null,
   rpc
 })
-if (smokeTest) watchSmokeTest(win.webview, databasePath)
+if (smokeTest) watchSmokeTest(win.webview, databasePath, () => plugins.list())
 if (service.hasSubdecks()) void migrateSubdecks()
 // only the app's own window buttons (Linux) show the maximized state
 if (ownTitleBar(process.platform)) win.on('resize', maximizedWatcher(() => win, emit))
@@ -258,11 +304,29 @@ const windowActions: Record<WindowAction, () => void> = {
   fullScreen: () => win?.setFullScreen(!win.isFullScreen())
 }
 buildMenu(dev, (action) => {
+  const pluginItem = parsePluginMenuAction(action)
   if (isWindowAction(action)) windowActions[action]()
+  else if (pluginItem) emit(PLUGIN_EVENTS.menuItem, pluginItem)
   // the window knows the open deck and page
   else emit('menu', action)
 })
+// the native menu is only set again when what it shows changed
+let shownMenu = ''
+refreshMenu = (): void => {
+  const infos = plugins.list()
+  const shown = JSON.stringify(pluginMenu(infos))
+  if (shown === shownMenu) return
+  shownMenu = shown
+  setMenuPlugins(infos)
+}
+refreshMenu()
 // the same from the window's own shortcuts, on Linux, which has no application menu
+handlers['app:currentView'] = (view: typeof currentView) => {
+  currentView = view && typeof view.kind === 'string' ? { kind: view.kind, ...(typeof view.deckId === 'number' || view.deckId === null ? { deckId: view.deckId } : {}), ...(typeof view.path === 'string' ? { path: view.path } : {}) } : null
+}
+handlers['app:pluginBlocks'] = (list: typeof pluginBlocks) => {
+  pluginBlocks = Array.isArray(list) ? list.map((b) => ({ pluginId: String(b.pluginId), id: String(b.id), title: String(b.title) })) : []
+}
 handlers['app:menuSpaces'] = (list: MenuSpace[]) => setMenuSpaces(Array.isArray(list) ? list : [])
 handlers['window:action'] = (action: WindowAction) => {
   if (allowedWindowAction(action, dev)) windowActions[action]()
@@ -277,6 +341,7 @@ if (mcp.config().enabled) await mcp.start()
 if (!smokeTest) sync.start()
 
 Electrobun.events.on('before-quit', () => {
+  if (devQuitFile) writeFileSync(devQuitFile, '')
   void sync.stop()
   plugins.stop()
   graphMethods.stop()

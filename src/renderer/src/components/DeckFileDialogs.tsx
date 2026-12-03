@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import type { DeckFileInfo, DeckFilePreview, DeckFileResult, DeckInfo, ImportProgress, ImportResult } from '../../../shared/api'
 import { displayPath } from '../decks'
 import { useRun } from '../hooks'
@@ -104,11 +105,14 @@ export function ExportDeckFileDialog({
 export async function openDeckFile(
   show: (preview: DeckFilePreview) => void,
   imported: (result: ImportResult) => void | Promise<void>,
-  fromFinder = false
+  fromFinder = false,
+  /** A space file chosen instead is imported at once, as a folder at the top level; this is told what it made. */
+  spaceImported: (result: ImportedIntoFolder) => void = () => {}
 ): Promise<void> {
   const opened = await window.api.openDeckFile(fromFinder)
   if (!opened) return
   if ('anki' in opened) await imported(opened.anki)
+  else if ('space' in opened) spaceImported(opened.space)
   else show(opened)
 }
 

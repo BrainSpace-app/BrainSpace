@@ -9,9 +9,11 @@ that grade. Images on the front are shown; with "Card images" on they are also s
 
 ## What it needs
 
-- An **OpenAI API key** of your own (Settings › Dialog mode). It is kept **in plain text** in the plug-in's settings folder
-  on this computer (`<data dir>/plugin-data/dialog/settings.json`) under `_openaiKey`: the window never receives it, but the
-  file is not encrypted. The cards' text goes to OpenAI; your voice stays on the Mac.
+- An **OpenAI API key** of your own (Settings › Dialog mode). It is kept in the system's **keychain** under `_openaiKey`
+  (service `BrainSpace plug-ins`, name `dialog/_openaiKey`): the window never receives it. Where the keychain cannot keep it, saving the key
+  fails with an error and nothing is written to disk; a key an older version left in
+  `<data dir>/plugin-data/dialog/settings.json` (mode 0600 on macOS and Linux) is moved to the keychain the next time the
+  plug-in reads its settings. Any program running as you can still get it. The cards' text goes to OpenAI; your voice stays on the Mac.
 - **macOS** for speech recognition (and for the "System voice" and "macOS voices"). Talk is only offered on a Mac. The helper
   (`native/speech`, Swift) is compiled by the plug-in's build with `swiftc` (Xcode command line tools) and ends up in the
   plug-in as `native/speech/brainspace-speech`; built elsewhere, the plug-in works but reports speech recognition as missing.
@@ -46,4 +48,4 @@ Install `dialog.bsplugin` in the plug-in manager (sidebar › Plug-ins); the man
 
 ## Not covered by the extension points
 
-The old shortcut ⇧⌘D and the menu entry "Study Current Deck by Voice" are gone: a plug-in cannot add menu items or shortcuts.
+The old shortcut ⇧⌘D and the menu entry "Study Current Deck by Voice" are gone from the app. A plug-in can now add menu items and shortcuts (`menuItems` in `plugin.json`, see `docs/plugins.md`), so this plug-in could bring them back; it does not yet.

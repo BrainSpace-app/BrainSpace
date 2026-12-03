@@ -1,14 +1,15 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { PluginCardRenderer } from '../../../shared/pluginUi'
 import { CompanionPanel } from '../components/CompanionPanel'
 import type { MenuItem } from '../components/RowMenu'
 import styles from '../css/PluginSlots.module.css'
+import { useLoad } from '../hooks'
 import { errorMessage, type Notify } from '../util'
 import { useHostFor } from './host'
 import { PluginNode, PluginView } from './PluginBoundary'
 import { registry, useContributions, type Contribution } from './registry'
-import { pluginName } from './report'
+import { pluginName, reportPartError } from './report'
 
 /** Runs what a plug-in's menu item or button does; an error becomes a toast instead of an unhandled rejection. */
 export function attempt(pluginId: string, notify: Notify, action: () => unknown): void {
@@ -74,7 +75,7 @@ export function PluginDeckActions({ deck, notify }: { deck: DeckInfo | null; not
 }
 
 /** The plug-ins' blocks on the deck dashboard, after the built-in sections. */
-export function PluginDashboardBlocks({ deck }: { deck: DeckInfo | null }) {
+export function PluginDashboardBlocks({ deck, version }: { deck: DeckInfo | null; version: number }) {
   const blocks = useContributions('dashboardBlock')
   const hostFor = useHostFor()
   return (
@@ -85,7 +86,7 @@ export function PluginDashboardBlocks({ deck }: { deck: DeckInfo | null }) {
             <h2>{item.title}</h2>
           </div>
           <div className="section-body">
-            <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck }} />
+            <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck, deckIds: null, groupDeckIds: null, version }} />
           </div>
         </section>
       ))}
@@ -99,11 +100,33 @@ export function usePluginBlocks(): { pluginId: string; id: string; title: string
 }
 
 /** One plug-in dashboard block on its own, e.g. in a space; null while its plug-in is off. */
-export function PluginBlock({ pluginId, blockId, deck }: { pluginId: string; blockId: string; deck: DeckInfo | null }) {
+export function PluginBlock({
+  pluginId,
+  blockId,
+  deck,
+  version,
+  deckIds = null,
+  groupDeckIds = null
+}: {
+  pluginId: string
+  blockId: string
+  deck: DeckInfo | null
+  version: number
+  deckIds?: readonly number[] | null
+  groupDeckIds?: readonly number[] | null
+}) {
   const block = useContributions('dashboardBlock').find((b) => b.pluginId === pluginId && b.item.id === blockId)
   const hostFor = useHostFor()
+  // the same lists in new arrays must not make the plug-in's effects run again
+  const decksKey = JSON.stringify([deckIds, groupDeckIds])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stable = useMemo(() => ({ deckIds: frozenIds(deckIds), groupDeckIds: frozenIds(groupDeckIds) }), [decksKey])
   if (!block) return null
-  return <PluginView pluginId={pluginId} render={block.item.render} props={{ host: hostFor(pluginId), deck }} />
+  return <PluginView pluginId={pluginId} render={block.item.render} props={{ host: hostFor(pluginId), deck, version, ...stable }} />
+}
+
+function frozenIds(ids: readonly number[] | null): readonly number[] | null {
+  return ids && Object.freeze([...ids])
 }
 
 /** The plug-ins' settings sections, one panel each. */
@@ -224,20 +247,117 @@ export function PluginPanelHost({ open, onClose }: { open: OpenPanel; onClose: (
   )
 }
 
+export const CARD_RENDERER_TIMEOUT_MS = 3000
+
+type RendererResult = ReturnType<PluginCardRenderer> | undefined
+type CardContext = Parameters<PluginCardRenderer>[1]
+
+const isPromise = (value: unknown): value is Promise<string> => typeof (value as { then?: unknown } | null)?.then === 'function'
+
+function callRenderer({ pluginId, item }: Contribution<'cardRenderer'>, html: string, context: CardContext): RendererResult {
+  try {
+    const result = item.render(html, context)
+    if (isPromise(result)) {
+      result.catch(() => {})
+      return result
+    }
+    return typeof result === 'string' ? result : undefined
+  } catch (e) {
+    console.error(`Plug-in ${pluginId}: its card renderer threw`, e)
+    return undefined
+  }
+}
+
+async function settle(pluginId: string, result: Promise<string>): Promise<string | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`its card renderer took longer than ${CARD_RENDERER_TIMEOUT_MS / 1000} s`)), CARD_RENDERER_TIMEOUT_MS)
+  })
+  try {
+    const html = await Promise.race([result, timeout])
+    if (typeof html === 'string') return html
+    reportPartError(pluginId, new Error('its card renderer returned something other than a string'))
+  } catch (e) {
+    reportPartError(pluginId, e)
+  } finally {
+    clearTimeout(timer)
+  }
+  return undefined
+}
+
+export interface CardRender {
+  /** The result of the synchronous renderers; an asynchronous one is skipped. */
+  html: string
+  /** Runs the chain again with the asynchronous renderers' results (never rejects); null if none is asynchronous. */
+  finish: (() => Promise<string>) | null
+}
+
 /** Runs the plug-ins' card renderers over a card side's HTML; one that throws is skipped. */
 export function renderCardHtml(
   html: string,
-  context: Parameters<PluginCardRenderer>[1],
+  context: CardContext,
   renderers: readonly Contribution<'cardRenderer'>[] = registry.get('cardRenderer')
-): string {
+): CardRender {
+  const first: { input: string; result: RendererResult }[] = []
   let out = html
-  for (const { pluginId, item } of renderers) {
-    try {
-      const next = item.render(out, context)
-      if (typeof next === 'string') out = next
-    } catch (e) {
-      console.error(`Plug-in ${pluginId}: its card renderer threw`, e)
-    }
+  let hasAsync = false
+  for (const renderer of renderers) {
+    const result = callRenderer(renderer, out, context)
+    first.push({ input: out, result })
+    if (typeof result === 'string') out = result
+    else if (result) hasAsync = true
   }
-  return out
+  if (!hasAsync) return { html: out, finish: null }
+
+  let done: Promise<string> | undefined
+  const finish = async (): Promise<string> => {
+    let current = html
+    for (const [i, renderer] of renderers.entries()) {
+      const result = first[i].input === current ? first[i].result : callRenderer(renderer, current, context)
+      const next = isPromise(result) ? await settle(renderer.pluginId, result) : result
+      if (next !== undefined) current = next
+    }
+    return current
+  }
+  return { html: out, finish: () => (done ??= finish()) }
+}
+
+function frozenCopy<T>(value: T): Readonly<T> {
+  const copy = structuredClone(value)
+  const freeze = (node: unknown): void => {
+    if (typeof node !== 'object' || node === null || Object.isFrozen(node)) return
+    Object.freeze(node)
+    Object.values(node).forEach(freeze)
+  }
+  freeze(copy)
+  return copy
+}
+
+/**
+ * The plug-ins' blocks among the statistics, after the built-in charts: of all decks (`deckIds` null) or of the decks of a
+ * space. The numbers are loaded here, and only when a plug-in has such a block; the blocks get read-only copies.
+ */
+export function PluginStatsBlocks({ deckIds, version, notify }: { deckIds: readonly number[] | null; version: number; notify: Notify }) {
+  const blocks = useContributions('statsBlock')
+  return blocks.length > 0 ? <StatsBlocks blocks={blocks} deckIds={deckIds} version={version} notify={notify} /> : null
+}
+
+function StatsBlocks({ blocks, deckIds, version, notify }: { blocks: readonly Contribution<'statsBlock'>[]; deckIds: readonly number[] | null; version: number; notify: Notify }) {
+  const hostFor = useHostFor()
+  const scopeKey = JSON.stringify(deckIds)
+  const stats = useLoad(() => window.api.stats(JSON.parse(scopeKey) as number[] | null), [scopeKey, version], notify)
+  const heatmap = useLoad(() => window.api.heatmap(JSON.parse(scopeKey) as number[] | null), [scopeKey, version], notify)
+  const statsCopy = useMemo(() => (stats ? frozenCopy(stats) : null), [stats])
+  const heatmapCopy = useMemo(() => (heatmap ? frozenCopy(heatmap) : null), [heatmap])
+  if (!statsCopy) return null
+  return (
+    <>
+      {blocks.map(({ pluginId, item }) => (
+        <div key={`${pluginId}/${item.id}`} className="panel">
+          <h3>{item.title}</h3>
+          <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck: null, deckIds, stats: statsCopy, heatmap: heatmapCopy }} />
+        </div>
+      ))}
+    </>
+  )
 }

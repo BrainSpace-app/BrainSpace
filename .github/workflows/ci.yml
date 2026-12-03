@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   changes:
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     container: node:24-trixie
     timeout-minutes: 5
     outputs:
@@ -54,7 +54,7 @@ jobs:
   # already, such as a published one that started this run, is kept as it is
   draft:
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     container: debian:trixie-slim
     timeout-minutes: 5
     permissions:
@@ -64,6 +64,8 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates gh
 
       - name: Create the draft release
+        # the container's default shell is sh, which has no arrays
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -81,7 +83,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.draft.result != 'failure' }}
     name: ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    # Linux x64 on the self-hosted runner, in a container; no container (an empty image) on the hosted runners
+    # Linux x64 in a container; no container (an empty image) on the other runners
     container:
       image: ${{ matrix.container || '' }}
       # an init process as PID 1 reaps the processes the start check and its tests kill
@@ -93,14 +95,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # os and arch as Electrobun names them in dist/ (stable-<os>-<arch>-…). Linux x64 runs on the self-hosted
-        # runner, the other systems and architectures on GitHub's runners, which the private repository pays for: a pull
-        # request runs Linux x64 alone, a tag, a release or a manual run takes them all.
+        # os and arch as Electrobun names them in dist/ (stable-<os>-<arch>-…), all on GitHub's runners: a pull request
+        # runs Linux x64 alone, a tag, a release or a manual run takes them all.
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request' && '[
-          {"runner":["self-hosted","Linux","X64"],"container":"node:24-trixie","os":"linux","arch":"x64"}
+          {"runner":"ubuntu-24.04","container":"node:24-trixie","os":"linux","arch":"x64"}
           ]' || '[
-          {"runner":["self-hosted","Linux","X64"],"container":"node:24-trixie","os":"linux","arch":"x64"},
+          {"runner":"ubuntu-24.04","container":"node:24-trixie","os":"linux","arch":"x64"},
           {"runner":"ubuntu-24.04-arm","os":"linux","arch":"arm64"},
           {"runner":"windows-latest","os":"win","arch":"x64"},
           {"runner":"windows-11-arm","os":"win","arch":"arm64"},
@@ -184,7 +185,7 @@ jobs:
       # (scripts/pre-build.ts) builds the Swift helpers through native/build.mjs, which does nothing outside macOS.
       - run: pnpm dist
 
-      # dist/release/: the .dmg; the Windows installer and .zip; the .deb and AppImage (scripts/package.mjs)
+      # dist/release/: the .dmg; the Windows installer and .zip; the .deb, the AppImage and its .zsync (scripts/package.mjs)
       - run: pnpm dist:packages
 
       # the packaged app with an empty data folder: the window loads and renders, the database is created, the
@@ -221,6 +222,8 @@ jobs:
           targets=(dist/release/* dist/stable-${{ matrix.os }}-${{ matrix.arch }}-*.tar.zst)
           [ ${#targets[@]} -gt 1 ] || { echo "::error::no packages in dist/release/"; exit 1; }
           for target in "${targets[@]}"; do
+            # the AppImage's update file (scripts/package.mjs) holds no binaries
+            [[ "$target" == *.zsync ]] && continue
             node scripts/check-binaries.mjs "$target" \
               --platform ${{ matrix.os == 'macos' && 'darwin' || matrix.os == 'win' && 'win32' || 'linux' }} --arch ${{ matrix.arch }}
           done
@@ -284,7 +287,7 @@ jobs:
     needs: [changes, build, server]
     # also after a failure or a cancellation, which would otherwise skip this job and count as passed
     if: always()
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     container: debian:trixie-slim
     timeout-minutes: 5
     steps:
@@ -304,7 +307,7 @@ jobs:
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-latest
     container: debian:trixie-slim
     timeout-minutes: 5
     permissions:

@@ -1,5 +1,6 @@
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
+import { isSyncId } from '../shared/syncId'
 
 // A sync target made of files: a folder that a cloud client keeps in sync (iCloud Drive, Dropbox, Syncthing, …) or
 // a WebDAV server. The layout is described in docs/sync-format.md:
@@ -32,6 +33,14 @@ export interface Files {
   write(path: string, data: Uint8Array, options?: WriteOptions): Promise<void>
   remove(path: string): Promise<void>
   watch?(onEvent: (kind: string, data?: string) => void): () => void
+}
+
+/** The segments of a path below the sync target; throws for one that could lead outside it. */
+export function safePath(path: string): string[] {
+  if (!path) return []
+  const segments = path.split('/')
+  if (segments.some((s) => !s || s === '.' || s === '..' || /[\\\0]/.test(s))) throw new Error(`${path} is not a valid sync path`)
+  return segments
 }
 
 /** A file that is written only once exists already. */
@@ -150,14 +159,14 @@ export class FileTransport implements SyncTransport {
 
   async listDocs(): Promise<string[]> {
     this.problems.length = 0
-    return (await this.files.list('docs')).filter((name) => !name.startsWith('.'))
+    return (await this.files.list('docs')).filter(isSyncId)
   }
 
   async pull(doc: string, cursor: string | null): Promise<Pulled> {
     const at = (cursor ? JSON.parse(cursor) : {}) as Cursor
     const updates: Uint8Array[] = []
     const sources: string[] = []
-    const devices = (await this.files.list(`docs/${doc}`)).filter((name) => !RESERVED.has(name) && !name.startsWith('.'))
+    const devices = (await this.files.list(`docs/${doc}`)).filter((name) => !RESERVED.has(name) && isSyncId(name))
     for (const device of devices) {
       const dir = `docs/${doc}/${device}`
       const names = await this.files.list(dir)

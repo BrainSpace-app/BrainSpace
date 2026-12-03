@@ -1,34 +1,32 @@
-import { FileText, Folder, Presentation, Sparkles } from 'lucide-react'
-import { StudyIcon } from '../components/Icons'
+import { Folder, GraduationCapIcon, Import, SlidersHorizontal, Sparkles, Upload } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import type { DeckInfo } from '../../../shared/api'
+import type { DeckInfo, FolderOptions } from '../../../shared/api'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { contentTree, countContent, decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { noteName, type NoteEntry } from '../../../shared/notes'
 import type { PdfFile } from '../../../shared/pdfs'
-import { QueueCounts, QueueCountsHeader } from '../components/CountChips'
-import { FileIcon } from '../components/FileIcon'
+import { DeckCards } from '../components/DeckCards'
+import { countLabels, FolderContents } from '../components/FolderContents'
 import { FolderStats } from '../components/FolderStats'
+import { FolderLimitsDialog } from '../components/FolderLimitsDialog'
+import { cappedCounts, dueIn } from '../../../shared/folderLimits'
+import { useFolderRooms } from '../folderRooms'
 import { SpaceView } from '../components/SpaceView'
 import { NamedIcon } from '../components/SpaceIcon'
 import { Button } from '../components/shadcn/button'
 import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
 import { isAttachmentPath } from '../dragItem'
-import type { Notify } from '../util'
-import { DeckIcon } from '../components/ui'
+import { PluginStatsBlocks } from '../plugins/slots'
+import { plural, type Notify } from '../util'
 import { onNotesMaybeChanged, unlessSame } from '../noteSession'
-import { plural } from '../util'
 import styles from '../css/FolderPage.module.css'
 
-interface Line {
-  node: ContentNode
-  depth: number
+/** "10 new and 50 reviews a day", for the limits that are set; empty without any. */
+const limitSummary = (limits: FolderOptions | null): string => {
+  const parts = [limits?.newPerDay != null && `${limits.newPerDay} new`, limits?.reviewsPerDay != null && `${limits.reviewsPerDay} reviews`].filter(Boolean)
+  return parts.length ? `${parts.join(' and ')} a day` : ''
 }
-
-const flatten = (nodes: readonly ContentNode[], depth = 0): Line[] =>
-  nodes.flatMap((node): Line[] =>
-    node.kind === 'deck' || node.kind === 'folder' ? [{ node, depth }, ...flatten(node.children, depth + 1)] : [{ node, depth }]
-  )
 
 /** The page of a folder: everything in it, decks, notes and folders below it, as one tree. */
 export function FolderPage({
@@ -53,6 +51,7 @@ export function FolderPage({
   onGraph = () => {},
   reloadDecks = () => Promise.resolve(),
   onMoved = () => {},
+  onImported = () => {},
   onDeleteDeck = () => {},
   onShareDeck = () => {},
   onForgetAll = () => {},
@@ -93,6 +92,8 @@ export function FolderPage({
   reloadDecks?: () => Promise<void>
   /** A note, file or folder got a new path. */
   onMoved?: (from: string, to: string | null) => void
+  /** A file imported into this folder made this. */
+  onImported?: (result: ImportedIntoFolder) => void
   /** Asks to delete a deck, with its cards. */
   onDeleteDeck?: (deck: DeckInfo) => void
   onShareDeck?: (deck: DeckInfo) => void
@@ -125,6 +126,14 @@ export function FolderPage({
     return onNotesMaybeChanged(reload)
   }, [reload])
 
+  const rooms = useFolderRooms()
+  const [limits, setLimits] = useState<FolderOptions | null>(null)
+  const [editingLimits, setEditingLimits] = useState(false)
+  const loadLimits = useCallback(() => {
+    void window.api.getFolderOptions(path).then(setLimits, () => setLimits(null))
+  }, [path])
+  useEffect(loadLimits, [loadLimits])
+
   const folder = notes && findFolderNode(contentTree(decks, notes, pdfs, otherFiles), path)
   const name = noteName(path.split('/').at(-1) ?? path)
   if (!folder) {
@@ -143,18 +152,28 @@ export function FolderPage({
   }
 
   const counts = countContent(folder.children)
-  const summary = [
-    counts.decks ? plural(counts.decks, 'deck') : '',
-    counts.notes ? plural(counts.notes, 'note') : '',
-    counts.pdfs ? plural(counts.pdfs, 'PDF') : '',
-    counts.files ? plural(counts.files, 'file') : '',
-    counts.folders ? plural(counts.folders, 'folder') : ''
-  ].filter(Boolean)
-  const lines = flatten(folder.children)
+  const summary = [...countLabels(counts), ...(limitSummary(limits) ? [`limit ${limitSummary(limits)}`] : [])]
+  const openNode = (node: ContentNode): void => {
+    if (node.kind === 'deck') onOpenDeck(node.deck.id)
+    else if (node.kind === 'note') onOpenNote(node.entry.path)
+    else if (node.kind === 'pdf') onOpenPdf?.(node.entry.path)
+    else if (node.kind === 'file') void window.api.openNoteFile?.(node.entry.path)
+    else onOpenFolder(node.entry.path)
+  }
 
   const showSpace = space !== null
+  const exportHere = (): void =>
+    void window.api.exportFolder(path).then(
+      (done) => done && notify(`Exported “${name}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+    )
+  const importHere = (): void =>
+    void window.api.importIntoFolder(path).then(
+      (result) => result && onImported(result),
+      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+    )
   const below = decksBelow(folder.children)
-  const due = below.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+  const due = dueIn(cappedCounts(below, rooms))
   return (
     <div className="page wide">
       <header className="dash-header">
@@ -162,19 +181,37 @@ export function FolderPage({
           <h1>
             {showSpace ? <NamedIcon name={space.icon} size={28} /> : <Folder size={28} />} {name}
           </h1>
-          <p className="muted">{summary.length ? summary.join(' · ') : 'Empty'}</p>
+          <p className={`muted ${styles.summary}`}>{summary.length ? summary.join(' · ') : 'Empty'}</p>
         </div>
-        {!showSpace && due > 0 && (
-          <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
-            <StudyIcon /> Study ({due})
-          </Button>
-        )}
-        {!showSpace && spaceDefaults && (
-          <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
-            <Sparkles /> Make it a space
-          </Button>
-        )}
+        <div className="row-actions">
+          {counts.decks > 0 && (
+            <Button variant="outline" onClick={() => setEditingLimits(true)} title="How many new cards and reviews all the decks in here may have each day">
+              <SlidersHorizontal /> Daily limits
+            </Button>
+          )}
+          {!showSpace && due > 0 && (
+            <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
+              <GraduationCapIcon size={18} /> Study ({due})
+            </Button>
+          )}
+          {!showSpace && (
+            <>
+              <Button variant="outline" onClick={importHere} title="Import a deck file, a space file (.bsspace) or an Anki package into this folder">
+                <Import /> Import
+              </Button>
+              <Button variant="outline" onClick={exportHere} title="Save this folder, with its decks, notes and files, as a .bsspace file">
+                <Upload /> Export
+              </Button>
+            </>
+          )}
+          {!showSpace && spaceDefaults && (
+            <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
+              <Sparkles /> Make it a space
+            </Button>
+          )}
+        </div>
       </header>
+      {editingLimits && <FolderLimitsDialog path={path} name={name} notify={notify} onClose={() => setEditingLimits(false)} onSaved={loadLimits} />}
       {showSpace && spaceDefaults && (
         <SpaceView
           folder={path}
@@ -199,6 +236,7 @@ export function FolderPage({
           onGraph={onGraph}
           onCardsChanged={() => void reloadDecks()}
           onMoved={onMoved}
+          onImported={onImported}
           onDeleteDeck={onDeleteDeck}
           onShareDeck={onShareDeck}
           onForgetAll={onForgetAll}
@@ -209,51 +247,22 @@ export function FolderPage({
           onOpenFolder={onOpenFolder}
         />
       )}
-      {!showSpace && counts.decks > 0 && <FolderStats nodes={folder.children} />}
-      {showSpace ? null : lines.length === 0 ? (
+      {!showSpace && counts.decks > 0 && (
+        <>
+          <FolderStats nodes={folder.children} />
+          <PluginStatsBlocks deckIds={below.map((d) => d.id)} version={version} notify={notify} />
+        </>
+      )}
+      {showSpace ? null : folder.children.length === 0 ? (
         <p className="muted">Nothing in this folder yet. Drag decks and notes into it in the sidebar, or use the buttons at its foot.</p>
       ) : (
-        <div className={styles.tree} role="tree" aria-label={`Contents of ${name}`}>
-          {counts.decks > 0 && (
-            <div className={styles.head}>
-              <QueueCountsHeader />
-            </div>
-          )}
-          {lines.map(({ node, depth }) => {
-            const key = node.kind === 'deck' ? `deck:${node.deck.id}` : `${node.kind}:${node.entry.path}`
-            const open = (): void =>
-              node.kind === 'deck'
-                ? onOpenDeck(node.deck.id)
-                : node.kind === 'note'
-                  ? onOpenNote(node.entry.path)
-                  : node.kind === 'pdf'
-                    ? onOpenPdf?.(node.entry.path)
-                    : node.kind === 'file'
-                      ? void window.api.openNoteFile?.(node.entry.path)
-                      : onOpenFolder(node.entry.path)
-            return (
-              <button key={key} type="button" role="treeitem" className={styles.row} style={{ paddingLeft: 12 + depth * 22 }} onClick={open}>
-                <span className={styles.icon}>
-                  {node.kind === 'deck' ? (
-                    <DeckIcon deck={node.deck} className={styles.deckIcon} />
-                  ) : node.kind === 'folder' ? (
-                    <Folder />
-                  ) : node.kind === 'pdf' ? (
-                    <Presentation />
-                  ) : node.kind === 'file' ? (
-                    <FileIcon path={node.entry.path} />
-                  ) : (
-                    <FileText />
-                  )}
-                </span>
-                <span className={`${styles.name} ${node.kind === 'folder' ? styles.folder : ''}`}>
-                  {node.kind === 'deck' ? node.deck.name.split('::').at(-1) : node.entry.name}
-                </span>
-                {node.kind === 'deck' && <QueueCounts counts={node.deck.counts} />}
-              </button>
-            )
-          })}
-        </div>
+        <FolderContents
+          key={path}
+          name={name}
+          nodes={folder.children}
+          onOpen={openNode}
+          renderCards={(deck) => <DeckCards deck={deck} decks={decks} version={version} notify={notify} onChanged={() => void reloadDecks()} />}
+        />
       )}
     </div>
   )

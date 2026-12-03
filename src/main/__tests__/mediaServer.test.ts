@@ -1,12 +1,29 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, type ReadStream } from 'node:fs'
+import { get } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { MediaStore } from '../media'
 import { PLUGIN_UPLOAD_BYTES, startMediaServer, type PluginRoutes } from '../mediaServer'
 import { Notes } from '../notes'
 import { PluginManager } from '../pluginManager'
 import { copyFixture } from './pluginFixtures'
+
+const opened = vi.hoisted(() => [] as ReadStream[])
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...fs,
+    createReadStream: (file: string) => {
+      // a path below a file never opens, unlike chmod 000, which root and Windows ignore
+      const stream = fs.createReadStream(file.endsWith('locked.png') ? join(file, 'below') : file)
+      if (file.endsWith('replaced.png')) fs.writeFileSync(file, 'short')
+      opened.push(stream)
+      return stream
+    }
+  }
+})
 
 it('serves card images, refuses path traversal and a wrong token, and no longer serves chat files', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
@@ -22,14 +39,14 @@ it('serves card images, refuses path traversal and a wrong token, and no longer 
     expect(await image.text()).toBe('card image')
     expect((await fetch(`${server.base}/..%2Fimage.png`)).status).toBe(404)
     expect((await fetch(`${server.base}/chat/image.png`)).status).toBe(404)
+    expect((await fetch(`${server.base}/chat-files`)).status).toBe(404)
     expect((await fetch(`${server.base}/chat`, { method: 'POST', body: 'x' })).status).toBe(404)
     expect((await fetch(`${server.base}/image.png`, { method: 'DELETE' })).status).toBe(404)
     expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/image.png`)).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 const routes = (calls: string[]): PluginRoutes => ({
-  uiFile: (id, file) => (id === 'p' && file === 'ui/module.js' ? join(dirOf.current, 'module.js') : id === 'p' && file === 'style.css' ? join(dirOf.current, 'style.css') : null),
   upload: (id, body) => {
     calls.push(`upload ${id} ${body.length}`)
     return body.length === 3 ? Promise.reject(new Error('The plug-in does not take that')) : Promise.resolve({ name: 'stored.txt' })
@@ -41,28 +58,6 @@ const routes = (calls: string[]): PluginRoutes => ({
   dataFile: (id, name) => (id === 'p' && name === 'a b.mp3' ? join(dirOf.current, 'a b.mp3') : null)
 })
 const dirOf = { current: '' }
-
-it('serves a plug-in\'s module and styles with their types, for any origin, and without a long cache', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
-  dirOf.current = dir
-  writeFileSync(join(dir, 'module.js'), 'var BrainSpacePlugin = {}')
-  writeFileSync(join(dir, 'style.css'), 'a { color: red }')
-  const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, routes([]))
-  try {
-    const module = await fetch(`${server.base}/plugin/p/ui/ui/module.js?v=1.0.0`)
-    expect(module.status).toBe(200)
-    expect(module.headers.get('content-type')).toContain('text/javascript')
-    expect(module.headers.get('access-control-allow-origin')).toBe('*')
-    expect(module.headers.get('cache-control')).toBe('no-cache')
-    expect(await module.text()).toBe('var BrainSpacePlugin = {}')
-    expect((await fetch(`${server.base}/plugin/p/ui/style.css`)).headers.get('content-type')).toContain('text/css')
-    expect((await fetch(`${server.base}/plugin/p/ui/main.mjs`)).status).toBe(404)
-    expect((await fetch(`${server.base}/plugin/other/ui/ui/module.js`)).status).toBe(404)
-    expect((await fetch(`${server.base}/plugin/p/ui/..%2Fsecret`)).status).toBe(404)
-    expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/plugin/p/ui/ui/module.js`)).status).toBe(404)
-    expect((await fetch(`${server.base}/plugin/p/ui/ui/module.js`, { method: 'POST', body: 'x' })).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
-})
 
 it('hands uploads to the plug-in and answers with what it says, and its errors as errors', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
@@ -82,7 +77,7 @@ it('hands uploads to the plug-in and answers with what it says, and its errors a
     expect(big.status).toBe(413)
     expect(calls).toEqual(['upload p 10', 'upload p 3'])
     expect((await fetch(`${server.base}/plugin/p/upload`)).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('serves and removes the files of a plug-in', async () => {
@@ -99,7 +94,7 @@ it('serves and removes the files of a plug-in', async () => {
     expect((await fetch(`${server.base}/plugin/p/files/a%20b.mp3`, { method: 'DELETE' })).status).toBe(204)
     expect((await fetch(`${server.base}/plugin/p/files/bad.txt`, { method: 'DELETE' })).status).toBe(400)
     expect(calls).toEqual(['remove p a b.mp3', 'remove p bad.txt'])
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('has no plug-in routes without plug-ins', async () => {
@@ -107,10 +102,10 @@ it('has no plug-in routes without plug-ins', async () => {
   const server = await startMediaServer(new MediaStore(dir))
   try {
     expect((await fetch(`${server.base}/plugin/p/ui/module.js`)).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
-it('serves what a plug-in manager offers: its module once it passed the checks, and what its script stores', async () => {
+it('serves what a plug-in manager offers: what its script stores, and not its window module', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
   const manager = new PluginManager({
     pluginsDir: join(dir, 'plugins'),
@@ -124,21 +119,15 @@ it('serves what a plug-in manager offers: its module once it passed the checks, 
   copyFixture('fake-hooks', join(dir, 'plugins'))
   const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, manager)
   try {
-    expect((await fetch(`${server.base}/plugin/fake-hooks/ui/ui/module.js`)).status).toBe(404)
     await manager.start()
-    const [source] = manager.uiSources()
-    const module = await fetch(server.base + source.module)
-    expect(module.status).toBe(200)
-    expect(await module.text()).toContain('BrainSpacePlugin')
-    expect((await fetch(`${server.base}/plugin/fake-hooks/ui/main.mjs`)).status).toBe(404)
+    expect((await fetch(`${server.base}/plugin/fake-hooks/ui/ui/module.js`)).status).toBe(404)
     const stored = await (await fetch(`${server.base}/plugin/fake-hooks/upload`, { method: 'POST', body: 'hello' })).json() as { name: string }
     expect(await (await fetch(`${server.base}/plugin/fake-hooks/files/${stored.name}`)).text()).toBe('hello')
     expect((await fetch(`${server.base}/plugin/fake-hooks/files/${stored.name}`, { method: 'DELETE' })).status).toBe(204)
     expect((await fetch(`${server.base}/plugin/fake-hooks/files/${stored.name}`)).status).toBe(404)
     await manager.setEnabled('fake-hooks', false)
-    expect((await fetch(server.base + source.module)).status).toBe(404)
     expect((await fetch(`${server.base}/plugin/fake-hooks/upload`, { method: 'POST', body: 'x' })).status).toBe(400)
-  } finally { manager.stop(); await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { manager.stop(); await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('serves the images of the notes folder, and nothing else from it', async () => {
@@ -156,7 +145,7 @@ it('serves the images of the notes folder, and nothing else from it', async () =
     expect((await fetch(`${server.base}/notes/Neuro/Synapses.md`)).status).toBe(404)
     expect((await fetch(`${server.base}/notes/..%2Foutside.png`)).status).toBe(404)
     expect((await fetch(`${server.base}/notes/%2E%2E/outside.png`)).status).toBe(404)
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('takes dropped files as a stream into the notes folder, and only with the token', async () => {
@@ -173,7 +162,7 @@ it('takes dropped files as a stream into the notes folder, and only with the tok
     expect((await fetch(`${server.base}/notes-upload`, { method: 'GET' })).status).toBe(404)
     expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/notes-upload?${query.toString()}`, { method: 'POST', body: 'x' })).status).toBe(404)
     expect((await fetch(`${server.base}/notes-upload`, { method: 'OPTIONS' })).headers.get('access-control-allow-methods')).toBe('POST')
-  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 })
 
 it('serves PDFs from the notes / spaces folder under /pdfs/, and nothing else', async () => {
@@ -191,5 +180,63 @@ it('serves PDFs from the notes / spaces folder under /pdfs/, and nothing else', 
     expect(await pdf.text()).toBe('%PDF-1.4 slides')
     expect((await fetch(`${server.base}/pdfs/Course/secret.md`)).status).toBe(404)
     expect((await fetch(`${server.base}/pdfs/..%2Foutside.pdf`)).status).toBe(404)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
+})
+
+it('answers 404 for a file it cannot read, and keeps serving', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  writeFileSync(join(dir, 'locked.png'), 'secret')
+  writeFileSync(join(dir, 'open.png'), 'card image')
+  const server = await startMediaServer(new MediaStore(dir))
+  try {
+    expect((await fetch(`${server.base}/locked.png`)).status).toBe(404)
+    expect(await (await fetch(`${server.base}/open.png`)).text()).toBe('card image')
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('closes the file when the window stops loading it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  writeFileSync(join(dir, 'big.png'), Buffer.alloc(32 * 1024 * 1024))
+  const server = await startMediaServer(new MediaStore(dir))
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const request = get(`${server.base}/big.png`, (res) => {
+        res.once('data', () => { res.destroy(); resolve() })
+      })
+      request.once('error', reject)
+    })
+    const file = opened.find((stream) => String(stream.path).endsWith('big.png'))!
+    await expect.poll(() => file.closed).toBe(true)
+    expect(file.readableEnded).toBe(false)
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('announces the size of the file it opened, when the file is replaced by a shorter one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  writeFileSync(join(dir, 'replaced.png'), 'a longer card image')
+  const server = await startMediaServer(new MediaStore(dir))
+  try {
+    const image = await fetch(`${server.base}/replaced.png`, { signal: AbortSignal.timeout(2000) })
+    expect(image.headers.get('content-length')).toBe('5')
+    expect(await image.text()).toBe('short')
+  } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('hands a file the window sends to the importer, and answers with what it made', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brainspace-media-server-'))
+  const seen: { name: string; into: string; body: string }[] = []
+  const server = await startMediaServer(new MediaStore(join(dir, 'media')), undefined, undefined, undefined, async (name, into, body) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of body) chunks.push(chunk as Buffer)
+    seen.push({ name, into, body: Buffer.concat(chunks).toString('utf8') })
+    return { kind: 'deck', name }
+  })
+  try {
+    const query = new URLSearchParams({ name: 'x.bsdeck', into: 'Italian' }).toString()
+    const sent = await fetch(`${server.base}/import-upload?${query}`, { method: 'POST', body: new Blob(['deck bytes']) })
+    expect(await sent.json()).toEqual({ kind: 'deck', name: 'x.bsdeck' })
+    expect(seen).toEqual([{ name: 'x.bsdeck', into: 'Italian', body: 'deck bytes' }])
+    expect((await fetch(`${server.base}/import-upload`, { method: 'GET' })).status).toBe(404)
+    expect((await fetch(`${server.base.replace(/[^/]+$/, 'wrong-token')}/import-upload?${query}`, { method: 'POST', body: 'x' })).status).toBe(404)
   } finally { await server.close(); rmSync(dir, { recursive: true, force: true }) }
 })

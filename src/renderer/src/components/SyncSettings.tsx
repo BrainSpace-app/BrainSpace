@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { suggestPassphrase } from '../../../shared/passphrase'
+import type { PluginInfo } from '../../../shared/plugins'
 import { MIN_SYNC_PASSWORD, type SyncIdentities, type SyncInspect, type SyncInvitation, type SyncPlace, type SyncPlaceStatus, type SyncProvider, type SyncServerInfo, type SyncSession, type SyncStatus, type SyncStorage } from '../../../shared/sync'
 import { formatSize } from './DeckFileDialogs'
 import styles from '../css/SyncSettings.module.css'
@@ -15,7 +16,10 @@ import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 import { SettingRow, SettingsSection } from './SettingsFields'
 import { Modal } from './Modal'
 
-type Kind = 'folder' | 'webdav'
+/** 'folder', 'webdav', or `plugin:<plug-in id>/<target id>` for a storage a plug-in provides. */
+type Kind = string
+
+const pluginKind = (pluginId: string, targetId: string): Kind => `plugin:${pluginId}/${targetId}`
 
 const UNENCRYPTED =
   'Without a sync password your cards, images and learning progress are stored on the sync target unencrypted: anyone who can open the folder or the server, the cloud provider included, can read and change them.'
@@ -76,6 +80,7 @@ interface PlaceProps {
 function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: PlaceProps) {
   const title = place === 'server' ? 'Sync server' : 'Sync'
   const [kind, setKind] = useState<Kind>('folder')
+  const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [found, setFound] = useState<SyncInspect | null>(null)
   const [webdav, setWebdav] = useState({ url: '', user: '', password: '' })
   const [address, setAddress] = useState('')
@@ -93,6 +98,16 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
   const [leaving, setLeaving] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const run = useRun(notify)
+
+  useEffect(() => {
+    if (place !== 'cloud') return
+    const load = (): void => void window.api.plugins().then(setPlugins, () => {})
+    load()
+    return window.api.onPluginsChanged(load)
+  }, [place])
+
+  const pluginTargets = plugins.filter((p) => p.status === 'ok').flatMap((p) => p.syncTargets.map((target) => ({ plugin: p, target, kind: pluginKind(p.id, target.id) })))
+  const chosenPlugin = pluginTargets.find((entry) => entry.kind === kind)
 
   /** Runs an action that takes a while, with the buttons disabled meanwhile. */
   const work = (action: () => Promise<unknown>): void => {
@@ -206,9 +221,18 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             </AlertDescription>
           </Alert>
         )}
-        <SettingRow label={status.target.kind === 'folder' ? 'Folder' : status.target.kind === 'webdav' ? 'WebDAV' : 'Server'}>
+        {status.target.kind === 'plugin' && status.target.problem && (
+          <Alert variant="destructive">
+            <AlertDescription className={styles.error}>{status.target.problem}</AlertDescription>
+          </Alert>
+        )}
+        <SettingRow label={status.target.kind === 'folder' ? 'Folder' : status.target.kind === 'webdav' ? 'WebDAV' : status.target.kind === 'server' ? 'Server' : 'Sync target'}>
           <code className={`selectable ${styles.path}`}>
-            {status.target.kind === 'folder' ? status.target.path : `${status.target.url} (${status.target.user})`}
+            {status.target.kind === 'folder'
+              ? status.target.path
+              : status.target.kind === 'plugin'
+                ? `${status.target.label} (plug-in ${status.target.pluginName})`
+                : `${status.target.url} (${status.target.user})`}
           </code>
         </SettingRow>
         {status.fingerprint && (
@@ -273,7 +297,7 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
         {place === 'server' && status.target?.kind === 'server' && <Invitations status={status} notify={notify} />}
         {place === 'server' && status.target?.kind === 'server' && <SignInMethods address={status.target.url} notify={notify} />}
         {place === 'server' && status.target?.kind === 'server' && <ServerAccount address={status.target.url} notify={notify} />}
-        {status.error && (
+        {status.error && status.error !== (status.target.kind === 'plugin' ? status.target.problem : null) && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.error}</AlertDescription>
           </Alert>
@@ -394,9 +418,9 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
       <p className={`muted small ${styles.intro}`}>
         {place === 'server'
           ? `A BrainSpace sync server keeps your decks, cards, images and learning progress the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
-              both ? 'It gets everything your cloud storage gets; the two are kept the same.' : 'You can use it on its own or together with the sync through a folder or WebDAV: then both get everything.'
+              both ? 'It gets everything your cloud storage gets; the two are kept the same.' : 'You can use it on its own or together with the sync through a folder, WebDAV or a plug-in’s storage: then both get everything.'
             }`
-          : 'Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …) or a WebDAV server such as Nextcloud. BrainSpace works as before without it. Settings and assistant conversations are not synced.'}
+          : 'Keeps your decks, cards, images and learning progress the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …), a WebDAV server such as Nextcloud, or a storage a plug-in provides. BrainSpace works as before without it. Settings and assistant conversations are not synced.'}
       </p>
       {place === 'cloud' && (
         <SettingRow label="Sync through">
@@ -407,17 +431,47 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             onValueChange={(next) => {
               // a click on the chosen one would choose none
               if (!next) return
-              setKind(next as Kind)
+              setKind(next)
               reset()
             }}
           >
             <ToggleGroupItem value="folder">A folder</ToggleGroupItem>
             <ToggleGroupItem value="webdav">WebDAV</ToggleGroupItem>
+            {pluginTargets.map((entry) => (
+              <ToggleGroupItem key={entry.kind} value={entry.kind} title={`Provided by the plug-in ${entry.plugin.name}`}>
+                {entry.target.label}
+              </ToggleGroupItem>
+            ))}
           </ToggleGroup>
         </SettingRow>
       )}
 
-      {place === 'server' ? null : kind === 'folder' ? (
+      {place === 'server' ? null : kind.startsWith('plugin:') ? (
+        <SettingRow label={chosenPlugin?.target.label ?? 'Sync target'}>
+          {chosenPlugin ? (
+            <>
+              <span className="muted small">
+                Provided by the plug-in {chosenPlugin.plugin.name}. Set it up in the plug-in’s own settings (Settings, Plug-ins), then check it here.
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  work(async () => {
+                    reset()
+                    setFound(await window.api.syncInspect({ kind: 'plugin', pluginId: chosenPlugin.plugin.id, targetId: chosenPlugin.target.id }))
+                  })
+                }
+              >
+                Check
+              </Button>
+            </>
+          ) : (
+            <span className="muted small">This sync target’s plug-in is not running.</span>
+          )}
+        </SettingRow>
+      ) : kind === 'folder' ? (
         <SettingRow label="Folder">
           {found && found.target.kind === 'folder' && <code className={`selectable ${styles.path}`}>{found.target.path}</code>}
           <Button

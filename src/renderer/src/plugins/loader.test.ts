@@ -3,15 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { BrainSpaceApi } from '../../../shared/api'
 import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
 import type { PluginModule } from '../../../shared/pluginUi'
-import { addressOf, PluginLoader, type LoaderEnv } from './loader'
+import { domEnv, PluginLoader, type LoaderEnv } from './loader'
 import { registry } from './registry'
 
 const source = (over: Partial<PluginUiSource> = {}): PluginUiSource => ({
   id: 'demo',
   version: '1.0.0',
-  module: '/plugin/demo/ui/index.js',
+  revision: 'abcd1234',
+  module: 'ui.js',
   styles: null,
   extends: ['page'],
+  requires: [],
   ...over
 })
 
@@ -30,14 +32,27 @@ const info = (over: Partial<PluginInfo> = {}): PluginInfo => ({
   mcpTools: [],
   importFormats: [],
   exportFormats: [],
+  cardTypes: [],
+  syncTargets: [],
+  graphViews: [],
+  statsBlocks: [],
   hasUi: true,
   hasBackend: false,
+  requires: [],
+  exports: [],
+  waitingFor: [],
+  waitingReason: null,
+  neededBy: [],
+  menuItems: [],
+  themes: [],
   ...over
 })
 
 let modules: Record<string, PluginModule | undefined>
 let env: LoaderEnv & { scripts: string[] }
 let loadStyles: Mock<LoaderEnv['loadStyles']>
+let loadScript: Mock<LoaderEnv['loadScript']>
+let uiFile: ReturnType<typeof vi.fn>
 let remove: Mock<LoaderEnv['remove']>
 let pluginCall: ReturnType<typeof vi.fn>
 let report: ReturnType<typeof vi.fn>
@@ -46,22 +61,20 @@ let loader: PluginLoader
 beforeEach(() => {
   modules = {}
   const scripts: string[] = []
-  loadStyles = vi.fn<LoaderEnv['loadStyles']>(() => Promise.resolve())
+  loadStyles = vi.fn<LoaderEnv['loadStyles']>()
   remove = vi.fn<LoaderEnv['remove']>()
   pluginCall = vi.fn((_id: string, name: string, args: unknown[]) => Promise.resolve([name, args]))
-  env = {
-    scripts,
-    loadStyles,
-    loadScript: vi.fn((url: string, id: string) => {
-      scripts.push(url)
-      window.BrainSpacePlugin = modules[id]
-      return Promise.resolve()
-    }),
-    remove
-  }
+  loadScript = vi.fn<LoaderEnv['loadScript']>((code, id) => {
+    scripts.push(code)
+    window.BrainSpacePlugin = modules[id]
+    return Promise.resolve()
+  })
+  env = { scripts, loadStyles, loadScript, remove }
   report = vi.fn(() => Promise.resolve())
+  uiFile = vi.fn((id: string, file: string) => Promise.resolve(`text of ${id}/${file}`))
   window.api = {
     mediaBase: () => Promise.resolve('http://127.0.0.1:1234/token'),
+    pluginUiFile: uiFile,
     pluginUiReport: report,
     pluginCall,
     onPluginMessage: vi.fn(() => () => {})
@@ -75,18 +88,20 @@ afterEach(() => {
 })
 
 describe('loading a plug-in’s window module', () => {
-  it('loads the module from the media server, activates it and reports success', async () => {
+  it('gets the module’s text from the main process, activates it and reports success', async () => {
     modules.demo = { activate: (api) => api.register.page({ id: 'main', title: 'Main', render: () => null }) }
     await loader.sync([source()], [info()])
-    expect(env.scripts).toEqual(['http://127.0.0.1:1234/token/plugin/demo/ui/index.js?v=1.0.0'])
+    expect(uiFile).toHaveBeenCalledWith('demo', 'ui.js')
+    expect(env.scripts).toEqual(['text of demo/ui.js'])
     expect(registry.get('page').map((c) => c.pluginId)).toEqual(['demo'])
     expect(report).toHaveBeenCalledWith('demo', true, null)
   })
 
   it('loads styles first', async () => {
     modules.demo = { activate: () => {} }
-    await loader.sync([source({ styles: '/plugin/demo/ui/style.css' })], [info()])
-    expect(loadStyles).toHaveBeenCalledWith('http://127.0.0.1:1234/token/plugin/demo/ui/style.css?v=1.0.0', 'demo')
+    await loader.sync([source({ styles: 'ui.css' })], [info()])
+    expect(loadStyles).toHaveBeenCalledWith('text of demo/ui.css', 'demo')
+    expect(loadStyles.mock.invocationCallOrder[0]).toBeLessThan(loadScript.mock.invocationCallOrder[0])
   })
 
   it('gives the plug-in its API: calls go to its script, files and uploads to the media server', async () => {
@@ -125,6 +140,39 @@ describe('loading a plug-in’s window module', () => {
     expect(report).toHaveBeenCalledWith('demo', false, expect.stringContaining('panel'))
   })
 
+  it('registers a menu item the manifest declares and fails the load for one it does not', async () => {
+    const items = [{ id: 'talk', label: 'Talk', shortcut: null }]
+    modules.demo = { activate: (api) => api.register.menuItem({ id: 'talk', run: () => {} }) }
+    await loader.sync([source({ extends: ['menu.item'] })], [info({ extends: ['menu.item'], menuItems: items })])
+    expect(registry.get('menuItem').map((c) => c.item.id)).toEqual(['talk'])
+    expect(report).toHaveBeenLastCalledWith('demo', true, null)
+
+    modules.other = { activate: (api) => api.register.menuItem({ id: 'ghost', run: () => {} }) }
+    await loader.sync(
+      [source({ extends: ['menu.item'] }), source({ id: 'other', extends: ['menu.item'] })],
+      [info({ extends: ['menu.item'], menuItems: items }), info({ id: 'other', extends: ['menu.item'], menuItems: items })]
+    )
+    expect(registry.get('menuItem').map((c) => c.pluginId)).toEqual(['demo'])
+    expect(report).toHaveBeenLastCalledWith('other', false, expect.stringContaining('“ghost”'))
+  })
+
+  it('registers a card type the manifest declares and fails the load for one it does not', async () => {
+    const cardTypes = [{ id: 'spell', label: 'Spelling' }]
+    const type = (id: string) => ({ id, label: 'Spelling', render: () => null })
+    modules.demo = { activate: (api) => api.register.cardType(type('spell')) }
+    await loader.sync([source({ extends: ['card.type'] })], [info({ extends: ['card.type'], cardTypes })])
+    expect(registry.get('cardType').map((c) => c.item.id)).toEqual(['spell'])
+    expect(report).toHaveBeenLastCalledWith('demo', true, null)
+
+    modules.other = { activate: (api) => api.register.cardType(type('ghost')) }
+    await loader.sync(
+      [source({ extends: ['card.type'] }), source({ id: 'other', extends: ['card.type'] })],
+      [info({ extends: ['card.type'], cardTypes }), info({ id: 'other', extends: ['card.type'], cardTypes })]
+    )
+    expect(registry.get('cardType').map((c) => c.pluginId)).toEqual(['demo'])
+    expect(report).toHaveBeenLastCalledWith('other', false, expect.stringContaining('“ghost”'))
+  })
+
   it('fails a plug-in whose activate throws or rejects', async () => {
     modules.demo = { activate: () => { throw new Error('boom') } }
     await loader.sync([source()], [info()])
@@ -143,6 +191,13 @@ describe('loading a plug-in’s window module', () => {
     env.loadScript = vi.fn(() => Promise.reject(new Error('The plug-in’s module could not be loaded')))
     await loader.sync([source()], [info()])
     expect(report).toHaveBeenCalledWith('demo', false, 'The plug-in’s module could not be loaded')
+  })
+
+  it('fails a plug-in whose files the main process does not give', async () => {
+    uiFile.mockRejectedValueOnce(new Error('demo has no window file ui.js'))
+    await loader.sync([source()], [info()])
+    expect(report).toHaveBeenCalledWith('demo', false, 'demo has no window file ui.js')
+    expect(env.scripts).toEqual([])
   })
 
   it('gives up on an activate that never finishes', async () => {
@@ -196,6 +251,12 @@ describe('keeping loaded plug-ins in step with the main process', () => {
     expect(registry.get('page')).toHaveLength(1)
   })
 
+  it('loads a plug-in again when only its files changed (a new revision)', async () => {
+    await loader.sync([source()], [info()])
+    await loader.sync([source({ revision: 'ffff0000' })], [info()])
+    expect(env.scripts).toHaveLength(2)
+  })
+
   it('loads and reports again once when the plug-in is checked again', async () => {
     await loader.sync([source()], [info()])
     await loader.sync([source()], [info({ status: 'checking' })])
@@ -215,11 +276,160 @@ describe('keeping loaded plug-ins in step with the main process', () => {
   })
 })
 
-describe('the address of a plug-in file', () => {
-  it('takes the media server’s path, a full address or a file of the ui folder', () => {
-    const base = 'http://127.0.0.1:1/t'
-    expect(addressOf(base, 'demo', '/plugin/demo/ui/index.js')).toBe(`${base}/plugin/demo/ui/index.js`)
-    expect(addressOf(base, 'demo', 'http://127.0.0.1:1/t/x.js')).toBe('http://127.0.0.1:1/t/x.js')
-    expect(addressOf(base, 'demo', 'dist/index.js')).toBe(`${base}/plugin/demo/ui/dist/index.js`)
+describe('the page’s part of loading', () => {
+  afterEach(() => {
+    document.head.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('adds styles as a style element of the plug-in, and removes it with the plug-in', () => {
+    domEnv.loadStyles('.a { color: red }', 'demo')
+    const style = document.head.querySelector('style[data-plugin="demo"]')
+    expect(style?.textContent).toBe('.a { color: red }')
+    domEnv.remove('demo')
+    expect(document.head.querySelector('[data-plugin="demo"]')).toBeNull()
+  })
+
+  it('loads a script from a blob: URL, and gives the URL back after it was loaded', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    const append = vi.spyOn(document.head, 'append').mockImplementation((script) => {
+      const el = script as HTMLScriptElement
+      expect(el.src).toMatch(/^blob:/)
+      expect(el.hasAttribute('crossorigin')).toBe(false)
+      el.onload?.(new Event('load'))
+    })
+    await domEnv.loadScript('globalThis.x = 1', 'demo')
+    expect(append).toHaveBeenCalledOnce()
+    expect(revoke).toHaveBeenCalledOnce()
+    expect(revoke.mock.calls[0][0]).toBe((append.mock.calls[0][0] as HTMLScriptElement).src)
+  })
+
+  it('fails with a message and gives the URL back when the script cannot be loaded', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    vi.spyOn(document.head, 'append').mockImplementation((script) => void (script as HTMLScriptElement).onerror?.(new Event('error')))
+    await expect(domEnv.loadScript('x', 'demo')).rejects.toThrow('could not be loaded')
+    expect(revoke).toHaveBeenCalledOnce()
+  })
+})
+
+describe('plug-ins that need each other', () => {
+  const base = (over: Partial<PluginUiSource> = {}): PluginUiSource => source({ id: 'base', ...over })
+  const adapter = (over: Partial<PluginUiSource> = {}): PluginUiSource => source({ id: 'adapter', requires: ['base'], ...over })
+  const infos = [info({ id: 'base' }), info({ id: 'adapter' })]
+  const exportsOfBase = { register: vi.fn() }
+
+  beforeEach(() => {
+    exportsOfBase.register.mockClear()
+    modules.base = { activate: () => exportsOfBase }
+  })
+
+  it('loads a plug-in after the ones it requires, whatever the order it was listed in', async () => {
+    const order: string[] = []
+    modules.adapter = { activate: () => void order.push('activate adapter') }
+    modules.base = { activate: () => void order.push('activate base') }
+    await loader.sync([adapter(), base()], infos)
+    expect(order).toEqual(['activate base', 'activate adapter'])
+  })
+
+  it('gives the plug-in what the one it requires returned from activate', async () => {
+    let got: unknown
+    modules.adapter = { activate: async (api) => void (got = await api.require('base')) }
+    await loader.sync([adapter(), base()], infos)
+    expect(got).toBe(exportsOfBase)
+    expect(report).toHaveBeenCalledWith('adapter', true, null)
+  })
+
+  it('answers a plug-in that asks later, and one that asks while the other is still activating', async () => {
+    let release = (): void => {}
+    modules.base = { activate: () => new Promise<unknown>((resolve) => (release = () => resolve(exportsOfBase))) }
+    let api!: Parameters<PluginModule['activate']>[0]
+    modules.adapter = { activate: (a) => void (api = a) }
+    const done = loader.sync([base(), adapter()], infos)
+    await vi.waitFor(() => expect(env.scripts).toHaveLength(1))
+    release()
+    await done
+    expect(await api.require('base')).toBe(exportsOfBase)
+  })
+
+  it('refuses an id the plug-in did not list in requires', async () => {
+    let api!: Parameters<PluginModule['activate']>[0]
+    modules.adapter = { activate: (a) => void (api = a) }
+    await loader.sync([adapter(), base(), source({ id: 'other' })], [...infos, info({ id: 'other' })])
+    await expect(api.require('other')).rejects.toThrow('adapter did not list other in requires')
+    await expect(api.require('adapter')).rejects.toThrow('did not list adapter in requires')
+  })
+
+  it('rejects when the plug-in it requires has no window module', async () => {
+    let api!: Parameters<PluginModule['activate']>[0]
+    modules.adapter = { activate: (a) => void (api = a) }
+    await loader.sync([adapter()], [info({ id: 'base', hasUi: false }), info({ id: 'adapter' })])
+    await expect(api.require('base')).rejects.toThrow('base has no window module')
+  })
+
+  it('gives up waiting for a plug-in that never activates', async () => {
+    vi.useFakeTimers()
+    let api!: Parameters<PluginModule['activate']>[0]
+    modules.adapter = { activate: (a) => void (api = a) }
+    await loader.sync([adapter()], infos)
+    const waiting = api.require('base')
+    const outcome = expect(waiting).rejects.toThrow(/Waiting for the plug-in base to be ready took longer than 10 seconds/)
+    await vi.advanceTimersByTimeAsync(10_001)
+    await outcome
+  })
+
+  it('does not load a plug-in whose required plug-in failed, and does not report it', async () => {
+    modules.base = { activate: () => { throw new Error('base broke') } }
+    modules.adapter = { activate: () => {} }
+    await loader.sync([base(), adapter()], infos)
+    expect(report).toHaveBeenCalledTimes(1)
+    expect(report).toHaveBeenCalledWith('base', false, 'base broke')
+    expect(loader.loaded()).toEqual(['base'])
+  })
+
+  it('rejects a plug-in that waits for one that fails to load', async () => {
+    let api!: Parameters<PluginModule['activate']>[0]
+    modules.adapter = { activate: (a) => void (api = a) }
+    await loader.sync([adapter()], infos)
+    const waiting = api.require('base')
+    modules.base = { activate: () => { throw new Error('base broke') } }
+    await loader.sync([base(), adapter()], infos)
+    await expect(waiting).rejects.toThrow('The plug-in base failed to load: base broke')
+  })
+
+  it('unloads the plug-ins that need one that is unloaded, and activates them again against its new exports', async () => {
+    const seen: unknown[] = []
+    modules.adapter = { activate: async (api) => void seen.push(await api.require('base')) }
+    await loader.sync([base(), adapter()], infos)
+    const fresh = { register: vi.fn() }
+    modules.base = { activate: () => fresh }
+    await loader.sync([base({ version: '1.1.0' }), adapter()], infos)
+    expect(seen).toEqual([exportsOfBase, fresh])
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(['base', 'adapter'])
+    expect(loader.loaded().sort()).toEqual(['adapter', 'base'])
+  })
+
+  it('unloads the plug-ins that need one that is checked again, and loads both again once', async () => {
+    modules.adapter = { activate: () => {} }
+    await loader.sync([base(), adapter()], infos)
+    await loader.sync([], [info({ id: 'base', status: 'checking' }), info({ id: 'adapter', status: 'waiting' })])
+    expect(loader.loaded()).toEqual([])
+    await loader.sync([base(), adapter()], infos)
+    expect(env.scripts).toHaveLength(4)
+    expect(loader.loaded().sort()).toEqual(['adapter', 'base'])
+  })
+
+  it('unloads the plug-ins that need one that is no longer listed', async () => {
+    modules.adapter = { activate: () => {} }
+    await loader.sync([base(), adapter()], infos)
+    await loader.sync([], infos)
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(['base', 'adapter'])
+    expect(loader.loaded()).toEqual([])
+  })
+
+  it('loads again when the requirements changed', async () => {
+    modules.adapter = { activate: () => {} }
+    await loader.sync([base(), source({ id: 'plain' })], infos)
+    await loader.sync([base(), adapter({ id: 'plain', requires: ['base'] })], infos)
+    expect(env.scripts.filter((code) => code === 'text of plain/ui.js')).toHaveLength(2)
   })
 })

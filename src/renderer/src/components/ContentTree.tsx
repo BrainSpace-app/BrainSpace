@@ -1,10 +1,14 @@
 import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import type { ImportedIntoFolder } from '../../../shared/spaceFile'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, decksBelow, type ContentNode, type TreeFile } from '../../../shared/folders'
+import { cappedCounts, dueIn } from '../../../shared/folderLimits'
+import { useFolderRooms } from '../folderRooms'
 import { isWithin, movedPath, parentPath, type NoteEntry } from '../../../shared/notes'
 import type { PdfFile } from '../../../shared/pdfs'
 import { displayPath } from '../decks'
+import type { OpenPane } from '../splitView'
 import {
   extractDroppedItems,
   getActiveCarried,
@@ -22,7 +26,7 @@ import { useRequest, useRun } from '../hooks'
 import { notesChanged, onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
 import { useSetting } from '../settings'
 import { copyDroppedFiles } from '../sidebarDrop'
-import type { Notify } from '../util'
+import { plural, type Notify } from '../util'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { FileIcon } from './FileIcon'
@@ -85,8 +89,10 @@ export function ContentTree({
   onOpenDeck,
   onOpenNote,
   onOpenPdf,
+  onOpenBeside,
   onOpenFolder,
   onNoteMoved,
+  onImported,
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
@@ -121,10 +127,14 @@ export function ContentTree({
   onOpenDeck: (id: number) => void
   onOpenNote: (path: string) => void
   onOpenPdf?: (path: string) => void
+  /** Opens a note or PDF in the split view, next to the page that is open. */
+  onOpenBeside?: (pane: OpenPane) => void
   /** Opens the page that lists everything in a folder. */
   onOpenFolder?: (path: string) => void
   /** A note or folder got a new path (renamed, moved), or none (moved to the Trash). */
   onNoteMoved: (from: string, to: string | null) => void
+  /** A file imported by dropping it or by the Import menu item made this: the app says it and offers the undo. */
+  onImported?: (result: ImportedIntoFolder) => void
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
@@ -160,13 +170,14 @@ export function ContentTree({
   const tree = useRef<HTMLDivElement>(null)
   const context = useContextMenu()
   const run = useRun(notify)
+  const rooms = useFolderRooms()
   const picked = useRef<(() => void) | null>(null)
 
   /** The button next to a deck, folder or space to study what is due in it; none when nothing is. */
   const studyButton = (node: ContentNode): ReactNode => {
     if (node.kind !== 'deck' && node.kind !== 'folder') return null
     const decks = node.kind === 'deck' ? [node.deck] : decksBelow(node.children)
-    const due = decks.reduce((n, d) => n + d.counts.new + d.counts.learning + d.counts.review, 0)
+    const due = node.kind === 'deck' ? dueIn(node.deck.counts) : dueIn(cappedCounts(decks, rooms))
     const study = node.kind === 'deck' ? onStudyDeck && (() => onStudyDeck(node.deck.id)) : onStudyFolder && (() => onStudyFolder(node.entry.path, decks.map((d) => d.id)))
     if (!due || !study) return null
     const label = `Study ${node.kind === 'deck' ? node.deck.name : node.entry.name} (${due})`
@@ -347,6 +358,20 @@ export function ContentTree({
       notify(`Moved “${entry.name}” to the Trash`)
     })
 
+  const exportFolder = (folder: string, what: 'folder' | 'space'): void =>
+    void run(async () => {
+      const done = await window.api.exportFolder(folder)
+      if (done) notify(`Exported the ${what} “${folder.split('/').at(-1)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`)
+    })
+
+  const importInto = (folder: string): void =>
+    void run(async () => {
+      const result = await window.api.importIntoFolder(folder)
+      if (!result) return
+      if (folder) toggleFolders([folder], true)
+      onImported?.(result)
+    })
+
   const importPdfs = (folder: string): void =>
     void run(async () => {
       const added = await window.api.importPdfs(folder)
@@ -368,7 +393,7 @@ export function ContentTree({
   }
   collectFolders(nodes)
 
-  const moveItems = (node: ContentNode): MenuItem[] =>
+  const moveTargets = (node: ContentNode): MenuItem[] =>
     folderPaths
       .filter((folder) =>
         node.kind === 'deck'
@@ -376,7 +401,7 @@ export function ContentTree({
           : parentPath(node.entry.path) !== folder && !(node.kind === 'folder' && isWithin(folder, node.entry.path))
       )
       .map((folder) => [
-        `Move to ${folder === '' ? 'Contents' : folder}`,
+        folder === '' ? 'Contents' : folder,
         () =>
           void run(async () => {
             if (node.kind === 'deck') {
@@ -389,14 +414,22 @@ export function ContentTree({
           })
       ])
 
-  const menu = (node: ContentNode): MenuItem[] => {
+  const moveItem = (node: ContentNode, e: MouseEvent): MenuItem[] => {
+    const targets = moveTargets(node)
+    return targets.length ? [['Move to…', () => context.show(e, targets)]] : []
+  }
+
+  const besideItem = (page: OpenPane['page'], path: string): MenuItem[] =>
+    onOpenBeside ? [['Open in split view', () => onOpenBeside({ page, path })]] : []
+
+  const menu = (node: ContentNode, e: MouseEvent): MenuItem[] => {
     if (node.kind === 'deck') {
       const { deck } = node
       return [
         ['Open', () => onOpenDeck(deck.id)],
-        ...moveItems(node),
+        ...moveItem(node, e),
         ['Share…', () => onShareDeck(deck)],
-        ...(onExportDeck ? [['Export deck…', () => onExportDeck(deck)] satisfies MenuItem] : []),
+        ...(onExportDeck ? [['Export deck file (.bsdeck)…', () => onExportDeck(deck)] satisfies MenuItem] : []),
         ['Print as PDF…', () => onPrintDeck(deck)],
         ['Forget & relearn…', () => onForgetDeck(deck)],
         ['Delete…', () => onDeleteDeck(deck), true]
@@ -407,6 +440,8 @@ export function ContentTree({
     if (isSpace(node))
       return [
         ['Open', () => onOpenFolder?.(entry.path)],
+        ['Export space (.bsspace)…', () => exportFolder(entry.path, 'space')],
+        ['Import into this space…', () => importInto(entry.path)],
         ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
         ...(onUnspace ? [['Turn into a folder', () => onUnspace(entry.path)] satisfies MenuItem] : []),
         ['Delete space…', () => onDeleteSpace?.(entry.path), true]
@@ -417,14 +452,16 @@ export function ContentTree({
             ['New deck', () => startDeck(null, entry.path)] satisfies MenuItem,
             ['New note', () => startNote('note', entry.path)] satisfies MenuItem,
             ['Import PDF…', () => importPdfs(entry.path)] satisfies MenuItem,
+            ['Import deck file, space or Anki package…', () => importInto(entry.path)] satisfies MenuItem,
+            ['Export folder (.bsspace)…', () => exportFolder(entry.path, 'folder')] satisfies MenuItem,
             ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem
           ]
         : entry.kind === 'pdf'
-          ? [['Open', () => onOpenPdf?.(entry.path)] satisfies MenuItem]
+          ? [['Open', () => onOpenPdf?.(entry.path)] satisfies MenuItem, ...besideItem('pdf', entry.path)]
           : entry.kind === 'file'
             ? [['Open', () => void run(() => window.api.openNoteFile(entry.path))] satisfies MenuItem]
-            : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem]),
-      ...moveItems(node),
+            : [['Open', () => onOpenNote(entry.path)] satisfies MenuItem, ...besideItem('note', entry.path)]),
+      ...moveItem(node, e),
       ...(entry.kind !== 'file' ? [['Rename…', () => setEditing({ kind: 'rename', path: entry.path })] satisfies MenuItem] : []),
       ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
       ['Move to Trash', () => trash(entry), true]
@@ -552,6 +589,7 @@ export function ContentTree({
       void copyDroppedFiles(dropped, folder, {
         copy: { start: startCopy },
         notify,
+        onImported,
         onRemoved: (removed) => {
           for (const path of removed) onNoteMoved(path, null)
         },
@@ -760,12 +798,12 @@ export function ContentTree({
                 onDragStart={(e) => {
                   const carried = carriedOf(node)
                   e.dataTransfer.effectAllowed = 'copyMove'
-                  writeCarried(e.dataTransfer, carried, name)
+                  writeCarried(e.dataTransfer, carried, name, 'sidebar')
                   setDragged(carried)
                 }}
                 {...dropProps(node, true)}
                 onClick={() => !renaming && activate(node)}
-                onContextMenu={(e) => context.show(e, menu(node))}
+                onContextMenu={(e) => context.show(e, menu(node, e))}
                 onKeyDown={(e) => !renaming && onRowKey(e, row, index)}
               >
                 {hasChildren ? (
@@ -852,7 +890,7 @@ export function ContentTree({
                     aria-label={`Organize ${name}`}
                     onClick={(e) => {
                       e.stopPropagation()
-                      context.show(e, menu(node))
+                      context.show(e, menu(node, e))
                     }}
                   >
                     <MoreHorizontal />

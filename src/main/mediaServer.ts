@@ -1,14 +1,14 @@
 import { randomBytes } from 'node:crypto'
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, fstatSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname } from 'node:path'
-import type { Readable } from 'node:stream'
+import { pipeline, type Readable } from 'node:stream'
 import type { MediaStore } from './media'
 
 // Card images are files in the media folder. The window loads them from this small server on 127.0.0.1,
 // at http://127.0.0.1:<port>/<token>/<file name>. The token is new on every start, so other programs on the
-// computer, and web pages in a browser, cannot guess the addresses. Plug-ins' window modules and files are served
-// here too, under /plugin/<id>/ (specs/plugins.md).
+// computer, and web pages in a browser, cannot guess the addresses. Files a plug-in stored are served here too, under
+// /plugin/<id>/ (specs/plugins.md); its window module is not, since the window's script-src names no port.
 
 const TYPES: Record<string, string> = {
   '.png': 'image/png',
@@ -23,11 +23,7 @@ const TYPES: Record<string, string> = {
 
 const PLUGIN_TYPES: Record<string, string> = {
   ...TYPES,
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
   '.json': 'application/json',
-  '.map': 'application/json',
   '.txt': 'text/plain; charset=utf-8',
   '.pdf': 'application/pdf',
   '.mp3': 'audio/mpeg',
@@ -43,8 +39,6 @@ export const PLUGIN_UPLOAD_BYTES = 100 * 1024 * 1024
 
 /** What the plug-in manager offers the server (an interface, so that the server needs no manager). */
 export interface PluginRoutes {
-  /** A file of a plug-in's window module (its script or styles), when the plug-in is on. */
-  uiFile(id: string, file: string): string | null
   /** The plug-in's script takes a file; its answer goes back to the window. */
   upload(id: string, body: Uint8Array): Promise<unknown>
   removeUpload(id: string, name: string): Promise<void>
@@ -82,13 +76,20 @@ async function uploadToPlugin(req: IncomingMessage, res: ServerResponse, plugins
   }
 }
 
+/** The headers go out only once the file is open, so that a file that cannot be read is a 404, not a crash. */
 function sendFile(res: ServerResponse, file: string | null, types: Record<string, string>, cache: string): void {
-  if (!file || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end()
-  res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache })
-  createReadStream(file).pipe(res)
+  if (file === null) return void res.writeHead(404).end()
+  const stream = createReadStream(file)
+  stream.once('open', (fd) => {
+    const stat = fstatSync(fd)
+    if (!stat.isFile()) return void stream.destroy(new Error('not a file'))
+    res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': stat.size, 'Cache-Control': cache })
+    pipeline(stream, res, () => {})
+  })
+  stream.once('error', () => (res.headersSent ? res.destroy() : res.writeHead(404).end()))
 }
 
-/** The plug-in routes after the token: plugin/<id>/ui/<file…>, plugin/<id>/upload, plugin/<id>/files/<name>. */
+/** The plug-in routes after the token: plugin/<id>/upload, plugin/<id>/files/<name>. */
 function pluginRoute(req: IncomingMessage, res: ServerResponse, rest: string[], plugins: PluginRoutes | undefined): void {
   if (!plugins) return void res.writeHead(404).end()
   let parts: string[]
@@ -102,7 +103,6 @@ function pluginRoute(req: IncomingMessage, res: ServerResponse, rest: string[], 
     return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, DELETE', 'Access-Control-Allow-Headers': 'Content-Type' }).end()
   }
   try {
-    if (kind === 'ui' && req.method === 'GET' && path.length) return sendFile(res, plugins.uiFile(id, path.join('/')), PLUGIN_TYPES, 'no-cache')
     if (kind === 'upload' && req.method === 'POST' && !path.length) return void uploadToPlugin(req, res, plugins, id)
     if (kind === 'files' && path.length === 1) {
       if (req.method === 'GET') return sendFile(res, plugins.dataFile(id, path[0]), PLUGIN_TYPES, 'private, max-age=3600')
@@ -122,6 +122,20 @@ function pluginRoute(req: IncomingMessage, res: ServerResponse, rest: string[], 
 /** Writes a file the window sends (a dropped one) into a folder of the notes folder; resolves with its path. */
 export type NoteUpload = (folder: string, name: string, body: Readable) => Promise<string>
 
+/** Imports a file the window sends (a dropped deck file, space file or Anki package) into a folder; resolves with what it made. */
+export type ImportUpload = (name: string, into: string, body: Readable) => Promise<unknown>
+
+/** POST import-upload?name=…&into=…: the file's bytes as the body, imported into the folder `into`; the answer is what it made. */
+function importUploaded(req: IncomingMessage, res: ServerResponse, upload: ImportUpload | undefined): void {
+  if (req.method === 'OPTIONS') return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' }).end()
+  if (req.method !== 'POST' || !upload) return void res.writeHead(404).end()
+  const query = new URL(req.url ?? '', 'http://127.0.0.1').searchParams
+  upload(query.get('name') ?? '', query.get('into') ?? '', req).then(
+    (result) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result)),
+    (e: unknown) => res.writeHead(400).end(errorText(e))
+  )
+}
+
 /** POST notes-upload?folder=…&name=…: the file's bytes as the body, streamed to disk, whatever its size. */
 function uploadNote(req: IncomingMessage, res: ServerResponse, upload: NoteUpload | undefined): void {
   if (req.method === 'OPTIONS') return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' }).end()
@@ -137,7 +151,7 @@ function uploadNote(req: IncomingMessage, res: ServerResponse, upload: NoteUploa
  * `noteFile` gives where a path in the notes folder is on disk (it throws for a path outside it); `noteUpload` takes
  * the files dropped into the window.
  */
-export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes, noteUpload?: NoteUpload): Promise<MediaServer> {
+export function startMediaServer(media: MediaStore, noteFile?: (path: string) => string, plugins?: PluginRoutes, noteUpload?: NoteUpload, importUpload?: ImportUpload): Promise<MediaServer> {
   const token = randomBytes(18).toString('base64url')
   const server: Server = createServer((req, res) => {
     // readable by the window's own scripts too, e.g. to scale images down for the study sheet
@@ -145,8 +159,9 @@ export function startMediaServer(media: MediaStore, noteFile?: (path: string) =>
     const [, first, ...rest] = (req.url ?? '').split('?')[0].split('/')
     if (first === token && rest[0] === 'plugin' && rest.length >= 3) return pluginRoute(req, res, rest, plugins)
     if (first === token && rest.length === 1 && rest[0] === 'notes-upload') return uploadNote(req, res, noteUpload)
+    if (first === token && rest.length === 1 && rest[0] === 'import-upload') return importUploaded(req, res, importUpload)
     let file: string | null = null
-    let contentType: string | null = null
+    let types = TYPES
     try {
       if (first === token && rest.length === 1) file = media.path(decodeURIComponent(rest[0]))
       // only the images of the notes folder, never the notes themselves
@@ -155,19 +170,13 @@ export function startMediaServer(media: MediaStore, noteFile?: (path: string) =>
       // PDFs inside the notes / spaces folder, for the built-in PDF viewer
       if (first === token && rest.length >= 2 && rest[0] === 'pdfs' && noteFile && extname(rest.at(-1)!).toLowerCase() === '.pdf') {
         file = noteFile(rest.slice(1).map(decodeURIComponent).join('/'))
-        contentType = 'application/pdf'
+        types = { '.pdf': 'application/pdf' }
       }
     } catch {
       // malformed escape sequence, or a path outside the notes folder
     }
-    if (req.method !== 'GET' || !file || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end()
-    const size = statSync(file).size
-    res.writeHead(200, {
-      'Content-Type': contentType ?? TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'Content-Length': size,
-      'Cache-Control': 'private, max-age=3600'
-    })
-    createReadStream(file).pipe(res)
+    if (req.method !== 'GET') return void res.writeHead(404).end()
+    sendFile(res, file, types, 'private, max-age=3600')
   })
   return new Promise((resolve, reject) => {
     server.once('error', reject)

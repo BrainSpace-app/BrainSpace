@@ -1,6 +1,6 @@
 .notes { display: grid; gap: 0.8rem; }
 .filter { justify-self: start; width: min(100%, 18rem); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.3333rem, 1fr)); gap: 0.5333rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(13.3333rem, 100%), 1fr)); gap: 0.5333rem; }
 .note {
   display: flex; align-items: center; gap: 0.6667rem; min-width: 0; padding: 0.6rem 0.8rem;
   text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
