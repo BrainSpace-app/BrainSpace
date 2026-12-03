@@ -90,6 +90,14 @@ export function serverUrl(value: string): string {
   return url.href.replace(/\/+$/, '')
 }
 
+/** How long to wait after a 429: `Retry-After` in seconds or as an HTTP date, else 60 seconds. */
+export function retryAfter(response: Response, now = Date.now()): number {
+  const value = response.headers.get('Retry-After')?.trim() ?? ''
+  if (/^\d+$/.test(value)) return Number(value)
+  const at = Date.parse(value)
+  return Number.isNaN(at) ? 60 : Math.max(0, Math.ceil((at - now) / 1000))
+}
+
 const unreachable = (e: unknown): Error => new Error(`The sync server cannot be reached: ${e instanceof Error ? e.message : String(e)}`, { cause: e })
 
 /** Asks a server what it is and how one signs in. */
@@ -455,7 +463,7 @@ export class ServerTransport implements SyncTransport {
 
   async push(doc: string, update: Uint8Array): Promise<void> {
     const response = await this.client.call('POST', `/docs/${doc}/updates`, { body: await this.codec.seal(doc, 'update', update) })
-    if (response.status === 429) throw new WriteLimited(Number(response.headers.get('Retry-After') ?? 60))
+    if (response.status === 429) throw new WriteLimited(retryAfter(response))
     if (!response.ok) throw await problem(response)
     this.roles.set(doc, this.roles.get(doc) ?? 'owner')
   }
@@ -530,7 +538,7 @@ export class ServerTransport implements SyncTransport {
     const ids = await this.codec.mediaIds(doc, hash)
     const id = ids.find((candidate) => !bad?.has(candidate)) ?? ids[0]
     const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body: await this.codec.seal(doc, 'media', data) })
-    if (response.status === 429) throw new WriteLimited(Number(response.headers.get('Retry-After') ?? 60))
+    if (response.status === 429) throw new WriteLimited(retryAfter(response))
     if (!response.ok) throw await problem(response)
     this.corruptHashes.delete(`${doc}/${hash}`)
   }
@@ -541,7 +549,7 @@ export class ServerTransport implements SyncTransport {
       body: await this.codec.seal(doc, 'presence', data),
       headers: { 'Content-Type': 'application/octet-stream' }
     })
-    if (response.status === 429) throw new PresenceLimited(Number(response.headers.get('Retry-After') ?? 60))
+    if (response.status === 429) throw new PresenceLimited(retryAfter(response))
     if (!response.ok && response.status !== 404) throw await problem(response)
   }
 
