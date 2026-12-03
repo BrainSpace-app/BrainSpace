@@ -754,6 +754,42 @@ describe('what cannot be used', () => {
     expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA', 'boom'])
   })
 
+  it('keeps the versions of both devices that changed a card offline', async () => {
+    const a = device('a')
+    const b = device('b')
+    const deck = a.service.createDeck('History')
+    a.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+    await settle(a, b)
+    const uid = a.store.cardUid(cardId(a, 'q'))!
+    now += MIN
+    a.service.updateCard(cardId(a, 'q'), { deckId: deckId(a, 'History'), front: 'q by a', back: 'a', tags: '' })
+    now += MIN
+    b.service.updateCard(cardId(b, 'q'), { deckId: deckId(b, 'History'), front: 'q', back: 'a by b', tags: '' })
+    a.engine.flush()
+    b.engine.flush()
+    await settle(a, b)
+    for (const d of [a, b]) {
+      const versions = d.engine.versionsOf(uid)
+      expect(versions.map((v) => `${v.front}|${v.back}`)).toEqual(expect.arrayContaining(['q|a', 'q by a|a', 'q|a by b']))
+      expect(versions.map((v) => v.at)).toEqual([...versions.map((v) => v.at)].sort((x, y) => x - y))
+    }
+  })
+
+  it('leaves out recorded versions that are not versions, and still records new ones', async () => {
+    const [a, b] = await pair()
+    const uid = a.store.cardUid(cardId(a, 'DNA'))!
+    const doc = a.engine.docOfCard(uid)!
+    const forged = new Y.Doc()
+    forged.getArray<string>(`history/${uid}`).push(['null', '{"by":1}', 'not json'])
+    await target.push(doc, Y.encodeStateAsUpdate(forged))
+    await b.sync()
+    const before = b.engine.versionsOf(uid)
+    expect(before.every((v) => typeof v.by === 'string' && typeof v.front === 'string')).toBe(true)
+    b.service.updateCard(cardId(b, 'DNA'), { deckId: deckId(b, 'Biology'), front: 'DNA', back: 'edited', tags: 'basics' })
+    await b.sync()
+    expect(b.engine.versionsOf(uid).at(-1)).toMatchObject({ back: 'edited' })
+  })
+
   it('marks a card that two authors changed offline as changed by two people', async () => {
     const a = device('a')
     const b = device('b')

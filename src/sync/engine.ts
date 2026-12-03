@@ -135,6 +135,26 @@ export const mergeEnvelopes = (entries: readonly { id: number; data: Uint8Array 
 
 /** How many versions of a card are kept. */
 const HISTORY_LIMIT = 50
+
+/**
+ * A card's recorded versions: a list of its own at the top of the document, so that versions two devices add while
+ * offline are both kept (one value per card would keep only one device's list).
+ */
+const historyOf = (doc: Y.Doc, cardUid: string): Y.Array<string> => doc.getArray<string>(`history/${cardUid}`)
+
+/** A recorded version, or null when it is not one. */
+function readVersion(raw: unknown): CardVersion | null {
+  if (typeof raw !== 'string') return null
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown> | null
+    if (typeof v !== 'object' || v === null) return null
+    if (typeof v.by !== 'string' || !isFiniteNumber(v.at) || typeof v.front !== 'string' || typeof v.back !== 'string' || typeof v.tags !== 'string') return null
+    if (v.variants !== null && typeof v.variants !== 'string') return null
+    return { by: v.by, at: v.at, front: v.front, back: v.back, tags: v.tags, variants: v.variants }
+  } catch {
+    return null
+  }
+}
 /** A document's log is folded into its state when it has this many entries. */
 const LOG_LIMIT = 200
 /** How often an entry from another device that cannot be written here is tried before it is set aside. */
@@ -616,18 +636,11 @@ export class SyncEngine {
       tags: str(entry.get('tags'), ''),
       variants: strOrNull(entry.get('variants'))
     }
-    const history = loaded.doc.getMap<string>('history')
-    let list: CardVersion[]
-    try {
-      list = JSON.parse(history.get(cardUid) ?? '[]') as CardVersion[]
-    } catch {
-      list = []
-    }
-    const last = list.at(-1)
+    const history = historyOf(loaded.doc, cardUid)
+    const last = readVersion(history.get(history.length - 1))
     if (last && last.front === version.front && last.back === version.back && last.tags === version.tags && last.variants === version.variants) return
-    list.push(version)
-    while (list.length > HISTORY_LIMIT) list.shift()
-    history.set(cardUid, JSON.stringify(list))
+    history.push([JSON.stringify(version)])
+    if (history.length > HISTORY_LIMIT) history.delete(0, history.length - HISTORY_LIMIT)
   }
 
   /** The document that holds the card, by its uid; null when no document has it. */
@@ -648,13 +661,11 @@ export class SyncEngine {
     this.open()
     const found = this.find('cards', cardUid)
     if (!found) return []
-    const raw = found.loaded.doc.getMap<string>('history').get(cardUid)
-    if (!raw) return []
-    try {
-      return JSON.parse(raw) as CardVersion[]
-    } catch {
-      return []
-    }
+    return historyOf(found.loaded.doc, cardUid)
+      .toArray()
+      .map(readVersion)
+      .filter((v): v is CardVersion => v !== null)
+      .sort((a, b) => a.at - b.at)
   }
 
   /** The card's progress entries by card, newest first; entries that are not progress are left out. */
