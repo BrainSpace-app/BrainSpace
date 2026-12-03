@@ -293,10 +293,10 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
             Sync now
           </Button>
         </SettingRow>
-        {place === 'server' && status.target?.kind === 'server' && <SignIns notify={notify} />}
+        {place === 'server' && status.target?.kind === 'server' && <SignIns unlocked={!status.locked} notify={notify} />}
         {place === 'server' && status.target?.kind === 'server' && <Invitations status={status} notify={notify} />}
-        {place === 'server' && status.target?.kind === 'server' && <SignInMethods address={status.target.url} notify={notify} />}
-        {place === 'server' && status.target?.kind === 'server' && <ServerAccount address={status.target.url} notify={notify} />}
+        {place === 'server' && status.target?.kind === 'server' && <SignInMethods address={status.target.url} unlocked={!status.locked} notify={notify} />}
+        {place === 'server' && status.target?.kind === 'server' && <ServerAccount address={status.target.url} unlocked={!status.locked} notify={notify} />}
         {status.error && status.error !== (status.target.kind === 'plugin' ? status.target.problem : null) && (
           <Alert variant="destructive">
             <AlertDescription className={styles.error}>{status.error}</AlertDescription>
@@ -784,12 +784,12 @@ function Invitations({ status, notify }: { status: SyncPlaceStatus; notify: Noti
 }
 
 /** The account on the sync server: how much its decks hold there, and the account page in the browser. */
-function ServerAccount({ address, notify }: { address: string; notify: Notify }) {
+function ServerAccount({ address, unlocked, notify }: { address: string; unlocked: boolean; notify: Notify }) {
   const [store, setStore] = useState<SyncStorage | null>(null)
   const run = useRun(notify)
   useEffect(() => {
-    void run(async () => setStore(await window.api.syncStorage()))
-  }, [run])
+    if (unlocked) void run(async () => setStore(await window.api.syncStorage()))
+  }, [run, unlocked])
   return (
     <>
       <SettingRow label="Storage on the server">
@@ -806,7 +806,7 @@ function ServerAccount({ address, notify }: { address: string; notify: Notify })
 }
 
 /** The account's ways to sign in on the server: the password, the linked providers, and links to change them. */
-function SignInMethods({ address, notify }: { address: string; notify: Notify }) {
+function SignInMethods({ address, unlocked, notify }: { address: string; unlocked: boolean; notify: Notify }) {
   const [ways, setWays] = useState<SyncIdentities | null>(null)
   const [providers, setProviders] = useState<SyncProvider[]>([])
   const [changing, setChanging] = useState(false)
@@ -815,11 +815,16 @@ function SignInMethods({ address, notify }: { address: string; notify: Notify })
   const [repeat, setRepeat] = useState('')
   const run = useRun(notify)
   useEffect(() => {
+    if (!unlocked) return
     void run(async () => {
       setWays(await window.api.syncIdentities())
       setProviders((await window.api.syncServerInfo(address)).providers)
     })
-  }, [run, address])
+    // setting a password and linking or unlinking a provider finish in the browser: coming back shows the result
+    const reload = (): void => void window.api.syncIdentities().then(setWays, () => {})
+    window.addEventListener('focus', reload)
+    return () => window.removeEventListener('focus', reload)
+  }, [run, address, unlocked])
   if (!ways) return null
   const linked = new Set(ways.identities.map((i) => i.provider))
   return (
@@ -899,7 +904,6 @@ function SignInMethods({ address, notify }: { address: string; notify: Notify })
               onClick={() =>
                 void run(async () => {
                   await window.api.syncUnlinkIdentity(i.id)
-                  setWays(await window.api.syncIdentities())
                   notify('Opened in the browser: unlink it there.')
                 })
               }
@@ -936,13 +940,13 @@ function SignInMethods({ address, notify }: { address: string; notify: Notify })
 }
 
 /** The account's sign-ins on the sync server: each device with when it began and was last used, and how to end one. */
-function SignIns({ notify }: { notify: Notify }) {
+function SignIns({ unlocked, notify }: { unlocked: boolean; notify: Notify }) {
   const [open, setOpen] = useState(false)
   const [list, setList] = useState<SyncSession[] | null>(null)
   const run = useRun(notify)
   useEffect(() => {
-    void run(async () => setList(await window.api.syncSessions()))
-  }, [run])
+    if (unlocked) void run(async () => setList(await window.api.syncSessions()))
+  }, [run, unlocked])
   if (!list) return null
   return (
     <SettingRow label="Sign-ins">

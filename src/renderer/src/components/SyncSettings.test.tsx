@@ -155,6 +155,32 @@ describe('the Sync settings', () => {
     expect(host.querySelector<HTMLInputElement>('input[placeholder="https://sync.example.org"]')!.disabled).toBe(true)
   })
 
+  it('loads the account of a locked server once it is unlocked', async () => {
+    let emit: (status: SyncStatus) => void = () => {}
+    const locked: SyncStatus = { ...OFF, server: { ...NONE, target: SERVER, encrypted: true, state: 'idle', lastSync: 1, locked: { syncPassword: true, webdavPassword: false } } }
+    api.syncStatus.mockResolvedValue(locked)
+    api.onSyncStatus = vi.fn((listener: (status: SyncStatus) => void) => {
+      emit = listener
+      return () => {}
+    })
+    for (const name of ['syncSessions', 'syncInvitations', 'syncBlocked']) api[name] = vi.fn(() => Promise.resolve([]))
+    api.syncIdentities = vi.fn(() => Promise.resolve({ password: true, identities: [] }))
+    api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: [], registrationMode: null }))
+    api.syncStorage = vi.fn(() => Promise.resolve({ usedBytes: 2048, quotaBytes: 0, decks: [] }))
+    act(() => root.unmount())
+    root = createRoot(host)
+    act(() => root.render(<SyncSettings notify={() => {}} />))
+    await flush()
+    expect(api.syncSessions).not.toHaveBeenCalled()
+    expect(api.syncStorage).not.toHaveBeenCalled()
+    act(() => emit({ ...locked, server: { ...locked.server, locked: null } }))
+    await flush()
+    await flush()
+    expect(api.syncSessions).toHaveBeenCalled()
+    expect(api.syncIdentities).toHaveBeenCalled()
+    expect(host.textContent).toContain('(no limit)')
+  })
+
   it('shows both when cloud storage and a server are set up, and disconnects one of them', async () => {
     const BOTH: SyncStatus = {
       cloud: { ...NONE, target: FOLDER, state: 'idle', lastSync: 1 },
