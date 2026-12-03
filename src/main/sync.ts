@@ -897,7 +897,7 @@ export class SyncController {
   private async sharing(deckId: number): Promise<{ side: ServerSide; doc: string } | string> {
     if (!this.config.server) return NO_SERVER
     const doc = this.engine.deckDoc(deckId)
-    if (!doc) return 'Only top-level decks can be shared; their subdecks are shared with them.'
+    if (!doc) return 'This deck is inside another deck and is shared only with it. Share that deck instead.'
     await this.open('server')
     const side = this.live.server.server!
     if (!side.features.includes('share')) return 'This sync server cannot share decks yet. Ask whoever runs it to update it.'

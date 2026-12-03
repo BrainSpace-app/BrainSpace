@@ -269,7 +269,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     const deck = ada.service.createDeck('Chemistry')
     const sub = ada.service.createDeck('Acids', deck.id)
     ada.service.addCard({ deckId: sub.id, front: 'HCl', back: 'hydrochloric acid', tags: '' })
-    expect(await ada.sync.shareInfo(sub.id)).toMatchObject({ available: false, reason: expect.stringMatching(/top-level/) as string })
+    expect(await ada.sync.shareInfo(sub.id)).toMatchObject({ available: false, reason: expect.stringMatching(/inside another deck/) as string })
     // asking is enough to send a new deck to the server
     expect(await ada.sync.shareInfo(deck.id)).toEqual({
       available: true,

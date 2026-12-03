@@ -72,8 +72,9 @@ export function ShareDialog({
       ) : (
         <>
           <p className="muted">
-            People you share with get this deck with its subdecks and images, and what changes in it. Everyone keeps their own
-            learning progress. The sync server passes it on encrypted and cannot read it.
+            People you share with get this deck with its cards and images, and what changes in it. Everyone keeps their own
+            learning progress. The sync server passes it on encrypted and cannot read it. Folders and spaces are not shared:
+            they get the deck at the top level, without the notes and PDFs next to it.
           </p>
           <ul className={styles.members}>
             {info.members.map((member) => (
