@@ -199,7 +199,14 @@ not encrypted does not get them, also after you disconnect the server.
 
 The first device starts the sync and sends everything. Each further device is connected to the same place: what is
 there is merged with what is on the device, and a copy of the device's database is saved first in `backups/` in the
-data folder. A new installation's empty Default deck makes way for the one that arrives.
+data folder (a file like `before-sync-2026-05-04T12-30-00-000Z.db`, with the sync settings removed from it). A new
+installation's empty Default deck makes way for the one that arrives.
+
+This version moves the sync's state in the database from one target to one row per target, and that move cannot be
+undone. Going back to an older BrainSpace afterwards therefore means restoring the `before-sync-*.db` copy from
+`backups/` (sync is then off in it; set it up again), or connecting the target again and re-syncing from it. Edits
+made after the upgrade are lost that way unless they were synced to the target first — sync them (Settings › Sync)
+before going back.
 
 When two devices changed things while apart:
 
