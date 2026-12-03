@@ -33,7 +33,7 @@ export async function answerCard(
   const adjusted = await hooks.filter('study.outcome', decided, acceptOutcome)
   if (adjusted.due !== decided.due) service.adjustDue(cardId, adjusted.due)
   if (adjusted.suspend) service.setSuspended([cardId], true)
-  const answered: AnsweredEvent = { ...event, ...(rating === given ? {} : { originalRating: given }), ...result, ...(adjusted.suspend && { suspended: true }), due: adjusted.due }
+  const answered: AnsweredEvent = { ...event, ...(rating === given ? {} : { originalRating: given }), ...result, due: adjusted.due }
   await hooks.notify('study.afterAnswer', answered)
   return result
 }

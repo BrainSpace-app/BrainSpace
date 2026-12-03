@@ -303,12 +303,12 @@ export class PluginManager implements Hooks {
 
   // --- what the core and the other parts ask ---
 
+  /** The plug-in is on and passed the checks of its script. */
   /** The card types (`pluginTypeKey`) of the plug-ins that are running: what may be asked while studying. */
   liveCardTypes(): Set<string> {
     return new Set([...this.entries.values()].flatMap((e) => (e.live && e.plugin ? e.plugin.manifest.cardTypes.map((t) => pluginTypeKey(e.id, t.id)) : [])))
   }
 
-  /** The plug-in is on and passed the checks of its script. */
   isUsable(id: string): boolean {
     return this.entries.get(id)?.live === true
   }

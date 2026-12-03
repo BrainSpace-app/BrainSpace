@@ -56,7 +56,6 @@ export function registerDataTools(
   { files }: { files: boolean }
 ): void {
   const read = { readOnlyHint: true }
-  const writesFile = { readOnlyHint: false }
   const deckId = z.number().int().describe('A deck id, from list_decks')
 
   server.registerTool(
@@ -64,7 +63,7 @@ export function registerDataTools(
     {
       description: `The cards of a deck (with its subdecks), or of all decks, as CSV text: front, back, tags, deck, and the card types when there are some. Longer than ${MAX_CSV_CHARS} characters, it is cut: give a path (an .csv file on this computer, not for plug-ins' assistants) to write all of it there.`,
       inputSchema: { deck_id: deckId.optional().describe('Leave out for all decks'), path: z.string().optional(), overwrite: z.boolean().optional() },
-      annotations: writesFile
+      annotations: read
     },
     ({ deck_id, path, overwrite }) => {
       const { text: csv, count } = service.exportText(deck_id ?? null)
@@ -97,7 +96,7 @@ export function registerDataTools(
       {
         description: 'Save a deck (with its subdecks, images and, if you like, progress) as a deck file (.bsdeck) at a path on this computer, to share it.',
         inputSchema: { deck_id: deckId, path: z.string().describe('An absolute path ending in .bsdeck'), progress: z.boolean().optional().describe('Include scheduling, history and suspension; default false'), overwrite: z.boolean().optional() },
-        annotations: writesFile
+        annotations: read
       },
       async ({ deck_id, path, progress, overwrite }) => {
         const target = outFile(path, EXTENSION, overwrite)
@@ -139,7 +138,7 @@ export function registerDataTools(
       {
         description: 'Save a copy of the whole database (cards, history, settings; without the sync\'s secrets) as a .db file at a path on this computer.',
         inputSchema: { path: z.string().describe('An absolute path ending in .db'), overwrite: z.boolean().optional() },
-        annotations: writesFile
+        annotations: read
       },
       async ({ path, overwrite }) => {
         const target = outFile(path, 'db', overwrite)
