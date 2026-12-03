@@ -709,4 +709,39 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await bob.transport.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ card: cardUid })))
     expect(await eavesdropped).toBe('')
   })
+
+  it('removes a member only when every remaining member gets the new key, and other members write with it from then on', async () => {
+    const ada = await device('k-ada', 'ada')
+    const bob = await device('k-bob', 'bob')
+    const eve = await device('k-eve', 'eve')
+    await settle(ada, bob, eve)
+    const deck = ada.service.createDeck('Rotated')
+    ada.service.addCard({ deckId: deck.id, front: 'first', back: 'x', tags: '' })
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+    await share(ada.client, ada.codec, doc, 'bob', 'write')
+    await share(ada.client, ada.codec, doc, 'eve', 'write')
+    await settle(bob, eve)
+    const keyIds = async (): Promise<string[]> => ((await ada.client.json<{ id: string }[]>('GET', `/docs/${doc}/keys`)) ?? []).map((k) => k.id)
+    const before = await keyIds()
+
+    // a key check that fails for eve stops the removal of bob before anything changed
+    await expect(unshare(ada.client, ada.codec, 'ada', doc, 'bob', (name) => (name === 'eve' ? Promise.reject(new Error('not eve')) : Promise.resolve()))).rejects.toThrow('not eve')
+    expect((await members(ada.client, doc)).map((m) => m.name)).toEqual(['ada', 'bob', 'eve'])
+    expect(await keyIds()).toEqual(before)
+
+    await unshare(ada.client, ada.codec, 'ada', doc, 'bob')
+    expect((await keyIds()).length).toBe(before.length + 1)
+    // eve's device, which stayed connected with the old key in memory, writes with the new one
+    eve.service.addCard({ deckId: deckId(eve, 'Rotated'), front: 'from eve after bob left', back: 'secret', tags: '' })
+    await eve.sync()
+    const raw = new Uint8Array(await (await eve.client.call('GET', `/docs/${doc}/updates?after=0`)).arrayBuffer())
+    const view = new DataView(raw.buffer)
+    let last = new Uint8Array(0)
+    for (let at = 0; at < raw.length; at += 12 + view.getUint32(at + 8)) last = raw.subarray(at + 12, at + 12 + view.getUint32(at + 8))
+    expect(await eve.codec.open(doc, 'update', last)).not.toBeNull()
+    expect(await bob.codec.open(doc, 'update', last)).toBeNull()
+    await ada.sync()
+    expect(fronts(ada, 'Rotated')).toContain('from eve after bob left')
+  })
 })

@@ -711,10 +711,6 @@ export async function share(client: ServerClient, codec: EncryptedCodec, doc: st
   if (!response.ok) throw await problem(response)
 }
 
-/**
- * Ends sharing with a user. They keep what they have fetched; so that they cannot read what comes after, the
- * document gets a new key, which the remaining members receive.
- */
 /** Offers the deck to a member with `write`; they become its owner when they accept the invitation (feature `transfer-ownership`), which carries the deck's `deckName` wrapped for their public key. */
 export async function offerOwnership(client: ServerClient, doc: string, name: string, deckName?: string): Promise<void> {
   const wrapped = deckName ? await wrapNameForUser((await lookUp(client, name)).publicKey, doc, deckName) : null
@@ -727,17 +723,22 @@ export async function offerOwnership(client: ServerClient, doc: string, name: st
   if (!response.ok) throw await problem(response)
 }
 
+/**
+ * Ends sharing with a user. They keep what they have fetched; so that they cannot read what comes after, the
+ * document gets a new key, which the remaining members receive. Every copy of the new key is made before the member
+ * is removed: a key that cannot be checked stops the removal before anything changed.
+ */
 export async function unshare(client: ServerClient, codec: EncryptedCodec, me: string, doc: string, name: string, check?: KeyCheck): Promise<void> {
-  const response = await client.call('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`)
-  if (!response.ok && response.status !== 404) throw await problem(response)
   const key = await codec.newKey(doc)
   const copies: Record<string, string> = { [me]: base64(key.wrapped) }
   for (const member of await members(client, doc)) {
-    if (member.name === me) continue
+    if (member.name === me || member.name === name) continue
     const { publicKey } = await lookUp(client, member.name)
     await check?.(member.name, publicKey)
     copies[member.name] = base64(await wrapForUser(publicKey, doc, key.id, key.raw))
   }
+  const response = await client.call('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`)
+  if (!response.ok && response.status !== 404) throw await problem(response)
   await client.json('PUT', `/docs/${doc}/keys/${key.id}`, copies)
   codec.forget(doc)
 }
