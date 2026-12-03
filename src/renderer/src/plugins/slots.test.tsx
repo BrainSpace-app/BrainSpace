@@ -122,6 +122,23 @@ describe('the slots', () => {
     expect(host.textContent).toBe('3 of 1')
   })
 
+  it('gives a block in a space deck ids it cannot change', () => {
+    const tries: boolean[] = []
+    registry.markLoaded('a', Date.now() - 60_000)
+    registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({
+      id: 'time',
+      title: 'Time',
+      render: ({ deckIds, groupDeckIds }) => {
+        tries.push(Object.isFrozen(deckIds) && Object.isFrozen(groupDeckIds))
+        return <p>{deckIds?.join()}</p>
+      }
+    })
+    const deckIds = [1, 2]
+    act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} deckIds={deckIds} groupDeckIds={[1]} />))
+    expect(tries).toEqual([true])
+    expect(Object.isFrozen(deckIds)).toBe(false)
+  })
+
   it('gives a block outside a space no decks', () => {
     registry.markLoaded('a', Date.now() - 60_000)
     registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({

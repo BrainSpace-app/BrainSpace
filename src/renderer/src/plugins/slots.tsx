@@ -118,9 +118,13 @@ export function PluginBlock({
   // the same lists in new arrays must not make the plug-in's effects run again
   const decksKey = JSON.stringify([deckIds, groupDeckIds])
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const stable = useMemo(() => ({ deckIds, groupDeckIds }), [decksKey])
+  const stable = useMemo(() => ({ deckIds: frozenIds(deckIds), groupDeckIds: frozenIds(groupDeckIds) }), [decksKey])
   if (!block) return null
   return <PluginView pluginId={pluginId} render={block.item.render} props={{ host: hostFor(pluginId), deck, ...stable }} />
+}
+
+function frozenIds(ids: readonly number[] | null): readonly number[] | null {
+  return ids && Object.freeze([...ids])
 }
 
 /** The plug-ins' settings sections, one panel each. */
