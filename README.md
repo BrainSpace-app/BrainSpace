@@ -1,70 +1,160 @@
-# BrainSpace
+<div align="center">
+  <img src="resources/icon-256.png" alt="BrainSpace" width="96" height="96" />
+  <h1>BrainSpace</h1>
+  <p>
+    <strong>Local-first spaced-repetition flashcards, Spaces, Markdown notes, and PDFs for macOS, Windows, and Linux.</strong>
+  </p>
+  <p>
+    <a href="https://github.com/BrainSpace-app/BrainSpace/releases"><img src="https://img.shields.io/github/v/release/BrainSpace-app/BrainSpace?style=flat-square&color=EF7D5F" alt="Latest Release" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-4A62A8?style=flat-square" alt="License: AGPL-3.0-or-later" /></a>
+    <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-1F2A47?style=flat-square" alt="Platforms: macOS, Windows, Linux" />
+    <a href="https://brainspace-app.github.io/BrainSpace/en/"><img src="https://img.shields.io/badge/website-brainspace-F9C74A?style=flat-square&labelColor=111729" alt="Website" /></a>
+  </p>
+  <p>
+    <a href="#download">Download</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#plug-ins">Plug-ins</a> ·
+    <a href="#development">Development</a> ·
+    <a href="docs/usage.md">Usage Guide</a>
+  </p>
+</div>
 
-Spaced-repetition flashcards for macOS, Windows and Linux, built with [Electrobun](https://electrobun.dev),
-React, TypeScript and SQLite. Uses Anki's v3 scheduler with FSRS-6 or SM-2. FSRS is fitted to your own answers
-once there are enough of them (it can be switched off in Settings).
+<br />
+
+<p align="center">
+  <img src="site/screenshots/home.webp" alt="BrainSpace home dashboard showing favorite Spaces, recently studied decks, and sidebar navigation" width="100%" />
+</p>
+
+BrainSpace is a desktop study app built with [Electrobun](https://electrobun.dev), React, TypeScript, and SQLite. It uses Anki's v3 scheduler with **FSRS-6** (automatically fitted to your own review history once there are enough answers, and optional in Settings) or **SM-2**. Your data stays local on your machine, with optional end-to-end encrypted sync across devices.
+
+---
+
+## A Look Inside
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="site/screenshots/ideas.webp" alt="A Space page for Semester 3 with statistics, exam prep checklist, and exam plan" />
+      <p align="center"><strong>Spaces &amp; Dashboards</strong><br /><sub>Organize decks, notes, PDFs, checklists, and stats for each subject.</sub></p>
+    </td>
+    <td width="50%">
+      <img src="site/screenshots/study.webp" alt="Studying a card with MathJax formulas and FSRS rating buttons" />
+      <p align="center"><strong>Active Studying</strong><br /><sub>Adaptive FSRS-6 scheduling, 7 card types, and MathJax formulas.</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="site/screenshots/notes.webp" alt="Markdown note with formatted headings, wikilinks, and backlinks" />
+      <p align="center"><strong>Markdown Notes</strong><br /><sub>Plain <code>.md</code> files with <code>[[wikilinks]]</code>, backlinks, and full-text search.</sub></p>
+    </td>
+    <td width="50%">
+      <img src="site/screenshots/card-graph.webp" alt="Visual card graph showing connected topics and memory strength" />
+      <p align="center"><strong>Card Graph</strong><br /><sub>Explore how cards connect across decks by words or meaning.</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Features
 
-- Nested decks, daily study limits, keyboard shortcuts, tags, search and statistics
-- Customizable deck dashboards and a rich text editor with formulas, code, tables and images
-- Spaces: a folder made into a page for a subject, with its decks, Markdown notes, slides and other files in groups
-  of modules, its own icon and background, and undo for its changes ([help](docs/help/spaces.md))
-- Card types: a card can also be studied as multiple choice, true/false, matching, cloze, ordering, typed answer or reversed (back to front),
-  written by hand or suggested by an AI plug-in, with typed answers optionally checked by it
-- Share decks as deck files (`.bsdeck`, see [docs/deck-format.md](docs/deck-format.md)); on macOS they open with a double-click
-- Export a whole folder or space, with its decks, notes, files and page, as a space file (`.bsspace`, see
-  [docs/space-format.md](docs/space-format.md)); import it, a deck file or an Anki package into any folder by dropping it there
-- Anki `.apkg` and CSV/TSV import, export, database backup and PDF study sheets
-- Plug-ins that extend almost every part of the app, installed, updated, switched off and removed in the plug-in manager;
-  each one is checked every time it loads, so a faulty plug-in is turned off and never stops the app or its core features
-- Plug-ins that ship in this repository (not part of the app): voice quizzes on macOS using OpenAI (`plugins/dialog`) and card similarity by meaning (`plugins/embeddings`)
-- An optional MCP server for external AI assistants, enabled in Settings
-- Optional sync across devices through a cloud folder (iCloud Drive, Dropbox, …) or WebDAV, end-to-end encrypted with a
-  sync password if you set one ([how it works](docs/usage.md#sync-across-devices))
+### Spaced Repetition & Cards
+- **Adaptive scheduling:** Anki's v3 scheduler with FSRS-6 (fitted to your own answers) or SM-2, daily study limits, learning steps, and statistics.
+- **7 card types on one schedule:** Study cards as front/back, multiple choice, true/false, matching, cloze, ordering, typed answer, or reversed — written by hand or suggested by an AI plug-in, with typed answers optionally checked by it.
+- **Rich card editor:** Formulas (MathJax), syntax-highlighted code, tables, and images.
+- **Organization:** Nested decks, customizable deck dashboards, tags, search, and keyboard shortcuts.
 
-Not yet supported: filtered decks, preview mode and the load balancer.
+### Spaces, Notes & PDFs
+- **Spaces:** Turn any folder into a dedicated page for a subject, grouping its decks, Markdown notes, slides, and other files into modules — with custom icons, backgrounds, and undo ([help](docs/help/spaces.md)).
+- **Markdown notes & PDFs:** Take linked Markdown notes with `[[wikilinks]]` and backlinks, and view lecture slides in the built-in PDF viewer with highlights, diagram crops, and page-linked cards.
+- **Card graph:** Visualize relationships across your decks as a topic map or memory-strength brain view.
+
+### Sharing, Import & Sync
+- **Deck & Space files:** Share decks as `.bsdeck` ([format](docs/deck-format.md); opens on double-click on macOS) or export an entire folder/space as `.bsspace` ([format](docs/space-format.md)). Import `.bsdeck`, `.bsspace`, or Anki `.apkg` files into any folder by dropping them there.
+- **Interoperability:** Anki `.apkg` and CSV/TSV import/export, database backups, and printable PDF study sheets.
+- **End-to-end encrypted sync:** Optionally sync across devices through a cloud folder (iCloud Drive, Dropbox, OneDrive, Syncthing, …) or WebDAV, encrypted with your sync password ([how it works](docs/usage.md#sync-across-devices)).
+
+### Extensibility & Optional AI
+- **Plug-in manager:** Extend almost every part of the app through plug-ins installed, updated, toggled, and removed in Settings › Plug-ins.
+- **Optional MCP server:** Connect external AI assistants directly to your local decks when enabled in Settings.
+
+> **Not yet supported:** filtered decks, preview mode, and the load balancer.
+
+---
+
+## Download
+
+Prebuilt packages for macOS, Windows, and Linux are available on the [GitHub Releases](https://github.com/BrainSpace-app/BrainSpace/releases) page:
+
+| Platform | Packages |
+| --- | --- |
+| **macOS** | `.dmg` (Apple Silicon & Intel) |
+| **Windows** | Installer (`-Setup.zip`) or portable `.zip` |
+| **Linux** | `.deb` (Debian/Ubuntu) and `.AppImage` |
+
+---
 
 ## Plug-ins
 
-Plug-ins are installed from the plug-in manager (Settings › Plug-ins) from a `.bsplugin` file or a folder; the manager
-shows what a plug-in says it does and asks for confirmation before anything is installed or run. A plug-in's script
-runs in its own process, its settings and files are in their own folder, and every time a plug-in loads it is checked,
-so a plug-in that crashes, hangs or breaks studying, cards, the deck list, import/export or the database is turned off
-with a note saying which one and why. This is not a sandbox: a plug-in is a program that can do anything the user can
-do, the checks do not find harmful plug-ins, and plug-ins should only be installed from people you trust. See
-[docs/plugins.md](docs/plugins.md) for how they work and how to write one, [docs/help/plugins.md](docs/help/plugins.md)
-for using them, and [specs/plugins.md](specs/plugins.md) for the contract.
+Plug-ins are installed from **Settings › Plug-ins** using a `.bsplugin` file or a folder. Before installing or running anything, the manager displays what the plug-in declares it does and asks for confirmation.
+
+Each plug-in runs in its own process with its own settings and data folder, and is checked every time it loads. If a plug-in crashes, hangs, or breaks studying, cards, the deck list, import/export, or the database, it is automatically disabled with a notice explaining which plug-in failed and why.
+
+> [!NOTE]
+> Plug-in load checks protect stability, **not security**. A plug-in is a program that can do anything you can do on your computer — install plug-ins only from people you trust.
+
+Documentation: [Writing plug-ins](docs/plugins.md) · [Using plug-ins](docs/help/plugins.md) · [Plug-in contract](specs/plugins.md)
+
+### Repository Plug-ins
+
+These optional plug-ins live in this repository (and are not bundled into the core app):
+
+| Plug-in | Path | Description |
+| --- | --- | --- |
+| **Dialog mode** | [`plugins/dialog`](plugins/dialog/README.md) | Voice quizzes on macOS using an OpenAI model and macOS speech recognition |
+| **Meaning** | [`plugins/embeddings`](plugins/embeddings/README.md) | Compares cards by semantic meaning in the card graph |
+
+Build all repository plug-ins into `build/plugins/<id>.bsplugin`:
 
 ```sh
-pnpm plugins:build   # build/plugins/<id>.bsplugin for each plug-in in plugins/
+pnpm plugins:build
 ```
 
-- **Dialog mode** (`plugins/dialog`): studies by voice with an OpenAI model and macOS speech recognition.
-- **Meaning** (`plugins/embeddings`): compares cards by meaning in the card graph.
-
-See the [usage guide](docs/usage.md) and each plug-in's README.
+---
 
 ## Development
 
-Requires Node 24 and pnpm (version pinned in `package.json`). macOS also needs the Xcode command line tools.
+### Prerequisites
+
+- **Node.js 24**
+- **pnpm** (version pinned in `package.json`; run `corepack enable` to use it automatically)
+- **macOS:** Xcode Command Line Tools (for native helpers in `native/`)
+
+### Commands
 
 ```sh
-pnpm install
-pnpm dev
-pnpm typecheck
-pnpm test
-pnpm lint
+pnpm install      # install dependencies
+pnpm dev          # start the app in development mode
+pnpm typecheck    # run TypeScript checks
+pnpm test         # run the Vitest test suite
+pnpm lint         # run ESLint
 ```
 
-Development data lives in `data/`; `BRAINSPACE_DATA_DIR` overrides the data directory.
-Database backups exclude card images: copy the media folder separately.
+### Data & Backups
 
-- [Contributing](CONTRIBUTING.md)
-- [Builds, packaging, CI and source layout](docs/development.md)
+- Development data is stored in `data/`; set `BRAINSPACE_DATA_DIR` to override the data directory.
+- Database backups exclude card images — copy the media folder separately when backing up manually.
+
+### Further Reading
+
+- [Usage guide](docs/usage.md)
+- [Contributing guidelines](CONTRIBUTING.md)
+- [Builds, packaging, CI, and source layout](docs/development.md)
+
+---
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE): the scheduler is ported from Anki, which is AGPL-licensed.
-`src/shared/scheduler/fsrs.ts` is ported from [fsrs-rs](https://github.com/open-spaced-repetition/fsrs-rs)
-(BSD-3-Clause, Copyright (c) 2023, Open Spaced Repetition).
+[AGPL-3.0-or-later](LICENSE) — the scheduler is ported from Anki, which is AGPL-licensed.
+
+`src/shared/scheduler/fsrs.ts` is ported from [fsrs-rs](https://github.com/open-spaced-repetition/fsrs-rs) (BSD-3-Clause, Copyright (c) 2023, Open Spaced Repetition).
