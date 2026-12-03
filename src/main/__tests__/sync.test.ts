@@ -413,6 +413,25 @@ describe('sync in the app', () => {
     expect(fronts(b)).toEqual(['one', 'two'])
   })
 
+  it('takes over the keys kept without a keychain from when there was one target only, and unlocks with them offline', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    await a.sync.stop()
+    const { device: id, cloud: place } = a.service.settings()[SYNC_SETTING] as { device: string; cloud: { lastSync: number; local: { keys: string } } }
+    a.service.setSetting(SYNC_SETTING, { device: id, target: folder(), vault: null, lastSync: place.lastSync, encrypted: true, local: { keys: place.local.keys } })
+    const away = `${cloud}-away`
+    renameSync(cloud, away)
+    writeFileSync(cloud, 'not a folder any more')
+
+    const again = device('a')
+    expect(again.sync.status().cloud.locked).toEqual({ syncPassword: true, webdavPassword: false })
+    expect((await again.sync.unlock('cloud', { password: 'correct horse battery', webdavPassword: null })).cloud).toMatchObject({ locked: null })
+    rmSync(cloud)
+    renameSync(away, cloud)
+    expect((await again.sync.now()).cloud.error).toBeNull()
+  })
+
   it('shows an error instead of failing when the saved WebDAV address is not valid', async () => {
     const a = device('a')
     const webdav = { kind: 'webdav' as const, url: '', user: 'ada', password: 'webdav secret' }

@@ -61,7 +61,7 @@ interface StoredPlace {
    * so that the sync password opens them after a start. Nothing in it can be read without it. A WebDAV password is not
    * kept at all then.
    */
-  local?: { keys: string; secrets: string } | null
+  local?: { keys: string; secrets?: string } | null
 }
 
 interface Stored {
@@ -260,7 +260,9 @@ export class SyncController {
     // settings from when there was one target only
     const before = stored?.target
     if (before) {
-      this.config[syncPlaceOf(before)] = { target: before, vault: stored.vault ?? null, tokens: stored.tokens ?? null, lastSync: stored.lastSync ?? null, encrypted: stored.encrypted }
+      // the keys.json kept without a keychain, so the sync password still opens the vault while the target is away
+      const local = stored.local?.keys ? { local: { keys: stored.local.keys } } : {}
+      this.config[syncPlaceOf(before)] = { target: before, vault: stored.vault ?? null, tokens: stored.tokens ?? null, lastSync: stored.lastSync ?? null, encrypted: stored.encrypted, ...local }
     }
     this.keychain = stored?.keychain === true && !!deps.secrets
     this.secretsRead = !this.keychain
@@ -398,7 +400,7 @@ export class SyncController {
       const { key, fromTarget } = await this.openVault(stored, target, input.password)
       vault = base64(key)
       // sealed with the vault key, which a new sync password keeps
-      const opened = stored.local && (await openWithVault(key, stored.local.secrets))
+      const opened = stored.local?.secrets ? await openWithVault(key, stored.local.secrets) : null
       const kept = opened ? (JSON.parse(opened) as { tokens: Tokens | null }) : null
       tokens ??= kept?.tokens ?? null
       renewKept = fromTarget
