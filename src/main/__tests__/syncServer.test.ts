@@ -180,6 +180,41 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     expect(fronts(onCloud, 'History')).not.toContain('server only now')
   }, 90_000)
 
+  it('keeps only the newest sign-in when an older one finishes after it started', async () => {
+    const store = new Store(join(dir, 'overlap.db'))
+    const service = new Service(store)
+    let release = (): void => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let exchanges = 0
+    const users = ['eve', 'zoe']
+    const sync: SyncController = new SyncController({
+      store,
+      service,
+      media: new MediaStore(join(dir, 'overlap-media')),
+      backupDir: join(dir, 'overlap-backups'),
+      emit: () => {},
+      changed: () => {},
+      // the first sign-in's code exchange is held until the second sign-in is done
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).endsWith('/token') && exchanges++ === 0) await held
+        return fetch(input, init)
+      }) as typeof fetch,
+      openExternal: (page) => {
+        const user = users.shift()!
+        void fillInSignIn(page, user, `password of ${user}`).then((back) => fetch(back))
+      }
+    })
+    open.push({ store, service, sync, statuses: [] })
+    const first = sync.signIn(server.url, 'browser')
+    const firstDone = first.then(() => 'finished', (e: Error) => e.message)
+    while (exchanges === 0) await new Promise((resolve) => setTimeout(resolve, 20))
+    const second = await sync.signIn(server.url, 'browser')
+    expect(second.target).toMatchObject({ user: 'zoe' })
+    release()
+    expect(await firstDone).toMatch(/cancelled/)
+    expect((sync as unknown as { signedIn: { user: string } }).signedIn.user).toBe('zoe')
+  })
+
   it('signs out everywhere on the server and ends the sync with it here', async () => {
     const a = device('o-ada', 'ada')
     await a.sync.connect({ target: (await a.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })

@@ -241,8 +241,8 @@ export class SyncController {
   private timer: ReturnType<typeof setInterval> | null = null
   private running: Promise<void> | null = null
   private lastActive = 0
-  /** A sign-in to a server that is under way, and how to give it up. */
-  private cancelSignIn: (() => void) | null = null
+  /** The sign-in to a server that is under way; a newer one, or cancelling, gives it up. */
+  private signInAttempt: { cancel: () => void; cancelled: boolean } | null = null
   /** Who signed in to which server, until `connect` uses it. */
   private signedIn: { url: string; user: string; tokens: Tokens } | null = null
   /** Whether the secrets are kept in the keychain; false also while that is not known yet. */
@@ -582,7 +582,12 @@ export class SyncController {
    * data already, which `connect` opens with the sync password.
    */
   async signIn(address: string, how: 'window' | 'browser'): Promise<SyncInspect> {
-    this.cancelSignIn?.()
+    this.signInAttempt?.cancel()
+    const attempt = { cancel: () => void (attempt.cancelled = true), cancelled: false }
+    this.signInAttempt = attempt
+    const given = (): void => {
+      if (attempt.cancelled || this.signInAttempt !== attempt) throw new Error('Signing in was cancelled.')
+    }
     const { url } = await this.serverInfo(address)
     // the server sends the window back to this listener: only this computer can reach its address
     let answered: (code: string) => void = () => {}
@@ -605,29 +610,36 @@ export class SyncController {
       })
       const flow = await startSignIn(url, `http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`, this.deps.fetch, this.deps.deviceName?.(), this.config.hints?.[url])
       state = flow.state
+      given()
       const code = await new Promise<string>((resolve, reject) => {
         answered = resolve
         const timeout = setTimeout(() => reject(new Error('Signing in took too long. Try again.')), SIGN_IN_MS)
-        this.cancelSignIn = () => {
+        attempt.cancel = () => {
+          attempt.cancelled = true
           clearTimeout(timeout)
           reject(new Error('Signing in was cancelled.'))
         }
-        if (how === 'window' && this.deps.openLogin) close = this.deps.openLogin(flow.page, () => this.cancelSignIn?.())
+        if (how === 'window' && this.deps.openLogin) close = this.deps.openLogin(flow.page, () => attempt.cancel())
         else if (this.deps.openExternal) this.deps.openExternal(flow.page)
         else reject(new Error('This device cannot show the sign-in page.'))
       })
+      // given up, or replaced by a newer sign-in, while the code is exchanged: its result is not used
+      attempt.cancel = () => void (attempt.cancelled = true)
       const tokens = await flow.finish(code)
+      given()
       const client = this.client(url, tokens)
       const me = await account(client)
+      const exists = (await serverVault(client).read()) !== null
+      given()
       // the account's email, to name it when signing in to this server again
       if (me.email) {
         this.config.hints = { ...this.config.hints, [url]: me.email }
         this.writeSettings()
       }
       this.signedIn = { url, user: me.name, tokens }
-      return { target: { kind: 'server', url, user: me.name }, exists: (await serverVault(client).read()) !== null, encrypted: true }
+      return { target: { kind: 'server', url, user: me.name }, exists, encrypted: true }
     } finally {
-      this.cancelSignIn = null
+      if (this.signInAttempt === attempt) this.signInAttempt = null
       close?.()
       listener.close()
     }
@@ -635,7 +647,7 @@ export class SyncController {
 
   /** Gives up a sign-in that is under way. */
   stopSignIn(): void {
-    this.cancelSignIn?.()
+    this.signInAttempt?.cancel()
   }
 
   // --- connecting ---
@@ -1275,7 +1287,7 @@ export class SyncController {
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
-    this.cancelSignIn?.()
+    this.signInAttempt?.cancel()
     await this.running
     this.note()
     for (const place of SYNC_PLACES) this.close(place)
