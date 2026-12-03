@@ -7,6 +7,7 @@ import { Store } from '../db'
 import { MediaStore } from '../media'
 import { registerDataTools, type DataAccess } from '../mcpData'
 import { Service } from '../service'
+import type { SyncPlaceStatus } from '../../shared/sync'
 
 type Handler = (args: Record<string, unknown>) => Promise<{ structuredContent?: Record<string, unknown> }> | { structuredContent?: Record<string, unknown> }
 
@@ -27,6 +28,8 @@ const register = (files = true): Record<string, Handler> => {
 const call = async (name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
   (await tools[name](args)).structuredContent ?? {}
 
+const offPlace: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false }
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-mcp-data-'))
   store = new Store(join(dir, 'test.db'))
@@ -35,8 +38,8 @@ beforeEach(() => {
   reported = []
   data = { backup: vi.fn((path: string) => Promise.resolve(void writeFileSync(path, 'db'))), importAnki: vi.fn(() => Promise.resolve({ added: 3, updated: 0, duplicates: 0, skipped: 0, decksCreated: 1 })), appVersion: () => Promise.resolve('1.0.0'),
     sync: {
-      status: () => ({ target: { kind: 'webdav', url: 'https://dav.example/x', user: 'me' }, encrypted: true, state: 'idle', lastSync: Date.UTC(2026, 10, 27, 9, 0), error: null, pending: true, unreadable: 0, skipped: [], locked: null, asksAfterStart: false }),
-      now: vi.fn(() => Promise.resolve({ target: null, encrypted: false, state: 'idle', lastSync: 1, error: null, pending: false, unreadable: 0, skipped: [], locked: null, asksAfterStart: false } as never))
+      status: () => ({ cloud: { target: { kind: 'webdav', url: 'https://dav.example/x', user: 'me' }, encrypted: true, state: 'idle', lastSync: Date.UTC(2026, 10, 27, 9, 0), error: null, pending: true, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false }, server: offPlace }),
+      now: vi.fn(() => Promise.resolve({ cloud: { ...offPlace, state: 'idle' as const, lastSync: 1 }, server: offPlace }))
     },
     plugins: {
       list: () => [{ id: 'study-assistant', name: 'Study assistant', version: '1.0.0', author: 'x', description: 'Chats', extends: ['panel'], permissions: ['mcp'], enabled: switched, status: 'ready', check: null, runtimeErrors: [], mcpTools: [], importFormats: [], exportFormats: [], hasUi: true, hasBackend: true } as never],
@@ -93,9 +96,12 @@ it('hands Anki packages and backups to the app, and refuses other files', async 
 })
 
 it('says how syncing is, syncs on request, and lists and switches plug-ins', async () => {
-  expect(await call('get_sync_status')).toMatchObject({ state: 'idle', encrypted: true, changes_waiting: true, last_sync: '2026-11-27T09:00:00.000Z', target: { kind: 'webdav', user: 'me' } })
+  expect(await call('get_sync_status')).toMatchObject({
+    cloud: { state: 'idle', encrypted: true, changes_waiting: true, last_sync: '2026-11-27T09:00:00.000Z', target: { kind: 'webdav', user: 'me' } },
+    server: { state: 'off', target: null }
+  })
   expect(JSON.stringify(await call('get_sync_status'))).not.toContain('"password"')
-  expect(await call('sync_now')).toMatchObject({ state: 'idle' })
+  expect(await call('sync_now')).toMatchObject({ cloud: { state: 'idle' }, server: { state: 'off' } })
   expect(await call('list_plugins')).toEqual({ items: [expect.objectContaining({ id: 'study-assistant', enabled: true, permissions: ['mcp'] })] })
   expect(await call('set_plugin_enabled', { plugin_id: 'study-assistant', enabled: false })).toMatchObject({ enabled: false })
   await expect(call('set_plugin_enabled', { plugin_id: 'ghost', enabled: true })).rejects.toThrow('no plug-in')
