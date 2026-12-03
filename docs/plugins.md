@@ -5,7 +5,7 @@ see the in-app help ([docs/help/plugins.md](help/plugins.md)). The contract betw
 is in [specs/plugins.md](../specs/plugins.md); the main-process internals are listed in
 [development.md](development.md#plug-ins).
 
-Plug-ins in this repository: `plugins/dialog` (the dialog mode, a voice quiz with OpenAI) and `plugins/embeddings`
+Plug-ins in this repository: `plugins/dialog` (the dialog mode, a voice quiz with OpenAI), `plugins/study-time` (the time spent answering, saved and shown per space) and `plugins/embeddings`
 ("Meaning", card similarity by embeddings in the card graph, which still uses an older protocol, see
 [The older protocol](#the-older-protocol-of-pluginsembeddings)). They are not part of the app: build and install them
 as described below.

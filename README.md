@@ -42,6 +42,7 @@ pnpm plugins:build   # build/plugins/<id>.bsplugin for each plug-in in plugins/
 
 - **Dialog mode** (`plugins/dialog`): studies by voice with an OpenAI model and macOS speech recognition.
 - **Meaning** (`plugins/embeddings`): compares cards by meaning in the card graph.
+- **Study time** (`plugins/study-time`): keeps the time you spend answering cards and shows it in the Statistics of every space.
 
 See the [usage guide](docs/usage.md) and each plug-in's README.
 

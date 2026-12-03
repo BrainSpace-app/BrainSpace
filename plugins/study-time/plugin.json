@@ -1,0 +1,14 @@
+{
+  "id": "study-time",
+  "name": "Study time",
+  "version": "1.0.0",
+  "author": "BrainSpace",
+  "description": "Keeps the time you spend answering cards, and shows it in the Statistics of every space. Can save the times as a note.",
+  "api": 1,
+  "main": "main.mjs",
+  "ui": "ui.js",
+  "styles": "ui.css",
+  "extends": ["stats.block"],
+  "statsBlocks": [{ "id": "time", "title": "Study time" }],
+  "permissions": ["files"]
+}
