@@ -1,0 +1,39 @@
+.block {
+  display: grid;
+  gap: 0.8rem;
+  justify-items: start;
+}
+
+.numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.6rem;
+  margin: 0;
+}
+
+.numbers dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.numbers dd {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.25rem;
+  width: 100%;
+  height: 4rem;
+}
+
+.bar {
+  flex: 1;
+  min-height: 2px;
+  border-radius: 0.2rem 0.2rem 0 0;
+  background: var(--accent);
+}
