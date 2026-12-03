@@ -10,7 +10,7 @@ import { MediaStore } from '../../main/media'
 import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
 import { SyncEngine, unwrapUpdate, wrapUpdate } from '../engine'
-import { SnapshotConflict } from '../server'
+import { SnapshotConflict, WriteLimited } from '../server'
 import { MemoryTransport, sha256, type SyncMedia } from '../transport'
 
 const MIN = 60_000
@@ -821,6 +821,34 @@ describe('what cannot be used', () => {
     t.events.length = 0
     await b.engine.sync(t)
     expect(t.events.filter((e) => e.startsWith('snapshot') || e.startsWith('refused'))).toEqual([])
+  })
+})
+
+/** A target that refuses writes (429) while `limited`, and accepts `accept` more pushes before that. */
+class Limiting extends MemoryTransport {
+  limited = false
+  accept = Infinity
+  pushed = 0
+  override push(doc: string, update: Uint8Array): Promise<void> {
+    if (this.limited || this.accept <= 0) return Promise.reject(new WriteLimited(60))
+    this.accept--
+    this.pushed++
+    return super.push(doc, update)
+  }
+}
+
+describe('write limits', () => {
+  it('forgets the write limits of a target that is dropped', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: a.service.createDeck('Limited').id, front: 'one', back: '1', tags: '' })
+    const old = new Limiting()
+    old.limited = true
+    await a.engine.sync(old, 'server')
+    a.engine.drop('server')
+    const replacement = new Limiting()
+    await a.engine.sync(replacement, 'server')
+    expect(replacement.pushed).toBeGreaterThan(0)
+    expect(a.engine.hasWork([{ target: 'server' }])).toBe(false)
   })
 })
 

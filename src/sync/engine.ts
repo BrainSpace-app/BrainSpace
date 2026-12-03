@@ -1242,6 +1242,7 @@ export class SyncEngine {
   drop(target: string = DEFAULT_TARGET): void {
     this.rows.transaction(() => this.rows.dropTarget(target))
     for (const key of this.uploaded) if (key.startsWith(`${target}/`)) this.uploaded.delete(key)
+    for (const key of this.limitedUntil.keys()) if (key.startsWith(`${target}/`)) this.limitedUntil.delete(key)
   }
 
   /** Gives a target another name, keeping what is known about it. */

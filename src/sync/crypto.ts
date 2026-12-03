@@ -251,7 +251,7 @@ export async function fingerprintWords(publicKey: string): Promise<string> {
   let bits = ''
   for (let i = 0; i < 16; i++) bits += hash[i].toString(2).padStart(8, '0')
   const words: string[] = []
-  // 11 bits per word, as in a sync password: the first 128 bits of the hash, eleven words
+  // 11 bits per word, as in a sync password: eleven words, the first 121 bits of the hash
   for (let i = 0; i + 11 <= bits.length; i += 11) words.push(wordlist[parseInt(bits.slice(i, i + 11), 2)])
   return words.join(' ')
 }
