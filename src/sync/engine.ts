@@ -611,14 +611,17 @@ export class SyncEngine {
 
   /**
    * Records the versions of cards an update changed, with who changed them. An update from a target that carries
-   * no versions (from before they were noted) is recorded here; one that carries them skips, they match.
+   * no versions (from before they were noted) is recorded here; one that carries them skips, they match. A card this
+   * device also changed offline is left out: what merged is neither author's version, and the update carries the
+   * incoming author's own.
    */
   private noteVersions(docId: string, events: readonly Y.YEvent<Y.AbstractType<unknown>>[]): void {
     const author = unwrapUpdate(this.incoming ?? new Uint8Array(0)).author
     if (!author) return
+    const pending = this.rows.unsent(docId)
     for (const event of events) {
       const uids = event.path.length ? [String(event.path[0])] : [...event.keys.keys()].map(String)
-      for (const uid of uids) this.noteVersion(docId, uid, author)
+      for (const uid of uids) if (!pending.has(uid)) this.noteVersion(docId, uid, author)
     }
   }
 
@@ -734,6 +737,8 @@ export class SyncEngine {
     for (const root of tree.roots()) this.ensure(deckDocId(root.uid))
     const of = (kind: DirtyKind): string[] => dirty.filter((d) => d.kind === kind).map((d) => d.uid)
 
+    // the cards changed here, to mark as unsent once their document's update is logged
+    const unsent: [string, string][] = []
     this.transact(LOCAL, () => {
       const listed = this.user.getMap('docs')
       for (const root of tree.roots()) if (!listed.has(deckDocId(root.uid))) listed.set(deckDocId(root.uid), 1)
@@ -796,7 +801,7 @@ export class SyncEngine {
         this.noteVersion(target, uid, this.author)
         // a change made here clears a conflict marker: this edit answers it
         this.docs.get(target)?.doc.getMap('conflicts').delete(uid)
-        this.rows.noteUnsent(target, uid)
+        unsent.push([target, uid])
       }
 
       const reviews = this.user.getMap('reviews')
@@ -826,6 +831,8 @@ export class SyncEngine {
         }
       }
     })
+    // each document's update was logged when its transaction ended: the marks get that entry's id
+    for (const [docId, uid] of unsent) this.rows.noteUnsent(docId, uid, this.docs.get(docId)?.lastLog ?? 0)
   }
 
   // --- from the documents into the database ---
@@ -1115,8 +1122,15 @@ export class SyncEngine {
             // a document that comes from the target: only what is added to it here is sent there
             if (!known) this.rows.setSent(target, p.id, 0)
             else if (!cursors.get(p.id)) theirs.set(p.id, p.updates)
-            p.updates.forEach((update, i) => this.integrate(loaded.doc, update, p.sources?.[i] ?? `an update of ${p.id}`))
-            if (p.cursor !== (cursors.get(p.id) ?? null)) this.rows.setCursor(target, p.id, p.cursor)
+            let applied = true
+            for (let i = 0; i < p.updates.length; i++) {
+              if (!this.integrate(loaded.doc, p.updates[i], p.sources?.[i] ?? `an update of ${p.id}`)) {
+                // the cursor stays before an update that did not apply, so it is tried again with the next sync
+                applied = false
+                break
+              }
+            }
+            if (applied && p.cursor !== (cursors.get(p.id) ?? null)) this.rows.setCursor(target, p.id, p.cursor)
           }
         } finally {
           this.from = null
@@ -1150,16 +1164,19 @@ export class SyncEngine {
             pushed++
           }
           this.rows.setSent(target, docId, lastId)
-          this.rows.clearUnsent(docId)
+          // an edit made while the push waited has a later log entry: its mark stays
+          this.rows.clearUnsent(docId, lastId)
           continue
         }
         // each batch goes as one update, with the author of the changes in it; the target has it once it took it,
         // so a refusal of a later batch does not send this one again
+        let sentUpTo = 0
         for (const batch of mergeEnvelopes(pending.updates)) {
           await transport.push(docId, batch.data)
           this.rows.setSent(target, docId, batch.lastId)
+          sentUpTo = batch.lastId
         }
-        this.rows.clearUnsent(docId)
+        this.rows.clearUnsent(docId, sentUpTo)
         pushed += pending.updates.length
       } catch (e) {
         if (e instanceof WriteLimited) {
@@ -1182,7 +1199,12 @@ export class SyncEngine {
         // the snapshot would replace updates this device has not read: read them all, then replace them all by one
         const all = await transport.pull(loaded.id, null)
         recovered = this.recover(loaded, all, target, cursors.get(loaded.id) ?? null) || recovered
-        await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(this.docs.get(loaded.id)?.doc ?? loaded.doc))
+        try {
+          await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(this.docs.get(loaded.id)?.doc ?? loaded.doc))
+        } catch (e2) {
+          // what was read is committed already and is reported below; the snapshot is tried again with the next sync
+          if (!recovered) throw e2
+        }
       }
     }
     this.compact(false)
@@ -1199,12 +1221,18 @@ export class SyncEngine {
       this.rows.transaction(() => {
         this.changed = noChanges()
         this.from = target
+        let applied = true
         try {
-          all.updates.forEach((update, i) => this.integrate(loaded.doc, update, all.sources?.[i] ?? `an update of ${loaded.id}`))
+          for (let i = 0; i < all.updates.length; i++) {
+            if (!this.integrate(loaded.doc, all.updates[i], all.sources?.[i] ?? `an update of ${loaded.id}`)) {
+              applied = false
+              break
+            }
+          }
         } finally {
           this.from = null
         }
-        if (all.cursor !== cursor) this.rows.setCursor(target, loaded.id, all.cursor)
+        if (applied && all.cursor !== cursor) this.rows.setCursor(target, loaded.id, all.cursor)
         const any = this.rows.applying(() => this.apply(this.changed))
         this.write(this.rows.takeDirty())
         return any
@@ -1237,12 +1265,14 @@ export class SyncEngine {
     }
   }
 
-  /** Merges an update from the target; one that Yjs cannot read is set aside, it would fail every time. */
-  private integrate(doc: Y.Doc, logged: Uint8Array, source: string): void {
+  /** Merges an update from the target; whether it applied. One that Yjs cannot read is set aside, it would fail every time. */
+  private integrate(doc: Y.Doc, logged: Uint8Array, source: string): boolean {
     try {
       this.applyLogged(doc, logged)
+      return true
     } catch (e) {
       this.setAside.add(`${source}: ${e instanceof Error ? e.message : String(e)}`)
+      return false
     }
   }
 

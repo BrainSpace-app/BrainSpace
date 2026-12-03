@@ -375,9 +375,11 @@ export class SyncRows {
     return out
   }
 
-  /** Notes a card changed here that no target has yet. */
-  noteUnsent(docId: string, cardUid: string): void {
-    this.db.prepare(`INSERT OR IGNORE INTO sync_unsent (doc_id, card_uid) VALUES (?, ?)`).run(docId, cardUid)
+  /** Notes a card changed here that no target has yet, with the log entry the change went into. */
+  noteUnsent(docId: string, cardUid: string, logId: number): void {
+    this.db
+      .prepare(`INSERT INTO sync_unsent (doc_id, card_uid, log_id) VALUES (?, ?, ?) ON CONFLICT (doc_id, card_uid) DO UPDATE SET log_id = MAX(log_id, excluded.log_id)`)
+      .run(docId, cardUid, logId)
   }
 
   /** The cards of the document changed here that no target has yet. */
@@ -385,9 +387,9 @@ export class SyncRows {
     return new Set((this.db.prepare(`SELECT card_uid FROM sync_unsent WHERE doc_id = ?`).all(docId) as { card_uid: string }[]).map((r) => r.card_uid))
   }
 
-  /** A target has got the document's changes. */
-  clearUnsent(docId: string): void {
-    this.db.prepare(`DELETE FROM sync_unsent WHERE doc_id = ?`).run(docId)
+  /** A target has got the document's changes up to the log entry `upTo`; marks of later local edits stay. */
+  clearUnsent(docId: string, upTo: number): void {
+    this.db.prepare(`DELETE FROM sync_unsent WHERE doc_id = ? AND log_id <= ?`).run(docId, upTo)
   }
 
   /** The target lost the document, or never had it: it is read from the start again, and gets all of it. */
