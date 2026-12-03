@@ -92,6 +92,7 @@ async function rawEvents(client: ServerClient): Promise<{ until(text: string): P
   closers.push(() => stop.abort())
   const ticket = (await client.json<{ ticket: string }>('POST', '/events/ticket'))!.ticket
   const response = await client.call('GET', `/events?ticket=${encodeURIComponent(ticket)}`, { signal: stop.signal, noAuth: true })
+  if (!response.ok) throw new Error(`The event stream answered ${response.status} instead of streaming.`)
   const reader = response.body!.getReader()
   const decoder = new TextDecoder()
   let text = ''
@@ -416,7 +417,7 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     expect(await verifySignature(pair.publicKey, message, signature)).toBe(true)
     expect(await verifySignature(pair.publicKey, `${message}x`, signature)).toBe(false)
     const record = { publicKey: bobUser.publicKey, keyVersion: bobUser.keyVersion ?? 0, signature }
-    await writeVerified(ada.vaultStore, ada.vault, { bob: record })
+    await writeVerified(ada.vaultStore, ada.vault, (records) => ({ ...records, bob: record }))
     expect(await readVerified(ada.vaultStore, ada.vault)).toEqual({ bob: record })
 
     // the server holds the record only encrypted, and another device of the owner reads it
@@ -525,9 +526,10 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await settle(a, b)
     const events = listen(b.transport)
     await events.open
+    const arrived = events.next('doc')
     a.service.addCard({ deckId: a.service.decks()[0].id, front: 'live', back: 'x', tags: '' })
     await a.sync()
-    await events.next('doc')
+    await arrived
     await b.sync()
     expect(fronts(b)).toContain('live')
   })
@@ -731,8 +733,9 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     const events = listen(ada.transport)
     await events.open
     // the sender and the document are the server's, whatever the member puts inside
+    const arrived = events.next('presence')
     await bob.transport.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ card: cardUid, from: 'eve', doc: 'd-other' })))
-    const event = JSON.parse(await events.next('presence')) as { doc: string; from: string; card: string }
+    const event = JSON.parse(await arrived) as { doc: string; from: string; card: string }
     expect(event).toEqual({ doc, from: 'bob', card: cardUid })
 
     // eve, not a member, gets nothing, not even the ciphertext: the server passes presence only to the document's
