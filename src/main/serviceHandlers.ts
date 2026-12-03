@@ -100,7 +100,7 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
     return token
   })
   handle('cards:print', (deckId: number) => service.printCards(deckId))
-  handle('cards:search', (query: string, deckId: number | null, limit?: number) => service.searchCards(query, deckId, limit))
+  handle('cards:search', (query: string, deckId: number | readonly number[] | null, limit?: number) => service.searchCards(query, deckId, limit))
   handle('cards:get', (id: number) => service.getCard(id))
   handle('cards:intervals', (id: number) => service.cardIntervals(id))
   handle('cards:strengths', (scope: GraphScope) => service.cardStrengths(graphScope(scope)))

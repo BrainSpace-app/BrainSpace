@@ -458,7 +458,7 @@ export interface BrainSpaceApi {
   /** `relocated`: cards that could not go back to their deck, because it was deleted meanwhile; they stay or go elsewhere. */
   undoChange(token: number): Promise<{ relocated: number }>
   /** The newest matches first; `limit` defaults to 200. */
-  searchCards(query: string, deckId: number | null, limit?: number): Promise<CardRecord[]>
+  searchCards(query: string, deckId: number | readonly number[] | null, limit?: number): Promise<CardRecord[]>
   /** Every card of the deck and its subdecks, oldest first. */
   printCards(deckId: number): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */

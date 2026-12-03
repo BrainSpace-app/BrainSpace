@@ -39,7 +39,7 @@ export function CardList({
   notify
 }: {
   decks: DeckInfo[]
-  deckId: number | null
+  deckId: number | readonly number[] | null
   query: string
   /** Changes whenever cards may have changed elsewhere. */
   version: number
@@ -349,7 +349,7 @@ export function CardList({
       {sharing && (
         <ExportDeckFileDialog
           // the file's deck: the one open, or on "All decks" the first card's
-          deck={decks.find((d) => d.id === (deckId ?? cards.find((c) => c.id === sharing[0])?.deckId))!}
+          deck={decks.find((d) => d.id === (typeof deckId === 'number' ? deckId : cards.find((c) => c.id === sharing[0])?.deckId))!}
           cardIds={sharing}
           notify={notify}
           onClose={() => setSharing(null)}

@@ -36,6 +36,8 @@ export type SpaceModuleKind =
   | { kind: 'study' }
   | { kind: 'forget' }
   | { kind: 'heatmap' }
+  /** The bookmarked cards of the decks in the space. */
+  | { kind: 'bookmarks' }
   | { kind: 'plugin'; pluginId: string; blockId: string }
 
 /** A module: what it shows, how many of the four columns it spans, and whether it is folded. */
@@ -83,6 +85,7 @@ const WIDTHS: Record<SpaceModuleKind['kind'], number> = {
   study: 1,
   forget: 1,
   heatmap: 4,
+  bookmarks: 4,
   plugin: 2
 }
 
@@ -137,6 +140,7 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
     case 'study':
     case 'forget':
     case 'heatmap':
+    case 'bookmarks':
       return { kind: r.kind }
     // a plug-in's block stays while its plug-in is off, to come back with it
     case 'plugin':
