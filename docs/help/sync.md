@@ -1,0 +1,61 @@
+# Sync and sharing
+
+Sync keeps your decks, cards, images, learning progress, bookmarks and review history the same on all your devices.
+It is off until you set it up in **Settings › Sync**. BrainSpace works as before while a sync target cannot be
+reached; changes wait and are sent later.
+
+## Where to sync
+
+- **Sync** (cloud storage): a folder that iCloud Drive, Dropbox, OneDrive, Syncthing or the Nextcloud client keeps in
+  sync, a WebDAV server, or a storage a plug-in offers. Choose the same place on every device.
+- **Sync server**: a BrainSpace sync server that you or someone you know runs. Enter its address, click **Check**,
+  then **Sign in…**: the server's page opens in your browser.
+
+You can use both at once. A device with both passes on what one brings to the other.
+
+**Not synced yet:** folders, spaces, notes, PDFs and the pages of spaces. A deck arrives on your other devices at the
+top level, outside its folder or space, and you can file it there again.
+
+## The sync password
+
+With a sync password, everything is encrypted on your device before it leaves it. A sync server always encrypts.
+When you set the password, BrainSpace shows a **recovery key** once: keep it somewhere safe. With both lost, nobody
+can read the synced data, but your devices keep theirs. Each further device asks for the password once.
+
+## Sharing a deck
+
+With a sync server, open a deck's **Share** dialog (the button on its page, its menu in the sidebar, or
+**File › Share Current Deck…**). Enter the other person's user name on the server, click **Find**, and choose
+**Can read** or **Can edit**. They get the deck with its cards and images, and every change after that. Everyone
+keeps their own learning progress.
+
+Folders and spaces cannot be shared: to share a course, share each of its decks. The other person gets each deck at
+the top level; the space's page, notes and PDFs stay with you.
+
+To give someone a copy without a server, export it as a file instead ([deck files](help:data#deck-files)).
+
+## Comparing keys
+
+The Share dialog shows the other person's key as eleven words, and the words they see for your key. Read them to
+each other by phone or in person: when they match, the server gave you the right person's key.
+
+- BrainSpace remembers the key and warns when the server later gives another one for that person.
+- As the owner, click **Verify** next to a member after comparing their words. If the server gives a different key at
+  that moment, Verify is refused. A verified member whose key changes later is marked in the list: compare the words
+  again before you share more.
+
+## Invitations
+
+With **Invite them first**, the other person gets nothing until they accept. They see the deck under
+**Settings › Sync server › Invitations**, with its name, and can **Accept**, **Decline** or **Block** you there.
+
+## Removing someone
+
+**Remove** stops what they receive and gives the deck a new key, so they cannot read what is added later. What they
+already fetched stays with them. A member can also **Leave** a deck; it then stays on their device as their own copy.
+
+## Who edited a card
+
+In a shared deck, the card view shows who is editing the card right now, who edited it last, and its **History**,
+from which you can restore an older version. The name comes from the editing member's app, so it tells you which
+app sent a change, but it is not proof of who made it.
