@@ -54,7 +54,7 @@ interface StoredPlace {
   encrypted?: boolean
   /** On a sync server: the public keys of the users this device shared with, by name, to notice when one changes. */
   pins?: Record<string, string>
-  /** On a sync server: the documents other users shared with this one; they are kept out of unencrypted cloud storage. */
+  /** From before `Stored.othersDocs`: taken over from there. */
   othersDocs?: string[]
   /**
    * Without a keychain: the target's keys.json as it was, and on a sync server the sign-in sealed with the vault key,
@@ -73,6 +73,11 @@ interface Stored {
   hints?: Record<string, string>
   /** Whether the places' secrets are in the system's keychain rather than in the settings. */
   keychain?: boolean
+  /**
+   * The decks other users shared with this one through a sync server; they are kept out of unencrypted cloud storage,
+   * also after the server is disconnected. A deck leaves the list only when the server says this user owns it.
+   */
+  othersDocs?: string[]
 }
 
 /** What of a place must not be readable from a copy of the database. */
@@ -261,7 +266,7 @@ export class SyncController {
   constructor(private readonly deps: SyncDeps) {
     this.clock = deps.clock ?? Date.now
     const stored = deps.service.settings()[SYNC_SETTING] as (Partial<Stored> & StoredBefore) | undefined
-    this.config = { device: stored?.device ?? crypto.randomUUID(), cloud: stored?.cloud ?? null, server: stored?.server ?? null, hints: stored?.hints ?? {} }
+    this.config = { device: stored?.device ?? crypto.randomUUID(), cloud: stored?.cloud ?? null, server: stored?.server ?? null, hints: stored?.hints ?? {}, othersDocs: stored?.othersDocs ?? stored?.server?.othersDocs ?? [] }
     // settings from when there was one target only
     const before = stored?.target
     if (before) {
@@ -319,7 +324,7 @@ export class SyncController {
   }
 
   /** Stores a change that leaves the secrets as they are, without touching the keychain or the target. */
-  private remember(place: SyncPlace, change: Pick<Partial<StoredPlace>, 'lastSync' | 'othersDocs'>): void {
+  private remember(place: SyncPlace, change: Pick<Partial<StoredPlace>, 'lastSync'>): void {
     const current = this.config[place]
     if (current) this.config = { ...this.config, [place]: { ...current, ...change } }
     this.writeSettings()
@@ -342,7 +347,7 @@ export class SyncController {
 
   private writeSettings(): void {
     const strip = (place: StoredPlace | null): StoredPlace | null => place && withoutSecrets(place)
-    this.deps.service.setSetting(SYNC_SETTING, { device: this.config.device, cloud: strip(this.config.cloud), server: strip(this.config.server), hints: this.config.hints, keychain: this.keychain })
+    this.deps.service.setSetting(SYNC_SETTING, { device: this.config.device, cloud: strip(this.config.cloud), server: strip(this.config.server), hints: this.config.hints, keychain: this.keychain, othersDocs: this.config.othersDocs })
   }
 
   private queueKeychain(write: () => Promise<void>): void {
@@ -760,7 +765,7 @@ export class SyncController {
       const files = this.files(target)
       const transport = new FileTransport(files, this.config.device, vault ? new EncryptedCodec(files, fromBase64(vault)) : plainCodec)
       // other people's decks stay off storage that the cloud provider can read
-      if (!vault) transport.canWrite = (doc) => !this.config.server?.othersDocs?.includes(doc)
+      if (!vault) transport.canWrite = (doc) => !this.config.othersDocs?.includes(doc)
       live.transport = transport
     }
     live.unwatch = live.transport.watch((kind, data) => {
@@ -826,7 +831,7 @@ export class SyncController {
       live.error = null
       live.failures = 0
       live.nextAt = 0
-      this.remember(place, { lastSync: this.clock(), ...(live.transport instanceof ServerTransport && { othersDocs: live.transport.othersDocs() }) })
+      this.remember(place, { lastSync: this.clock() })
       if (result.changed || result.pulled || result.pushed) this.lastActive = this.clock()
       return result.changed
     } catch (e) {
@@ -836,7 +841,18 @@ export class SyncController {
       return false
     } finally {
       live.syncing = false
+      // also when the sync failed after the server listed the documents: shared decks may be in the database already
+      if (live.transport instanceof ServerTransport && live.transport.listed) this.rememberShared(live.transport)
     }
+  }
+
+  /** Adds the decks shared with this user to the ones kept out of unencrypted cloud storage; drops those the user owns now. */
+  private rememberShared(transport: ServerTransport): void {
+    const owned = new Set(transport.ownDocs())
+    const next = [...new Set([...(this.config.othersDocs ?? []), ...transport.othersDocs()])].filter((doc) => !owned.has(doc)).sort()
+    if (JSON.stringify(next) === JSON.stringify(this.config.othersDocs ?? [])) return
+    this.config = { ...this.config, othersDocs: next }
+    this.writeSettings()
   }
 
   private async syncOnce(place: SyncPlace): Promise<SyncResult> {

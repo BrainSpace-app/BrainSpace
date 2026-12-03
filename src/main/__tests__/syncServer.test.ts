@@ -184,6 +184,14 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     expect(fronts(onServer, 'History')).toContain('server only now')
     await onCloud.sync.now()
     expect(fronts(onCloud, 'History')).not.toContain('server only now')
+
+    // without the server, bob's deck still stays out of the folder: also after it is connected again, and after an edit
+    await both.sync.disconnect('server')
+    await both.sync.connect({ target: cloud, password: null, unencrypted: true })
+    both.service.addCard({ deckId: both.service.decks().find((d) => d.path === 'From Bob')!.id, front: 'edited without the server', back: 'x', tags: '' })
+    await both.sync.now()
+    expect(readdirSync(join(cloud.path, 'docs'))).not.toContain(`d-${uid}`)
+    expect(fronts(both)).toContain('edited without the server')
   }, 90_000)
 
   it('keeps only the newest sign-in when an older one finishes after it started', async () => {

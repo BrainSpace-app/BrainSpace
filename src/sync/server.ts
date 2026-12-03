@@ -447,12 +447,25 @@ export class ServerTransport implements SyncTransport {
     const docs = (await this.client.json<{ id: string; role: string }[]>('GET', '/docs')) ?? []
     this.roles.clear()
     for (const doc of docs) this.roles.set(doc.id, doc.role)
+    this.wasListed = true
     return docs.map((d) => d.id)
   }
 
   /** Whether the user may change the document: not one that is shared with them for reading. */
   canWrite(doc: string): boolean {
     return this.roles.get(doc) !== 'read'
+  }
+
+  /** Whether the documents were listed in this session, so that their roles are known. */
+  get listed(): boolean {
+    return this.wasListed
+  }
+
+  private wasListed = false
+
+  /** The documents this user owns, as of the last sync. */
+  ownDocs(): string[] {
+    return [...this.roles].filter(([, role]) => role === 'owner').map(([doc]) => doc)
   }
 
   /** The documents other users shared with this one, as of the last sync. */
