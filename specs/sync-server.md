@@ -35,7 +35,8 @@ Server (`server/`, Go):
       minute. Without SMTP there is no reset link and no confirmation.
 - [ ] The server's pages look like the app, and stay so: colors (light and dark), type, controls and panels come
       from the app's own stylesheet (`src/renderer/src/theme.css`, which `styles.css` imports) and the logo from
-      `resources/icon.svg`. The server is built with copies (`pnpm server:assets`); its tests fail when a copy differs
+      `resources/icon.svg`. The server is built with copies (`scripts/update-assets.sh` in the server's repository
+      updates them); its tests fail when a copy differs
       from the app's file. The pages have no colors or control styles of their own, only their layout.
 - [ ] The app signs in as an OAuth 2.0 native app (authorization code with PKCE): the server shows its own sign-in
       page and redirects only to the user's own computer or the app's scheme. The app gets an access token (1 hour)
@@ -105,10 +106,11 @@ App, the server's newer functions (each a `features` entry at `/api/v1/info`):
       and the Yjs update in base64 in `x`; consecutive changes by the same author go as one update. An update without
       the magic is an older one without an author, and is read as it is.
 - [ ] The card viewer of a synced deck shows "Last edited by user@device · time" and a history of the card's versions
-      (front, back, tags, variants, who and when; up to 50, kept in the deck's document under `history`), each of
+      (front, back, tags, variants, who and when; up to 50, kept in the deck's document in a list per card,
+      `history/<card uid>`, so that versions two devices add offline are both kept), each of
       which can be restored as a new change. When offline edits of two authors to a card merge, the card is marked
       "changed by two people" (the document's `conflicts` map, naming both), until one of them edits it again.
-- [ ] Key verification: the share dialog and the member list show a member's key as eleven words (the first 128 bits
+- [ ] Key verification: the share dialog and the member list show a member's key as eleven words (the first 121 bits
       of the SHA-256 of the public key, 11 bits per word, BIP39 English words). The owner can mark a member as
       verified: the record (public key, keyVersion, and a signature over `brainspace-verify-v1\nname\nkey\nversion`
       with the owner's key pair) is stored in the vault, encrypted with the vault key, and is read by the owner's other
@@ -139,9 +141,22 @@ Review of #96 (app):
       The key agreement binds both public keys (BSK3).
 - [ ] A new sync password has at least 10 characters, with a hint and "Suggest one"; changing it says that the data's key stays.
 - [ ] Signing in uses the browser by default, the app's window is the second way.
-- [ ] Decks other users share are not written to an unencrypted folder or WebDAV target.
+- [ ] Decks other users share are not written to an unencrypted folder or WebDAV target, also after the server is
+      disconnected.
+- [ ] Verify marks only the key whose words the dialog showed, and refuses a key that differs from the pinned one.
+- [ ] Removing a member wraps the new key for every remaining member first; the other members' devices write with
+      the new key from their next sync.
+- [ ] Folders, spaces, notes and PDFs are not synced or shared yet, and the usage guide, the share dialog and the
+      help say so (#244, #245).
 
 General:
+
+- [ ] An empty deck syncs and can be shared, and arrives empty on the other devices.
+- [ ] A deck with many cards (e.g. 5,000) syncs and shares completely, including after the snapshot that replaces its
+      updates on the server.
+- [ ] Undoing an edit of a card in a synced or shared deck reaches the other devices like any other change.
+- [ ] The sync settings, the share dialog and the card history work and read well in the light and the dark theme.
+- [ ] `docs/help/sync.md` describes setting up sync, sharing, invitations, comparing keys and what is not synced.
 
 - [ ] Every dependency is under a permissive license (MIT, BSD, ISC, Apache-2.0, MPL-2.0); the server's CI job checks
       it, and the Docker image carries the license texts.
