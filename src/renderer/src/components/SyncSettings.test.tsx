@@ -146,6 +146,15 @@ describe('the Sync settings', () => {
     expect(button('Choose folder…')).toBeTruthy()
   })
 
+  it('keeps the address while a sign-in is under way', async () => {
+    api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: [], registrationMode: null }))
+    api.syncSignIn = vi.fn(() => new Promise(() => {}))
+    await type('https://sync.example.org', 'sync.example.org')
+    await click('Check')
+    await click('Sign in…')
+    expect(host.querySelector<HTMLInputElement>('input[placeholder="https://sync.example.org"]')!.disabled).toBe(true)
+  })
+
   it('shows both when cloud storage and a server are set up, and disconnects one of them', async () => {
     const BOTH: SyncStatus = {
       cloud: { ...NONE, target: FOLDER, state: 'idle', lastSync: 1 },

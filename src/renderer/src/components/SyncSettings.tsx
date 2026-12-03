@@ -500,6 +500,8 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
               type="url"
               value={address}
               placeholder="https://sync.example.org"
+              // a check or sign-in under way answers for this address
+              disabled={busy}
               onChange={(e) => {
                 setAddress(e.target.value)
                 setServerInfo(null)
