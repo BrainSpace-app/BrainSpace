@@ -1256,7 +1256,7 @@ export class SyncController {
     if (!uid || !card) throw new Error('There is no such card.')
     const version = this.engine.versionsOf(uid)[index]
     if (!version) throw new Error('There is no such version of this card.')
-    this.deps.service.updateCard(cardId, { deckId: card.deckId, front: version.front, back: version.back, tags: version.tags, variants: version.variants ? (JSON.parse(version.variants) as never) : undefined })
+    this.deps.service.updateCard(cardId, { deckId: card.deckId, front: version.front, back: version.back, tags: version.tags, variants: version.variants ? (JSON.parse(version.variants) as never) : [] })
     this.engine.flush()
   }
 

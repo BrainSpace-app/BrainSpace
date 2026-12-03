@@ -458,6 +458,18 @@ describe('sync in the app', () => {
     expect((await again.sync.now()).cloud.error).toBeNull()
   })
 
+  it('restores a version without variants as one without variants', async () => {
+    const a = device('a')
+    const card = a.service.addCard({ deckId: 1, front: 'q', back: 'a', tags: '' })
+    await a.sync.connect({ target: folder(), password: null, unencrypted: true })
+    a.service.updateCard(card.id, { deckId: 1, front: 'q', back: 'a', tags: '', variants: [{ type: 'typed', question: '', answer: 'a' }] })
+    a.sync.note()
+    const versions = a.sync.cardVersions(card.id)
+    expect(versions.map((v) => v.variants === null)).toEqual([true, false])
+    a.sync.restoreCardVersion(card.id, 0)
+    expect(a.service.getCard(card.id).variants ?? []).toEqual([])
+  })
+
   it('stays connected and says so when the server does not sign out the other devices', async () => {
     const store = new Store(join(dir, 'everywhere.db'))
     const service = new Service(store)
