@@ -1,5 +1,5 @@
 import { Shield, ShieldCheck } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import type { SyncPerson, SyncRole, SyncShare } from '../../../shared/sync'
 import styles from '../css/ShareDialog.module.css'
@@ -39,6 +39,8 @@ export function ShareDialog({
   const [seq, setSeq] = useState('')
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
+  // the name the last lookup was for: an answer for a name that was changed since is dropped
+  const lookingUp = useRef('')
 
   useEffect(() => {
     void run(async () => setInfo(await window.api.syncShareInfo(deck.id)))
@@ -153,6 +155,7 @@ export function ShareDialog({
                   onChange={(e) => {
                     setName(e.target.value)
                     setPerson(null)
+                    lookingUp.current = ''
                   }}
                 />
                 <ToggleGroup
@@ -167,7 +170,13 @@ export function ShareDialog({
                   <ToggleGroupItem value="read">Can read</ToggleGroupItem>
                   <ToggleGroupItem value="write">Can edit</ToggleGroupItem>
                 </ToggleGroup>
-                <Button variant="outline" size="sm" disabled={busy || !name.trim()} onClick={() => work(async () => setPerson(await window.api.syncSharePerson(name)))}>
+                <Button variant="outline" size="sm" disabled={busy || !name.trim()} onClick={() =>
+                    work(async () => {
+                      lookingUp.current = name
+                      const found = await window.api.syncSharePerson(name)
+                      if (lookingUp.current === name) setPerson(found)
+                    })
+                  }>
                   Find
                 </Button>
               </div>
