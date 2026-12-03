@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const root = join(import.meta.dirname, '..')
@@ -86,5 +86,6 @@ async function buildAtRef(ref, folder) {
 }
 
 const { values } = parseArgs({ options: { latest: { type: 'boolean' }, version: { type: 'string' }, to: { type: 'string' } } })
-const folder = values.to ?? mkdtempSync(join(tmpdir(), 'brainspace-sync-server-'))
+// absolute: the build runs tar and go with the folder as their working directory
+const folder = resolve(values.to ?? mkdtempSync(join(tmpdir(), 'brainspace-sync-server-')))
 console.log(values.latest ? await latest() : values.version ? await download(values.version, folder) : pinned.ref ? await buildAtRef(pinned.ref, folder) : await download(await latest(), folder))
