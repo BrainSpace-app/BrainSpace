@@ -48,7 +48,9 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
   beforeAll(async () => {
     server = await startTestServer(['ada', 'bob', 'eve', 'zoe'])
   }, 180_000)
-  afterAll(() => server?.stop())
+  afterAll(async () => {
+    await server?.stop()
+  })
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'brainspace-syncserver-'))
     open = []

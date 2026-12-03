@@ -70,12 +70,62 @@ const names = (d: Device): string[] => d.service.decks().map((deck) => deck.path
 const deckId = (d: Device, path: string): number => d.service.decks().find((deck) => deck.path === path)!.id
 const cardId = (d: Device, front: string): number => d.service.searchCards(front, null, 10).find((c) => c.front === front)!.id
 
+/** Watches a transport's events until the test ends; `open` settles once the stream is connected. */
+function listen(transport: ServerTransport): { open: Promise<void>; next(kind: string): Promise<string> } {
+  const waiting: { kind: string; resolve: (data: string) => void }[] = []
+  let opened = (): void => {}
+  const open = new Promise<void>((resolve) => (opened = resolve))
+  const stop = transport.watch((kind, data) => {
+    if (kind === 'open') opened()
+    for (const w of waiting.filter((w) => w.kind === kind)) {
+      waiting.splice(waiting.indexOf(w), 1)
+      w.resolve(data ?? '')
+    }
+  })
+  closers.push(stop)
+  return { open, next: (kind) => new Promise((resolve) => waiting.push({ kind, resolve })) }
+}
+
+/** The raw event stream of a user, connected when this resolves; `close` ends it and gives what arrived. */
+async function rawEvents(client: ServerClient): Promise<{ until(text: string): Promise<void>; close(): Promise<string> }> {
+  const stop = new AbortController()
+  closers.push(() => stop.abort())
+  const ticket = (await client.json<{ ticket: string }>('POST', '/events/ticket'))!.ticket
+  const response = await client.call('GET', `/events?ticket=${encodeURIComponent(ticket)}`, { signal: stop.signal, noAuth: true })
+  const reader = response.body!.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  const waiting: { text: string; resolve: () => void }[] = []
+  const reading = (async () => {
+    try {
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        text += decoder.decode(chunk.value, { stream: true })
+        for (const w of waiting.filter((w) => text.includes(w.text))) w.resolve()
+      }
+    } catch {
+      // aborted
+    }
+  })()
+  return {
+    until: (wanted) => (text.includes(wanted) ? Promise.resolve() : new Promise((resolve) => waiting.push({ text: wanted, resolve }))),
+    close: async () => {
+      // what the server sent right after the member's stream got it has arrived here too by now
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      stop.abort()
+      await reading
+      return text
+    }
+  }
+}
+
 describe.skipIf(!available)('BrainSpace\'s sync server', () => {
   beforeAll(async () => {
     server = await startTestServer(['ada', 'bob', 'eve', 'zoe'])
     url = server.url
   }, 180_000)
-  afterAll(() => server?.stop())
+  afterAll(async () => {
+    await server?.stop()
+  })
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'brainspace-server-devices-'))
     now = new Date(2026, 2, 10, 12).getTime()
@@ -473,17 +523,11 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     const a = await device('w1', 'eve')
     const b = await device('w2', 'eve')
     await settle(a, b)
-    let stop = (): void => {}
-    const changed = new Promise<void>((resolve) => {
-      stop = b.transport.watch((kind) => {
-        if (kind === 'doc') resolve()
-      })
-    })
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    const events = listen(b.transport)
+    await events.open
     a.service.addCard({ deckId: a.service.decks()[0].id, front: 'live', back: 'x', tags: '' })
     await a.sync()
-    await changed
-    stop()
+    await events.next('doc')
     await b.sync()
     expect(fronts(b)).toContain('live')
   })
@@ -582,13 +626,14 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
       await bob.sync()
       expect(bob.engine.skipped().some((line) => line.includes(`#${broken}`))).toBe(true)
 
-      // the owner deletes it by its number; a member may not; the server no longer hands it out
-      await ada.transport.deleteUpdate(doc, broken)
+      // a member may not delete it, and it stays; the owner deletes it by its number, and the server no longer hands it out
       await expect(bob.transport.deleteUpdate(doc, broken)).rejects.toThrow()
+      expect(await seqsOf()).toContain(broken)
+      await ada.transport.deleteUpdate(doc, broken)
       expect(await seqsOf()).not.toContain(broken)
     } finally {
       url = outer
-      limited.stop()
+      await limited.stop()
     }
   })
 
@@ -683,35 +728,21 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     const cardUid = bob.store.cardUid(cardId(bob, 'card'))!
 
     // bob tells the deck that he is editing the card; ada's listening device gets it opened with the deck's key
-    const got = new Promise<string>((resolve) => {
-      const stop = ada.transport.watch((kind, data) => {
-        if (kind === 'presence' && data) {
-          stop()
-          resolve(data)
-        }
-      })
-    })
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    const events = listen(ada.transport)
+    await events.open
     // the sender and the document are the server's, whatever the member puts inside
     await bob.transport.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ card: cardUid, from: 'eve', doc: 'd-other' })))
-    const event = JSON.parse(await got) as { doc: string; from: string; card: string }
+    const event = JSON.parse(await events.next('presence')) as { doc: string; from: string; card: string }
     expect(event).toEqual({ doc, from: 'bob', card: cardUid })
 
-    // eve, not a member, gets nothing: the server passes presence only to the document's other members
-    const eavesdropped = new Promise<string>((resolve) => {
-      const stop = eve.transport.watch((kind, data) => {
-        if (kind === 'presence' && data) {
-          stop()
-          resolve(data)
-        }
-      })
-      setTimeout(() => {
-        stop()
-        resolve('')
-      }, 1500)
-    })
+    // eve, not a member, gets nothing, not even the ciphertext: the server passes presence only to the document's
+    // other members. Both raw streams are connected before bob sends
+    const member = await rawEvents(ada.client)
+    const outsider = await rawEvents(eve.client)
     await bob.transport.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ card: cardUid })))
-    expect(await eavesdropped).toBe('')
+    await member.until('event: presence')
+    expect(await outsider.close()).not.toContain('event: presence')
+    await member.close()
   })
 
   it('removes a member only when every remaining member gets the new key, and other members write with it from then on', async () => {

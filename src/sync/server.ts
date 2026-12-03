@@ -606,7 +606,7 @@ export class ServerTransport implements SyncTransport {
     if (!response.ok && response.status !== 404) throw await problem(response)
   }
 
-  /** Listens to the server's events; `onEvent` is called with each event's kind (`doc`, `invitations`), and `presence` with its data. */
+  /** Listens to the server's events; `onEvent` is called with each event's kind (`doc`, `invitations`, and `open` when the stream is connected), and `presence` with its data. */
   watch(onEvent: (kind: string, data?: string) => void): () => void {
     const stop = new AbortController()
     const listen = async (): Promise<void> => {
@@ -617,6 +617,7 @@ export class ServerTransport implements SyncTransport {
           const ticket = await this.client.json<{ ticket: string }>('POST', '/events/ticket')
           const response = await this.client.call('GET', `/events?ticket=${encodeURIComponent(ticket?.ticket ?? '')}`, { signal: stop.signal, noAuth: true })
           const reader = response.ok ? response.body?.getReader() : undefined
+          if (reader && !stop.signal.aborted) onEvent('open')
           const decoder = new TextDecoder()
           let buffer = ''
           for (let chunk = await reader?.read(); chunk && !chunk.done; chunk = await reader!.read()) {

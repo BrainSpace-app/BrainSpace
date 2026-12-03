@@ -24,9 +24,6 @@ const given = process.env.BRAINSPACE_SYNC_SERVER
 /** Whether the tests can run here. */
 export const available = !!(given && existsSync(given)) || !!(go && source && existsSync(source))
 
-/** Only what the server needs from the environment: no tokens of the test run (e.g. GH_TOKEN in CI) reach it. */
-const ALLOWED_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'TZ']
-
 const freePort = (): Promise<number> =>
   new Promise((resolve) => {
     const probe = createServer()
@@ -40,35 +37,48 @@ export interface TestServer {
   url: string
   /** Where the server keeps its database and images. */
   data: string
-  stop(): void
+  /** Stops the server, waits for it to exit, then removes its files. */
+  stop(): Promise<void>
 }
+
+/** Only what the server needs from the environment: no tokens of the test run (e.g. GH_TOKEN in CI) reach it. */
+const ALLOWED_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'TZ']
+
+const exited = (child: ChildProcess): Promise<void> =>
+  child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve()))
 
 /** Starts a server with accounts for `users`, each with the password `password of <name>`; `extraEnv` sets more of its configuration. */
 export async function startTestServer(users: string[], extraEnv: Record<string, string> = {}): Promise<TestServer> {
   const work = mkdtempSync(join(tmpdir(), 'brainspace-server-'))
-  const binary = given && existsSync(given) ? given : join(work, 'brainspace-sync')
-  if (binary !== given) {
-    const commit = execFileSync('git', ['-C', source!, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-    console.log(`sync server: ${source} @ ${commit}`)
-    execFileSync(go!, ['build', '-o', binary, './cmd/brainspace-sync'], { cwd: source, stdio: 'inherit' })
-  }
-  const url = `http://127.0.0.1:${await freePort()}`
-  const inherited = Object.fromEntries(ALLOWED_ENV.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]!]])))
-  const env = { ...inherited, DATA_DIR: join(work, 'data'), PUBLIC_URL: url, PORT: new URL(url).port, CONFIG_FILE: '', RATE_LIMIT: '0', ...extraEnv }
-  for (const user of users) execFileSync(binary, ['user', 'add', user], { env: { ...env, PASSWORD: `password of ${user}` } })
-  const server: ChildProcess = spawn(binary, [], { env, stdio: 'ignore' })
-  for (let tries = 0; ; tries++) {
-    if (await fetch(`${url}/healthz`).then((r) => r.ok, () => false)) break
-    if (tries > 100) throw new Error('the sync server did not start')
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-  return {
-    url,
-    data: join(work, 'data'),
-    stop: () => {
+  let server: ChildProcess | null = null
+  const stop = async (): Promise<void> => {
+    if (server) {
       server.kill()
-      rmSync(work, { recursive: true, force: true })
+      await exited(server)
     }
+    rmSync(work, { recursive: true, force: true })
+  }
+  try {
+    const binary = given && existsSync(given) ? given : join(work, 'brainspace-sync')
+    if (binary !== given) {
+      const commit = execFileSync('git', ['-C', source!, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+      console.log(`sync server: ${source} @ ${commit}`)
+      execFileSync(go!, ['build', '-o', binary, './cmd/brainspace-sync'], { cwd: source, stdio: 'inherit' })
+    }
+    const url = `http://127.0.0.1:${await freePort()}`
+    const inherited = Object.fromEntries(ALLOWED_ENV.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]!]])))
+    const env = { ...inherited, DATA_DIR: join(work, 'data'), PUBLIC_URL: url, PORT: new URL(url).port, CONFIG_FILE: '', RATE_LIMIT: '0', ...extraEnv }
+    for (const user of users) execFileSync(binary, ['user', 'add', user], { env: { ...env, PASSWORD: `password of ${user}` } })
+    server = spawn(binary, [], { env, stdio: 'ignore' })
+    for (let tries = 0; ; tries++) {
+      if (await fetch(`${url}/healthz`).then((r) => r.ok, () => false)) break
+      if (tries > 100 || server.exitCode !== null) throw new Error('the sync server did not start')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    return { url, data: join(work, 'data'), stop }
+  } catch (e) {
+    await stop()
+    throw e
   }
 }
 
