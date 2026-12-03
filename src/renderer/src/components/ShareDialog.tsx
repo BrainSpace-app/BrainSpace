@@ -141,8 +141,14 @@ export function ShareDialog({
                       title={member.name === info.me ? 'You keep what you have as your own copy' : 'They keep what they have; they get nothing new'}
                       onClick={() =>
                         work(async () => {
-                          setInfo(await window.api.syncUnshare(deck.id, member.name))
-                          notify(member.name === info.me ? 'You left the deck' : `No longer shared with ${member.name}`)
+                          try {
+                            setInfo(await window.api.syncUnshare(deck.id, member.name))
+                            notify(member.name === info.me ? 'You left the deck' : `No longer shared with ${member.name}`)
+                          } catch (e) {
+                            // the removal is recorded as pending and retried on the next start or sync; show that now
+                            setInfo(await window.api.syncShareInfo(deck.id))
+                            throw e
+                          }
                         })
                       }
                     >
