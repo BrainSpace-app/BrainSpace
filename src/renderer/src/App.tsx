@@ -775,7 +775,7 @@ export function App() {
         onMoved={noteMoved}
         onImported={imported}
         onDeleteDeck={askDelete}
-        onShareDeck={setSharing}
+        onExportDeck={setExporting}
         onForgetAll={(list) => forgetMany(route.path, list)}
         onFavorite={(on) => favorite(route.path, on)}
       />
