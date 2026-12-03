@@ -1153,33 +1153,46 @@ export class SyncEngine {
       }
     }
     const fetched = await this.transferMedia(transport, target)
-    for (const loaded of this.docs.values()) {
+    let recovered = false
+    for (const loaded of [...this.docs.values()]) {
+      // a document shared for reading only is not replaced either: its state holds the others' edits
+      if (transport.canWrite && !transport.canWrite(loaded.id)) continue
       if (!transport.wantsSnapshot?.(loaded.id) || !transport.snapshot) continue
       try {
         await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(loaded.doc))
       } catch (e) {
         if (!(e instanceof SnapshotConflict)) throw e
         // the snapshot would replace updates this device has not read: read them all, then replace them all by one
-        this.changed = noChanges()
-        this.from = target
-        try {
-          const all = await transport.pull(loaded.id, null)
-          all.updates.forEach((update, i) => this.integrate(loaded.doc, update, all.sources?.[i] ?? `an update of ${loaded.id}`))
-          if (all.cursor !== (cursors.get(loaded.id) ?? null)) this.rows.setCursor(target, loaded.id, all.cursor)
-        } finally {
-          this.from = null
-        }
-        this.guarded(() =>
-          this.rows.transaction(() => {
-            this.rows.applying(() => this.apply(this.changed))
-            this.write(this.rows.takeDirty())
-          })
-        )
-        await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(loaded.doc))
+        const all = await transport.pull(loaded.id, null)
+        recovered = this.recover(loaded, all, target, cursors.get(loaded.id) ?? null) || recovered
+        await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(this.docs.get(loaded.id)?.doc ?? loaded.doc))
       }
     }
     this.compact(false)
-    return { changed: changed || fetched, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+    return { changed: changed || fetched || recovered, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
+  }
+
+  /**
+   * Merges everything a target has of a document, writes what changed into the database and moves the cursor, in
+   * one transaction: a cursor saved without the rows would skip those updates after a restart. Whether the database
+   * changed.
+   */
+  private recover(loaded: Loaded, all: Pulled, target: string, cursor: string | null): boolean {
+    return this.guarded(() =>
+      this.rows.transaction(() => {
+        this.changed = noChanges()
+        this.from = target
+        try {
+          all.updates.forEach((update, i) => this.integrate(loaded.doc, update, all.sources?.[i] ?? `an update of ${loaded.id}`))
+        } finally {
+          this.from = null
+        }
+        if (all.cursor !== cursor) this.rows.setCursor(target, loaded.id, all.cursor)
+        const any = this.rows.applying(() => this.apply(this.changed))
+        this.write(this.rows.takeDirty())
+        return any
+      })
+    )
   }
 
   /** What a target that has `theirs` of a document lacks of it; null when it has everything. */

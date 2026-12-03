@@ -136,6 +136,33 @@ async function pair(): Promise<[Device, Device]> {
   return [a, b]
 }
 
+/** A target that refuses each document's first snapshot (409), as a server does when the snapshot would replace updates not read yet. */
+class Conflicting extends MemoryTransport {
+  readonly refusedDocs = new Set<string>()
+  readonly events: string[] = []
+  /** Pulls with a cursor see nothing new, as when an update arrives between the pull and the snapshot. */
+  hideNew = false
+  canWrite?: (doc: string) => boolean
+  wantsSnapshot(doc: string): boolean {
+    return doc.startsWith('d-')
+  }
+  snapshot(doc: string, state: Uint8Array): Promise<void> {
+    if (!this.refusedDocs.has(doc)) {
+      this.refusedDocs.add(doc)
+      this.events.push(`refused ${doc}`)
+      return Promise.reject(new SnapshotConflict())
+    }
+    this.events.push(`snapshot ${doc}`)
+    this.docs.set(doc, [state])
+    return Promise.resolve()
+  }
+  override async pull(doc: string, cursor: string | null) {
+    if (cursor === null) this.events.push(`pulled all of ${doc}`)
+    else if (this.hideNew) return { updates: [], cursor }
+    return super.pull(doc, cursor)
+  }
+}
+
 describe('cards', () => {
   it('sends new, changed and deleted cards', async () => {
     const [a, b] = await pair()
@@ -753,37 +780,47 @@ describe('what cannot be used', () => {
   })
 
   it('on a snapshot the target refuses (409), reads everything first and tries again', async () => {
-    class Conflicting extends MemoryTransport {
-      readonly refusedDocs = new Set<string>()
-      pulledAll = false
-      snapped = 0
-      wantsSnapshot(doc: string): boolean {
-        return doc.startsWith('d-')
-      }
-      snapshot(doc: string, state: Uint8Array): Promise<void> {
-        if (!this.refusedDocs.has(doc)) {
-          this.refusedDocs.add(doc)
-          return Promise.reject(new SnapshotConflict())
-        }
-        this.snapped++
-        this.docs.set(doc, [state])
-        return Promise.resolve()
-      }
-      override async pull(doc: string, cursor: string | null) {
-        if (cursor === null) this.pulledAll = true
-        return super.pull(doc, cursor)
-      }
-    }
     const t = new Conflicting()
     const a = device('a')
     const deck = a.service.createDeck('Snap')
     a.service.addCard({ deckId: deck.id, front: 'one', back: '1', tags: '' })
     await a.engine.sync(t)
-    // each first snapshot was refused: everything was read from the start, then the snapshot went through
-    expect(t.pulledAll).toBe(true)
-    expect(t.snapped).toBe(t.refusedDocs.size)
-    expect(t.snapped).toBeGreaterThan(0)
+    // each first snapshot was refused: that document was read from the start before the snapshot went through
+    expect(t.refusedDocs.size).toBeGreaterThan(0)
+    for (const doc of t.refusedDocs) {
+      const events = t.events.filter((e) => e.endsWith(` ${doc}`))
+      expect(events.slice(events.indexOf(`refused ${doc}`))).toEqual([`refused ${doc}`, `pulled all of ${doc}`, `snapshot ${doc}`])
+    }
     expect(cards(a).map((c) => c.front)).toEqual(['one'])
+  })
+
+  it('reports cards that arrive only when a refused snapshot reads everything again', async () => {
+    const t = new Conflicting()
+    const a = device('a')
+    const deck = a.service.createDeck('Snap')
+    a.service.addCard({ deckId: deck.id, front: 'one', back: '1', tags: '' })
+    await a.engine.sync(t)
+    const b = device('b')
+    await b.engine.sync(t)
+    a.service.addCard({ deckId: deckId(a, 'Snap'), front: 'two', back: '2', tags: '' })
+    await a.engine.sync(t)
+    // b's regular pull does not see the new card; the snapshot is refused, and reading everything brings it
+    t.hideNew = true
+    t.refusedDocs.clear()
+    expect((await b.engine.sync(t)).changed).toBe(true)
+    expect(cards(b).map((c) => c.front)).toEqual(['one', 'two'])
+  })
+
+  it('sends no snapshot of a document shared for reading only', async () => {
+    const t = new Conflicting()
+    const a = device('a')
+    a.service.addCard({ deckId: a.service.createDeck('Read only').id, front: 'one', back: '1', tags: '' })
+    await a.engine.sync(t)
+    const b = device('b')
+    t.canWrite = (doc: string) => !doc.startsWith('d-')
+    t.events.length = 0
+    await b.engine.sync(t)
+    expect(t.events.filter((e) => e.startsWith('snapshot') || e.startsWith('refused'))).toEqual([])
   })
 })
 
