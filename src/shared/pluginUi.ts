@@ -79,7 +79,7 @@ export interface PluginPanel {
 export interface PluginDashboardBlock {
   id: string
   title: string
-  render(props: { host: PluginHost; deck: DeckInfo | null; deckIds?: readonly number[] | null; groupDeckIds?: readonly number[] | null }): ReactNode
+  render(props: { host: PluginHost; deck: DeckInfo | null; deckIds: readonly number[] | null; groupDeckIds: readonly number[] | null }): ReactNode
 }
 
 /** A button among the deck dashboard's actions (like Study). */

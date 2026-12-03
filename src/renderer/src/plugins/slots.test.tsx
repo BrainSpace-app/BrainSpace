@@ -127,10 +127,12 @@ describe('the slots', () => {
     registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({
       id: 'time',
       title: 'Time',
-      render: ({ deckIds, groupDeckIds }) => <p>{String([deckIds, groupDeckIds])}</p>
+      render: ({ deckIds, groupDeckIds }) => <p>{String(deckIds === null && groupDeckIds === null)}</p>
     })
     act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} />))
-    expect(host.textContent).toBe(',')
+    expect(host.textContent).toBe('true')
+    act(() => root.render(<PluginDashboardBlocks deck={null} />))
+    expect(host.textContent).toContain('true')
   })
 
   it('shows settings sections', () => {

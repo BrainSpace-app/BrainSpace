@@ -86,7 +86,7 @@ export function PluginDashboardBlocks({ deck }: { deck: DeckInfo | null }) {
             <h2>{item.title}</h2>
           </div>
           <div className="section-body">
-            <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck }} />
+            <PluginView pluginId={pluginId} render={item.render} props={{ host: hostFor(pluginId), deck, deckIds: null, groupDeckIds: null }} />
           </div>
         </section>
       ))}
