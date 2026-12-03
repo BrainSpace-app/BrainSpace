@@ -1,4 +1,5 @@
 import { EncryptedCodec, fingerprint, wrapForUser, wrapNameForUser, type KeyStore, type VaultStore } from './crypto'
+import type { BlobKind } from './files'
 import type { Pulled, SyncTransport } from './transport'
 import { sha256 } from './transport'
 
@@ -428,8 +429,21 @@ export class ServerTransport implements SyncTransport {
     private readonly codec: EncryptedCodec
   ) {}
 
+  /** The documents whose keys were read again in this sync, before the first write. */
+  private readonly keysRead = new Set<string>()
+
+  /** The key to write with as the target has it now: another member may have given the document a new one. */
+  private async sealFresh(doc: string, kind: BlobKind, data: Uint8Array): Promise<Uint8Array> {
+    if (!this.keysRead.has(doc)) {
+      await this.codec.reload(doc)
+      this.keysRead.add(doc)
+    }
+    return this.codec.seal(doc, kind, data)
+  }
+
   async listDocs(): Promise<string[]> {
     this.problems.length = 0
+    this.keysRead.clear()
     const docs = (await this.client.json<{ id: string; role: string }[]>('GET', '/docs')) ?? []
     this.roles.clear()
     for (const doc of docs) this.roles.set(doc.id, doc.role)
@@ -487,7 +501,7 @@ export class ServerTransport implements SyncTransport {
   }
 
   async push(doc: string, update: Uint8Array): Promise<void> {
-    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body: await this.codec.seal(doc, 'update', update) })
+    const response = await this.client.call('POST', `/docs/${doc}/updates`, { body: await this.sealFresh(doc, 'update', update) })
     if (response.status === 429) throw new WriteLimited(retryAfter(response))
     if (!response.ok) throw await problem(response)
     this.roles.set(doc, this.roles.get(doc) ?? 'owner')
@@ -514,7 +528,7 @@ export class ServerTransport implements SyncTransport {
     const read = this.read.get(doc)
     if (!read?.seq) return
     const response = await this.client.call('PUT', `/docs/${doc}/snapshot?upto=${read.seq}`, {
-      body: await this.codec.seal(doc, 'update', state),
+      body: await this.sealFresh(doc, 'update', state),
       headers: { 'X-Seq': String(read.seq) }
     })
     if (response.status === 409) throw new SnapshotConflict()
@@ -562,7 +576,7 @@ export class ServerTransport implements SyncTransport {
     // under a new id when the server already holds other bytes under the usual one: an upload under an existing id changes nothing
     const ids = await this.codec.mediaIds(doc, hash)
     const id = ids.find((candidate) => !bad?.has(candidate)) ?? ids[0]
-    const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body: await this.codec.seal(doc, 'media', data) })
+    const response = await this.client.call('PUT', `/docs/${doc}/media/${id}`, { body: await this.sealFresh(doc, 'media', data) })
     if (response.status === 429) throw new WriteLimited(retryAfter(response))
     if (!response.ok) throw await problem(response)
     this.corruptHashes.delete(`${doc}/${hash}`)
@@ -571,7 +585,7 @@ export class ServerTransport implements SyncTransport {
   /** Tells the document's other members this one's presence, encrypted with the document's key (feature `presence`). */
   async sendPresence(doc: string, data: Uint8Array): Promise<void> {
     const response = await this.client.call('POST', `/docs/${doc}/presence`, {
-      body: await this.codec.seal(doc, 'presence', data),
+      body: await this.sealFresh(doc, 'presence', data),
       headers: { 'Content-Type': 'application/octet-stream' }
     })
     if (response.status === 429) throw new PresenceLimited(retryAfter(response))
