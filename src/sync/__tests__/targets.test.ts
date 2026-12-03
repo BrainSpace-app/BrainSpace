@@ -405,7 +405,7 @@ describe('encryption', () => {
     const vault = await createVault(files, 'old', COST, { keyPair: true })
     const pair = await readKeyPair(files, vault)
     const verified = { bob: { publicKey: 'BOB', keyVersion: 1, signature: 'signed' } }
-    await writeVerified(files, vault, verified)
+    await writeVerified(files, vault, () => verified)
     await changePassword(files, vault, 'new', COST)
     expect((await readKeyPair(files, vault))?.publicKey).toBe(pair?.publicKey)
     expect(await readVerified(files, vault)).toEqual(verified)

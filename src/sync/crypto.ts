@@ -225,18 +225,26 @@ export async function verifySignature(publicKey: string, message: string, signat
   return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromBase64(signature), text.encode(message))
 }
 
-/** The members marked as verified, from the vault; empty when there are none. */
-export async function readVerified(where: Files | VaultStore, vault: Uint8Array): Promise<Record<string, VerifiedUser>> {
-  const keys = await readKeys(where)
+/** The verified members in these keys, opened with the vault key; empty when there are none. */
+const verifiedOf = async (keys: KeysFile, vault: Uint8Array): Promise<Record<string, VerifiedUser>> => {
   if (!keys.verified) return {}
   const raw = await decrypt(await aesKey(vault), fromBase64(keys.verified.nonce), fromBase64(keys.verified.data), VERIFIED_AAD)
   return raw ? (JSON.parse(new TextDecoder().decode(raw)) as Record<string, VerifiedUser>) : {}
 }
 
-/** Stores the verified members in the vault, encrypted with the vault key. */
-export async function writeVerified(where: Files | VaultStore, vault: Uint8Array, verified: Record<string, VerifiedUser>): Promise<void> {
+/** The members marked as verified, from the vault; empty when there are none. */
+export async function readVerified(where: Files | VaultStore, vault: Uint8Array): Promise<Record<string, VerifiedUser>> {
+  return verifiedOf(await readKeys(where), vault)
+}
+
+/**
+ * Stores the verified members in the vault, encrypted with the vault key. The change applies to what the same read
+ * saw: the write goes with that read's If-Match, so a write by another device meanwhile is refused (412) rather
+ * than overwritten with an older map.
+ */
+export async function writeVerified(where: Files | VaultStore, vault: Uint8Array, change: (verified: Record<string, VerifiedUser>) => Record<string, VerifiedUser>): Promise<void> {
   const keys = await readKeys(where)
-  const wrapped = await encrypt(await aesKey(vault), text.encode(JSON.stringify(verified)), VERIFIED_AAD)
+  const wrapped = await encrypt(await aesKey(vault), text.encode(JSON.stringify(change(await verifiedOf(keys, vault)))), VERIFIED_AAD)
   await writeKeys(where, { ...keys, verified: { nonce: base64(wrapped.nonce), data: base64(wrapped.data) } })
 }
 
