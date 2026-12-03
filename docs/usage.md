@@ -204,9 +204,13 @@ installation's empty Default deck makes way for the one that arrives.
 
 This version moves the sync's state in the database from one target to one row per target, and that move cannot be
 undone. Going back to an older BrainSpace afterwards therefore means restoring the `before-sync-*.db` copy from
-`backups/` (sync is then off in it; set it up again), or connecting the target again and re-syncing from it. Edits
-made after the upgrade are lost that way unless they were synced to the target first — sync them (Settings › Sync)
-before going back.
+`backups/` (sync is then off in it; set it up again), or connecting the target again and re-syncing from it. A
+`before-sync-*.db` copy is written only when a device connects a sync target while its library has at least one card;
+without one there is no copy to restore. Re-syncing works only with a folder, WebDAV or plug-in target — an older
+BrainSpace cannot read from a sync server, so when the server is the only target there is nothing to re-sync from;
+add a folder or WebDAV target and sync to it before going back. Either way only what reached the target comes back:
+every edit made after the `before-sync-*.db` copy — also one made before the upgrade — is lost unless it was synced
+to a target the older BrainSpace can read. Sync (Settings › Sync) before going back.
 
 When two devices changed things while apart:
 
@@ -290,7 +294,8 @@ use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they im
   the encrypted change: it tells which member's app sent it, but a member can write another member's name there, so
   it is not proof (see [sync-format.md](sync-format.md#trusted-to-the-server)).
 - Removing someone stops what they receive and gives the deck a new key: everything stored on the server from then on
-  is sealed with the new key, so they cannot read what comes later. The new key is made for every remaining member
+  is sealed with the new key, so they cannot read what comes later — except an update a member's device had already
+  written under the old key (see [sync-format.md](sync-format.md)). The new key is made for every remaining member
   before the person is removed; when that fails (e.g. the server gives another key for a member than this device
   knew), nothing changes and the dialog says why. The other members' devices write with the new key from their next
   sync on. What they already fetched stays with them —

@@ -51,8 +51,16 @@ With **Invite them first**, the other person gets nothing until they accept. The
 
 ## Removing someone
 
-**Remove** stops what they receive and gives the deck a new key, so they cannot read what is added later. What they
-already fetched stays with them. A member can also **Leave** a deck; it then stays on their device as their own copy.
+**Remove** stops what they receive and gives the deck a new key, so they cannot read what is added later — except an
+update another member's device had already written under the old key. What they already fetched stays with them. A
+member can also **Leave** a deck; it then stays on their device as their own copy.
+
+## Updating BrainSpace on several devices
+
+When one device updates to a version that writes a new sync format, stop sync on your older devices first
+(**Settings › Sync › Disconnect**), sync once with the updated device, then connect the older ones again — they refuse
+the target until they are updated too. An older device that stays connected meanwhile misses the changes the updated
+one makes, until a snapshot covers them.
 
 ## Who edited a card
 

@@ -59,6 +59,13 @@ WebDAV included — in version 1 only a sync server had them. A version 1 reader
 the update, sets it aside, and still advances its cursor, so it would silently miss the edits in it. That is why a
 version 2 target says `compatible: 2`: a version 1 device that reads `format.json` refuses the target instead.
 
+**Upgrading a shared target.** Before the first upgraded device syncs to a target that v0.3.x devices also use, stop
+sync on those devices (or disconnect the target there): a device that is already connected does not read `format.json`
+again while it syncs, so it would keep syncing, set the `BSU1` updates aside and miss the edits in them — reconnecting
+does not help, because the refusal happens only when `format.json` is read. If an old device stays connected anyway,
+the gap is covered once a device with 50 updates of a document has written a snapshot (old readers read snapshots as
+they are); until then the edits it set aside stay missing on that device.
+
 ## Documents
 
 Updates and snapshots are [Yjs](https://yjs.dev) updates (`Y.encodeStateAsUpdate`, update format 1). Applying them
@@ -176,7 +183,10 @@ same encrypted blobs, always encrypted. What differs from a folder:
   `BSE1`). The key to write with is the document's first in the list every device sees. When sharing ends, the owner
   makes a new key, gives the remaining members their copies (PUT `/docs/{doc}/keys/{id}` with one wrapped copy per
   member), and replaces the document's updates by a snapshot under it — so every stored ciphertext from then on names
-  the new id, and the removed member, who has only the old keys, cannot open any of them. All the copies are made
+  the new id, and the removed member, who has only the old keys, cannot open any of them. The exception is an update a
+  member's device wrote under the old key before it read the new key list, which the removed member can still open
+  (the write fence for that is [BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61),
+  see "Not protected" below). All the copies are made
   before the member is removed (`DELETE /docs/{doc}/members/{name}`), so a key that cannot be looked up or checked
   stops the removal before anything changed. The other members' devices read the document's key list again once per
   sync before they first write to it, and from then on write with the new key.
