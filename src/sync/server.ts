@@ -162,6 +162,8 @@ async function tokenRequest(url: string, form: Record<string, string>, request: 
   try {
     response = await request(`${url}/token`, {
       method: 'POST',
+      // a redirect could carry the form with the refresh token or the code elsewhere, or without TLS
+      redirect: 'error',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ client_id: CLIENT_ID, ...(deviceName ? { device_name: deviceName } : {}), ...form }).toString()
     })
@@ -186,11 +188,28 @@ export interface ClientOptions {
   fetch?: typeof fetch
 }
 
+/**
+ * Renewals by the refresh token they spend, across clients: the server takes a refresh token once and ends the
+ * sign-in when it sees it again, so every client that holds it waits for the one exchange and takes its tokens.
+ * Kept for a while after they are done, for a client that still holds the old token.
+ */
+const renewals = new Map<string, Promise<Tokens>>()
+const KEPT_RENEWALS = 32
+
+function renewOnce(key: string, exchange: () => Promise<Tokens>): Promise<Tokens> {
+  const known = renewals.get(key)
+  if (known) return known
+  const renewal = exchange()
+  renewals.set(key, renewal)
+  renewal.catch(() => renewals.delete(key))
+  while (renewals.size > KEPT_RENEWALS) renewals.delete(renewals.keys().next().value!)
+  return renewal
+}
+
 /** Requests to the server's API as the signed-in user; renews the access token when it has run out. */
 export class ServerClient {
   private tokens: Tokens
   private readonly request: typeof fetch
-  private renewing: Promise<void> | null = null
 
   constructor(private readonly options: ClientOptions) {
     this.tokens = options.tokens
@@ -201,16 +220,19 @@ export class ServerClient {
     return this.options.url
   }
 
-  private renew(): Promise<void> {
-    this.renewing ??= tokenRequest(this.options.url, { grant_type: 'refresh_token', refresh_token: this.tokens.refresh }, this.request, this.options.deviceName)
-      .then((tokens) => {
+  /** Renews the tokens; follows the renewals other clients made of the same sign-in until it holds the newest. */
+  private async renew(): Promise<void> {
+    for (;;) {
+      const spent = this.tokens.refresh
+      const key = `${this.options.url}\n${spent}`
+      const done = renewals.has(key)
+      const tokens = await renewOnce(key, () => tokenRequest(this.options.url, { grant_type: 'refresh_token', refresh_token: spent }, this.request, this.options.deviceName))
+      if (this.tokens.refresh === spent) {
         this.tokens = tokens
         this.options.onTokens(tokens)
-      })
-      .finally(() => {
-        this.renewing = null
-      })
-    return this.renewing
+      }
+      if (!done || !renewals.has(`${this.options.url}\n${this.tokens.refresh}`)) return
+    }
   }
 
   /** A request to /api/v1; the answer whatever its status, except that a sign-in that ended is an error. */
@@ -221,7 +243,8 @@ export class ServerClient {
           method,
           headers: init.noAuth ? { ...init.headers } : { Authorization: `Bearer ${this.tokens.access}`, ...init.headers },
           body: init.body as Uint8Array<ArrayBuffer> | string | undefined,
-          signal: init.signal
+          signal: init.signal,
+          redirect: 'error'
         })
       } catch (e) {
         if (init.signal?.aborted) throw e

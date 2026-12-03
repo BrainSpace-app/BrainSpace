@@ -147,14 +147,19 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     expect((await account(client)).name).toBe('bob')
     expect(renewed).toHaveLength(1)
     expect((await listSessions(client)).find((s) => s.current)?.name).toBe('renamed device')
-    // right after, the same refresh token works once more, for an answer that got lost, in place of the first renewal
-    const retry = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, onTokens: () => {} })
+    // another client of this app with the old tokens takes the renewed ones instead of spending the refresh token again
+    const kept: Tokens[] = []
+    const retry = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, onTokens: (t) => kept.push(t) })
     expect((await account(retry)).name).toBe('bob')
+    expect(kept).toEqual(renewed)
+    expect((await account(new ServerClient({ url, tokens: renewed[0], onTokens: () => {} }))).name).toBe('bob')
+    // on the server, the same refresh token works once more, for an answer that got lost; any further use is someone
+    // with a copy, and the sign-in ends
+    const reuse = (): Promise<number> =>
+      fetch(`${url}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: 'brainspace', grant_type: 'refresh_token', refresh_token: tokens.refresh }).toString() }).then((r) => r.status)
+    expect(await reuse()).toBe(200)
+    expect(await reuse()).toBe(400)
     await expect(account(new ServerClient({ url, tokens: renewed[0], onTokens: () => {} }))).rejects.toBeInstanceOf(SignedOutError)
-    // any further use is someone with a copy: the sign-in ends
-    const gone = new ServerClient({ url, tokens: { access: 'run-out', refresh: tokens.refresh }, onTokens: () => {} })
-    await expect(account(gone)).rejects.toBeInstanceOf(SignedOutError)
-    await expect(account(retry)).rejects.toBeInstanceOf(SignedOutError)
   })
 
   it('shares a deck: read only, then for writing, and ends it with a new key', async () => {
