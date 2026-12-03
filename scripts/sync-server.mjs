@@ -1,10 +1,11 @@
 // The sync server's program for the tests that run the app against it (src/sync/__tests__/serverHarness.ts), from
 // server-version.json: with `ref` (e.g. "main"), the repository is checked out at that ref and built with Go, because
-// the newest functions are in no release yet; without it, the newest release is downloaded. The repository is private
-// for now: GH_TOKEN, else `gh auth token`, must be able to read it. Releases have Linux programs only.
+// the newest functions are in no release yet; without it, the release `version` is downloaded and checked against
+// the `sha256` pinned for the machine's architecture (a mismatch fails). The repository is private for now: GH_TOKEN,
+// else `gh auth token`, must be able to read it. Releases have Linux programs only.
 //
-//   node scripts/sync-server.mjs                     the program server-version.json names; prints its path
-//   node scripts/sync-server.mjs --version 0.2.0     download that release instead
+//   node scripts/sync-server.mjs                     the pinned release, its hash verified; prints its path
+//   node scripts/sync-server.mjs --version 0.2.0     download that release instead (checked against its SHA256SUMS)
 //   node scripts/sync-server.mjs --to <folder>       put it into that folder (else a temporary one)
 //   node scripts/sync-server.mjs --latest            print the newest released version, pre-releases included
 //
@@ -49,15 +50,17 @@ const asset = async (assets, name) => {
   return new Uint8Array(await (await github(`releases/assets/${found.id}`, 'application/octet-stream')).arrayBuffer())
 }
 
-async function download(version, folder) {
+async function download(version, folder, pinnedSum) {
   if (process.platform !== 'linux') throw new Error('Releases have Linux programs only: build the server with Go (BRAINSPACE_SERVER_SRC).')
   const arch = process.arch === 'arm64' ? 'arm64' : 'amd64'
   const name = `brainspace-sync_${version}_linux_${arch}`
   const { assets } = await (await github(`releases/tags/v${version}`)).json()
   const archive = await asset(assets, `${name}.tar.gz`)
+  const sum = createHash('sha256').update(archive).digest('hex')
+  if (pinnedSum && sum !== pinnedSum) throw new Error(`${name}.tar.gz does not match the sha256 pinned in server-version.json (${pinnedSum})`)
   const sums = new TextDecoder().decode(await asset(assets, 'SHA256SUMS'))
   const expected = sums.split('\n').find((line) => line.trim().endsWith(`  ${name}.tar.gz`))?.split(' ')[0]
-  if (createHash('sha256').update(archive).digest('hex') !== expected) throw new Error(`${name}.tar.gz does not match SHA256SUMS`)
+  if (sum !== expected) throw new Error(`${name}.tar.gz does not match SHA256SUMS`)
   mkdirSync(folder, { recursive: true })
   writeFileSync(join(folder, `${name}.tar.gz`), archive)
   execFileSync('tar', ['-xzf', `${name}.tar.gz`], { cwd: folder })
@@ -88,4 +91,5 @@ async function buildAtRef(ref, folder) {
 const { values } = parseArgs({ options: { latest: { type: 'boolean' }, version: { type: 'string' }, to: { type: 'string' } } })
 // absolute: the build runs tar and go with the folder as their working directory
 const folder = resolve(values.to ?? mkdtempSync(join(tmpdir(), 'brainspace-sync-server-')))
-console.log(values.latest ? await latest() : values.version ? await download(values.version, folder) : pinned.ref ? await buildAtRef(pinned.ref, folder) : await download(await latest(), folder))
+const arch = process.arch === 'arm64' ? 'arm64' : 'amd64'
+console.log(values.latest ? await latest() : values.version ? await download(values.version, folder) : pinned.ref ? await buildAtRef(pinned.ref, folder) : await download(pinned.version ?? await latest(), folder, pinned.sha256?.[arch]))

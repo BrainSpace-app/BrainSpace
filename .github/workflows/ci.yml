@@ -242,8 +242,9 @@ jobs:
           fi
           gh release upload "$TAG" dist/release/* --clobber
 
-  # the app against the real sync server, built from the ref server-version.json names (or downloaded from its newest
-  # release when there is no ref): its own repository, where its tests, licenses and Docker image are checked.
+  # the app against the real sync server, downloaded from the release server-version.json pins (version + sha256,
+  # verified on download) or built from the ref it names: its own repository, where its tests, licenses and Docker
+  # image are checked.
   # Pull requests from forks get no secrets, so they cannot read the private server repository: the job is skipped
   # for them, and the server tests run once the change is in a branch of this repository.
   server:
