@@ -1,0 +1,57 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { CardRecord } from '../../../shared/api'
+import type { SyncCardVersion } from '../../../shared/sync'
+import { CardViewer } from './Cards'
+
+const card = (id: number, front: string): CardRecord => ({ id, front, back: `${front} back`, variants: [], deckId: 1, deckName: 'Spanish', tags: '', suspended: false, bookmarked: false, kind: 'new', due: 0, reps: 0, lapses: 0 })
+const version = (front: string): SyncCardVersion => ({ by: 'ada@laptop', at: 1, front, back: 'x', tags: '', variants: null })
+
+let root: Root
+let host: HTMLElement
+let api: Record<string, unknown>
+
+const flush = (): Promise<void> => act(async () => {
+  await Promise.resolve()
+  await Promise.resolve()
+})
+
+beforeEach(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  api = { onSyncPresence: () => () => {} }
+  ;(window as unknown as { api: object }).api = new Proxy(api, { get: (target, name) => target[name as string] ?? (() => Promise.resolve(null)) })
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+  vi.useRealTimers()
+})
+
+it('shows and restores only the history of the card shown, also when an older answer comes late', async () => {
+  let answerFirst: (versions: SyncCardVersion[]) => void = () => {}
+  api.syncCardVersions = (id: number) => (id === 1 ? new Promise<SyncCardVersion[]>((resolve) => (answerFirst = resolve)) : Promise.resolve([version('adiós'), version('adiós!')]))
+  api.syncCardConflict = () => Promise.resolve(null)
+  const restore = vi.fn(() => Promise.resolve())
+  api.syncRestoreCardVersion = restore
+  act(() => root.render(<CardViewer cards={[card(1, 'hola'), card(2, 'adiós')]} startId={1} decks={[]} notify={() => {}} onClose={() => {}} onChanged={() => Promise.resolve()} />))
+  await flush()
+  act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })))
+  await flush()
+  expect(document.body.textContent).toContain('History (2)')
+  answerFirst([version('hola'), version('hola 2'), version('hola 3')])
+  await flush()
+  expect(document.body.textContent).toContain('History (2)')
+  const toggle = [...document.querySelectorAll('button')].find((b) => b.textContent === 'History (2)')!
+  act(() => toggle.click())
+  const older = [...document.querySelectorAll('button')].filter((b) => b.textContent === 'Restore this version').find((b) => !b.disabled)!
+  act(() => older.click())
+  await flush()
+  expect(restore).toHaveBeenCalledWith(2, 0)
+})
+

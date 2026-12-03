@@ -425,11 +425,10 @@ export function CardViewer({
   const [cardTypes] = useCardTypeSettings()
   const pluginCardMenu = usePluginCardMenu(notify)
   const run = useRun(notify)
-  // the versions of the card that the sync recorded, newest last
-  const [versions, setVersions] = useState<SyncCardVersion[]>([])
+  // the versions of the card that the sync recorded, newest last, and when offline changes of two authors to it were
+  // merged, who they were; for the card they were read for
+  const [history, setHistory] = useState<{ cardId: number; versions: SyncCardVersion[]; conflict: string | null } | null>(null)
   const [showHistory, setShowHistory] = useState(false)
-  // when offline changes of two authors to this card were merged, who they were
-  const [conflict, setConflict] = useState<string | null>(null)
   // who else is editing this card right now, by name; presence older than 30 seconds is dropped
   const [editors, setEditors] = useState<string[]>([])
   // the card shown; after it was deleted, the one that took its place
@@ -473,11 +472,18 @@ export function CardViewer({
   }, [card, onClose])
   useEffect(() => {
     setShowHistory(false)
+    setHistory(null)
     if (!card) return
+    let current = true
     void run(async () => {
-      setVersions(await window.api.syncCardVersions(card.id))
-      setConflict(await window.api.syncCardConflict(card.id))
+      const versions = await window.api.syncCardVersions(card.id)
+      const conflict = await window.api.syncCardConflict(card.id)
+      // another card may be shown by now
+      if (current) setHistory({ cardId: card.id, versions, conflict })
     })
+    return () => {
+      current = false
+    }
   }, [card, run])
   useEffect(() => {
     if (!card) return
@@ -505,6 +511,7 @@ export function CardViewer({
   const unsaved = editing && formDirty
   const { close, question } = useDiscardQuestion(unsaved, onClose, 'your changes to this card')
   if (!card) return null
+  const { versions, conflict } = history?.cardId === card.id ? history : { versions: [], conflict: null }
 
   /** Changes the toast can undo; deleting moves on to the next card. */
   const undoable = (change: () => Promise<number>, message: string): Promise<void> =>
