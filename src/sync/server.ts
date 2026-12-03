@@ -610,13 +610,16 @@ export class ServerTransport implements SyncTransport {
             wait = 1000
             buffer += decoder.decode(chunk.value as Uint8Array, { stream: true })
             let at: number
-            while ((at = buffer.indexOf('\n\n')) >= 0) {
+            while ((at = buffer.indexOf('\n\n')) >= 0 && !stop.signal.aborted) {
               const raw = buffer.slice(0, at)
               buffer = buffer.slice(at + 2)
               const kind = /^event: (\S+)/m.exec(raw)?.[1]
               const data = /^data: (.*)$/m.exec(raw)?.[1]
-              if (kind === 'presence' && data) await this.presenceEvent(data, onEvent)
-              else if (kind) onEvent(kind)
+              const presence = kind === 'presence' && data ? await this.presenceEvent(data) : null
+              // the watcher may have been stopped while the presence was opened
+              if (stop.signal.aborted) break
+              if (presence) onEvent('presence', presence)
+              else if (kind && kind !== 'presence') onEvent(kind)
             }
           }
         } catch {
@@ -629,14 +632,20 @@ export class ServerTransport implements SyncTransport {
     return () => stop.abort()
   }
 
-  /** Opens a presence event's data (`{"doc","from","data" base64}`) with the document's key and passes it on. */
-  private async presenceEvent(data: string, onEvent: (kind: string, data?: string) => void): Promise<void> {
+  /**
+   * Opens a presence event's data (`{"doc","from","data" base64}`) with the document's key. The document and the
+   * sender are the server's; of what the member sent, only the card is taken.
+   */
+  private async presenceEvent(data: string): Promise<string | null> {
     try {
       const parsed = JSON.parse(data) as { doc: string; from: string; data: string }
       const opened = await this.codec.open(parsed.doc, 'presence', fromBase64(parsed.data))
-      if (opened) onEvent('presence', JSON.stringify({ doc: parsed.doc, from: parsed.from, ...(JSON.parse(new TextDecoder().decode(opened)) as object) }))
+      if (!opened) return null
+      const sent = JSON.parse(new TextDecoder().decode(opened)) as { card?: unknown }
+      return JSON.stringify({ doc: parsed.doc, from: parsed.from, card: typeof sent.card === 'string' ? sent.card : null })
     } catch {
       // not for a document this device has, or not readable: not ours
+      return null
     }
   }
 }

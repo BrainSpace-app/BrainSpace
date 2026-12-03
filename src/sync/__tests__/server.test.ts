@@ -692,7 +692,8 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
       })
     })
     await new Promise((resolve) => setTimeout(resolve, 200))
-    await bob.transport.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ card: cardUid })))
+    // the sender and the document are the server's, whatever the member puts inside
+    await bob.transport.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ card: cardUid, from: 'eve', doc: 'd-other' })))
     const event = JSON.parse(await got) as { doc: string; from: string; card: string }
     expect(event).toEqual({ doc, from: 'bob', card: cardUid })
 
