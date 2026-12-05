@@ -242,9 +242,59 @@ jobs:
           fi
           gh release upload "$TAG" dist/release/* --clobber
 
+  # the app against the real sync server, downloaded from the release server-version.json pins (version + sha256,
+  # verified on download) or built from the ref it names: its own repository, where its tests, licenses and Docker
+  # image are checked.
+  # Pull requests from forks get no secrets, so they cannot read the private server repository: the job is skipped
+  # for them, and the server tests run once the change is in a branch of this repository.
+  server:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && !github.event.pull_request.head.repo.fork
+    name: sync server
+    runs-on: ubuntu-latest
+    container: node:24-trixie
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      # building the server from a ref needs Go; keep the version in step with the server's go.mod
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Get the server
+        id: get
+        env:
+          # the server's repository is private for now: SERVER_REPO_TOKEN may read it. Only this step has the token;
+          # the server program runs in the next step, without it
+          GH_TOKEN: ${{ secrets.SERVER_REPO_TOKEN || github.token }}
+        run: |
+          path=$(node scripts/sync-server.mjs --to "$RUNNER_TEMP/sync-server")
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+
+      - name: The app against the server
+        env:
+          BRAINSPACE_SYNC_SERVER: ${{ steps.get.outputs.path }}
+        run: pnpm run test:server
+
   check:
     name: Check
-    needs: [changes, build]
+    needs: [changes, build, server]
     # also after a failure or a cancellation, which would otherwise skip this job and count as passed
     if: always()
     runs-on: ubuntu-latest
@@ -255,10 +305,13 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
           BUILD: ${{ needs.build.result }}
+          SERVER: ${{ needs.server.result }}
+          FORK: ${{ github.event.pull_request.head.repo.fork == true }}
         run: |
-          echo "changes=$CHANGES code=$CODE build=$BUILD"
+          echo "changes=$CHANGES code=$CODE build=$BUILD server=$SERVER fork=$FORK"
           [ "$CHANGES" = success ] || exit 1
           [ "$BUILD" = success ] || { [ "$CODE" = false ] && [ "$BUILD" = skipped ]; }
+          [ "$SERVER" = success ] || { { [ "$CODE" = false ] || [ "$FORK" = true ]; } && [ "$SERVER" = skipped ]; }
 
   # publishes the draft once every system's packages are attached; a release published by hand stays as it is.
   # GITHUB_TOKEN's events start no workflow, so publishing here does not build the release a second time.

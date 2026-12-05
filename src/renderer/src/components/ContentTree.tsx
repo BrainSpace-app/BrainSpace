@@ -97,6 +97,7 @@ export function ContentTree({
   onForgetDeck,
   onPrintDeck,
   onShareDeck,
+  onExportDeck,
   reload,
   notify,
   newDeckRequest,
@@ -138,6 +139,8 @@ export function ContentTree({
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
   onShareDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to save the deck as a deck file, to share it. */
+  onExportDeck?: (deck: DeckInfo) => void
   reload: () => Promise<void>
   notify: Notify
   /** Bumped by the menu's New Deck… */
@@ -425,7 +428,8 @@ export function ContentTree({
       return [
         ['Open', () => onOpenDeck(deck.id)],
         ...moveItem(node, e),
-        ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
+        ['Share…', () => onShareDeck(deck)],
+        ...(onExportDeck ? [['Export deck file (.bsdeck)…', () => onExportDeck(deck)] satisfies MenuItem] : []),
         ['Print as PDF…', () => onPrintDeck(deck)],
         ['Forget & relearn…', () => onForgetDeck(deck)],
         ['Delete…', () => onDeleteDeck(deck), true]

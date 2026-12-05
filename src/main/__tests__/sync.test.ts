@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -57,7 +57,8 @@ afterEach(async () => {
 describe('sync in the app', () => {
   it('is off until a target is connected, then syncs two devices through a folder', async () => {
     const a = device('a')
-    expect(a.sync.status()).toMatchObject({ target: null, state: 'off', pending: false })
+    expect(a.sync.status().cloud).toMatchObject({ target: null, state: 'off', pending: false })
+    expect(a.sync.status().server).toMatchObject({ target: null, state: 'off', pending: false })
     a.service.addCard({ deckId: 1, front: 'hello', back: 'x', tags: '' })
     a.media.save('pic.png', new Uint8Array([1, 2, 3]))
     a.service.addCard({ deckId: 1, front: '<img src="pic.png">', back: 'x', tags: '' })
@@ -65,8 +66,8 @@ describe('sync in the app', () => {
     expect(await a.sync.inspect(folder())).toEqual({ target: folder(), exists: false, encrypted: false })
     const connected = await a.sync.connect({ target: folder(), password: null, unencrypted: true })
     expect(connected.recoveryKey).toBeNull()
-    expect(connected.status).toMatchObject({ target: folder(), encrypted: false, state: 'idle', error: null, pending: false })
-    expect(connected.status.lastSync).toBeGreaterThan(0)
+    expect(connected.status.cloud).toMatchObject({ target: folder(), encrypted: false, state: 'idle', error: null, pending: false })
+    expect(connected.status.cloud.lastSync).toBeGreaterThan(0)
 
     const b = device('b')
     expect(await b.sync.inspect(folder())).toMatchObject({ exists: true, encrypted: false })
@@ -76,12 +77,12 @@ describe('sync in the app', () => {
     expect(b.changes).toBe(1)
 
     b.service.addCard({ deckId: b.service.decks()[0].id, front: 'back to a', back: 'y', tags: '' })
-    expect(b.sync.status().pending).toBe(true)
+    expect(b.sync.status().cloud.pending).toBe(true)
     await b.sync.now()
-    expect(b.sync.status().pending).toBe(false)
+    expect(b.sync.status().cloud.pending).toBe(false)
     await a.sync.now()
     expect(fronts(a)).toEqual(['<img src="pic.png">', 'back to a', 'hello'])
-    expect(a.statuses.some((s) => s.state === 'syncing')).toBe(true)
+    expect(a.statuses.some((s) => s.cloud.state === 'syncing')).toBe(true)
   })
 
   it('uses a BrainSpace folder inside a folder that holds other things', async () => {
@@ -99,14 +100,14 @@ describe('sync in the app', () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
     const { recoveryKey, status } = await a.sync.connect({ target: folder(), password: 'correct horse' })
-    expect(status.encrypted).toBe(true)
+    expect(status.cloud.encrypted).toBe(true)
     expect(recoveryKey).toMatch(/^([0-9A-Z]{4}-){12}[0-9A-Z]{4}$/)
 
     const b = device('b')
     expect(await b.sync.inspect(folder())).toMatchObject({ exists: true, encrypted: true })
     await expect(b.sync.connect({ target: folder(), password: null, unencrypted: true })).rejects.toThrow(/is encrypted/)
     await expect(b.sync.connect({ target: folder(), password: 'wrong' })).rejects.toThrow(/Wrong sync password/)
-    expect(b.sync.status().target).toBeNull()
+    expect(b.sync.status().cloud.target).toBeNull()
     await b.sync.connect({ target: folder(), password: 'correct horse' })
     expect(fronts(b)).toEqual(['secret'])
 
@@ -114,7 +115,7 @@ describe('sync in the app', () => {
     await c.sync.connect({ target: folder(), password: recoveryKey })
     expect(fronts(c)).toEqual(['secret'])
 
-    await a.sync.changePassword('new one, much longer')
+    await a.sync.changePassword('cloud', 'new one, much longer')
     const d = device('d')
     await expect(d.sync.connect({ target: folder(), password: 'correct horse' })).rejects.toThrow(/Wrong sync password/)
     await d.sync.connect({ target: folder(), password: 'new one, much longer' })
@@ -127,7 +128,7 @@ describe('sync in the app', () => {
     a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
     await expect(a.sync.connect({ target: folder(), password: 'another password' })).rejects.toThrow(/set up with another sync password/)
     const { recoveryKey, status } = await a.sync.connect({ target: folder(), password: 'correct horse battery' })
-    expect(status).toMatchObject({ encrypted: true, error: null })
+    expect(status.cloud).toMatchObject({ encrypted: true, error: null })
     expect(recoveryKey).toMatch(/^([0-9A-Z]{4}-){12}[0-9A-Z]{4}$/)
     const b = device('b')
     await b.sync.connect({ target: folder(), password: recoveryKey })
@@ -138,13 +139,13 @@ describe('sync in the app', () => {
     const a = device('a')
     await expect(a.sync.connect({ target: folder(), password: null })).rejects.toThrow(/not encrypted/)
     await expect(a.sync.connect({ target: folder(), password: 'short' })).rejects.toThrow(/at least 10 characters/)
-    expect(a.sync.status().target).toBeNull()
+    expect(a.sync.status().cloud.target).toBeNull()
     await a.sync.connect({ target: folder(), password: null, unencrypted: true })
 
     const b = device('b')
     await expect(b.sync.connect({ target: folder(), password: null })).rejects.toThrow(/not encrypted/)
     await b.sync.connect({ target: folder(), password: null, unencrypted: true })
-    expect(b.sync.status()).toMatchObject({ encrypted: false, state: 'idle' })
+    expect(b.sync.status().cloud).toMatchObject({ encrypted: false, state: 'idle' })
   })
 
   it('takes a new device id when a copy of its database syncs under the same one', async () => {
@@ -159,9 +160,9 @@ describe('sync in the app', () => {
 
     // b writes the next number of the shared folder while a still knows the folder as it was
     b.service.addCard({ deckId: 1, front: 'from b', back: 'x', tags: '' })
-    expect((await b.sync.now()).error).toBeNull()
+    expect((await b.sync.now()).cloud.error).toBeNull()
     a.service.addCard({ deckId: 1, front: 'from a', back: 'x', tags: '' })
-    expect((await a.sync.now()).error).toBeNull()
+    expect((await a.sync.now()).cloud.error).toBeNull()
     await b.sync.now()
     expect(id(a)).not.toBe(id(b))
     expect(fronts(a)).toEqual(['before', 'from a', 'from b'])
@@ -174,15 +175,14 @@ describe('sync in the app', () => {
     a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
     await a.sync.connect({ target: folder(), password: 'correct horse battery' })
     await a.sync.stop()
-    expect(a.service.settings()[SYNC_SETTING]).toMatchObject({ keychain: true, vault: null, encrypted: true })
+    const stored = a.service.settings()[SYNC_SETTING] as { keychain: boolean; cloud: { vault: string | null; encrypted: boolean } }
+    expect(stored).toMatchObject({ keychain: true, cloud: { vault: null, encrypted: true } })
     expect([...keychain.values.values()].join()).toContain('"vault":"')
-    expect(a.sync.status().asksAfterStart).toBe(false)
 
     const again = device('a', keychain)
-    again.sync.start()
+    expect(again.sync.status().cloud.encrypted).toBe(true)
     again.service.addCard({ deckId: 1, front: 'after the restart', back: 'x', tags: '' })
-    expect((await again.sync.now()).error).toBeNull()
-    expect(again.sync.status().encrypted).toBe(true)
+    expect((await again.sync.now()).cloud.error).toBeNull()
     const b = device('b')
     await b.sync.connect({ target: folder(), password: 'correct horse battery' })
     expect(fronts(b)).toEqual(['after the restart', 'secret'])
@@ -224,19 +224,45 @@ describe('sync in the app', () => {
       const stored = JSON.stringify(a.service.settings()[SYNC_SETTING])
       expect(stored).toContain('"vault":null')
       expect(stored).toContain('"local":{"keys"')
-      expect(a.sync.status()).toMatchObject({ asksAfterStart: true, locked: null })
+      expect(a.sync.status().cloud).toMatchObject({ asksAfterStart: true, locked: null })
 
       const again = device(name, secrets)
       again.sync.start()
-      expect((await again.sync.now()).locked).toEqual({ syncPassword: true, webdavPassword: false })
+      expect((await again.sync.now()).cloud.locked).toEqual({ syncPassword: true, webdavPassword: false })
       again.service.addCard({ deckId: 1, front: 'after the start', back: 'x', tags: '' })
-      await expect(again.sync.unlock({ password: 'wrong password', webdavPassword: null })).rejects.toThrow(/Wrong sync password/)
-      expect(await again.sync.unlock({ password: recoveryKey!, webdavPassword: null })).toMatchObject({ locked: null, error: null })
+      await expect(again.sync.unlock('cloud', { password: 'wrong password', webdavPassword: null })).rejects.toThrow(/Wrong sync password/)
+      expect((await again.sync.unlock('cloud', { password: recoveryKey!, webdavPassword: null })).cloud).toMatchObject({ locked: null, error: null })
       expect(JSON.stringify(again.service.settings()[SYNC_SETTING])).toContain('"vault":null')
       const b = device(`${name}-b`)
       await b.sync.connect({ target: folder(), password: 'correct horse battery' })
       expect(fronts(b)).toEqual(['after the start', 'secret'])
     }
+  })
+
+  it('does not keep the keys of a target that was replaced while they were being read', async () => {
+    const a = device('a')
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    type Controller = { readKeysFile(target: { kind: string; path?: string }, tokens: null): Promise<string | null>; sealLocally(fresh: boolean): Promise<void>; keychainWrites: Promise<void> }
+    const controller = a.sync as unknown as Controller
+    const read = controller.readKeysFile.bind(controller)
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    controller.readKeysFile = async (target, tokens) => {
+      const keys = await read(target, tokens)
+      if (target.path === cloud) await gate
+      return keys
+    }
+    const sealing = controller.sealLocally(true)
+    await a.sync.disconnect('cloud')
+    const other = join(dir, 'other')
+    mkdirSync(other)
+    await a.sync.connect({ target: { kind: 'folder', path: other }, password: 'another sync password' })
+    await controller.keychainWrites
+    release()
+    await sealing
+    await controller.keychainWrites
+    const kept = (a.service.settings()[SYNC_SETTING] as { cloud: { local: { keys: string } } }).cloud.local.keys
+    expect(kept).toBe(readFileSync(join(other, 'keys.json'), 'utf8'))
   })
 
   it('unlocks after a start without a keychain while the target cannot be reached', async () => {
@@ -253,10 +279,10 @@ describe('sync in the app', () => {
     writeFileSync(cloud, 'not a folder any more')
     const later = device('a')
     later.service.addCard({ deckId: 1, front: 'offline', back: 'x', tags: '' })
-    expect(await later.sync.unlock({ password: 'correct horse battery', webdavPassword: null })).toMatchObject({ locked: null, state: 'error' })
+    expect((await later.sync.unlock('cloud', { password: 'correct horse battery', webdavPassword: null })).cloud).toMatchObject({ locked: null, state: 'error' })
     rmSync(cloud)
     renameSync(away, cloud)
-    expect((await later.sync.now()).error).toBeNull()
+    expect((await later.sync.now()).cloud.error).toBeNull()
   })
 
   it('unlocks without a keychain with a sync password changed on another device', async () => {
@@ -265,13 +291,13 @@ describe('sync in the app', () => {
     const b = device('b')
     await b.sync.connect({ target: folder(), password: 'correct horse battery' })
     await b.sync.stop()
-    const keptBefore = JSON.stringify((b.service.settings()[SYNC_SETTING] as { local: unknown }).local)
-    await a.sync.changePassword('a new and longer password')
+    const keptBefore = JSON.stringify((b.service.settings()[SYNC_SETTING] as { cloud: { local: unknown } }).cloud.local)
+    await a.sync.changePassword('cloud', 'a new and longer password')
 
     const again = device('b')
-    expect(await again.sync.unlock({ password: 'a new and longer password', webdavPassword: null })).toMatchObject({ locked: null, error: null })
+    expect((await again.sync.unlock('cloud', { password: 'a new and longer password', webdavPassword: null })).cloud).toMatchObject({ locked: null, error: null })
     await again.sync.stop()
-    expect(JSON.stringify((again.service.settings()[SYNC_SETTING] as { local: unknown }).local)).not.toBe(keptBefore)
+    expect(JSON.stringify((again.service.settings()[SYNC_SETTING] as { cloud: { local: unknown } }).cloud.local)).not.toBe(keptBefore)
   })
 
   it('asks for nothing while the keychain has not answered yet', async () => {
@@ -283,9 +309,9 @@ describe('sync in the app', () => {
     let answer = (): void => {}
     const slow: SecretStore = { get: (name) => new Promise((resolve) => (answer = () => resolve(keychain.get(name)))), set: (name, value) => keychain.set(name, value), delete: (name) => keychain.delete(name) }
     const again = device('a', slow)
-    expect(again.sync.status().locked).toBeNull()
+    expect(again.sync.status().cloud.locked).toBeNull()
     answer()
-    expect((await again.sync.now()).locked).toBeNull()
+    expect((await again.sync.now()).cloud.locked).toBeNull()
   })
 
   it('moves secrets that older settings hold into a keychain that appears', async () => {
@@ -293,53 +319,64 @@ describe('sync in the app', () => {
     await a.sync.connect({ target: folder(), password: 'correct horse battery' })
     await a.sync.stop()
     const { device: id } = a.service.settings()[SYNC_SETTING] as { device: string }
-    const vault = (a.sync as unknown as { config: { vault: string } }).config.vault
-    a.service.setSetting(SYNC_SETTING, { device: id, target: folder(), vault, lastSync: 1 })
+    const vault = (a.sync as unknown as { config: { cloud: { vault: string } } }).config.cloud.vault
+    a.service.setSetting(SYNC_SETTING, { device: id, cloud: { target: folder(), vault, tokens: null, lastSync: 1 }, server: null })
 
     const keychain = new MemorySecrets()
     const withKeychain = device('a', keychain)
     await withKeychain.sync.stop()
-    expect(withKeychain.service.settings()[SYNC_SETTING]).toMatchObject({ keychain: true, vault: null, encrypted: true })
+    expect(withKeychain.service.settings()[SYNC_SETTING]).toMatchObject({ keychain: true, cloud: { vault: null, encrypted: true } })
     expect(keychain.values.get(`${id}/cloud`)).toContain(vault)
-    expect(withKeychain.sync.status()).toMatchObject({ asksAfterStart: false, locked: null })
+    expect(withKeychain.sync.status().cloud).toMatchObject({ asksAfterStart: false, locked: null })
   })
 
-  it('takes a WebDAV password out of the settings into the keychain', () => {
+  it('takes over settings from when there was one target only, with the key in the keychain', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    await a.sync.stop()
+    const { device: id, cloud } = a.service.settings()[SYNC_SETTING] as { device: string; cloud: { lastSync: number } }
+    const vault = (a.sync as unknown as { config: { cloud: { vault: string } } }).config.cloud.vault
+    const keychain = new MemorySecrets()
+    await keychain.set(`${id}/cloud`, JSON.stringify({ vault, password: null, tokens: null }))
+    a.service.setSetting(SYNC_SETTING, { device: id, target: folder(), vault: null, lastSync: cloud.lastSync, encrypted: true, keychain: true })
+
+    const again = device('a', keychain)
+    again.service.addCard({ deckId: 1, front: 'after the update', back: 'x', tags: '' })
+    expect((await again.sync.now()).cloud).toMatchObject({ encrypted: true, error: null, locked: null })
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: 'correct horse battery' })
+    expect(fronts(b)).toEqual(['after the update', 'secret'])
+
+    // without the key the encrypted target is not opened as if it were not encrypted
+    const lost = new MemorySecrets()
+    again.service.setSetting(SYNC_SETTING, { device: id, target: folder(), vault: null, lastSync: cloud.lastSync, encrypted: true, keychain: true })
+    await again.sync.stop()
+    const without = device('a', lost)
+    expect((await without.sync.now()).cloud.locked).toEqual({ syncPassword: true, webdavPassword: false })
+  })
+
+  it('keeps no WebDAV password without a keychain, not even with a sync password', () => {
     const a = device('a')
     const webdav = { kind: 'webdav' as const, url: 'https://cloud.example.org/dav', user: 'ada', password: 'webdav secret' }
-    a.service.setSetting(SYNC_SETTING, { device: 'd1', target: webdav, vault: null, lastSync: null })
-    const keychain = new MemorySecrets()
-    const again = device('a', keychain)
+    a.service.setSetting(SYNC_SETTING, { device: 'd1', cloud: { target: webdav, vault: null, tokens: null, lastSync: null }, server: null })
+    const again = device('a')
     return again.sync.stop().then(() => {
       expect(JSON.stringify(again.service.settings()[SYNC_SETTING])).not.toContain('webdav secret')
-      expect(keychain.values.get('d1/cloud')).toContain('webdav secret')
+      expect(device('a').sync.status().cloud).toMatchObject({ locked: { syncPassword: false, webdavPassword: true }, asksAfterStart: true })
+      again.service.setSetting(SYNC_SETTING, { device: 'd1', cloud: { target: { ...webdav, password: '' }, vault: null, tokens: null, encrypted: true, lastSync: null, local: { keys: '{}', secrets: '' } }, server: null })
+      expect(device('a').sync.status().cloud).toMatchObject({ locked: { syncPassword: true, webdavPassword: true } })
     })
-  })
-
-  it('asks for the WebDAV password after a start when there is no keychain and no sync password', async () => {
-    const a = device('a')
-    const webdav = { kind: 'webdav' as const, url: 'https://cloud.example.org/dav', user: 'ada', password: 'webdav secret' }
-    a.service.setSetting(SYNC_SETTING, { device: 'd1', target: webdav, vault: null, lastSync: null })
-    const again = device('a')
-    await again.sync.stop()
-    expect(JSON.stringify(again.service.settings()[SYNC_SETTING])).not.toContain('webdav secret')
-    const later = device('a')
-    expect(later.sync.status()).toMatchObject({ locked: { syncPassword: false, webdavPassword: true }, asksAfterStart: true })
-
-    // with a sync password as well, both are asked for: the WebDAV password is not kept, not even encrypted
-    later.service.setSetting(SYNC_SETTING, { device: 'd1', target: { ...webdav, password: '' }, vault: null, encrypted: true, lastSync: null, local: { keys: '{}' } })
-    const encrypted = device('a')
-    expect(encrypted.sync.status()).toMatchObject({ locked: { syncPassword: true, webdavPassword: true }, asksAfterStart: true })
   })
 
   it('keeps the data when disconnected, and merges without duplicates when connected again', async () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'one', back: 'x', tags: '' })
     await a.sync.connect({ target: folder(), password: null, unencrypted: true })
-    expect(await a.sync.disconnect()).toMatchObject({ target: null, state: 'off' })
+    expect((await a.sync.disconnect('cloud')).cloud).toMatchObject({ target: null, state: 'off' })
     expect(fronts(a)).toEqual(['one'])
     a.service.addCard({ deckId: 1, front: 'two', back: 'x', tags: '' })
-    expect(a.sync.status().pending).toBe(false)
+    expect(a.sync.status().cloud.pending).toBe(false)
     await a.sync.connect({ target: folder(), password: null, unencrypted: true })
     expect(fronts(a)).toEqual(['one', 'two'])
     const b = device('b')
@@ -375,11 +412,73 @@ describe('sync in the app', () => {
     rmSync(cloud, { recursive: true })
     writeFileSync(cloud, 'not a folder any more')
     a.service.addCard({ deckId: 1, front: 'offline', back: 'x', tags: '' })
-    const status = await a.sync.now()
+    const status = (await a.sync.now()).cloud
     expect(status.state).toBe('error')
     expect(status.error).toBeTruthy()
     expect(status.pending).toBe(true)
     expect(fronts(a)).toEqual(['offline'])
+  })
+
+  it('takes over the settings from when there was one target only', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'one', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: null, unencrypted: true })
+    await a.sync.stop()
+    const { device: id, cloud: place } = a.service.settings()[SYNC_SETTING] as { device: string; cloud: { lastSync: number } }
+    a.service.setSetting(SYNC_SETTING, { device: id, target: folder(), vault: null, tokens: null, lastSync: place.lastSync })
+
+    const again = new SyncController({ store: a.store, service: a.service, media: a.media, backupDir: join(dir, 'a-backups'), emit: () => {}, changed: () => {} })
+    open.push({ store: new Store(join(dir, 'unused.db')), sync: again })
+    expect(again.status().cloud).toMatchObject({ target: folder(), state: 'idle', lastSync: place.lastSync, pending: false })
+    expect(again.status().server.target).toBeNull()
+    expect(a.service.settings()[SYNC_SETTING]).toEqual({ device: id, cloud: { target: folder(), vault: null, tokens: null, lastSync: place.lastSync, encrypted: false }, server: null, hints: {}, keychain: false, othersDocs: [] })
+    a.service.addCard({ deckId: 1, front: 'two', back: 'x', tags: '' })
+    await again.now()
+    const b = device('b')
+    await b.sync.connect({ target: folder(), password: null, unencrypted: true })
+    expect(fronts(b)).toEqual(['one', 'two'])
+  })
+
+  it('takes over the keys kept without a keychain from when there was one target only, and unlocks with them offline', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'secret', back: 'x', tags: '' })
+    await a.sync.connect({ target: folder(), password: 'correct horse battery' })
+    await a.sync.stop()
+    const { device: id, cloud: place } = a.service.settings()[SYNC_SETTING] as { device: string; cloud: { lastSync: number; local: { keys: string } } }
+    a.service.setSetting(SYNC_SETTING, { device: id, target: folder(), vault: null, lastSync: place.lastSync, encrypted: true, local: { keys: place.local.keys } })
+    const away = `${cloud}-away`
+    renameSync(cloud, away)
+    writeFileSync(cloud, 'not a folder any more')
+
+    const again = device('a')
+    expect(again.sync.status().cloud.locked).toEqual({ syncPassword: true, webdavPassword: false })
+    expect((await again.sync.unlock('cloud', { password: 'correct horse battery', webdavPassword: null })).cloud).toMatchObject({ locked: null })
+    rmSync(cloud)
+    renameSync(away, cloud)
+    expect((await again.sync.now()).cloud.error).toBeNull()
+  })
+
+  it('restores a version without variants as one without variants', async () => {
+    const a = device('a')
+    const card = a.service.addCard({ deckId: 1, front: 'q', back: 'a', tags: '' })
+    await a.sync.connect({ target: folder(), password: null, unencrypted: true })
+    a.service.updateCard(card.id, { deckId: 1, front: 'q', back: 'a', tags: '', variants: [{ type: 'typed', question: '', answer: 'a' }] })
+    a.sync.note()
+    const versions = a.sync.cardVersions(card.id)
+    expect(versions.map((v) => v.variants === null)).toEqual([true, false])
+    a.sync.restoreCardVersion(card.id, versions[0])
+    expect(a.service.getCard(card.id).variants ?? []).toEqual([])
+  })
+
+  it('stays connected and says so when the server does not sign out the other devices', async () => {
+    const store = new Store(join(dir, 'everywhere.db'))
+    const service = new Service(store)
+    service.setSetting(SYNC_SETTING, { device: 'd', cloud: null, server: { target: { kind: 'server', url: 'https://sync.example.org', user: 'ada' }, vault: null, tokens: { access: 'a', refresh: 'r' }, lastSync: null }, hints: {} })
+    const failing = (() => Promise.resolve(new Response(JSON.stringify({ error: 'down' }), { status: 503 }))) as unknown as typeof fetch
+    const sync = new SyncController({ store, service, media: new MediaStore(join(dir, 'everywhere-media')), backupDir: join(dir, 'everywhere-backups'), emit: () => {}, changed: () => {}, fetch: failing })
+    open.push({ store, sync })
+    await expect(sync.signOutEverywhere()).rejects.toThrow(/did not sign out the other devices/)
+    expect(sync.status().server.target).toMatchObject({ kind: 'server', user: 'ada' })
   })
 
   it('shows an error instead of failing when the saved WebDAV address is not valid', async () => {
@@ -387,7 +486,7 @@ describe('sync in the app', () => {
     const webdav = { kind: 'webdav' as const, url: '', user: 'ada', password: 'webdav secret' }
     a.service.setSetting(SYNC_SETTING, { device: 'd1', target: webdav, vault: null, lastSync: null })
     const again = device('a', new MemorySecrets())
-    const status = await again.sync.now()
+    const { cloud: status } = await again.sync.now()
     expect(status.state).toBe('error')
     expect(status.error).toMatch(/address of the WebDAV folder/)
   })
@@ -399,14 +498,14 @@ describe('sync in the app', () => {
     await device('a').sync.stop()
     const locked = device('a')
     await locked.sync.now()
-    expect(locked.statuses.map((s) => s.state)).not.toContain('syncing')
+    expect(locked.statuses.map((s) => s.cloud.state)).not.toContain('syncing')
   })
 
   it('keeps a copy of the database before the first sync, and no secrets in copies', async () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'mine', back: 'x', tags: '' })
     await a.sync.connect({ target: folder(), password: 'a long sync password' })
-    expect(a.service.settings()[SYNC_SETTING]).toMatchObject({ target: folder() })
+    expect(a.service.settings()[SYNC_SETTING]).toMatchObject({ cloud: { target: folder() }, server: null })
 
     const [copy] = readdirSync(join(dir, 'a-backups'))
     expect(copy).toMatch(/^before-sync-.*\.db$/)
@@ -416,7 +515,9 @@ describe('sync in the app', () => {
     for (const file of [backup, join(dir, 'a-backups', copy)]) {
       const db = new Database(file, { readonly: true })
       expect(db.prepare(`SELECT COUNT(*) AS n FROM settings WHERE key = 'sync'`).get()).toEqual({ n: 0 })
-      expect(db.prepare(`SELECT (SELECT COUNT(*) FROM sync_docs) + (SELECT COUNT(*) FROM sync_log) AS n`).get()).toEqual({ n: 0 })
+      expect(
+        db.prepare(`SELECT (SELECT COUNT(*) FROM sync_docs) + (SELECT COUNT(*) FROM sync_log) + (SELECT COUNT(*) FROM sync_cursors) + (SELECT COUNT(*) FROM sync_sent) AS n`).get()
+      ).toEqual({ n: 0 })
       expect(db.prepare(`SELECT tracking FROM sync_state`).get()).toEqual({ tracking: 0 })
       expect(db.prepare(`SELECT front FROM cards`).all()).toEqual([{ front: 'mine' }])
       db.close()
@@ -452,7 +553,7 @@ describe('sync through a plug-in target', () => {
     a.service.addCard({ deckId: 1, front: 'from a', back: 'x', tags: '' })
     expect(await a.sync.inspect(target)).toEqual({ target, exists: false, encrypted: false })
     const connected = await a.sync.connect({ target, password: 'a long enough password' })
-    expect(connected.status).toMatchObject({ target: { ...target, label: 'Memory', pluginName: 'Memory store', problem: null }, state: 'idle', error: null, encrypted: true })
+    expect(connected.status.cloud).toMatchObject({ target: { ...target, label: 'Memory', pluginName: 'Memory store', problem: null }, state: 'idle', error: null, encrypted: true })
     expect([...files.keys()]).toContain('format.json')
     expect([...files.keys()].some((p) => p.startsWith('docs/'))).toBe(true)
 
@@ -473,14 +574,14 @@ describe('sync through a plug-in target', () => {
     state.live = false
     a.service.addCard({ deckId: 1, front: 'while off', back: 'x', tags: '' })
     const before = files.size
-    const off = await a.sync.now()
+    const { cloud: off } = await a.sync.now()
     expect(off).toMatchObject({ state: 'error', pending: true, target: { kind: 'plugin', problem: expect.stringContaining('Memory store') as string } })
     expect(off.error).toContain('is not running')
     expect(files.size).toBe(before)
     expect(fronts(a)).toEqual(['while off'])
 
     state.live = true
-    const on = await a.sync.now()
+    const { cloud: on } = await a.sync.now()
     expect(on).toMatchObject({ state: 'idle', error: null, pending: false })
     expect(on.target).toMatchObject({ problem: null })
     const b = device('b', undefined, host)
@@ -494,7 +595,7 @@ describe('sync through a plug-in target', () => {
     await a.sync.connect({ target, password: null, unencrypted: true })
     state.installed = false
     a.service.addCard({ deckId: 1, front: 'kept', back: 'x', tags: '' })
-    const status = await a.sync.now()
+    const { cloud: status } = await a.sync.now()
     expect(status.error).toContain('not installed')
     expect(status.target).toMatchObject({ kind: 'plugin', pluginId: 'store', label: 'mem', pluginName: 'store' })
     expect(fronts(a)).toEqual(['kept'])
@@ -506,7 +607,7 @@ describe('sync through a plug-in target', () => {
     await a.sync.connect({ target, password: null, unencrypted: true })
     host.call = () => Promise.reject(new Error('quota exceeded'))
     a.service.addCard({ deckId: 1, front: 'x', back: 'x', tags: '' })
-    const status = await a.sync.now()
+    const { cloud: status } = await a.sync.now()
     expect(state.live).toBe(true)
     expect(status.state).toBe('error')
     expect(status.error).toContain('quota exceeded')

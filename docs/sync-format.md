@@ -4,7 +4,9 @@ A sync target is a set of files in a folder (kept in sync by a cloud client) or 
 changes only through these files. The code is in `src/sync/`: `files.ts` (the layout), `crypto.ts` (encryption),
 `folder.ts` and `webdav.ts` (where the files are), `engine.ts` (what the files mean).
 
-This document describes **format version 1**.
+This document describes **format version 2**. Version 1 (v0.3.0–v0.3.2) is still read: a target made by it is rewritten to
+version 2 on the first sync of a newer app (see `format.json` below). The lowest reader version is the one that knows
+format 2 — this app; a BrainSpace that knows only version 1 refuses a version 2 target when it reads its `format.json`.
 
 ## Layout
 
@@ -39,25 +41,56 @@ snapshot of that device covers the gap.
 ## `format.json`
 
 ```json
-{ "format": "brainspace-sync", "version": 1, "compatible": 1, "encryption": "aes-256-gcm" }
+{ "format": "brainspace-sync", "version": 2, "compatible": 2, "encryption": "aes-256-gcm" }
 ```
 
-- `version`: the format version the target was created with.
+- `version`: the format version the target was created with. A target made with version 1 is rewritten to version 2
+  (`compatible: 2`) on the first sync of an app that knows version 2.
 - `compatible`: the oldest format version that can use the target. A BrainSpace older than that refuses it and asks
-  to be updated.
+  to be updated ("This sync folder was made by a newer BrainSpace. Update BrainSpace to use it.") — that is how
+  `readFormat` in `src/sync/files.ts` decides. A v0.3.x device reads `format.json` when it connects to a target or is
+  asked about one, so with `compatible: 2` it refuses a target this app has written to. A v0.3.x device that is
+  already connected does not read `format.json` again while it syncs, so it keeps syncing and sets the new updates
+  aside — the version bump protects devices that (re)connect, not ones that never look at `format.json` again.
 - `encryption`: `none` or `aes-256-gcm`.
+
+What version 2 adds over version 1: updates carry a `BSU1` author envelope (below) on **every** target, folder and
+WebDAV included — in version 1 only a sync server had them. A version 1 reader cannot unwrap them: it fails to apply
+the update, sets it aside, and still advances its cursor, so it would silently miss the edits in it. That is why a
+version 2 target says `compatible: 2`: a version 1 device that reads `format.json` refuses the target instead.
+
+**Upgrading a shared target.** Before the first upgraded device syncs to a target that v0.3.x devices also use, stop
+sync on those devices (or disconnect the target there): a device that is already connected does not read `format.json`
+again while it syncs, so it would keep syncing, set the `BSU1` updates aside and miss the edits in them — reconnecting
+does not help, because the refusal happens only when `format.json` is read. If an old device stays connected anyway,
+the gap is covered once a device with 50 updates of a document has written a snapshot (old readers read snapshots as
+they are); until then the edits it set aside stay missing on that device.
 
 ## Documents
 
 Updates and snapshots are [Yjs](https://yjs.dev) updates (`Y.encodeStateAsUpdate`, update format 1). Applying them
-in any order, any number of times, gives the same document.
+in any order, any number of times, gives the same document. In format version 2, what an update holds after
+decrypting (or as it is, when unencrypted) can also be a `BSU1` envelope that names the author — the Yjs update is
+inside it (see below); a plain Yjs update is one from format version 1, and is read as it is. Snapshots stay plain
+Yjs updates.
 
-- `d-<uid of a top-level deck>`: that deck with its subdecks and their cards.
+- `d-<uid of a top-level deck>`: that deck with its subdecks and their cards. A deck document never holds progress
+  or reviews — those are only in the `user` document. Folders and spaces are in no document: which folder or space a
+  deck is in (the `deckFolders` setting, by local deck id), notes, PDFs and space pages stay on each device, so a deck
+  arrives at the top level on another device and is shared without its folder or space. Syncing them is tracked in
+  [#244](https://github.com/BrainSpace-app/BrainSpace/issues/244) and [#245](https://github.com/BrainSpace-app/BrainSpace/issues/245).
   - `decks`: map of deck uid → map `name`, `parent` (uid or null), `description`, `icon`, `cover`, `dashboard`
     (JSON text or null), `config` (JSON text of the study options that differ from the defaults), `createdAt`.
   - `cards`: map of card uid → map `deck` (uid), `front`, `back`, `tags`, `variants` (the card's
     variants as a JSON array in a string, or null), `createdAt`.
   - `media`: map of image file name → SHA-256 of its content (hex).
+  - `history/<card uid>`: an array (one per card, at the top of the document) of JSON texts, the card's recorded
+    versions, at most 50: `{ by, at, front, back, tags, variants }`, where `by` is `user@device` on a server (just the
+    device in a folder), and `at` is epoch milliseconds. Each device appends; versions two devices append while
+    offline are both kept. Readers sort them by `at` and leave out entries that are not such an object. Written when
+    an update that carries an author changes the card.
+  - `conflicts`: map of card uid → the two authors whose offline edits of the card merged, as `"them and me"`;
+    removed when one of them edits the card again.
 - `user`: what is the user's own.
   - `docs`: map of document id → 1, the deck documents this user has.
   - `reviews`: map of review uid → `{ c: card uid, r: rating, t: reviewed at, b: state before, a: state after, d: due,
@@ -93,9 +126,9 @@ file is recognised. Images are stored as they are, under the SHA-256 of their co
 - **Document keys**: 32 random bytes, id 8 random bytes (hex). `docs/<doc>/keys/<id>.key` is `BSK1`, a 12-byte
   nonce, and the key encrypted with the vault key (additional data `key|<doc>|<id>`). Writers use the document's
   first key by id; readers use the key a blob names.
-- **Blobs** (updates, snapshots, images): `BSE1`, the key id (8 bytes), a 12-byte nonce, and the content encrypted
+- **Blobs** (updates, snapshots, images, presence): `BSE1`, the key id (8 bytes), a 12-byte nonce, and the content encrypted
   with AES-256-GCM under the document key, with `<kind>|<doc>` as additional data (`kind`: `update`, `snapshot`,
-  `media`). A blob moved to another document or kind does not decrypt.
+  `media`, and `presence` on a server). A blob moved to another document or kind does not decrypt.
 - **Image names**: HMAC-SHA-256 of the content's SHA-256 (hex text) under the document key, in hex.
 
 Not hidden from whoever can read the target: the number of documents (top-level decks) and devices, the sizes of
@@ -108,7 +141,7 @@ Not protected:
 - Completeness and freshness. Blobs are bound to their document and kind, not to their number or device, and
   nothing records how many files there should be. Whoever can change the files cannot read or alter an update, but
   can hold back the newest files or put back an older snapshot, and no device notices. A signed list of the last
-  number per device would close this; format version 1 has none.
+  number per device would close this; neither format version has one.
 - Unencrypted targets: anyone who can write to the target can add or change decks, cards and progress.
 
 ```json
@@ -119,3 +152,128 @@ Not protected:
   "check": { "nonce": "<base64>", "data": "<base64>" }
 }
 ```
+
+## On a BrainSpace sync server
+
+A sync server ([BrainSpace-Server](https://github.com/BrainSpace-app/BrainSpace-Server), API in its `openapi.yaml`) holds the same documents with the
+same encrypted blobs, always encrypted. What differs from a folder:
+
+- Updates are kept per document in the order they arrive, each with a number. `GET /docs/{doc}/updates?after=n`
+  answers a sequence of records — an 8-byte big-endian number, a 4-byte big-endian size, the blob — with the headers
+  `X-More: 1` while more follow and `X-Update-Count` with how many the document holds; a device remembers the last
+  number it read. A snapshot is an update like any other (kind `update`) that replaces the ones up to its number.
+- **Update envelope**: after the blob is opened, what an update holds is either a plain Yjs update — one from before
+  authors were noted, read as it is — or an envelope: the magic `BSU1` followed by UTF-8 JSON
+  `{ "u": <user name on the server, or null>, "d": <device id>, "t": <epoch ms>, "x": <the Yjs update, base64> }`.
+  Consecutive changes by the same author are merged into one update with one envelope.
+- The user's keys (`/api/v1/keys`) are the `keys.json` above plus a key pair: `publicKey` (ECDH P-256, the raw point
+  in base64), which the server hands to other users, and `privateKey` (PKCS #8, encrypted with the vault key,
+  additional data `brainspace-private-key`). The same file can also hold `verified`: the members the owner marked as
+  verified, encrypted with the vault key (additional data `brainspace-verified`), as JSON
+  `{ <name>: { publicKey, keyVersion, signature } }`, where `signature` is ECDSA P-256/SHA-256 (base64) with the
+  owner's key pair over the text `brainspace-verify-v1\n<name>\n<publicKey>\n<keyVersion>`. A key or keyVersion that
+  differs is not covered by the signature any more, so the app can tell the change.
+- Every member of a document has their own copies of its keys. The owner's and their devices' are wrapped with the
+  vault key (`BSK1`, as above). A copy for someone the document is shared with is `BSK3`: a public key made for this
+  one wrapping (65 bytes), a 12-byte nonce, and the document key encrypted with AES-256-GCM under
+  HKDF-SHA-256(ECDH(that key, the member's key), salt of 32 zero bytes, info `key|<doc>|<key id>` followed by the
+  raw points of the key made for this wrapping and of the member's key), with `key|<doc>|<key id>` as additional
+  data.
+- **Document key ids** are 8 random bytes in hex; a blob names the id of the key it was sealed with (the 8 bytes after
+  `BSE1`). The key to write with is the document's first in the list every device sees. When sharing ends, the owner
+  makes a new key, gives the remaining members their copies (PUT `/docs/{doc}/keys/{id}` with one wrapped copy per
+  member), and replaces the document's updates by a snapshot under it — so every stored ciphertext from then on names
+  the new id, and the removed member, who has only the old keys, cannot open any of them. The exception is an update a
+  member's device wrote under the old key before it read the new key list, which the removed member can still open
+  (the write fence for that is [BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61),
+  see "Not protected" below). Images uploaded before the removal are rewritten only on a server that can delete
+  media (feature `media-delete`): the rekey then re-uploads every image the document refers to under the new key
+  and deletes the blobs under the old key's ids (`DELETE /docs/{doc}/media/{id}`, the owner only, 204 also when the
+  image is not there). On an older server an image found under any of the document's known keys counts as uploaded,
+  so they stay sealed under the old key until they are uploaded again under the new one — until then, whether the
+  removed member can still fetch them relies on the server's membership check (server-side rejection of old-key
+  access is tracked in the same issue). All the copies are made
+  before the member is removed (`DELETE /docs/{doc}/members/{name}`), so a key that cannot be looked up or checked
+  stops the removal before anything changed. The other members' devices read the document's key list again once per
+  sync before they first write to it, and from then on write with the new key.
+- **An unfinished rekey is retried, not dropped.** The removing app keeps one "rekey pending" entry per document in
+  its settings from when the removal starts, and clears it only after the new key, all wrapped copies and the
+  snapshot under the new key are uploaded — and, on a server with `media-delete`, the images re-uploaded under the
+  new key and their blobs under the old key's ids deleted. On every start and every sync the pending rekeys are retried before
+  anything is written to those documents (they are not written to while a rekey is pending), and the share dialog
+  offers to finish one ("Removal of X not finished") even though the member is no longer listed. A crash after the
+  member DELETE therefore cannot leave the remaining members without the new key, or the stored updates readable
+  under the old one.
+- A key's short code, shown to compare before sharing, is the first 16 bytes of the SHA-256 of the public key, in hex,
+  in groups of four (128 bits). As words to read out, it is the first 121 bits of that hash, 11 bits per word in the
+  BIP39 English wordlist: eleven words (the remaining 7 bits of the 16 bytes are not shown as words).
+- Marking a member as verified carries the short code of the key the dialog showed; the app refuses when the server's
+  key for them does not have that code, or differs from the key the device remembered for them.
+- A device remembers the public key of each user it shared with. When the server later gives another key for that
+  user, the device shows it before sharing again and does not use it to give that user a new key when sharing ends
+  for someone else.
+- **Members and invitations**: `PUT /docs/{doc}/members/{name}` with `{ role, keys }` makes a member at once (204);
+  with `?invite=1` it invites (202) — the member is listed with state `invited` and gets no keys and no updates until
+  they accept. `GET /docs/{doc}/members` lists them with `role` (`owner`, `write`, `read`) and `state` (`member`,
+  `invited`); `DELETE` ends a share (or a leave). `GET /invitations` lists the decks offered to this user;
+  `POST /invitations/{owner}/{doc}/accept` (409 when the user already has a deck of their own with the same
+  contents) and `/decline` answer one. `PUT/DELETE/GET /users/me/blocked[/{name}]` block and unblock a user: to them,
+  the account then answers like a name without one, and their open invitations to the blocker are removed.
+  `POST /docs/{doc}/owner` with `{ name }` offers the deck to a member who can edit (409 otherwise); they become its
+  owner when they accept the invitation with role `owner`.
+- **Snapshots**: `PUT /docs/{doc}/snapshot?upto=n` with the header `X-Seq: n`, where `n` is the last update the app
+  had read when it built the state; the body is a blob sealed as an update under the document's key. The server
+  accepts it only when `X-Seq` covers everything (409 otherwise); the app then reads all the updates first and tries
+  the snapshot again. Only the owner's snapshot is accepted. The app writes one when the server holds 100 updates of
+  a document.
+- **Events**: `POST /events/ticket` gives a one-time ticket; `GET /events?ticket=…` (server-sent events, without the
+  Authorization header) then streams `event: doc` when a document may have something new, `event: invitations`, and
+  `event: presence` with data `{"doc", "from", "data"}`.
+- **Presence**: `POST /docs/{doc}/presence` carries a blob sealed like any other with the document's key, kind
+  `presence` (additional data `presence|<doc>`) — the content is e.g. JSON `{ "card": <card uid> }`. The server
+  passes it only to the document's other members, as the `presence` event above, where each opens `data` with the
+  document key. Too often is answered 429 with `Retry-After`.
+- **Write limits**: `POST /docs/{doc}/updates`, `PUT /docs/{doc}/media/{id}` and `POST /docs/{doc}/presence` answer
+  429 with a `Retry-After` header (seconds, or an HTTP date; 60 seconds when it is neither) when the member writes too
+  often; the app waits that out per document. Each batch of updates a target took counts as sent at once, so a 429
+  for a later batch does not send an earlier one again. An update
+  that cannot be applied is set aside by its number, and the owner can delete one update of a document
+  (`DELETE /docs/{doc}/updates/{n}`; 409 when a snapshot already stands for it).
+- **Images**: after decrypting, the app checks the content's SHA-256 against the hash the id promises; bytes that do
+  not match are discarded (remembered per document), and the own copy is uploaded again under another id — each
+  document key gives the image another id. With feature `media-delete` the owner can also delete one image of a
+  document (`DELETE /docs/{doc}/media/{id}`; 204 when it is not there, 403 for a non-owner), which a rekey uses to
+  drop the blobs under the old key's ids.
+- **Presence**, as the app reads it: the document and the sender (`from`) are the server's; of the opened content only
+  `card` is used.
+- Decks other users shared with this user are kept out of an unencrypted cloud target. The app keeps their ids in its
+  settings, also after the server is disconnected; a deck leaves that list only when the server lists this user as
+  its owner (e.g. after leaving the deck, which makes the copy the user's own).
+- Requests to the server follow no redirects, so tokens and passwords go only to the configured address.
+
+### Trusted to the server
+
+What the encryption does not protect against a server that cannot be trusted:
+
+- Who is a member, and the "read" role. Readers hold the same document keys as writers and updates are not signed,
+  so a server that ignores the role could let a reader's changes through. The server also tells signed-in users
+  whether a user name exists (`GET /users/<name>/key`).
+- **Wrapped keys and invitations do not name their sender cryptographically.** `BSK3` copies and wrapped deck names
+  are anonymous ECIES: the recipient can open them but cannot tell who made them. A server could therefore create an
+  invitation "from Ada" that carries document keys it knows, and read what the recipient then writes into that deck.
+  Comparing key codes protects the direction from the one who shares to the member, not the member checking the one
+  who shares.
+- **"Edited by" is claimed by the writer.** The author in a `BSU1` envelope (and so `by` in a card's history and the
+  names in `conflicts`) is what the writing member's app put there. A member can name another member; it tells which
+  app sent a change only when every member's app is honest.
+- **One key for two uses.** The user's P-256 key pair is used for ECDH (wrapping keys for them) and, imported again
+  as ECDSA, to sign the verified records. No practical attack on this is known for P-256, but using one key for two
+  algorithms is advised against; a separate signing key in the vault would avoid it.
+- Removing a member is not fenced on the server: a member's device that wrote under the old key before it read the
+  new key list can still have its update stored under the old key, which the removed member can open. The server-side
+  write fence for this is tracked in
+  [BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61); the app side (retrying an
+  unfinished rekey before writing to the document, see above) is part of this format version.
+
+Signing wrapped keys, invitations and updates with the sender's key would close the first three points; it is not
+part of this format version.

@@ -26,7 +26,7 @@ import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
 import { graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import type { Service } from './service'
-import type { SyncConnect, SyncTarget } from '../shared/sync'
+import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
 
@@ -240,9 +240,39 @@ export function createHandlers(
   handle('sync:inspect', (target: SyncTarget) => sync.inspect(target))
   handle('sync:connect', (input: SyncConnect) => sync.connect(input))
   handle('sync:now', () => sync.now())
-  handle('sync:changePassword', (password: string) => sync.changePassword(password))
-  handle('sync:unlock', (input: { password: string | null; webdavPassword: string | null }) => sync.unlock(input))
-  handle('sync:disconnect', () => sync.disconnect())
+  handle('sync:changePassword', (place: SyncPlace, password: string) => sync.changePassword(place, password))
+  handle('sync:unlock', (place: SyncPlace, input: { password: string | null; webdavPassword: string | null }) => sync.unlock(place, input))
+  handle('sync:disconnect', (place: SyncPlace) => sync.disconnect(place))
+  handle('sync:serverInfo', (address: string) => sync.serverInfo(address))
+  handle('sync:signIn', (address: string, how: 'window' | 'browser') => sync.signIn(address, how))
+  handle('sync:stopSignIn', () => sync.stopSignIn())
+  handle('sync:shareInfo', (deckId: number) => sync.shareInfo(deckId))
+  handle('sync:sharePerson', (name: string) => sync.sharePerson(name))
+  handle('sync:share', (deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean) => sync.share(deckId, name, role, confirmed, invite))
+  handle('sync:verifyMember', (deckId: number, name: string, verified: boolean, shown: string | null) => sync.verifyMember(deckId, name, verified, shown))
+  handle('sync:cardVersions', (cardId: number) => sync.cardVersions(cardId))
+  handle('sync:cardConflict', (cardId: number) => sync.cardConflict(cardId))
+  handle('sync:restoreCardVersion', (cardId: number, version: SyncCardVersion) => sync.restoreCardVersion(cardId, version))
+  handle('sync:presence', (cardId: number) => sync.sendPresence(cardId))
+  handle('sync:deleteUpdate', (deckId: number, seq: number) => sync.deleteUpdate(deckId, seq))
+  handle('sync:offerOwnership', (deckId: number, name: string) => sync.offerOwnership(deckId, name))
+  handle('sync:invitations', () => sync.serverInvitations())
+  handle('sync:acceptInvitation', (owner: string, doc: string) => sync.acceptServerInvitation(owner, doc))
+  handle('sync:declineInvitation', (owner: string, doc: string) => sync.declineServerInvitation(owner, doc))
+  handle('sync:blockUser', (name: string) => sync.blockServerUser(name))
+  handle('sync:unblockUser', (name: string) => sync.unblockServerUser(name))
+  handle('sync:blocked', () => sync.serverBlocked())
+  handle('sync:unshare', (deckId: number, name: string) => sync.unshare(deckId, name))
+  handle('sync:retryRekey', (deckId: number) => sync.retryRekey(deckId))
+  handle('sync:sessions', () => sync.serverSessions())
+  handle('sync:endSession', (id: string) => sync.endServerSession(id))
+  handle('sync:signOutEverywhere', () => sync.signOutEverywhere())
+  handle('sync:identities', () => sync.serverIdentities())
+  handle('sync:linkIdentity', (provider: string) => sync.serverLinkIdentity(provider))
+  handle('sync:unlinkIdentity', (id: string) => sync.serverUnlinkIdentity(id))
+  handle('sync:changeAccountPassword', (current: string, password: string) => sync.serverChangePassword(current, password))
+  handle('sync:passwordLink', () => sync.serverPasswordLink())
+  handle('sync:storage', () => sync.serverStorage())
 
   handle('plugin:list', () => plugins.list())
   handle('plugin:themes', () => plugins.themes())

@@ -2,10 +2,12 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SyncStatus } from '../../../shared/sync'
+import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
 import { SyncSettings } from './SyncSettings'
 
-const OFF: SyncStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, skipped: [], locked: null, asksAfterStart: false }
+const NONE: SyncPlaceStatus = { target: null, encrypted: false, state: 'off', lastSync: null, error: null, pending: false, unreadable: 0, fingerprint: null, skipped: [], locked: null, asksAfterStart: false }
+const OFF: SyncStatus = { cloud: NONE, server: NONE }
+const SERVER = { kind: 'server' as const, url: 'https://sync.example.org', user: 'ada' }
 const FOLDER = { kind: 'folder' as const, path: '/cloud/BrainSpace' }
 
 const PLUGIN = { kind: 'plugin' as const, pluginId: 'store', targetId: 'mem' }
@@ -42,7 +44,7 @@ beforeEach(async () => {
     syncStatus: vi.fn(() => Promise.resolve(OFF)),
     onSyncStatus: vi.fn(() => () => {}),
     syncChooseFolder: vi.fn(() => Promise.resolve({ target: FOLDER, exists: false, encrypted: false })),
-    syncConnect: vi.fn(() => Promise.resolve({ status: { ...OFF, target: FOLDER, encrypted: true, state: 'idle', lastSync: 1 }, recoveryKey: 'AAAA-BBBB' })),
+    syncConnect: vi.fn(() => Promise.resolve({ status: { ...OFF, cloud: { ...NONE, target: FOLDER, encrypted: true, state: 'idle', lastSync: 1 } }, recoveryKey: 'AAAA-BBBB' })),
     syncDisconnect: vi.fn(() => Promise.resolve(OFF)),
     copyText: vi.fn(() => Promise.resolve())
   }
@@ -95,15 +97,15 @@ describe('the Sync settings', () => {
 
     await click('Stop syncing…')
     await click('Stop syncing')
-    expect(api.syncDisconnect).toHaveBeenCalled()
+    expect(api.syncDisconnect).toHaveBeenCalledWith('cloud')
     expect(host.textContent).toContain('Keeps your decks')
   })
 
   it('asks for the sync password after a start on a device without a keychain', async () => {
     act(() => root.unmount())
-    const locked = { ...OFF, target: FOLDER, encrypted: true, state: 'idle' as const, lastSync: 1, asksAfterStart: true }
-    api.syncStatus.mockResolvedValue({ ...locked, locked: { syncPassword: true, webdavPassword: false } })
-    api.syncUnlock = vi.fn(() => Promise.resolve({ ...locked, locked: null }))
+    const place = { ...NONE, target: FOLDER, encrypted: true, state: 'idle' as const, lastSync: 1, asksAfterStart: true }
+    api.syncStatus.mockResolvedValue({ ...OFF, cloud: { ...place, locked: { syncPassword: true, webdavPassword: false } } })
+    api.syncUnlock = vi.fn(() => Promise.resolve({ ...OFF, cloud: { ...place, locked: null } }))
     root = createRoot(host)
     act(() => root.render(<SyncSettings notify={() => {}} />))
     await flush()
@@ -112,14 +114,104 @@ describe('the Sync settings', () => {
     expect(button('Unlock').disabled).toBe(true)
     await type('Sync password or recovery key', 'correct horse battery')
     await click('Unlock')
-    expect(api.syncUnlock).toHaveBeenCalledWith({ password: 'correct horse battery', webdavPassword: null })
+    expect(api.syncUnlock).toHaveBeenCalledWith('cloud', { password: 'correct horse battery', webdavPassword: null })
     expect(host.textContent).not.toContain('BrainSpace keeps no passwords on this device')
     expect(host.textContent).toContain('after each start it asks for the sync password')
   })
 
+  it('signs in to a BrainSpace server and sets the sync password there', async () => {
+    api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: [{ id: 'company', name: 'Company', available: true }], registrationMode: null }))
+    api.syncSignIn = vi.fn(() => Promise.resolve({ target: SERVER, exists: false, encrypted: true }))
+    api.syncConnect.mockResolvedValueOnce({ status: { ...OFF, server: { ...NONE, target: SERVER, encrypted: true, state: 'idle', lastSync: 1, fingerprint: '1A2B-3C4D-5E6F-7A8B' } }, recoveryKey: 'CCCC-DDDD' })
+    // the server has a section of its own, next to the one for a folder or WebDAV
+    expect(host.textContent).toContain('together with the sync through a folder, WebDAV or a plug-in’s storage')
+    await type('https://sync.example.org', 'sync.example.org')
+    await click('Check')
+    expect(host.textContent).toContain('with your email and password, through Company')
+    await click('Sign in…')
+    expect(api.syncSignIn).toHaveBeenCalledWith('sync.example.org', 'browser')
+    expect(host.textContent).toContain('ada')
+    expect(host.textContent).toContain('It is not the password of your account')
+    // a server is always encrypted: no switch, and no start without a password
+    expect(host.querySelector('button[role="switch"]')).toBeNull()
+    expect(button('Start syncing').disabled).toBe(true)
+    await type('Choose a sync password', 'correct horse battery')
+    await type('Repeat it', 'correct horse battery')
+    await click('Start syncing')
+    expect(api.syncConnect).toHaveBeenLastCalledWith({ target: SERVER, password: 'correct horse battery' })
+    expect(host.textContent).toContain('CCCC-DDDD')
+    expect(host.textContent).toContain('1A2B-3C4D-5E6F-7A8B')
+    expect(host.textContent).toContain('https://sync.example.org (ada)')
+    // the folder can still be set up
+    expect(button('Choose folder…')).toBeTruthy()
+  })
+
+  it('keeps the address while a sign-in is under way', async () => {
+    api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: [], registrationMode: null }))
+    api.syncSignIn = vi.fn(() => new Promise(() => {}))
+    await type('https://sync.example.org', 'sync.example.org')
+    await click('Check')
+    await click('Sign in…')
+    expect(host.querySelector<HTMLInputElement>('input[placeholder="https://sync.example.org"]')!.disabled).toBe(true)
+  })
+
+  it('loads the account of a locked server once it is unlocked', async () => {
+    let emit: (status: SyncStatus) => void = () => {}
+    const locked: SyncStatus = { ...OFF, server: { ...NONE, target: SERVER, encrypted: true, state: 'idle', lastSync: 1, locked: { syncPassword: true, webdavPassword: false } } }
+    api.syncStatus.mockResolvedValue(locked)
+    api.onSyncStatus = vi.fn((listener: (status: SyncStatus) => void) => {
+      emit = listener
+      return () => {}
+    })
+    for (const name of ['syncSessions', 'syncInvitations', 'syncBlocked']) api[name] = vi.fn(() => Promise.resolve([]))
+    api.syncIdentities = vi.fn(() => Promise.resolve({ password: true, identities: [] }))
+    api.syncServerInfo = vi.fn(() => Promise.resolve({ url: SERVER.url, local: true, registration: false, providers: [], registrationMode: null }))
+    api.syncStorage = vi.fn(() => Promise.resolve({ usedBytes: 2048, quotaBytes: 0, decks: [] }))
+    act(() => root.unmount())
+    root = createRoot(host)
+    act(() => root.render(<SyncSettings notify={() => {}} />))
+    await flush()
+    expect(api.syncSessions).not.toHaveBeenCalled()
+    expect(api.syncStorage).not.toHaveBeenCalled()
+    act(() => emit({ ...locked, server: { ...locked.server, locked: null } }))
+    await flush()
+    await flush()
+    expect(api.syncSessions).toHaveBeenCalled()
+    expect(api.syncIdentities).toHaveBeenCalled()
+    expect(host.textContent).toContain('(no limit)')
+  })
+
+  it('shows both when cloud storage and a server are set up, and disconnects one of them', async () => {
+    const BOTH: SyncStatus = {
+      cloud: { ...NONE, target: FOLDER, state: 'idle', lastSync: 1 },
+      server: { ...NONE, target: SERVER, encrypted: true, state: 'error', lastSync: 1, error: 'The server cannot be reached.', fingerprint: '1A2B-3C4D-5E6F-7A8B' }
+    }
+    api.syncStatus.mockResolvedValue(BOTH)
+    api.syncDisconnect.mockResolvedValue({ ...BOTH, server: NONE })
+    act(() => root.unmount())
+    root = createRoot(host)
+    act(() => root.render(<SyncSettings notify={() => {}} />))
+    await flush()
+    expect([...host.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Sync', 'Sync server'])
+    expect(host.textContent).toContain('/cloud/BrainSpace')
+    expect(host.textContent).toContain('Up to date')
+    expect(host.textContent).toContain('https://sync.example.org (ada)')
+    expect(host.textContent).toContain('The server cannot be reached.')
+
+    const leave = [...host.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Stop syncing…')
+    expect(leave).toHaveLength(2)
+    act(() => leave[1].click())
+    await flush()
+    expect(host.textContent).toContain('keeps syncing through your cloud storage')
+    await click('Stop syncing')
+    expect(api.syncDisconnect).toHaveBeenCalledWith('server')
+    expect(host.textContent).toContain('/cloud/BrainSpace')
+    expect(host.textContent).toContain('A BrainSpace sync server keeps your decks')
+  })
+
   it('says so when the keychain did not give the keys', async () => {
     act(() => root.unmount())
-    api.syncStatus.mockResolvedValue({ ...OFF, target: FOLDER, encrypted: true, state: 'error', lastSync: 1, locked: { syncPassword: true, webdavPassword: false } })
+    api.syncStatus.mockResolvedValue({ ...OFF, cloud: { ...NONE, target: FOLDER, encrypted: true, state: 'error', lastSync: 1, locked: { syncPassword: true, webdavPassword: false } } })
     root = createRoot(host)
     act(() => root.render(<SyncSettings notify={() => {}} />))
     await flush()
@@ -178,7 +270,7 @@ describe('the Sync settings', () => {
   it('shows why a chosen target whose plug-in is off does not sync, once, and offers to stop syncing', async () => {
     act(() => root.unmount())
     const problem = 'The sync target “Memory” comes from the plug-in Memory store, which is not running.'
-    api.syncStatus.mockResolvedValue({ ...OFF, target: { ...PLUGIN, label: 'Memory', pluginName: 'Memory store', problem }, state: 'error', lastSync: 1, error: problem })
+    api.syncStatus.mockResolvedValue({ ...OFF, cloud: { ...NONE, target: { ...PLUGIN, label: 'Memory', pluginName: 'Memory store', problem }, state: 'error', lastSync: 1, error: problem } })
     root = createRoot(host)
     act(() => root.render(<SyncSettings notify={() => {}} />))
     await flush()

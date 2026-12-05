@@ -29,7 +29,11 @@ beforeEach(() => {
     setSetting: () => Promise.resolve(),
     mediaBase: () => Promise.resolve('http://127.0.0.1:1/t'),
     pluginInfo: () => Promise.resolve([]),
-    onPluginsChanged: () => () => {}
+    onPluginsChanged: () => () => {},
+    onSyncPresence: () => () => {},
+    syncPresence: () => Promise.resolve(),
+    syncCardVersions: () => Promise.resolve([]),
+    syncCardConflict: () => Promise.resolve(null)
   }
   host = document.createElement('div')
   document.body.append(host)

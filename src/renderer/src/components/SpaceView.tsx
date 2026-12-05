@@ -266,7 +266,7 @@ export function SpaceView({
   onGraph = () => {},
   onCardsChanged = () => {},
   onDeleteDeck = () => {},
-  onShareDeck = () => {},
+  onExportDeck = () => {},
   onMoved = () => {},
   onImported = () => {},
   onOpenDeck,
@@ -312,7 +312,7 @@ export function SpaceView({
   /** Asks to delete a deck, with its cards. */
   onDeleteDeck?: (deck: DeckInfo) => void
   /** Saves a deck as a deck file, to take it out of the app. */
-  onShareDeck?: (deck: DeckInfo) => void
+  onExportDeck?: (deck: DeckInfo) => void
   /** A note, file or folder got a new path. */
   onMoved?: (from: string, to: string | null) => void
   /** A file imported into this space's folder, or one inside it, made this: the app says it and offers the undo. */
@@ -999,7 +999,7 @@ export function SpaceView({
           ? [
               ['Open', () => onOpenDeck(deck.id)],
               ['Study', () => onStudy(deck.id)],
-              ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
+              ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
               ['Remove from the space', () => removeModule(m.id)],
               ['Delete deck…', () => onDeleteDeck(deck), true]
             ]
@@ -1049,7 +1049,7 @@ export function SpaceView({
                             ? [
                                 ['Open', () => onOpenDeck(n.deck.id)],
                                 ['Study', () => onStudy(n.deck.id)],
-                                ['Export deck file (.bsdeck)…', () => onShareDeck(n.deck)],
+                                ['Export deck file (.bsdeck)…', () => onExportDeck(n.deck)],
                                 ['Delete deck…', () => onDeleteDeck(n.deck), true]
                               ]
                             : folderMenu(n.entry.path)
@@ -1244,7 +1244,7 @@ export function SpaceView({
               context.show(e, [
                 ['Open', () => onOpenDeck(deck.id)],
                 ['Study', () => onStudy(deck.id)],
-                ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
+                ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
                 ['Remove from the space', () => removeModule(m.id)],
                 ['Delete deck…', () => onDeleteDeck(deck), true]
               ])
