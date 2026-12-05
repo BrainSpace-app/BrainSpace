@@ -52,7 +52,10 @@ With **Invite them first**, the other person gets nothing until they accept. The
 ## Removing someone
 
 **Remove** stops what they receive and gives the deck a new key, so they cannot read what is added later — except an
-update another member's device had already written under the old key. What they already fetched stays with them. A
+update another member's device had already written under the old key. Images already on the server are not rewritten:
+they stay encrypted with the old key until they are uploaded again, so keeping the removed person from them relies on
+the server's membership check ([BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61)).
+What they already fetched stays with them. A
 member can also **Leave** a deck; it then stays on their device as their own copy.
 
 ## Updating BrainSpace on several devices

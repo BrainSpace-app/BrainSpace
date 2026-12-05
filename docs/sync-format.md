@@ -186,7 +186,10 @@ same encrypted blobs, always encrypted. What differs from a folder:
   the new id, and the removed member, who has only the old keys, cannot open any of them. The exception is an update a
   member's device wrote under the old key before it read the new key list, which the removed member can still open
   (the write fence for that is [BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61),
-  see "Not protected" below). All the copies are made
+  see "Not protected" below). Images uploaded before the removal are not rewritten either: an image found under any
+  of the document's known keys counts as uploaded, so they stay sealed under the old key until they are uploaded
+  again under the new one — until then, whether the removed member can still fetch them relies on the server's
+  membership check (server-side rejection of old-key access is tracked in the same issue). All the copies are made
   before the member is removed (`DELETE /docs/{doc}/members/{name}`), so a key that cannot be looked up or checked
   stops the removal before anything changed. The other members' devices read the document's key list again once per
   sync before they first write to it, and from then on write with the new key.
