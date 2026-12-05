@@ -6,6 +6,7 @@ import type { SyncStatus } from '../../shared/sync'
 import { available, fillInSignIn, startTestServer, type TestServer } from '../../sync/__tests__/serverHarness'
 import type { EncryptedCodec } from '../../sync/crypto'
 import { account, ServerClient, type Tokens } from '../../sync/server'
+import { sha256 } from '../../sync/transport'
 import { Store } from '../db'
 import { MediaStore } from '../media'
 import { Service } from '../service'
@@ -18,6 +19,7 @@ let open: Device[]
 interface Device {
   store: Store
   service: Service
+  media: MediaStore
   sync: SyncController
   statuses: SyncStatus[]
 }
@@ -26,11 +28,12 @@ interface Device {
 function device(id: string, user: string, password = `password of ${user}`, extra: Partial<SyncDeps> = {}): Device {
   const store = new Store(join(dir, `${id}.db`))
   const service = new Service(store)
-  const d: Device = { store, service, statuses: [], sync: null as unknown as SyncController }
+  const media = new MediaStore(join(dir, `${id}-media`))
+  const d: Device = { store, service, media, statuses: [], sync: null as unknown as SyncController }
   d.sync = new SyncController({
     store,
     service,
-    media: new MediaStore(join(dir, `${id}-media`)),
+    media,
     backupDir: join(dir, `${id}-backups`),
     emit: (s) => d.statuses.push(s),
     changed: () => {},
@@ -201,6 +204,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
   it('keeps only the newest sign-in when an older one finishes after it started', async () => {
     const store = new Store(join(dir, 'overlap.db'))
     const service = new Service(store)
+    const media = new MediaStore(join(dir, 'overlap-media'))
     let release = (): void => {}
     const held = new Promise<void>((resolve) => (release = resolve))
     let exchanges = 0
@@ -208,7 +212,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     const sync: SyncController = new SyncController({
       store,
       service,
-      media: new MediaStore(join(dir, 'overlap-media')),
+      media,
       backupDir: join(dir, 'overlap-backups'),
       emit: () => {},
       changed: () => {},
@@ -222,7 +226,7 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
         void fillInSignIn(page, user, `password of ${user}`).then((back) => fetch(back))
       }
     })
-    open.push({ store, service, sync, statuses: [] })
+    open.push({ store, service, media, sync, statuses: [] })
     const first = sync.signIn(server.url, 'browser')
     const firstDone = first.then(() => 'finished', (e: Error) => e.message)
     // wait until the first sign-in asks the server for its tokens, but not forever: it may fail before that
@@ -530,5 +534,38 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await again.sync.now()
     expect(fronts(again, 'Bobs Own')).toEqual(["bob's card"])
     expect(readdirSync(join(cloud.path, 'docs'))).not.toContain(bobsDoc)
+  }, 60_000)
+
+  it('re-encrypts the deck\'s images on a removal only when the server can delete media (feature media-delete)', async () => {
+    const ada = device('n-ada', 'ada')
+    await ada.sync.connect({ target: (await ada.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    const bob = device('n-bob', 'bob')
+    await bob.sync.connect({ target: (await bob.sync.signIn(server.url, 'browser')).target, password: "bob's sync password" })
+    const offers = (await ada.sync.serverInfo(server.url)).features.includes('media-delete')
+
+    const deck = ada.service.createDeck('Art')
+    const image = new Uint8Array([1, 2, 3, 4])
+    ada.media.save('painting.png', image)
+    ada.service.addCard({ deckId: deck.id, front: '<img src="painting.png">', back: 'a painting', tags: '' })
+    await ada.sync.share(deck.id, 'bob', 'write', (await ada.sync.sharePerson('bob')).fingerprint)
+    await bob.sync.now()
+    expect(readdirSync(join(dir, 'n-bob-media'))).toContain('painting.png')
+    const doc = `d-${(ada.store.connection().prepare('SELECT uid FROM decks WHERE id = ?').get(deck.id) as { uid: string }).uid}`
+    const side = (ada.sync as unknown as { live: { server: { server: { client: ServerClient; codec: EncryptedCodec } } } }).live.server.server
+    const hash = await sha256(image)
+    const [oldId] = await side.codec.mediaIds(doc, hash)
+    expect((await side.client.call('GET', `/docs/${doc}/media/${oldId}`)).status).toBe(200)
+
+    // the removal's rekey finishes
+    const ended = await ada.sync.unshare(deck.id, 'bob')
+    expect(ended.members.map((m) => m.name)).toEqual(['ada'])
+    expect(((ada.service.settings()[SYNC_SETTING] as { server: { rekeyPending?: Record<string, string> } }).server.rekeyPending) ?? {}).toEqual({})
+
+    // with media-delete the image was re-uploaded under the new key and the old blob deleted; without it, the
+    // blob under the old key's id stays on the server
+    const [freshId, ...staleIds] = await side.codec.mediaIds(doc, hash)
+    expect(staleIds).toEqual([oldId])
+    expect((await side.client.call('GET', `/docs/${doc}/media/${freshId}`)).status).toBe(offers ? 200 : 404)
+    expect((await side.client.call('GET', `/docs/${doc}/media/${oldId}`)).status).toBe(offers ? 404 : 200)
   }, 60_000)
 })

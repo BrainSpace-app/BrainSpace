@@ -1252,6 +1252,14 @@ export class SyncController {
       if (state && transport instanceof ServerTransport && !(await transport.snapshot(doc, state))) {
         throw new Error('The document was not read from the sync server yet, so its old updates are still there.')
       }
+      // a server that can delete media (feature `media-delete`) also gets the images uploaded before the removal
+      // re-uploaded under the new key, and their blobs under the old key's ids deleted; the rekey stays pending
+      // until that is done too
+      if (transport instanceof ServerTransport && side.features.includes('media-delete')) {
+        for (const hash of await this.engine.rekeyMedia(transport, 'server', doc)) {
+          for (const id of await side.codec.oldImageIds(doc, hash)) await transport.deleteMedia(doc, id)
+        }
+      }
     } finally {
       this.rekeying.delete(doc)
     }
