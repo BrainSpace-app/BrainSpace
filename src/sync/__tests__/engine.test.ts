@@ -752,6 +752,16 @@ describe('what cannot be used', () => {
     expect(b.engine.skipped()).toHaveLength(1)
   })
 
+  it('reports a document with an update that was set aside', async () => {
+    const [a, b] = await pair()
+    const doc = a.engine.docOfCard(a.store.cardUid(cardId(a, 'DNA'))!)!
+    expect(b.engine.hasUnread(doc)).toBe(false)
+    await target.push(doc, new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01]))
+    await b.sync()
+    expect(b.engine.hasUnread(doc)).toBe(true)
+    expect(b.engine.hasUnread('user')).toBe(false)
+  })
+
   it('does not replace a document on the target while an update of it is set aside', async () => {
     const t = new Conflicting()
     const a = device('a')

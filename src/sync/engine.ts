@@ -429,6 +429,8 @@ export class SyncEngine {
   private readonly tries = new Map<string, number>()
   /** What was left out because it could not be used, described for the user. */
   private readonly setAside = new Set<string>()
+  /** Documents with an update from a target that was received but not applied: their cursor stays before it, and no snapshot replaces them. */
+  private readonly unreadDocs = new Set<string>()
   /** Deck documents whose images have to be looked at again. */
   private readonly mediaStale = new Set<string>()
   /** Images known to be on a target, as `target/doc/hash`. */
@@ -842,6 +844,11 @@ export class SyncEngine {
     return [...this.setAside]
   }
 
+  /** Whether the document has an update from a target that was received but not applied (set aside). */
+  hasUnread(doc: string): boolean {
+    return this.unreadDocs.has(doc)
+  }
+
   /** Writes one entry; when that fails, the entry is tried again with the next syncs, then set aside. */
   private entry(kind: keyof Changed, uid: string, fn: () => void): void {
     const key = `${kind}/${uid}`
@@ -1100,8 +1107,6 @@ export class SyncEngine {
 
     /** All the target has of a document, where this sync read it from the start. */
     const theirs = new Map<string, Uint8Array[]>()
-    /** The documents with an update that did not apply: their cursor stays before it, and no snapshot replaces them. */
-    const unread = new Set<string>()
     const changed = this.guarded(() =>
       this.rows.transaction(() => {
         const first = !this.rows.tracking()
@@ -1130,10 +1135,13 @@ export class SyncEngine {
                 // the cursor stays before an update that did not apply, so it is tried again with the next sync;
                 // the updates after it still apply now, and one already applied is ignored when it comes again
                 applied = false
-                unread.add(p.id)
+                this.unreadDocs.add(p.id)
               }
             }
-            if (applied && p.cursor !== (cursors.get(p.id) ?? null)) this.rows.setCursor(target, p.id, p.cursor)
+            if (applied && p.cursor !== (cursors.get(p.id) ?? null)) {
+              this.rows.setCursor(target, p.id, p.cursor)
+              this.unreadDocs.delete(p.id)
+            }
           }
         } finally {
           this.from = null
@@ -1196,15 +1204,15 @@ export class SyncEngine {
       if (transport.canWrite && !transport.canWrite(loaded.id)) continue
       if (!transport.wantsSnapshot?.(loaded.id) || !transport.snapshot) continue
       // neither while an update of it is set aside: the snapshot would remove what this device has not applied
-      if (unread.has(loaded.id)) continue
+      if (this.unreadDocs.has(loaded.id)) continue
       try {
         await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(loaded.doc))
       } catch (e) {
         if (!(e instanceof SnapshotConflict)) throw e
         // the snapshot would replace updates this device has not read: read them all, then replace them all by one
         const all = await transport.pull(loaded.id, null)
-        recovered = this.recover(loaded, all, target, cursors.get(loaded.id) ?? null, unread) || recovered
-        if (unread.has(loaded.id)) continue
+        recovered = this.recover(loaded, all, target, cursors.get(loaded.id) ?? null, this.unreadDocs) || recovered
+        if (this.unreadDocs.has(loaded.id)) continue
         try {
           await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(this.docs.get(loaded.id)?.doc ?? loaded.doc))
         } catch (e2) {
@@ -1238,7 +1246,10 @@ export class SyncEngine {
         } finally {
           this.from = null
         }
-        if (applied && all.cursor !== cursor) this.rows.setCursor(target, loaded.id, all.cursor)
+        if (applied && all.cursor !== cursor) {
+          this.rows.setCursor(target, loaded.id, all.cursor)
+          unread.delete(loaded.id)
+        }
         const any = this.rows.applying(() => this.apply(this.changed))
         this.write(this.rows.takeDirty())
         return any
