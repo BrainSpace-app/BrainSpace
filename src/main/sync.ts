@@ -1237,7 +1237,13 @@ export class SyncController {
         // the retry may run before the first pull: read what the server holds, so the snapshot replaces all of it
         this.note()
         const transport = await this.open('server')
-        if (transport) await this.engine.sync(transport, 'server')
+        if (transport) {
+          const result = await this.engine.sync(transport, 'server')
+          // as in syncWith: a deck shared with this user may have arrived, and stays out of unencrypted storage
+          if (transport instanceof ServerTransport && transport.listed) this.rememberShared(transport)
+          // the window is told now, so a change the retry read is not lost when the snapshot below fails
+          if (result.changed) this.deps.changed()
+        }
       }
       const state = this.engine.state(doc)
       const { transport } = this.live.server

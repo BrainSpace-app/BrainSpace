@@ -433,4 +433,45 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     expect(fronts(bob, 'Geology')).toEqual(['basalt'])
     expect(bob.sync.status().server.error).toBeNull()
   }, 60_000)
+
+  it('keeps a deck that arrives during a rekey retry out of the unencrypted cloud storage', async () => {
+    // the upload of the new key fails after the member was deleted, as a crash would
+    let failKeys = false
+    const failingFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : input.toString()
+      if (failKeys && init?.method === 'PUT' && /\/docs\/[^/]+\/keys\/[^/]+$/.test(url)) throw new Error('the key upload failed')
+      return fetch(input, init)
+    }) as typeof fetch
+    const ada = device('c-ada', 'ada', undefined, { fetch: failingFetch })
+    const cloud = { kind: 'folder' as const, path: join(dir, 'cloud') }
+    await ada.sync.connect({ target: cloud, password: null, unencrypted: true })
+    await ada.sync.connect({ target: (await ada.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    const deck = ada.service.createDeck('Shared')
+    ada.service.addCard({ deckId: deck.id, front: 'from ada', back: 'x', tags: '' })
+    const bob = device('c-bob', 'bob')
+    await bob.sync.connect({ target: (await bob.sync.signIn(server.url, 'browser')).target, password: "bob's sync password" })
+    await ada.sync.share(deck.id, 'bob', 'write', (await ada.sync.sharePerson('bob')).fingerprint)
+    await bob.sync.now()
+
+    // the removal of bob is interrupted after the member was deleted: the rekey stays pending, also over the
+    // start of the app again below, until the key upload works again
+    failKeys = true
+    await expect(ada.sync.unshare(deck.id, 'bob')).rejects.toThrow(/key upload failed/)
+    await ada.sync.stop()
+    const again = device('c-ada', 'ada', undefined, { fetch: failingFetch })
+    await again.sync.unlock('server', { password: 'the sync password', webdavPassword: null })
+    // bob shares his own deck with ada now: ada's next sync with the server brings it in
+    const bobs = bob.service.createDeck('Bobs Own')
+    bob.service.addCard({ deckId: bobs.id, front: "bob's card", back: 'x', tags: '' })
+    await bob.sync.share(bobs.id, 'ada', 'read', (await bob.sync.sharePerson('ada')).fingerprint)
+    await bob.sync.now()
+    const bobsDoc = `d-${(bob.store.connection().prepare('SELECT uid FROM decks WHERE id = ?').get(bobs.id) as { uid: string }).uid}`
+
+    // a sync of both places retries the rekey first; the cloud syncs before the server in the same run, and the
+    // deck that arrives during the retry must not be written to the unencrypted folder
+    failKeys = false
+    await again.sync.now()
+    expect(fronts(again, 'Bobs Own')).toEqual(["bob's card"])
+    expect(readdirSync(join(cloud.path, 'docs'))).not.toContain(bobsDoc)
+  }, 60_000)
 })
