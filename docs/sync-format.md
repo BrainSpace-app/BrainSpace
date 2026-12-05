@@ -186,16 +186,20 @@ same encrypted blobs, always encrypted. What differs from a folder:
   the new id, and the removed member, who has only the old keys, cannot open any of them. The exception is an update a
   member's device wrote under the old key before it read the new key list, which the removed member can still open
   (the write fence for that is [BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61),
-  see "Not protected" below). Images uploaded before the removal are not rewritten either: an image found under any
-  of the document's known keys counts as uploaded, so they stay sealed under the old key until they are uploaded
-  again under the new one — until then, whether the removed member can still fetch them relies on the server's
-  membership check (server-side rejection of old-key access is tracked in the same issue). All the copies are made
+  see "Not protected" below). Images uploaded before the removal are rewritten only on a server that can delete
+  media (feature `media-delete`): the rekey then re-uploads every image the document refers to under the new key
+  and deletes the blobs under the old key's ids (`DELETE /docs/{doc}/media/{id}`, the owner only, 204 also when the
+  image is not there). On an older server an image found under any of the document's known keys counts as uploaded,
+  so they stay sealed under the old key until they are uploaded again under the new one — until then, whether the
+  removed member can still fetch them relies on the server's membership check (server-side rejection of old-key
+  access is tracked in the same issue). All the copies are made
   before the member is removed (`DELETE /docs/{doc}/members/{name}`), so a key that cannot be looked up or checked
   stops the removal before anything changed. The other members' devices read the document's key list again once per
   sync before they first write to it, and from then on write with the new key.
 - **An unfinished rekey is retried, not dropped.** The removing app keeps one "rekey pending" entry per document in
   its settings from when the removal starts, and clears it only after the new key, all wrapped copies and the
-  snapshot under the new key are uploaded. On every start and every sync the pending rekeys are retried before
+  snapshot under the new key are uploaded — and, on a server with `media-delete`, the images re-uploaded under the
+  new key and their blobs under the old key's ids deleted. On every start and every sync the pending rekeys are retried before
   anything is written to those documents (they are not written to while a rekey is pending), and the share dialog
   offers to finish one ("Removal of X not finished") even though the member is no longer listed. A crash after the
   member DELETE therefore cannot leave the remaining members without the new key, or the stored updates readable
@@ -237,7 +241,9 @@ same encrypted blobs, always encrypted. What differs from a folder:
   (`DELETE /docs/{doc}/updates/{n}`; 409 when a snapshot already stands for it).
 - **Images**: after decrypting, the app checks the content's SHA-256 against the hash the id promises; bytes that do
   not match are discarded (remembered per document), and the own copy is uploaded again under another id — each
-  document key gives the image another id.
+  document key gives the image another id. With feature `media-delete` the owner can also delete one image of a
+  document (`DELETE /docs/{doc}/media/{id}`; 204 when it is not there, 403 for a non-owner), which a rekey uses to
+  drop the blobs under the old key's ids.
 - **Presence**, as the app reads it: the document and the sender (`from`) are the server's; of the opened content only
   `card` is used.
 - Decks other users shared with this user are kept out of an unencrypted cloud target. The app keeps their ids in its

@@ -293,9 +293,10 @@ use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they im
   it is not proof (see [sync-format.md](sync-format.md#trusted-to-the-server)).
 - Removing someone stops what they receive and gives the deck a new key: everything stored on the server from then on
   is sealed with the new key, so they cannot read what comes later — except an update a member's device had already
-  written under the old key (see [sync-format.md](sync-format.md)). Images uploaded before the removal are not
-  rewritten: they stay sealed with the old key until uploaded again, so the removed member can be kept from them only
-  by the server's membership check (tracked in
+  written under the old key (see [sync-format.md](sync-format.md)). Images uploaded before the removal are re-encrypted
+  with the new key and the old copies deleted from the server when the server can delete media (feature
+  `media-delete`); on an older server they stay sealed with the old key until uploaded again, so the removed member
+  can be kept from them only by the server's membership check (tracked in
   [BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61)). The new key is made for every remaining member
   before the person is removed; when that fails (e.g. the server gives another key for a member than this device
   knew), nothing changes and the dialog says why. The other members' devices write with the new key from their next
