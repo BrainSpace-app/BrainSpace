@@ -9,7 +9,8 @@ import { layoutImages, readDeckFile, renameLayoutImages, writeDeckFile } from '.
 import { MediaStore } from '../../main/media'
 import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
-import { SyncEngine, unwrapUpdate, wrapUpdate } from '../engine'
+import { EncryptedCodec, type KeyStore } from '../crypto'
+import { deckDocId, SyncEngine, unwrapUpdate, wrapUpdate } from '../engine'
 import { SnapshotConflict, WriteLimited } from '../server'
 import { MemoryTransport, sha256, type SyncMedia } from '../transport'
 
@@ -642,6 +643,129 @@ describe('images', () => {
       expect(d.media.get(dashboardImage(d))).toEqual(chart)
       expect(d.media.get(cardImage(d))).toEqual(photo)
     }
+  })
+})
+
+describe('media rekey after a removal', () => {
+  interface MemKeys extends KeyStore {
+    /** Adds a key as the server would: first in the document's list, the one to write with. */
+    add(doc: string, id: string, wrapped: Uint8Array): void
+  }
+
+  /** A key store in memory, as a sync server's. */
+  const memoryKeys = (): MemKeys => {
+    const byDoc = new Map<string, Map<string, Uint8Array>>()
+    const add = (doc: string, id: string, wrapped: Uint8Array): void => {
+      const keys = byDoc.get(doc) ?? new Map<string, Uint8Array>()
+      byDoc.set(doc, new Map([[id, wrapped], ...keys]))
+    }
+    return {
+      add,
+      list: (doc) => Promise.resolve([...(byDoc.get(doc) ?? new Map<string, Uint8Array>()).keys()]),
+      read: (doc, id) => Promise.resolve(byDoc.get(doc)?.get(id) ?? null),
+      write: (doc, id, wrapped) => (add(doc, id, wrapped), Promise.resolve())
+    }
+  }
+
+  /** A target like the sync server's: images are sealed under the document's key to write with and stored by their id. */
+  class Sealed extends MemoryTransport {
+    readonly deleted: string[] = []
+    failUploads = false
+    failDeletes = false
+    constructor(private readonly codec: EncryptedCodec) {
+      super()
+    }
+    override async hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]> {
+      return Promise.all(hashes.map(async (hash) => (await this.codec.imageIds(doc, hash, false)).some((id) => this.media.has(`${doc}/${id}`))))
+    }
+    override async getMedia(doc: string, hash: string): Promise<Uint8Array | null> {
+      for (const id of await this.codec.imageIds(doc, hash, false)) {
+        const blob = this.media.get(`${doc}/${id}`)
+        if (!blob) continue
+        const opened = await this.codec.open(doc, 'media', blob)
+        if (opened && (await sha256(opened)) === hash) return opened
+      }
+      return null
+    }
+    override async putMedia(doc: string, hash: string, data: Uint8Array): Promise<void> {
+      if (this.failUploads) throw new Error('the image upload failed')
+      const [id] = await this.codec.mediaIds(doc, hash)
+      this.media.set(`${doc}/${id}`, await this.codec.seal(doc, 'media', data))
+    }
+    deleteMedia(doc: string, id: string): Promise<void> {
+      if (this.failDeletes) return Promise.reject(new Error('the image deletion failed'))
+      this.deleted.push(`${doc}/${id}`)
+      this.media.delete(`${doc}/${id}`)
+      return Promise.resolve()
+    }
+  }
+
+  /** A device with an image in a card, synced to a sealed target. */
+  const withImage = async (): Promise<{ a: Device; keys: MemKeys; codec: EncryptedCodec; server: Sealed; doc: string; hash: string; image: Uint8Array; oldId: string }> => {
+    const keys = memoryKeys()
+    const codec = new EncryptedCodec(keys, crypto.getRandomValues(new Uint8Array(32)))
+    const server = new Sealed(codec)
+    const a = device('a')
+    const image = new Uint8Array([1, 2, 3, 4])
+    a.media.set('cell.png', image)
+    a.service.addCard({ deckId: 1, front: '<img src="cell.png">', back: 'a cell', tags: '' })
+    await a.engine.sync(server, 'server')
+    const doc = deckDocId((a.store.connection().prepare('SELECT uid FROM decks WHERE id = 1').get() as { uid: string }).uid)
+    const hash = await sha256(image)
+    const [oldId] = await codec.mediaIds(doc, hash)
+    expect(server.media.has(`${doc}/${oldId}`)).toBe(true)
+    return { a, keys, codec, server, doc, hash, image, oldId }
+  }
+
+  /** The rekey of a removal: a new key, as `unshare` writes it, first in the document's key list. */
+  const rekey = async (keys: MemKeys, codec: EncryptedCodec, doc: string): Promise<void> => {
+    const key = await codec.newKey(doc)
+    keys.add(doc, key.id, key.wrapped)
+    codec.forget(doc)
+    await codec.reload(doc)
+  }
+
+  it('re-uploads the deck\'s images under the new key and reports their hashes, to delete the old ids', async () => {
+    const { a, keys, codec, server, doc, hash, image, oldId } = await withImage()
+    await rekey(keys, codec, doc)
+    expect(await a.engine.rekeyMedia(server, 'server', doc)).toEqual([hash])
+    const [newId] = await codec.mediaIds(doc, hash)
+    expect(newId).not.toBe(oldId)
+    expect(await codec.oldImageIds(doc, hash)).toEqual([oldId])
+    // the image is on the target under the new key's id, sealed with the new key
+    const blob = server.media.get(`${doc}/${newId}`)
+    expect(blob).toBeDefined()
+    expect(await codec.open(doc, 'media', blob!)).toEqual(image)
+    // and the caller deletes the old ids on a server that can
+    for (const id of await codec.oldImageIds(doc, hash)) await server.deleteMedia(doc, id)
+    expect(server.deleted).toEqual([`${doc}/${oldId}`])
+    expect(server.media.has(`${doc}/${oldId}`)).toBe(false)
+    expect(server.media.has(`${doc}/${newId}`)).toBe(true)
+  })
+
+  it('fetches an image that is not on this device from the target, and re-uploads it under the new key', async () => {
+    const { a, keys, codec, server, doc, hash, image } = await withImage()
+    a.media.delete('cell.png')
+    await rekey(keys, codec, doc)
+    expect(await a.engine.rekeyMedia(server, 'server', doc)).toEqual([hash])
+    const [newId] = await codec.mediaIds(doc, hash)
+    expect(await codec.open(doc, 'media', server.media.get(`${doc}/${newId}`)!)).toEqual(image)
+  })
+
+  it('fails while the media work fails, and a retry finishes it', async () => {
+    const { a, keys, codec, server, doc, hash, oldId } = await withImage()
+    await rekey(keys, codec, doc)
+    server.failUploads = true
+    await expect(a.engine.rekeyMedia(server, 'server', doc)).rejects.toThrow(/image upload failed/)
+    server.failUploads = false
+    expect(await a.engine.rekeyMedia(server, 'server', doc)).toEqual([hash])
+    server.failDeletes = true
+    await expect(server.deleteMedia(doc, oldId)).rejects.toThrow(/image deletion failed/)
+    server.failDeletes = false
+    for (const id of await codec.oldImageIds(doc, hash)) await server.deleteMedia(doc, id)
+    const [newId] = await codec.mediaIds(doc, hash)
+    expect(server.media.has(`${doc}/${oldId}`)).toBe(false)
+    expect(server.media.has(`${doc}/${newId}`)).toBe(true)
   })
 })
 

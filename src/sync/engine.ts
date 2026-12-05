@@ -1492,4 +1492,34 @@ export class SyncEngine {
     this.mediaWaiting = waiting
     return fetched
   }
+
+  /**
+   * Re-uploads the images the document's decks and cards refer to, under the document's current key — after a rekey
+   * the target then holds them under the new key's ids — and returns their hashes, so the caller can delete the ids
+   * they had under the older keys on a target that can (feature `media-delete`). An image not on this device is
+   * fetched from the target first, under any of the document's keys.
+   */
+  async rekeyMedia(transport: SyncTransport, target: string, doc: string): Promise<string[]> {
+    if (!this.media) return []
+    this.open()
+    const loaded = this.docs.get(doc)
+    if (!loaded) return []
+    await this.registerMedia()
+    const known = loaded.doc.getMap<string>('media')
+    const referenced = this.referenced(loaded)
+    const hashes: string[] = []
+    for (const [name, hash] of known.entries()) {
+      if (!referenced.has(name)) continue
+      let data = this.media.has(name) && (await this.hash(name)) === hash ? this.media.read(name)! : null
+      if (!data) {
+        const fetched = await transport.getMedia(doc, hash)
+        if (!fetched || (await sha256(fetched)) !== hash) continue
+        data = fetched
+      }
+      await transport.putMedia(doc, hash, data)
+      this.uploaded.add(`${target}/${doc}/${hash}`)
+      hashes.push(hash)
+    }
+    return hashes
+  }
 }
