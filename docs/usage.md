@@ -204,13 +204,11 @@ installation's empty Default deck makes way for the one that arrives.
 
 This version moves the sync's state in the database from one target to one row per target, and that move cannot be
 undone. Going back to an older BrainSpace afterwards therefore means restoring the `before-sync-*.db` copy from
-`backups/` (sync is then off in it; set it up again), or connecting the target again and re-syncing from it. A
-`before-sync-*.db` copy is written only when a device connects a sync target while its library has at least one card;
-without one there is no copy to restore. Re-syncing works only with a folder, WebDAV or plug-in target — an older
-BrainSpace cannot read from a sync server, so when the server is the only target there is nothing to re-sync from;
-add a folder or WebDAV target and sync to it before going back. Either way only what reached the target comes back:
-every edit made after the `before-sync-*.db` copy — also one made before the upgrade — is lost unless it was synced
-to a target the older BrainSpace can read. Sync (Settings › Sync) before going back.
+`backups/` (sync is then off in it; set it up again). A `before-sync-*.db` copy is written only when a device connects
+a sync target while its library has at least one card. Without such a copy there is no way to re-sync into an older
+BrainSpace: every target this version writes is sync format 2 (see [sync-format.md](sync-format.md)), and an older
+BrainSpace refuses to read such a target. Only what was in the copy comes back: every edit made after the
+`before-sync-*.db` copy — also one made before the upgrade — is lost. Sync (Settings › Sync) before going back.
 
 When two devices changed things while apart:
 
