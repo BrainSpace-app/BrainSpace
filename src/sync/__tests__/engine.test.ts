@@ -735,6 +735,47 @@ describe('what cannot be used', () => {
     expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA'])
   })
 
+  it('applies the updates after an unreadable one in the same batch', async () => {
+    const [a, b] = await pair()
+    const doc = a.engine.docOfCard(a.store.cardUid(cardId(a, 'DNA'))!)!
+    await target.push(doc, new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01]))
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
+    await a.sync()
+    const first = await b.engine.sync(target)
+    expect(first.changed).toBe(true)
+    expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA'])
+    expect(b.engine.skipped()).toHaveLength(1)
+    // the cursor stays before the unreadable update: the next sync pulls and tries it again
+    const second = await b.engine.sync(target)
+    expect(second.pulled).toBe(2)
+    expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA'])
+    expect(b.engine.skipped()).toHaveLength(1)
+  })
+
+  it('does not replace a document on the target while an update of it is set aside', async () => {
+    const t = new Conflicting()
+    const a = device('a')
+    a.service.addCard({ deckId: a.service.createDeck('Snap').id, front: 'one', back: '1', tags: '' })
+    await a.engine.sync(t)
+    const b = device('b')
+    await b.engine.sync(t)
+    // an unreadable update reaches the target before a valid one
+    const doc = a.engine.docOfCard(a.store.cardUid(cardId(a, 'one'))!)!
+    await t.push(doc, new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01]))
+    a.service.addCard({ deckId: deckId(a, 'Snap'), front: 'two', back: '2', tags: '' })
+    t.refusedDocs.clear()
+    await a.engine.sync(t)
+    // the valid update after the unreadable one is on the target, and this device reads both
+    t.events.length = 0
+    const r = await b.engine.sync(t)
+    expect(r.changed).toBe(true)
+    expect(cards(b).map((c) => c.front)).toEqual(['one', 'two'])
+    expect(b.engine.skipped()).toHaveLength(1)
+    // no snapshot replaced the document: the unreadable update is still on the target
+    expect(t.events.filter((e) => (e.startsWith('snapshot') || e.startsWith('refused')) && e.endsWith(` ${doc}`))).toEqual([])
+    expect(t.docs.get(doc)!.length).toBeGreaterThan(1)
+  })
+
   it('tries a card that cannot be written again, then sets it aside, and the others arrive', async () => {
     const [a, b] = await pair()
     b.store.connection().exec(`CREATE TRIGGER refuse BEFORE INSERT ON cards WHEN NEW.front = 'boom' BEGIN SELECT RAISE(ABORT, 'refused'); END`)

@@ -1100,6 +1100,8 @@ export class SyncEngine {
 
     /** All the target has of a document, where this sync read it from the start. */
     const theirs = new Map<string, Uint8Array[]>()
+    /** The documents with an update that did not apply: their cursor stays before it, and no snapshot replaces them. */
+    const unread = new Set<string>()
     const changed = this.guarded(() =>
       this.rows.transaction(() => {
         const first = !this.rows.tracking()
@@ -1125,9 +1127,10 @@ export class SyncEngine {
             let applied = true
             for (let i = 0; i < p.updates.length; i++) {
               if (!this.integrate(loaded.doc, p.updates[i], p.sources?.[i] ?? `an update of ${p.id}`)) {
-                // the cursor stays before an update that did not apply, so it is tried again with the next sync
+                // the cursor stays before an update that did not apply, so it is tried again with the next sync;
+                // the updates after it still apply now, and one already applied is ignored when it comes again
                 applied = false
-                break
+                unread.add(p.id)
               }
             }
             if (applied && p.cursor !== (cursors.get(p.id) ?? null)) this.rows.setCursor(target, p.id, p.cursor)
@@ -1192,13 +1195,16 @@ export class SyncEngine {
       // a document shared for reading only is not replaced either: its state holds the others' edits
       if (transport.canWrite && !transport.canWrite(loaded.id)) continue
       if (!transport.wantsSnapshot?.(loaded.id) || !transport.snapshot) continue
+      // neither while an update of it is set aside: the snapshot would remove what this device has not applied
+      if (unread.has(loaded.id)) continue
       try {
         await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(loaded.doc))
       } catch (e) {
         if (!(e instanceof SnapshotConflict)) throw e
         // the snapshot would replace updates this device has not read: read them all, then replace them all by one
         const all = await transport.pull(loaded.id, null)
-        recovered = this.recover(loaded, all, target, cursors.get(loaded.id) ?? null) || recovered
+        recovered = this.recover(loaded, all, target, cursors.get(loaded.id) ?? null, unread) || recovered
+        if (unread.has(loaded.id)) continue
         try {
           await transport.snapshot(loaded.id, Y.encodeStateAsUpdate(this.docs.get(loaded.id)?.doc ?? loaded.doc))
         } catch (e2) {
@@ -1216,7 +1222,7 @@ export class SyncEngine {
    * one transaction: a cursor saved without the rows would skip those updates after a restart. Whether the database
    * changed.
    */
-  private recover(loaded: Loaded, all: Pulled, target: string, cursor: string | null): boolean {
+  private recover(loaded: Loaded, all: Pulled, target: string, cursor: string | null, unread: Set<string>): boolean {
     return this.guarded(() =>
       this.rows.transaction(() => {
         this.changed = noChanges()
@@ -1226,7 +1232,7 @@ export class SyncEngine {
           for (let i = 0; i < all.updates.length; i++) {
             if (!this.integrate(loaded.doc, all.updates[i], all.sources?.[i] ?? `an update of ${loaded.id}`)) {
               applied = false
-              break
+              unread.add(loaded.id)
             }
           }
         } finally {
