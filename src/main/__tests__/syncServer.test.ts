@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { SyncStatus } from '../../shared/sync'
 import { available, fillInSignIn, startTestServer, type TestServer } from '../../sync/__tests__/serverHarness'
+import type { EncryptedCodec } from '../../sync/crypto'
 import { account, ServerClient, type Tokens } from '../../sync/server'
 import { Store } from '../db'
 import { MediaStore } from '../media'
@@ -432,6 +433,62 @@ describe.skipIf(!available)('sync with BrainSpace\'s server in the app', () => {
     await bob.sync.now()
     expect(fronts(bob, 'Geology')).toEqual(['basalt'])
     expect(bob.sync.status().server.error).toBeNull()
+  }, 60_000)
+
+  it('leaves a set-aside update on the server when a rekey retry runs', async () => {
+    // the upload of the new key fails after the member was deleted, as a crash would
+    let failKeys = false
+    const ada = device('u-ada', 'ada', undefined, {
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : input.toString()
+        if (failKeys && init?.method === 'PUT' && /\/docs\/[^/]+\/keys\/[^/]+$/.test(url)) throw new Error('the key upload failed')
+        return fetch(input, init)
+      }) as typeof fetch
+    })
+    await ada.sync.connect({ target: (await ada.sync.signIn(server.url, 'browser')).target, password: 'the sync password' })
+    const bob = device('u-bob', 'bob')
+    await bob.sync.connect({ target: (await bob.sync.signIn(server.url, 'browser')).target, password: "bob's sync password" })
+    const deck = ada.service.createDeck('Volcanoes')
+    ada.service.addCard({ deckId: deck.id, front: 'magma', back: 'molten rock', tags: '' })
+    await ada.sync.share(deck.id, 'bob', 'write', (await ada.sync.sharePerson('bob')).fingerprint)
+    await bob.sync.now()
+    const doc = `d-${(ada.store.connection().prepare('SELECT uid FROM decks WHERE id = ?').get(deck.id) as { uid: string }).uid}`
+
+    // the member is removed, then the key upload fails: the removal stays pending
+    failKeys = true
+    await expect(ada.sync.unshare(deck.id, 'bob')).rejects.toThrow(/key upload failed/)
+    failKeys = false
+    const pending = () => ((ada.service.settings()[SYNC_SETTING] as { server: { rekeyPending?: Record<string, string> } }).server.rekeyPending) ?? {}
+    expect(pending()).toEqual({ [doc]: 'bob' })
+
+    // an update the app cannot apply reaches the server, sealed under the document's key as any update is
+    const side = (ada.sync as unknown as { live: { server: { server: { client: ServerClient; codec: EncryptedCodec } } } }).live.server.server
+    const garbage = new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01])
+    await side.client.call('POST', `/docs/${doc}/updates`, { body: await side.codec.seal(doc, 'update', garbage) })
+    const readUpdates = async (): Promise<Uint8Array[]> => {
+      const response = await side.client.call('GET', `/docs/${doc}/updates?after=0`)
+      expect(response.ok).toBe(true)
+      const data = new Uint8Array(await response.arrayBuffer())
+      const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+      const blobs: Uint8Array[] = []
+      for (let at = 0; at + 12 <= data.length; ) {
+        const size = view.getUint32(at + 8)
+        blobs.push(data.subarray(at + 12, at + 12 + size))
+        at += 12 + size
+      }
+      return blobs
+    }
+    expect((await readUpdates()).length).toBeGreaterThan(1)
+
+    // the rekey retry reads the update and sets it aside: the rekey stays pending, and the update stream on the
+    // server is not replaced by a snapshot under the new key
+    await ada.sync.now()
+    expect(pending()).toEqual({ [doc]: 'bob' })
+    expect((await ada.sync.shareInfo(deck.id)).pendingRemovals).toEqual(['bob'])
+    const blobs = await readUpdates()
+    expect(blobs.length).toBeGreaterThan(1)
+    const opened = await Promise.all(blobs.map((blob) => side.codec.open(doc, 'update', blob)))
+    expect(opened.some((update) => !!update && Buffer.from(update).equals(Buffer.from(garbage)))).toBe(true)
   }, 60_000)
 
   it('keeps a deck that arrives during a rekey retry out of the unencrypted cloud storage', async () => {

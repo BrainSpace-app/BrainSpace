@@ -1247,6 +1247,8 @@ export class SyncController {
       }
       const state = this.engine.state(doc)
       const { transport } = this.live.server
+      // a snapshot would discard an update this device received but could not apply; the rekey stays pending until it applies
+      if (this.engine.hasUnread(doc)) throw new Error('The document has an update that was not applied yet, so its old updates are still there.')
       if (state && transport instanceof ServerTransport && !(await transport.snapshot(doc, state))) {
         throw new Error('The document was not read from the sync server yet, so its old updates are still there.')
       }
