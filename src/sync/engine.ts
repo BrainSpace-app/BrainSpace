@@ -1170,13 +1170,13 @@ export class SyncEngine {
         }
         // each batch goes as one update, with the author of the changes in it; the target has it once it took it,
         // so a refusal of a later batch does not send this one again
-        let sentUpTo = 0
         for (const batch of mergeEnvelopes(pending.updates)) {
           await transport.push(docId, batch.data)
           this.rows.setSent(target, docId, batch.lastId)
-          sentUpTo = batch.lastId
+          // what this batch covered is sent, also when a later batch is refused; an edit made while the push
+          // waited has a later log entry and keeps its mark
+          this.rows.clearUnsent(docId, batch.lastId)
         }
-        this.rows.clearUnsent(docId, sentUpTo)
         pushed += pending.updates.length
       } catch (e) {
         if (e instanceof WriteLimited) {

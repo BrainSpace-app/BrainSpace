@@ -936,6 +936,34 @@ describe('write limits', () => {
     await b.engine.sync(t, 'server')
     expect(cards(b).map((c) => c.front)).toEqual(['one', 'three', 'two'])
   })
+
+  it('clears the unsent mark of a batch the target took before it refused the next one', async () => {
+    const a = device('a')
+    const deck = a.service.createDeck('Marks')
+    a.service.addCard({ deckId: deck.id, front: 'one', back: '1', tags: '' })
+    const t = new Limiting()
+    await a.engine.sync(t, 'server')
+    // two authors' changes: two batches; the target takes the first and refuses the second
+    a.service.addCard({ deckId: deck.id, front: 'two', back: '2', tags: '' })
+    a.engine.flush()
+    a.engine.setUser('ada')
+    a.service.addCard({ deckId: deck.id, front: 'three', back: '3', tags: '' })
+    t.accept = 1
+    await a.engine.sync(t, 'server')
+    const uid = a.store.cardUid(cardId(a, 'two'))!
+    // the other device reads the accepted batch and then edits the card in it
+    const b = device('b')
+    await b.engine.sync(t, 'server')
+    now += MIN
+    t.accept = Infinity
+    b.service.updateCard(cardId(b, 'two'), { deckId: deckId(b, 'Marks'), front: 'two', back: 'edited by b', tags: '' })
+    await b.engine.sync(t, 'server')
+    // the edit arrives here while the second batch waits: the accepted card is no longer unsent, so no conflict
+    await a.engine.sync(t, 'server')
+    expect(cards(a).map((c) => c.front)).toEqual(['one', 'three', 'two'])
+    expect(a.service.searchCards('two', null, 10)[0].back).toBe('edited by b')
+    expect(a.engine.conflictOf(uid)).toBeNull()
+  })
 })
 
 describe('several targets', () => {
