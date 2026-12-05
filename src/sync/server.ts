@@ -599,6 +599,12 @@ export class ServerTransport implements SyncTransport {
     this.corruptHashes.delete(`${doc}/${hash}`)
   }
 
+  /** Deletes one image of the document (the owner only, feature `media-delete`); 204 also when it is not there, so a retry is fine. */
+  async deleteMedia(doc: string, id: string): Promise<void> {
+    const response = await this.client.call('DELETE', `/docs/${doc}/media/${id}`)
+    if (!response.ok && response.status !== 404) throw await problem(response)
+  }
+
   /** Tells the document's other members this one's presence, encrypted with the document's key (feature `presence`). */
   async sendPresence(doc: string, data: Uint8Array): Promise<void> {
     const response = await this.client.call('POST', `/docs/${doc}/presence`, {

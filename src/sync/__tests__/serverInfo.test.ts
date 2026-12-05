@@ -5,8 +5,8 @@ const answering = (info: unknown): typeof fetch => (() => Promise.resolve(new Re
 
 describe("a sync server's info", () => {
   it('takes a server with the same API, and its features', async () => {
-    const info = await serverInfo('https://sync.example.org', answering({ name: 'brainspace-sync', api: 1, features: ['share', 'events', 7], auth: { local: true } }))
-    expect(info).toMatchObject({ url: 'https://sync.example.org', local: true, features: ['share', 'events'] })
+    const info = await serverInfo('https://sync.example.org', answering({ name: 'brainspace-sync', api: 1, features: ['share', 'events', 'media-delete', 7], auth: { local: true } }))
+    expect(info).toMatchObject({ url: 'https://sync.example.org', local: true, features: ['share', 'events', 'media-delete'] })
   })
 
   it('refuses a server with another API, and takes one without features as having none', async () => {

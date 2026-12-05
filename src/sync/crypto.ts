@@ -502,4 +502,9 @@ export class EncryptedCodec implements Codec {
     const keys = await this.docKeys(doc, { refresh: stale })
     return Promise.all(keys.map(async (key) => hex(new Uint8Array(await crypto.subtle.sign('HMAC', key.mac, text.encode(hash))))))
   }
+
+  /** The ids an image has under the document's keys other than the one to write with: after a rekey re-uploaded it under the new key, the blobs under these can be deleted (feature `media-delete`). */
+  async oldImageIds(doc: string, hash: string): Promise<string[]> {
+    return (await this.imageIds(doc, hash, false)).slice(1)
+  }
 }
