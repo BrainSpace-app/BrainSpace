@@ -620,6 +620,13 @@ export class Service {
     return this.undoable(ids, () => this.store.setSuspended(ids, suspended))
   }
 
+  /** False when the card is gone, e.g. deleted while a plug-in decided the outcome of its answer. */
+  suspendIfPresent(cardId: number): boolean {
+    if (!this.store.getCard(cardId)) return false
+    this.setSuspended([cardId], true)
+    return true
+  }
+
   /** Its undo puts back only the bookmarks: the cards are answered and edited while bookmarked. */
   setBookmarked(ids: number[], bookmarked: boolean): number {
     const before = ids.flatMap((id) => {

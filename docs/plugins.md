@@ -564,7 +564,8 @@ checks):
    negative number of days, makes the whole answer skipped.
 5. The due date is set, and the card suspended if asked. A suspension by a plug-in does not send `cards.changed`.
 6. `study.afterAnswer` is told the final `rating`, the `due` after step 5 and, when `study.rating` changed it,
-   `originalRating`. Its `suspended` tells whether the app's own leech rule suspended the card, not whether a plug-in did.
+   `originalRating`. Its `suspended` tells whether the card was suspended, by the app's own leech rule or by a plug-in
+   in step 5.
 
 A plug-in that fails, is too slow (about 2 seconds) or answers with something the app cannot use earns a strike; its answer is left out and the others carry on. Undo takes back
 the answer (with the rating that was recorded) and the due date, but not a suspension by a plug-in: the card stays
