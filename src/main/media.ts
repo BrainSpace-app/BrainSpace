@@ -6,7 +6,7 @@ import { imageRefs } from '../shared/cardHtml'
 export { escapeAttr, renameMediaRefs } from '../shared/cardHtml'
 
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp']
-const MAX_IMAGE_BYTES = 50 * 1024 * 1024
+export const MAX_IMAGE_BYTES = 50 * 1024 * 1024
 
 /** The name if it is a plain file name inside the media folder, otherwise null. */
 export function safeMediaName(name: string): string | null {
