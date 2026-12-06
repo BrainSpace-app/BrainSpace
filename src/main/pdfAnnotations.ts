@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { allNotes, isWithin, movedPath } from '../shared/notes'
 import {
@@ -15,15 +15,40 @@ import {
 import type { Notes } from './notes'
 
 const META_DIR = '.pdf-annotations'
+const MAX_FILE_NAME = 255
 
 export type PdfAnnotationBackup = { path: string; annotations: PdfAnnotation[] }[]
 
-function encodeMetaKey(path: string): string {
+/** A name the same on disks that ignore letter case, and short for any path (#204); the path is kept inside. */
+function metaFile(path: string): string {
+  return createHash('sha256').update(path, 'utf8').digest('hex') + '.json'
+}
+
+/** The name annotations were stored under before #204, read so they are not lost. */
+function legacyMetaFile(path: string): string {
   return Buffer.from(path, 'utf8').toString('base64url') + '.json'
 }
 
-function decodeMetaKey(file: string): string | null {
-  return file.endsWith('.json') ? Buffer.from(file.slice(0, -'.json'.length), 'base64url').toString('utf8') : null
+interface Stored {
+  path: string
+  annotations: PdfAnnotation[]
+}
+
+function readStored(file: string, legacyPath: string | null): Stored | null {
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown
+    if (Array.isArray(parsed)) return legacyPath === null ? null : { path: legacyPath, annotations: parsed as PdfAnnotation[] }
+    const { path, annotations } = (parsed ?? {}) as Partial<Stored>
+    return typeof path === 'string' && Array.isArray(annotations) ? { path, annotations } : null
+  } catch {
+    return null
+  }
+}
+
+const legacyPathOf = (file: string): string | null => {
+  if (!file.endsWith('.json')) return null
+  const path = Buffer.from(file.slice(0, -'.json'.length), 'base64url').toString('utf8')
+  return legacyMetaFile(path) === file ? path : null
 }
 
 /**
@@ -33,9 +58,14 @@ function decodeMetaKey(file: string): string | null {
 export class PdfAnnotations {
   constructor(private readonly notes: Notes) {}
 
-  private metaPath(pdfPath: string): string {
+  private get folder(): string {
+    return join(this.notes.root, META_DIR)
+  }
+
+  private metaPaths(pdfPath: string): { current: string; legacy: string | null } {
     this.notes.absolute(pdfPath)
-    return join(this.notes.root, META_DIR, encodeMetaKey(pdfPath))
+    const legacy = legacyMetaFile(pdfPath)
+    return { current: join(this.folder, metaFile(pdfPath)), legacy: legacy.length <= MAX_FILE_NAME ? join(this.folder, legacy) : null }
   }
 
   listPdfs(folder = ''): PdfFile[] {
@@ -46,24 +76,29 @@ export class PdfAnnotations {
   }
 
   list(pdfPath: string): PdfAnnotation[] {
-    const file = this.metaPath(pdfPath)
-    if (!existsSync(file)) return []
-    try {
-      const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown
-      return Array.isArray(parsed) ? (parsed as PdfAnnotation[]) : []
-    } catch {
-      return []
-    }
+    const { current, legacy } = this.metaPaths(pdfPath)
+    const stored = existsSync(current) ? readStored(current, null) : legacy && existsSync(legacy) ? readStored(legacy, pdfPath) : null
+    return stored?.path === pdfPath ? stored.annotations : []
   }
 
   private save(pdfPath: string, annotations: PdfAnnotation[]): void {
-    const file = this.metaPath(pdfPath)
+    const { current, legacy } = this.metaPaths(pdfPath)
+    if (legacy) rmSync(legacy, { force: true })
     if (annotations.length === 0) {
-      if (existsSync(file)) rmSync(file, { force: true })
+      rmSync(current, { force: true })
       return
     }
-    mkdirSync(join(this.notes.root, META_DIR), { recursive: true })
-    writeFileSync(file, JSON.stringify(annotations, null, 2), 'utf8')
+    mkdirSync(this.folder, { recursive: true })
+    writeFileSync(current, JSON.stringify({ path: pdfPath, annotations } satisfies Stored, null, 2), 'utf8')
+  }
+
+  /** The PDFs that have annotations stored. */
+  private stored(): string[] {
+    if (!existsSync(this.folder)) return []
+    return readdirSync(this.folder).flatMap((file) => {
+      const legacyPath = legacyPathOf(file)
+      return readStored(join(this.folder, file), legacyPath)?.path ?? []
+    })
   }
 
   add(pdfPath: string, input: PdfAnnotationInput, now = Date.now()): PdfAnnotation {
@@ -107,11 +142,10 @@ export class PdfAnnotations {
     const affected = before.filter((pdf) => isWithin(pdf.path, from))
     if (affected.length === 0) return
     for (const pdf of affected) {
-      const oldMeta = this.metaPath(pdf.path)
-      if (!existsSync(oldMeta)) continue
-      const newMeta = this.metaPath(movedPath(pdf.path, from, to))
-      mkdirSync(join(this.notes.root, META_DIR), { recursive: true })
-      renameSync(oldMeta, newMeta)
+      const annotations = this.list(pdf.path)
+      if (!annotations.length) continue
+      this.save(movedPath(pdf.path, from, to), annotations)
+      this.save(pdf.path, [])
     }
     for (const note of allNotes(this.notes.tree())) {
       const text = this.notes.read(note.path)
@@ -122,9 +156,7 @@ export class PdfAnnotations {
 
   /** Removes the annotations of a deleted PDF or folder and returns them, so `restore` can put them back. */
   remove(path: string): PdfAnnotationBackup {
-    const folder = join(this.notes.root, META_DIR)
-    const stored = existsSync(folder) ? readdirSync(folder).flatMap((file) => decodeMetaKey(file) ?? []) : []
-    const removed = stored.filter((pdfPath) => isWithin(pdfPath, path)).map((pdfPath) => ({ path: pdfPath, annotations: this.list(pdfPath) }))
+    const removed = this.stored().filter((pdfPath) => isWithin(pdfPath, path)).map((pdfPath) => ({ path: pdfPath, annotations: this.list(pdfPath) }))
     for (const pdf of removed) this.save(pdf.path, [])
     return removed
   }
