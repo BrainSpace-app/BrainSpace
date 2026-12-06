@@ -154,3 +154,11 @@ it('does not call the tools that write files read-only', () => {
 it('calls export_csv read-only where it cannot write a file', () => {
   expect(readOnlyHints(false)).toMatchObject({ export_csv: true, list_tags: true })
 })
+
+it('refuses a backup over the database it copies', async () => {
+  const store = new Store(join(dir, 'live.db'))
+  await expect(store.backup(join(dir, '.', 'live.db'))).rejects.toThrow('cannot replace')
+  await store.backup(join(dir, 'copy.db'))
+  expect(existsSync(join(dir, 'copy.db'))).toBe(true)
+  store.close()
+})
