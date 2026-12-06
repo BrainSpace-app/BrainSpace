@@ -18,6 +18,15 @@ export function setOpenNote(note: OpenNote): () => void {
 export const saveOpenNote = async (): Promise<void> => void (await Promise.all([...open].map((note) => note.save())))
 export const rereadOpenNote = async (): Promise<void> => void (await Promise.all([...open].map((note) => note.reread())))
 
+/** Typing that could not be saved when its note was left (#207), shown again when the note opens. */
+const unsaved = new Map<string, string>()
+export const keepUnsaved = (path: string, text: string): void => void unsaved.set(path, text)
+export function takeUnsaved(path: string): string | null {
+  const text = unsaved.get(path) ?? null
+  unsaved.delete(path)
+  return text
+}
+
 const CHANGED = 'brainspace:notes-changed'
 
 /** A note was renamed outside the sidebar's tree, which lists the notes again. */

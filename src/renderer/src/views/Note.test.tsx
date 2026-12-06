@@ -98,3 +98,26 @@ it('keeps what the user typed when a plug-in changes the file under unsaved typi
     vi.useRealTimers()
   }
 })
+
+it('says so when a note cannot be saved on leaving it, and shows the typing again when it opens', async () => {
+  const notify = vi.fn()
+  const show = () =>
+    act(() => {
+      root.render(<Note path="A.md" name="A" notify={notify} onOpenNote={() => {}} />)
+      return Promise.resolve()
+    })
+  await show()
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => view.dispatch({ changes: { from: 5, insert: ' typed' } }))
+  await act(async () => {
+    root.render(<></>)
+    await Promise.resolve()
+  })
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining('could not be saved: The folder is read-only.'), 'error'))
+  expect(onDisk).toBe('first')
+
+  await show()
+  await vi.waitFor(() => expect(onDisk).toBe('first typed'))
+  expect(EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.state.doc.toString()).toBe('first typed')
+})

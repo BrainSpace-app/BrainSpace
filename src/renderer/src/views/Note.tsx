@@ -5,7 +5,7 @@ import { MarkdownEditor } from '../components/MarkdownEditor'
 import { noteFileUrl } from '../../../shared/api'
 import { allNotes, linkedNote, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
-import { notesChanged, setOpenNote } from '../noteSession'
+import { keepUnsaved, notesChanged, setOpenNote, takeUnsaved } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
@@ -51,8 +51,9 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   latest.current = text
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
-  const save = async (quiet = false): Promise<void> => {
-    clearTimeout(timer.current)
+  const writing = useRef<Promise<void>>(Promise.resolve())
+
+  const write = async (leaving: boolean): Promise<void> => {
     const value = latest.current
     if (value === null || value === saved.current) return
     try {
@@ -62,14 +63,29 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
       if (latest.current === value) setSaving('saved')
     } catch (e) {
       setSaving('failed')
-      if (!quiet) notify(errorMessage(e), 'error')
+      if (!leaving) return notify(errorMessage(e), 'error')
+      keepUnsaved(path, value)
+      notify(`“${noteName(path.split('/').at(-1)!)}” could not be saved: ${errorMessage(e)} Your changes come back when you open it again.`, 'error')
     }
+  }
+
+  /** Saves one after another, so an older text never lands after a newer one. */
+  const save = (leaving = false): Promise<void> => {
+    clearTimeout(timer.current)
+    writing.current = writing.current.then(() => write(leaving))
+    return writing.current
   }
 
   const load = async (): Promise<void> => {
     const value = await window.api.readNote(path)
     saved.current = value
-    setText(value)
+    const kept = takeUnsaved(path)
+    if (kept !== null && kept !== value) {
+      latest.current = kept
+      setText(kept)
+      setSaving('unsaved')
+      void save()
+    } else setText(value)
     lookAtDates()
   }
 
@@ -91,10 +107,10 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
       lookAtDates()
     }
     const onFocus = (): void => { void reread(); look() }
-    const onHide = (): void => void save(true)
+    const onHide = (): void => void save()
     window.addEventListener('focus', onFocus)
     window.addEventListener('pagehide', onHide)
-    const close = setOpenNote({ save: () => save(true), reread: async () => { await reread(); look() } })
+    const close = setOpenNote({ save: () => save(), reread: async () => { await reread(); look() } })
     return () => {
       close()
       window.removeEventListener('focus', onFocus)
@@ -112,6 +128,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
 
   /** A link to a note that is not there yet makes it, beside this note unless the link names a folder. */
   const openLink = async (link: string): Promise<void> => {
+    await save()
     const note = linkedNote(notes, link)
     if (note) return onOpenNote(note.path)
     const target = noteName(link.trim())
@@ -152,7 +169,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     const next = title.trim()
     if (!next || next === name) return setTitle(name)
     try {
-      await save(true)
+      await save()
       const to = await window.api.renameNote(path, next)
       notesChanged()
       if (to !== path) onRenamed(path, to)
