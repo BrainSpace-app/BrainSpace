@@ -81,6 +81,13 @@ export const PdfSplitNote = forwardRef<
     [notePath, notify]
   )
 
+  // the viewer passes new callbacks on each render: the note must load again only when its path changes (#202)
+  const selectNote = useRef(onSelectNote)
+  selectNote.current = onSelectNote
+  const saveNow = useRef(save)
+  saveNow.current = save
+  const writing = useRef<Promise<void>>(Promise.resolve())
+
   useEffect(() => {
     if (!notePath) {
       setText(null)
@@ -89,8 +96,8 @@ export const PdfSplitNote = forwardRef<
     }
     let live = true
     setText(null)
-    window.api
-      .readNote(notePath)
+    writing.current
+      .then(() => window.api.readNote(notePath))
       .then((value) => {
         if (!live) return
         saved.current = value
@@ -99,13 +106,13 @@ export const PdfSplitNote = forwardRef<
       })
       .catch(() => {
         if (!live) return
-        onSelectNote(null)
+        selectNote.current(null)
       })
     return () => {
       live = false
-      void save(notePath, true)
+      writing.current = saveNow.current(notePath, true)
     }
-  }, [notePath, onSelectNote, save])
+  }, [notePath])
 
   const createNoteForPdf = async (): Promise<string | null> => {
     const base = `${pdfName(pdfPath.split('/').at(-1) ?? pdfPath)} Notes`
