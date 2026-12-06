@@ -18,6 +18,8 @@ import { sha256 } from './transport'
 
 const text = new TextEncoder()
 const MAGIC = text.encode('BSE1')
+/** A blob sealed together with its place on the target (#200): copied to another name, it does not open. */
+const PLACED_MAGIC = text.encode('BSE2')
 const KEY_MAGIC = text.encode('BSK1')
 const KEY_ID_BYTES = 8
 const NONCE_BYTES = 12
@@ -469,23 +471,29 @@ export class EncryptedCodec implements Codec {
     this.listed.delete(doc)
   }
 
-  private aad(doc: string, kind: BlobKind): Uint8Array {
-    return text.encode(`${kind}|${doc}`)
+  private aad(doc: string, kind: BlobKind, place?: string): Uint8Array {
+    return text.encode(place === undefined ? `${kind}|${doc}` : `${kind}|${doc}|${place}`)
   }
 
-  async seal(doc: string, kind: BlobKind, data: Uint8Array): Promise<Uint8Array> {
+  async seal(doc: string, kind: BlobKind, data: Uint8Array, place?: string): Promise<Uint8Array> {
     const key = await this.writeKey(doc)
-    const sealed = await encrypt(key.aes, data, this.aad(doc, kind))
-    return concat(MAGIC, fromHex(key.id), sealed.nonce, sealed.data)
+    const sealed = await encrypt(key.aes, data, this.aad(doc, kind, place))
+    return concat(place === undefined ? MAGIC : PLACED_MAGIC, fromHex(key.id), sealed.nonce, sealed.data)
   }
 
-  async open(doc: string, kind: BlobKind, blob: Uint8Array): Promise<Uint8Array | null> {
+  async open(doc: string, kind: BlobKind, blob: Uint8Array, place?: string): Promise<Uint8Array | null> {
+    const placed = startsWith(blob, PLACED_MAGIC)
+    if (placed && place === undefined) return null
     const head = MAGIC.length + KEY_ID_BYTES + NONCE_BYTES
-    if (blob.length <= head || !MAGIC.every((b, i) => blob[i] === b)) return null
+    if (blob.length <= head || !(placed || startsWith(blob, MAGIC))) return null
     const id = hex(blob.subarray(MAGIC.length, MAGIC.length + KEY_ID_BYTES))
     const key = (await this.docKeys(doc, { need: id })).find((k) => k.id === id)
     if (!key) return null
-    return decrypt(key.aes, blob.subarray(MAGIC.length + KEY_ID_BYTES, head), blob.subarray(head), this.aad(doc, kind))
+    return decrypt(key.aes, blob.subarray(MAGIC.length + KEY_ID_BYTES, head), blob.subarray(head), this.aad(doc, kind, placed ? place : undefined))
+  }
+
+  placed(blob: Uint8Array): boolean {
+    return startsWith(blob, PLACED_MAGIC)
   }
 
   /** The names an image may have: under each of the document's keys, the one to write with first. */

@@ -17,9 +17,9 @@ import { isSyncId } from '../shared/syncId'
 
 export const FORMAT = 'brainspace-sync'
 /** The version this BrainSpace writes; `compatible` is the oldest version that can read a target. */
-export const FORMAT_VERSION = 2
+export const FORMAT_VERSION = 3
 /** The oldest version that can read what this one writes; a reader that knows less refuses the target. */
-export const COMPATIBLE_VERSION = 2
+export const COMPATIBLE_VERSION = 3
 
 export interface WriteOptions {
   /** Replace the file when it exists; without this, writing a file that exists throws FileExists. */
@@ -66,9 +66,12 @@ export type BlobKind = 'update' | 'snapshot' | 'media' | 'presence'
 /** How blobs are stored: as they are, or encrypted (crypto.ts). */
 export interface Codec {
   readonly encryption: 'none' | 'aes-256-gcm'
-  seal(doc: string, kind: BlobKind, data: Uint8Array): Promise<Uint8Array>
-  /** The content, or null when the blob is incomplete, changed or not for this document. */
-  open(doc: string, kind: BlobKind, blob: Uint8Array): Promise<Uint8Array | null>
+  /** `place` is where the blob is written; an encrypted blob sealed with it opens only there. */
+  seal(doc: string, kind: BlobKind, data: Uint8Array, place?: string): Promise<Uint8Array>
+  /** The content, or null when the blob is incomplete, changed, not for this document or not for this place. */
+  open(doc: string, kind: BlobKind, blob: Uint8Array, place?: string): Promise<Uint8Array | null>
+  /** Whether the blob was sealed with its place, as from format version 3 on. */
+  placed?(blob: Uint8Array): boolean
   /** The names an image with this content hash may have on the target, the one to write it under first. */
   mediaIds(doc: string, hash: string): Promise<string[]>
 }
@@ -145,11 +148,14 @@ export async function upgradeFormat(files: Files, format: Format): Promise<void>
 const SEQ = /^(\d{12})\.yupd$/
 const SNAPSHOT = /^snapshot-(\d{12})\.ysnap$/
 const pad = (seq: number): string => String(seq).padStart(12, '0')
+/** Where a blob of a device's folder is: `<device>/<file>`, the document being bound separately. */
+const placeOf = (dir: string, name: string): string => `${dir.split('/').at(-1)}/${name}`
 /** A device's folder holds this many updates before they are replaced by a snapshot. */
 const SNAPSHOT_AFTER = 50
 const RESERVED = new Set(['keys', 'media'])
 
-type Cursor = Record<string, { u: number; s: number }>
+/** Per device: the last update and snapshot read, and `p` once a blob sealed with its place was read from it. */
+type Cursor = Record<string, { u: number; s: number; p?: 1 }>
 
 /** A sync target in `files`, written to as `device`. */
 export class FileTransport implements SyncTransport {
@@ -183,15 +189,17 @@ export class FileTransport implements SyncTransport {
       const names = await this.files.list(dir)
       const seen = (at[device] ??= { u: 0, s: 0 })
       const written = device === this.device ? this.written.get(doc) : undefined
-      const snapshot = Math.max(0, ...names.map((n) => Number(SNAPSHOT.exec(n)?.[1] ?? 0)))
-      if (snapshot > seen.s && !(written?.has(snapshot) && seen.u >= snapshot)) {
-        const data = await this.open(doc, 'snapshot', `${dir}/snapshot-${pad(snapshot)}.ysnap`)
-        if (data) {
-          updates.push(data)
-          sources.push(`${dir}/snapshot-${pad(snapshot)}.ysnap`)
-          seen.s = snapshot
-          seen.u = Math.max(seen.u, snapshot)
-        }
+      // newest first: one that does not open may be a copy under a higher number, and an older one still holds all
+      const snapshots = names.map((n) => Number(SNAPSHOT.exec(n)?.[1] ?? 0)).filter((n) => n > seen.s).sort((a, b) => b - a)
+      for (const snapshot of snapshots) {
+        if (written?.has(snapshot) && seen.u >= snapshot) break
+        const data = await this.open(doc, 'snapshot', dir, `snapshot-${pad(snapshot)}.ysnap`, seen)
+        if (!data) continue
+        updates.push(data)
+        sources.push(`${dir}/snapshot-${pad(snapshot)}.ysnap`)
+        seen.s = snapshot
+        seen.u = Math.max(seen.u, snapshot)
+        break
       }
       const seqs = names.map((n) => Number(SEQ.exec(n)?.[1] ?? 0)).filter((seq) => seq > seen.u).sort((a, b) => a - b)
       for (const seq of seqs) {
@@ -202,7 +210,7 @@ export class FileTransport implements SyncTransport {
           break
         }
         if (!written?.has(seq)) {
-          const data = await this.open(doc, 'update', `${dir}/${pad(seq)}.yupd`)
+          const data = await this.open(doc, 'update', dir, `${pad(seq)}.yupd`, seen)
           // unreadable for now: the later ones wait, so none is skipped for good
           if (!data) break
           updates.push(data)
@@ -214,22 +222,48 @@ export class FileTransport implements SyncTransport {
     return { updates, cursor: JSON.stringify(at), sources }
   }
 
-  private async open(doc: string, kind: BlobKind, path: string): Promise<Uint8Array | null> {
+  /**
+   * Reads a blob of a device's folder. Once that device has written blobs sealed with their place, an older blob
+   * after them can only be one copied there under another number (#200), so it is not read.
+   */
+  private async open(doc: string, kind: BlobKind, dir: string, name: string, seen: Cursor[string]): Promise<Uint8Array | null> {
+    const path = `${dir}/${name}`
     const blob = await this.files.read(path)
-    const data = blob && (await this.codec.open(doc, kind, blob))
+    const placed = blob !== null && this.codec.placed?.(blob)
+    const data = blob && (placed || !seen.p) ? await this.codec.open(doc, kind, blob, placeOf(dir, name)) : null
     if (!data) this.problems.push(path)
+    else if (placed) seen.p = 1
     return data
   }
 
   private async mine(doc: string): Promise<{ last: number; updates: Set<number> }> {
     const known = this.own.get(doc)
     if (known) return known
-    const names = await this.files.list(`docs/${doc}/${this.device}`)
+    const dir = `docs/${doc}/${this.device}`
+    const names = await this.files.list(dir)
     const updates = new Set(names.map((n) => Number(SEQ.exec(n)?.[1] ?? 0)).filter(Boolean))
-    const snapshots = names.map((n) => Number(SNAPSHOT.exec(n)?.[1] ?? 0))
-    const mine = { last: Math.max(0, ...updates, ...snapshots), updates }
+    const mine = { last: await this.lastOwn(doc, dir, names), updates }
     this.own.set(doc, mine)
     return mine
+  }
+
+  /**
+   * The number this device last wrote. A file sealed with its place counts only where it opens, and once there is
+   * one, older files above it do not count: a copy of one under a huge number would use up the numbers (#200).
+   */
+  private async lastOwn(doc: string, dir: string, names: string[]): Promise<number> {
+    const numbered = names
+      .map((name) => ({ name, seq: Number(SEQ.exec(name)?.[1] ?? SNAPSHOT.exec(name)?.[1] ?? 0) }))
+      .filter((n) => n.seq > 0)
+      .sort((a, b) => b.seq - a.seq)
+    if (!this.codec.placed) return numbered[0]?.seq ?? 0
+    for (const { name, seq } of numbered) {
+      const blob = await this.files.read(`${dir}/${name}`)
+      if (!blob || !this.codec.placed(blob)) continue
+      const kind = SEQ.test(name) ? 'update' : 'snapshot'
+      if (await this.codec.open(doc, kind, blob, placeOf(dir, name))) return seq
+    }
+    return numbered[0]?.seq ?? 0
   }
 
   /** Writes a file of this device's folder, which must not exist yet. */
@@ -247,7 +281,9 @@ export class FileTransport implements SyncTransport {
   async push(doc: string, update: Uint8Array): Promise<void> {
     const mine = await this.mine(doc)
     const seq = mine.last + 1
-    await this.writeOwn(doc, `docs/${doc}/${this.device}/${pad(seq)}.yupd`, await this.codec.seal(doc, 'update', update))
+    const dir = `docs/${doc}/${this.device}`
+    const name = `${pad(seq)}.yupd`
+    await this.writeOwn(doc, `${dir}/${name}`, await this.codec.seal(doc, 'update', update, placeOf(dir, name)))
     mine.last = seq
     mine.updates.add(seq)
     this.written.set(doc, (this.written.get(doc) ?? new Set()).add(seq))
@@ -264,7 +300,7 @@ export class FileTransport implements SyncTransport {
     const before = (await this.files.list(dir)).filter((n) => SNAPSHOT.test(n))
     const name = `snapshot-${pad(mine.last)}.ysnap`
     // there already when an earlier snapshot was written but its updates were not all removed
-    if (!before.includes(name)) await this.writeOwn(doc, `${dir}/${name}`, await this.codec.seal(doc, 'snapshot', state))
+    if (!before.includes(name)) await this.writeOwn(doc, `${dir}/${name}`, await this.codec.seal(doc, 'snapshot', state, placeOf(dir, name)))
     this.written.set(doc, (this.written.get(doc) ?? new Set()).add(mine.last))
     for (const seq of [...mine.updates]) {
       await this.files.remove(`${dir}/${pad(seq)}.yupd`)
