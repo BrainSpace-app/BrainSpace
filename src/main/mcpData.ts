@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { CardTypeSettings } from '../shared/cardTypes'
 import type { ExternalChange, ImportResult } from '../shared/api'
 import type { PluginInfo } from '../shared/plugins'
-import type { SyncStatus } from '../shared/sync'
+import type { SyncPlaceStatus, SyncStatus } from '../shared/sync'
 import { CARD_TYPE_SETTING, VARIANT_TYPES, cardTypesStatus, readCardTypeSettings } from '../shared/cardTypes'
 import { EXTENSION, readDeckFile, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
@@ -271,14 +271,14 @@ export function registerDataTools(
   )
 
   // sync and plug-ins
-  const syncState = (s: SyncStatus) => ({
+  const placeState = (s: SyncPlaceStatus) => ({
     state: s.state,
     target: s.target &&
       (s.target.kind === 'folder'
         ? { kind: 'folder', path: s.target.path }
-        : s.target.kind === 'webdav'
-          ? { kind: 'webdav', url: s.target.url, user: s.target.user }
-          : { kind: 'plugin', plugin: s.target.pluginId, label: s.target.label }),
+        : s.target.kind === 'plugin'
+          ? { kind: 'plugin', plugin: s.target.pluginId, label: s.target.label }
+          : { kind: s.target.kind, url: s.target.url, user: s.target.user }),
     encrypted: s.encrypted,
     last_sync: s.lastSync === null ? null : new Date(s.lastSync).toISOString(),
     changes_waiting: s.pending,
@@ -288,10 +288,16 @@ export function registerDataTools(
     // after a start on a device without a keychain, the password has to be entered in the app
     needs_password_in_the_app: s.locked
   })
+  const syncState = (s: SyncStatus) => ({ cloud: placeState(s.cloud), server: placeState(s.server) })
+  const syncError = (s: SyncStatus): string | null => s.cloud.error ?? s.server.error
 
   server.registerTool(
     'get_sync_status',
-    { description: 'Whether syncing across devices is set up (a folder or a WebDAV server), its state, when it last worked, whether changes wait, and its last error. Passwords are never shown.', annotations: read },
+    {
+      description:
+        'Whether syncing across devices is set up, for cloud storage (a folder, a WebDAV server or a plug-in\'s storage) and for a BrainSpace sync server: for each its state, when it last worked, whether changes wait, and its last error. Passwords are never shown.',
+      annotations: read
+    },
     () => text(data ? syncState(data.sync.status()) : { state: 'unknown' })
   )
 
@@ -326,7 +332,8 @@ export function registerDataTools(
       { description: 'Sync now, as the Sync now button in Settings does, and say how it went. Needs sync to be set up and unlocked.', annotations: { idempotentHint: true } },
       async () => {
         const status = await data.sync.now()
-        changed({ summary: status.error ? `Sync failed: ${status.error}` : 'Synced' })
+        const error = syncError(status)
+        changed({ summary: error ? `Sync failed: ${error}` : 'Synced' })
         return text(syncState(status))
       }
     )

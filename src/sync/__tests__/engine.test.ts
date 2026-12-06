@@ -9,7 +9,9 @@ import { layoutImages, readDeckFile, renameLayoutImages, writeDeckFile } from '.
 import { MediaStore } from '../../main/media'
 import { Notes } from '../../main/notes'
 import { Service } from '../../main/service'
-import { SyncEngine } from '../engine'
+import { EncryptedCodec, type KeyStore } from '../crypto'
+import { deckDocId, SyncEngine, unwrapUpdate, wrapUpdate } from '../engine'
+import { SnapshotConflict, WriteLimited } from '../server'
 import { MemoryTransport, sha256, type SyncMedia } from '../transport'
 
 const MIN = 60_000
@@ -133,6 +135,33 @@ async function pair(): Promise<[Device, Device]> {
   const b = device('b')
   await settle(a, b)
   return [a, b]
+}
+
+/** A target that refuses each document's first snapshot (409), as a server does when the snapshot would replace updates not read yet. */
+class Conflicting extends MemoryTransport {
+  readonly refusedDocs = new Set<string>()
+  readonly events: string[] = []
+  /** Pulls with a cursor see nothing new, as when an update arrives between the pull and the snapshot. */
+  hideNew = false
+  canWrite?: (doc: string) => boolean
+  wantsSnapshot(doc: string): boolean {
+    return doc.startsWith('d-')
+  }
+  snapshot(doc: string, state: Uint8Array): Promise<boolean> {
+    if (!this.refusedDocs.has(doc)) {
+      this.refusedDocs.add(doc)
+      this.events.push(`refused ${doc}`)
+      return Promise.reject(new SnapshotConflict())
+    }
+    this.events.push(`snapshot ${doc}`)
+    this.docs.set(doc, [state])
+    return Promise.resolve(true)
+  }
+  override async pull(doc: string, cursor: string | null) {
+    if (cursor === null) this.events.push(`pulled all of ${doc}`)
+    else if (this.hideNew) return { updates: [], cursor }
+    return super.pull(doc, cursor)
+  }
 }
 
 describe('cards', () => {
@@ -617,6 +646,129 @@ describe('images', () => {
   })
 })
 
+describe('media rekey after a removal', () => {
+  interface MemKeys extends KeyStore {
+    /** Adds a key as the server would: first in the document's list, the one to write with. */
+    add(doc: string, id: string, wrapped: Uint8Array): void
+  }
+
+  /** A key store in memory, as a sync server's. */
+  const memoryKeys = (): MemKeys => {
+    const byDoc = new Map<string, Map<string, Uint8Array>>()
+    const add = (doc: string, id: string, wrapped: Uint8Array): void => {
+      const keys = byDoc.get(doc) ?? new Map<string, Uint8Array>()
+      byDoc.set(doc, new Map([[id, wrapped], ...keys]))
+    }
+    return {
+      add,
+      list: (doc) => Promise.resolve([...(byDoc.get(doc) ?? new Map<string, Uint8Array>()).keys()]),
+      read: (doc, id) => Promise.resolve(byDoc.get(doc)?.get(id) ?? null),
+      write: (doc, id, wrapped) => (add(doc, id, wrapped), Promise.resolve())
+    }
+  }
+
+  /** A target like the sync server's: images are sealed under the document's key to write with and stored by their id. */
+  class Sealed extends MemoryTransport {
+    readonly deleted: string[] = []
+    failUploads = false
+    failDeletes = false
+    constructor(private readonly codec: EncryptedCodec) {
+      super()
+    }
+    override async hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]> {
+      return Promise.all(hashes.map(async (hash) => (await this.codec.imageIds(doc, hash, false)).some((id) => this.media.has(`${doc}/${id}`))))
+    }
+    override async getMedia(doc: string, hash: string): Promise<Uint8Array | null> {
+      for (const id of await this.codec.imageIds(doc, hash, false)) {
+        const blob = this.media.get(`${doc}/${id}`)
+        if (!blob) continue
+        const opened = await this.codec.open(doc, 'media', blob)
+        if (opened && (await sha256(opened)) === hash) return opened
+      }
+      return null
+    }
+    override async putMedia(doc: string, hash: string, data: Uint8Array): Promise<void> {
+      if (this.failUploads) throw new Error('the image upload failed')
+      const [id] = await this.codec.mediaIds(doc, hash)
+      this.media.set(`${doc}/${id}`, await this.codec.seal(doc, 'media', data))
+    }
+    deleteMedia(doc: string, id: string): Promise<void> {
+      if (this.failDeletes) return Promise.reject(new Error('the image deletion failed'))
+      this.deleted.push(`${doc}/${id}`)
+      this.media.delete(`${doc}/${id}`)
+      return Promise.resolve()
+    }
+  }
+
+  /** A device with an image in a card, synced to a sealed target. */
+  const withImage = async (): Promise<{ a: Device; keys: MemKeys; codec: EncryptedCodec; server: Sealed; doc: string; hash: string; image: Uint8Array; oldId: string }> => {
+    const keys = memoryKeys()
+    const codec = new EncryptedCodec(keys, crypto.getRandomValues(new Uint8Array(32)))
+    const server = new Sealed(codec)
+    const a = device('a')
+    const image = new Uint8Array([1, 2, 3, 4])
+    a.media.set('cell.png', image)
+    a.service.addCard({ deckId: 1, front: '<img src="cell.png">', back: 'a cell', tags: '' })
+    await a.engine.sync(server, 'server')
+    const doc = deckDocId((a.store.connection().prepare('SELECT uid FROM decks WHERE id = 1').get() as { uid: string }).uid)
+    const hash = await sha256(image)
+    const [oldId] = await codec.mediaIds(doc, hash)
+    expect(server.media.has(`${doc}/${oldId}`)).toBe(true)
+    return { a, keys, codec, server, doc, hash, image, oldId }
+  }
+
+  /** The rekey of a removal: a new key, as `unshare` writes it, first in the document's key list. */
+  const rekey = async (keys: MemKeys, codec: EncryptedCodec, doc: string): Promise<void> => {
+    const key = await codec.newKey(doc)
+    keys.add(doc, key.id, key.wrapped)
+    codec.forget(doc)
+    await codec.reload(doc)
+  }
+
+  it('re-uploads the deck\'s images under the new key and reports their hashes, to delete the old ids', async () => {
+    const { a, keys, codec, server, doc, hash, image, oldId } = await withImage()
+    await rekey(keys, codec, doc)
+    expect(await a.engine.rekeyMedia(server, 'server', doc)).toEqual([hash])
+    const [newId] = await codec.mediaIds(doc, hash)
+    expect(newId).not.toBe(oldId)
+    expect(await codec.oldImageIds(doc, hash)).toEqual([oldId])
+    // the image is on the target under the new key's id, sealed with the new key
+    const blob = server.media.get(`${doc}/${newId}`)
+    expect(blob).toBeDefined()
+    expect(await codec.open(doc, 'media', blob!)).toEqual(image)
+    // and the caller deletes the old ids on a server that can
+    for (const id of await codec.oldImageIds(doc, hash)) await server.deleteMedia(doc, id)
+    expect(server.deleted).toEqual([`${doc}/${oldId}`])
+    expect(server.media.has(`${doc}/${oldId}`)).toBe(false)
+    expect(server.media.has(`${doc}/${newId}`)).toBe(true)
+  })
+
+  it('fetches an image that is not on this device from the target, and re-uploads it under the new key', async () => {
+    const { a, keys, codec, server, doc, hash, image } = await withImage()
+    a.media.delete('cell.png')
+    await rekey(keys, codec, doc)
+    expect(await a.engine.rekeyMedia(server, 'server', doc)).toEqual([hash])
+    const [newId] = await codec.mediaIds(doc, hash)
+    expect(await codec.open(doc, 'media', server.media.get(`${doc}/${newId}`)!)).toEqual(image)
+  })
+
+  it('fails while the media work fails, and a retry finishes it', async () => {
+    const { a, keys, codec, server, doc, hash, oldId } = await withImage()
+    await rekey(keys, codec, doc)
+    server.failUploads = true
+    await expect(a.engine.rekeyMedia(server, 'server', doc)).rejects.toThrow(/image upload failed/)
+    server.failUploads = false
+    expect(await a.engine.rekeyMedia(server, 'server', doc)).toEqual([hash])
+    server.failDeletes = true
+    await expect(server.deleteMedia(doc, oldId)).rejects.toThrow(/image deletion failed/)
+    server.failDeletes = false
+    for (const id of await codec.oldImageIds(doc, hash)) await server.deleteMedia(doc, id)
+    const [newId] = await codec.mediaIds(doc, hash)
+    expect(server.media.has(`${doc}/${oldId}`)).toBe(false)
+    expect(server.media.has(`${doc}/${newId}`)).toBe(true)
+  })
+})
+
 describe('entries from other devices', () => {
   const uidOf = (d: Device, front: string): string =>
     (d.store.connection().prepare('SELECT uid FROM cards WHERE front = ?').get(front) as { uid: string }).uid
@@ -707,6 +859,57 @@ describe('what cannot be used', () => {
     expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA'])
   })
 
+  it('applies the updates after an unreadable one in the same batch', async () => {
+    const [a, b] = await pair()
+    const doc = a.engine.docOfCard(a.store.cardUid(cardId(a, 'DNA'))!)!
+    await target.push(doc, new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01]))
+    a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
+    await a.sync()
+    const first = await b.engine.sync(target)
+    expect(first.changed).toBe(true)
+    expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA'])
+    expect(b.engine.skipped()).toHaveLength(1)
+    // the cursor stays before the unreadable update: the next sync pulls and tries it again
+    const second = await b.engine.sync(target)
+    expect(second.pulled).toBe(2)
+    expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA'])
+    expect(b.engine.skipped()).toHaveLength(1)
+  })
+
+  it('reports a document with an update that was set aside', async () => {
+    const [a, b] = await pair()
+    const doc = a.engine.docOfCard(a.store.cardUid(cardId(a, 'DNA'))!)!
+    expect(b.engine.hasUnread(doc)).toBe(false)
+    await target.push(doc, new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01]))
+    await b.sync()
+    expect(b.engine.hasUnread(doc)).toBe(true)
+    expect(b.engine.hasUnread('user')).toBe(false)
+  })
+
+  it('does not replace a document on the target while an update of it is set aside', async () => {
+    const t = new Conflicting()
+    const a = device('a')
+    a.service.addCard({ deckId: a.service.createDeck('Snap').id, front: 'one', back: '1', tags: '' })
+    await a.engine.sync(t)
+    const b = device('b')
+    await b.engine.sync(t)
+    // an unreadable update reaches the target before a valid one
+    const doc = a.engine.docOfCard(a.store.cardUid(cardId(a, 'one'))!)!
+    await t.push(doc, new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x01]))
+    a.service.addCard({ deckId: deckId(a, 'Snap'), front: 'two', back: '2', tags: '' })
+    t.refusedDocs.clear()
+    await a.engine.sync(t)
+    // the valid update after the unreadable one is on the target, and this device reads both
+    t.events.length = 0
+    const r = await b.engine.sync(t)
+    expect(r.changed).toBe(true)
+    expect(cards(b).map((c) => c.front)).toEqual(['one', 'two'])
+    expect(b.engine.skipped()).toHaveLength(1)
+    // no snapshot replaced the document: the unreadable update is still on the target
+    expect(t.events.filter((e) => (e.startsWith('snapshot') || e.startsWith('refused')) && e.endsWith(` ${doc}`))).toEqual([])
+    expect(t.docs.get(doc)!.length).toBeGreaterThan(1)
+  })
+
   it('tries a card that cannot be written again, then sets it aside, and the others arrive', async () => {
     const [a, b] = await pair()
     b.store.connection().exec(`CREATE TRIGGER refuse BEFORE INSERT ON cards WHEN NEW.front = 'boom' BEGIN SELECT RAISE(ABORT, 'refused'); END`)
@@ -724,5 +927,369 @@ describe('what cannot be used', () => {
     a.service.updateCard(cardId(a, 'boom'), { deckId: deckId(a, 'Biology'), front: 'boom', back: 'changed', tags: '' })
     await settle(a, b)
     expect(cards(b).map((c) => c.front)).toEqual(['DNA', 'RNA', 'boom'])
+  })
+
+  it('keeps the versions of both devices that changed a card offline', async () => {
+    const a = device('a')
+    const b = device('b')
+    const deck = a.service.createDeck('History')
+    a.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+    await settle(a, b)
+    const uid = a.store.cardUid(cardId(a, 'q'))!
+    now += MIN
+    a.service.updateCard(cardId(a, 'q'), { deckId: deckId(a, 'History'), front: 'q by a', back: 'a', tags: '' })
+    now += MIN
+    b.service.updateCard(cardId(b, 'q'), { deckId: deckId(b, 'History'), front: 'q', back: 'a by b', tags: '' })
+    a.engine.flush()
+    b.engine.flush()
+    await settle(a, b)
+    for (const d of [a, b]) {
+      const versions = d.engine.versionsOf(uid)
+      expect(versions.map((v) => `${v.front}|${v.back}`)).toEqual(expect.arrayContaining(['q|a', 'q by a|a', 'q|a by b']))
+      expect(versions.map((v) => v.at)).toEqual([...versions.map((v) => v.at)].sort((x, y) => x - y))
+    }
+  })
+
+  it('leaves out recorded versions that are not versions, and still records new ones', async () => {
+    const [a, b] = await pair()
+    const uid = a.store.cardUid(cardId(a, 'DNA'))!
+    const doc = a.engine.docOfCard(uid)!
+    const forged = new Y.Doc()
+    forged.getArray<string>(`history/${uid}`).push(['null', '{"by":1}', 'not json'])
+    await target.push(doc, Y.encodeStateAsUpdate(forged))
+    await b.sync()
+    const before = b.engine.versionsOf(uid)
+    expect(before.every((v) => typeof v.by === 'string' && typeof v.front === 'string')).toBe(true)
+    b.service.updateCard(cardId(b, 'DNA'), { deckId: deckId(b, 'Biology'), front: 'DNA', back: 'edited', tags: 'basics' })
+    await b.sync()
+    expect(b.engine.versionsOf(uid).at(-1)).toMatchObject({ back: 'edited' })
+  })
+
+  it('marks a card that two authors changed offline as changed by two people', async () => {
+    const a = device('a')
+    const b = device('b')
+    const deck = a.service.createDeck('Both')
+    a.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+    await settle(a, b)
+    const qa = cardId(a, 'q')
+    const qb = cardId(b, 'q')
+    const uid = a.store.cardUid(qa)!
+
+    // both change the same card while offline, then the syncs merge the two
+    a.service.updateCard(qa, { deckId: deckId(a, 'Both'), front: 'q by a', back: 'a', tags: '' })
+    b.service.updateCard(qb, { deckId: deckId(b, 'Both'), front: 'q', back: 'a by b', tags: '' })
+    await settle(a, b)
+    for (const d of [a, b]) {
+      const conflict = d.engine.conflictOf(uid)
+      expect(['a and b', 'b and a']).toContain(conflict)
+    }
+    // a later edit of one of them clears the marker again
+    a.service.updateCard(qa, { deckId: deckId(a, 'Both'), front: 'q by a', back: 'answered', tags: '' })
+    await settle(a, b)
+    expect(a.engine.conflictOf(uid)).toBeNull()
+    expect(b.engine.conflictOf(uid)).toBeNull()
+  })
+
+  it('still notices a conflict when the device restarted before it sent its offline change', async () => {
+    const a = device('a')
+    const b = device('b')
+    const deck = a.service.createDeck('Restart')
+    a.service.addCard({ deckId: deck.id, front: 'q', back: 'a', tags: '' })
+    await settle(a, b)
+    const uid = a.store.cardUid(cardId(a, 'q'))!
+    a.service.updateCard(cardId(a, 'q'), { deckId: deckId(a, 'Restart'), front: 'q by a', back: 'a', tags: '' })
+    a.engine.flush()
+    b.service.updateCard(cardId(b, 'q'), { deckId: deckId(b, 'Restart'), front: 'q', back: 'a by b', tags: '' })
+    await b.sync()
+    // a restarts: a new engine on the same database
+    const restarted = new SyncEngine({ store: a.store, device: 'a', clock: () => now, media: memoryMedia(a.media), layoutImages, renameLayoutImages })
+    a.engine = restarted
+    a.sync = async () => (await restarted.sync(target)).changed
+    await settle(a, b)
+    expect(['a and b', 'b and a']).toContain(a.engine.conflictOf(uid))
+    // what was sent is no longer pending: a later edit by b alone is no conflict
+    a.service.updateCard(cardId(a, 'q by a'), { deckId: deckId(a, 'Restart'), front: 'q by a', back: 'answered', tags: '' })
+    await settle(a, b)
+    b.service.updateCard(cardId(b, 'q by a'), { deckId: deckId(b, 'Restart'), front: 'q by a', back: 'by b alone', tags: '' })
+    await settle(b, a)
+    expect(a.engine.conflictOf(uid)).toBeNull()
+  })
+
+  it('on a snapshot the target refuses (409), reads everything first and tries again', async () => {
+    const t = new Conflicting()
+    const a = device('a')
+    const deck = a.service.createDeck('Snap')
+    a.service.addCard({ deckId: deck.id, front: 'one', back: '1', tags: '' })
+    await a.engine.sync(t)
+    // each first snapshot was refused: that document was read from the start before the snapshot went through
+    expect(t.refusedDocs.size).toBeGreaterThan(0)
+    for (const doc of t.refusedDocs) {
+      const events = t.events.filter((e) => e.endsWith(` ${doc}`))
+      expect(events.slice(events.indexOf(`refused ${doc}`))).toEqual([`refused ${doc}`, `pulled all of ${doc}`, `snapshot ${doc}`])
+    }
+    expect(cards(a).map((c) => c.front)).toEqual(['one'])
+  })
+
+  it('reports cards that arrive only when a refused snapshot reads everything again', async () => {
+    const t = new Conflicting()
+    const a = device('a')
+    const deck = a.service.createDeck('Snap')
+    a.service.addCard({ deckId: deck.id, front: 'one', back: '1', tags: '' })
+    await a.engine.sync(t)
+    const b = device('b')
+    await b.engine.sync(t)
+    a.service.addCard({ deckId: deckId(a, 'Snap'), front: 'two', back: '2', tags: '' })
+    await a.engine.sync(t)
+    // b's regular pull does not see the new card; the snapshot is refused, and reading everything brings it
+    t.hideNew = true
+    t.refusedDocs.clear()
+    expect((await b.engine.sync(t)).changed).toBe(true)
+    expect(cards(b).map((c) => c.front)).toEqual(['one', 'two'])
+  })
+
+  it('sends no snapshot of a document shared for reading only', async () => {
+    const t = new Conflicting()
+    const a = device('a')
+    a.service.addCard({ deckId: a.service.createDeck('Read only').id, front: 'one', back: '1', tags: '' })
+    await a.engine.sync(t)
+    const b = device('b')
+    t.canWrite = (doc: string) => !doc.startsWith('d-')
+    t.events.length = 0
+    await b.engine.sync(t)
+    expect(t.events.filter((e) => e.startsWith('snapshot') || e.startsWith('refused'))).toEqual([])
+  })
+})
+
+/** A target that refuses writes (429) while `limited`, and accepts `accept` more pushes before that. */
+class Limiting extends MemoryTransport {
+  limited = false
+  accept = Infinity
+  pushed = 0
+  override push(doc: string, update: Uint8Array): Promise<void> {
+    if (this.limited || this.accept <= 0) return Promise.reject(new WriteLimited(60))
+    this.accept--
+    this.pushed++
+    return super.push(doc, update)
+  }
+}
+
+describe('write limits', () => {
+  it('forgets the write limits of a target that is dropped', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: a.service.createDeck('Limited').id, front: 'one', back: '1', tags: '' })
+    const old = new Limiting()
+    old.limited = true
+    await a.engine.sync(old, 'server')
+    a.engine.drop('server')
+    const replacement = new Limiting()
+    await a.engine.sync(replacement, 'server')
+    expect(replacement.pushed).toBeGreaterThan(0)
+    expect(a.engine.hasWork([{ target: 'server' }])).toBe(false)
+  })
+
+  it('does not send a batch again that the target took before it refused the next one', async () => {
+    const a = device('a')
+    const deck = a.service.createDeck('Batches')
+    a.service.addCard({ deckId: deck.id, front: 'one', back: '1', tags: '' })
+    const t = new Limiting()
+    await a.engine.sync(t, 'server')
+    const doc = a.engine.deckDoc(deck.id)!
+    const before = t.docs.get(doc)!.length
+    // two authors' changes: two batches; the target takes the first and refuses the second
+    a.service.addCard({ deckId: deck.id, front: 'two', back: '2', tags: '' })
+    a.engine.flush()
+    a.engine.setUser('ada')
+    a.service.addCard({ deckId: deck.id, front: 'three', back: '3', tags: '' })
+    t.accept = 1
+    await a.engine.sync(t, 'server')
+    expect(t.docs.get(doc)!.length).toBe(before + 1)
+    now += 2 * MIN
+    t.accept = Infinity
+    await a.engine.sync(t, 'server')
+    expect(t.docs.get(doc)!.length).toBe(before + 2)
+    const b = device('b')
+    await b.engine.sync(t, 'server')
+    expect(cards(b).map((c) => c.front)).toEqual(['one', 'three', 'two'])
+  })
+
+  it('clears the unsent mark of a batch the target took before it refused the next one', async () => {
+    const a = device('a')
+    const deck = a.service.createDeck('Marks')
+    a.service.addCard({ deckId: deck.id, front: 'one', back: '1', tags: '' })
+    const t = new Limiting()
+    await a.engine.sync(t, 'server')
+    // two authors' changes: two batches; the target takes the first and refuses the second
+    a.service.addCard({ deckId: deck.id, front: 'two', back: '2', tags: '' })
+    a.engine.flush()
+    a.engine.setUser('ada')
+    a.service.addCard({ deckId: deck.id, front: 'three', back: '3', tags: '' })
+    t.accept = 1
+    await a.engine.sync(t, 'server')
+    const uid = a.store.cardUid(cardId(a, 'two'))!
+    // the other device reads the accepted batch and then edits the card in it
+    const b = device('b')
+    await b.engine.sync(t, 'server')
+    now += MIN
+    t.accept = Infinity
+    b.service.updateCard(cardId(b, 'two'), { deckId: deckId(b, 'Marks'), front: 'two', back: 'edited by b', tags: '' })
+    await b.engine.sync(t, 'server')
+    // the edit arrives here while the second batch waits: the accepted card is no longer unsent, so no conflict
+    await a.engine.sync(t, 'server')
+    expect(cards(a).map((c) => c.front)).toEqual(['one', 'three', 'two'])
+    expect(a.service.searchCards('two', null, 10)[0].back).toBe('edited by b')
+    expect(a.engine.conflictOf(uid)).toBeNull()
+  })
+})
+
+describe('several targets', () => {
+  const pushes = (t: MemoryTransport): number => [...t.docs.values()].reduce((n, updates) => n + updates.length, 0)
+
+  it('gives a target that is added later everything, and passes on what one target brings to the other', async () => {
+    const cloud = new MemoryTransport()
+    const server = new MemoryTransport()
+    const both = device('both')
+    const deck = both.service.createDeck('Biology')
+    both.service.addCard({ deckId: deck.id, front: 'DNA', back: 'genome', tags: '' })
+    both.media.set('cell.png', new Uint8Array([1, 2, 3]))
+    both.service.addCard({ deckId: deck.id, front: '<img src="cell.png">', back: 'a cell', tags: '' })
+    await both.engine.sync(cloud, 'cloud')
+    expect(both.engine.hasWork([{ target: 'cloud' }])).toBe(false)
+    // the second target is new: it lacks everything
+    expect(both.engine.hasWork([{ target: 'cloud' }, { target: 'server' }])).toBe(true)
+    await both.engine.sync(server, 'server')
+    expect(both.engine.hasWork([{ target: 'cloud' }, { target: 'server' }])).toBe(false)
+    expect([...server.media.keys()]).toEqual([...cloud.media.keys()])
+
+    const onServer = device('on-server')
+    await onServer.engine.sync(server)
+    expect(cards(onServer)).toEqual(cards(both))
+    expect(onServer.media.get('cell.png')).toEqual(new Uint8Array([1, 2, 3]))
+
+    // a device that only has the cloud storage writes; the device with both passes it on to the server
+    const onCloud = device('on-cloud')
+    await onCloud.engine.sync(cloud)
+    onCloud.service.addCard({ deckId: deckId(onCloud, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
+    await onCloud.engine.sync(cloud)
+    expect((await both.engine.sync(cloud, 'cloud')).changed).toBe(true)
+    expect(both.engine.hasWork([{ target: 'cloud' }])).toBe(false)
+    expect(both.engine.hasWork([{ target: 'server' }])).toBe(true)
+    await both.engine.sync(server, 'server')
+    await onServer.engine.sync(server)
+    expect(cards(onServer).map((c) => c.front)).toContain('RNA')
+
+    // and the other way round, with an answer
+    now += MIN
+    onServer.service.answer(cardId(onServer, 'DNA'), 3)
+    await onServer.engine.sync(server)
+    await both.engine.sync(server, 'server')
+    await both.engine.sync(cloud, 'cloud')
+    await onCloud.engine.sync(cloud)
+    expect(cards(onCloud)).toEqual(cards(onServer))
+    expect(reviews(onCloud)).toBe(1)
+
+    // once everyone has everything, nothing goes back and forth
+    for (let round = 0; round < 2; round++) {
+      for (const d of [both, onCloud, onServer]) {
+        if (d !== onServer) await d.engine.sync(cloud, d === both ? 'cloud' : undefined)
+        if (d !== onCloud) await d.engine.sync(server, d === both ? 'server' : undefined)
+      }
+    }
+    const sent = [pushes(cloud), pushes(server)]
+    for (const d of [both, onCloud, onServer]) {
+      if (d !== onServer) expect(await d.engine.sync(cloud, d === both ? 'cloud' : undefined)).toEqual({ changed: false, pulled: 0, pushed: 0 })
+      if (d !== onCloud) expect(await d.engine.sync(server, d === both ? 'server' : undefined)).toEqual({ changed: false, pulled: 0, pushed: 0 })
+    }
+    expect([pushes(cloud), pushes(server)]).toEqual(sent)
+  })
+
+  it('does not send a target what it has already, when a second device joins both', async () => {
+    const cloud = new MemoryTransport()
+    const server = new MemoryTransport()
+    const first = device('first')
+    first.service.addCard({ deckId: 1, front: 'one', back: 'x', tags: '' })
+    await first.engine.sync(cloud, 'cloud')
+    await first.engine.sync(server, 'server')
+
+    const second = device('second')
+    await second.engine.sync(cloud, 'cloud')
+    await second.engine.sync(cloud, 'cloud')
+    const before = pushes(server)
+    // everything this device has came from the cloud storage, and the server has it too
+    expect((await second.engine.sync(server, 'server')).pushed).toBe(0)
+    expect(pushes(server)).toBe(before)
+    expect(second.engine.hasWork([{ target: 'cloud' }, { target: 'server' }])).toBe(false)
+
+    // but what the server lacks, it gets: here a card made while only the cloud storage was set up
+    const third = device('third')
+    await third.engine.sync(cloud, 'cloud')
+    third.service.addCard({ deckId: deckId(third, 'Default'), front: 'two', back: 'y', tags: '' })
+    await third.engine.sync(cloud, 'cloud')
+    await third.engine.sync(server, 'server')
+    const reader = device('reader')
+    await reader.engine.sync(server)
+    expect(cards(reader).map((c) => c.front)).toEqual(['one', 'two'])
+  })
+
+  it('reads a dropped target from the start again, and keeps the other', async () => {
+    const cloud = new MemoryTransport()
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'one', back: 'x', tags: '' })
+    await a.engine.sync(cloud, 'cloud')
+    await a.engine.sync(new MemoryTransport(), 'server')
+    a.engine.drop('server')
+    expect(a.engine.targets()).toEqual(['cloud'])
+    expect(a.engine.hasWork([{ target: 'cloud' }])).toBe(false)
+    const other = new MemoryTransport()
+    await a.engine.sync(other, 'server')
+    const b = device('b')
+    await b.engine.sync(other)
+    expect(cards(b)).toEqual(cards(a))
+  })
+
+  it('takes over the one target of a database from before there could be two', async () => {
+    const a = device('a')
+    a.service.addCard({ deckId: 1, front: 'sent', back: 'x', tags: '' })
+    await a.sync()
+    a.service.addCard({ deckId: 1, front: 'waiting', back: 'x', tags: '' })
+    a.engine.flush()
+    a.store.close()
+    devices.splice(devices.indexOf(a), 1)
+    // as it was: the cursor with the document, and a mark on the updates that wait
+    const raw = new Database(a.file)
+    raw.exec(`
+      ALTER TABLE sync_docs ADD COLUMN cursor TEXT;
+      UPDATE sync_docs SET cursor = (SELECT c.cursor FROM sync_cursors c WHERE c.doc_id = sync_docs.doc_id);
+      ALTER TABLE sync_log ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+      UPDATE sync_log SET pending = 1 WHERE source IS NULL AND id > (SELECT s.last_id FROM sync_sent s WHERE s.doc_id = sync_log.doc_id);
+      ALTER TABLE sync_log DROP COLUMN source;
+      DROP TABLE sync_cursors;
+      DROP TABLE sync_sent;
+    `)
+    expect((raw.prepare(`SELECT COUNT(*) AS n FROM sync_log WHERE pending = 1`).get() as { n: number }).n).toBeGreaterThan(0)
+    raw.close()
+
+    const again = device('a', a.file)
+    expect(again.engine.targets()).toEqual(['legacy'])
+    again.engine.rename('legacy', 'main')
+    const before = pushes(target)
+    // only what waited is sent: the card in its deck's document, its progress in the user's
+    expect(await again.engine.sync(target)).toMatchObject({ changed: false, pushed: 2 })
+    expect(pushes(target)).toBe(before + 2)
+    const b = device('b')
+    await b.sync()
+    expect(cards(b).map((c) => c.front)).toEqual(['sent', 'waiting'])
+  })
+})
+
+describe('updates with their author', () => {
+  it('wraps an update larger than the arguments of one call and reads it back', () => {
+    // a whole deck's state, larger than the ~128 KiB of arguments one call may take
+    const update = new Uint8Array(300_000).map(() => 'abcdefghijklmnopqrstuvwxyz'.charCodeAt(Math.floor(Math.random() * 26)))
+    const wrapped = wrapUpdate({ user: 'ada', device: 'laptop', at: 1234 }, update)
+    const { author, update: read } = unwrapUpdate(wrapped)
+    expect(author).toEqual({ user: 'ada', device: 'laptop', at: 1234 })
+    expect(read).toEqual(update)
+
+    expect(unwrapUpdate(update)).toEqual({ author: null, update })
   })
 })

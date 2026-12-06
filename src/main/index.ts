@@ -2,7 +2,7 @@
 import { smokePreload, smokeReport, smokeTest, watchSmokeTest } from './smoke'
 import Electrobun, { BrowserView, BrowserWindow, Updater, Utils, type RPCSchema } from 'electrobun/main'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, hostname, platform } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
@@ -162,10 +162,27 @@ const sync = new SyncController({
     call: (pluginId, targetId, op, args) => plugins.callPlugin(pluginId, SYNC_TARGET_POINT, targetId, op, args)
   },
   emit: (status) => emit('sync:status', status),
+  onPresence: (presence) => emit('sync:presence', presence),
   changed: () => {
     emit('data:changed')
     void settleSubdecks()
-  }
+  },
+  // a sync server's sign-in page, in a window of its own: sandboxed, so the page cannot reach the app
+  openLogin: (url, onClosed) => {
+    const login = new BrowserWindow({ title: 'Sign in to BrainSpace sync', url, frame: { width: 480, height: 700 }, titleBarStyle: 'default', sandbox: true })
+    let open = true
+    login.on('close', () => {
+      open = false
+      onClosed()
+    })
+    return () => {
+      if (open) login.close()
+      open = false
+    }
+  },
+  openExternal: (url) => void Utils.openExternal(url),
+  // a readable name for this device in the server's list of sign-ins
+  deviceName: () => hostname() || platform()
 })
 
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe

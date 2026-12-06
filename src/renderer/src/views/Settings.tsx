@@ -42,7 +42,7 @@ const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: 'Theme and interface preferences.',
   study: 'Shared study preferences. Configure daily limits and retention in each deck’s settings.',
   spaces: 'What every folder’s space starts with, how things move in a space, and how to take a change back.',
-  sync: 'Keep your collection the same on all your devices.',
+  sync: 'Keep your collection the same on all your devices, and share decks through a sync server.',
   integrations: 'Connect external AI assistants to your collection.',
   plugins: 'Plug-ins add features to BrainSpace. Each one is checked every time it loads, and one that crashes or breaks the app is turned off.',
   data: 'Storage, imports, exports, and backups for your collection.'
@@ -303,7 +303,7 @@ export function Settings({
                 <SettingsSection title="Your data">
                   <p className={fieldStyles.description}>
                     Everything is stored in one local file. A deck file (.bsdeck) holds a deck with its subdecks, cards,
-                    images and options: to share a deck, use Share deck in its ⋯ menu.
+                    images and options: to save one, use Export deck in the deck's ⋯ menu.
                   </p>
                   <Row label="Deck file" description="Import a shared .bsdeck file with its cards, images, and options.">
                     <Button variant="outline" size="sm" onClick={onImportDeckFile}>

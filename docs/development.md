@@ -75,6 +75,10 @@ architecture, and no better-sqlite3 or other Node addon (only the tests use bett
 check and the binary check on Linux x64, Windows x64 and macOS arm64. A tag `v<version>` or a manual run does the same on
 Linux, Windows and macOS, each on x64 and arm64. A tag (it must match `version` in package.json, which
 electrobun.config.ts uses too) also creates a GitHub release with the packages.
+The job `sync server` runs the app's server tests against the release pinned in `server-version.json` — its `version`,
+whose Linux asset is downloaded and checked against the pinned `sha256` (or, when `server-version.json` names a `ref`,
+against that ref built from source); pull requests from forks skip it, as they
+cannot read the server's private repository.
 A pull request that only changes documentation skips the build, and the job `Check` reports the result in every case.
 pnpm's version is pinned by `packageManager` in package.json; Bun comes with Electrobun (in `~/.hutch`).
 
@@ -104,7 +108,29 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   - `engine.ts` - the Yjs documents next to the database: writes local changes into them and remote changes back
   - `rows.ts` - the engine's SQL; the tables and the triggers that note changes are made in `db.ts` (`migrateSync`)
   - `transport.ts` - what a sync target must do; `files.ts` - a target made of files; `folder.ts`, `webdav.ts` - where
-    the files are; `crypto.ts` - end-to-end encryption with WebCrypto
+    the files are; `server.ts` - BrainSpace's sync server as a target, and sharing; `crypto.ts` - end-to-end
+    encryption with WebCrypto
+- `server-version.json` - which sync server ([BrainSpace-Server](https://github.com/BrainSpace-app/BrainSpace-Server), its own repository) the app
+  is tested against: its `repository`, the `version` of the release to use, and the `sha256` of its Linux asset per
+  architecture (`amd64`, `arm64`); a download that does not match the pinned hash fails. Optionally a `ref` to build
+  from source instead. `pnpm test` runs the app against the real server when `BRAINSPACE_SYNC_SERVER` names its binary,
+  or `BRAINSPACE_SERVER_SRC` a checkout of that repository and Go is installed (`src/sync/__tests__/serverHarness.ts`).
+  `node scripts/sync-server.mjs` downloads the pinned release's Linux binary, verifies its hash and prints its path
+  (with `gh` signed in, or `GH_TOKEN`, while that repository is private):
+  `BRAINSPACE_SYNC_SERVER=$(node scripts/sync-server.mjs) pnpm test`. To test another release by hand, use
+  `node scripts/sync-server.mjs --version <x.y.z>` (checked against that release's SHA256SUMS).
+  To bump the pin: `node scripts/sync-server.mjs --latest` prints the newest release, download its Linux assets
+  (e.g. with `gh api -H 'Accept: application/octet-stream' …/releases/assets/<id>`), put their SHA-256 into `sha256`
+  and the tag into `version`, and make sure `pnpm test:server` passes against it. The app speaks the server's API version
+  `SERVER_API` (`src/sync/server.ts`) and uses an optional ability only when the server lists it in `features`; a
+  change that needs the server goes to its repository first and into a release, which the tests then use; until the
+  release, set `ref` in this file to the server's branch, and remove it again afterwards.
+  `pnpm test:server` runs only the tests against the server; the server's CI runs them too, against the app commit
+  its `app-version.json` names, and opens a pull request there when a newer app commit fails them
+- `src/renderer/src/theme.css` - the look the app shares with the sync server's sign-in pages: colors, type, controls
+  and panels (`styles.css` imports it). The server is built with copies of it and of `resources/icon.svg`; after
+  changing either, update them there (`scripts/update-assets.sh` in the server's repository). Styles that only the
+  app uses stay in `styles.css`
 - `plugins/embeddings/` - the optional "Meaning" plug-in (Sentence-BERT), not part of the app; see its README
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/shared/rpc.ts`, `wire.ts` - the messages between the main process and the window (bytes as base64)

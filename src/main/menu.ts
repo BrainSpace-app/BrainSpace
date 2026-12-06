@@ -96,6 +96,7 @@ function setMenu(): void {
         item('importCsv'),
         item('importDeckFile'),
         separator,
+        item('shareDeck'),
         item('exportDeckFile'),
         item('exportDeck'),
         item('exportAll'),

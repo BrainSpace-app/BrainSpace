@@ -148,9 +148,15 @@ by their words, or by meaning with the optional Meaning plug-in ("Compare by").
 
 Sync is off until you set it up in Settings › Sync. It keeps decks, cards, the images they use, your learning progress, your bookmarks
 and the review history the same on all your devices. Settings, appearance and assistant conversations are not synced.
+
+**Not synced yet: folders, spaces, notes and PDFs.** Which folder or space a deck is in stays on the device where you
+put it there: on your other devices the deck arrives at the top level, and you can file it there again. Notes, PDFs,
+other files of the notes folder and the pages of spaces are not synced either. Syncing them is planned
+([#244](https://github.com/BrainSpace-app/BrainSpace/issues/244), [#245](https://github.com/BrainSpace-app/BrainSpace/issues/245)).
 BrainSpace works as before when the sync target cannot be reached; changes wait and are sent later.
 
-Two kinds of target:
+There are two places to sync with, each with its own section in Settings: **cloud storage** ("Sync": a folder or a
+WebDAV server) and a **BrainSpace sync server** ("Sync server"). Use either, or both at once (see below).
 
 - **A folder** that a cloud service keeps in sync on each computer: iCloud Drive, Dropbox, OneDrive, Syncthing, the
   Nextcloud client. Choose the same folder on every device. If the folder holds other things, BrainSpace makes a
@@ -159,10 +165,50 @@ Two kinds of target:
 - **A WebDAV server** (Nextcloud, ownCloud, many NAS): enter the folder's address (`https://…`), your user name and
   a password; use an app password if the server offers them. The server is asked every 5 minutes, and half a minute
   after a change here.
+- **A BrainSpace sync server** that you or someone you know runs ([how to run one](https://github.com/BrainSpace-app/BrainSpace-Server/blob/main/docs/self-hosting.md)): enter its
+  address and sign in on the server's page, which opens in your browser (where your password manager and passkeys
+  work), with your email address and password or through a provider the server offers (a provider the server cannot
+  reach just now is marked as such). Where the server allows it, you can create an account or have a link to set a
+  new password sent to you on that page; when the address is checked, the server's account-creation mode is said
+  (open, only with an invite link, or only once an administrator approves). When you sign in again, the account's
+  email is already named on the page. "or in a window of BrainSpace" shows the same page in a window of the app
+  instead. Then choose a sync password (on the first device) or enter it (on the others). Changes arrive within
+  seconds. A server always encrypts, and it is the only target through which decks can be shared with other people
+  (see below).
+
+**The account on the server.** Once signed in, Settings › Sync server also shows the account on the server:
+**Sign-ins** — every device signed in on the server, each named (the app sends this device's name with the sign-in),
+with when it began and was last used and a Sign out for each, this device marked; and "Sign out everywhere…", which
+signs the account out on the server on every device, this one too, and stops the sync with it here (when the server
+does not confirm it, this device stays connected and says so, as the other sign-ins still work). **Sign-in
+methods** — whether the account has a password (change it there; the account's other sign-ins end — or set a first one
+through a link the server mails), the providers linked to the account (unlink, unless it is the last way to sign in)
+and the ones the server offers that are not linked yet (link). **Storage on the server** — how much your own decks
+hold there, of the quota when the server has one. **Account page** ("Manage account…") opens the server's own page
+for the account (`https://…/account`) in the browser: profile, devices, sign-in methods, storage and decks.
+**Invitations** — the decks other people offered you (see below): each with its name, when the one who offered sent
+it along, and Accept, Decline, or Block the one who offered; below them, the names you blocked, with Unblock.
+
+**Cloud storage and a server at once.** Setting up the server does not replace the folder or WebDAV sync, and the
+other way round: with both, both get all decks, cards, images, progress and reviews, and each has its own status,
+sync password and Disconnect. A device that has both passes on what one brings to the other, so a device that only
+uses the folder and one that only uses the server still end up the same, as long as one device with both syncs now
+and then. When one of the two cannot be reached, the other goes on. Decks that other people share with you through
+the server go to your cloud storage only when it is encrypted with a sync password: a folder or WebDAV target that is
+not encrypted does not get them, also after you disconnect the server.
 
 The first device starts the sync and sends everything. Each further device is connected to the same place: what is
 there is merged with what is on the device, and a copy of the device's database is saved first in `backups/` in the
-data folder. A new installation's empty Default deck makes way for the one that arrives.
+data folder (a file like `before-sync-2026-05-04T12-30-00-000Z.db`, with the sync settings removed from it). A new
+installation's empty Default deck makes way for the one that arrives.
+
+This version moves the sync's state in the database from one target to one row per target, and that move cannot be
+undone. Going back to an older BrainSpace afterwards therefore means restoring the `before-sync-*.db` copy from
+`backups/` (sync is then off in it; set it up again). A `before-sync-*.db` copy is written only when a device connects
+a sync target while its library has at least one card. Without such a copy there is no way to re-sync into an older
+BrainSpace: every target this version writes is sync format 2 (see [sync-format.md](sync-format.md)), and an older
+BrainSpace refuses to read such a target. Only what was in the copy comes back: every edit made after the
+`before-sync-*.db` copy — also one made before the upgrade — is lost. Sync (Settings › Sync) before going back.
 
 When two devices changed things while apart:
 
@@ -186,10 +232,13 @@ names nor images, only how many files there are, how big they are and when they 
 password once. When the password is set, BrainSpace shows a recovery key once: keep it somewhere safe. With the
 password and the recovery key both lost, the data on the target cannot be read by anyone; your devices keep their
 data, and you can stop syncing and start a new sync in an empty folder. Changing the password (Settings › Sync)
-keeps the recovery key and the other devices working. A sync password needs at least 10 characters. Whoever holds
-the target's files (the cloud provider, too) can try passwords on their own computers; BrainSpace derives the key
-with Argon2id, which makes each try cost memory as well as time, but a short or common password can still be
-found. "Suggest one" fills in a passphrase of random words; you can also choose one you remember more easily.
+keeps the recovery key and the other devices working: the data stays encrypted with the same key, which the new
+password now opens. Someone who learned the old password and kept a copy of the keys file can therefore still read
+it; against that, stop syncing and start a new sync in an empty folder (or with a new account on a server). A sync
+password needs at least 10 characters. Whoever holds the target's files (the cloud provider, too) can try passwords
+on their own computers; BrainSpace derives the key with Argon2id, which makes each try cost memory as well as time,
+but a short or common password can still be found. "Suggest one" fills in a passphrase of random words; you can
+also choose one you remember more easily.
 
 Encryption is your choice. **Without a sync password the target is not encrypted:** whoever can open the folder or
 the server, the cloud provider included, can read the cards and change or add some. Settings › Sync says so before
@@ -204,12 +253,74 @@ A copy of the database that keeps syncing (Migration Assistant, a copied virtual
 the original at first. When one of them finds a file in its device folder that it did not write, it takes a new id
 and sends everything again.
 
-**Stop syncing** ends the sync on this device; its data and the files on the target stay. The sync password itself is not
-stored. The key it opens and a WebDAV password are kept in the system's keychain (the Keychain on macOS, the
-Credential Manager on Windows, the Secret Service of GNOME or KWallet on Linux), so a copy of the database file does
-not open them. BrainSpace keeps them nowhere else: on a device without a keychain (Linux without GNOME Keyring or
-KWallet, for example) Settings › Sync asks for the sync password (or the recovery key) after each start before syncing
-goes on, and for a WebDAV target also for the WebDAV password, which is then not kept at all. The sync's state is
-stored in the database. Both are left out of database backups, so a restored backup sets sync up anew.
+**Sharing decks with people.** With a sync server, choose Share on a deck (the button on its
+page, its context menu in the sidebar, or File › Share Current Deck…), enter the other person's user name on the
+server and choose whether they can read or edit. They get the deck with its cards and images on their next sync,
+and every change after that. Folders and spaces cannot be shared: to share a course, share each of its decks. The
+other person gets each deck at the top level, and the space's page, notes and PDFs stay with you (see "Not synced
+yet" above). Everyone keeps their own learning progress: progress and reviews stay in each user's
+own document on the server and never enter the shared deck. To give someone a copy without a server,
+use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they import.
+
+- Before you share, the dialog shows the other person's key as a short code and as eleven words (the dialog also
+  shows the words they see for your key). Read the words to each other by phone or in person, to be sure the server
+  gave you the right person's key; your own key's code is in Settings › Sync server ("Your key"). BrainSpace remembers
+  the key and warns when the server gives another one for that person later.
+- As the owner you can mark a member's key as **verified** (Verify, after comparing the words with them): a verified
+  mark shows next to them in the share dialog's member list, together with their words. Verify marks the key whose
+  words the list shows: when the server gives another key for them at that moment, or one that differs from the key
+  this device knew for them, Verify is refused and says so. If the server later gives
+  another key (or key version) for a verified member, the list warns that it is not the verified key — compare the
+  words again before sharing more.
+- With "Invite them first", the other person is invited and gets nothing yet: they see the deck under Settings ›
+  Sync server › Invitations — its name (sent along wrapped for their key, so the server cannot read it), what they
+  may do and when it was offered — and Accept, Decline or Block you there. Until they accept, they are listed in the
+  share dialog as "invited, not answered yet".
+- A deck someone else shares with you goes to your devices through the server only, not into a folder or WebDAV
+  target that is not encrypted, where the cloud provider could read it.
+- "Can read" is enforced by the server: someone who can read the deck holds its keys too, so a server you do not
+  trust could let their changes through.
+- The server only passes on what your device encrypted for the other person; it cannot read the deck.
+- "Can edit" means everything: adding, changing and deleting cards, for everyone. Changes made to a deck
+  that is shared for reading stay on that device (and are sent should the owner allow editing later).
+- While you edit a card of a shared deck, the others editing it see "name is editing this card right now" in the
+  card view (nothing is sent while studying). In the card view you also see who last edited the card
+  ("Last edited by name@device · time") and its History: every recorded version with who and when, each of which can
+  be restored ("Restore this version" makes it the card again, as a new change). If two people changed the same card
+  while offline and the merge combined their edits, the card says "Changed offline by two people (…)": the merge
+  kept one side of each field, and the history shows both. Who edited a card is what that member's app wrote into
+  the encrypted change: it tells which member's app sent it, but a member can write another member's name there, so
+  it is not proof (see [sync-format.md](sync-format.md#trusted-to-the-server)).
+- Removing someone stops what they receive and gives the deck a new key: everything stored on the server from then on
+  is sealed with the new key, so they cannot read what comes later — except an update a member's device had already
+  written under the old key (see [sync-format.md](sync-format.md)). Images uploaded before the removal are re-encrypted
+  with the new key and the old copies deleted from the server when the server can delete media (feature
+  `media-delete`); on an older server they stay sealed with the old key until uploaded again, so the removed member
+  can be kept from them only by the server's membership check (tracked in
+  [BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61)). The new key is made for every remaining member
+  before the person is removed; when that fails (e.g. the server gives another key for a member than this device
+  knew), nothing changes and the dialog says why. The other members' devices write with the new key from their next
+  sync on. What they already fetched stays with them —
+  removing cannot take that back. They can also leave a shared deck themselves; it then stays on their device as
+  their own copy.
+- As the owner you can also "Make owner" a member who can edit: they become the deck's owner when they accept under
+  Invitations, and you become a member who can edit.
+- As the owner you can delete a single update of the deck on the server: enter its number in the share dialog
+  (e.g. one a member's app cannot use); the members are told the deck changed, and the server no longer hands that
+  update out. An update a snapshot already stands for cannot be deleted on its own.
+- A deck cannot be shared with someone who already has the same deck as their own, for example from the same deck
+  file (the same holds when they are invited: accepting then fails and the invitation stays).
+- If a shared deck has the same name as one of yours, the newer of the two gets a number, as with your own devices.
+  With "Can edit" that new name is the deck's name for everyone.
+
+**Stop syncing** ends the sync with that place on this device (and signs it out of a sync server); its data and what
+is on the target stay, and the other place, when set up, goes on. The keys that open the synced data, the sign-in on
+a sync server and a WebDAV password are kept in the system's keychain (the Keychain on macOS, the Credential Manager on
+Windows, the Secret Service of GNOME or KDE on Linux), so a copy of the database file does not open them; the sync
+password itself is not stored. BrainSpace keeps them nowhere else: on a device without a keychain (Linux without GNOME
+Keyring or KWallet, for example) Settings › Sync asks for the sync password (or the recovery key) after each start
+before syncing goes on. It then also opens the sign-in on the server, which is kept encrypted with the sync's key. A
+WebDAV password is not kept at all then: it is asked for after each start as well. The sync's state is stored in the
+database. Both are left out of database backups, so a restored backup sets sync up anew.
 
 The files on the target are described in [sync-format.md](sync-format.md).
