@@ -18,12 +18,12 @@ beforeEach(() => {
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  readNote = vi.fn(async () => 'my note')
+  readNote = vi.fn(() => Promise.resolve('my note'))
   window.api = {
-    noteTree: async () => [],
-    pdfList: async () => [],
+    noteTree: () => Promise.resolve([]),
+    pdfList: () => Promise.resolve([]),
     readNote,
-    writeNote: vi.fn(async () => {})
+    writeNote: vi.fn(() => Promise.resolve())
   } as unknown as BrainSpaceApi
 })
 
@@ -33,8 +33,9 @@ afterEach(() => {
 })
 
 const show = (onSelectNote: (path: string | null) => void) =>
-  act(async () => {
+  act(() => {
     root.render(<PdfSplitNote pdfPath="Book.pdf" notePath="Book Notes.md" onSelectNote={onSelectNote} onOpenFullNote={() => {}} onClose={() => {}} notify={() => {}} />)
+    return Promise.resolve()
   })
 
 it('keeps the note loaded when the PDF viewer renders it again with a new callback', async () => {
