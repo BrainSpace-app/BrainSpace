@@ -29,7 +29,10 @@ export default {
     version,
     description: 'Spaced-repetition flashcards',
     // deck files (src/main/deckFile.ts) open in the app; their icon is made by scripts/pre-build.ts (macOS only)
-    fileAssociations: [{ ext: ['bsdeck'], name: 'BrainSpace Deck', role: 'Editor', icon: 'build/deck-file.icns' }]
+    fileAssociations: [
+      { ext: ['bsdeck'], name: 'BrainSpace Deck', role: 'Editor', icon: 'build/deck-file.icns' },
+      { ext: ['bsspace'], name: 'BrainSpace Space', role: 'Editor', icon: 'build/space-file.icns' }
+    ]
   },
   build: {
     bun: {

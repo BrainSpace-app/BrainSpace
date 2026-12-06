@@ -29,14 +29,14 @@ export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, late]).finally(() => clearTimeout(timer))
 }
 
-export function systemSecrets(): SecretStore | null {
+export function systemSecrets(service = SERVICE): SecretStore | null {
   const secrets = (globalThis as { Bun?: { secrets?: BunSecrets } }).Bun?.secrets
   if (!secrets) return null
   return {
-    get: (name) => within(secrets.get({ service: SERVICE, name }), KEYCHAIN_TIMEOUT_MS),
-    set: (name, value) => within(secrets.set({ service: SERVICE, name, value }), KEYCHAIN_TIMEOUT_MS),
+    get: (name) => within(secrets.get({ service, name }), KEYCHAIN_TIMEOUT_MS),
+    set: (name, value) => within(secrets.set({ service, name, value }), KEYCHAIN_TIMEOUT_MS),
     delete: async (name) => {
-      await within(secrets.delete({ service: SERVICE, name }), KEYCHAIN_TIMEOUT_MS)
+      await within(secrets.delete({ service, name }), KEYCHAIN_TIMEOUT_MS)
     }
   }
 }

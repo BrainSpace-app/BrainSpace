@@ -854,14 +854,15 @@ export class Store {
       .run(fields.deckId, fields.front, fields.back, fields.tags, id)
   }
 
-  /** Rewrites the fronts and backs of the cards that hold a PDF reference. */
-  rewritePdfRefFields(rewrite: (html: string) => string): void {
+  /** Rewrites the fronts and backs of the cards (or only of those in `only`) that hold a PDF reference. */
+  rewritePdfRefFields(rewrite: (html: string) => string, only?: ReadonlySet<number>): void {
     const rows = this.db
       .prepare(`SELECT id, front, back FROM cards WHERE front LIKE '%data-pdf-ref%' OR back LIKE '%data-pdf-ref%'`)
       .all() as { id: number; front: string; back: string }[]
     const update = this.db.prepare(`UPDATE cards SET front = ?, back = ? WHERE id = ?`)
     this.transaction(() => {
       for (const row of rows) {
+        if (only && !only.has(row.id)) continue
         const front = rewrite(row.front)
         const back = rewrite(row.back)
         if (front !== row.front || back !== row.back) update.run(front, back, row.id)
@@ -1137,7 +1138,12 @@ export class Store {
     const learning = this.db
       .prepare(`SELECT deck_id AS deckId, COUNT(*) AS n FROM cards WHERE ${where} AND kind IN ${LEARNING} AND due <= ? GROUP BY deck_id`)
       .all(scope, scope, now + LEARN_AHEAD_MS) as { deckId: number; n: number }[]
-    const answered = this.db
+    return { reviews, fresh, learning: new Map(learning.map((l) => [l.deckId, l.n])), answered: this.answeredToday(scope, todayStart) }
+  }
+
+  /** What was answered since `todayStart` in the decks of `scope` (a JSON list of deck ids) or all decks, per deck and card kind. */
+  answeredToday(scope: string | null, todayStart: number): QueueData['answered'] {
+    return this.db
       .prepare(
         `SELECT c.deck_id AS deckId, json_extract(r.state_before, '$.kind') AS kind, COUNT(*) AS n
          FROM revlog r JOIN cards c ON c.id = r.card_id
@@ -1145,8 +1151,7 @@ export class Store {
            AND ${SINCE_RESET}
          GROUP BY c.deck_id, kind`
       )
-      .all(scope, scope, todayStart) as { deckId: number; kind: CardKind; n: number }[]
-    return { reviews, fresh, learning: new Map(learning.map((l) => [l.deckId, l.n])), answered }
+      .all(scope, scope, todayStart) as QueueData['answered']
   }
 
   /**
@@ -1154,14 +1159,16 @@ export class Store {
    * cards are taken in order while the card's deck and every deck above it have room in their daily limits;
    * the review limit also caps new cards, and new cards are taken deck by deck in tree order. New cards are
    * spread evenly between the reviews. A learning card due within the learn ahead limit is shown when nothing
-   * else is left. Pass `tree` and `data` to count many decks with one read (see `queueData`).
+   * else is left. Pass `tree` and `data` to count many decks with one read (see `queueData`). With `allow`, the
+   * next card is looked for as if the deck had no reviews, or no new cards, left (the counts then differ).
    */
   studyQueue(
     deckId: number,
     now: number,
     todayStart: number,
     tree = this.deckTree(),
-    data?: QueueData
+    data?: QueueData,
+    allow = { review: true, new: true }
   ): { counts: Counts; card: StoredCard | null } {
     const ids = tree.subtree(deckId)
     const inScope = new Set(ids)
@@ -1200,7 +1207,7 @@ export class Store {
     }
 
     const reviews: QueueRow[] = []
-    for (const row of data.reviews) {
+    for (const row of allow.review ? data.reviews : []) {
       if (reviewLeft.get(deckId)! <= 0) break
       if (!inScope.has(row.deckId)) continue
       const path = pathOf(row.deckId)
@@ -1210,7 +1217,7 @@ export class Store {
     }
     // new cards deck by deck in tree order, each deck's in the order they were added
     const position = new Map(ids.map((id, i) => [id, i]))
-    const candidates = data.fresh.filter((r) => inScope.has(r.deckId)).sort((a, b) => position.get(a.deckId)! - position.get(b.deckId)!)
+    const candidates = (allow.new ? data.fresh : []).filter((r) => inScope.has(r.deckId)).sort((a, b) => position.get(a.deckId)! - position.get(b.deckId)!)
     const fresh: QueueRow[] = []
     for (const row of candidates) {
       if (newLeft.get(deckId)! <= 0 || reviewLeft.get(deckId)! <= 0) break

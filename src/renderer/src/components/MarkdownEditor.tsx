@@ -4,14 +4,14 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { indentUnit, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { EditorSelection, EditorState, Transaction } from '@codemirror/state'
+import { EditorSelection, EditorState, Prec, Transaction } from '@codemirror/state'
 import { drawSelection, dropCursor, EditorView, keymap, placeholder, type Command } from '@codemirror/view'
 import { classHighlighter } from '@lezer/highlight'
 import { useEffect, useRef } from 'react'
 import { safeHref } from '../markdown'
 import { matchPdfClipboard } from '../pdfClipboard'
 import { pdfSnippetMarkdown } from '../../../shared/pdfs'
-import { livePreview, mathSyntax, wikiLinks } from './livePreview'
+import { highlightSyntax, livePreview, mathSyntax, wikiLinks } from './livePreview'
 import styles from '../css/MarkdownEditor.module.css'
 
 const wrap = (mark: string, toggle = true): Command => (view) => {
@@ -42,6 +42,22 @@ const insertLink: Command = (view) => {
 }
 
 const WRAPPING = new Set(['*', '_', '`', '~', '=', '$'])
+
+const inCodeBlock = (state: EditorState, pos: number): boolean => {
+  for (let node: ReturnType<ReturnType<typeof syntaxTree>['resolveInner']> | null = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true
+  }
+  return false
+}
+
+/** A backtick typed on a code block's fence line goes in alone, so the closing fence gets three, not a pair. */
+const plainFenceBacktick = Prec.high(EditorView.inputHandler.of((view, from, to, typed) => {
+  if (typed !== '`' || from !== to) return false
+  const line = view.state.doc.lineAt(from)
+  if (!/^\s*`*$/.test(view.state.sliceDoc(line.from, from)) || !inCodeBlock(view.state, from)) return false
+  view.dispatch({ changes: { from, insert: typed }, selection: { anchor: from + 1 }, userEvent: 'input.type' })
+  return true
+}))
 
 /** Rewrites the start of every line the selection touches; `prefix` gets the line's text after its indentation. */
 const changeLines = (prefix: (text: string) => { remove: number; insert: string }): Command => (view) => {
@@ -98,10 +114,7 @@ export function slashCommands(cx: CompletionContext): CompletionResult | null {
   if (!typed) return null
   const line = cx.state.doc.lineAt(cx.pos)
   if (cx.state.sliceDoc(line.from, typed.from).trim()) return null
-  const tree = syntaxTree(cx.state)
-  for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(cx.pos, -1); node; node = node.parent) {
-    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return null
-  }
+  if (inCodeBlock(cx.state, cx.pos)) return null
   return {
     from: typed.from,
     validFor: /^\/[\w ]*$/,
@@ -206,9 +219,11 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
           EditorState.allowMultipleSelections.of(true),
           EditorState.tabSize.of(4),
           indentUnit.of('\t'),
-          markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax] }),
+          markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [wikiLinks, mathSyntax, highlightSyntax] }),
           syntaxHighlighting(classHighlighter),
           closeBrackets(),
+          plainFenceBacktick,
+          markdownLanguage.data.of({ closeBrackets: { brackets: ['(', '[', '{', "'", '"', '`'] } }),
           autocompletion({ override: [noteLinks(() => latest.current.noteNames, () => latest.current.pdfPaths), slashCommands], icons: false }),
           search({ top: true }),
           highlightSelectionMatches(),

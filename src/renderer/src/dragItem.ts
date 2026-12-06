@@ -9,10 +9,14 @@ export type CarriedItem =
   | { kind: 'note' | 'file' | 'folder'; path: string }
 
 let activeCarried: CarriedItem | null = null
+let fromSidebar = false
 
 export const getActiveCarried = (): CarriedItem | null => activeCarried
+/** The item being dragged, if it was picked up in the sidebar's tree: only that one opens in the split view. */
+export const getSidebarCarried = (): CarriedItem | null => (fromSidebar ? activeCarried : null)
 export const setActiveCarried = (item: CarriedItem | null): void => {
   activeCarried = item
+  fromSidebar = false
 }
 
 const hasType = (dt: DataTransfer | null | undefined, type: string): boolean =>
@@ -36,8 +40,9 @@ export function readCarried(dt: DataTransfer | null | undefined): CarriedItem | 
   }
 }
 
-export function writeCarried(dt: DataTransfer, item: CarriedItem, label?: string): void {
+export function writeCarried(dt: DataTransfer, item: CarriedItem, label?: string, origin: 'sidebar' | 'elsewhere' = 'elsewhere'): void {
   activeCarried = item
+  fromSidebar = origin === 'sidebar'
   dt.setData(CARRY_TYPE, JSON.stringify(item))
   if (label) dt.setData('text/plain', label)
 }

@@ -6,7 +6,7 @@ import type { BrainSpaceApi, DeckInfo } from '../../../shared/api'
 import { setPluginInfos } from './info'
 import { PluginBoundary } from './PluginBoundary'
 import { registrationsFor, registry } from './registry'
-import { PluginDashboardBlocks, PluginDeckActions, PluginSettingsSections, renderCardHtml } from './slots'
+import { PluginBlock, PluginDashboardBlocks, PluginDeckActions, PluginSettingsSections, renderCardHtml } from './slots'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -94,11 +94,62 @@ describe('the slots', () => {
     registry.markLoaded('a', Date.now() - 60_000)
     registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({ id: 'bad', title: 'Broken', render: Boom })
     registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({ id: 'ok', title: 'Fine', render: () => <p>works</p> })
-    act(() => root.render(<PluginDashboardBlocks deck={null} />))
+    act(() => root.render(<PluginDashboardBlocks deck={null} version={0} />))
     expect(host.textContent).toContain('Broken')
     expect(host.textContent).toContain('a failed')
     expect(host.textContent).toContain('Fine')
     expect(host.textContent).toContain('works')
+  })
+
+  it('gives a block in a space the decks of the space and of its group', () => {
+    const seen: unknown[] = []
+    registry.markLoaded('a', Date.now() - 60_000)
+    registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({
+      id: 'time',
+      title: 'Time',
+      render: (props) => {
+        seen.push([props.deck, props.deckIds, props.groupDeckIds, props.version])
+        return <p>{`${props.deckIds?.length} of ${props.groupDeckIds?.length}`}</p>
+      }
+    })
+    const render = (deckIds: number[]): void =>
+      act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} version={deckIds.length} deckIds={deckIds} groupDeckIds={[deckIds[0]]} />))
+    render([1, 2])
+    expect(host.textContent).toBe('2 of 1')
+    render([1, 2])
+    expect(seen.at(-1)).toEqual([null, [1, 2], [1], 2])
+    render([1, 2, 3])
+    expect(host.textContent).toBe('3 of 1')
+  })
+
+  it('gives a block in a space deck ids it cannot change', () => {
+    const tries: boolean[] = []
+    registry.markLoaded('a', Date.now() - 60_000)
+    registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({
+      id: 'time',
+      title: 'Time',
+      render: ({ deckIds, groupDeckIds }) => {
+        tries.push(Object.isFrozen(deckIds) && Object.isFrozen(groupDeckIds))
+        return <p>{deckIds?.join()}</p>
+      }
+    })
+    const deckIds = [1, 2]
+    act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} version={0} deckIds={deckIds} groupDeckIds={[1]} />))
+    expect(tries).toEqual([true])
+    expect(Object.isFrozen(deckIds)).toBe(false)
+  })
+
+  it('gives a block outside a space no decks', () => {
+    registry.markLoaded('a', Date.now() - 60_000)
+    registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({
+      id: 'time',
+      title: 'Time',
+      render: ({ deckIds, groupDeckIds }) => <p>{String(deckIds === null && groupDeckIds === null)}</p>
+    })
+    act(() => root.render(<PluginBlock pluginId="a" blockId="time" deck={null} version={0} />))
+    expect(host.textContent).toBe('true')
+    act(() => root.render(<PluginDashboardBlocks deck={null} version={0} />))
+    expect(host.textContent).toContain('true')
   })
 
   it('shows settings sections', () => {

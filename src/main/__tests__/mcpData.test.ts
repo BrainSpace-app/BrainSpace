@@ -11,6 +11,7 @@ import { Service } from '../service'
 type Handler = (args: Record<string, unknown>) => Promise<{ structuredContent?: Record<string, unknown> }> | { structuredContent?: Record<string, unknown> }
 
 let dir: string
+let store: Store
 let service: Service
 let media: MediaStore
 let tools: Record<string, Handler>
@@ -28,7 +29,8 @@ const call = async (name: string, args: Record<string, unknown> = {}): Promise<R
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-mcp-data-'))
-  service = new Service(new Store(join(dir, 'test.db')))
+  store = new Store(join(dir, 'test.db'))
+  service = new Service(store)
   media = new MediaStore(join(dir, 'media'))
   reported = []
   data = { backup: vi.fn((path: string) => Promise.resolve(void writeFileSync(path, 'db'))), importAnki: vi.fn(() => Promise.resolve({ added: 3, updated: 0, duplicates: 0, skipped: 0, decksCreated: 1 })), appVersion: () => Promise.resolve('1.0.0'),
@@ -43,7 +45,10 @@ beforeEach(() => {
   }
   tools = register()
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  store.close()
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
 
 it('exports cards as CSV and imports them again, also to a file', async () => {
   const deck = service.createDeck('Verbs').id
@@ -135,11 +140,19 @@ it('shows the topics of a deck, the card type settings and the FSRS fit', async 
   expect(await call('get_fsrs_status')).toHaveProperty('fitting_enabled')
 })
 
-it('does not mark the tools that write files as read-only', () => {
-  const hints: Record<string, unknown> = {}
-  registerDataTools({ registerTool: ((name: string, config: { annotations?: { readOnlyHint?: boolean } }) => void (hints[name] = config.annotations?.readOnlyHint)) as never }, service, media, data, () => {}, { files: true })
-  expect([hints.export_csv, hints.export_deck_file, hints.backup_database]).toEqual([undefined, undefined, undefined])
-  expect(hints.list_tags).toBe(true)
+const readOnlyHints = (files: boolean): Record<string, boolean | undefined> => {
+  const hints: Record<string, boolean | undefined> = {}
+  const registerTool = (name: string, config: { annotations?: { readOnlyHint?: boolean } }) => void (hints[name] = config.annotations?.readOnlyHint)
+  registerDataTools({ registerTool } as never, service, media, data, () => {}, { files })
+  return hints
+}
+
+it('does not call the tools that write files read-only', () => {
+  expect(readOnlyHints(true)).toMatchObject({ export_csv: false, export_deck_file: false, backup_database: false, list_tags: true })
+})
+
+it('calls export_csv read-only where it cannot write a file', () => {
+  expect(readOnlyHints(false)).toMatchObject({ export_csv: true, list_tags: true })
 })
 
 it('refuses a backup over the database it copies', async () => {

@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
+import { registrationsFor, registry } from '../plugins/registry'
 import { FolderPage } from './FolderPage'
+import { FolderRoomsContext } from '../folderRooms'
 import { clearUndo, pushUndo } from '../undo'
 
 const deck = (id: number, name: string, parentId: number | null, folderPath: string | null): DeckInfo => ({
@@ -47,6 +49,7 @@ beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   ;(window as unknown as { api: object }).api = {
     pdfList: () => Promise.resolve([]),
+    getFolderOptions: () => Promise.resolve({ newPerDay: null, reviewsPerDay: null }),
     noteTree: () => Promise.resolve(notes),
     readNote: () => Promise.resolve('# Nouns'),
     createNote: (folder: string, name: string) => Promise.resolve(`${folder}/${name}.md`),
@@ -62,6 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  registry.clear()
 })
 
 const show = async (path: string, handlers = { onOpenDeck: vi.fn(), onOpenNote: vi.fn(), onOpenFolder: vi.fn() }) => {
@@ -91,6 +95,69 @@ it('opens a deck, a note or a folder from its line', async () => {
   expect(handlers.onOpenDeck).toHaveBeenCalledWith(2)
   expect(handlers.onOpenNote).toHaveBeenCalledWith('Spanish/Nouns.md')
   expect(handlers.onOpenFolder).toHaveBeenCalledWith('Spanish/Week 1')
+})
+
+it('folds a deck open below its line to show its cards, without opening the deck', async () => {
+  const searchCards = vi.fn(() =>
+    Promise.resolve([{ id: 1, deckId: 1, deckName: 'Grammar', front: 'essere', back: 'to be', tags: '', variants: [], suspended: false, kind: 'new', due: 0, reps: 0, lapses: 0 }])
+  )
+  Object.assign((window as unknown as { api: object }).api, { searchCards })
+  const handlers = await show('Spanish')
+  const toggle = (): HTMLButtonElement => host.querySelector<HTMLButtonElement>('button[aria-label$="the cards of Grammar"]')!
+  expect(toggle().getAttribute('aria-expanded')).toBe('false')
+  expect(host.querySelector('button[aria-label$="the cards of Week 1"]')).toBeNull()
+
+  act(() => toggle().click())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(handlers.onOpenDeck).not.toHaveBeenCalled()
+  expect(toggle().getAttribute('aria-expanded')).toBe('true')
+  expect(searchCards).toHaveBeenCalledWith('', 1, expect.any(Number))
+  expect(host.textContent).toContain('essere')
+  expect(button('Bookmarked')).toBeDefined()
+
+  act(() => toggle().click())
+  expect(host.textContent).not.toContain('essere')
+})
+
+it('starts with the folders below the first level folded, and unfolds one or all of them without opening a page', async () => {
+  const deep: NoteEntry[] = [
+    {
+      kind: 'folder',
+      path: 'Uni',
+      name: 'Uni',
+      children: [
+        {
+          kind: 'folder',
+          path: 'Uni/Semester 1',
+          name: 'Semester 1',
+          children: [{ kind: 'folder', path: 'Uni/Semester 1/Vision', name: 'Vision', children: [{ kind: 'note', path: 'Uni/Semester 1/Vision/Kernels.md', name: 'Kernels' }] }]
+        }
+      ]
+    }
+  ]
+  Object.assign((window as unknown as { api: object }).api, { noteTree: () => Promise.resolve(deep) })
+  const { onOpenFolder } = await show('Uni')
+  const item = (name: string): HTMLElement => [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((el) => el.textContent?.includes(name))!
+  expect(lines()).toEqual(['Semester 1', 'Vision'])
+  expect(item('Vision').textContent).toContain('1 note')
+
+  act(() => button('Expand Vision').click())
+  expect(lines()).toEqual(['Semester 1', 'Vision', 'Kernels'])
+  act(() => button('Collapse all').click())
+  expect(lines()).toEqual(['Semester 1'])
+  act(() => button('Expand all').click())
+  expect(lines()).toEqual(['Semester 1', 'Vision', 'Kernels'])
+
+  const press = (key: string): void => act(() => void item('Vision').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+  press('ArrowLeft')
+  expect(lines()).toEqual(['Semester 1', 'Vision'])
+  press('ArrowRight')
+  expect(lines()).toEqual(['Semester 1', 'Vision', 'Kernels'])
+  expect(onOpenFolder).not.toHaveBeenCalled()
+  press('Enter')
+  expect(onOpenFolder).toHaveBeenCalledExactlyOnceWith('Uni/Semester 1/Vision')
 })
 
 it('says so when the folder is gone', async () => {
@@ -155,6 +222,11 @@ async function withSpace(start: Space | null, all = decks, extra: Partial<Parame
 
 const button = (label: string): HTMLButtonElement =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label)!
+
+it('marks a space as taking dropped items itself, which the split view leaves to it', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Notes', collapsed: false, modules: [] }] })
+  expect(host.querySelector('[data-takes-drops]')).not.toBeNull()
+})
 
 it('makes the folder a space with its decks, folders and notes in groups', async () => {
   const space = await withSpace(null)
@@ -258,6 +330,18 @@ it('folds a deck of a folder module open to search and scroll through its cards'
     await new Promise((resolve) => setTimeout(resolve, 400))
   })
   expect(searchCards).toHaveBeenLastCalledWith('av', 3, expect.any(Number))
+})
+
+it('keeps the decks folded open when a space becomes a folder again', async () => {
+  const setSetting = vi.fn(() => Promise.resolve())
+  Object.assign((window as unknown as { api: object }).api, { searchCards: () => Promise.resolve([]), setSetting })
+  const all = [...decks, deck(71, 'Verbs', null, 'Spanish/Week 1'), deck(72, 'Idioms', null, 'Spanish/Week 1')]
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] }, all)
+  act(() => button('Show the cards of Verbs').click())
+  await withSpace(null, all)
+  expect(button('Hide the cards of Verbs')).toBeDefined()
+  act(() => button('Show the cards of Idioms').click())
+  expect(setSetting).toHaveBeenLastCalledWith('spaceOpenDecks', expect.arrayContaining([71, 72]))
 })
 
 it('makes a new folder from Add, and a new deck inside a folder module', async () => {
@@ -1124,3 +1208,188 @@ describe('stat and action modules', () => {
   })
 })
 
+
+describe('importing and exporting a folder or a space', () => {
+  const result = { kind: 'deck', name: 'Nouns', into: 'Spanish', folder: null, isSpace: false, deckIds: [9], cards: 2, stayed: 0, undoToken: 4, skipped: [] }
+  const spaceWithFolder = (): Space => ({
+    color: 'sky',
+    pattern: 'dots',
+    groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'w', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }]
+  })
+
+  it('has Import and Export on the page of a plain folder', async () => {
+    const importIntoFolder = vi.fn(() => Promise.resolve(result))
+    const exportFolder = vi.fn(() => Promise.resolve({ path: '/tmp/Spanish.bsspace', decks: 2, notes: 3, files: 1 }))
+    Object.assign((window as unknown as { api: object }).api, { importIntoFolder, exportFolder })
+    const onImported = vi.fn()
+    const notify = vi.fn()
+    act(() => root.render(<FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} onImported={onImported} notify={notify} />))
+    await settle()
+    act(() => button('Import').click())
+    await settle()
+    expect(importIntoFolder).toHaveBeenCalledWith('Spanish')
+    expect(onImported).toHaveBeenCalledWith(result)
+    act(() => button('Export').click())
+    await settle()
+    expect(exportFolder).toHaveBeenCalledWith('Spanish')
+    expect(notify).toHaveBeenCalledWith('Exported “Spanish” (2 decks, 3 notes, 1 file)')
+  })
+
+  it('has Import and Export at the top right of a space', async () => {
+    const importIntoFolder = vi.fn(() => Promise.resolve(null))
+    const exportFolder = vi.fn(() => Promise.resolve(null))
+    Object.assign((window as unknown as { api: object }).api, { importIntoFolder, exportFolder })
+    await withSpace(spaceWithFolder())
+    act(() => button('Import').click())
+    act(() => button('Export').click())
+    expect(importIntoFolder).toHaveBeenCalledWith('Spanish')
+    expect(exportFolder).toHaveBeenCalledWith('Spanish')
+  })
+
+  it('offers export on a deck and on a folder in a folder module, with a right-click', async () => {
+    const exportFolder = vi.fn(() => Promise.resolve(null))
+    Object.assign((window as unknown as { api: object }).api, { exportFolder, importIntoFolder: vi.fn(() => Promise.resolve(null)) })
+    const verbs = { ...decks[0], id: 3, name: 'Verbs', folderPath: 'Spanish/Week 1', total: 2 }
+    await withSpace(spaceWithFolder(), [...decks, verbs])
+    const row = [...host.querySelectorAll<HTMLElement>('[data-module="w"] [draggable="true"]')].find((el) => el.textContent?.includes('Verbs'))!
+    act(() => {
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
+    })
+    expect([...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].map((b) => b.textContent)).toContain('Export deck file (.bsdeck)…')
+    act(() => document.body.click())
+    const module = host.querySelector<HTMLElement>('[data-module="w"]')!
+    act(() => {
+      module.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
+    })
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')]
+    expect(items.map((b) => b.textContent)).toContain('Export folder (.bsspace)…')
+    act(() => items.find((b) => b.textContent === 'Export folder (.bsspace)…')!.click())
+    expect(exportFolder).toHaveBeenCalledWith('Spanish/Week 1')
+  })
+
+  it('imports a dropped deck file, space file or Anki package instead of copying it, and copies the rest', async () => {
+    const importFileInto = vi.fn(() => Promise.resolve(result))
+    const saveNoteFile = vi.fn((_f: string, name: string) => Promise.resolve(`Spanish/${name}`))
+    Object.assign((window as unknown as { api: object }).api, { importFileInto, saveNoteFile })
+    const onImported = vi.fn()
+    let space: Space | null = twoTextsSpace()
+    act(() =>
+      root.render(
+        <FolderPage decks={decks} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} space={space} spaceDefaults={DEFAULT_SPACE_DEFAULTS} onSpace={(next) => (space = next)} onImported={onImported} />
+      )
+    )
+    await settle()
+    const deckFile = new File(['d'], 'Nouns.bsdeck')
+    const slides = new File(['p'], 'Week 3.pdf', { type: 'application/pdf' })
+    const event = (type: string): MouseEvent => Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 150, clientY: 50 }), { dataTransfer: { types: ['Files'], items: [], files: [deckFile, slides], dropEffect: '' } })
+    const group = host.querySelector('[data-group="g"]')!
+    for (const type of ['dragover', 'drop']) act(() => void group.dispatchEvent(event(type)))
+    await settle()
+    await settle()
+    expect(importFileInto).toHaveBeenCalledWith(deckFile, 'Nouns.bsdeck', 'Spanish')
+    expect(onImported).toHaveBeenCalledWith(result)
+    expect(saveNoteFile).toHaveBeenCalledTimes(1)
+    expect(saveNoteFile.mock.calls[0][1]).toBe('Week 3.pdf')
+  })
+})
+
+const twoTextsSpace = (): Space => ({
+  color: 'sky',
+  pattern: 'dots',
+  groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [{ id: 'a', kind: 'text', html: '<p>A</p>', w: 1, collapsed: false }] }]
+})
+
+it('shows the activity of the decks of the space only', async () => {
+  const heatmap = vi.fn(() => Promise.resolve({ days: [], today: { cards: 0, ms: 0 }, dailyAverage: 0, daysLearned: 0, longestStreak: 0, currentStreak: 0 }))
+  Object.assign((window as unknown as { api: object }).api, { heatmap })
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Activity', collapsed: false, modules: [{ id: 'h', kind: 'heatmap', w: 4, collapsed: false }] }] })
+  await settle()
+  expect(heatmap).toHaveBeenCalledWith([1])
+})
+
+it('gives a plug-in block the decks of the space and of its group, within the space', async () => {
+  registry.markLoaded('a', Date.now() - 60_000)
+  const seen = vi.fn()
+  registrationsFor('a', ['dashboard.block'], registry).dashboardBlock({
+    id: 'time',
+    title: 'Time',
+    render: ({ deckIds, groupDeckIds }) => {
+      seen(deckIds, groupDeckIds)
+      return <p>plug-in block</p>
+    }
+  })
+  const modules = [
+    { id: 'p', kind: 'plugin', pluginId: 'a', blockId: 'time', w: 2, collapsed: false },
+    { id: 'd', kind: 'deck', deckId: 1, w: 1, collapsed: false },
+    { id: 'o', kind: 'deck', deckId: 2, w: 1, collapsed: false }
+  ]
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Time', collapsed: false, modules }] } as never)
+  expect(host.textContent).toContain('plug-in block')
+  expect(seen).toHaveBeenLastCalledWith([1], [1])
+})
+
+describe('daily limits of a folder', () => {
+  const settle = () =>
+    act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    })
+  const button = (text: string): HTMLButtonElement => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!
+
+  it('shows the limits that are set, and nothing for a folder without', async () => {
+    await show('Spanish')
+    expect(host.querySelector('.dash-title')?.textContent).not.toContain('limit')
+    Object.assign((window as unknown as { api: object }).api, { getFolderOptions: () => Promise.resolve({ newPerDay: 10, reviewsPerDay: null }) })
+    await show('Spanish/Week 1')
+    await settle()
+    expect(host.querySelector('.dash-title')?.textContent).toContain('limit 10 new a day')
+  })
+
+  it('shows the counts studying the folder has, within the room the limits leave', async () => {
+    act(() =>
+      root.render(
+        <FolderRoomsContext.Provider value={{ Spanish: { new: 0, review: 0 } }}>
+          <FolderPage decks={decks.map((d) => ({ ...d, folderPath: 'Spanish', counts: { new: 5, learning: 0, review: 2 } }))} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} />
+        </FolderRoomsContext.Provider>
+      )
+    )
+    await settle()
+    expect(button('Daily limits')).toBeDefined()
+    expect([...document.querySelectorAll('button')].some((b) => b.textContent?.trim().startsWith('Study ('))).toBe(false)
+    act(() =>
+      root.render(
+        <FolderRoomsContext.Provider value={{ Spanish: { new: 1, review: null } }}>
+          <FolderPage decks={decks.map((d) => ({ ...d, folderPath: 'Spanish', counts: { new: 5, learning: 0, review: 2 } }))} path="Spanish" onOpenDeck={vi.fn()} onOpenNote={vi.fn()} onOpenFolder={vi.fn()} />
+        </FolderRoomsContext.Provider>
+      )
+    )
+    await settle()
+    expect([...document.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith('Study ('))?.textContent).toContain('Study (3)')
+  })
+
+  it('opens the limits, saves what was typed and empties a field for no limit', async () => {
+    const setFolderOptions = vi.fn(() => Promise.resolve())
+    Object.assign((window as unknown as { api: object }).api, {
+      getFolderOptions: () => Promise.resolve({ newPerDay: 5, reviewsPerDay: null }),
+      setFolderOptions
+    })
+    await show('Spanish')
+    act(() => button('Daily limits').click())
+    await settle()
+    const [fresh, reviews] = [...document.querySelectorAll<HTMLInputElement>('.modal input[type="number"]')]
+    expect([fresh.value, reviews.value]).toEqual(['5', ''])
+
+    const type = (input: HTMLInputElement, value: string): void => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      act(() => {
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    type(fresh, '')
+    type(reviews, '40')
+    await act(async () => {
+      button('Save').click()
+      await Promise.resolve()
+    })
+    expect(setFolderOptions).toHaveBeenCalledWith('Spanish', { newPerDay: null, reviewsPerDay: 40 })
+  })
+})

@@ -732,7 +732,7 @@ export function registerSpaceTools(
       annotations: { readOnlyHint: true }
     },
     ({ path: p, group_id }) => {
-      const session = service.study(decksIn(p, group_id).map((d) => d.id))
+      const session = service.study(decksIn(p, group_id).map((d) => d.id), p)
       if (!session.item) return text({ done: true, left_today: session.counts, next_learning_card_at: session.nextLearningAt })
       const [again, hard, good, easy] = session.item.intervals
       return text({

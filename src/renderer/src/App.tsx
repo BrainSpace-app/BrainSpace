@@ -1,23 +1,25 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
-import { SquareDashedMousePointer } from 'lucide-react'
+import { GraduationCapIcon, HouseIcon, NetworkIcon, SquareDashedMousePointer } from 'lucide-react'
 import { notesChanged } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
+import type { ImportedIntoFolder } from '../../shared/spaceFile'
+import { importedMessage } from './importFiles'
 import { SpaceIcon } from './components/SpaceIcon'
 import { SpaceIconsContext } from './spaceIcons'
 import { backup, exportCsv, importApkg, importCsv, importSummary } from './data'
 import { hasChildren, subtreeIds } from './decks'
+import { FolderRoomsContext, useLoadedFolderRooms } from './folderRooms'
 import { useRun } from './hooks'
 import { listenForShortcuts, listenForUndo } from './windowShortcuts'
 import { dropUndo, latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
 import { hasOwnTitleBar, isMac, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
-import { AddCardsDialog } from './components/AddCardsDialog'
 import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
@@ -26,22 +28,15 @@ import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { SpacesPage } from './views/SpacesPage'
 import { spaceBackdrop } from './components/SpaceView'
 import { DeckPage } from './views/DeckPage'
-import { PrintDialog } from './components/PrintDialog'
 import { HelpContext } from './components/HelpLink'
-import { NetworkIcon } from 'lucide-react'
-import { HomeIcon, StudyIcon } from './components/Icons'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
 import { TopBar, WindowControls, type Crumb } from './components/TopBar'
 import { UpdateNotice } from './components/UpdateNotice'
 import styles from './css/App.module.css'
 import { Dashboard } from './views/Dashboard'
-import { CardGraph } from './views/CardGraph'
-import { Settings, type SettingsSectionId } from './views/Settings'
+import type { SettingsSectionId } from './views/Settings'
 import { FolderPage } from './views/FolderPage'
-import { Study } from './views/Study'
-import { Help } from './views/Help'
-import { Note } from './views/Note'
 import { isWithin, movedPath, noteName } from '../../shared/notes'
 import { notesChangedElsewhere } from './noteSession'
 import { runMenuItem, shortcutsOf } from './plugins/menuItems'
@@ -49,6 +44,8 @@ import { usePlugins } from './plugins/info'
 import { pdfName } from '../../shared/pdfs'
 import { onOpenPdfReference } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
+import { splitAfterMove, type OpenPane } from './splitView'
+import { SplitView } from './components/SplitView'
 import { Spinner } from './components/shadcn/spinner'
 import { errorMessage, tellPlugins, type Notify } from './util'
 import { useContributions } from './plugins/registry'
@@ -58,6 +55,16 @@ import { PluginNotices } from './plugins/PluginNotices'
 import { PluginPageView, PluginPanelHost, PluginPanelToggles, usePluginBlocks, usePluginPageTitle, type OpenPanel } from './plugins/slots'
 
 const PdfViewer = lazy(() => import('./views/PdfViewer').then((m) => ({ default: m.PdfViewer })))
+
+// What is not needed to show the first screen loads when it is first used: the editors (Lexical, CodeMirror) and the
+// card graph are a large part of the window's script
+const AddCardsDialog = lazy(() => import('./components/AddCardsDialog').then((m) => ({ default: m.AddCardsDialog })))
+const PrintDialog = lazy(() => import('./components/PrintDialog').then((m) => ({ default: m.PrintDialog })))
+const CardGraph = lazy(() => import('./views/CardGraph').then((m) => ({ default: m.CardGraph })))
+const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })))
+const Study = lazy(() => import('./views/Study').then((m) => ({ default: m.Study })))
+const Help = lazy(() => import('./views/Help').then((m) => ({ default: m.Help })))
+const Note = lazy(() => import('./views/Note').then((m) => ({ default: m.Note })))
 
 /** What the main area shows. A null deck id stands for "All decks". */
 type Route =
@@ -170,6 +177,7 @@ export function App() {
     void window.api.setCurrentView(JSON.parse(viewKey) as { kind: string }).catch(() => {})
   }, [viewKey])
   const [decks, setDecks] = useState<DeckInfo[]>([])
+  const folderRooms = useLoadedFolderRooms(decks)
   /** Bumped on every reload, so pages refetch their cards and statistics. */
   const [version, setVersion] = useState(0)
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null)
@@ -181,6 +189,7 @@ export function App() {
   }
   /** The plug-in panel beside the page, one at a time. */
   const [panel, setPanel] = useState<OpenPanel | null>(null)
+  const [split, setSplit] = useState<OpenPane | null>(null)
   const panelRequests = useRef(0)
   const panels = useContributions('panel')
   /** Where the help is open over the app, e.g. "studying" or a section of it, "studying#deck-options". */
@@ -332,6 +341,9 @@ export function App() {
     },
     [notify, reload]
   )
+  // a space file opened with Import deck file, or in Finder, is imported at once; the handler is the one below, as it is now
+  const importedRef = useRef<(result: ImportedIntoFolder) => void>(() => {})
+  const spaceImported = useCallback((result: ImportedIntoFolder): void => importedRef.current(result), [])
   const onMenu = useRef<(command: MenuCommand) => void>(() => {})
   onMenu.current = (command) => {
     // the deck that is open, if any, for the commands about "the current deck"
@@ -355,7 +367,7 @@ export function App() {
         current === null ? notify('Open the deck to import into first') : void run(() => importCsv(current, notify, reload)),
       exportDeck: () => void run(() => exportCsv(current, notify)),
       exportAll: () => void run(() => exportCsv(null, notify)),
-      importDeckFile: () => void run(() => openDeckFile(setDeckFile, ankiImported)),
+      importDeckFile: () => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported)),
       exportDeckFile: () => {
         const deck = current === null ? undefined : deckOf(current)
         if (deck) setSharing(deck)
@@ -388,10 +400,10 @@ export function App() {
 
   // a deck file opened in Finder, now or before the window loaded
   useEffect(() => {
-    const open = (): void => void run(() => openDeckFile(setDeckFile, ankiImported, true))
+    const open = (): void => void run(() => openDeckFile(setDeckFile, ankiImported, true, spaceImported))
     open()
     return window.api.onDeckFileOpened(open)
-  }, [run, ankiImported])
+  }, [run, ankiImported, spaceImported])
 
   // the menu items of plug-ins: chosen in the application menu (macOS, Windows), by their shortcut (Linux), or in the plug-in manager
   const pluginShortcuts = useRef<ReturnType<typeof shortcutsOf>>([])
@@ -485,6 +497,30 @@ export function App() {
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
 
+  /** Something was imported into a folder: reload, say what came in, and offer to take it back (not for an Anki package). */
+  const imported = (result: ImportedIntoFolder): void => {
+    void (async () => {
+      // the main process changed the spaces: a change here would otherwise write the old ones back
+      await reloadSettings()
+      await reload()
+      notesChanged()
+      const { undoToken, folder } = result
+      const undo = undoToken !== null
+        ? async (): Promise<void> => {
+            await window.api.undoChange(undoToken)
+            if (folder) await window.api.deleteNote(folder)
+            await reloadSettings()
+            if (folder) noteMoved(folder, null)
+            await reload()
+            notesChanged()
+          }
+        : undefined
+      notify(importedMessage(result), 'ok', undo)
+    })()
+  }
+
+  importedRef.current = imported
+
   const noteMoved = (from: string, to: string | null): void => {
     if (favorites.some((path) => isWithin(path, from)))
       setFavorites((now) => now.flatMap((path) => (!isWithin(path, from) ? [path] : to === null ? [] : [movedPath(path, from, to)])))
@@ -492,6 +528,7 @@ export function App() {
       setSpaces((now) => relocateSpaces(now, from, to))
     movePdfStudyPrefs(from, to)
     followMove(from, to)
+    setSplit((now) => now && splitAfterMove(now, from, to))
   }
   const followMove = (from: string, to: string | null): void =>
     setHistory(({ stack, at }) => ({
@@ -548,21 +585,21 @@ export function App() {
     crumbs.push(...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
     if (route.page === 'note') crumbs.push({ label: noteName(parts.at(-1)!) })
     if (route.page === 'pdf') crumbs.push({ label: pdfName(parts.at(-1)!) })
-    if (route.page === 'studyFolder') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
+    if (route.page === 'studyFolder') crumbs.push({ label: 'Study', icon: <GraduationCapIcon size={18} /> })
     if (route.page === 'graphFolder') crumbs.push({ label: 'Card graph' })
   } else {
     const deck = deckOf(route.id)
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
-    crumbs.push({ label: 'All decks', icon: <HomeIcon />, onClick: last >= 0 ? () => open(null) : undefined })
+    crumbs.push({ label: 'All decks', icon: <HouseIcon size={18} />, onClick: last >= 0 ? () => open(null) : undefined })
     // where the deck is filed: its folders and spaces
     if (deck?.folderPath) crumbs.push(...folderCrumbs(deck.folderPath.split('/'), true))
     path.forEach((d, i) =>
       crumbs.push({ label: d.name, icon: d.icon ? <span className="crumb-emoji">{d.icon}</span> : undefined, onClick: i < last ? () => open(d.id) : undefined })
     )
-    if (route.page === 'study') crumbs.push({ label: 'Study', icon: <StudyIcon /> })
-    if (route.page === 'graph') crumbs.push({ label: 'Card graph', icon: <NetworkIcon size={18} strokeWidth={1.8} /> })
+    if (route.page === 'study') crumbs.push({ label: 'Study', icon: <GraduationCapIcon size={18} /> })
+    if (route.page === 'graph') crumbs.push({ label: 'Card graph', icon: <NetworkIcon size={18} /> })
   }
 
   // the space the page is in (a folder, a note, a deck or what is studied there): the whole view takes its look
@@ -577,6 +614,38 @@ export function App() {
   const pageSpace = spaceOf(
     'path' in route ? route.path : (route.page === 'deck' || route.page === 'study' || route.page === 'graph') && route.id !== null ? deckOf(route.id)?.folderPath : null
   )
+
+  const notePage = (path: string, line: number | undefined, onOpen: (path: string, line?: number) => void): ReactNode => (
+    <Suspense fallback={<div className="page"><Spinner /></div>}>
+      <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={line} notify={notify} onOpenNote={onOpen}
+        onRenamed={noteMoved} />
+    </Suspense>
+  )
+  const pdfPage = (pdf: { path: string; pageNumber?: number; annotationId?: string | null }, onOpen: (path: string, line?: number) => void): ReactNode => (
+    <Suspense fallback={<div className="page"><Spinner /></div>}>
+      <PdfViewer
+        key={pdf.path}
+        path={pdf.path}
+        initialPage={pdf.pageNumber}
+        initialAnnotationId={pdf.annotationId ?? null}
+        decks={decks}
+        onOpenNote={onOpen}
+        onCardsChanged={() => void reload()}
+        notify={notify}
+      />
+    </Suspense>
+  )
+  // two editors of one note would save over each other's typing
+  const openInMain = route.page === 'note' ? route.path : null
+  const openBeside = (pane: OpenPane): void => {
+    if (pane.page === 'note' && pane.path === openInMain) return notify('This note is already open')
+    setSplit(pane)
+  }
+  useEffect(() => {
+    if (split?.page === 'note' && split.path === openInMain) setSplit(null)
+  }, [split, openInMain])
+  // what opens from the split view stays in it
+  const openNoteBeside = (path: string): void => openBeside({ page: 'note', path })
 
   let content: ReactNode
   const openDeck = route.page === 'deck' && route.id !== null ? deckOf(route.id) : undefined
@@ -611,7 +680,7 @@ export function App() {
         onAdd={(id) => setAddingTo(id ?? decks[0]?.id ?? null)}
         onDeleteDeck={askDelete}
         onForgetDeck={askForget}
-        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
+        onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported))}
         onOpenNote={openNote}
         favoriteSpaces={shownFavorites}
         onOpenSpace={openFolder}
@@ -651,6 +720,7 @@ export function App() {
     content = (
       <Study
         key={path}
+        folder={path}
         deckId={ids.filter((id) => deckOf(id))}
         deckName={noteName(path.split('/').at(-1)!)}
         decks={decks}
@@ -695,6 +765,7 @@ export function App() {
         onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
         reloadDecks={reload}
         onMoved={noteMoved}
+        onImported={imported}
         onDeleteDeck={askDelete}
         onShareDeck={setSharing}
         onForgetAll={(list) => forgetMany(route.path, list)}
@@ -702,26 +773,9 @@ export function App() {
       />
     )
   } else if (route.page === 'note') {
-    const { path } = route
-    content = (
-      <Note key={path} path={path} name={noteName(path.split('/').at(-1)!)} line={route.line} notify={notify} onOpenNote={openNote}
-        onRenamed={noteMoved} />
-    )
+    content = notePage(route.path, route.line, openNote)
   } else if (route.page === 'pdf') {
-    content = (
-      <Suspense fallback={<div className="page"><Spinner /></div>}>
-        <PdfViewer
-          key={route.path}
-          path={route.path}
-          initialPage={route.pageNumber}
-          initialAnnotationId={route.annotationId ?? null}
-          decks={decks}
-          onOpenNote={openNote}
-          onCardsChanged={() => void reload()}
-          notify={notify}
-        />
-      </Suspense>
-    )
+    content = pdfPage(route, openNote)
   } else {
     content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={() => open(null)} />
   }
@@ -729,6 +783,7 @@ export function App() {
   return (
     // the "?" links (HelpLink) open the help from anywhere, dialogs included
     <HelpContext.Provider value={openHelp}>
+      <FolderRoomsContext.Provider value={folderRooms}>
       <SpaceIconsContext.Provider value={spaceIcons}>
       <PluginHostProvider base={pluginHost}>
       <div className="shell">
@@ -750,6 +805,7 @@ export function App() {
           activeFolder={route.page === 'folder' ? route.path : null}
           onOpenNote={openNote}
           onOpenPdf={openPdf}
+          onOpenBeside={openBeside}
           onOpenFolder={openFolder}
           spaceFolders={spaceFolders}
           onDeleteSpace={setDeletingSpace}
@@ -767,6 +823,7 @@ export function App() {
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
           onNoteMoved={noteMoved}
+          onImported={imported}
           settingsOpen={settingsOpen}
           activePluginPage={route.page === 'plugin' ? { pluginId: route.pluginId, pageId: route.pageId } : null}
           onOpenPluginPage={(pluginId, pageId, params) => go({ page: 'plugin', pluginId, pageId, params: params ?? {} })}
@@ -805,20 +862,31 @@ export function App() {
             />
             <UpdateNotice />
             <PluginNotices onOpenManager={() => openSettings('plugins')} />
-            <main key={mainKey(route)}>{content}</main>
+            <SplitView
+              pane={split}
+              onChange={(pane) => (pane ? openBeside(pane) : setSplit(null))}
+              onOpenMain={(pane) => (pane.page === 'note' ? openNote(pane.path) : openPdf(pane.path))}
+              renderPage={(pane) => (pane.page === 'note' ? notePage(pane.path, undefined, openNoteBeside) : pdfPage(pane, openNoteBeside))}
+            >
+              <main key={mainKey(route)}>
+                <Suspense fallback={null}>{content}</Suspense>
+              </main>
+            </SplitView>
           </div>
 
           {panel && <PluginPanelHost open={panel} onClose={() => setPanel(null)} />}
         </div>
 
         {addingTo !== null && (
-          <AddCardsDialog
-            decks={decks}
-            deckId={addingTo}
-            onAdded={() => void reload()}
-            onClose={() => setAddingTo(null)}
-            notify={notify}
-          />
+          <Suspense fallback={null}>
+            <AddCardsDialog
+              decks={decks}
+              deckId={addingTo}
+              onAdded={() => void reload()}
+              onClose={() => setAddingTo(null)}
+              notify={notify}
+            />
+          </Suspense>
         )}
 
         {deleting && (
@@ -829,7 +897,11 @@ export function App() {
           <ForgetDeckDialog deck={forgetting} onConfirm={() => void forgetDeck(forgetting)} onClose={() => setForgetting(null)} />
         )}
 
-        {printing && <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />}
+        {printing && (
+          <Suspense fallback={null}>
+            <PrintDialog deck={printing} decks={decks} notify={notify} onClose={() => setPrinting(null)} />
+          </Suspense>
+        )}
 
         {sharing && <ExportDeckFileDialog deck={sharing} notify={notify} onClose={() => setSharing(null)} />}
 
@@ -861,23 +933,29 @@ export function App() {
         )}
 
         {settingsOpen && (
-          <Settings
-            decks={decks}
-            appearance={appearance}
-            onChange={setAppearance}
-            onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported))}
-            onClose={() => setSettingsOpen(false)}
-            initialSection={settingsSection}
-            spaceDefaults={spaceDefaults}
-            onSpaceDefaults={setSpaceDefaults}
-            undoShortcut={undoShortcut}
-            onUndoShortcut={setUndoShortcut}
-            reload={reload}
-            notify={notify}
-          />
+          <Suspense fallback={null}>
+            <Settings
+              decks={decks}
+              appearance={appearance}
+              onChange={setAppearance}
+              onImportDeckFile={() => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported))}
+              onClose={() => setSettingsOpen(false)}
+              initialSection={settingsSection}
+              spaceDefaults={spaceDefaults}
+              onSpaceDefaults={setSpaceDefaults}
+              undoShortcut={undoShortcut}
+              onUndoShortcut={setUndoShortcut}
+              reload={reload}
+              notify={notify}
+            />
+          </Suspense>
         )}
 
-        {helpAt !== null && <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />}
+        {helpAt !== null && (
+          <Suspense fallback={null}>
+            <Help to={helpAt} onOpen={openHelp} onClose={() => setHelpAt(null)} />
+          </Suspense>
+        )}
 
         <Dialog open={deletingSpace !== null} onOpenChange={(open) => !open && setDeletingSpace(null)}>
           <DialogContent>
@@ -927,6 +1005,7 @@ export function App() {
       </div>
       </PluginHostProvider>
       </SpaceIconsContext.Provider>
+      </FolderRoomsContext.Provider>
     </HelpContext.Provider>
   )
 }

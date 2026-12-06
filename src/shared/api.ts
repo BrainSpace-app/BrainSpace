@@ -9,6 +9,7 @@ import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
 
+import type { ImportedIntoFolder } from './spaceFile'
 export type { Heatmap, Stats }
 
 let mediaBase = ''
@@ -88,6 +89,12 @@ export interface DeckOptions {
   showQuestionWithAnswer: boolean
   /** A leech (forgotten 8 times, then every 4 more) is tagged "leech"; "suspend" also takes it out of studying. */
   leechAction: 'tag' | 'suspend'
+}
+
+/** The daily limits of a folder or a space: all the decks in it, subfolders too, together. Null: no limit. */
+export interface FolderOptions {
+  newPerDay: number | null
+  reviewsPerDay: number | null
 }
 
 export interface CardView {
@@ -249,6 +256,8 @@ export interface StudySession {
   nextLearningAt: number | null
   /** The studied deck's option: keep the question in view when the answer shows. */
   showQuestionWithAnswer: boolean
+  /** The folders whose daily limits left out cards that the decks would have offered. */
+  limitedBy?: string[]
 }
 
 export interface ImportResult {
@@ -458,7 +467,12 @@ export interface BrainSpaceApi {
   convertHeic(name: string, data: Uint8Array): Promise<{ name: string; data: Uint8Array }>
 
   /** One deck, or several together (a folder or a space). */
-  study(deckId: number | readonly number[]): Promise<StudySession>
+  /** `folder`: the folder or space the decks are studied from; its daily limits (and those around it) apply. */
+  study(deckId: number | readonly number[], folder?: string): Promise<StudySession>
+  getFolderOptions(path: string): Promise<FolderOptions>
+  /** What the daily limits of the folders leave for today, by folder path; folders without limits are left out. */
+  getFolderRooms(): Promise<Record<string, { new: number | null; review: number | null }>>
+  setFolderOptions(path: string, options: FolderOptions): Promise<void>
   /** `takenMs`: time from showing the card to answering it. */
   /** Tells whether the card just became a leech, and was suspended for it (a deck option). */
   answer(cardId: number, rating: Rating, takenMs: number): Promise<{ leech: boolean; suspended: boolean }>
@@ -516,7 +530,7 @@ export interface BrainSpaceApi {
    * comes back as what importing it would do, and nothing changes yet; an Anki package (.apkg, .colpkg) is imported
    * at once, as with `importApkg`, and its result comes back instead.
    */
-  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | null>
+  openDeckFile(fromFinder?: boolean): Promise<DeckFilePreview | { anki: ImportResult } | { space: ImportedIntoFolder } | null>
   /** Imports the deck file opened with `openDeckFile`; `onDeckFileProgress` tells how far it is. */
   importDeckFile(token: number, choices: DeckFileChoices): Promise<DeckFileResult>
   /**
@@ -615,6 +629,12 @@ export interface BrainSpaceApi {
   searchPdfs(query: string): Promise<PdfMatch[]>
   /** Subscribe to application menu clicks. Returns the unsubscribe function. */
   /** The favorite spaces, for the Spaces menu of the menu bar. */
+  /** Saves a folder or a space with its decks, notes, files and page as a .bsspace file the user names; null when cancelled. */
+  exportFolder(path: string): Promise<{ path: string; decks: number; notes: number; files: number } | null>
+  /** Asks for a deck file, a space file or an Anki package and imports it into a folder ('' for the top level); null when cancelled. */
+  importIntoFolder(into: string): Promise<ImportedIntoFolder | null>
+  /** Imports a file that was dropped into the window into a folder, sent over the local server. */
+  importFileInto(file: Blob, name: string, into: string): Promise<ImportedIntoFolder>
   /** Tells the main process what the window shows, for the MCP tool that tells an assistant where the user is. */
   setCurrentView(view: { kind: string; deckId?: number | null; path?: string }): Promise<void>
   /** Tells the main process which plug-in blocks a space can show, for the MCP tool that lists them. */
@@ -645,6 +665,8 @@ export interface BrainSpaceApi {
   /** The color themes of the plug-ins that are on (shared/pluginThemes.ts). */
   pluginThemes(): Promise<PluginThemeGroup[]>
   pluginUiSources(): Promise<PluginUiSource[]>
+  /** The text of a file of a plug-in's window module (`PluginUiSource.module` or `styles`). */
+  pluginUiFile(id: string, file: string): Promise<string>
   /** The window module of a plug-in loaded and registered (`ok`), or why not; a plug-in that failed is turned off. */
   pluginUiReport(id: string, ok: boolean, error: string | null): Promise<void>
   /** Calls a function of the plug-in's script; throws its error. */

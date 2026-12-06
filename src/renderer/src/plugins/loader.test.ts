@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { BrainSpaceApi } from '../../../shared/api'
 import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
 import type { PluginModule } from '../../../shared/pluginUi'
-import { addressOf, PluginLoader, type LoaderEnv } from './loader'
+import { domEnv, PluginLoader, type LoaderEnv } from './loader'
 import { registry } from './registry'
 
 const source = (over: Partial<PluginUiSource> = {}): PluginUiSource => ({
   id: 'demo',
   version: '1.0.0',
-  module: '/plugin/demo/ui/index.js',
+  revision: 'abcd1234',
+  module: 'ui.js',
   styles: null,
   extends: ['page'],
   requires: [],
@@ -50,6 +51,8 @@ const info = (over: Partial<PluginInfo> = {}): PluginInfo => ({
 let modules: Record<string, PluginModule | undefined>
 let env: LoaderEnv & { scripts: string[] }
 let loadStyles: Mock<LoaderEnv['loadStyles']>
+let loadScript: Mock<LoaderEnv['loadScript']>
+let uiFile: ReturnType<typeof vi.fn>
 let remove: Mock<LoaderEnv['remove']>
 let pluginCall: ReturnType<typeof vi.fn>
 let report: ReturnType<typeof vi.fn>
@@ -58,22 +61,20 @@ let loader: PluginLoader
 beforeEach(() => {
   modules = {}
   const scripts: string[] = []
-  loadStyles = vi.fn<LoaderEnv['loadStyles']>(() => Promise.resolve())
+  loadStyles = vi.fn<LoaderEnv['loadStyles']>()
   remove = vi.fn<LoaderEnv['remove']>()
   pluginCall = vi.fn((_id: string, name: string, args: unknown[]) => Promise.resolve([name, args]))
-  env = {
-    scripts,
-    loadStyles,
-    loadScript: vi.fn((url: string, id: string) => {
-      scripts.push(url)
-      window.BrainSpacePlugin = modules[id]
-      return Promise.resolve()
-    }),
-    remove
-  }
+  loadScript = vi.fn<LoaderEnv['loadScript']>((code, id) => {
+    scripts.push(code)
+    window.BrainSpacePlugin = modules[id]
+    return Promise.resolve()
+  })
+  env = { scripts, loadStyles, loadScript, remove }
   report = vi.fn(() => Promise.resolve())
+  uiFile = vi.fn((id: string, file: string) => Promise.resolve(`text of ${id}/${file}`))
   window.api = {
     mediaBase: () => Promise.resolve('http://127.0.0.1:1234/token'),
+    pluginUiFile: uiFile,
     pluginUiReport: report,
     pluginCall,
     onPluginMessage: vi.fn(() => () => {})
@@ -87,18 +88,20 @@ afterEach(() => {
 })
 
 describe('loading a plug-in’s window module', () => {
-  it('loads the module from the media server, activates it and reports success', async () => {
+  it('gets the module’s text from the main process, activates it and reports success', async () => {
     modules.demo = { activate: (api) => api.register.page({ id: 'main', title: 'Main', render: () => null }) }
     await loader.sync([source()], [info()])
-    expect(env.scripts).toEqual(['http://127.0.0.1:1234/token/plugin/demo/ui/index.js?v=1.0.0'])
+    expect(uiFile).toHaveBeenCalledWith('demo', 'ui.js')
+    expect(env.scripts).toEqual(['text of demo/ui.js'])
     expect(registry.get('page').map((c) => c.pluginId)).toEqual(['demo'])
     expect(report).toHaveBeenCalledWith('demo', true, null)
   })
 
   it('loads styles first', async () => {
     modules.demo = { activate: () => {} }
-    await loader.sync([source({ styles: '/plugin/demo/ui/style.css' })], [info()])
-    expect(loadStyles).toHaveBeenCalledWith('http://127.0.0.1:1234/token/plugin/demo/ui/style.css?v=1.0.0', 'demo')
+    await loader.sync([source({ styles: 'ui.css' })], [info()])
+    expect(loadStyles).toHaveBeenCalledWith('text of demo/ui.css', 'demo')
+    expect(loadStyles.mock.invocationCallOrder[0]).toBeLessThan(loadScript.mock.invocationCallOrder[0])
   })
 
   it('gives the plug-in its API: calls go to its script, files and uploads to the media server', async () => {
@@ -190,6 +193,13 @@ describe('loading a plug-in’s window module', () => {
     expect(report).toHaveBeenCalledWith('demo', false, 'The plug-in’s module could not be loaded')
   })
 
+  it('fails a plug-in whose files the main process does not give', async () => {
+    uiFile.mockRejectedValueOnce(new Error('demo has no window file ui.js'))
+    await loader.sync([source()], [info()])
+    expect(report).toHaveBeenCalledWith('demo', false, 'demo has no window file ui.js')
+    expect(env.scripts).toEqual([])
+  })
+
   it('gives up on an activate that never finishes', async () => {
     vi.useFakeTimers()
     modules.demo = { activate: () => new Promise(() => {}) }
@@ -241,6 +251,12 @@ describe('keeping loaded plug-ins in step with the main process', () => {
     expect(registry.get('page')).toHaveLength(1)
   })
 
+  it('loads a plug-in again when only its files changed (a new revision)', async () => {
+    await loader.sync([source()], [info()])
+    await loader.sync([source({ revision: 'ffff0000' })], [info()])
+    expect(env.scripts).toHaveLength(2)
+  })
+
   it('loads and reports again once when the plug-in is checked again', async () => {
     await loader.sync([source()], [info()])
     await loader.sync([source()], [info({ status: 'checking' })])
@@ -260,9 +276,45 @@ describe('keeping loaded plug-ins in step with the main process', () => {
   })
 })
 
+describe('the page’s part of loading', () => {
+  afterEach(() => {
+    document.head.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('adds styles as a style element of the plug-in, and removes it with the plug-in', () => {
+    domEnv.loadStyles('.a { color: red }', 'demo')
+    const style = document.head.querySelector('style[data-plugin="demo"]')
+    expect(style?.textContent).toBe('.a { color: red }')
+    domEnv.remove('demo')
+    expect(document.head.querySelector('[data-plugin="demo"]')).toBeNull()
+  })
+
+  it('loads a script from a blob: URL, and gives the URL back after it was loaded', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    const append = vi.spyOn(document.head, 'append').mockImplementation((script) => {
+      const el = script as HTMLScriptElement
+      expect(el.src).toMatch(/^blob:/)
+      expect(el.hasAttribute('crossorigin')).toBe(false)
+      el.onload?.(new Event('load'))
+    })
+    await domEnv.loadScript('globalThis.x = 1', 'demo')
+    expect(append).toHaveBeenCalledOnce()
+    expect(revoke).toHaveBeenCalledOnce()
+    expect(revoke.mock.calls[0][0]).toBe((append.mock.calls[0][0] as HTMLScriptElement).src)
+  })
+
+  it('fails with a message and gives the URL back when the script cannot be loaded', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    vi.spyOn(document.head, 'append').mockImplementation((script) => void (script as HTMLScriptElement).onerror?.(new Event('error')))
+    await expect(domEnv.loadScript('x', 'demo')).rejects.toThrow('could not be loaded')
+    expect(revoke).toHaveBeenCalledOnce()
+  })
+})
+
 describe('plug-ins that need each other', () => {
-  const base = (over: Partial<PluginUiSource> = {}): PluginUiSource => source({ id: 'base', module: '/plugin/base/ui/index.js', ...over })
-  const adapter = (over: Partial<PluginUiSource> = {}): PluginUiSource => source({ id: 'adapter', module: '/plugin/adapter/ui/index.js', requires: ['base'], ...over })
+  const base = (over: Partial<PluginUiSource> = {}): PluginUiSource => source({ id: 'base', ...over })
+  const adapter = (over: Partial<PluginUiSource> = {}): PluginUiSource => source({ id: 'adapter', requires: ['base'], ...over })
   const infos = [info({ id: 'base' }), info({ id: 'adapter' })]
   const exportsOfBase = { register: vi.fn() }
 
@@ -378,15 +430,6 @@ describe('plug-ins that need each other', () => {
     modules.adapter = { activate: () => {} }
     await loader.sync([base(), source({ id: 'plain' })], infos)
     await loader.sync([base(), adapter({ id: 'plain', requires: ['base'] })], infos)
-    expect(env.scripts.filter((url) => url.includes('/plain/') || url.includes('adapter'))).toHaveLength(1)
-  })
-})
-
-describe('the address of a plug-in file', () => {
-  it('takes the media server’s path, a full address or a file of the ui folder', () => {
-    const base = 'http://127.0.0.1:1/t'
-    expect(addressOf(base, 'demo', '/plugin/demo/ui/index.js')).toBe(`${base}/plugin/demo/ui/index.js`)
-    expect(addressOf(base, 'demo', 'http://127.0.0.1:1/t/x.js')).toBe('http://127.0.0.1:1/t/x.js')
-    expect(addressOf(base, 'demo', 'dist/index.js')).toBe(`${base}/plugin/demo/ui/dist/index.js`)
+    expect(env.scripts.filter((code) => code === 'text of plain/ui.js')).toHaveLength(2)
   })
 })

@@ -58,7 +58,15 @@ const cards = (d: Device, deck?: string) =>
     .sort((a, b) => (a.front < b.front ? -1 : 1))
 const deckId = (d: Device, path: string): number => d.service.decks().find((x) => x.path === path)!.id
 const cardId = (d: Device, front: string): number => d.service.searchCards(front, null, 10).find((c) => c.front === front)!.id
-const reviews = (d: Device): number => (new Database(d.file, { readonly: true }).prepare('SELECT COUNT(*) AS n FROM revlog').get() as { n: number }).n
+const count = (file: string, table: string): number => {
+  const db = new Database(file, { readonly: true })
+  try {
+    return (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n
+  } finally {
+    db.close()
+  }
+}
+const reviews = (d: Device): number => count(d.file, 'revlog')
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'brainspace-sync-'))
@@ -68,7 +76,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const d of devices) d.store.close()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 describe('the first sync', () => {
@@ -200,8 +208,7 @@ describe('cards', () => {
     a.service.addCard({ deckId: deckId(a, 'Biology'), front: 'RNA', back: 'messenger', tags: '' })
     await a.sync()
     await b.sync()
-    const dirty = new Database(b.file, { readonly: true }).prepare('SELECT COUNT(*) AS n FROM sync_dirty').get() as { n: number }
-    expect(dirty.n).toBe(0)
+    expect(count(b.file, 'sync_dirty')).toBe(0)
     expect(b.engine.hasWork()).toBe(false)
   })
 })
@@ -540,8 +547,7 @@ describe('the database', () => {
   it('notes nothing while sync is not set up', () => {
     const a = device('a')
     a.service.addCard({ deckId: 1, front: 'q', back: 'a', tags: '' })
-    const n = new Database(a.file, { readonly: true }).prepare('SELECT COUNT(*) AS n FROM sync_dirty').get() as { n: number }
-    expect(n.n).toBe(0)
+    expect(count(a.file, 'sync_dirty')).toBe(0)
   })
 })
 
@@ -638,6 +644,19 @@ describe('entries from other devices', () => {
     await settle(a, b)
     expect(cards(b)[0]).toMatchObject({ kind: 'learning', reps: 1 })
     expect(reviews(b)).toBe(1)
+  })
+
+  it('sets aside a deck whose uid could name a path, and does not make a document for it', async () => {
+    const [, b] = await pair()
+    const doc = new Y.Doc()
+    const deck = new Y.Map<unknown>()
+    deck.set('name', 'Evil')
+    doc.getMap('decks').set('/../../../tmp/pwn', deck)
+    await target.push('d-fine', Y.encodeStateAsUpdate(doc))
+    await settle(b)
+    expect(names(b)).not.toContain('Evil')
+    expect(b.engine.skipped()).toEqual([expect.stringMatching(/pwn/)])
+    expect([...target.docs.keys()].filter((id) => id.includes('/'))).toEqual([])
   })
 
   it('does not let progress from a clock far ahead beat later answers', async () => {

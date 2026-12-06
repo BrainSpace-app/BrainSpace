@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
@@ -71,14 +71,24 @@ describe('loading', () => {
     expect(info('fake-hooks')).toMatchObject({ name: 'Fake hooks', enabled: true, status: 'checking', hasUi: true, hasBackend: true, mcpTools: ['echo'] })
     const [source] = manager.uiSources()
     expect(source).toMatchObject({ id: 'fake-hooks', version: '1.0.0' })
-    expect(source.module).toMatch(/^\/plugin\/fake-hooks\/ui\/ui\/module\.js\?v=1\.0\.0-[0-9a-f]{8}$/)
-    expect(source.styles).toMatch(/^\/plugin\/fake-hooks\/ui\/ui\/style\.css\?v=1\.0\.0-[0-9a-f]{8}$/)
+    expect(source).toMatchObject({ module: 'ui/module.js', styles: 'ui/style.css' })
+    expect(source.revision).toMatch(/^[0-9a-f]{8}$/)
     expect(source.extends).toEqual(['page', 'study.beforeAnswer', 'study.afterAnswer', 'study.outcome', 'mcp.tool', 'import.format', 'export.format'])
     manager.reportUi('fake-hooks', true, null)
     expect(info('fake-hooks')).toMatchObject({ status: 'ok', check: { ok: true } })
     expect(info('fake-hooks').check!.steps.map((s) => s.name)).toEqual(['manifest', 'process', 'core', 'window'])
     expect(manager.notices()).toEqual([])
     expect(events.some((e) => e.name === 'plugins:changed')).toBe(true)
+  })
+
+  it('accepts the plug-in that the start check installs (scripts/smoke.mjs)', async () => {
+    cpSync(join(import.meta.dirname, '..', '..', '..', 'scripts', 'fixtures', 'smoke-plugin'), join(pluginsDir(), 'smoke-plugin'), { recursive: true })
+    await start()
+    windowLoads()
+    expect(info('smoke-plugin')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(info('smoke-plugin').check!.steps.map((s) => s.name)).toContain('window')
+    expect(manager.readUiFile('smoke-plugin', 'ui.js')).toContain('BrainSpacePlugin')
+    expect(manager.readUiFile('smoke-plugin', 'ui.css')).toContain('.smoke-plugin')
   })
 
   it('does not wait for the plug-ins when the app starts', () => {
@@ -214,6 +224,19 @@ describe('the window', () => {
     await manager.setEnabled('fake-hooks', false)
     expect(manager.uiFile('fake-hooks', 'ui/module.js')).toBeNull()
   })
+
+  it('gives the text of the window module and styles to the window, only of plug-ins that are on, and only the files the manifest names', async () => {
+    install('fake-hooks')
+    await start()
+    expect(manager.readUiFile('fake-hooks', 'ui/module.js')).toContain('BrainSpacePlugin')
+    expect(manager.readUiFile('fake-hooks', 'ui/style.css')).toContain('.fake-hooks')
+    expect(() => manager.readUiFile('fake-hooks', 'main.mjs')).toThrow('no window file')
+    expect(() => manager.readUiFile('fake-hooks', '../fake-hooks/main.mjs')).toThrow('no window file')
+    expect(() => manager.readUiFile('fake-hooks', 'ui/../main.mjs')).toThrow('no window file')
+    expect(() => manager.readUiFile('nobody', 'ui/module.js')).toThrow('no window file')
+    await manager.setEnabled('fake-hooks', false)
+    expect(() => manager.readUiFile('fake-hooks', 'ui/module.js')).toThrow('no window file')
+  })
 })
 
 describe('turning on and off', () => {
@@ -259,21 +282,21 @@ describe('turning on and off', () => {
   })
 
   describe('reloading when files change', () => {
-    const moduleOf = (id: string): string | undefined => manager.uiSources().find((s) => s.id === id)?.module
+    const revisionOf = (id: string): string | undefined => manager.uiSources().find((s) => s.id === id)?.revision
     const touch = (id: string, file: string, text: string): void => writeFileSync(join(pluginsDir(), id, file), text)
     const poll = async (times = 2): Promise<void> => {
       for (let i = 0; i < times; i++) await manager.pollChanges()
     }
 
-    it('loads a plug-in again when its files changed, and tells the window with a new address', async () => {
+    it('loads a plug-in again when its files changed, and tells the window with a new revision', async () => {
       install('ui-only')
       await start()
       windowLoads()
-      const before = moduleOf('ui-only')!
+      const before = revisionOf('ui-only')!
       touch('ui-only', 'ui/module.js', `${readFileSync(join(pluginsDir(), 'ui-only', 'ui', 'module.js'), 'utf8')}\n// changed`)
       await poll()
       windowLoads()
-      expect(moduleOf('ui-only')).not.toBe(before)
+      expect(revisionOf('ui-only')).not.toBe(before)
       expect(info('ui-only').status).toBe('ok')
     })
 
@@ -581,8 +604,8 @@ describe('what the window and the plug-ins ask of each other', () => {
   it('keeps settings apart from the code, and never shows the window those that start with an underscore', async () => {
     install('fake-hooks')
     await start()
-    manager.setPluginSetting('fake-hooks', 'language', 'de')
-    manager.setPluginSetting('fake-hooks', '_apiKey', 'secret')
+    await manager.setPluginSetting('fake-hooks', 'language', 'de')
+    await manager.setPluginSetting('fake-hooks', '_apiKey', 'secret')
     expect(manager.pluginSettings('fake-hooks')).toEqual({ language: 'de' })
     expect(JSON.parse(readFileSync(join(dataDir(), 'plugin-data', 'fake-hooks', 'settings.json'), 'utf8')) as unknown).toEqual({ language: 'de', _apiKey: 'secret' })
   })

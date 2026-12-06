@@ -49,6 +49,7 @@ import {
   PASTE_COMMAND,
   type TextFormatType
 } from 'lexical'
+import { ChevronDownIcon, TextAlignCenterIcon, TextAlignEndIcon, TextAlignJustifyIcon, TextAlignStartIcon } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { $createImageNodes, ImageNode } from '../editor/ImageNode'
 import { $createPdfRefNode, PdfRefNode } from '../editor/PdfRefNode'
@@ -70,21 +71,11 @@ const IMPORT_TAG = 'field-import'
 
 /** Paragraph alignments; text without one is centered, as on the cards. */
 const ALIGNMENTS: [align: ElementFormatType, title: string, icon: ReactNode][] = [
-  ['left', 'Align left', <AlignIcon key="l" lines={['M4 6h16', 'M4 10h10', 'M4 14h16', 'M4 18h10']} />],
-  ['center', 'Center', <AlignIcon key="c" lines={['M4 6h16', 'M7 10h10', 'M4 14h16', 'M7 18h10']} />],
-  ['right', 'Align right', <AlignIcon key="r" lines={['M4 6h16', 'M10 10h10', 'M4 14h16', 'M10 18h10']} />],
-  ['justify', 'Justify', <AlignIcon key="j" lines={['M4 6h16', 'M4 10h16', 'M4 14h16', 'M4 18h16']} />]
+  ['left', 'Align left', <TextAlignStartIcon key="l" size={15} />],
+  ['center', 'Center', <TextAlignCenterIcon key="c" size={15} />],
+  ['right', 'Align right', <TextAlignEndIcon key="r" size={15} />],
+  ['justify', 'Justify', <TextAlignJustifyIcon key="j" size={15} />]
 ]
-
-function AlignIcon({ lines }: { lines: string[] }) {
-  return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-      {lines.map((d) => (
-        <path key={d} d={d} />
-      ))}
-    </svg>
-  )
-}
 
 const escapeHtml = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -432,9 +423,7 @@ function ToolMenu({
         onClick={() => setOpen(!open)}
       >
         {label}
-        <svg className="tool-chevron" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        <ChevronDownIcon className="tool-chevron" size={9} strokeWidth={2.6} />
       </button>
       {open && (
         <div className="tool-panel" onMouseDown={(e) => e.preventDefault()}>

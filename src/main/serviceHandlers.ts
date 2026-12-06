@@ -1,4 +1,4 @@
-import type { CardInput, DeckLook, DeckOptions, GraphScope } from '../shared/api'
+import type { CardInput, DeckLook, DeckOptions, FolderOptions, GraphScope } from '../shared/api'
 import type { Variant, VariantType, TypedJudgement } from '../shared/cardTypes'
 import type { CardsChangedEvent, DecksChangedEvent } from '../shared/plugins'
 import type { Rating } from '../shared/scheduler'
@@ -116,7 +116,12 @@ export function serviceHandlers(service: Service, hooks: Hooks): Handlers {
   })
   handle('undo:change', (token: number) => service.undoChange(token))
 
-  handle('study:session', (deckId: number | number[]) => service.study(Array.isArray(deckId) ? deckId.filter((id) => typeof id === 'number') : deckId))
+  handle('study:session', (deckId: number | number[], folder?: string) =>
+    service.study(Array.isArray(deckId) ? deckId.filter((id) => typeof id === 'number') : deckId, typeof folder === 'string' ? folder : undefined)
+  )
+  handle('folders:getOptions', (path: string) => service.getFolderOptions(path))
+  handle('folders:getRooms', () => service.folderRooms())
+  handle('folders:setOptions', (path: string, options: FolderOptions) => service.setFolderOptions(path, options))
   handle('study:answer', (cardId: number, rating: Rating, takenMs: number) => answerCard(service, hooks, cardId, rating, takenMs))
   handle('study:undo', () => service.undo())
   handle('stats:get', (scope: GraphScope) => service.stats(graphScope(scope)))

@@ -80,7 +80,7 @@ it('opens the card being studied in the editor from the Edit button or the E key
   act(() => edit.click())
   await settle()
   expect(dialog()?.textContent).toContain('Edit card')
-  expect(dialog()?.textContent).toContain('essere')
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
 
   act(() => root.render(<></>))
   act(() => root.render(<Study key="again" deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
@@ -90,7 +90,7 @@ it('opens the card being studied in the editor from the Edit button or the E key
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true, cancelable: true }))
   })
   await settle()
-  expect(dialog()?.textContent).toContain('essere')
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('essere'))
 })
 
 it('bookmarks the card being studied from the button or the M key, and keeps the answer on screen', async () => {
@@ -132,4 +132,49 @@ it('bookmarks the card being studied from the button or the M key, and keeps the
   expect(setBookmarked).toHaveBeenLastCalledWith([1], false)
   expect(bookmarkButton().getAttribute('aria-pressed')).toBe('false')
   expect(host.querySelector('[aria-label="Bookmarked"]')).toBeNull()
+})
+
+it('studies a folder with its path, and says which folder holds cards back', async () => {
+  const study = vi.fn(() => Promise.resolve({ ...session, limitedBy: ['School/Bio', 'School'] }))
+  Object.assign((window as unknown as { api: object }).api, { study })
+  act(() => root.render(<Study deckId={[1, 2]} folder="School/Bio" deckName="Bio" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(study).toHaveBeenCalledWith([1, 2], 'School/Bio')
+  expect(host.querySelector('.study-header')?.textContent).toContain('Held back today by the daily limits of “Bio” and “School”')
+})
+
+it('says nothing about folder limits when none holds cards back', async () => {
+  Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve(session) })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(host.querySelector('.study-header')?.textContent).not.toContain('Held back')
+})
+
+it.each([
+  { name: 'typed answer', presentation: { type: 'typed', index: 0, question: 'Italian for: to be', answer: 'essere' } },
+  { name: 'cloze', presentation: { type: 'cloze', index: 0, text: 'Italian for to be: {{essere}}' } }
+])('lets the learner give up on a $name without typing, but not with a stray Enter', async ({ presentation }) => {
+  const answer = vi.fn(() => Promise.resolve({ leech: false, suspended: false }))
+  Object.assign((window as unknown as { api: object }).api, {
+    study: () => Promise.resolve({ ...session, item: { ...session.item!, presentation } }),
+    answer,
+    appEvent: () => Promise.resolve()
+  })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  await vi.waitFor(() => expect(host.querySelector('.flashcard input')).not.toBeNull())
+  const button = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(label))
+
+  act(() => {
+    host.querySelector('.flashcard input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })
+  expect(host.textContent).not.toContain('Not right')
+
+  act(() => button('Don’t know')?.click())
+  expect(host.textContent).toContain('Not right')
+  expect(host.textContent).toContain('essere')
+
+  act(() => button('Rate Again')!.click())
+  await settle()
+  expect(answer).toHaveBeenCalledWith(1, 1, expect.any(Number))
 })

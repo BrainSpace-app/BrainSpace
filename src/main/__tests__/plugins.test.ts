@@ -17,7 +17,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const p of processes) p.stop()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 const fake = (): InstalledPlugin => findPlugins(dir).plugins[0]

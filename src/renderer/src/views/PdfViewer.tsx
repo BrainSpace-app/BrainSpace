@@ -68,6 +68,7 @@ import { useRun } from '../hooks'
 import { useSetting } from '../settings'
 import { PDF_STUDY_PREFS, patchStudyPref, readStudyPrefs, type PdfStudyPref } from '../pdfStudyPrefs'
 import { errorMessage, type Notify } from '../util'
+import { inActivePane } from '../splitView'
 import styles from '../css/PdfViewer.module.css'
 
 type ToolMode = 'select' | 'region' | 'note'
@@ -486,6 +487,7 @@ export function PdfViewer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const act = keyActions.current
+      if (!inActivePane(hostRef.current)) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
         if (document.querySelector('.modal')) return
         e.preventDefault()

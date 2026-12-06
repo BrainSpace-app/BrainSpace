@@ -1,6 +1,7 @@
 import { Electroview, type RPCSchema } from 'electrobun/view'
 import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand, SubdeckMigrationProgress } from '../../shared/api'
 import type { PluginNotice } from '../../shared/plugins'
+import type { ImportedIntoFolder } from '../../shared/spaceFile'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../../shared/rpc'
 import { fromWire, toWire } from '../../shared/wire'
 
@@ -80,6 +81,9 @@ export const api: BrainSpaceApi = {
   convertHeic: call('media:convertHeic'),
 
   study: call('study:session'),
+  getFolderOptions: call('folders:getOptions'),
+  getFolderRooms: call('folders:getRooms'),
+  setFolderOptions: call('folders:setOptions'),
   answer: call('study:answer'),
   undo: call('study:undo'),
   stats: call('stats:get'),
@@ -129,6 +133,7 @@ export const api: BrainSpaceApi = {
   plugins: call('plugin:list'),
   pluginThemes: call('plugin:themes'),
   pluginUiSources: call('plugin:uiSources'),
+  pluginUiFile: call('plugin:uiFile'),
   pluginUiReport: call('plugin:uiReport'),
   pluginCall: call('plugin:call'),
   pluginSettings: call('plugin:settings'),
@@ -192,6 +197,15 @@ export const api: BrainSpaceApi = {
   setMenuSpaces: call('app:menuSpaces'),
   setPluginBlocks: call('app:pluginBlocks'),
   setCurrentView: call('app:currentView'),
+  exportFolder: call('notes:exportFolder'),
+  importIntoFolder: call('notes:importIntoFolder'),
+  importFileInto: async (file: Blob, name: string, into: string): Promise<ImportedIntoFolder> => {
+    const base = (await call('app:mediaBase')()) as string
+    const query = new URLSearchParams({ name, into }).toString()
+    const response = await fetch(`${base}/import-upload?${query}`, { method: 'POST', body: file })
+    if (!response.ok) throw new Error((await response.text()) || 'Could not import the file')
+    return (await response.json()) as ImportedIntoFolder
+  },
   onMenu: on<MenuCommand>('menu'),
   onDataChanged: on<void>('data:changed'),
   onExternalChange: on<ExternalChange>('mcp:changed'),

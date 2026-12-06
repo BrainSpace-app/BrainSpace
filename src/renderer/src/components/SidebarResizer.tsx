@@ -12,7 +12,8 @@ export function SidebarResizer({ side, onResize }: { side: 'left' | 'right'; onR
     frame.current = 0
     if (width.current !== null) document.documentElement.style.setProperty('--sidebar-w', `${width.current}px`)
   }
-  const clamp = (w: number): number => Math.round(Math.min(Math.max(w, SIDEBAR_MIN), SIDEBAR_MAX))
+  // the column is never wider than 36vw (--sidebar-col in styles.css), so what is stored must not be either
+  const clamp = (w: number): number => Math.round(Math.min(Math.max(w, SIDEBAR_MIN), SIDEBAR_MAX, Math.max(SIDEBAR_MIN, 0.36 * window.innerWidth)))
   return (
     <div
       className="sidebar-resizer"
