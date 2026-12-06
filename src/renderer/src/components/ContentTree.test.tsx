@@ -288,6 +288,23 @@ describe('ContentTree', () => {
     expect(onCreateSpace).toHaveBeenCalledWith('Chemistry')
   })
 
+  it('renames a space from its menu, and tells the app where it went', async () => {
+    const { onNoteMoved } = await showTree({ spaceFolders: new Set(['Neuroscience']) })
+    act(() => {
+      row('Neuroscience').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
+    })
+    act(() => {
+      ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Rename…')!.click()
+    })
+    const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
+    act(() => typeInto(input, 'Brain'))
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await settle()
+    expect(onNoteMoved).toHaveBeenCalledWith('Neuroscience', 'Brain')
+  })
+
   it('frames an open space with what is in it, and opens its page on a click', async () => {
     const onOpenFolder = vi.fn()
     await showTree({ onOpenFolder, spaceFolders: new Set(['Neuroscience']) })
