@@ -139,3 +139,18 @@ it('shows the topics of a deck, the card type settings and the FSRS fit', async 
   expect(changedTypes).toMatchObject({ enabled: ['cloze'], typeAnyCard: true })
   expect(await call('get_fsrs_status')).toHaveProperty('fitting_enabled')
 })
+
+const readOnlyHints = (files: boolean): Record<string, boolean | undefined> => {
+  const hints: Record<string, boolean | undefined> = {}
+  const registerTool = (name: string, config: { annotations?: { readOnlyHint?: boolean } }) => void (hints[name] = config.annotations?.readOnlyHint)
+  registerDataTools({ registerTool } as never, service, media, data, () => {}, { files })
+  return hints
+}
+
+it('does not call the tools that write files read-only', () => {
+  expect(readOnlyHints(true)).toMatchObject({ export_csv: false, export_deck_file: false, backup_database: false, list_tags: true })
+})
+
+it('calls export_csv read-only where it cannot write a file', () => {
+  expect(readOnlyHints(false)).toMatchObject({ export_csv: true, list_tags: true })
+})
