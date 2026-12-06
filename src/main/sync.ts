@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { MCP_SETTING } from '../shared/mcpTools'
 import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
 import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, openWithVault, readKeyPair, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VerifiedUser } from '../sync/crypto'
@@ -165,12 +166,12 @@ const mediaFiles = (media: MediaStore): SyncMedia => ({
 
 /**
  * Takes the sync out of a copy of the database: its secrets, and its state, which belongs to this installation
- * (a copy restored elsewhere must not write to the target as this device).
+ * (a copy restored elsewhere must not write to the target as this device). Takes out the MCP server's token too.
  */
 export function scrubBackup(file: string): void {
   const db = openDatabase(file, { fileMustExist: true })
   try {
-    db.prepare(`DELETE FROM settings WHERE key = ?`).run(SYNC_SETTING)
+    db.prepare(`DELETE FROM settings WHERE key IN (?, ?)`).run(SYNC_SETTING, MCP_SETTING)
     db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0, applying = 0`)
   } finally {
     db.close()

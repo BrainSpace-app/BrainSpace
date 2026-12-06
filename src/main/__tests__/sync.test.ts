@@ -506,6 +506,7 @@ describe('sync in the app', () => {
     a.service.addCard({ deckId: 1, front: 'mine', back: 'x', tags: '' })
     await a.sync.connect({ target: folder(), password: 'a long sync password' })
     expect(a.service.settings()[SYNC_SETTING]).toMatchObject({ cloud: { target: folder() }, server: null })
+    a.service.setSetting('mcp', { enabled: true, port: 3917, token: 'secret' })
 
     const [copy] = readdirSync(join(dir, 'a-backups'))
     expect(copy).toMatch(/^before-sync-.*\.db$/)
@@ -514,7 +515,7 @@ describe('sync in the app', () => {
     scrubBackup(backup)
     for (const file of [backup, join(dir, 'a-backups', copy)]) {
       const db = new Database(file, { readonly: true })
-      expect(db.prepare(`SELECT COUNT(*) AS n FROM settings WHERE key = 'sync'`).get()).toEqual({ n: 0 })
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM settings WHERE key IN ('sync', 'mcp')`).get()).toEqual({ n: 0 })
       expect(
         db.prepare(`SELECT (SELECT COUNT(*) FROM sync_docs) + (SELECT COUNT(*) FROM sync_log) + (SELECT COUNT(*) FROM sync_cursors) + (SELECT COUNT(*) FROM sync_sent) AS n`).get()
       ).toEqual({ n: 0 })
