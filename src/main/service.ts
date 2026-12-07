@@ -718,9 +718,9 @@ export class Service {
     return { total, cards: this.store.search('', deckId, n, start, true).map(record) }
   }
 
-  /** Every card of a deck and its subdecks, in creation order, for printing. */
-  printCards(deckId: number): CardRecord[] {
-    return this.store.cardsForExport(deckId).map(record)
+  /** Every card of the decks and their subdecks, in creation order, for printing. */
+  printCards(deckIds: number | readonly number[]): CardRecord[] {
+    return this.store.cardsForExport(deckIds).map(record)
   }
 
   /** The newest cards matching `query`, at most `limit`. */

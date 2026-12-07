@@ -1948,3 +1948,15 @@ describe('the card graph of a space', () => {
     expect(service.graphCards(a).map((card) => card.front)).toEqual(['essere'])
   })
 })
+
+it('prints the cards of several decks with their subdecks, in the order they were made', () => {
+  const biology = service.createDeck('Biology')
+  const cells = service.createDeck('Cells', biology.id)
+  const spanish = service.createDeck('Spanish')
+  add('mitosis', 'x', cells.id)
+  add('hola', 'x', spanish.id)
+  add('elsewhere')
+  add('organs', 'x', biology.id)
+  expect(service.printCards([biology.id, spanish.id]).map((c) => c.front)).toEqual(['mitosis', 'hola', 'organs'])
+  expect(service.printCards(spanish.id).map((c) => c.front)).toEqual(['hola'])
+})

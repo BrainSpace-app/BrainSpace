@@ -96,6 +96,7 @@ export function ContentTree({
   onDeleteDeck,
   onForgetDeck,
   onPrintDeck,
+  onPrintFolder,
   onShareDeck,
   onExportDeck,
   reload,
@@ -138,6 +139,8 @@ export function ContentTree({
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to print the cards of the decks in a folder or space. */
+  onPrintFolder?: (folder: { path: string; name: string; decks: DeckInfo[] }) => void
   onShareDeck: (deck: DeckInfo) => void
   /** Opens the dialog to save the deck as a deck file, to share it. */
   onExportDeck?: (deck: DeckInfo) => void
@@ -436,12 +439,16 @@ export function ContentTree({
       ]
     }
     const { entry } = node
+    const folderDecks = node.kind === 'folder' ? decksBelow(node.children) : []
+    const printItem: MenuItem[] =
+      onPrintFolder && folderDecks.length > 0 ? [['Print as PDF…', () => onPrintFolder({ path: entry.path, name: entry.name, decks: folderDecks })]] : []
     // a space is no longer a folder: it is opened, or deleted with what is in it
     if (isSpace(node))
       return [
         ['Open', () => onOpenFolder?.(entry.path)],
         ['Export space (.bsspace)…', () => exportFolder(entry.path, 'space')],
         ['Import into this space…', () => importInto(entry.path)],
+        ...printItem,
         ['Show in folder', () => void run(() => window.api.revealNote(entry.path))],
         ...(onUnspace ? [['Turn into a folder', () => onUnspace(entry.path)] satisfies MenuItem] : []),
         ['Delete space…', () => onDeleteSpace?.(entry.path), true]
@@ -454,6 +461,7 @@ export function ContentTree({
             ['Import PDF…', () => importPdfs(entry.path)] satisfies MenuItem,
             ['Import deck file, space or Anki package…', () => importInto(entry.path)] satisfies MenuItem,
             ['Export folder (.bsspace)…', () => exportFolder(entry.path, 'folder')] satisfies MenuItem,
+            ...printItem,
             ['New folder', () => startNote('folder', entry.path)] satisfies MenuItem
           ]
         : entry.kind === 'pdf'

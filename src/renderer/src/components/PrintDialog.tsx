@@ -16,7 +16,7 @@ import { printedVariant } from '../../../shared/cardTypes'
 import { DialogButtons, Segmented, SettingRow } from './ui'
 import '../print.css'
 
-// Printing a deck with its subdecks as a PDF: the sheet below is rendered next to the app (hidden on screen, see
+// Printing a deck with its subdecks, or the decks of a folder, as a PDF: the sheet below is rendered next to the app (hidden on screen, see
 // print.css), then saved with the app's styles as a page of its own, which the main process prints into a PDF:
 // with WebKit on macOS (native/pdf), with Edge or Chrome on Windows and Linux. No PDF library is needed.
 
@@ -71,16 +71,48 @@ const COLORS = ['#ff7a59', '#f5a700', '#22b07d', '#3a8dde', '#9b5de5', '#f15bb5'
 
 const CHEERS = ['You’ve got this! 🌟', 'Small steps, big brain 🧠', 'Learn, smile, repeat 😄', 'Future you says thanks 🎉']
 
-/** The deck and each subdeck with cards, in the sidebar's order. */
-function sectionsOf(decks: DeckInfo[], root: DeckInfo, cards: CardRecord[]) {
-  const ids = subtreeIds(decks, root.id)
-  return decks
-    .filter((d) => ids.has(d.id))
-    .map((d) => ({ deck: d, cards: cards.filter((c) => c.deckId === d.id) }))
-    .filter((s) => s.cards.length > 0)
+/** What is printed: a deck with its subdecks, or a folder (or space) with the decks in it. */
+export type Printed = { deck: DeckInfo } | { folder: { path: string; name: string; decks: DeckInfo[] } }
+
+interface Section {
+  deck: DeckInfo
+  cards: CardRecord[]
+  /** Where the deck sits below what is printed, shown above its name. */
+  under: string[]
 }
 
-type Section = ReturnType<typeof sectionsOf>[number]
+/** How the printed thing shows on the cover, in the footer and in the dialog. */
+interface Cover {
+  name: string
+  icon: string
+  parents: string[]
+  footer: string
+  seed: number
+}
+
+const coverOf = (printed: Printed): Cover => {
+  if ('deck' in printed) {
+    const { deck } = printed
+    return { name: deck.name, icon: deck.icon ?? '📚', parents: deck.path.split('::').slice(0, -1), footer: deck.path.split('::').join(' › '), seed: deck.id }
+  }
+  const { path, name } = printed.folder
+  return { name, icon: '📁', parents: path.split('/').slice(0, -1), footer: path.split('/').join(' › '), seed: path.length }
+}
+
+const rootDecks = (printed: Printed): DeckInfo[] => ('deck' in printed ? [printed.deck] : printed.folder.decks)
+
+/** Each deck below what is printed that has cards, in the sidebar's order. */
+export function sectionsOf(decks: DeckInfo[], printed: Printed, cards: CardRecord[]): Section[] {
+  return rootDecks(printed).flatMap((root) => {
+    const ids = subtreeIds(decks, root.id)
+    // a printed deck's own name is on the cover; in a folder, each deck's name is part of its subdecks' place
+    const from = 'deck' in printed ? root.depth + 1 : root.depth
+    return decks
+      .filter((d) => ids.has(d.id))
+      .map((d) => ({ deck: d, cards: cards.filter((c) => c.deckId === d.id), under: d.path.split('::').slice(from, -1) }))
+      .filter((s) => s.cards.length > 0)
+  })
+}
 
 const dataUrl = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -189,7 +221,10 @@ async function untilRendered(root: HTMLElement, onImage: (done: number, total: n
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 }
 
-export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; decks: DeckInfo[]; notify: Notify; onClose: () => void }) {
+export function PrintDialog({ printed, decks, notify, onClose }: { printed: Printed; decks: DeckInfo[]; notify: Notify; onClose: () => void }) {
+  const cover = coverOf(printed)
+  const roots = rootDecks(printed)
+  const total = roots.reduce((n, d) => n + d.total, 0)
   const [stored, setOptions] = useSetting('print', readOptions)
   const [cardTypes] = useCardTypeSettings()
   // with card types off, every card is question and answer
@@ -205,15 +240,15 @@ export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; 
   const prepare = async (): Promise<void> => {
     let started = false
     await run(async () => {
-      target.current = await window.api.printTarget(deck.name)
+      target.current = await window.api.printTarget(cover.name)
       if (!target.current) return
       setProgress({ step: 0, done: 0, total: 0 })
-      const cards = await window.api.printCards(deck.id)
-      if (cards.length === 0) return notify('This deck has no cards to print', 'error')
+      const cards = await window.api.printCards(roots.map((d) => d.id))
+      if (cards.length === 0) return notify(`This ${'deck' in printed ? 'deck' : 'folder'} has no cards to print`, 'error')
       // load the highlighter and MathJax first, so every card renders in one go
       const all = cards.map((c) => c.front + c.back).join('')
       await Promise.all([all.includes('<pre') && loadHighlighter(), /\\\(|\\\[/.test(all) && loadMath()])
-      setSheet(sectionsOf(decks, deck, cards))
+      setSheet(sectionsOf(decks, printed, cards))
       started = true
     })
     if (!started) setProgress(null)
@@ -226,8 +261,7 @@ export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; 
     void run(async () => {
       await untilRendered(sheetRef.current!, (done, total) => setProgress({ step: 1, done, total }))
       setProgress({ step: 2, done: 0, total: 0 })
-      const footer = `BrainSpace · ${deck.path.split('::').join(' › ')}`
-      const result = await window.api.printSheet(deck.name, sheetPage(sheetRef.current!, deck.name), footer, to)
+      const result = await window.api.printSheet(cover.name, sheetPage(sheetRef.current!, cover.name), `BrainSpace · ${cover.footer}`, to)
       notify(result.pdf ? 'PDF saved' : 'Study sheet opened in your browser')
       onClose()
     }).finally(() => {
@@ -246,7 +280,7 @@ export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; 
     <>
       {progress && (
         <ProgressSteps
-          title={`Printing “${deck.name}”`}
+          title={`Printing “${cover.name}”`}
           steps={steps}
           current={progress.step}
           done={progress.done}
@@ -257,14 +291,14 @@ export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; 
       {/* while printing, only the progress shows */}
       {!progress && (
         <Modal
-          title={`Print “${deck.name}”`}
+          title={`Print “${cover.name}”`}
           onClose={onClose}
           footer={<DialogButtons onCancel={onClose} onConfirm={() => void prepare()} confirmLabel="Save as PDF…" />}
         >
           <p className="muted">
-            A study sheet with {plural(deck.total, 'card')}
-            {subtreeIds(decks, deck.id).size > 1 && ', including the subdecks'}. Each card has three boxes to tick off when you
-            knew it.
+            A study sheet with {plural(total, 'card')}
+            {'deck' in printed ? subtreeIds(decks, printed.deck.id).size > 1 && ', including the subdecks' : ` from ${plural(roots.length, 'deck')} in this folder`}.
+            Each card has three boxes to tick off when you knew it.
           </p>
           <div className="design-picker" role="radiogroup" aria-label="Design">
             {DESIGNS.map((d) => (
@@ -326,26 +360,26 @@ export function PrintDialog({ deck, decks, notify, onClose }: { deck: DeckInfo; 
           </SettingRow>
         </Modal>
       )}
-      {sheet && createPortal(<PrintSheet ref={sheetRef} root={deck} sections={sheet} options={options} />, document.body)}
+      {sheet && createPortal(<PrintSheet ref={sheetRef} cover={cover} sections={sheet} options={options} />, document.body)}
     </>
   )
 }
 
 function PrintSheet({
   ref,
-  root,
+  cover,
   sections,
   options: { design, answers, colors, asked }
 }: {
   ref: Ref<HTMLDivElement>
-  root: DeckInfo
+  cover: Cover
   sections: Section[]
   options: PrintOptions
 }) {
   const total = sections.reduce((n, s) => n + s.cards.length, 0)
   const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
-  const cheer = CHEERS[root.id % CHEERS.length]
-  const parents = root.path.split('::').slice(0, -1)
+  const cheer = CHEERS[cover.seed % CHEERS.length]
+  const { parents } = cover
   let number = 0
   /** In a quiz, the type a card is printed as; null prints it as question and answer. */
   const quizOf = (card: CardRecord) => (asked === 'quiz' ? printedVariant(card.variants) : null)
@@ -356,9 +390,9 @@ function PrintSheet({
         <div className="blob one" />
         <div className="blob two" />
         <div className="blob three" />
-        <div className="cover-emoji">{root.icon ?? '📚'}</div>
+        <div className="cover-emoji">{cover.icon}</div>
         {parents.length > 0 && <p className="cover-path">{parents.join(' › ')}</p>}
-        <h1>{root.name}</h1>
+        <h1>{cover.name}</h1>
         <p className="cover-cheer">{cheer}</p>
         <div className="cover-chips">
           <span><i className="emoji">🃏</i> {plural(total, 'card')}</span>
@@ -402,7 +436,7 @@ function PrintSheet({
               <span className="topic-emoji">{s.deck.icon ?? ['🌈', '🚀', '🍀', '🎈', '🦄', '🌻'][i % 6]}</span>
               <div>
                 {/* where a deeper subdeck sits below the printed deck */}
-                {s.deck.depth > root.depth + 1 && <p>{s.deck.path.split('::').slice(root.depth + 1, -1).join(' › ')}</p>}
+                {s.under.length > 0 && <p>{s.under.join(' › ')}</p>}
                 <h2>{s.deck.name}</h2>
               </div>
               <span className="topic-count">{plural(s.cards.length, 'card')}</span>

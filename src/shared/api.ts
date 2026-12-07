@@ -461,7 +461,7 @@ export interface BrainSpaceApi {
   /** The newest matches first; `limit` defaults to 200. */
   searchCards(query: string, deckId: number | null, limit?: number): Promise<CardRecord[]>
   /** Every card of the deck and its subdecks, oldest first. */
-  printCards(deckId: number): Promise<CardRecord[]>
+  printCards(deckIds: number | readonly number[]): Promise<CardRecord[]>
   /** Store an image in the media folder. Returns the file name to use in `<img src="...">`. */
   saveImage(name: string, data: Uint8Array): Promise<string>
   /** Convert a HEIC/HEIF photo to JPEG (macOS only). */
