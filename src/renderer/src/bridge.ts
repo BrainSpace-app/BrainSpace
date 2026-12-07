@@ -251,6 +251,7 @@ export const api: BrainSpaceApi = {
   minimizeWindow: call('window:minimize'),
   toggleMaximizeWindow: call('window:toggleMaximize'),
   isWindowMaximized: call('window:isMaximized'),
+  titleBarDoubleClick: call('window:titleBarDoubleClick'),
   closeWindow: call('window:close'),
   onWindowMaximized: on<boolean>('window:maximized')
 }
