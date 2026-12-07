@@ -168,6 +168,10 @@ You can turn a deck, with its subdecks, into a study sheet to print or read on a
 **Print as PDF…** in the deck's **⋯** menu, in its right-click menu in the sidebar, or use
 **File › Print Current Deck as PDF…** ([[⌘P]]).
 
+To print every deck in a folder or space at once, right-click the folder or space in the sidebar and choose
+**Print as PDF…**. Each deck, with its subdecks, becomes a topic of the sheet; a folder without decks has no such
+entry.
+
 In the dialog you choose:
 
 - **A design:** Playful (colorful and cheerful), Clean (white, fine lines), Notebook (ruled paper,
