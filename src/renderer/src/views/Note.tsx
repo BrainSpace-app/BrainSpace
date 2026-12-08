@@ -5,7 +5,7 @@ import { MarkdownEditor } from '../components/MarkdownEditor'
 import { noteFileUrl } from '../../../shared/api'
 import { allNotes, linkedNote, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
-import { keepUnsaved, notesChanged, setOpenNote, takeUnsaved } from '../noteSession'
+import { keepUnsaved, nextSave, noteKey, notesChanged, savedNote, setOpenNote, takeUnsaved } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
@@ -53,18 +53,24 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
 
   const writing = useRef<Promise<void>>(Promise.resolve())
 
+  /** The notes folder, so typing kept after a failed save stays with this folder's note. */
+  const folder = useRef('')
+  const key = (): string => noteKey(folder.current, path)
+
   const write = async (leaving: boolean): Promise<void> => {
     const value = latest.current
     if (value === null || value === saved.current) return
+    const save = nextSave()
     try {
       await window.api.writeNote(path, value)
+      savedNote(key(), save)
       saved.current = value
       lookAtDates()
       if (latest.current === value) setSaving('saved')
     } catch (e) {
       setSaving('failed')
       if (!leaving) return notify(errorMessage(e), 'error')
-      keepUnsaved(path, value)
+      keepUnsaved(key(), value, save)
       notify(`“${noteName(path.split('/').at(-1)!)}” could not be saved: ${errorMessage(e)} Your changes come back when you open it again.`, 'error')
     }
   }
@@ -77,9 +83,10 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   }
 
   const load = async (): Promise<void> => {
-    const value = await window.api.readNote(path)
+    const [value, notesFolder] = await Promise.all([window.api.readNote(path), window.api.notesFolder().catch(() => '')])
+    folder.current = notesFolder
     saved.current = value
-    const kept = takeUnsaved(path)
+    const kept = takeUnsaved(key())
     if (kept !== null && kept !== value) {
       latest.current = kept
       setText(kept)

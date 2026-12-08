@@ -18,13 +18,32 @@ export function setOpenNote(note: OpenNote): () => void {
 export const saveOpenNote = async (): Promise<void> => void (await Promise.all([...open].map((note) => note.save())))
 export const rereadOpenNote = async (): Promise<void> => void (await Promise.all([...open].map((note) => note.reread())))
 
-/** Typing that could not be saved when its note was left (#207), shown again when the note opens. */
-const unsaved = new Map<string, string>()
-export const keepUnsaved = (path: string, text: string): void => void unsaved.set(path, text)
-export function takeUnsaved(path: string): string | null {
-  const text = unsaved.get(path) ?? null
-  unsaved.delete(path)
-  return text
+/**
+ * Typing that could not be saved when its note was left (#207), shown again when the note opens. Keyed by the notes
+ * folder and the note's path, as another notes folder can have a note of the same name. Each save has a number, so a
+ * failed save never brings back text older than one that was saved since, by this or another view of the note.
+ */
+const unsaved = new Map<string, { text: string; save: number }>()
+const lastSaved = new Map<string, number>()
+let saves = 0
+
+export const noteKey = (folder: string, path: string): string => `${folder}\n${path}`
+export const nextSave = (): number => ++saves
+
+export function savedNote(key: string, save: number): void {
+  if (save > (lastSaved.get(key) ?? 0)) lastSaved.set(key, save)
+  const kept = unsaved.get(key)
+  if (kept && kept.save < save) unsaved.delete(key)
+}
+
+export function keepUnsaved(key: string, text: string, save: number): void {
+  if (save > (lastSaved.get(key) ?? 0)) unsaved.set(key, { text, save })
+}
+
+export function takeUnsaved(key: string): string | null {
+  const kept = unsaved.get(key)
+  unsaved.delete(key)
+  return kept?.text ?? null
 }
 
 const CHANGED = 'brainspace:notes-changed'

@@ -37,6 +37,7 @@ beforeEach(() => {
     pdfList: () => Promise.resolve([]),
     noteDates: () => Promise.resolve({ created: null, modified: 0 }),
     writeNote,
+    notesFolder: () => Promise.resolve('/Notes'),
     pluginUiReport: () => Promise.resolve(),
     openExternal: () => Promise.resolve()
   } as unknown as BrainSpaceApi
@@ -120,4 +121,60 @@ it('says so when a note cannot be saved on leaving it, and shows the typing agai
   await show()
   await vi.waitFor(() => expect(onDisk).toBe('first typed'))
   expect(EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.state.doc.toString()).toBe('first typed')
+})
+
+const showNote = (notify = vi.fn()) =>
+  act(() => {
+    root.render(<Note path="A.md" name="A" notify={notify} onOpenNote={() => {}} />)
+    return Promise.resolve()
+  })
+const leave = () =>
+  act(async () => {
+    root.render(<></>)
+    await Promise.resolve()
+  })
+const editorText = (): string => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.state.doc.toString()
+
+it('brings kept typing back only to the note of the same notes folder', async () => {
+  const notify = vi.fn()
+  await showNote(notify)
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' kept' } }))
+  await leave()
+  await vi.waitFor(() => expect(notify).toHaveBeenCalled())
+
+  window.api.notesFolder = () => Promise.resolve('/Other notes')
+  await showNote()
+  expect(editorText()).toBe('first')
+  await leave()
+  expect(onDisk).toBe('first')
+
+  window.api.notesFolder = () => Promise.resolve('/Notes')
+  await showNote()
+  await vi.waitFor(() => expect(onDisk).toBe('first kept'))
+})
+
+it('does not bring back typing from a failed save once newer text was saved', async () => {
+  const notify = vi.fn()
+  await showNote(notify)
+  let fail!: () => void
+  writeNote.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = () => reject(new Error('Disk full.')))))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' old' } }))
+  await leave()
+
+  await showNote()
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' newer' } }))
+  await leave()
+  await vi.waitFor(() => expect(onDisk).toBe('first newer'))
+  await act(async () => {
+    fail()
+    await Promise.resolve()
+  })
+
+  await showNote()
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  })
+  expect(editorText()).toBe('first newer')
+  expect(onDisk).toBe('first newer')
 })

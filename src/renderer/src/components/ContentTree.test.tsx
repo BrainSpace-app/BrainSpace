@@ -74,6 +74,7 @@ beforeEach(() => {
   let nextId = 4
   const api: Partial<BrainSpaceApi> = {
     noteTree: () => Promise.resolve(tree('')),
+    notesFolder: () => Promise.resolve('/Notes'),
     noteFiles: () =>
       Promise.resolve([...otherFiles.keys()].map((path) => ({ path, name: path.split('/').at(-1)!, bytes: 10 }))),
     noteFileIcons: () => Promise.resolve({}),
