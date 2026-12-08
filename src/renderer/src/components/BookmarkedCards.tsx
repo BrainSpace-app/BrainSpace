@@ -6,6 +6,8 @@ import { plural, type Notify } from '../util'
 import { CardList } from './Cards'
 import { Input } from './shadcn/input'
 
+const NONE_BOOKMARKED = "No card is bookmarked here. Bookmark a card while you study it, or in a deck's card list, and it shows up here."
+
 /** The bookmarked cards of some decks, in the card list of a deck page: opened, stepped through, edited and unbookmarked there. */
 export function BookmarkedCards({
   decks: deckIds,
@@ -21,16 +23,14 @@ export function BookmarkedCards({
   onChanged: () => void
 }) {
   const [text, setText] = useState('')
-  const [count, setCount] = useState({ count: 0, more: false })
+  const [count, setCount] = useState<{ count: number; more: boolean } | null>(null)
   const scope = useMemo(() => deckIds, [deckIds.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
-  const empty = count.count === 0 && text === ''
   return (
     <div className={styles.panel}>
       <div className={styles.head}>
         <Input type="search" value={text} placeholder="Filter front, back or tags" aria-label="Search the bookmarked cards" onChange={(e) => setText(e.target.value)} />
-        <span className={styles.count}>{count.more ? `${count.count}+ bookmarked cards` : plural(count.count, 'bookmarked card')}</span>
+        {count && <span className={styles.count}>{count.more ? `${count.count}+ bookmarked cards` : plural(count.count, 'bookmarked card')}</span>}
       </div>
-      {empty && <p className="muted small">No card is bookmarked here. Bookmark a card while you study it, or in a deck's card list, and it shows up here.</p>}
       <CardList
         decks={allDecks}
         deckId={scope}
@@ -40,6 +40,7 @@ export function BookmarkedCards({
         onChanged={onChanged}
         onTag={setText}
         notify={notify}
+        empty={text ? undefined : NONE_BOOKMARKED}
       />
     </div>
   )

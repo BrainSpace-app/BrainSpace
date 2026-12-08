@@ -1323,10 +1323,14 @@ it('lists the bookmarked cards of the decks of the space in a module, and says s
 
   searchCards.mockImplementation(() => Promise.resolve([]))
   await withSpace(space as never)
+  // before the list has answered, it says nothing yet
+  expect(host.textContent).not.toContain('No card is bookmarked here')
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 400))
   })
   expect(host.textContent).toContain('No card is bookmarked here')
+  expect(host.textContent).toContain('0 bookmarked cards')
+  expect(host.textContent).not.toContain('No cards match')
 })
 
 it('gives a plug-in block the decks of the space and of its group, within the space', async () => {
