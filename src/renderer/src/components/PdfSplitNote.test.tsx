@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import { EditorView } from '@codemirror/view'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import { ignoreSelectionChange } from './codeMirrorTesting'
+import { notesChangedElsewhere } from '../noteSession'
 import { PdfSplitNote } from './PdfSplitNote'
 
 ignoreSelectionChange()
@@ -12,7 +14,7 @@ ignoreSelectionChange()
 
 let root: Root
 let host: HTMLElement
-let readNote: ReturnType<typeof vi.fn>
+let readNote: ReturnType<typeof vi.fn<(path: string) => Promise<string>>>
 
 beforeEach(() => {
   host = document.createElement('div')
@@ -21,6 +23,7 @@ beforeEach(() => {
   readNote = vi.fn(() => Promise.resolve('my note'))
   window.api = {
     noteTree: () => Promise.resolve([]),
+    noteBacklinks: () => Promise.resolve([]),
     pdfList: () => Promise.resolve([]),
     readNote,
     writeNote: vi.fn(() => Promise.resolve())
@@ -46,4 +49,24 @@ it('keeps the note loaded when the PDF viewer renders it again with a new callba
   await show(() => {})
   expect(readNote).toHaveBeenCalledOnce()
   expect(host.querySelector('.cm-content')).toBe(editor)
+})
+
+it('shows a change made to the note elsewhere, unless there is unsaved typing', async () => {
+  await show(() => {})
+  await vi.waitFor(() => expect(host.querySelector('.cm-content')).not.toBeNull())
+  const view = () => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  readNote.mockImplementation(() => Promise.resolve('changed by a plug-in'))
+  await act(async () => {
+    notesChangedElsewhere()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+  expect(view().state.doc.toString()).toBe('changed by a plug-in')
+
+  act(() => view().dispatch({ changes: { from: 0, insert: 'typed ' } }))
+  readNote.mockImplementation(() => Promise.resolve('changed again'))
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+  expect(view().state.doc.toString()).toBe('typed changed by a plug-in')
 })

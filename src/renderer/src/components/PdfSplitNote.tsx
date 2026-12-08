@@ -4,7 +4,7 @@ import { noteFileUrl } from '../../../shared/api'
 import { allNotes, isWithin, linkedNote, noteName, parentPath, resolveNotePath, wordCount, type NoteFile } from '../../../shared/notes'
 import { pdfName, pdfSnippetMarkdown } from '../../../shared/pdfs'
 import { safeHref } from '../markdown'
-import { notesChanged } from '../noteSession'
+import { notesChanged, setOpenNote } from '../noteSession'
 import { errorMessage, type Notify } from '../util'
 import { MarkdownEditor } from './MarkdownEditor'
 import type { PdfSnippetPayload } from './PdfReferenceDialogs'
@@ -108,8 +108,22 @@ export const PdfSplitNote = forwardRef<
         if (!live) return
         selectNote.current(null)
       })
+    // the file may change elsewhere (a plug-in, another editor): read it again unless there is unsaved typing
+    const reread = async (): Promise<void> => {
+      await writing.current
+      if (!live || latest.current !== saved.current) return
+      const value = await window.api.readNote(notePath).catch(() => null)
+      if (!live || value === null || latest.current !== saved.current) return
+      saved.current = value
+      setText(value)
+    }
+    const onFocus = (): void => void reread()
+    window.addEventListener('focus', onFocus)
+    const close = setOpenNote({ save: () => saveNow.current(notePath, true), reread })
     return () => {
       live = false
+      close()
+      window.removeEventListener('focus', onFocus)
       writing.current = saveNow.current(notePath, true)
     }
   }, [notePath])
