@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -144,6 +145,20 @@ describe('the files the annotations are stored in', () => {
     expect(stored()).toHaveLength(1)
     expect(pdfs.remove('Math').map((p) => p.annotations.length)).toEqual([2])
     expect(stored()).toEqual([])
+  })
+
+  it('keeps the annotations under the old name when the new file cannot be written', () => {
+    notes.saveFile('Math', 'Algebra.pdf', pdf)
+    const old = { ...mark, id: 'old', createdAt: 1, updatedAt: 1 }
+    const folder = join(root, '.pdf-annotations')
+    mkdirSync(folder, { recursive: true })
+    const legacy = Buffer.from('Math/Algebra.pdf').toString('base64url') + '.json'
+    writeFileSync(join(folder, legacy), JSON.stringify([old]))
+    // a folder in the new file's place makes writing it fail
+    mkdirSync(join(folder, createHash('sha256').update('Math/Algebra.pdf').digest('hex') + '.json'))
+    expect(() => pdfs.add('Math/Algebra.pdf', mark)).toThrow()
+    expect(stored()).toContain(legacy)
+    expect(stored().filter((file) => file.endsWith('.tmp'))).toEqual([])
   })
 })
 

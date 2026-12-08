@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { allNotes, isWithin, movedPath } from '../shared/notes'
 import {
@@ -83,13 +83,21 @@ export class PdfAnnotations {
 
   private save(pdfPath: string, annotations: PdfAnnotation[]): void {
     const { current, legacy } = this.metaPaths(pdfPath)
-    if (legacy) rmSync(legacy, { force: true })
     if (annotations.length === 0) {
       rmSync(current, { force: true })
-      return
+    } else {
+      // whole or not at all: the file under the old name is the only copy until the new one is there
+      mkdirSync(this.folder, { recursive: true })
+      const partial = `${current}.${randomUUID()}.tmp`
+      try {
+        writeFileSync(partial, JSON.stringify({ path: pdfPath, annotations } satisfies Stored, null, 2), 'utf8')
+        renameSync(partial, current)
+      } catch (e) {
+        rmSync(partial, { force: true })
+        throw e
+      }
     }
-    mkdirSync(this.folder, { recursive: true })
-    writeFileSync(current, JSON.stringify({ path: pdfPath, annotations } satisfies Stored, null, 2), 'utf8')
+    if (legacy) rmSync(legacy, { force: true })
   }
 
   /** The PDFs that have annotations stored. */
