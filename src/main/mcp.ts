@@ -141,9 +141,25 @@ Using them through the tools:
 export const cardGuide = (service: Service): string =>
   `${CARD_GUIDE}\n\n${cardTypesStatus(readCardTypeSettings(service.settings()[CARD_TYPE_SETTING]))}`
 
+type ToolCallback = (...args: unknown[]) => unknown
+
+/** Notes each tool call in `calls` while it runs, so stopping the server can wait for it (#203). */
+function noteCalls(server: McpServer, calls: Set<Promise<unknown>>): McpServer {
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, callback: ToolCallback) => unknown
+  const noted = (name: string, config: unknown, callback: ToolCallback) =>
+    register(name, config, (...args: unknown[]) => {
+      const call = Promise.resolve().then(() => callback(...args))
+      calls.add(call)
+      void call.catch(() => {}).finally(() => calls.delete(call))
+      return call
+    })
+  server.registerTool = noted as unknown as McpServer['registerTool']
+  return server
+}
+
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
-function buildServer(service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess): McpServer {
-  const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
+function buildServer(calls: Set<Promise<unknown>>, service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess): McpServer {
+  const server = noteCalls(new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) }), calls)
   registerTools(server, service, media, changed, { addImage })
   if (notes) registerSpaceTools(server, service, notes, changed, { readFiles: addImage })
   registerDataTools(server, service, media, data, changed, { files: addImage })
@@ -780,8 +796,12 @@ function tokenMatches(request: IncomingMessage, token: string): boolean {
 }
 
 /** An HTTP server for an MCP server on 127.0.0.1, one fresh MCP server per request (the transport runs stateless). */
-function listenMcp(port: number, token: string, build: () => McpServer): Promise<{ http: Server; port: number } | { error: string }> {
+/** The tool calls each server is still running. */
+const callsOf = new WeakMap<Server, Set<Promise<unknown>>>()
+
+function listenMcp(port: number, token: string, build: (calls: Set<Promise<unknown>>) => McpServer): Promise<{ http: Server; port: number } | { error: string }> {
   let actual = port
+  const calls = new Set<Promise<unknown>>()
   // catches its own errors, so its promise never rejects
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (!req.url?.startsWith(PATH)) return void res.writeHead(404).end()
@@ -794,7 +814,7 @@ function listenMcp(port: number, token: string, build: () => McpServer): Promise
         enableDnsRebindingProtection: true,
         allowedHosts: [`127.0.0.1:${actual}`, `localhost:${actual}`]
       })
-      const mcp = build()
+      const mcp = build(calls)
       res.on('close', () => {
         void transport.close()
         void mcp.close()
@@ -807,6 +827,7 @@ function listenMcp(port: number, token: string, build: () => McpServer): Promise
     }
   }
   const http = createServer((req, res) => void handle(req, res))
+  callsOf.set(http, calls)
   return new Promise((resolve) => {
     http.once('error', (e: NodeJS.ErrnoException) => resolve({ error: e.code === 'EADDRINUSE' ? `Port ${port} is in use by another program` : e.message }))
     http.listen(port, '127.0.0.1', () => {
@@ -821,6 +842,8 @@ async function closeMcp(server: Server): Promise<void> {
   const closed = new Promise((resolve) => server.close(resolve))
   server.closeAllConnections()
   await closed
+  // a tool call still running would reach the database after quitting has closed it
+  await Promise.allSettled([...(callsOf.get(server) ?? new Set<Promise<unknown>>())])
 }
 
 /** Starts, stops and reconfigures the MCP server; the configuration is kept in the settings table. */
@@ -861,7 +884,7 @@ export class McpController {
   async start(): Promise<void> {
     const { port, token } = this.config()
     this.error = null
-    const started = await listenMcp(port, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, true, this.notes, this.data))
+    const started = await listenMcp(port, token, (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, true, this.notes, this.data))
     if ('error' in started) this.error = started.error
     else this.server = started.http
   }
@@ -898,7 +921,7 @@ export class InternalMcp {
 
   private async start(): Promise<{ url: string; token: string } | null> {
     const token = newToken()
-    const started = await listenMcp(0, token, () => buildServer(this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data))
+    const started = await listenMcp(0, token, (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data))
     if ('error' in started) {
       console.error('The internal MCP server did not start:', started.error)
       this.started = null

@@ -477,3 +477,23 @@ it('does not start the internal server until a plug-in asks, and starts it again
   expect(second.token).not.toBe(first.token)
   await internal.stop()
 })
+
+it('stops only after the tool calls still running have finished', async () => {
+  let finish!: () => void
+  const slow: PluginTools = {
+    list: () => [{ pluginId: 'slow', pluginName: 'Slow', tool: { name: 'slow_wait', description: 'Waits.', arguments: {} } }],
+    call: () => new Promise((resolve) => (finish = () => resolve('done')))
+  }
+  const controller = new McpController(service, media, () => {}, slow, notesAccess(), dataAccess())
+  const { token } = await controller.configure({ enabled: true, port })
+  const client = await connect(token)
+  void client.callTool({ name: 'slow_wait', arguments: {} }).catch(() => {})
+  await expect.poll(() => typeof finish).toBe('function')
+  let stopped = false
+  const stopping = controller.stop().then(() => (stopped = true))
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(stopped).toBe(false)
+  finish()
+  await stopping
+  expect(stopped).toBe(true)
+})
