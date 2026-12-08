@@ -17,7 +17,9 @@ import { isSyncId } from '../shared/syncId'
 
 export const FORMAT = 'brainspace-sync'
 /** The version this BrainSpace writes; `compatible` is the oldest version that can read a target. */
-export const FORMAT_VERSION = 1
+export const FORMAT_VERSION = 2
+/** The oldest version that can read what this one writes; a reader that knows less refuses the target. */
+export const COMPATIBLE_VERSION = 2
 
 export interface WriteOptions {
   /** Replace the file when it exists; without this, writing a file that exists throws FileExists. */
@@ -32,7 +34,7 @@ export interface Files {
   /** Writes the whole file, creating its folders; a reader never finds half of it under that name. */
   write(path: string, data: Uint8Array, options?: WriteOptions): Promise<void>
   remove(path: string): Promise<void>
-  watch?(onChange: () => void): () => void
+  watch?(onEvent: (kind: string, data?: string) => void): () => void
 }
 
 /** The segments of a path below the sync target; throws for one that could lead outside it. */
@@ -59,7 +61,7 @@ export class DeviceIdTaken extends Error {
   }
 }
 
-export type BlobKind = 'update' | 'snapshot' | 'media'
+export type BlobKind = 'update' | 'snapshot' | 'media' | 'presence'
 
 /** How blobs are stored: as they are, or encrypted (crypto.ts). */
 export interface Codec {
@@ -127,8 +129,17 @@ export async function readFormat(files: Files): Promise<Format | null> {
 }
 
 export async function writeFormat(files: Files, encryption: Format['encryption']): Promise<void> {
-  const format: Format = { format: FORMAT, version: FORMAT_VERSION, compatible: 1, encryption }
+  const format: Format = { format: FORMAT, version: FORMAT_VERSION, compatible: COMPATIBLE_VERSION, encryption }
   await files.write('format.json', text.encode(JSON.stringify(format, null, 2)), { replace: true })
+}
+
+/**
+ * Rewrites the format.json of a target an older BrainSpace made. Version 2 writes author envelopes into updates,
+ * which a reader that knows only version 1 cannot read but would still advance its cursor past, so it would silently
+ * miss edits; with `compatible` raised, such a reader refuses the target when it reads format.json.
+ */
+export async function upgradeFormat(files: Files, format: Format): Promise<void> {
+  if (format.version < FORMAT_VERSION) await writeFormat(files, format.encryption)
 }
 
 const SEQ = /^(\d{12})\.yupd$/
@@ -144,6 +155,8 @@ type Cursor = Record<string, { u: number; s: number }>
 export class FileTransport implements SyncTransport {
   /** Files of the last sync that could not be read; they are tried again the next time. */
   readonly problems: string[] = []
+  /** Which documents may be written to the target; all when not set. */
+  canWrite?: (doc: string) => boolean
   /** This device's folder per document: the last number used, and which updates are there. */
   private readonly own = new Map<string, { last: number; updates: Set<number> }>()
   /** Updates this device wrote in this session: it need not read them back. */
@@ -245,7 +258,7 @@ export class FileTransport implements SyncTransport {
   }
 
   /** `state` holds everything this device has pushed: it replaces the device's updates. */
-  async snapshot(doc: string, state: Uint8Array): Promise<void> {
+  async snapshot(doc: string, state: Uint8Array): Promise<boolean> {
     const mine = await this.mine(doc)
     const dir = `docs/${doc}/${this.device}`
     const before = (await this.files.list(dir)).filter((n) => SNAPSHOT.test(n))
@@ -258,6 +271,7 @@ export class FileTransport implements SyncTransport {
       mine.updates.delete(seq)
     }
     for (const old of before) if (old !== name) await this.files.remove(`${dir}/${old}`)
+    return true
   }
 
   async hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]> {
@@ -284,7 +298,7 @@ export class FileTransport implements SyncTransport {
     }
   }
 
-  watch(onChange: () => void): () => void {
-    return this.files.watch?.(onChange) ?? (() => {})
+  watch(onEvent: (kind: string, data?: string) => void): () => void {
+    return this.files.watch?.(() => onEvent('doc')) ?? (() => {})
   }
 }

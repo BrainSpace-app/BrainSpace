@@ -91,11 +91,11 @@ images. For a full copy, see [Backing up](help:data#backing-up).
 A deck file ends in `.bsdeck`. It holds a deck with its subdecks, cards, images and options. Use it to give a
 deck to someone else, or to move it to another device.
 
-### Sharing a deck
+### Exporting a deck file
 
-Click **Share** on the deck's dashboard, choose **Share…** in the deck's right-click menu in the sidebar, or use
-**File › Share Current Deck…**. To share only some cards, select them in the deck's card list, right-click them
-and choose **Share**.
+Choose **Export deck file (.bsdeck)…** in the **⋯** menu on the deck's dashboard or in the deck's right-click menu in
+the sidebar. **Share** is for sharing a deck with people through a sync server, with every change after that: see
+[Sync and sharing](help:sync#sharing-a-deck).
 
 You can add your name, which is optional, and choose **Include my learning progress**. Click
 **Save deck file…** and choose a folder. BrainSpace saves the file there and shows it.
@@ -205,7 +205,8 @@ Two things to know:
 - **The backup does not include your images.** They are in a separate folder (see
   [Where your data is stored](help:data#where-your-data-is-stored)). Copy that `media` folder along with
   the backup.
-- **The backup contains your settings,** including the token of the MCP server, if you set it up. Keep the file somewhere private.
+- **The backup contains your settings,** but not those of sync and the MCP server, which hold secrets. Set these
+  up again after you go back to a backup.
 
 There is no restore button in the app yet. To go back to a backup:
 

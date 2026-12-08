@@ -63,12 +63,14 @@ export function ExportDeckFileDialog({
   const single = cardIds?.length
   return (
     <Modal
-      title={single ? `Share ${single === 1 ? 'card' : plural(single, 'card')}` : `Share “${deck.name}”`}
+      title={single ? `Export ${single === 1 ? 'card' : plural(single, 'card')}` : `Export “${deck.name}”`}
       onClose={onClose}
       footer={<DialogButtons onCancel={onClose} onConfirm={() => void save()} confirmLabel="Save deck file…" />}
     >
       <p className="muted">
-        {single ? 'For someone else to import into BrainSpace.' : 'Send it to someone or to another device. A newer version updates the deck and keeps what was learned.'}
+        {single
+          ? 'A deck file for someone else to import into BrainSpace.'
+          : 'A deck file to send to someone or to move to another device. A newer version of the file updates the deck and keeps what was learned.'}
       </p>
       <div className="form-grid">
         <label>

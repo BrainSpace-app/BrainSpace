@@ -23,6 +23,7 @@ import { listenForScrolling } from './wheelScroll'
 import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
 import { ExportDeckFileDialog, ImportDeckFileDialog, openDeckFile } from './components/DeckFileDialogs'
+import { ShareDialog } from './components/ShareDialog'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { SpacesPage } from './views/SpacesPage'
@@ -204,6 +205,7 @@ export function App() {
   const [printing, setPrinting] = useState<DeckInfo | null>(null)
   /** The deck whose share dialog (saving it as a deck file) is open. */
   const [sharing, setSharing] = useState<DeckInfo | null>(null)
+  const [exporting, setExporting] = useState<DeckInfo | null>(null)
   /** The deck file opened to import, while its dialog is open. */
   const [deckFile, setDeckFile] = useState<DeckFilePreview | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
@@ -369,6 +371,11 @@ export function App() {
       exportAll: () => void run(() => exportCsv(null, notify)),
       importDeckFile: () => void run(() => openDeckFile(setDeckFile, ankiImported, false, spaceImported)),
       exportDeckFile: () => {
+        const deck = current === null ? undefined : deckOf(current)
+        if (deck) setExporting(deck)
+        else notify('Open the deck to export first')
+      },
+      shareDeck: () => {
         const deck = current === null ? undefined : deckOf(current)
         if (deck) setSharing(deck)
         else notify('Open the deck to share first')
@@ -663,6 +670,7 @@ export function App() {
         onForgetDeck={askForget}
         onPrintDeck={setPrinting}
         onShareDeck={setSharing}
+        onExportDeck={setExporting}
         reload={reload}
         notify={notify}
       />
@@ -767,7 +775,7 @@ export function App() {
         onMoved={noteMoved}
         onImported={imported}
         onDeleteDeck={askDelete}
-        onShareDeck={setSharing}
+        onExportDeck={setExporting}
         onForgetAll={(list) => forgetMany(route.path, list)}
         onFavorite={(on) => favorite(route.path, on)}
       />
@@ -799,6 +807,7 @@ export function App() {
           onForgetDeck={askForget}
           onPrintDeck={setPrinting}
           onShareDeck={setSharing}
+          onExportDeck={setExporting}
           onHelp={() => openHelp('getting-started')}
           activeNote={route.page === 'note' ? route.path : null}
           activePdf={route.page === 'pdf' ? route.path : null}
@@ -903,7 +912,18 @@ export function App() {
           </Suspense>
         )}
 
-        {sharing && <ExportDeckFileDialog deck={sharing} notify={notify} onClose={() => setSharing(null)} />}
+        {sharing && (
+          <ShareDialog
+            deck={sharing}
+            notify={notify}
+            onClose={() => setSharing(null)}
+            onExport={() => {
+              setExporting(sharing)
+              setSharing(null)
+            }}
+          />
+        )}
+        {exporting && <ExportDeckFileDialog deck={exporting} notify={notify} onClose={() => setExporting(null)} />}
 
         {deckFile && (
           <ImportDeckFileDialog

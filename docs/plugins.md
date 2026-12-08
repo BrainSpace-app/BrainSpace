@@ -352,7 +352,7 @@ of `themes`).
   charts (all decks), and in the **Statistics** module of a space and below the statistics of a folder (the decks in
   it, with those of the folders inside). In a space whose statistics the user split into parts (tiles, counts,
   progress, heatmap) the blocks go with the whole **Statistics** module only. Each is in an error boundary. This
-  differs from `dashboard.block`, which is free-form, gets no data and sits where the user put it.
+  differs from `dashboard.block`, which is free-form, gets no statistics (only the ids of the decks, in a space) and sits where the user put it.
 
 ### 1.15 Sync targets
 
@@ -516,7 +516,7 @@ when the app changes; keep such use small and in one place.
 | `page` | `register.page` | `{ id, title, icon?, render({ host, params }) }`; open it with `host.openPage(id, params)` |
 | `nav` | `register.nav` | `{ id, label, icon?, pageId, params? }`: a sidebar entry that opens one of your pages |
 | `panel` | `register.panel` | `{ id, title, icon, render({ host, request, requestId, close }) }`; the top bar gets a toggle button; `host.openPanel(id, request)` opens it with a request |
-| `dashboard.block` | `register.dashboardBlock` | `{ id, title, render({ host, deck }) }` |
+| `dashboard.block` | `register.dashboardBlock` | `{ id, title, render({ host, deck, deckIds, groupDeckIds, version }) }`; a user can also add it to a group of a space, where `deckIds` are the decks of the space and `groupDeckIds` those of the group (both null elsewhere, `deck` null in a space); `version` goes up each time the app reloads its data, such as after studying |
 | `deck.action` | `register.deckAction` | `{ id, label, icon?, title?, visible?(deck), disabled?(deck), onClick(deck, host) }` (`deck` is null on "All decks") |
 | `deck.menu` | `register.deckMenu` | `{ id, label, visible?(deck), onClick(deck, host) }` |
 | `card.menu` | `register.cardMenu` | `{ id, label, onClick(card, host) }` |
@@ -564,7 +564,8 @@ checks):
    negative number of days, makes the whole answer skipped.
 5. The due date is set, and the card suspended if asked. A suspension by a plug-in does not send `cards.changed`.
 6. `study.afterAnswer` is told the final `rating`, the `due` after step 5 and, when `study.rating` changed it,
-   `originalRating`. Its `suspended` tells whether the app's own leech rule suspended the card, not whether a plug-in did.
+   `originalRating`. Its `suspended` tells whether the card was suspended, by the app's own leech rule or by a plug-in
+   in step 5.
 
 A plug-in that fails, is too slow (about 2 seconds) or answers with something the app cannot use earns a strike; its answer is left out and the others carry on. Undo takes back
 the answer (with the rating that was recorded) and the due date, but not a suspension by a plug-in: the card stays

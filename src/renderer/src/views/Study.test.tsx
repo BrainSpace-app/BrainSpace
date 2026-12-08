@@ -29,7 +29,11 @@ beforeEach(() => {
     setSetting: () => Promise.resolve(),
     mediaBase: () => Promise.resolve('http://127.0.0.1:1/t'),
     pluginInfo: () => Promise.resolve([]),
-    onPluginsChanged: () => () => {}
+    onPluginsChanged: () => () => {},
+    onSyncPresence: () => () => {},
+    syncPresence: () => Promise.resolve(),
+    syncCardVersions: () => Promise.resolve([]),
+    syncCardConflict: () => Promise.resolve(null)
   }
   host = document.createElement('div')
   document.body.append(host)
@@ -148,4 +152,33 @@ it('says nothing about folder limits when none holds cards back', async () => {
   act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
   await settle()
   expect(host.querySelector('.study-header')?.textContent).not.toContain('Held back')
+})
+
+it.each([
+  { name: 'typed answer', presentation: { type: 'typed', index: 0, question: 'Italian for: to be', answer: 'essere' } },
+  { name: 'cloze', presentation: { type: 'cloze', index: 0, text: 'Italian for to be: {{essere}}' } }
+])('lets the learner give up on a $name without typing, but not with a stray Enter', async ({ presentation }) => {
+  const answer = vi.fn(() => Promise.resolve({ leech: false, suspended: false }))
+  Object.assign((window as unknown as { api: object }).api, {
+    study: () => Promise.resolve({ ...session, item: { ...session.item!, presentation } }),
+    answer,
+    appEvent: () => Promise.resolve()
+  })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  await vi.waitFor(() => expect(host.querySelector('.flashcard input')).not.toBeNull())
+  const button = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(label))
+
+  act(() => {
+    host.querySelector('.flashcard input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })
+  expect(host.textContent).not.toContain('Not right')
+
+  act(() => button('Don’t know')?.click())
+  expect(host.textContent).toContain('Not right')
+  expect(host.textContent).toContain('essere')
+
+  act(() => button('Rate Again')!.click())
+  await settle()
+  expect(answer).toHaveBeenCalledWith(1, 1, expect.any(Number))
 })

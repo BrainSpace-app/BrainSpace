@@ -74,7 +74,7 @@ import styles from '../css/SpaceView.module.css'
 import { CardContent as CardHtml } from './CardContent'
 import { DashboardBlock, type Block } from './DashboardSection'
 import { DeckTile } from './DeckTiles'
-import { FieldInput } from './FieldInput'
+import { FieldInput } from './FieldInput.lazy'
 import { fitRows } from './rowSpan'
 import { FolderStats, StatBar, StatCounts, StatTiles } from './FolderStats'
 import { Heatmap } from './Heatmap'
@@ -267,7 +267,7 @@ export function SpaceView({
   onGraph = () => {},
   onCardsChanged = () => {},
   onDeleteDeck = () => {},
-  onShareDeck = () => {},
+  onExportDeck = () => {},
   onMoved = () => {},
   onImported = () => {},
   onOpenDeck,
@@ -313,7 +313,7 @@ export function SpaceView({
   /** Asks to delete a deck, with its cards. */
   onDeleteDeck?: (deck: DeckInfo) => void
   /** Saves a deck as a deck file, to take it out of the app. */
-  onShareDeck?: (deck: DeckInfo) => void
+  onExportDeck?: (deck: DeckInfo) => void
   /** A note, file or folder got a new path. */
   onMoved?: (from: string, to: string | null) => void
   /** A file imported into this space's folder, or one inside it, made this: the app says it and offers the undo. */
@@ -1000,7 +1000,7 @@ export function SpaceView({
           ? [
               ['Open', () => onOpenDeck(deck.id)],
               ['Study', () => onStudy(deck.id)],
-              ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
+              ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
               ['Remove from the space', () => removeModule(m.id)],
               ['Delete deck…', () => onDeleteDeck(deck), true]
             ]
@@ -1050,7 +1050,7 @@ export function SpaceView({
                             ? [
                                 ['Open', () => onOpenDeck(n.deck.id)],
                                 ['Study', () => onStudy(n.deck.id)],
-                                ['Export deck file (.bsdeck)…', () => onShareDeck(n.deck)],
+                                ['Export deck file (.bsdeck)…', () => onExportDeck(n.deck)],
                                 ['Delete deck…', () => onDeleteDeck(n.deck), true]
                               ]
                             : folderMenu(n.entry.path)
@@ -1247,7 +1247,7 @@ export function SpaceView({
               context.show(e, [
                 ['Open', () => onOpenDeck(deck.id)],
                 ['Study', () => onStudy(deck.id)],
-                ['Export deck file (.bsdeck)…', () => onShareDeck(deck)],
+                ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
                 ['Remove from the space', () => removeModule(m.id)],
                 ['Delete deck…', () => onDeleteDeck(deck), true]
               ])
@@ -1407,7 +1407,14 @@ export function SpaceView({
         return <Heatmap deckId={allDecks.map((d) => d.id)} version={version} notify={notify} />
       case 'plugin':
         return pluginBlocks.some((b) => b.pluginId === m.pluginId && b.id === m.blockId) ? (
-          <PluginBlock pluginId={m.pluginId} blockId={m.blockId} deck={null} />
+          <PluginBlock
+            pluginId={m.pluginId}
+            blockId={m.blockId}
+            deck={null}
+            version={version}
+            deckIds={allDecks.map((d) => d.id)}
+            groupDeckIds={decksOfGroup(group, nodes, allDecks).map((d) => d.id)}
+          />
         ) : (
           <p className="muted small">Its plug-in is off. The block comes back when it is on.</p>
         )

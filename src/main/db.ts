@@ -1,3 +1,5 @@
+import { existsSync, realpathSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
@@ -208,6 +210,9 @@ export interface CardSnapshot {
   bookmarked: number
 }
 /** A random UUID (version 4) made by SQLite, for rows that are inserted without a uid. */
+/** The one sync target of databases from before there could be two. */
+export const LEGACY_SYNC_TARGET = 'legacy'
+
 const SQL_UUID = `(lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' ||
   substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))))`
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
@@ -215,10 +220,18 @@ const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 /** Deck names in the order of the sidebar: case-blind, numbers as numbers. One collator: `localeCompare` makes a new one on every call. */
 export const byDeckName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
+/** The path a file has once symlinks are followed, also when it does not exist yet. */
+const canonical = (file: string): string => {
+  const path = resolve(file)
+  if (existsSync(path)) return realpathSync.native(path)
+  const dir = dirname(path)
+  return existsSync(dir) ? join(realpathSync.native(dir), path.slice(dir.length + 1)) : path
+}
+
 export class Store {
   private readonly db: SqliteDatabase
 
-  constructor(file: string) {
+  constructor(private readonly file: string) {
     this.db = openDatabase(file)
     this.db.pragma('journal_mode = WAL')
     // with WAL, NORMAL waits for the disk at checkpoints, not at every commit (an answer): a crash can lose the last
@@ -541,8 +554,11 @@ export class Store {
    * Sync (see src/sync/): every deck, card and review has a uid, the id it has on every device. While sync is set up
    * (`tracking`), triggers note each changed row in `sync_dirty`, whatever wrote it (the window, an import, MCP, the
    * assistant); while the sync itself writes what other devices changed (`applying`), they note nothing.
-   * `sync_docs` and `sync_log` hold the Yjs documents: a state, and the updates since, of which the `pending` ones
-   * have not reached the sync target yet.
+   * `sync_docs` and `sync_log` hold the Yjs documents: a state, and the updates since. There can be several sync
+   * targets at once (cloud storage and a sync server): `sync_cursors` holds how far each has been read, `sync_sent`
+   * up to which log entry each has got a document. An update that came from a target (`source`) is not sent back to
+   * it, but goes to the others. A target without a `sync_sent` row for a document gets the whole document.
+   * `sync_unsent` holds the cards changed here that no target has yet, to notice another author's offline change.
    */
   private migrateSync(missing: (table: string, column: string) => boolean): void {
     this.db.transaction(() => {
@@ -590,16 +606,33 @@ export class Store {
         ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sync_docs (
           doc_id TEXT PRIMARY KEY,
-          state  BLOB NOT NULL,
-          cursor TEXT          -- how far the sync target has been read
+          state  BLOB NOT NULL
         );
         CREATE TABLE IF NOT EXISTS sync_log (
           id      INTEGER PRIMARY KEY AUTOINCREMENT,
           doc_id  TEXT    NOT NULL,
           data    BLOB    NOT NULL,
-          pending INTEGER NOT NULL DEFAULT 0
+          source  TEXT             -- the target it came from, NULL when it was made here
         );
         CREATE INDEX IF NOT EXISTS sync_log_doc ON sync_log (doc_id, id);
+        CREATE TABLE IF NOT EXISTS sync_cursors (
+          target TEXT NOT NULL,
+          doc_id TEXT NOT NULL,
+          cursor TEXT,
+          PRIMARY KEY (target, doc_id)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_sent (
+          target  TEXT    NOT NULL,
+          doc_id  TEXT    NOT NULL,
+          last_id INTEGER NOT NULL,
+          PRIMARY KEY (target, doc_id)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_unsent (
+          doc_id   TEXT NOT NULL,
+          card_uid TEXT NOT NULL,
+          log_id   INTEGER NOT NULL DEFAULT 0, -- the log entry the change went into, so a send that predates it keeps the mark
+          PRIMARY KEY (doc_id, card_uid)
+        ) WITHOUT ROWID;
         ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
         ${triggers('cards', [
           ['card', 'deck_id, front, back, tags, variants, created_at'],
@@ -607,6 +640,23 @@ export class Store {
         ])}
         ${triggers('revlog', [['review', 'card_id, rating, reviewed_at, state_before, state_after, due']])}
       `)
+      // the unsent mark got the log entry it belongs to, to keep it when a send covers only earlier entries
+      if (missing('sync_unsent', 'log_id')) this.db.exec(`ALTER TABLE sync_unsent ADD COLUMN log_id INTEGER NOT NULL DEFAULT 0;`)
+      // From when there was one target only, with its cursor and a `pending` mark in these tables: it becomes the
+      // target LEGACY_SYNC_TARGET, which the app then names (main/sync.ts).
+      if (missing('sync_log', 'source')) {
+        this.db.exec(`
+          ALTER TABLE sync_log ADD COLUMN source TEXT;
+          UPDATE sync_log SET source = '${LEGACY_SYNC_TARGET}' WHERE pending = 0;
+          INSERT INTO sync_cursors (target, doc_id, cursor) SELECT '${LEGACY_SYNC_TARGET}', doc_id, cursor FROM sync_docs;
+          INSERT INTO sync_sent (target, doc_id, last_id)
+            SELECT '${LEGACY_SYNC_TARGET}', d.doc_id,
+              IFNULL((SELECT MIN(l.id) - 1 FROM sync_log l WHERE l.doc_id = d.doc_id AND l.pending = 1), (SELECT IFNULL(MAX(id), 0) FROM sync_log))
+            FROM sync_docs d;
+          ALTER TABLE sync_log DROP COLUMN pending;
+          ALTER TABLE sync_docs DROP COLUMN cursor;
+        `)
+      }
     })()
   }
 
@@ -818,6 +868,24 @@ export class Store {
   getCard(id: number): StoredCard | null {
     const row = this.db.prepare(`${CARD_SELECT} WHERE c.id = ?`).get(id) as CardRow | undefined
     return row ? toCard(row) : null
+  }
+
+  /** The uid a card has on every device, by its id here. */
+  cardUid(id: number): string | null {
+    const row = this.db.prepare('SELECT uid FROM cards WHERE id = ?').get(id) as { uid: string | null } | undefined
+    return row?.uid ?? null
+  }
+
+  /** The id a card has here, by the uid it has on every device; null when there is none. */
+  cardIdByUid(uid: string): number | null {
+    const row = this.db.prepare('SELECT id FROM cards WHERE uid = ?').get(uid) as { id: number } | undefined
+    return row?.id ?? null
+  }
+
+  /** The id a deck has here, by the uid it has on every device; null when there is none. */
+  deckIdByUid(uid: string): number | null {
+    const row = this.db.prepare('SELECT id FROM decks WHERE uid = ?').get(uid) as { id: number } | undefined
+    return row?.id ?? null
   }
 
   /**
@@ -1653,6 +1721,8 @@ export class Store {
   }
 
   backup(file: string): Promise<void> {
+    // a backup first removes its target, which must not be the database itself
+    if (canonical(file) === canonical(this.file)) return Promise.reject(new Error('A backup cannot replace the database it copies'))
     return this.db.backup(file)
   }
 

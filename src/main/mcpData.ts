@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { CardTypeSettings } from '../shared/cardTypes'
 import type { ExternalChange, ImportResult } from '../shared/api'
 import type { PluginInfo } from '../shared/plugins'
-import type { SyncStatus } from '../shared/sync'
+import type { SyncPlaceStatus, SyncStatus } from '../shared/sync'
 import { CARD_TYPE_SETTING, VARIANT_TYPES, cardTypesStatus, readCardTypeSettings } from '../shared/cardTypes'
 import { EXTENSION, readDeckFile, writeDeckFile } from './deckFile'
 import type { MediaStore } from './media'
@@ -56,6 +56,7 @@ export function registerDataTools(
   { files }: { files: boolean }
 ): void {
   const read = { readOnlyHint: true }
+  const writesFile = { readOnlyHint: false }
   const deckId = z.number().int().describe('A deck id, from list_decks')
 
   server.registerTool(
@@ -63,7 +64,7 @@ export function registerDataTools(
     {
       description: `The cards of a deck (with its subdecks), or of all decks, as CSV text: front, back, tags, deck, and the card types when there are some. Longer than ${MAX_CSV_CHARS} characters, it is cut: give a path (an .csv file on this computer, not for plug-ins' assistants) to write all of it there.`,
       inputSchema: { deck_id: deckId.optional().describe('Leave out for all decks'), path: z.string().optional(), overwrite: z.boolean().optional() },
-      annotations: read
+      annotations: files ? writesFile : read
     },
     ({ deck_id, path, overwrite }) => {
       const { text: csv, count } = service.exportText(deck_id ?? null)
@@ -96,7 +97,7 @@ export function registerDataTools(
       {
         description: 'Save a deck (with its subdecks, images and, if you like, progress) as a deck file (.bsdeck) at a path on this computer, to share it.',
         inputSchema: { deck_id: deckId, path: z.string().describe('An absolute path ending in .bsdeck'), progress: z.boolean().optional().describe('Include scheduling, history and suspension; default false'), overwrite: z.boolean().optional() },
-        annotations: read
+        annotations: writesFile
       },
       async ({ deck_id, path, progress, overwrite }) => {
         const target = outFile(path, EXTENSION, overwrite)
@@ -138,7 +139,7 @@ export function registerDataTools(
       {
         description: 'Save a copy of the whole database (cards, history, settings; without the sync\'s secrets) as a .db file at a path on this computer.',
         inputSchema: { path: z.string().describe('An absolute path ending in .db'), overwrite: z.boolean().optional() },
-        annotations: read
+        annotations: writesFile
       },
       async ({ path, overwrite }) => {
         const target = outFile(path, 'db', overwrite)
@@ -270,14 +271,14 @@ export function registerDataTools(
   )
 
   // sync and plug-ins
-  const syncState = (s: SyncStatus) => ({
+  const placeState = (s: SyncPlaceStatus) => ({
     state: s.state,
     target: s.target &&
       (s.target.kind === 'folder'
         ? { kind: 'folder', path: s.target.path }
-        : s.target.kind === 'webdav'
-          ? { kind: 'webdav', url: s.target.url, user: s.target.user }
-          : { kind: 'plugin', plugin: s.target.pluginId, label: s.target.label }),
+        : s.target.kind === 'plugin'
+          ? { kind: 'plugin', plugin: s.target.pluginId, label: s.target.label }
+          : { kind: s.target.kind, url: s.target.url, user: s.target.user }),
     encrypted: s.encrypted,
     last_sync: s.lastSync === null ? null : new Date(s.lastSync).toISOString(),
     changes_waiting: s.pending,
@@ -287,10 +288,16 @@ export function registerDataTools(
     // after a start on a device without a keychain, the password has to be entered in the app
     needs_password_in_the_app: s.locked
   })
+  const syncState = (s: SyncStatus) => ({ cloud: placeState(s.cloud), server: placeState(s.server) })
+  const syncError = (s: SyncStatus): string | null => s.cloud.error ?? s.server.error
 
   server.registerTool(
     'get_sync_status',
-    { description: 'Whether syncing across devices is set up (a folder or a WebDAV server), its state, when it last worked, whether changes wait, and its last error. Passwords are never shown.', annotations: read },
+    {
+      description:
+        'Whether syncing across devices is set up, for cloud storage (a folder, a WebDAV server or a plug-in\'s storage) and for a BrainSpace sync server: for each its state, when it last worked, whether changes wait, and its last error. Passwords are never shown.',
+      annotations: read
+    },
     () => text(data ? syncState(data.sync.status()) : { state: 'unknown' })
   )
 
@@ -325,7 +332,8 @@ export function registerDataTools(
       { description: 'Sync now, as the Sync now button in Settings does, and say how it went. Needs sync to be set up and unlocked.', annotations: { idempotentHint: true } },
       async () => {
         const status = await data.sync.now()
-        changed({ summary: status.error ? `Sync failed: ${status.error}` : 'Synced' })
+        const error = syncError(status)
+        changed({ summary: error ? `Sync failed: ${error}` : 'Synced' })
         return text(syncState(status))
       }
     )

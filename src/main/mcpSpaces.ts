@@ -96,7 +96,7 @@ export function registerSpaceTools(
   }
   /** What a change of spaces puts back when it is undone: the spaces and the favorites as they are now. */
   const undoPoint = (): number => service.rememberSettings([SPACES, FAVORITES])
-  const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): unknown => {
+  const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): ReturnType<typeof describeSpace> => {
     const next = change(spaceAt(path))
     saveSpaces({ ...spaces(), [path]: next })
     changed({ summary, undoToken })
@@ -105,6 +105,12 @@ export function registerSpaceTools(
   const tree = () => contentTree(service.decks(), access.notes().tree())
   const folderExists = (path: string): boolean => path !== '' && findFolderNode(tree(), path) !== undefined
   const onDisk = (path: string): boolean => existsSync(access.notes().absolute(path))
+  /** A note, file or folder that exists, also when a note's path is given without ".md". */
+  const existing = (path: string): string => {
+    if (onDisk(path)) return path
+    if (onDisk(`${path}.md`)) return `${path}.md`
+    throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
+  }
 
   const nameOf = (m: SpaceModule): string => {
     if (m.kind === 'deck') return service.decks().find((d) => d.id === m.deckId)?.path ?? `deck ${m.deckId}`
@@ -143,9 +149,11 @@ export function registerSpaceTools(
         if (!folderExists(input.path)) throw new Error(`There is no folder "${input.path}"`)
         return { kind: 'folder', path: input.path }
       case 'note':
-      case 'file':
-        if (!onDisk(input.path) || !statSync(access.notes().absolute(input.path)).isFile()) throw new Error(`There is no ${input.kind} "${input.path}"`)
-        return { kind: input.kind, path: input.path }
+      case 'file': {
+        const path = input.kind === 'note' ? existing(input.path) : input.path
+        if (!onDisk(path) || !statSync(access.notes().absolute(path)).isFile()) throw new Error(`There is no ${input.kind} "${input.path}"`)
+        return { kind: input.kind, path }
+      }
       case 'text':
         return { kind: 'text', html: input.html }
       case 'image':
@@ -264,18 +272,20 @@ export function registerSpaceTools(
   server.registerTool(
     'add_space_group',
     {
-      description: 'Add a group (a heading that folds, with modules below) to a space, at the end or before another group.',
+      description: 'Add a group (a heading that folds, with modules below) to a space, at the end or before another group. Returns the new group_id and the space.',
       inputSchema: { path, title: z.string(), before_group_id: group.optional() }
     },
-    ({ path: p, title, before_group_id }) =>
-      text(
-        edit(p, `Added the group "${title}" to "${p}"`, (s) => {
-          const made = newGroup(title)
+    ({ path: p, title, before_group_id }) => {
+      const made = newGroup(title)
+      return text({
+        group_id: made.id,
+        ...edit(p, `Added the group "${title}" to "${p}"`, (s) => {
           const at = before_group_id ? s.groups.findIndex((g) => g.id === before_group_id) : -1
           if (before_group_id && at < 0) throw new Error(`There is no group ${before_group_id}`)
           return { ...s, groups: at < 0 ? [...s.groups, made] : [...s.groups.slice(0, at), made, ...s.groups.slice(at)] }
         })
-      )
+      })
+    }
   )
 
   server.registerTool(
@@ -319,7 +329,7 @@ export function registerSpaceTools(
     'add_space_module',
     {
       description:
-        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module.',
+        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module. Returns the new module_id and the space.',
       inputSchema: {
         path,
         module: moduleKind,
@@ -329,10 +339,11 @@ export function registerSpaceTools(
         width: z.number().int().min(1).max(4).optional().describe('How many of the 4 columns it spans')
       }
     },
-    ({ path: p, module, group_id, group_title, before_module_id, width }) =>
-      text(
-        edit(p, `Added a module to "${p}"`, (s) => {
-          const made: SpaceModule = { ...newModule(toKind(module)), ...(width && { w: width }) }
+    ({ path: p, module, group_id, group_title, before_module_id, width }) => {
+      const made: SpaceModule = { ...newModule(toKind(module)), ...(width && { w: width }) }
+      return text({
+        module_id: made.id,
+        ...edit(p, `Added a module to "${p}"`, (s) => {
           let groups = s.groups
           let into = group_id ?? groups[0]?.id
           if (group_title !== undefined || !into) {
@@ -350,7 +361,8 @@ export function registerSpaceTools(
             })
           }
         })
-      )
+      })
+    }
   )
 
   server.registerTool(
@@ -436,7 +448,7 @@ export function registerSpaceTools(
     service.setSetting(FAVORITES, moved)
   }
   const folderPath = z.string().describe('A folder of the notes folder; "" is its top level')
-  const notePath = z.string().min(1).describe('The path of a note or folder, e.g. "Semester 1/Intro"')
+  const notePath = z.string().min(1).describe('The path of a note or folder, e.g. "Semester 1/Intro" or "Semester 1/Intro.md"')
 
   server.registerTool(
     'list_notes',
@@ -470,14 +482,17 @@ export function registerSpaceTools(
     }
   )
 
-  server.registerTool('read_note', { description: "A note's text (Markdown).", inputSchema: { path: notePath }, annotations: read.annotations }, ({ path: p }) =>
-    text({ path: p, text: access.notes().read(p) })
+  server.registerTool('read_note', { description: "A note's text (Markdown).", inputSchema: { path: notePath }, annotations: read.annotations }, ({ path: given }) => {
+    const p = existing(given)
+    return text({ path: p, text: access.notes().read(p) })
+  }
   )
 
   server.registerTool(
     'write_note',
     { description: "Replace a note's text (Markdown). Read it first with read_note to keep what is there.", inputSchema: { path: notePath, text: z.string() }, annotations: { idempotentHint: true } },
-    ({ path: p, text: body }) => {
+    ({ path: given, text: body }) => {
+      const p = existing(given)
       access.notes().write(p, body)
       changed({ summary: `Changed the note "${p}"` })
       return text({ path: p, written: true })
@@ -575,7 +590,8 @@ export function registerSpaceTools(
   server.registerTool(
     'rename_item',
     { description: 'Rename a note or folder. Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, name: z.string().min(1) } },
-    ({ path: p, name }) => {
+    ({ path: given, name }) => {
+      const p = existing(given)
       const to = access.notes().rename(p, name)
       relocate(p, to)
       changed({ summary: `Renamed "${p}" to "${to}"` })
@@ -586,7 +602,8 @@ export function registerSpaceTools(
   server.registerTool(
     'move_item',
     { description: 'Move a note or folder into another folder ("" for the top level). Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, folder: folderPath } },
-    ({ path: p, folder }) => {
+    ({ path: given, folder }) => {
+      const p = existing(given)
       const to = access.notes().move(p, folder)
       relocate(p, to)
       changed({ summary: `Moved "${p}" to "${to}"` })
@@ -601,7 +618,8 @@ export function registerSpaceTools(
       inputSchema: { path: notePath },
       annotations: { destructiveHint: true }
     },
-    ({ path: p }) => {
+    ({ path: given }) => {
+      const p = existing(given)
       if (!access.trash(access.notes().absolute(p))) throw new Error('Could not move it to the Trash')
       relocate(p, null)
       changed({ summary: `Moved "${p}" to the Trash` })

@@ -80,6 +80,9 @@ export const MCP_TOOLS = [
   { name: 'create_deck_in_folder', description: 'Create a deck and file it in a folder.' }
 ] as const
 
+/** The settings key of the MCP server's configuration, its token included. */
+export const MCP_SETTING = 'mcp'
+
 export type McpToolName = (typeof MCP_TOOLS)[number]['name']
 
 export interface McpConfig {
