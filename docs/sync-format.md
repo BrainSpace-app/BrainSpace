@@ -131,10 +131,15 @@ file is recognised. Images are stored as they are, under the SHA-256 of their co
   `media`, and `presence` on a server). A blob moved to another document or kind does not decrypt.
 - **Updates and snapshots in a device's folder** (format 3): `BSE2` in place of `BSE1`, with
   `<kind>|<doc>|<device>/<file>` as additional data, `<file>` being the blob's file name (`000000000007.yupd`,
-  `snapshot-000000000050.ysnap`). Copied to another name, it does not decrypt. `BSE1` blobs a device wrote before
-  format 3 are still read, but only until a `BSE2` blob of that device was read: after it, an old blob can only be a
-  copy. A device counts its own files from the newest `BSE2` file that opens where it is, so a copy under a huge
-  number does not use up its numbers. A reader takes the newest snapshot that opens.
+  `snapshot-000000000050.ysnap`). Copied to another name, it does not decrypt. Once a device writes `BSE2` blobs, a
+  `BSE1` blob of it can only be a copy, so `BSE1` blobs a device wrote before format 3 are read only where nothing
+  shows that the device has moved on:
+  - A reader takes the device's newest snapshot that opens, and a `BSE2` snapshot over any `BSE1` one. A `BSE1`
+    snapshot is not taken when the newest update below its number is `BSE2`.
+  - A reader does not read `BSE1` updates of a device after it has read a `BSE2` blob of that device.
+  - A device counts its own files from the newest `BSE2` file that opens where it is. Without one, it counts from the
+    newest `BSE1` file; a `BSE2` file that does not open never counts. So a copy under a huge number does not use up
+    its numbers, and a copy in the place of a file it writes next is written over.
 - **Image names**: HMAC-SHA-256 of the content's SHA-256 (hex text) under the document key, in hex.
 
 Not hidden from whoever can read the target: the number of documents (top-level decks) and devices, the sizes of
@@ -145,8 +150,9 @@ Not protected:
 - `format.json` is not authenticated. A device that joins a target which says `none` asks the user to agree to
   syncing without encryption; devices already connected keep their keys.
 - Completeness and freshness. Blobs in a device's folder are bound to their place since format 3, but nothing
-  records how many files there should be. Until a device has written its first `BSE2` blob, copies of its older
-  `BSE1` blobs can still be put under other numbers. Whoever can change the files cannot read or alter an update, but
+  records how many files there should be. Until a device has written its first `BSE2` blob, and for a `BSE1` snapshot
+  of a device whose folder holds no `BSE2` snapshot and no `BSE2` update below it, copies of its older `BSE1` blobs
+  can still be put under other numbers. Whoever can change the files cannot read or alter an update, but
   can hold back the newest files or put back an older snapshot, and no device notices. A signed list of the last
   number per device would close this; no format version has one.
 - Unencrypted targets: anyone who can write to the target can add or change decks, cards and progress.

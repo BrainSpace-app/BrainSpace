@@ -150,6 +150,7 @@ const SNAPSHOT = /^snapshot-(\d{12})\.ysnap$/
 const pad = (seq: number): string => String(seq).padStart(12, '0')
 /** Where a blob of a device's folder is: `<device>/<file>`, the document being bound separately. */
 const placeOf = (dir: string, name: string): string => `${dir.split('/').at(-1)}/${name}`
+const kindOf = (name: string): BlobKind => (SEQ.test(name) ? 'update' : 'snapshot')
 /** A device's folder holds this many updates before they are replaced by a snapshot. */
 const SNAPSHOT_AFTER = 50
 const RESERVED = new Set(['keys', 'media'])
@@ -189,17 +190,12 @@ export class FileTransport implements SyncTransport {
       const names = await this.files.list(dir)
       const seen = (at[device] ??= { u: 0, s: 0 })
       const written = device === this.device ? this.written.get(doc) : undefined
-      // newest first: one that does not open may be a copy under a higher number, and an older one still holds all
-      const snapshots = names.map((n) => Number(SNAPSHOT.exec(n)?.[1] ?? 0)).filter((n) => n > seen.s).sort((a, b) => b - a)
-      for (const snapshot of snapshots) {
-        if (written?.has(snapshot) && seen.u >= snapshot) break
-        const data = await this.open(doc, 'snapshot', dir, `snapshot-${pad(snapshot)}.ysnap`, seen)
-        if (!data) continue
-        updates.push(data)
-        sources.push(`${dir}/snapshot-${pad(snapshot)}.ysnap`)
-        seen.s = snapshot
-        seen.u = Math.max(seen.u, snapshot)
-        break
+      const snapshot = await this.newestSnapshot(doc, dir, names, seen, written)
+      if (snapshot) {
+        updates.push(snapshot.data)
+        sources.push(`${dir}/snapshot-${pad(snapshot.seq)}.ysnap`)
+        seen.s = snapshot.seq
+        seen.u = Math.max(seen.u, snapshot.seq)
       }
       const seqs = names.map((n) => Number(SEQ.exec(n)?.[1] ?? 0)).filter((seq) => seq > seen.u).sort((a, b) => a - b)
       for (const seq of seqs) {
@@ -223,17 +219,50 @@ export class FileTransport implements SyncTransport {
   }
 
   /**
-   * Reads a blob of a device's folder. Once that device has written blobs sealed with their place, an older blob
-   * after them can only be one copied there under another number (#200), so it is not read.
+   * The newest snapshot of a device's folder to read. One that does not open may be a copy under a higher number, and
+   * an older one still holds all. Once the device writes blobs sealed with their place, an older blob can only be a
+   * copy (#200): a snapshot sealed with its place wins, and an older one counts only while the reader has read none of
+   * the device's new blobs and no update below its number is a new one.
    */
+  private async newestSnapshot(doc: string, dir: string, names: string[], seen: Cursor[string], written?: Set<number>): Promise<{ seq: number; data: Uint8Array } | null> {
+    const seqs = names.map((n) => Number(SNAPSHOT.exec(n)?.[1] ?? 0)).filter((n) => n > seen.s).sort((a, b) => b - a)
+    let older: { seq: number; data: Uint8Array } | null = null
+    for (const seq of seqs) {
+      if (written?.has(seq) && seen.u >= seq) break
+      const name = `snapshot-${pad(seq)}.ysnap`
+      const { data, placed } = await this.read(doc, 'snapshot', dir, name)
+      if (data && placed) {
+        seen.p = 1
+        return { seq, data }
+      }
+      if (data && !older && !seen.p && !(await this.placedBelow(dir, names, seq))) older = { seq, data }
+      else this.problems.push(`${dir}/${name}`)
+    }
+    return older
+  }
+
+  /** Whether the newest update of the folder below `seq` is sealed with its place. */
+  private async placedBelow(dir: string, names: string[], seq: number): Promise<boolean> {
+    const below = Math.max(0, ...names.map((n) => Number(SEQ.exec(n)?.[1] ?? 0)).filter((n) => n < seq))
+    if (!below || !this.codec.placed) return false
+    const blob = await this.files.read(`${dir}/${pad(below)}.yupd`)
+    return blob !== null && this.codec.placed(blob)
+  }
+
+  /** A blob of a device's folder: its content where it opens at its place, and whether it is sealed with its place. */
+  private async read(doc: string, kind: BlobKind, dir: string, name: string): Promise<{ data: Uint8Array | null; placed: boolean }> {
+    const blob = await this.files.read(`${dir}/${name}`)
+    if (!blob) return { data: null, placed: false }
+    return { data: await this.codec.open(doc, kind, blob, placeOf(dir, name)), placed: this.codec.placed?.(blob) ?? false }
+  }
+
+  /** Reads an update of a device's folder; an older one after the device's new ones can only be a copy (#200). */
   private async open(doc: string, kind: BlobKind, dir: string, name: string, seen: Cursor[string]): Promise<Uint8Array | null> {
-    const path = `${dir}/${name}`
-    const blob = await this.files.read(path)
-    const placed = blob !== null && this.codec.placed?.(blob)
-    const data = blob && (placed || !seen.p) ? await this.codec.open(doc, kind, blob, placeOf(dir, name)) : null
-    if (!data) this.problems.push(path)
+    const { data, placed } = await this.read(doc, kind, dir, name)
+    const taken = data && (placed || !seen.p) ? data : null
+    if (!taken) this.problems.push(`${dir}/${name}`)
     else if (placed) seen.p = 1
-    return data
+    return taken
   }
 
   private async mine(doc: string): Promise<{ last: number; updates: Set<number> }> {
@@ -249,7 +278,8 @@ export class FileTransport implements SyncTransport {
 
   /**
    * The number this device last wrote. A file sealed with its place counts only where it opens, and once there is
-   * one, older files above it do not count: a copy of one under a huge number would use up the numbers (#200).
+   * one, older files above it do not count; without one, the newest older file counts. A copy under a huge number
+   * would otherwise use up the numbers, or make the device write names no reader lists (#200).
    */
   private async lastOwn(doc: string, dir: string, names: string[]): Promise<number> {
     const numbered = names
@@ -257,21 +287,31 @@ export class FileTransport implements SyncTransport {
       .filter((n) => n.seq > 0)
       .sort((a, b) => b.seq - a.seq)
     if (!this.codec.placed) return numbered[0]?.seq ?? 0
+    let older = 0
     for (const { name, seq } of numbered) {
-      const blob = await this.files.read(`${dir}/${name}`)
-      if (!blob || !this.codec.placed(blob)) continue
-      const kind = SEQ.test(name) ? 'update' : 'snapshot'
-      if (await this.codec.open(doc, kind, blob, placeOf(dir, name))) return seq
+      const { data, placed } = await this.read(doc, kindOf(name), dir, name)
+      if (data && placed) return seq
+      if (!placed) older ||= seq
     }
-    return numbered[0]?.seq ?? 0
+    return older
   }
 
-  /** Writes a file of this device's folder, which must not exist yet. */
-  private async writeOwn(doc: string, path: string, blob: Uint8Array): Promise<void> {
+  /** A file of this device's folder that is there but does not open at its place: a copy put there, not its own. */
+  private async notOwn(doc: string, dir: string, name: string): Promise<boolean> {
+    const { data, placed } = await this.read(doc, kindOf(name), dir, name)
+    return placed && !data
+  }
+
+  /** Writes a file of this device's folder, which must not exist yet, unless what is there is a copy (#200). */
+  private async writeOwn(doc: string, dir: string, name: string, blob: Uint8Array): Promise<void> {
+    const path = `${dir}/${name}`
     try {
       await this.files.write(path, blob)
     } catch (e) {
-      if (e instanceof FileExists) throw new DeviceIdTaken(this.device)
+      if (e instanceof FileExists) {
+        if (!(await this.notOwn(doc, dir, name))) throw new DeviceIdTaken(this.device)
+        return this.files.write(path, blob, { replace: true })
+      }
       // the write may have arrived even so: the folder is listed again before the next number is chosen
       this.own.delete(doc)
       throw e
@@ -283,7 +323,7 @@ export class FileTransport implements SyncTransport {
     const seq = mine.last + 1
     const dir = `docs/${doc}/${this.device}`
     const name = `${pad(seq)}.yupd`
-    await this.writeOwn(doc, `${dir}/${name}`, await this.codec.seal(doc, 'update', update, placeOf(dir, name)))
+    await this.writeOwn(doc, dir, name, await this.codec.seal(doc, 'update', update, placeOf(dir, name)))
     mine.last = seq
     mine.updates.add(seq)
     this.written.set(doc, (this.written.get(doc) ?? new Set()).add(seq))
@@ -299,8 +339,12 @@ export class FileTransport implements SyncTransport {
     const dir = `docs/${doc}/${this.device}`
     const before = (await this.files.list(dir)).filter((n) => SNAPSHOT.test(n))
     const name = `snapshot-${pad(mine.last)}.ysnap`
-    // there already when an earlier snapshot was written but its updates were not all removed
-    if (!before.includes(name)) await this.writeOwn(doc, `${dir}/${name}`, await this.codec.seal(doc, 'snapshot', state, placeOf(dir, name)))
+    // there already when an earlier snapshot was written but its updates were not all removed; a copy put there is
+    // replaced, as the updates it would stand for are removed next
+    if (!before.includes(name) || (await this.notOwn(doc, dir, name))) {
+      const sealed = await this.codec.seal(doc, 'snapshot', state, placeOf(dir, name))
+      await (before.includes(name) ? this.files.write(`${dir}/${name}`, sealed, { replace: true }) : this.writeOwn(doc, dir, name, sealed))
+    }
     this.written.set(doc, (this.written.get(doc) ?? new Set()).add(mine.last))
     for (const seq of [...mine.updates]) {
       await this.files.remove(`${dir}/${pad(seq)}.yupd`)

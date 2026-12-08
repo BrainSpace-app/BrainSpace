@@ -325,6 +325,57 @@ describe('blobs copied to another place on an encrypted target (#200)', () => {
     expect(b.problems).toContain(`docs/${doc}/a/000000000003.yupd`)
   })
 
+  it('takes the snapshot sealed with its place over an older one copied under a higher number', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = await new EncryptedCodec(files, vault).seal(doc, 'snapshot', bytes(1, 1))
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000001.ysnap`), legacy)
+    const a = transport('a')
+    await a.push(doc, bytes(2))
+    await a.snapshot(doc, bytes(2, 2))
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000999.ysnap`), legacy)
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(2, 2)])
+  })
+
+  it('does not take an older snapshot copied above updates sealed with their place', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = await new EncryptedCodec(files, vault).seal(doc, 'snapshot', bytes(1, 1))
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000001.ysnap`), legacy)
+    await transport('a').push(doc, bytes(2))
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000999.ysnap`), legacy)
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(1, 1), bytes(2)])
+  })
+
+  it('does not count a copy that does not open where it is, and writes over one in its way', async () => {
+    const { root, files, vault, transport } = await setUp()
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/000000000001.yupd`), await new EncryptedCodec(files, vault).seal(doc, 'update', bytes(1)))
+    await transport('b').push(doc, bytes(9))
+    const fromB = readFileSync(join(root, `docs/${doc}/b/000000000001.yupd`))
+    writeFileSync(join(root, `docs/${doc}/a/999999999999.yupd`), fromB)
+    await transport('a').push(doc, bytes(2))
+    writeFileSync(join(root, `docs/${doc}/a/000000000003.yupd`), fromB)
+    await transport('a').push(doc, bytes(3))
+    const pulled = await transport('c').pull(doc, null)
+    expect((pulled.sources ?? []).filter((source) => source.includes('/a/'))).toEqual([1, 2, 3].map((n) => `docs/${doc}/a/${String(n).padStart(12, '0')}.yupd`))
+    expect(pulled.updates).toContainEqual(bytes(3))
+  })
+
+  it('replaces a copy in the place of its snapshot before it removes the updates', async () => {
+    const { transport, copy } = await setUp()
+    const a = transport('a')
+    await a.push(doc, bytes(1))
+    await a.snapshot(doc, bytes(1, 1))
+    await a.push(doc, bytes(2))
+    await a.push(doc, bytes(3))
+    copy('snapshot-000000000001.ysnap', 'snapshot-000000000004.ysnap')
+    const again = transport('a')
+    await again.push(doc, bytes(4))
+    await again.snapshot(doc, bytes(4, 4))
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(4, 4)])
+  })
+
   it('keeps counting its own files from the last one that opens where it is', async () => {
     const { root, transport, copy } = await setUp()
     const a = transport('a')
