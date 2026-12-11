@@ -347,7 +347,7 @@ describe('blobs copied to another place on an encrypted target (#200)', () => {
     expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(1, 1), bytes(2)])
   })
 
-  it('does not count a copy that does not open where it is, and writes over one in its way', async () => {
+  it('does not count a copy that does not open where it is, and does not write over one in its way', async () => {
     const { root, files, vault, transport } = await setUp()
     mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
     writeFileSync(join(root, `docs/${doc}/a/000000000001.yupd`), await new EncryptedCodec(files, vault).seal(doc, 'update', bytes(1)))
@@ -356,14 +356,27 @@ describe('blobs copied to another place on an encrypted target (#200)', () => {
     writeFileSync(join(root, `docs/${doc}/a/999999999999.yupd`), fromB)
     await transport('a').push(doc, bytes(2))
     writeFileSync(join(root, `docs/${doc}/a/000000000003.yupd`), fromB)
-    await transport('a').push(doc, bytes(3))
+    await expect(transport('a').push(doc, bytes(3))).rejects.toThrow(DeviceIdTaken)
+    expect(readFileSync(join(root, `docs/${doc}/a/000000000003.yupd`))).toEqual(fromB)
     const pulled = await transport('c').pull(doc, null)
-    expect((pulled.sources ?? []).filter((source) => source.includes('/a/'))).toEqual([1, 2, 3].map((n) => `docs/${doc}/a/${String(n).padStart(12, '0')}.yupd`))
-    expect(pulled.updates).toContainEqual(bytes(3))
+    expect((pulled.sources ?? []).filter((source) => source.includes('/a/'))).toEqual([1, 2].map((n) => `docs/${doc}/a/${String(n).padStart(12, '0')}.yupd`))
   })
 
-  it('replaces a copy in the place of its snapshot before it removes the updates', async () => {
-    const { transport, copy } = await setUp()
+  it('keeps an own update that has not arrived completely', async () => {
+    const { root, transport } = await setUp()
+    const a = transport('a')
+    await a.push(doc, bytes(1))
+    await a.push(doc, bytes(2))
+    const second = join(root, `docs/${doc}/a/000000000002.yupd`)
+    const whole = readFileSync(second)
+    writeFileSync(second, whole.subarray(0, whole.length - 5))
+    await expect(transport('a').push(doc, bytes(3))).rejects.toThrow(DeviceIdTaken)
+    writeFileSync(second, whole)
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(1), bytes(2)])
+  })
+
+  it('does not remove its updates for a snapshot in their place that does not open there', async () => {
+    const { root, transport, copy } = await setUp()
     const a = transport('a')
     await a.push(doc, bytes(1))
     await a.snapshot(doc, bytes(1, 1))
@@ -372,8 +385,8 @@ describe('blobs copied to another place on an encrypted target (#200)', () => {
     copy('snapshot-000000000001.ysnap', 'snapshot-000000000004.ysnap')
     const again = transport('a')
     await again.push(doc, bytes(4))
-    await again.snapshot(doc, bytes(4, 4))
-    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(4, 4)])
+    await expect(again.snapshot(doc, bytes(4, 4))).rejects.toThrow(DeviceIdTaken)
+    expect(readdirSync(join(root, `docs/${doc}/a`)).sort()).toEqual(['000000000002.yupd', '000000000003.yupd', '000000000004.yupd', 'snapshot-000000000001.ysnap', 'snapshot-000000000004.ysnap'])
   })
 
   it('keeps counting its own files from the last one that opens where it is', async () => {

@@ -139,7 +139,8 @@ file is recognised. Images are stored as they are, under the SHA-256 of their co
   - A reader does not read `BSE1` updates of a device after it has read a `BSE2` blob of that device.
   - A device counts its own files from the newest `BSE2` file that opens where it is. Without one, it counts from the
     newest `BSE1` file; a `BSE2` file that does not open never counts. So a copy under a huge number does not use up
-    its numbers, and a copy in the place of a file it writes next is written over.
+    its numbers. A file in the place of one it writes next is never written over, as it may be one of its own that
+    has not arrived completely: the device goes on under a new id, as when another installation uses its id.
 - **Image names**: HMAC-SHA-256 of the content's SHA-256 (hex text) under the document key, in hex.
 
 Not hidden from whoever can read the target: the number of documents (top-level decks) and devices, the sizes of

@@ -296,22 +296,21 @@ export class FileTransport implements SyncTransport {
     return older
   }
 
-  /** A file of this device's folder that is there but does not open at its place: a copy put there, not its own. */
-  private async notOwn(doc: string, dir: string, name: string): Promise<boolean> {
+  /**
+   * A file of this device's folder that is sealed with its place but does not open there. It may be a copy, or one of
+   * its own files that has not arrived completely, so it is never written over.
+   */
+  private async opensNot(doc: string, dir: string, name: string): Promise<boolean> {
     const { data, placed } = await this.read(doc, kindOf(name), dir, name)
     return placed && !data
   }
 
-  /** Writes a file of this device's folder, which must not exist yet, unless what is there is a copy (#200). */
+  /** Writes a file of this device's folder, which must not exist yet. */
   private async writeOwn(doc: string, dir: string, name: string, blob: Uint8Array): Promise<void> {
-    const path = `${dir}/${name}`
     try {
-      await this.files.write(path, blob)
+      await this.files.write(`${dir}/${name}`, blob)
     } catch (e) {
-      if (e instanceof FileExists) {
-        if (!(await this.notOwn(doc, dir, name))) throw new DeviceIdTaken(this.device)
-        return this.files.write(path, blob, { replace: true })
-      }
+      if (e instanceof FileExists) throw new DeviceIdTaken(this.device)
       // the write may have arrived even so: the folder is listed again before the next number is chosen
       this.own.delete(doc)
       throw e
@@ -339,12 +338,10 @@ export class FileTransport implements SyncTransport {
     const dir = `docs/${doc}/${this.device}`
     const before = (await this.files.list(dir)).filter((n) => SNAPSHOT.test(n))
     const name = `snapshot-${pad(mine.last)}.ysnap`
-    // there already when an earlier snapshot was written but its updates were not all removed; a copy put there is
-    // replaced, as the updates it would stand for are removed next
-    if (!before.includes(name) || (await this.notOwn(doc, dir, name))) {
-      const sealed = await this.codec.seal(doc, 'snapshot', state, placeOf(dir, name))
-      await (before.includes(name) ? this.files.write(`${dir}/${name}`, sealed, { replace: true }) : this.writeOwn(doc, dir, name, sealed))
-    }
+    // there already when an earlier snapshot was written but its updates were not all removed; the updates are only
+    // removed when it is that snapshot
+    if (!before.includes(name)) await this.writeOwn(doc, dir, name, await this.codec.seal(doc, 'snapshot', state, placeOf(dir, name)))
+    else if (await this.opensNot(doc, dir, name)) throw new DeviceIdTaken(this.device)
     this.written.set(doc, (this.written.get(doc) ?? new Set()).add(mine.last))
     for (const seq of [...mine.updates]) {
       await this.files.remove(`${dir}/${pad(seq)}.yupd`)
