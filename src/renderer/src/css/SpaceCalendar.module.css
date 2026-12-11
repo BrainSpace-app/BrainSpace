@@ -24,6 +24,7 @@
   &::after {
     content: '';
     position: absolute;
+    z-index: 11;
     bottom: 0.2rem;
     left: 50%;
     width: 0.3rem;
@@ -34,8 +35,14 @@
   }
 }
 .studyDay::after { background: var(--accent); }
+.examDay::after {
+  width: 0.8rem;
+  height: 0.2rem;
+  border-radius: 0.1rem;
+  background: var(--learning);
+}
+.examDay[data-selected='true']::after,
 .studyDay[data-selected='true']::after { background: var(--accent-text); }
-.examDay::after { background: var(--learning); }
 .examDay button { font-weight: 700; }
 
 .agenda {
