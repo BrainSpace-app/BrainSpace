@@ -37,7 +37,7 @@ import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
-import { maximizedWatcher, windowHandlers } from './windowControls'
+import { maximizedWatcher, readMacDoubleClickSetting, windowHandlers } from './windowControls'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images and the plug-ins' files, and
 // connects the window to the service through RPC.
@@ -239,7 +239,7 @@ const handlers: Handlers = {
   ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
   ...notesHandlers(service, notesFolder, { media, importAnki }),
   // the buttons of the app's own title bar (Linux)
-  ...windowHandlers(() => win, process.platform)
+  ...windowHandlers(() => win, process.platform, readMacDoubleClickSetting)
 }
 // the window's answer to the start check
 if (smokeTest) handlers[SMOKE_REPORT_CHANNEL] = smokeReport

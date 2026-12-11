@@ -59,6 +59,26 @@ test('the window buttons do nothing before the window is open', () => {
   expect(() => h['window:close']()).not.toThrow()
 })
 
+test('a double click on the title bar does what the macOS setting says, else maximizes or restores', () => {
+  const doubleClick = (platform: string, setting: string | null) => {
+    const win = fakeWindow()
+    windowHandlers(() => win, platform, () => setting)['window:titleBarDoubleClick']()
+    return win
+  }
+  expect(doubleClick('darwin', null).maximize).toHaveBeenCalledOnce()
+  expect(doubleClick('darwin', 'Maximize').maximize).toHaveBeenCalledOnce()
+  expect(doubleClick('darwin', 'Minimize').minimize).toHaveBeenCalledOnce()
+  const idle = doubleClick('darwin', 'None')
+  expect(idle.maximize).not.toHaveBeenCalled()
+  expect(idle.minimize).not.toHaveBeenCalled()
+  expect(doubleClick('linux', 'Minimize').maximize).toHaveBeenCalledOnce()
+
+  const win = fakeWindow()
+  win.maximized = true
+  windowHandlers(() => win, 'darwin', () => null)['window:titleBarDoubleClick']()
+  expect(win.unmaximize).toHaveBeenCalledOnce()
+})
+
 test('resizing tells the window when it was maximized or restored, once per change', () => {
   const win = fakeWindow()
   const emit = vi.fn()

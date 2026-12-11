@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process'
 import { ownTitleBar } from '../shared/windowChrome'
 import type { Emit, Handlers } from './handlers'
 
-// The window buttons of the app's own title bar (Linux, see shared/windowChrome.ts). No Electrobun import here, so
-// the tests can use it with a fake window.
+// The window buttons of the app's own title bar (Linux, see shared/windowChrome.ts), and a double click on the top bar.
+// No Electrobun import here, so the tests can use it with a fake window.
 
 /** The part of Electrobun's BrowserWindow the buttons use. */
 export interface ControlledWindow {
@@ -13,8 +14,31 @@ export interface ControlledWindow {
   close(): unknown
 }
 
-/** `window:*` handlers for the window `getWindow` returns (null before it is open), on the system `platform`. */
-export function windowHandlers(getWindow: () => ControlledWindow | null, platform: string): Handlers {
+/** macOS's "Double-click a window's title bar to" setting: Maximize, Minimize or None; null when never changed. */
+export function readMacDoubleClickSetting(): string | null {
+  try {
+    return execFileSync('defaults', ['read', '-g', 'AppleActionOnDoubleClick'], { encoding: 'utf8', timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * `window:*` handlers for the window `getWindow` returns (null before it is open), on the system `platform`.
+ * `macDoubleClickSetting` reads macOS's "Double-click a window's title bar to" setting (`AppleActionOnDoubleClick`).
+ */
+export function windowHandlers(
+  getWindow: () => ControlledWindow | null,
+  platform: string,
+  macDoubleClickSetting: () => string | null = () => null
+): Handlers {
+  const toggleMaximize = (): boolean => {
+    const win = getWindow()
+    if (!win) return false
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+    return !!win.isMaximized()
+  }
   return {
     /**
      * Whether the top bar is the title bar with its own window buttons. The main process says so, as it chose the
@@ -25,12 +49,16 @@ export function windowHandlers(getWindow: () => ControlledWindow | null, platfor
       getWindow()?.minimize()
     },
     /** Maximizes the window, or restores it if it is maximized; returns whether it is maximized now. */
-    'window:toggleMaximize': (): boolean => {
-      const win = getWindow()
-      if (!win) return false
-      if (win.isMaximized()) win.unmaximize()
-      else win.maximize()
-      return !!win.isMaximized()
+    'window:toggleMaximize': toggleMaximize,
+    /**
+     * As a double click on the system's title bar: Electrobun moves the window on every press in a drag region, so
+     * macOS never sees the double click.
+     */
+    'window:titleBarDoubleClick': () => {
+      const action = platform === 'darwin' ? macDoubleClickSetting() : null
+      if (action === 'None') return
+      if (action === 'Minimize') getWindow()?.minimize()
+      else toggleMaximize()
     },
     'window:isMaximized': (): boolean => getWindow()?.isMaximized() ?? false,
     // as the system's close button: the last window closing quits the app

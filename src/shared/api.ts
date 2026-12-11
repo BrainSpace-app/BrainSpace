@@ -785,6 +785,8 @@ export interface BrainSpaceApi {
   /** Maximizes the window, or restores it if it is maximized; resolves to whether it is maximized now. */
   toggleMaximizeWindow(): Promise<boolean>
   isWindowMaximized(): Promise<boolean>
+  /** Does what a double click on the system's title bar does: on macOS as set in System Settings, else maximize or restore. */
+  titleBarDoubleClick(): Promise<void>
   /** Closes the window, which quits the app. */
   closeWindow(): Promise<void>
   /** Called when the window was maximized (true) or restored. Returns the unsubscribe function. */

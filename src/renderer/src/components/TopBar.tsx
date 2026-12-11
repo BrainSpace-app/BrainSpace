@@ -1,7 +1,7 @@
 import { ChevronLeftIcon, ChevronRightIcon, CopyIcon, MinusIcon, PanelLeftIcon, SquareIcon, XIcon } from 'lucide-react'
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { IconButton } from './ui'
-import { hasOwnTitleBar, keys } from '../platform'
+import { hasOwnTitleBar, isMac, keys } from '../platform'
 
 export interface Crumb {
   label: string
@@ -42,7 +42,7 @@ export function TopBar({
   showWindowControls?: boolean
 }) {
   return (
-    <header className="topbar" onMouseDown={hasOwnTitleBar ? onTitleBarMouseDown : undefined}>
+    <header className="topbar" onMouseDown={hasOwnTitleBar || isMac ? onTitleBarMouseDown : undefined}>
       <div className="topbar-nav">
         {onToggleSidebar && <IconButton small icon={<PanelLeftIcon size={18} />} title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (${keys('⌘\\')})`} onClick={onToggleSidebar} />}
         <IconButton small icon={<ChevronLeftIcon size={18} />} title={`Back (${keys('⌘[')})`} disabled={!canBack} onClick={onBack} />
@@ -72,23 +72,23 @@ export function TopBar({
   )
 }
 
-/** When the bar was last pressed, to tell a double click. */
-let lastPress = 0
+/** When and where on the screen the bar was last pressed, to tell a double click. */
+let lastPress = { time: 0, x: 0, y: 0 }
 
 /**
- * A double click on the bar itself, not on one of its buttons, maximizes or restores the window (Linux). It is told
- * on the second press, not by `dblclick`: each press on the bar starts moving the window (Electrobun's drag
- * regions), and GTK then hands the mouse to the window manager, so the page never sees the second release.
+ * A double click on the bar itself, not on one of its buttons, does what it does on the system's title bar (Linux and
+ * macOS). It is told on the second press, not by `dblclick`: each press on the bar starts moving the window
+ * (Electrobun's drag regions), and the system then takes the mouse, so the page never sees the second release.
  */
 export function onTitleBarMouseDown(e: MouseEvent) {
   if (e.button !== 0 || (e.target as Element).closest('button, a, input, select, textarea, [role="button"]')) return
-  const now = e.timeStamp
-  if (now - lastPress < 400) {
-    lastPress = 0
+  const press = { time: e.timeStamp, x: e.screenX, y: e.screenY }
+  if (press.time - lastPress.time < 400 && Math.abs(press.x - lastPress.x) <= 4 && Math.abs(press.y - lastPress.y) <= 4) {
+    lastPress = { time: 0, x: 0, y: 0 }
     // React's handler runs before the drag regions' listener on the document: no window move for this press
     e.stopPropagation()
-    void window.api.toggleMaximizeWindow()
-  } else lastPress = now
+    void window.api.titleBarDoubleClick()
+  } else lastPress = press
 }
 
 /**
