@@ -210,3 +210,22 @@ it('stops a move of the open note when its typing cannot be saved', async () => 
   await expect(saveOpenNote()).resolves.toBeUndefined()
   expect(onDisk).toBe('first typed')
 })
+
+it('saves one text after another, so an older one never lands after a newer one', async () => {
+  await showNote()
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  let finish!: () => void
+  writeNote.mockImplementationOnce((_path, text) => new Promise<void>((resolve) => (finish = () => {
+    onDisk = text
+    resolve()
+  })))
+  act(() => view.dispatch({ changes: { from: 5, insert: ' one' } }))
+  const first = saveOpenNote()
+  act(() => view.dispatch({ changes: { from: 9, insert: ' two' } }))
+  const second = saveOpenNote()
+  await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+  expect(writeNote).toHaveBeenCalledOnce()
+  finish()
+  await act(() => Promise.all([first, second]).then(() => {}))
+  expect(onDisk).toBe('first one two')
+})
