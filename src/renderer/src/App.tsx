@@ -700,6 +700,7 @@ export function App() {
         onOpenNote={openNote}
         favoriteSpaces={shownFavorites}
         onOpenSpace={openFolder}
+        onOpenCalendar={() => go({ page: 'calendar' })}
         onFavorite={favorite}
         reload={reload}
         notify={notify}

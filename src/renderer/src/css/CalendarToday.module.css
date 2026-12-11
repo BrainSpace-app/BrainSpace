@@ -1,0 +1,35 @@
+.today {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.list {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  & svg { flex-shrink: 0; color: var(--muted); }
+}
+
+.text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.lecture svg { color: var(--new); }
+.exam { color: var(--learning); font-weight: 600; }
+.exam svg { color: var(--learning); }
+.deadline svg { color: var(--hard); }
+.block svg { color: var(--accent); }
+
+.open { justify-self: start; }
