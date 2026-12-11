@@ -91,7 +91,6 @@
   border-radius: 0.375rem;
   background: var(--surface-2);
   color: var(--text);
-  &[data-selected='true'] { border-radius: 0; }
 }
 .outside { color: var(--muted); }
 .disabled { color: var(--muted); opacity: 0.5; }
