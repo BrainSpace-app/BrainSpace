@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agenda, blockEnd, eventsByDay, monthGrid, nextExam, plannedMinutes, readCalendarEvents, toLocalDate, type CalendarEvent } from './calendar'
+import { agenda, blockEnd, fromLocalDate, nextExam, plannedMinutes, readCalendarEvents, toLocalDate, type CalendarEvent } from './calendar'
 
 const exam = (id: string, date: string, time: string | null = null): CalendarEvent => ({ id, kind: 'exam', title: id, date, time })
 const block = (id: string, date: string, time: string, minutes = 60, done = false): CalendarEvent => ({ id, kind: 'block', title: id, date, time, minutes, done })
@@ -40,41 +40,14 @@ describe('dates', () => {
     expect(toLocalDate(new Date(2027, 11, 31, 0, 0))).toBe('2027-12-31')
   })
 
-  it('lays out a month in weeks from Monday, with the days of the months around it', () => {
-    // February 2027 starts on a Monday and has four weeks
-    expect(monthGrid(2027, 1, 1)).toEqual([
-      ['2027-02-01', '2027-02-02', '2027-02-03', '2027-02-04', '2027-02-05', '2027-02-06', '2027-02-07'],
-      ['2027-02-08', '2027-02-09', '2027-02-10', '2027-02-11', '2027-02-12', '2027-02-13', '2027-02-14'],
-      ['2027-02-15', '2027-02-16', '2027-02-17', '2027-02-18', '2027-02-19', '2027-02-20', '2027-02-21'],
-      ['2027-02-22', '2027-02-23', '2027-02-24', '2027-02-25', '2027-02-26', '2027-02-27', '2027-02-28']
-    ])
-  })
-
-  it('fills the first and last week of a month with days before and after it', () => {
-    // December 2026 starts on a Tuesday and ends on a Thursday
-    const weeks = monthGrid(2026, 11, 1)
-    expect(weeks).toHaveLength(5)
-    expect(weeks[0][0]).toBe('2026-11-30')
-    expect(weeks[0][1]).toBe('2026-12-01')
-    expect(weeks.at(-1)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03'])
-  })
-
-  it('starts weeks on Sunday when asked', () => {
-    const weeks = monthGrid(2026, 11, 0)
-    expect(weeks[0][0]).toBe('2026-11-29')
-    expect(weeks.every((w) => w.length === 7)).toBe(true)
+  it('turns a day back into the moment it starts, also on the last day of February', () => {
+    expect(fromLocalDate('2028-02-29')).toEqual(new Date(2028, 1, 29))
+    expect(toLocalDate(fromLocalDate('2027-01-05'))).toBe('2027-01-05')
   })
 })
 
 describe('what is planned', () => {
   const events = [block('late', '2027-01-20', '16:00', 45), exam('oral', '2027-01-20', '10:00'), block('early', '2027-01-20', '08:00', 90), exam('written', '2027-01-20'), block('other', '2027-01-21', '08:00')]
-
-  it('groups the events by day', () => {
-    const days = eventsByDay(events)
-    expect(days.get('2027-01-20')?.map((e) => e.id).sort()).toEqual(['early', 'late', 'oral', 'written'])
-    expect(days.get('2027-01-21')?.map((e) => e.id)).toEqual(['other'])
-    expect(days.has('2027-01-22')).toBe(false)
-  })
 
   it('lists a day with its exams first, then by time', () => {
     expect(agenda(events, '2027-01-20').map((e) => e.id)).toEqual(['written', 'oral', 'early', 'late'])

@@ -48,37 +48,18 @@ export const readCalendarEvents = (stored: unknown): CalendarEvent[] =>
 
 export const toLocalDate = (date: Date): LocalDate => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 
+/** The start of a day in the user's own time zone. */
+export const fromLocalDate = (date: LocalDate): Date => {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
 const dayNumber = (date: LocalDate): number => {
   const [y, m, d] = date.split('-').map(Number)
   return Date.UTC(y, m - 1, d) / DAY_MS
 }
 
-const fromDayNumber = (n: number): LocalDate => {
-  const date = new Date(n * DAY_MS)
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
-}
-
 export const daysBetween = (from: LocalDate, to: LocalDate): number => dayNumber(to) - dayNumber(from)
-
-/**
- * The weeks that show a month, `month` counted from 0 as in `Date`. Each week has seven days and starts on
- * `weekStart` (0 Sunday, 1 Monday); the first and last week fill up with days of the months around it.
- */
-export function monthGrid(year: number, month: number, weekStart: number): LocalDate[][] {
-  const first = Date.UTC(year, month, 1) / DAY_MS
-  const last = Date.UTC(year, month + 1, 0) / DAY_MS
-  const weekday = (n: number): number => new Date(n * DAY_MS).getUTCDay()
-  const start = first - ((weekday(first) - weekStart + 7) % 7)
-  const weeks: LocalDate[][] = []
-  for (let day = start; day <= last; day += 7) weeks.push(Array.from({ length: 7 }, (_, i) => fromDayNumber(day + i)))
-  return weeks
-}
-
-export function eventsByDay(events: CalendarEvent[]): Map<LocalDate, CalendarEvent[]> {
-  const out = new Map<LocalDate, CalendarEvent[]>()
-  for (const event of events) out.set(event.date, [...(out.get(event.date) ?? []), event])
-  return out
-}
 
 const KIND_ORDER = { exam: 0, block: 1 }
 
