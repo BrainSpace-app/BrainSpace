@@ -1,3 +1,7 @@
+@layer chatBase, chatControls, chatElements, chatViews;
+@layer chatControls.base, chatControls.composed;
+
+@layer chatControls.composed {
 .calendar {
   --cell-size: 2rem;
   padding: 0.75rem;
@@ -117,4 +121,5 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent);
   }
+}
 }
