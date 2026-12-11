@@ -155,18 +155,19 @@ function declaredManifest(dir: string): PluginManifest | undefined {
 
 const watchedManifest = (entry: Entry): PluginManifest | undefined => entry.plugin?.manifest ?? declaredManifest(entry.dir)
 
-const icons = new Map<string, string | null>()
+const icons = new Map<string, { version: string; address: string | null }>()
 
 /** A plug-in's icon file as a `data:` address, read again when the file changes; null when it is too large or cannot be read. */
 function iconAddress(path: string): string | null {
   try {
     const { size, mtimeMs } = statSync(path)
-    const key = `${path}:${size}:${Math.round(mtimeMs)}`
-    if (!icons.has(key)) {
-      const type = PLUGIN_ICON_TYPES[extname(path).slice(1).toLowerCase()]
-      icons.set(key, type && size <= MAX_PLUGIN_ICON_BYTES ? `data:${type};base64,${readFileSync(path).toString('base64')}` : null)
-    }
-    return icons.get(key) ?? null
+    const version = `${size}:${Math.round(mtimeMs)}`
+    const cached = icons.get(path)
+    if (cached?.version === version) return cached.address
+    const type = PLUGIN_ICON_TYPES[extname(path).slice(1).toLowerCase()]
+    const address = type && size <= MAX_PLUGIN_ICON_BYTES ? `data:${type};base64,${readFileSync(path).toString('base64')}` : null
+    icons.set(path, { version, address })
+    return address
   } catch {
     return null
   }
