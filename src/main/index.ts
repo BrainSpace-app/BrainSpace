@@ -352,5 +352,5 @@ const shutDown = async (): Promise<void> => {
 }
 Electrobun.events.on('before-quit', quitAfterShutdown(shutDown, () => {
   store.close()
-  Utils.quit()
+  Utils.quit(Number(process.exitCode ?? 0))
 }))
