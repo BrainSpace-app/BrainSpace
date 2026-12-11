@@ -72,8 +72,8 @@ export function TopBar({
   )
 }
 
-/** When the bar was last pressed, to tell a double click. */
-let lastPress = 0
+/** When and where on the screen the bar was last pressed, to tell a double click. */
+let lastPress = { time: 0, x: 0, y: 0 }
 
 /**
  * A double click on the bar itself, not on one of its buttons, does what it does on the system's title bar (Linux and
@@ -82,13 +82,13 @@ let lastPress = 0
  */
 export function onTitleBarMouseDown(e: MouseEvent) {
   if (e.button !== 0 || (e.target as Element).closest('button, a, input, select, textarea, [role="button"]')) return
-  const now = e.timeStamp
-  if (now - lastPress < 400) {
-    lastPress = 0
+  const press = { time: e.timeStamp, x: e.screenX, y: e.screenY }
+  if (press.time - lastPress.time < 400 && Math.abs(press.x - lastPress.x) <= 4 && Math.abs(press.y - lastPress.y) <= 4) {
+    lastPress = { time: 0, x: 0, y: 0 }
     // React's handler runs before the drag regions' listener on the document: no window move for this press
     e.stopPropagation()
     void window.api.titleBarDoubleClick()
-  } else lastPress = now
+  } else lastPress = press
 }
 
 /**
