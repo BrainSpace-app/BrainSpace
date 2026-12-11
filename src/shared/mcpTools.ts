@@ -33,7 +33,7 @@ export const MCP_TOOLS = [
   { name: 'add_space_group', description: 'Add a group with a heading to a space.' },
   { name: 'update_space_group', description: 'Rename, fold or move a group of a space.' },
   { name: 'delete_space_group', description: 'Remove a group and its modules from a space.' },
-  { name: 'add_space_module', description: 'Put a deck, folder, note, file, text, image, to-do list, statistics or plug-in block in a space.' },
+  { name: 'add_space_module', description: 'Put a deck, folder, note, file, text, image, to-do list, statistics, bookmarked cards or plug-in block in a space.' },
   { name: 'update_space_module', description: "Change a module's width, fold, content or place." },
   { name: 'remove_space_module', description: 'Take a module off a space; what it shows stays.' },
   { name: 'show_unsorted_in_space', description: 'Add modules for everything in the folder that no module shows yet.' },
