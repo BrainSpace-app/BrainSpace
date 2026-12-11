@@ -1,22 +1,40 @@
 import { useEffect, useRef, type ComponentProps } from 'react'
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
-import { DayPicker, getDefaultClassNames, type DayButtonProps } from 'react-day-picker'
+import { DayPicker, getDefaultClassNames, type ChevronProps, type DayButtonProps, type PreviousMonthButtonProps, type RootProps, type WeekNumberProps } from 'react-day-picker'
 import { Button } from './button'
-import buttonStyles from '../../css/button.module.css'
 import styles from '../../css/calendar.module.css'
+
+function CalendarRoot({ className, rootRef, ...props }: RootProps) {
+  return <div data-slot="calendar" ref={rootRef} className={className} {...props} />
+}
+
+function CalendarChevron({ className = '', orientation, size, style }: ChevronProps) {
+  const Icon = orientation === 'left' ? ChevronLeftIcon : orientation === 'right' ? ChevronRightIcon : ChevronDownIcon
+  return <Icon className={`${styles.chevron} ${className}`} size={size} style={style} />
+}
+
+function CalendarWeekNumber({ children, week: _week, ...props }: WeekNumberProps) {
+  return (
+    <th scope="row" {...props}>
+      <div className={styles.weekNumberCell}>{children}</div>
+    </th>
+  )
+}
+
+function CalendarNavButton(props: PreviousMonthButtonProps) {
+  return <Button variant="ghost" size="icon" {...props} />
+}
 
 function Calendar({
   className = '',
   classNames,
   showOutsideDays = true,
   captionLayout = 'label',
-  buttonVariant = 'ghost',
   formatters,
   components,
   ...props
-}: ComponentProps<typeof DayPicker> & { buttonVariant?: ComponentProps<typeof Button>['variant'] }) {
+}: ComponentProps<typeof DayPicker>) {
   const defaults = getDefaultClassNames()
-  const navButton = `${buttonStyles.button} ${buttonStyles[`variant-${buttonVariant}`]} ${styles.navButton}`
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
@@ -28,8 +46,8 @@ function Calendar({
         months: `${styles.months} ${defaults.months}`,
         month: `${styles.month} ${defaults.month}`,
         nav: `${styles.nav} ${defaults.nav}`,
-        button_previous: `${navButton} ${defaults.button_previous}`,
-        button_next: `${navButton} ${defaults.button_next}`,
+        button_previous: `${styles.navButton} ${defaults.button_previous}`,
+        button_next: `${styles.navButton} ${defaults.button_next}`,
         month_caption: `${styles.monthCaption} ${defaults.month_caption}`,
         dropdowns: `${styles.dropdowns} ${defaults.dropdowns}`,
         dropdown_root: `${styles.dropdownRoot} ${defaults.dropdown_root}`,
@@ -52,17 +70,12 @@ function Calendar({
         ...classNames
       }}
       components={{
-        Root: ({ className, rootRef, ...props }) => <div data-slot="calendar" ref={rootRef} className={className} {...props} />,
-        Chevron: ({ className = '', orientation, ...props }) => {
-          const Icon = orientation === 'left' ? ChevronLeftIcon : orientation === 'right' ? ChevronRightIcon : ChevronDownIcon
-          return <Icon className={`${styles.chevron} ${className}`} {...props} />
-        },
+        Root: CalendarRoot,
+        Chevron: CalendarChevron,
         DayButton: CalendarDayButton,
-        WeekNumber: ({ children, ...props }) => (
-          <td {...props}>
-            <div className={styles.weekNumberCell}>{children}</div>
-          </td>
-        ),
+        PreviousMonthButton: CalendarNavButton,
+        NextMonthButton: CalendarNavButton,
+        WeekNumber: CalendarWeekNumber,
         ...components
       }}
       {...props}
