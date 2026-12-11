@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import { ignoreSelectionChange } from './codeMirrorTesting'
-import { notesChangedElsewhere } from '../noteSession'
+import { notesChangedElsewhere, saveOpenNote } from '../noteSession'
 import { PdfSplitNote } from './PdfSplitNote'
 
 ignoreSelectionChange()
@@ -69,4 +69,23 @@ it('shows a change made to the note elsewhere, unless there is unsaved typing', 
     await new Promise((resolve) => setTimeout(resolve, 20))
   })
   expect(view().state.doc.toString()).toBe('typed changed by a plug-in')
+})
+
+it('does not take a text read while newer typing was saved', async () => {
+  await show(() => {})
+  await vi.waitFor(() => expect(host.querySelector('.cm-content')).not.toBeNull())
+  const view = () => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  let read!: () => void
+  readNote.mockImplementation(() => new Promise((resolve) => (read = () => resolve('my note'))))
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  act(() => view().dispatch({ changes: { from: 0, insert: 'typed ' } }))
+  await act(() => saveOpenNote())
+  await act(async () => {
+    read()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  expect(view().state.doc.toString()).toBe('typed my note')
 })

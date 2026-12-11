@@ -41,6 +41,7 @@ export const PdfSplitNote = forwardRef<
   const [text, setText] = useState<string | null>(null)
   const [saving, setSaving] = useState<'saved' | 'saving' | 'failed'>('saved')
   const saved = useRef('')
+  const saves = useRef(0)
   const latest = useRef<string | null>(null)
   latest.current = text
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -71,6 +72,7 @@ export const PdfSplitNote = forwardRef<
       if (!targetPath || value === null || value === saved.current) return
       try {
         await window.api.writeNote(targetPath, value)
+        saves.current++
         saved.current = value
         if (latest.current === value) setSaving('saved')
       } catch (e) {
@@ -112,8 +114,10 @@ export const PdfSplitNote = forwardRef<
     const reread = async (): Promise<void> => {
       await writing.current
       if (!live || latest.current !== saved.current) return
+      // a save that ends while reading leaves the same text in both, so the text read may be older
+      const before = saves.current
       const value = await window.api.readNote(notePath).catch(() => null)
-      if (!live || value === null || latest.current !== saved.current) return
+      if (!live || value === null || latest.current !== saved.current || saves.current !== before) return
       saved.current = value
       setText(value)
     }
