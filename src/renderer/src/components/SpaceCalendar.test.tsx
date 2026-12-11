@@ -72,13 +72,15 @@ describe('SpaceCalendar', () => {
   it('lists a day with its exams first and its blocks as time boxes that tick off', () => {
     render([
       { id: 'b', kind: 'block', title: 'Chapter 3', date: '2026-12-11', time: '09:00', minutes: 90, done: false },
-      { id: 'e', kind: 'exam', title: 'Oral', date: '2026-12-11', time: '14:00' }
+      { id: 'e', kind: 'exam', title: 'Oral', date: '2026-12-11', time: '14:00' },
+      { id: 'u', kind: 'block', title: '', date: '2026-12-11', time: '18:00', minutes: 25, done: false }
     ])
     expect(countdown()).toBe('Oral today')
-    expect([...host.querySelectorAll('[aria-label="Plan of the day"] li')].map((li) => li.textContent)).toEqual(['14:00 · Oral', '09:00–10:30 · Chapter 3'])
+    expect([...host.querySelectorAll('[aria-label="Plan of the day"] li')].map((li) => li.textContent)).toEqual(['14:00 · Oral', '09:00–10:30 · Chapter 3', '18:00–18:25 · Study'])
     click(host.querySelector('[aria-label="Plan of the day"] [role="checkbox"]')!)
     expect(saved.find((e) => e.id === 'b')).toMatchObject({ done: true })
     click(host.querySelector('[aria-label="Remove “Oral”"]')!)
+    click(host.querySelector('[aria-label="Remove “Study”"]')!)
     expect(saved.map((e) => e.id)).toEqual(['b'])
     expect(countdown()).toBe('No exam ahead')
   })

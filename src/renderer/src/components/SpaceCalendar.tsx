@@ -34,6 +34,8 @@ function Countdown({ events, today }: { events: CalendarEvent[]; today: LocalDat
   )
 }
 
+const titleOf = (event: CalendarEvent): string => event.title || (event.kind === 'exam' ? 'Exam' : 'Study')
+
 function minutesText(minutes: number): string {
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
@@ -122,18 +124,18 @@ export function SpaceCalendar({ events, onChange }: { events: CalendarEvent[]; o
                   <GraduationCap size={16} />
                   <span>
                     {event.time && `${event.time} · `}
-                    {event.title || 'Exam'}
+                    {titleOf(event)}
                   </span>
                 </span>
               ) : (
                 <label className={styles.event}>
                   <Checkbox checked={event.done} onCheckedChange={(checked) => update(event.id, { done: checked === true })} />
                   <span className={styles.text}>
-                    {event.time}–{blockEnd(event)} · {event.title || 'Study'}
+                    {event.time}–{blockEnd(event)} · {titleOf(event)}
                   </span>
                 </label>
               )}
-              <Button variant="ghost" size="icon-xs" aria-label={`Remove “${event.title || event.kind}”`} onClick={() => remove(event.id)}>
+              <Button variant="ghost" size="icon-xs" aria-label={`Remove “${titleOf(event)}”`} onClick={() => remove(event.id)}>
                 <X />
               </Button>
             </li>
