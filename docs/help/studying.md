@@ -227,9 +227,9 @@ You can bookmark and remove the bookmark:
   once with **Bookmark** in the bar above the list.
 
 A bookmarked card shows a small bookmark in the study view, the preview and the list. To find your bookmarked cards
-again, add **Bookmarked cards** to a [space](help:spaces), or press **Bookmarked** above a card list: it puts `is:bookmarked` in front of the search, so you can still
-add words to search only among the bookmarked cards. The same search works everywhere cards are searched, also
-for an [AI assistant](help:ai).
+again, add **Bookmarked cards** to a [space](help:spaces), or press **Bookmarked** above a card list: it puts
+`is:bookmarked` in front of the search, so you can still add words to search only among the bookmarked cards. The
+same search works everywhere cards are searched, also for an [AI assistant](help:ai).
 
 Bookmarks belong to you. They are kept in database backups and synced to your other devices, but they are
 left out when you share a deck, like your progress. Undo while studying takes back a bookmark, and the
