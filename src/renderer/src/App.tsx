@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
-import { GraduationCapIcon, HouseIcon, NetworkIcon, SquareDashedMousePointer } from 'lucide-react'
+import { CalendarDays, GraduationCapIcon, HouseIcon, NetworkIcon, SquareDashedMousePointer } from 'lucide-react'
 import { notesChanged } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
@@ -28,6 +28,7 @@ import { ShareDialog } from './components/ShareDialog'
 import { ImportProgressOverlay } from './components/ImportProgress'
 import { SubdeckMigrationOverlay } from './components/SubdeckMigration'
 import { SpacesPage } from './views/SpacesPage'
+import { CalendarPage } from './views/CalendarPage'
 import { spaceBackdrop } from './components/SpaceView'
 import { DeckPage } from './views/DeckPage'
 import { HelpContext } from './components/HelpLink'
@@ -86,6 +87,8 @@ type Route =
   | { page: 'folder'; path: string }
   /** All spaces. */
   | { page: 'spaces' }
+  /** The calendar of every subject. */
+  | { page: 'calendar' }
   /** The card graph of a deck, or of all decks. */
   | { page: 'graph'; id: number | null }
 
@@ -591,6 +594,7 @@ export function App() {
   const crumbs: Crumb[] = []
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
   else if (route.page === 'spaces') crumbs.push({ label: 'Spaces', icon: <SquareDashedMousePointer size={16} /> })
+  else if (route.page === 'calendar') crumbs.push({ label: 'Calendar', icon: <CalendarDays size={16} /> })
   else if (route.page === 'note' || route.page === 'pdf' || route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder') {
     const parts = route.path.split('/')
     crumbs.push(...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
@@ -741,6 +745,8 @@ export function App() {
         notify={notify}
       />
     )
+  } else if (route.page === 'calendar') {
+    content = <CalendarPage spaces={spaces} notify={notify} />
   } else if (route.page === 'spaces') {
     content = <SpacesPage spaces={Object.keys(spaces)} decks={decks} favorites={favorites} onOpen={openFolder} onFavorite={favorite} />
   } else if (route.page === 'folder') {
@@ -835,6 +841,8 @@ export function App() {
           }}
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
+          calendarOpen={route.page === 'calendar'}
+          onCalendar={() => go({ page: 'calendar' })}
           onNoteMoved={noteMoved}
           onImported={imported}
           settingsOpen={settingsOpen}
