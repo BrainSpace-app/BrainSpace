@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import { ignoreSelectionChange } from '../components/codeMirrorTesting'
-import { notesChangedElsewhere } from '../noteSession'
+import { notesChangedElsewhere, saveOpenNote } from '../noteSession'
 import { setPluginInfos } from '../plugins/info'
 import { registrationsFor, registry } from '../plugins/registry'
 import { Note } from './Note'
@@ -202,3 +202,11 @@ it('keeps kept typing for the next time when the note is left before it has load
   await vi.waitFor(() => expect(onDisk).toBe('first kept'))
 })
 
+it('stops a move of the open note when its typing cannot be saved', async () => {
+  await showNote()
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' typed' } }))
+  await expect(saveOpenNote()).rejects.toThrow('could not be saved')
+  await expect(saveOpenNote()).resolves.toBeUndefined()
+  expect(onDisk).toBe('first typed')
+})

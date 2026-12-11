@@ -52,6 +52,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const writing = useRef<Promise<void>>(Promise.resolve())
+  const failed = useRef(false)
 
   /** The notes folder, so typing kept after a failed save stays with this folder's note. */
   const folder = useRef('')
@@ -64,10 +65,12 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     try {
       await window.api.writeNote(path, value)
       savedNote(key(), save)
+      failed.current = false
       saved.current = value
       lookAtDates()
       if (latest.current === value) setSaving('saved')
     } catch (e) {
+      failed.current = true
       setSaving('failed')
       if (!leaving) return notify(errorMessage(e), 'error')
       keepUnsaved(key(), value, save)
@@ -120,7 +123,12 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     const onHide = (): void => void save()
     window.addEventListener('focus', onFocus)
     window.addEventListener('pagehide', onHide)
-    const close = setOpenNote({ save: () => save(), reread: async () => { await reread(); look() } })
+    // a note that cannot be saved stops a move or rename, which would leave its typing at the old path
+    const saveOrThrow = async (): Promise<void> => {
+      await save()
+      if (failed.current) throw new Error(`“${noteName(path.split('/').at(-1)!)}” could not be saved, so nothing was changed.`)
+    }
+    const close = setOpenNote({ save: saveOrThrow, reread: async () => { await reread(); look() } })
     return () => {
       shown = false
       close()
