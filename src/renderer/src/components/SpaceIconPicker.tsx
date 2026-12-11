@@ -11,7 +11,7 @@ import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 export function SpaceIconPicker({ value, onChange }: { value: string | undefined; onChange: (icon: string | undefined) => void }) {
   const set = useSpaceIconSet()
   const [query, setQuery] = useState('')
-  const names = set ? findIcons(Object.keys(set), query) : []
+  const names = set ? findIcons(Object.keys(set.icons), query) : []
   return (
     <div className={styles.picker}>
       <div className={styles.bar}>
@@ -29,7 +29,7 @@ export function SpaceIconPicker({ value, onChange }: { value: string | undefined
       ) : (
         <ToggleGroup type="single" value={value ?? ''} onValueChange={(name) => name && onChange(name)} aria-label="Icon" className={styles.grid}>
           {names.map((name) => {
-            const Icon = set[name]
+            const Icon = set.icons[name]
             return (
               <ToggleGroupItem key={name} value={name} aria-label={name} title={name} className={styles.item}>
                 <Icon />
