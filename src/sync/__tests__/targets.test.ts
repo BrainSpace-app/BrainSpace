@@ -359,6 +359,21 @@ describe('blobs copied to another place on an encrypted target (#200)', () => {
     expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(1, 1), bytes(2), bytes(3)])
   })
 
+  it('does not take an old snapshot copied under a higher number once it has read a sealed one', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = await new EncryptedCodec(files, vault).seal(doc, 'snapshot', bytes(1, 1))
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000001.ysnap`), legacy)
+    const a = transport('a')
+    await a.push(doc, bytes(2))
+    await a.snapshot(doc, bytes(2, 2))
+    const b = transport('b')
+    const first = await b.pull(doc, null)
+    expect(first.updates).toEqual([bytes(2, 2)])
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-999999999999.ysnap`), legacy)
+    expect((await b.pull(doc, first.cursor)).updates).toEqual([])
+  })
+
   it('does not count a copy that does not open where it is, and does not write over one in its way', async () => {
     const { root, files, vault, transport } = await setUp()
     mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
