@@ -286,3 +286,16 @@ Undo while studying also takes back a card you just suspended or bookmarked ther
 Other changes show a message with an **Undo** button for a few seconds: suspending, unsuspending,
 bookmarking, resetting, moving or deleting cards, Forget & relearn, and deleting a deck. Click it to take the
 change back.
+
+## Study reminders
+
+BrainSpace can tell you when cards are waiting. Turn on **Daily reminder** in **Settings › Study
+defaults › Reminders** and choose a time. From that time on, once a day, a system notification says how
+many cards are due (learning and review cards, not new ones) and in how many decks. Nothing shows when
+nothing is due. Click the notification to bring BrainSpace to the front.
+
+The reminder comes only while BrainSpace is open. If the app was closed or the computer was asleep at that
+time, the reminder comes when BrainSpace opens or wakes later that day.
+
+If no notification appears, click **Send a test notification**. When that does not show either, allow
+notifications for BrainSpace in your system settings (on macOS, **System Settings › Notifications**).
