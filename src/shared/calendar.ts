@@ -42,9 +42,17 @@ function readEvent(raw: unknown): CalendarEvent | null {
   return null
 }
 
-/** The events of a stored calendar; what cannot be read is left out. */
-export const readCalendarEvents = (stored: unknown): CalendarEvent[] =>
-  Array.isArray(stored) ? stored.map(readEvent).filter((e): e is CalendarEvent => e !== null) : []
+/** The events of a stored calendar; what cannot be read is left out, and so is an event whose id came before. */
+export function readCalendarEvents(stored: unknown): CalendarEvent[] {
+  if (!Array.isArray(stored)) return []
+  const seen = new Set<string>()
+  return stored.flatMap((raw) => {
+    const event = readEvent(raw)
+    if (!event || seen.has(event.id)) return []
+    seen.add(event.id)
+    return [event]
+  })
+}
 
 export const toLocalDate = (date: Date): LocalDate => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 

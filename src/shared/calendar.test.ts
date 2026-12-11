@@ -27,6 +27,11 @@ describe('reading stored events', () => {
     expect(readCalendarEvents(stored).map((e) => e.id)).toEqual(['5', '720'])
   })
 
+  it('keeps the first of events that share an id', () => {
+    const stored = [exam('a', '2027-02-03'), block('a', '2027-01-20', '14:00'), exam('b', '2027-02-04')]
+    expect(readCalendarEvents(stored)).toEqual([stored[0], stored[2]])
+  })
+
   it('reads nothing from what is not a list, and skips entries without an id or kind', () => {
     expect(readCalendarEvents({ id: 'x' })).toEqual([])
     expect(readCalendarEvents(null)).toEqual([])
