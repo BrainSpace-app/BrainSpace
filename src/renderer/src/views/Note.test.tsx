@@ -178,3 +178,27 @@ it('does not bring back typing from a failed save once newer text was saved', as
   expect(editorText()).toBe('first newer')
   expect(onDisk).toBe('first newer')
 })
+
+it('keeps kept typing for the next time when the note is left before it has loaded', async () => {
+  const notify = vi.fn()
+  await showNote(notify)
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' kept' } }))
+  await leave()
+  await vi.waitFor(() => expect(notify).toHaveBeenCalled())
+
+  let read!: () => void
+  window.api.readNote = () => new Promise<string>((resolve) => (read = () => resolve(onDisk)))
+  await showNote()
+  await leave()
+  await act(async () => {
+    read()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  expect(onDisk).toBe('first')
+
+  window.api.readNote = () => Promise.resolve(onDisk)
+  await showNote()
+  await vi.waitFor(() => expect(onDisk).toBe('first kept'))
+})
+

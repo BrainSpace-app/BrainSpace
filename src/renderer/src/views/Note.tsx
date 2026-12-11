@@ -82,8 +82,10 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     return writing.current
   }
 
-  const load = async (): Promise<void> => {
+  const load = async (shown: () => boolean): Promise<void> => {
     const [value, notesFolder] = await Promise.all([window.api.readNote(path), window.api.notesFolder().catch(() => '')])
+    // left before it loaded: kept typing stays kept for the next time
+    if (!shown()) return
     folder.current = notesFolder
     saved.current = value
     const kept = takeUnsaved(key())
@@ -97,7 +99,8 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   }
 
   useEffect(() => {
-    load().catch((e) => notify(errorMessage(e), 'error'))
+    let shown = true
+    load(() => shown).catch((e) => notify(errorMessage(e), 'error'))
     const look = (): void => {
       void window.api.noteTree().then((tree) => setNotes(allNotes(tree)), () => {})
       void window.api.pdfList('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
@@ -119,6 +122,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     window.addEventListener('pagehide', onHide)
     const close = setOpenNote({ save: () => save(), reread: async () => { await reread(); look() } })
     return () => {
+      shown = false
       close()
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('pagehide', onHide)
