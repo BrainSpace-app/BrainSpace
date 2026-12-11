@@ -12,7 +12,8 @@ mark as a favorite stays at the top of the sidebar and on the start page.
 ## Groups and modules
 
 - **Adding:** **Add** opens the things a space can hold: slides and files, a new note, folder or deck, what is in
-  the folder but in no group yet, and modules such as texts, pictures, to-do lists, statistics and plug-in blocks.
+  the folder but in no group yet, and modules such as texts, pictures, to-do lists, calendars, statistics and
+  plug-in blocks.
 - **Statistics in parts:** besides the whole **Statistics** module, the four number tiles, today's counts and the
   progress bar can each be a module of their own.
 - **Study and Forget buttons:** add a **Study button** or a **Forget button** to a group, and it studies the decks of that
@@ -20,6 +21,10 @@ mark as a favorite stays at the top of the sidebar and on the start page.
 - **Bookmarked cards:** add **Bookmarked cards** to see every card you bookmarked in the decks of the space. Open a
   card to step to the next and the previous one, search them, and remove a bookmark from the list, the card's menu or
   the preview: the card then leaves the module.
+- **Calendar:** add a **Calendar** to plan a subject. Pick a day in the month, then add an **Exam** (a time is
+  optional) or a **Study block** with a start time and a length of 25 minutes to 2 hours. The day's plan lists its
+  exams first, then its blocks as time boxes such as 09:00–10:30 · Chapter 3; tick a block off when it is done. Days
+  with an exam or a block get a dot, and the top of the module counts the days to the next exam.
 - **Arranging:** in **Edit space**, drag modules between places and groups, set their width, and name, order and
   delete groups. Click a group's arrow, or a module's, to fold it.
 - **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with
