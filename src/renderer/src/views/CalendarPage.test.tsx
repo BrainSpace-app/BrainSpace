@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { CalendarEvent } from '../../../shared/calendar'
 import { readSpaces } from '../../../shared/spaces'
 import { loadSettings } from '../settings'
+import { clearUndo, runUndo } from '../undo'
+import type { Notify } from '../util'
 import { CalendarPage } from './CalendarPage'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -12,6 +14,7 @@ import { CalendarPage } from './CalendarPage'
 let root: Root
 let host: HTMLElement
 let saved: CalendarEvent[]
+let notify: Mock<Notify>
 const spaces = readSpaces({ 'Uni/Math': { color: 'mint', pattern: 'dots', groups: [] } })
 
 async function render(calendar: CalendarEvent[]): Promise<void> {
@@ -24,7 +27,7 @@ async function render(calendar: CalendarEvent[]): Promise<void> {
     })
   } as unknown as typeof window.api
   await loadSettings()
-  act(() => root.render(<CalendarPage spaces={spaces} notify={() => {}} />))
+  act(() => root.render(<CalendarPage spaces={spaces} notify={notify} />))
 }
 
 const click = (element: Element): void => act(() => (element as HTMLElement).click())
@@ -39,6 +42,8 @@ const hasLecture = (n: number): boolean => dayOfMonth(n).getAttribute('aria-labe
 const rows = (): string[] => [...host.querySelectorAll('[aria-label="Plan of the day"] li')].map((li) => li.textContent)
 
 beforeEach(() => {
+  clearUndo()
+  notify = vi.fn<Notify>()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 11, 11, 10))
   host = document.createElement('div')
@@ -79,5 +84,30 @@ describe('CalendarPage', () => {
     expect(rows()).toEqual(['due 18:00 · Essay'])
     click(dayOfMonth(18))
     expect(rows()).toEqual(['09:00 · Algebra · AudimaxMath'])
+  })
+
+  it('undoes an added, a changed and a deleted event', async () => {
+    const exam: CalendarEvent = { id: 'e', kind: 'exam', title: 'Algebra', date: '2026-12-11', time: null, room: '', space: null }
+    await render([exam])
+    click(host.querySelector('[aria-label="Remove “Algebra”"]')!)
+    expect(saved).toEqual([])
+    expect(notify).toHaveBeenCalledWith('Deleted “Algebra”', 'ok', expect.any(Function))
+    await act(async () => {
+      await notify.mock.calls[0][2]?.()
+    })
+    expect(saved).toEqual([exam])
+    click(host.querySelector('[aria-label="Edit “Algebra”"]')!)
+    const dialog = document.querySelector('[role="dialog"]')!
+    type(dialog.querySelector<HTMLInputElement>('input:not([type])')!, 'Linear Algebra')
+    click(button('Save', dialog))
+    expect(saved).toMatchObject([{ id: 'e', title: 'Linear Algebra' }])
+    await act(async () => void (await runUndo()))
+    expect(saved).toEqual([exam])
+    click(button('Add'))
+    type(document.querySelector<HTMLInputElement>('[role="dialog"] input:not([type])')!, 'Analysis')
+    click(button('Add', document.querySelector('[role="dialog"]')!))
+    expect(saved).toHaveLength(2)
+    await act(async () => void (await runUndo()))
+    expect(saved).toEqual([exam])
   })
 })
