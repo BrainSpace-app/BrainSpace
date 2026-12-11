@@ -76,6 +76,7 @@ describe('SpaceCalendar', () => {
       { id: 'u', kind: 'block', title: '', date: '2026-12-11', time: '18:00', minutes: 25, done: false }
     ])
     expect(countdown()).toBe('Oral today')
+    expect(host.querySelector('[aria-label="Plan of the day"] > h3')!.textContent).toContain('1 h 55 min planned')
     expect([...host.querySelectorAll('[aria-label="Plan of the day"] li')].map((li) => li.textContent)).toEqual(['14:00 · Oral', '09:00–10:30 · Chapter 3', '18:00–18:25 · Study'])
     click(host.querySelector('[aria-label="Plan of the day"] [role="checkbox"]')!)
     expect(saved.find((e) => e.id === 'b')).toMatchObject({ done: true })

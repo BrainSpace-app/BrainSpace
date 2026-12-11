@@ -111,10 +111,10 @@ export function SpaceCalendar({ events, onChange }: { events: CalendarEvent[]; o
         className={styles.month}
       />
       <section className={styles.agenda} aria-label="Plan of the day">
-        <h4>
+        <h3>
           {fromLocalDate(selected).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
           {planned > 0 && <span className={styles.planned}>{minutesText(planned)} planned</span>}
-        </h4>
+        </h3>
         {day.length === 0 && <p className="muted small">Nothing planned.</p>}
         <ul>
           {day.map((event) => (
