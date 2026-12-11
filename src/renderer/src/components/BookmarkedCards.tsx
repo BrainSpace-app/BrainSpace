@@ -24,7 +24,8 @@ export function BookmarkedCards({
 }) {
   const [text, setText] = useState('')
   const [count, setCount] = useState<{ count: number; more: boolean } | null>(null)
-  const scope = useMemo(() => deckIds, [deckIds.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
+  const key = deckIds.join(',')
+  const scope = useMemo(() => (key ? key.split(',').map(Number) : []), [key])
   return (
     <div className={styles.panel}>
       <div className={styles.head}>
