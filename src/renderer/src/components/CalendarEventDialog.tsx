@@ -196,7 +196,7 @@ export function CalendarEventDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={NO_SPACE}>No space</SelectItem>
+                    <SelectItem value={NO_SPACE}>No subject</SelectItem>
                     {spaces.map((s) => (
                       <SelectItem key={s.path} value={s.path}>
                         {s.name}
