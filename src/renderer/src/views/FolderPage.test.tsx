@@ -1307,6 +1307,32 @@ it('shows the activity of the decks of the space only', async () => {
   expect(heatmap).toHaveBeenCalledWith([1])
 })
 
+it('lists the bookmarked cards of the decks of the space in a module, and says so when there are none', async () => {
+  const card = { id: 1, deckId: 1, deckName: 'Grammar', front: 'essere', back: 'to be', tags: '', variants: [], suspended: false, kind: 'new', due: 0, reps: 0, lapses: 0, bookmarked: true }
+  const searchCards = vi.fn(() => Promise.resolve([card]))
+  Object.assign((window as unknown as { api: object }).api, { searchCards })
+  const space = { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Marked', collapsed: false, modules: [{ id: 'b', kind: 'bookmarks', w: 4, collapsed: false }] }] } as const
+  await withSpace(space as never)
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(searchCards).toHaveBeenCalledWith('is:bookmarked', [1], expect.any(Number))
+  expect(host.textContent).toContain('essere')
+  expect(host.textContent).toContain('1 bookmarked card')
+  expect(host.textContent).not.toContain('No card is bookmarked here')
+
+  searchCards.mockImplementation(() => Promise.resolve([]))
+  await withSpace(space as never)
+  // before the list has answered, it says nothing yet
+  expect(host.textContent).not.toContain('No card is bookmarked here')
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(host.textContent).toContain('No card is bookmarked here')
+  expect(host.textContent).toContain('0 bookmarked cards')
+  expect(host.textContent).not.toContain('No cards match')
+})
+
 it('gives a plug-in block the decks of the space and of its group, within the space', async () => {
   registry.markLoaded('a', Date.now() - 60_000)
   const seen = vi.fn()

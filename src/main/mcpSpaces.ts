@@ -72,6 +72,7 @@ const moduleKind = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('study') }).describe('A button that studies the decks of its group'),
   z.object({ kind: z.literal('forget') }).describe('A button that makes the cards of the decks of its group new again, after asking the user'),
   z.object({ kind: z.literal('heatmap') }).describe('The activity of the last weeks'),
+  z.object({ kind: z.literal('bookmarks') }).describe('The bookmarked cards of the decks of the space, to go through and edit'),
   z.object({ kind: z.literal('plugin'), plugin_id: z.string(), block_id: z.string() })
 ])
 type ModuleInput = z.infer<typeof moduleKind>
@@ -329,7 +330,7 @@ export function registerSpaceTools(
     'add_space_module',
     {
       description:
-        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module. Returns the new module_id and the space.',
+        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity, the bookmarked cards or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module. Returns the new module_id and the space.',
       inputSchema: {
         path,
         module: moduleKind,

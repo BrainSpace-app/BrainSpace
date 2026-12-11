@@ -17,6 +17,9 @@ mark as a favorite stays at the top of the sidebar and on the start page.
   progress bar can each be a module of their own.
 - **Study and Forget buttons:** add a **Study button** or a **Forget button** to a group, and it studies the decks of that
   group together (its deck modules and the decks in its folder modules), or makes their cards new again after asking.
+- **Bookmarked cards:** add **Bookmarked cards** to see every card you bookmarked in the decks of the space. Open a
+  card to step to the next and the previous one, search them, and remove a bookmark from the list, the card's menu or
+  the preview: the card then leaves the module.
 - **Arranging:** in **Edit space**, drag modules between places and groups, set their width, and name, order and
   delete groups. Click a group's arrow, or a module's, to fold it.
 - **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with

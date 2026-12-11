@@ -1047,9 +1047,10 @@ export class Store {
   }
 
   /** Matching cards, newest first (or oldest first, e.g. to go through a deck page by page). */
-  search(query: string, deckId: number | null, limit: number, offset = 0, oldestFirst = false): StoredCard[] {
+  search(query: string, deckId: number | readonly number[] | null, limit: number, offset = 0, oldestFirst = false): StoredCard[] {
     const { text, bookmarkedOnly } = parseSearch(query)
     const like = `%${escapeLike(text)}%`
+    const scope = this.scopeOfDecks(deckId)
     const rows = this.db
       .prepare(
         `${CARD_SELECT}
@@ -1058,7 +1059,7 @@ export class Store {
            AND (c.front LIKE ? ESCAPE '\\' OR c.back LIKE ? ESCAPE '\\' OR c.tags LIKE ? ESCAPE '\\')
          ORDER BY c.id ${oldestFirst ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?`
       )
-      .all(deckId, this.scopeOrNull(deckId), bookmarkedOnly ? 1 : 0, like, like, like, limit, offset) as CardRow[]
+      .all(scope, scope, bookmarkedOnly ? 1 : 0, like, like, like, limit, offset) as CardRow[]
     return rows.map(toCard)
   }
 

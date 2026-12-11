@@ -135,6 +135,12 @@ describe('the new modules', () => {
     expect(space.groups[0].modules.map((m) => [m.kind, m.w])).toEqual([['tiles', 4], ['counts', 2], ['progress', 4], ['study', 1], ['forget', 1]])
   })
 
+  it('reads the bookmarked cards module back, at the width of the space', () => {
+    const made = [newModule({ kind: 'bookmarks' })]
+    const space = readSpaces({ A: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'G', collapsed: false, modules: made }] } }).A
+    expect(space.groups[0].modules.map((m) => [m.kind, m.w])).toEqual([['bookmarks', 4]])
+  })
+
   it('finds the decks of a group: its deck modules and what is below its folder modules, each once', () => {
     const decks = [deck(1, 'A', 'Spanish'), deck(2, 'B', 'Spanish/Week 1'), deck(3, 'C', null)]
     const nodes = contentTree(decks, notes)

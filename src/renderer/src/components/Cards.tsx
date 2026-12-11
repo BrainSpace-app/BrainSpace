@@ -39,10 +39,11 @@ export function CardList({
   onCount,
   onChanged,
   onTag,
-  notify
+  notify,
+  empty
 }: {
   decks: DeckInfo[]
-  deckId: number | null
+  deckId: number | readonly number[] | null
   query: string
   /** Changes whenever cards may have changed elsewhere. */
   version: number
@@ -52,8 +53,12 @@ export function CardList({
   /** A tag in the list was clicked. */
   onTag: (tag: string) => void
   notify: Notify
+  /** Shown when no card is listed, in place of the usual message. */
+  empty?: string
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
+  /** Until the first search answers, an empty list says nothing. */
+  const [loaded, setLoaded] = useState(false)
   const [cardTypes] = useCardTypeSettings()
   const pluginCardMenu = usePluginCardMenu(notify)
   /** The card shown in the viewer, while it is open. */
@@ -81,6 +86,7 @@ export function CardList({
   const load = useCallback(async () => {
     const found = await window.api.searchCards(query, deckId, limit)
     setCards(found)
+    setLoaded(true)
     onCountRef.current(found.length, found.length >= limit)
     setNow(Date.now())
   }, [query, deckId, limit])
@@ -198,7 +204,7 @@ export function CardList({
   return (
     <>
       {cards.length === 0 ? (
-        <p className="muted empty-small">{query ? 'No cards match.' : 'No cards yet.'}</p>
+        loaded && <p className="muted empty-small">{empty ?? (query ? 'No cards match.' : 'No cards yet.')}</p>
       ) : (
         <div className="table-wrap">
           {chosen.length > 0 && (
@@ -352,7 +358,7 @@ export function CardList({
       {sharing && (
         <ExportDeckFileDialog
           // the file's deck: the one open, or on "All decks" the first card's
-          deck={decks.find((d) => d.id === (deckId ?? cards.find((c) => c.id === sharing[0])?.deckId))!}
+          deck={decks.find((d) => d.id === (typeof deckId === 'number' ? deckId : cards.find((c) => c.id === sharing[0])?.deckId))!}
           cardIds={sharing}
           notify={notify}
           onClose={() => setSharing(null)}
