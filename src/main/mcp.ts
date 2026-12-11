@@ -795,10 +795,10 @@ function tokenMatches(request: IncomingMessage, token: string): boolean {
   return token.length > 0 && sent.length === expected.length && timingSafeEqual(sent, expected)
 }
 
-/** An HTTP server for an MCP server on 127.0.0.1, one fresh MCP server per request (the transport runs stateless). */
 /** The tool calls each server is still running. */
 const callsOf = new WeakMap<Server, Set<Promise<unknown>>>()
 
+/** An HTTP server for an MCP server on 127.0.0.1, one fresh MCP server per request (the transport runs stateless). */
 function listenMcp(port: number, token: string, build: (calls: Set<Promise<unknown>>) => McpServer): Promise<{ http: Server; port: number } | { error: string }> {
   let actual = port
   const calls = new Set<Promise<unknown>>()
@@ -849,6 +849,8 @@ async function closeMcp(server: Server): Promise<void> {
 /** Starts, stops and reconfigures the MCP server; the configuration is kept in the settings table. */
 export class McpController {
   private server: Server | null = null
+  // a second stop, quitting while the settings restart the server, waits for the same tool calls (#203)
+  private stopping: Promise<void> = Promise.resolve()
   private error: string | null = null
 
   constructor(
@@ -892,7 +894,8 @@ export class McpController {
   async stop(): Promise<void> {
     const server = this.server
     this.server = null
-    if (server) await closeMcp(server)
+    if (server) this.stopping = closeMcp(server)
+    await this.stopping
   }
 }
 
@@ -904,6 +907,8 @@ export class McpController {
 export class InternalMcp {
   private started: Promise<{ url: string; token: string } | null> | null = null
   private server: Server | null = null
+  // a second stop, quitting while the settings restart the server, waits for the same tool calls (#203)
+  private stopping: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly service: Service,
@@ -935,6 +940,7 @@ export class InternalMcp {
     const server = this.server
     this.server = null
     this.started = null
-    if (server) await closeMcp(server)
+    if (server) this.stopping = closeMcp(server)
+    await this.stopping
   }
 }

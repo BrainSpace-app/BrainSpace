@@ -491,9 +491,12 @@ it('stops only after the tool calls still running have finished', async () => {
   await expect.poll(() => typeof finish).toBe('function')
   let stopped = false
   const stopping = controller.stop().then(() => (stopped = true))
+  let stoppedAgain = false
+  const again = controller.stop().then(() => (stoppedAgain = true))
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(stopped).toBe(false)
+  expect(stoppedAgain).toBe(false)
   finish()
-  await stopping
+  await Promise.all([stopping, again])
   expect(stopped).toBe(true)
 })
