@@ -101,6 +101,10 @@ export async function buildPlugin({ id, dir, backend, ui, copy = [], target, pac
   const manifest = JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8'))
   if (manifest.id !== id) throw new Error(`plugin.json has the id ${manifest.id}, not ${id}`)
 
+  if (manifest.icon) {
+    mkdirSync(dirname(join(outDir, manifest.icon)), { recursive: true })
+    cpSync(absolute(dir, manifest.icon), join(outDir, manifest.icon))
+  }
   if (backend) await buildBackend({ dir, outDir, backend })
   if (ui) await buildUi({ id, dir, outDir, ui })
   for (const item of copy) {

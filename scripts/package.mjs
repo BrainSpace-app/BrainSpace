@@ -26,6 +26,7 @@ import { zipSync } from 'fflate'
 import { appImageUpdateInformation } from './lib/appimage.mjs'
 import { extractTarZst } from './lib/archive.mjs'
 import { debianText, debianVersion } from './lib/debian.mjs'
+import { FILE_TYPES, iconName, mimeXml } from './lib/mime.mjs'
 
 const { values } = parseArgs({ options: { 'no-appimage': { type: 'boolean', default: false } } })
 const root = join(import.meta.dirname, '..')
@@ -80,6 +81,15 @@ function normalizeModes(dir) {
   }
 }
 
+/** The MIME types of the app's files and their icons, in the share folder of a .deb (`usr/share`) or an AppDir. */
+function installFileTypes(share) {
+  mkdirSync(join(share, 'mime/packages'), { recursive: true })
+  writeFileSync(join(share, 'mime/packages/brainspace.xml'), mimeXml())
+  const icons = join(share, 'icons/hicolor/256x256/mimetypes')
+  mkdirSync(icons, { recursive: true })
+  for (const type of FILE_TYPES) copyFileSync(join(root, 'resources', type.icon), join(icons, `${iconName(type)}.png`))
+}
+
 /** The app's .desktop entry, for the .deb and the AppImage. */
 const desktopEntry = (exec) => `[Desktop Entry]
 Type=Application
@@ -105,6 +115,7 @@ function deb(app) {
   writeFileSync(join(pkg, 'usr/share/applications/brainspace.desktop'), desktopEntry('brainspace'))
   mkdirSync(join(pkg, 'usr/share/pixmaps'), { recursive: true })
   copyFileSync(join(root, 'resources/icon.png'), join(pkg, 'usr/share/pixmaps/brainspace.png'))
+  installFileTypes(join(pkg, 'usr/share'))
   mkdirSync(join(pkg, 'usr/share/doc/brainspace'), { recursive: true })
   // the AGPL in full: Debian's /usr/share/common-licenses does not have it
   writeFileSync(
@@ -154,6 +165,7 @@ function appImage(app) {
   writeFileSync(join(appDir, 'brainspace.desktop'), desktopEntry('BrainSpace'))
   copyFileSync(join(root, 'resources/icon.png'), join(appDir, 'brainspace.png'))
   copyFileSync(join(root, 'resources/icon.png'), join(appDir, '.DirIcon'))
+  installFileTypes(join(appDir, 'usr/share'))
   normalizeModes(appDir)
   const out = join(release, name('.AppImage'))
   const updateInformation = appImageUpdateInformation(version, arch)

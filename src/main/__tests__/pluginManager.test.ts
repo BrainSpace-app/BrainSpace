@@ -336,6 +336,22 @@ describe('turning on and off', () => {
       expect(manager.uiSources()).toEqual([])
     })
 
+    it('loads a plug-in again when a file it names comes back after going missing', async () => {
+      install('fake-hooks')
+      const manifest = JSON.parse(readFileSync(join(pluginsDir(), 'fake-hooks', 'plugin.json'), 'utf8')) as Record<string, unknown>
+      touch('fake-hooks', 'plugin.json', JSON.stringify({ ...manifest, icon: 'icon.svg' }))
+      touch('fake-hooks', 'icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
+      await start()
+      windowLoads()
+      rmSync(join(pluginsDir(), 'fake-hooks', 'icon.svg'))
+      await poll()
+      expect(info('fake-hooks')).toMatchObject({ status: 'failed', icon: null })
+      touch('fake-hooks', 'icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
+      await poll()
+      expect(info('fake-hooks').check?.ok).toBe(true)
+      expect(info('fake-hooks').icon).toMatch(/^data:image\/svg\+xml;base64,/)
+    })
+
     it('drops a plug-in whose folder was removed and takes in one that was copied in', async () => {
       install('ui-only')
       await start()

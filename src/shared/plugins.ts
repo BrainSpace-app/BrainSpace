@@ -138,6 +138,8 @@ export interface PluginManifest {
   /** The module the window loads, and its styles. */
   ui?: string
   styles?: string
+  /** A picture of the plug-in for the plug-in manager: a PNG, SVG or WebP file in its folder, at most 256 KB. */
+  icon?: string
   /** What the plug-in hooks into. */
   extends: ExtensionPoint[]
   permissions: Permission[]
@@ -187,6 +189,9 @@ export const GRAPH_VIEW_ID = CARD_TYPE_ID
 const MAX_GRAPH_VIEWS = 10
 const MAX_GRAPH_VIEW_LABEL = 40
 export const STATS_BLOCK_ID = /^[a-z][a-z0-9-]{0,39}$/
+export const PLUGIN_ICON_TYPES: Readonly<Record<string, string>> = { png: 'image/png', svg: 'image/svg+xml', webp: 'image/webp' }
+export const MAX_PLUGIN_ICON_BYTES = 256 * 1024
+
 const MAX_STATS_BLOCKS = 10
 const MAX_STATS_BLOCK_TITLE = 60
 
@@ -212,6 +217,8 @@ export function parseManifest(json: unknown): PluginManifest {
   const main = m.main === undefined ? undefined : relativePath(m.main, 'main')
   const ui = m.ui === undefined ? undefined : relativePath(m.ui, 'ui')
   const styles = m.styles === undefined ? undefined : relativePath(m.styles, 'styles')
+  const icon = m.icon === undefined ? undefined : relativePath(m.icon, 'icon')
+  if (icon && !Object.hasOwn(PLUGIN_ICON_TYPES, icon.split('.').at(-1)!.toLowerCase())) throw new Error('plugin.json: the icon must be a .png, .svg or .webp file')
 
   const extendsList = list(m.extends, 'extends').map((point) => {
     if (!isExtensionPoint(point)) throw new Error(`plugin.json: “${String(point)}” is not a part of the app a plug-in can extend`)
@@ -359,6 +366,7 @@ export function parseManifest(json: unknown): PluginManifest {
     main,
     ui,
     styles,
+    icon,
     extends: [...new Set([...extendsList, ...implied])],
     permissions: [...new Set(permissions)],
     mcpTools,
@@ -414,6 +422,8 @@ export interface PluginInfo {
   version: string
   author: string
   description: string
+  /** The plug-in's `icon` as a `data:` address, or null when it has none or the file cannot be shown. */
+  icon: string | null
   extends: ExtensionPoint[]
   permissions: Permission[]
   /** The user's switch. */

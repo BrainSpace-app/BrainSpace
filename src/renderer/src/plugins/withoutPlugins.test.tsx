@@ -55,6 +55,7 @@ const info = (extendsPoints: ExtensionPoint[]): PluginInfo => ({
   version: '1.0.0',
   author: '',
   description: '',
+  icon: null,
   extends: extendsPoints,
   permissions: [],
   enabled: true,

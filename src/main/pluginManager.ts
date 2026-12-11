@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
-import { join, posix } from 'node:path'
+import { extname, join, posix } from 'node:path'
 import {
+  MAX_PLUGIN_ICON_BYTES,
   PLUGIN_EVENTS,
+  PLUGIN_ICON_TYPES,
   type AppReadyEvent,
   type CheckStep,
   type ExtensionPoint,
@@ -14,7 +16,8 @@ import {
   type PluginManifest,
   type PluginNotice,
   type PluginStatus,
-  type PluginUiSource
+  type PluginUiSource,
+  parseManifest
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
 import type { PluginThemeGroup } from '../shared/pluginThemes'
@@ -128,7 +131,7 @@ function moveDir(from: string, to: string): void {
 /** The size and time of change of the files a plug-in is made of, as one text; 'gone' when its folder is. */
 function signatureOf(dir: string, manifest: PluginManifest | undefined): string {
   if (!existsSync(dir)) return 'gone'
-  const files = ['plugin.json', manifest?.main, manifest?.ui, manifest?.styles].filter((f): f is string => !!f)
+  const files = ['plugin.json', manifest?.main, manifest?.ui, manifest?.styles, manifest?.icon].filter((f): f is string => !!f)
   return files
     .map((file) => {
       try {
@@ -139,6 +142,35 @@ function signatureOf(dir: string, manifest: PluginManifest | undefined): string 
       }
     })
     .join('|')
+}
+
+/** The files plugin.json names, also when one of them is missing, so that its return is noticed. */
+function declaredManifest(dir: string): PluginManifest | undefined {
+  try {
+    return parseManifest(JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8')))
+  } catch {
+    return undefined
+  }
+}
+
+const watchedManifest = (entry: Entry): PluginManifest | undefined => entry.plugin?.manifest ?? declaredManifest(entry.dir)
+
+const icons = new Map<string, { version: string; address: string | null }>()
+
+/** A plug-in's icon file as a `data:` address, read again when the file changes; null when it is too large or cannot be read. */
+function iconAddress(path: string): string | null {
+  try {
+    const { size, mtimeMs } = statSync(path)
+    const version = `${size}:${Math.round(mtimeMs)}`
+    const cached = icons.get(path)
+    if (cached?.version === version) return cached.address
+    const type = PLUGIN_ICON_TYPES[extname(path).slice(1).toLowerCase()]
+    const address = type && size <= MAX_PLUGIN_ICON_BYTES ? `data:${type};base64,${readFileSync(path).toString('base64')}` : null
+    icons.set(path, { version, address })
+    return address
+  } catch {
+    return null
+  }
 }
 
 const revisionOf = (signature: string): string => createHash('sha1').update(signature).digest('hex').slice(0, 8)
@@ -444,7 +476,7 @@ export class PluginManager implements Hooks {
     try {
       for (const entry of [...this.entries.values()]) {
         if (entry.checking) continue
-        const now = signatureOf(entry.dir, entry.plugin?.manifest)
+        const now = signatureOf(entry.dir, watchedManifest(entry))
         if (now === entry.signature) {
           entry.seen = null
           continue
@@ -743,7 +775,7 @@ export class PluginManager implements Hooks {
     } catch (e) {
       entry.problem = reason(e)
     }
-    entry.signature = signatureOf(dir, entry.plugin?.manifest)
+    entry.signature = signatureOf(dir, watchedManifest(entry))
     this.entries.set(id, entry)
     return entry
   }
@@ -1005,6 +1037,7 @@ export class PluginManager implements Hooks {
       version: m?.version ?? '',
       author: m?.author ?? '',
       description: m?.description ?? entry.problem ?? '',
+      icon: m?.icon ? iconAddress(join(entry.dir, m.icon)) : null,
       extends: m?.extends ?? [],
       permissions: m?.permissions ?? [],
       enabled,

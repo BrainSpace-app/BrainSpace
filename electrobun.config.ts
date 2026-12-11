@@ -28,10 +28,12 @@ export default {
     identifier: 'com.brainspace.app',
     version,
     description: 'Spaced-repetition flashcards',
-    // deck files (src/main/deckFile.ts) open in the app; their icon is made by scripts/pre-build.ts (macOS only)
+    // deck files (src/main/deckFile.ts) open in the app; their icon is made by scripts/pre-build.ts (macOS only; Linux gets its icons from scripts/lib/mime.mjs)
     fileAssociations: [
       { ext: ['bsdeck'], name: 'BrainSpace Deck', role: 'Editor', icon: 'build/deck-file.icns' },
-      { ext: ['bsspace'], name: 'BrainSpace Space', role: 'Editor', icon: 'build/space-file.icns' }
+      { ext: ['bsspace'], name: 'BrainSpace Space', role: 'Editor', icon: 'build/space-file.icns' },
+      // the app does not open these: the type is named so that Finder shows its icon
+      { ext: ['bsplugin'], name: 'BrainSpace Plug-in', role: 'None', icon: 'build/plugin-file.icns' }
     ]
   },
   build: {
