@@ -271,7 +271,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       # building the server from a ref needs Go; keep the version in step with the server's go.mod
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: '1.26'
 
