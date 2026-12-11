@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { DeckInfo, ExternalChange } from '../shared/api'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
+import { isLocalDate, isLocalTime, MAX_BLOCK_MINUTES, MIN_BLOCK_MINUTES, type CalendarEvent } from '../shared/calendar'
 import {
   DEFAULT_SPACE_DEFAULTS,
   SPACE_COLORS,
@@ -49,6 +50,25 @@ const text = (value: unknown) => ({
   ...(typeof value === 'object' && value !== null && { structuredContent: (Array.isArray(value) ? { items: value } : value) as Record<string, unknown> })
 })
 
+const localDate = z.string().refine(isLocalDate, 'A day as YYYY-MM-DD').describe('A day as YYYY-MM-DD')
+const localTime = z.string().refine(isLocalTime, 'A time as HH:MM').describe('A time of day as HH:MM, 24-hour')
+const calendarEvent = z.discriminatedUnion('kind', [
+  z.object({ id: z.string().optional(), kind: z.literal('exam'), title: z.string(), date: localDate, time: localTime.nullable().optional() }).describe('An exam'),
+  z.object({
+    id: z.string().optional(),
+    kind: z.literal('block'),
+    title: z.string(),
+    date: localDate,
+    time: localTime.describe('When the block starts, as HH:MM'),
+    minutes: z.number().int().min(MIN_BLOCK_MINUTES).max(MAX_BLOCK_MINUTES),
+    done: z.boolean().optional()
+  }).describe('A time-boxed study block')
+])
+const toEvent = (input: z.infer<typeof calendarEvent>): CalendarEvent =>
+  input.kind === 'exam'
+    ? { id: input.id ?? newId(), kind: 'exam', title: input.title, date: input.date, time: input.time ?? null }
+    : { id: input.id ?? newId(), kind: 'block', title: input.title, date: input.date, time: input.time, minutes: input.minutes, done: input.done === true }
+
 const moduleKind = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('deck'), deck_id: z.number().int().describe('From list_decks') }),
   z.object({ kind: z.literal('folder'), path: z.string().describe('A folder of the notes folder, e.g. "Semester 1/Math"') }),
@@ -73,6 +93,7 @@ const moduleKind = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('forget') }).describe('A button that makes the cards of the decks of its group new again, after asking the user'),
   z.object({ kind: z.literal('heatmap') }).describe('The activity of the last weeks'),
   z.object({ kind: z.literal('bookmarks') }).describe('The bookmarked cards of the decks of the space, to go through and edit'),
+  z.object({ kind: z.literal('calendar'), events: z.array(calendarEvent).optional() }).describe('Exam dates and time-boxed study blocks, with a countdown to the next exam'),
   z.object({ kind: z.literal('plugin'), plugin_id: z.string(), block_id: z.string() })
 ])
 type ModuleInput = z.infer<typeof moduleKind>
@@ -130,6 +151,7 @@ export function registerSpaceTools(
     ...(m.kind === 'text' && { html: m.html }),
     ...(m.kind === 'image' && { image: m.image, size: m.size }),
     ...(m.kind === 'todo' && { title: m.title, items: m.items.map((i) => ({ id: i.id, text: i.text, done: i.done })) }),
+    ...(m.kind === 'calendar' && { events: m.events }),
     ...(m.kind === 'plugin' && { plugin_id: m.pluginId, block_id: m.blockId })
   })
   const describeSpace = (path: string, space: Space) => ({
@@ -165,6 +187,8 @@ export function registerSpaceTools(
           title: input.title ?? '',
           items: (input.items ?? []).map((i) => ({ id: newId(), text: i.text, done: i.done === true }))
         }
+      case 'calendar':
+        return { kind: 'calendar', events: (input.events ?? []).map(toEvent) }
       case 'plugin':
         return { kind: 'plugin', pluginId: input.plugin_id, blockId: input.block_id }
       default:
@@ -330,7 +354,7 @@ export function registerSpaceTools(
     'add_space_module',
     {
       description:
-        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity, the bookmarked cards or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module. Returns the new module_id and the space.',
+        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity, the bookmarked cards, a calendar or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module. Returns the new module_id and the space.',
       inputSchema: {
         path,
         module: moduleKind,
@@ -370,7 +394,7 @@ export function registerSpaceTools(
     'update_space_module',
     {
       description:
-        "Change a module: its width, fold, content (text html, a to-do list's title and items, an image and its size) or place (a group, before another module). Items replace the list; give id to keep an item.",
+        "Change a module: its width, fold, content (text html, a to-do list's title and items, an image and its size, a calendar's events) or place (a group, before another module). Items and events replace the list; give id to keep one.",
       inputSchema: {
         path,
         module_id: z.string(),
@@ -381,12 +405,13 @@ export function registerSpaceTools(
         items: z.array(z.object({ id: z.string().optional(), text: z.string(), done: z.boolean().optional() })).optional().describe('For a to-do list'),
         image: z.string().nullable().optional().describe('For an image: a file name from add_image'),
         size: z.enum(['small', 'medium', 'large']).optional().describe('For an image'),
+        events: z.array(calendarEvent).optional().describe('For a calendar: all its exams and study blocks'),
         group_id: group.optional().describe('Move it to this group'),
         before_module_id: z.string().optional().describe('Move it before this module, in that group')
       },
       annotations: { idempotentHint: true }
     },
-    ({ path: p, module_id, width, collapsed, html, title, items, image, size, group_id, before_module_id }) =>
+    ({ path: p, module_id, width, collapsed, html, title, items, image, size, events, group_id, before_module_id }) =>
       text(
         edit(p, `Changed a module of "${p}"`, (s) => {
           const found = s.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
@@ -402,6 +427,7 @@ export function registerSpaceTools(
                   title: title ?? found.title,
                   items: items ? items.map((i) => ({ id: i.id ?? newId(), text: i.text, done: i.done === true })) : found.items
                 }
+              : found.kind === 'calendar' ? { ...found, ...base, events: events ? events.map(toEvent) : found.events }
               : { ...found, ...base }
           const replaced: Space = { ...s, groups: s.groups.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === module_id ? next : m)) })) }
           const target = group_id ?? s.groups.find((g) => g.modules.some((m) => m.id === module_id))?.id
