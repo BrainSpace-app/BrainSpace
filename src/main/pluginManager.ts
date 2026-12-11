@@ -16,7 +16,8 @@ import {
   type PluginManifest,
   type PluginNotice,
   type PluginStatus,
-  type PluginUiSource
+  type PluginUiSource,
+  parseManifest
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
 import type { PluginThemeGroup } from '../shared/pluginThemes'
@@ -142,6 +143,17 @@ function signatureOf(dir: string, manifest: PluginManifest | undefined): string 
     })
     .join('|')
 }
+
+/** The files plugin.json names, also when one of them is missing, so that its return is noticed. */
+function declaredManifest(dir: string): PluginManifest | undefined {
+  try {
+    return parseManifest(JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8')))
+  } catch {
+    return undefined
+  }
+}
+
+const watchedManifest = (entry: Entry): PluginManifest | undefined => entry.plugin?.manifest ?? declaredManifest(entry.dir)
 
 const icons = new Map<string, string | null>()
 
@@ -463,7 +475,7 @@ export class PluginManager implements Hooks {
     try {
       for (const entry of [...this.entries.values()]) {
         if (entry.checking) continue
-        const now = signatureOf(entry.dir, entry.plugin?.manifest)
+        const now = signatureOf(entry.dir, watchedManifest(entry))
         if (now === entry.signature) {
           entry.seen = null
           continue
@@ -762,7 +774,7 @@ export class PluginManager implements Hooks {
     } catch (e) {
       entry.problem = reason(e)
     }
-    entry.signature = signatureOf(dir, entry.plugin?.manifest)
+    entry.signature = signatureOf(dir, watchedManifest(entry))
     this.entries.set(id, entry)
     return entry
   }
