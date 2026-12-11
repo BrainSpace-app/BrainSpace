@@ -1,0 +1,16 @@
+.next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.2rem;
+  & p {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    color: var(--muted);
+  }
+  & strong { color: var(--text); }
+  & svg { flex-shrink: 0; }
+}
+.exam svg { color: var(--learning); }
+.deadline svg { color: var(--hard); }

@@ -1,7 +1,6 @@
 import { decksBelow, findFolderNode, type ContentNode } from './folders'
 import type { DeckInfo } from './api'
 import { isWithin, movedPath } from './notes'
-import { readCalendarEvents, type CalendarEvent } from './calendar'
 
 // A space is what a folder becomes when it is made into one: a page that collects and sorts what is in it. Its
 // modules (decks, folders, notes, texts, images, to-do lists, calendars, statistics, plug-in blocks) sit in groups with a
@@ -39,8 +38,8 @@ export type SpaceModuleKind =
   | { kind: 'heatmap' }
   /** The bookmarked cards of the decks in the space. */
   | { kind: 'bookmarks' }
-  /** Exam dates and the study blocks before them. */
-  | { kind: 'calendar'; events: CalendarEvent[] }
+  /** The part of the app's calendar that belongs to the space. */
+  | { kind: 'calendar' }
   | { kind: 'plugin'; pluginId: string; blockId: string }
 
 /** A module: what it shows, how many of the four columns it spans, and whether it is folded. */
@@ -145,9 +144,8 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
     case 'forget':
     case 'heatmap':
     case 'bookmarks':
-      return { kind: r.kind }
     case 'calendar':
-      return { kind: 'calendar', events: readCalendarEvents(r.events) }
+      return { kind: r.kind }
     // a plug-in's block stays while its plug-in is off, to come back with it
     case 'plugin':
       return typeof r.pluginId === 'string' && typeof r.blockId === 'string' ? { kind: 'plugin', pluginId: r.pluginId, blockId: r.blockId } : null

@@ -141,12 +141,10 @@ describe('the new modules', () => {
     expect(space.groups[0].modules.map((m) => [m.kind, m.w])).toEqual([['bookmarks', 4]])
   })
 
-  it('reads a calendar back at half the width, keeping its events and dropping the ones it cannot read', () => {
-    const exam = { id: 'e', kind: 'exam', title: 'Linear Algebra', date: '2027-01-20', time: '09:00' } as const
-    const stored = { ...newModule({ kind: 'calendar', events: [exam] }), events: [exam, { id: 'x', kind: 'exam', title: 'Bad', date: 'soon', time: null }] }
-    const space = readSpaces({ A: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'G', collapsed: false, modules: [stored, { id: 'c', kind: 'calendar', w: 4 }] }] } }).A
-    expect(space.groups[0].modules.map((m) => [m.kind, m.w])).toEqual([['calendar', 2], ['calendar', 4]])
-    expect(space.groups[0].modules.map((m) => (m.kind === 'calendar' ? m.events : null))).toEqual([[exam], []])
+  it('reads a calendar back at half the width, without events of its own', () => {
+    const stored = { ...newModule({ kind: 'calendar' }), events: [{ id: 'e', kind: 'exam', title: 'Old', date: '2027-01-20', time: null }] }
+    const space = readSpaces({ A: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'G', collapsed: false, modules: [stored] }] } }).A
+    expect(space.groups[0].modules).toEqual([{ id: stored.id, kind: 'calendar', w: 2, collapsed: false }])
   })
 
   it('finds the decks of a group: its deck modules and what is below its folder modules, each once', () => {

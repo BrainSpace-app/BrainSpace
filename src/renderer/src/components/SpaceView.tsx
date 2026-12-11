@@ -1405,7 +1405,7 @@ export function SpaceView({
         )
       }
       case 'calendar':
-        return <SpaceCalendar events={m.events} onChange={(events) => changeModule(m.id, { events })} />
+        return <SpaceCalendar space={folder} notify={notify} />
       case 'bookmarks':
         return <BookmarkedCards decks={allDecks.map((d) => d.id)} allDecks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
       case 'heatmap':

@@ -44,7 +44,7 @@ export const BUILT_IN: Record<'material' | 'modules', SpaceElement[]> = {
     { key: 'study', icon: GraduationCap, title: 'Study button', description: 'A button that studies the decks of its group together.', add: { kind: 'study' } },
     { key: 'forget', icon: RotateCcw, title: 'Forget button', description: 'A button that makes the cards of the decks of its group new again, after asking.', add: { kind: 'forget' } },
     { key: 'bookmarks', icon: Bookmark, title: 'Bookmarked cards', description: 'The cards you bookmarked in the decks here, to go through again.', add: { kind: 'bookmarks' } },
-    { key: 'calendar', icon: CalendarClock, title: 'Calendar', description: 'Exam dates and time-boxed study blocks, with a countdown to the next exam.', add: { kind: 'calendar', events: [] } },
+    { key: 'calendar', icon: CalendarClock, title: 'Calendar', description: 'The lectures, exams, deadlines and study blocks of this subject, with a countdown to its next exam.', add: { kind: 'calendar' } },
     { key: 'heatmap', icon: CalendarDays, title: 'Activity', description: 'The days you studied, as a calendar.', add: { kind: 'heatmap' } }
   ]
 }
