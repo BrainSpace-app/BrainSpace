@@ -60,13 +60,20 @@ describe('SpaceCalendar', () => {
     expect(countdown()).toBe('No exam ahead')
     click(dayOfMonth(23))
     click(button('Exam'))
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Time"]')!.value).toBe('')
     type('Title', 'Linear Algebra')
-    type('Time', '')
     click(button('Add'))
     expect(agenda()).toContain('Linear Algebra')
     expect(countdown()).toBe('Linear Algebra in 12 days')
     expect(saved).toMatchObject([{ kind: 'exam', title: 'Linear Algebra', date: '2026-12-23', time: null }])
     expect(dayOfMonth(23).closest('td')!.className).toMatch(/examDay/)
+  })
+
+  it('starts a study block at 9 again after the form was switched to an exam', () => {
+    render()
+    click(button('Exam'))
+    click(button('Study block'))
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Time"]')!.value).toBe('09:00')
   })
 
   it('lists a day with its exams first and its blocks as time boxes that tick off', () => {

@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 
 const DURATIONS = [25, 45, 60, 90, 120]
+const BLOCK_START = '09:00'
 
 const daysOf = (events: CalendarEvent[], kind: CalendarEvent['kind']): Date[] => events.filter((e) => e.kind === kind).map((e) => fromLocalDate(e.date))
 
@@ -45,7 +46,11 @@ function minutesText(minutes: number): string {
 function AddEvent({ date, onAdd }: { date: LocalDate; onAdd: (event: CalendarEvent) => void }) {
   const [kind, setKind] = useState<CalendarEvent['kind']>('block')
   const [title, setTitle] = useState('')
-  const [time, setTime] = useState('09:00')
+  const [time, setTime] = useState(BLOCK_START)
+  const switchTo = (next: CalendarEvent['kind']): void => {
+    setKind(next)
+    setTime(next === 'exam' ? '' : time || BLOCK_START)
+  }
   const [minutes, setMinutes] = useState(45)
   const add = (): void => {
     const name = title.trim()
@@ -62,7 +67,7 @@ function AddEvent({ date, onAdd }: { date: LocalDate; onAdd: (event: CalendarEve
         add()
       }}
     >
-      <ToggleGroup type="single" value={kind} onValueChange={(value) => value && setKind(value as CalendarEvent['kind'])} aria-label="Kind of event">
+      <ToggleGroup type="single" value={kind} onValueChange={(value) => value && switchTo(value as CalendarEvent['kind'])} aria-label="Kind of event">
         <ToggleGroupItem value="exam">Exam</ToggleGroupItem>
         <ToggleGroupItem value="block">Study block</ToggleGroupItem>
       </ToggleGroup>
