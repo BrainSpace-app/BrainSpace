@@ -209,6 +209,9 @@ it('puts a calendar in a space and sets its exams and study blocks', () => {
     { ...block, done: false }
   ])
   expect(() => call('update_space_module', { path: 'Math', module_id, events: [{ ...exam, date: '2027-02-30' }] })).toThrow()
+  call('update_space_module', { path: 'Math', module_id, events: [{ id: '', ...exam }] })
+  const [unnamed] = (groupsOf('Math')[0].modules[0] as unknown as { events: { id: string }[] }).events
+  expect(unnamed.id).not.toBe('')
 })
 
 it('creates many folders and notes at once, with their texts, and shows them in a space', () => {

@@ -66,8 +66,8 @@ const calendarEvent = z.discriminatedUnion('kind', [
 ])
 const toEvent = (input: z.infer<typeof calendarEvent>): CalendarEvent =>
   input.kind === 'exam'
-    ? { id: input.id ?? newId(), kind: 'exam', title: input.title, date: input.date, time: input.time ?? null }
-    : { id: input.id ?? newId(), kind: 'block', title: input.title, date: input.date, time: input.time, minutes: input.minutes, done: input.done === true }
+    ? { id: input.id || newId(), kind: 'exam', title: input.title, date: input.date, time: input.time ?? null }
+    : { id: input.id || newId(), kind: 'block', title: input.title, date: input.date, time: input.time, minutes: input.minutes, done: input.done === true }
 
 const moduleKind = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('deck'), deck_id: z.number().int().describe('From list_decks') }),
