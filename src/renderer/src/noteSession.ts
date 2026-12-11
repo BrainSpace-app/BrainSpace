@@ -37,7 +37,8 @@ export function savedNote(key: string, save: number): void {
 }
 
 export function keepUnsaved(key: string, text: string, save: number): void {
-  if (save > (lastSaved.get(key) ?? 0)) unsaved.set(key, { text, save })
+  const kept = unsaved.get(key)
+  if (save > (lastSaved.get(key) ?? 0) && save > (kept?.save ?? 0)) unsaved.set(key, { text, save })
 }
 
 export function takeUnsaved(key: string): string | null {

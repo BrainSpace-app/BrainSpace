@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { notesChangedElsewhere, onNotesChanged, onNotesMaybeChanged, rereadOpenNote, saveOpenNote, setOpenNote } from './noteSession'
+import { keepUnsaved, nextSave, notesChangedElsewhere, onNotesChanged, onNotesMaybeChanged, rereadOpenNote, saveOpenNote, setOpenNote, takeUnsaved } from './noteSession'
 
 let close = (): void => {}
 afterEach(() => close())
@@ -45,4 +45,12 @@ it('saves and rereads every open note, one in each pane', async () => {
   await saveOpenNote()
   expect([main.save.mock.calls.length, beside.save.mock.calls.length]).toEqual([2, 1])
   closeMain()
+})
+
+it('keeps the newer of two failed saves, whichever fails last', () => {
+  const older = nextSave()
+  const newer = nextSave()
+  keepUnsaved('folder\nA.md', 'newer', newer)
+  keepUnsaved('folder\nA.md', 'older', older)
+  expect(takeUnsaved('folder\nA.md')).toBe('newer')
 })
