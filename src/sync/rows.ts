@@ -60,9 +60,17 @@ export interface ReviewRow {
 export interface StoredDoc {
   docId: string
   state: Uint8Array
-  cursor: string | null
   /** The updates since `state`, oldest first. */
-  log: { id: number; data: Uint8Array; pending: boolean }[]
+  log: { id: number; data: Uint8Array }[]
+}
+
+/** What a target has not got of a document: updates, or (`whole`) the document as it is. */
+export interface Pending {
+  whole: boolean
+  /** The last log entry the updates include. */
+  lastId: number
+  /** The log entries, oldest first. */
+  updates: { id: number; data: Uint8Array }[]
 }
 
 const DECK = `id, uid, parent_id, name, config, created_at, icon, cover, description, dashboard`
@@ -280,70 +288,137 @@ export class SyncRows {
   // --- the stored documents ---
 
   docs(): StoredDoc[] {
-    const docs = this.db.prepare(`SELECT doc_id AS docId, state, cursor FROM sync_docs ORDER BY doc_id`).all() as { docId: string; state: unknown; cursor: string | null }[]
-    const log = this.db.prepare(`SELECT id, data, pending FROM sync_log WHERE doc_id = ? ORDER BY id`)
+    const docs = this.db.prepare(`SELECT doc_id AS docId, state FROM sync_docs ORDER BY doc_id`).all() as { docId: string; state: unknown }[]
+    const log = this.db.prepare(`SELECT id, data FROM sync_log WHERE doc_id = ? ORDER BY id`)
     return docs.map((d) => ({
       docId: d.docId,
       state: bytes(d.state),
-      cursor: d.cursor,
-      log: (log.all(d.docId) as { id: number; data: unknown; pending: number }[]).map((l) => ({ id: l.id, data: bytes(l.data), pending: l.pending === 1 }))
+      log: (log.all(d.docId) as { id: number; data: unknown }[]).map((l) => ({ id: l.id, data: bytes(l.data) }))
     }))
-  }
-
-  /** How far the target has been read, by document; without loading the documents. */
-  cursors(): Map<string, string | null> {
-    const rows = this.db.prepare(`SELECT doc_id, cursor FROM sync_docs`).all() as { doc_id: string; cursor: string | null }[]
-    return new Map(rows.map((r) => [r.doc_id, r.cursor]))
   }
 
   createDoc(docId: string, state: Uint8Array): void {
     this.db.prepare(`INSERT OR IGNORE INTO sync_docs (doc_id, state) VALUES (?, ?)`).run(docId, state)
   }
 
-  /** Adds an update to the document's log; returns the entry's id. */
-  logUpdate(docId: string, data: Uint8Array, pending: boolean): number {
-    return Number(this.db.prepare(`INSERT INTO sync_log (doc_id, data, pending) VALUES (?, ?, ?)`).run(docId, data, pending ? 1 : 0).lastInsertRowid)
+  /** Adds an update to the document's log: one made here (`source` null), or one that came from a target. Returns the entry's id. */
+  logUpdate(docId: string, data: Uint8Array, source: string | null): number {
+    return Number(this.db.prepare(`INSERT INTO sync_log (doc_id, data, source) VALUES (?, ?, ?)`).run(docId, data, source).lastInsertRowid)
   }
 
-  /** The log entries up to `lastId` have reached the sync target. */
-  pushed(docId: string, lastId: number): void {
-    this.db.prepare(`UPDATE sync_log SET pending = 0 WHERE doc_id = ? AND id <= ?`).run(docId, lastId)
+  /** The id of the newest log entry there ever was. */
+  lastLogId(): number {
+    const row = this.db.prepare(`SELECT seq FROM sqlite_sequence WHERE name = 'sync_log'`).get() as { seq: number } | undefined
+    return row?.seq ?? 0
   }
 
-  /** The updates that have not reached the sync target, by document. */
-  pending(): Map<string, { lastId: number; updates: Uint8Array[] }> {
-    const rows = this.db.prepare(`SELECT id, doc_id, data FROM sync_log WHERE pending = 1 ORDER BY id`).all() as { id: number; doc_id: string; data: unknown }[]
-    const out = new Map<string, { lastId: number; updates: Uint8Array[] }>()
+  /** Replaces the state by one that holds the log entries up to `lastId`, and drops those that no target waits for. */
+  compact(docId: string, state: Uint8Array, lastId: number): void {
+    this.db.prepare(`UPDATE sync_docs SET state = ? WHERE doc_id = ?`).run(state, docId)
+    this.db
+      .prepare(
+        `DELETE FROM sync_log WHERE doc_id = ? AND id <= ? AND NOT EXISTS (
+           SELECT 1 FROM sync_sent s WHERE s.doc_id = sync_log.doc_id AND sync_log.id > s.last_id AND sync_log.source IS NOT s.target)`
+      )
+      .run(docId, lastId)
+  }
+
+  // --- the targets ---
+
+  /** How far the target has been read, by document; without loading the documents. */
+  cursors(target: string): Map<string, string | null> {
+    const rows = this.db.prepare(`SELECT doc_id, cursor FROM sync_cursors WHERE target = ?`).all(target) as { doc_id: string; cursor: string | null }[]
+    return new Map(rows.map((r) => [r.doc_id, r.cursor]))
+  }
+
+  setCursor(target: string, docId: string, cursor: string | null): void {
+    this.db.prepare(`INSERT INTO sync_cursors (target, doc_id, cursor) VALUES (?, ?, ?) ON CONFLICT (target, doc_id) DO UPDATE SET cursor = excluded.cursor`).run(target, docId, cursor)
+  }
+
+  /** The target has the document up to the log entry `lastId`. */
+  setSent(target: string, docId: string, lastId: number): void {
+    this.db
+      .prepare(`INSERT INTO sync_sent (target, doc_id, last_id) VALUES (?, ?, ?) ON CONFLICT (target, doc_id) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)`)
+      .run(target, docId, lastId)
+  }
+
+  /** The documents of which the target has not got everything; without their data. */
+  pendingDocs(target: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT d.doc_id FROM sync_docs d LEFT JOIN sync_sent s ON s.doc_id = d.doc_id AND s.target = ?
+         WHERE s.doc_id IS NULL OR EXISTS (SELECT 1 FROM sync_log l WHERE l.doc_id = d.doc_id AND l.id > s.last_id AND l.source IS NOT s.target)`
+      )
+      .all(target) as { doc_id: string }[]
+    return rows.map((r) => r.doc_id)
+  }
+
+  /** What the target has not got, by document: the updates since, or all of a document it never got from here. */
+  pending(target: string): Map<string, Pending> {
+    const out = new Map<string, Pending>()
+    const whole = this.db
+      .prepare(`SELECT doc_id FROM sync_docs WHERE doc_id NOT IN (SELECT doc_id FROM sync_sent WHERE target = ?) ORDER BY doc_id`)
+      .all(target) as { doc_id: string }[]
+    for (const row of whole) out.set(row.doc_id, { whole: true, lastId: 0, updates: [] })
+    const rows = this.db
+      .prepare(
+        `SELECT l.id, l.doc_id, l.data FROM sync_log l JOIN sync_sent s ON s.doc_id = l.doc_id AND s.target = ?
+         WHERE l.id > s.last_id AND l.source IS NOT s.target ORDER BY l.id`
+      )
+      .all(target) as { id: number; doc_id: string; data: unknown }[]
     for (const row of rows) {
-      const entry = out.get(row.doc_id) ?? { lastId: 0, updates: [] }
+      const entry = out.get(row.doc_id) ?? { whole: false, lastId: 0, updates: [] }
       entry.lastId = row.id
-      entry.updates.push(bytes(row.data))
+      entry.updates.push({ id: row.id, data: bytes(row.data) })
       out.set(row.doc_id, entry)
     }
     return out
   }
 
-  setCursor(docId: string, cursor: string | null): void {
-    this.db.prepare(`UPDATE sync_docs SET cursor = ? WHERE doc_id = ?`).run(cursor, docId)
+  /** Notes a card changed here that no target has yet, with the log entry the change went into. */
+  noteUnsent(docId: string, cardUid: string, logId: number): void {
+    this.db
+      .prepare(`INSERT INTO sync_unsent (doc_id, card_uid, log_id) VALUES (?, ?, ?) ON CONFLICT (doc_id, card_uid) DO UPDATE SET log_id = MAX(log_id, excluded.log_id)`)
+      .run(docId, cardUid, logId)
   }
 
-  /** Replaces the state by one that holds the log entries up to `lastId`, and drops those that are not pending. */
-  compact(docId: string, state: Uint8Array, lastId: number): void {
-    this.db.prepare(`UPDATE sync_docs SET state = ? WHERE doc_id = ?`).run(state, docId)
-    this.db.prepare(`DELETE FROM sync_log WHERE doc_id = ? AND id <= ? AND pending = 0`).run(docId, lastId)
+  /** The cards of the document changed here that no target has yet. */
+  unsent(docId: string): Set<string> {
+    return new Set((this.db.prepare(`SELECT card_uid FROM sync_unsent WHERE doc_id = ?`).all(docId) as { card_uid: string }[]).map((r) => r.card_uid))
   }
 
-  /** For another sync target: nothing has been read from it, and it needs everything. */
-  retarget(states: ReadonlyMap<string, Uint8Array>): void {
-    this.db.exec(`DELETE FROM sync_log; UPDATE sync_docs SET cursor = NULL`)
-    for (const [docId, state] of states) {
-      this.db.prepare(`UPDATE sync_docs SET state = ? WHERE doc_id = ?`).run(state, docId)
-      this.logUpdate(docId, state, true)
-    }
+  /** A target has got the document's changes up to the log entry `upTo`; marks of later local edits stay. */
+  clearUnsent(docId: string, upTo: number): void {
+    this.db.prepare(`DELETE FROM sync_unsent WHERE doc_id = ? AND log_id <= ?`).run(docId, upTo)
+  }
+
+  /** The target lost the document, or never had it: it is read from the start again, and gets all of it. */
+  resend(target: string, docId: string): void {
+    this.db.prepare(`DELETE FROM sync_cursors WHERE target = ? AND doc_id = ?`).run(target, docId)
+    this.db.prepare(`DELETE FROM sync_sent WHERE target = ? AND doc_id = ?`).run(target, docId)
+  }
+
+  /** Forgets a target: nothing has been read from it, and it needs everything, should it be set up again. */
+  dropTarget(target: string): void {
+    this.db.prepare(`DELETE FROM sync_cursors WHERE target = ?`).run(target)
+    this.db.prepare(`DELETE FROM sync_sent WHERE target = ?`).run(target)
+    this.db.prepare(`UPDATE sync_log SET source = NULL WHERE source = ?`).run(target)
+  }
+
+  /** Gives a target another name. */
+  renameTarget(from: string, to: string): void {
+    this.dropTarget(to)
+    for (const table of ['sync_cursors', 'sync_sent']) this.db.prepare(`UPDATE ${table} SET target = ? WHERE target = ?`).run(to, from)
+    this.db.prepare(`UPDATE sync_log SET source = ? WHERE source = ?`).run(to, from)
+  }
+
+  /** The targets something is known about. */
+  targets(): string[] {
+    return (this.db.prepare(`SELECT target FROM sync_cursors UNION SELECT target FROM sync_sent`).all() as { target: string }[]).map((r) => r.target)
   }
 
   /** Forgets the sync: the documents, what was noted, and that changes are noted at all. The data stays. */
   forget(): void {
-    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_dirty; UPDATE sync_state SET tracking = 0`)
+    this.db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0`)
   }
 }

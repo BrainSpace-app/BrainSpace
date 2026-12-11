@@ -72,7 +72,8 @@ BrainSpace is a desktop study app built with [Electrobun](https://electrobun.dev
 ### Sharing, Import & Sync
 - **Deck & Space files:** Share decks as `.bsdeck` ([format](docs/deck-format.md); opens on double-click on macOS) or export an entire folder/space as `.bsspace` ([format](docs/space-format.md)). Import `.bsdeck`, `.bsspace`, or Anki `.apkg` files into any folder by dropping them there.
 - **Interoperability:** Anki `.apkg` and CSV/TSV import/export, database backups, and printable PDF study sheets.
-- **End-to-end encrypted sync:** Optionally sync across devices through a cloud folder (iCloud Drive, Dropbox, OneDrive, Syncthing, …) or WebDAV, encrypted with your sync password ([how it works](docs/usage.md#sync-across-devices)).
+- **End-to-end encrypted sync:** Optionally sync across devices through a cloud folder (iCloud Drive, Dropbox, OneDrive, Syncthing, …), WebDAV, or a [sync server you run yourself](https://github.com/BrainSpace-app/BrainSpace-Server/blob/main/docs/self-hosting.md), encrypted with your sync password ([how it works](docs/usage.md#sync-across-devices)).
+- **Shared decks:** Share decks with other people on a sync server, at once or as an invitation they accept, with each other's key verified by comparing words, presence while editing, a restorable card history, and ownership that can be handed over; everyone keeps their own progress.
 
 ### Extensibility & Optional AI
 - **Plug-in manager:** Extend almost every part of the app through plug-ins installed, updated, toggled, and removed in Settings › Plug-ins.

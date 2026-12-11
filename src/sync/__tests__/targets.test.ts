@@ -7,9 +7,9 @@ import * as fs from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Store } from '../../main/db'
 import { Service } from '../../main/service'
-import { changePassword, createVault, EncryptedCodec, parseRecoveryKey, recoveryKey, unlockVault } from '../crypto'
+import { changePassword, createVault, EncryptedCodec, parseRecoveryKey, readKeyPair, readVerified, recoveryKey, unlockVault, writeVerified } from '../crypto'
 import { SyncEngine } from '../engine'
-import { DeviceIdTaken, FileExists, FileTransport, plainCodec, readFormat, writeFormat, type Codec, type Files } from '../files'
+import { DeviceIdTaken, FileExists, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Codec, type Files } from '../files'
 import { folderFiles } from '../folder'
 import type { SyncMedia } from '../transport'
 import { webdavFiles, webdavUrl } from '../webdav'
@@ -91,7 +91,7 @@ describe('a folder', () => {
     for (const path of paths.filter((p) => p.endsWith('.yupd'))) expect(path).toMatch(/^docs\/[^/]+\/[ab]\/\d{12}\.yupd$/)
     expect(paths.some((p) => /^docs\/d-[^/]+\/media\/[0-9a-f]{64}$/.test(p))).toBe(true)
     expect(paths.some((p) => p.includes('.tmp-'))).toBe(false)
-    expect(await readFormat(files)).toMatchObject({ encryption: 'none', version: 1 })
+    expect(await readFormat(files)).toMatchObject({ encryption: 'none', version: 2, compatible: 2 })
   })
 
   it('skips a file that has not arrived completely and reads it later', async () => {
@@ -253,6 +253,28 @@ describe('a folder', () => {
     await files.write('format.json', new TextEncoder().encode('{"something":"else"}'), { replace: true })
     await expect(readFormat(files)).rejects.toThrow(/not a BrainSpace sync folder/)
   })
+
+  it('writes format 2, which a reader that knows only format 1 refuses', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    await writeFormat(files, 'aes-256-gcm')
+    const written = JSON.parse(new TextDecoder().decode((await files.read('format.json'))!)) as { format: string; version: number; compatible: number; encryption: string }
+    expect(written).toEqual({ format: 'brainspace-sync', version: 2, compatible: 2, encryption: 'aes-256-gcm' })
+    // the rule of a BrainSpace that knows only format 1 (v0.3.x and older): compatible above its own refuses the target
+    expect(written.compatible > 1).toBe(true)
+    expect(await readFormat(files)).toMatchObject({ version: 2, compatible: 2, encryption: 'aes-256-gcm' })
+  })
+
+  it('reads a format 1 target and upgrades it to format 2 on the first sync', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    await files.write('format.json', new TextEncoder().encode(JSON.stringify({ format: 'brainspace-sync', version: 1, compatible: 1, encryption: 'none' })))
+    const old = await readFormat(files)
+    expect(old).toMatchObject({ version: 1, compatible: 1, encryption: 'none' })
+    await upgradeFormat(files, old!)
+    expect(await readFormat(files)).toMatchObject({ version: 2, compatible: 2, encryption: 'none' })
+    // a target already at this version is left as it is
+    await upgradeFormat(files, (await readFormat(files))!)
+    expect(await readFormat(files)).toMatchObject({ version: 2, compatible: 2 })
+  })
 })
 
 describe('a file written once', () => {
@@ -376,6 +398,17 @@ describe('encryption', () => {
     await expect(unlockVault(files, 'old')).rejects.toThrow()
     expect(await unlockVault(files, 'new')).toEqual(vault)
     expect(await unlockVault(files, recoveryKey(vault))).toEqual(vault)
+  })
+
+  it('keeps the key pair and the verified members when the password changes', async () => {
+    const files = folderFiles(join(dir, 'cloud'))
+    const vault = await createVault(files, 'old', COST, { keyPair: true })
+    const pair = await readKeyPair(files, vault)
+    const verified = { bob: { publicKey: 'BOB', keyVersion: 1, signature: 'signed' } }
+    await writeVerified(files, vault, () => verified)
+    await changePassword(files, vault, 'new', COST)
+    expect((await readKeyPair(files, vault))?.publicKey).toBe(pair?.publicKey)
+    expect(await readVerified(files, vault)).toEqual(verified)
   })
 
   it('rejects a changed blob, a blob moved to another document, and another target\'s key', async () => {

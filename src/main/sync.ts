@@ -1,13 +1,18 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { MIN_SYNC_PASSWORD, type SyncConnect, type SyncConnected, type SyncInspect, type SyncStatus, type SyncTarget } from '../shared/sync'
-import { changePassword, createVault, EncryptedCodec, recoveryKey, unlockVault } from '../sync/crypto'
+import { MCP_SETTING } from '../shared/mcpTools'
+import { MIN_SYNC_PASSWORD, SYNC_PLACES, syncPlaceOf } from '../shared/sync'
+import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPlaceStatus, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from '../shared/sync'
+import { changePassword, createVault, EncryptedCodec, fingerprint, fingerprintWords, openWithVault, readKeyPair, readVerified, recoveryKey, sealWithVault, signWithKeyPair, unlockVault, verifiedMessage, verifySignature, writeVerified, type VerifiedUser } from '../sync/crypto'
 import { SyncEngine, type SyncResult } from '../sync/engine'
-import { DeviceIdTaken, FileTransport, plainCodec, readFormat, writeFormat, type Files } from '../sync/files'
+import { DeviceIdTaken, FileTransport, plainCodec, readFormat, upgradeFormat, writeFormat, type Files } from '../sync/files'
 import { folderFiles } from '../sync/folder'
+import { acceptInvitation, account, blockUser, blockedUsers, changeAccountPassword, declineInvitation, endSession, identities, invitations, linkIdentity, lookUp, logoutAll, members, offerOwnership, passwordLink, PresenceLimited, ServerClient, serverInfo, serverKeys, ServerTransport, serverVault, sessions, share, startSignIn, storage, tooOld, unblockUser, unlinkIdentity, unshare, type Tokens } from '../sync/server'
 import type { SyncMedia } from '../sync/transport'
 import { webdavFiles, webdavUrl } from '../sync/webdav'
-import type { Store } from './db'
+import { LEGACY_SYNC_TARGET, type Store } from './db'
 import { layoutImages, renameLayoutImages } from './deckFile'
 import type { MediaStore } from './media'
 import type { Service } from './service'
@@ -15,8 +20,11 @@ import type { SecretStore } from './secrets'
 import { pluginFiles, type PluginSyncHost } from './pluginSync'
 import { openDatabase } from './sqlite'
 
-// Sync in the app: keeps the target and its secrets (in the settings, never sent to the window), builds the
-// transport, and runs the engine at start, after changes, when the target changes and every few minutes.
+// Sync in the app: keeps the targets and their secrets (in the settings, never sent to the window), builds the
+// transports, and runs the engine at start, after changes, when a target changes and every few minutes.
+//
+// There are two places to sync with, and each can be set up on its own: cloud storage (a folder, WebDAV or a plug-in's storage) and a
+// BrainSpace sync server. With both, both get everything; what one brings is passed on to the other.
 
 /** The setting that holds the sync's configuration; private, like the dialog mode's API key. */
 export const SYNC_SETTING = 'sync'
@@ -28,58 +36,106 @@ const TICK_MS = 5_000
 const FOLDER_INTERVAL_MS = 20_000
 const INTERVAL_MS = 5 * 60_000
 const RETRY_MS = 15_000
-const WEBDAV_GAP_MS = 30_000
+/** The least time between two syncs with a server. */
+const SERVER_GAP_MS: Record<SyncTarget['kind'], number> = { folder: 0, webdav: 30_000, plugin: 30_000, server: 5_000 }
 /** The engine's documents leave the memory after this long without anything to sync. */
 const RELEASE_MS = 2 * 60_000
+/** How long a sign-in may take before the app stops waiting for it. */
+const SIGN_IN_MS = 10 * 60_000
 
-interface Stored {
-  /** This installation's id on the target. */
-  device: string
-  target: SyncTarget | null
+/** One of the two places as it is set up. */
+interface StoredPlace {
+  target: SyncTarget
   /** The target's vault key (base64) when it is encrypted. */
   vault: string | null
+  /** This device's sign-in on a sync server. */
+  tokens: Tokens | null
   lastSync: number | null
   /** Whether the target is encrypted, kept also when the vault key is in the keychain. */
   encrypted?: boolean
-  /** Whether the secrets are in the system's keychain. */
-  keychain?: boolean
+  /** On a sync server: the public keys of the users this device shared with, by name, to notice when one changes. */
+  pins?: Record<string, string>
   /**
-   * Without a keychain: the target's keys.json as it was, which the sync password opens after a start, also while
-   * the target cannot be reached. A WebDAV password is not kept at all then.
+   * On a sync server: removals whose rekey is not finished, by document id, naming the removed member. The new key
+   * and its wrapped copies, and the snapshot under it, are still to be uploaded; until then the document is not
+   * written to, and the rekey is retried on every start and sync.
    */
-  local?: { keys: string } | null
+  rekeyPending?: Record<string, string>
+  /** From before `Stored.othersDocs`: taken over from there. */
+  othersDocs?: string[]
+  /**
+   * Without a keychain: the target's keys.json as it was, and on a sync server the sign-in sealed with the vault key,
+   * so that the sync password opens them after a start. Nothing in it can be read without it. A WebDAV password is not
+   * kept at all then.
+   */
+  local?: { keys: string; secrets?: string } | null
 }
 
-/** What must not be readable from a copy of the database; in the keychain as JSON. */
-interface Secrets {
+interface Stored {
+  /** This installation's id on the targets. */
+  device: string
+  cloud: StoredPlace | null
+  server: StoredPlace | null
+  /** The email of the account last signed in at each server address, sent as `login_hint` when signing in there again. */
+  hints?: Record<string, string>
+  /** Whether the places' secrets are in the system's keychain rather than in the settings. */
+  keychain?: boolean
+  /**
+   * The decks other users shared with this one through a sync server; they are kept out of unencrypted cloud storage,
+   * also after the server is disconnected. A deck leaves the list only when the server says this user owns it.
+   */
+  othersDocs?: string[]
+}
+
+/** What of a place must not be readable from a copy of the database. */
+interface PlaceSecrets {
   vault: string | null
+  tokens: Tokens | null
   /** The WebDAV password. */
   password: string | null
 }
 
-const secretsOf = (config: Stored): Secrets => ({ vault: config.vault, password: config.target?.kind === 'webdav' ? config.target.password : null })
+const secretsOf = (place: StoredPlace): PlaceSecrets => ({
+  vault: place.vault,
+  tokens: place.tokens,
+  password: place.target.kind === 'webdav' ? place.target.password : null
+})
 
-const hasSecrets = (config: Stored): boolean => !!config.vault || !!(config.target?.kind === 'webdav' && config.target.password)
+const hasSecrets = (place: StoredPlace): boolean => {
+  const { vault, tokens, password } = secretsOf(place)
+  return !!vault || !!tokens || !!password
+}
 
-const withoutSecrets = (config: Stored): Stored => ({
-  ...config,
+const withoutSecrets = (place: StoredPlace): StoredPlace => ({
+  ...place,
   vault: null,
-  encrypted: !!config.vault || !!config.encrypted,
-  target: config.target?.kind === 'webdav' ? { ...config.target, password: '' } : config.target
+  tokens: null,
+  encrypted: !!place.vault || !!place.encrypted,
+  target: place.target.kind === 'webdav' ? { ...place.target, password: '' } : place.target
 })
 
-const withSecrets = (config: Stored, secrets: Partial<Secrets>): Stored => ({
-  ...config,
-  vault: secrets.vault ?? null,
-  target: config.target?.kind === 'webdav' ? { ...config.target, password: secrets.password ?? '' } : config.target
+const withSecrets = (place: StoredPlace, secrets: PlaceSecrets): StoredPlace => ({
+  ...place,
+  vault: secrets.vault,
+  tokens: secrets.tokens,
+  target: place.target.kind === 'webdav' ? { ...place.target, password: secrets.password ?? '' } : place.target
 })
+
+/** The settings from when there was one target only. */
+interface StoredBefore extends Partial<StoredPlace> {
+  device?: string
+}
 
 const unusable = (problem: string): Files => {
   const fail = (): Promise<never> => Promise.reject(new Error(problem))
   return { list: fail, read: fail, write: fail, remove: fail }
 }
 
+const sameTarget = (a: SyncTarget, b: SyncTarget): boolean => JSON.stringify(publicPart(a)) === JSON.stringify(publicPart(b))
+const publicPart = (target: SyncTarget): SyncTarget => (target.kind === 'webdav' ? { ...target, password: '' } : target)
+
 const base64 = (data: Uint8Array): string => Buffer.from(data).toString('base64')
+const fromBase64 = (value: string): Uint8Array => new Uint8Array(Buffer.from(value, 'base64'))
 
 /** A target's keys.json kept on this device, to open the vault key without reaching the target. */
 const keysOnly = (keys: string): Files => ({
@@ -110,13 +166,13 @@ const mediaFiles = (media: MediaStore): SyncMedia => ({
 
 /**
  * Takes the sync out of a copy of the database: its secrets, and its state, which belongs to this installation
- * (a copy restored elsewhere must not write to the target as this device).
+ * (a copy restored elsewhere must not write to the target as this device). Takes out the MCP server's token too.
  */
 export function scrubBackup(file: string): void {
   const db = openDatabase(file, { fileMustExist: true })
   try {
-    db.prepare(`DELETE FROM settings WHERE key = ?`).run(SYNC_SETTING)
-    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_dirty; UPDATE sync_state SET tracking = 0, applying = 0`)
+    db.prepare(`DELETE FROM settings WHERE key IN (?, ?)`).run(SYNC_SETTING, MCP_SETTING)
+    db.exec(`DELETE FROM sync_log; DELETE FROM sync_docs; DELETE FROM sync_cursors; DELETE FROM sync_sent; DELETE FROM sync_dirty; DELETE FROM sync_unsent; UPDATE sync_state SET tracking = 0, applying = 0`)
   } finally {
     db.close()
   }
@@ -132,7 +188,18 @@ export interface SyncDeps {
   emit: (status: SyncStatus) => void
   /** Tells the window that data changed. */
   changed: () => void
-  /** The system's keychain for the vault key and a WebDAV password; without one they stay in the settings. */
+  /** Tells the window that another member of a shared deck sent presence: who edits what right now. */
+  onPresence?: (presence: SyncPresence) => void
+  /**
+   * Shows a sync server's sign-in page in a window of the app; `onClosed` is called when the user closes it.
+   * Returns how to close it.
+   */
+  openLogin?: (url: string, onClosed: () => void) => () => void
+  /** Opens an address in the system's browser, to sign in there instead. */
+  openExternal?: (url: string) => void
+  /** This device's name, sent to a sync server with the sign-in and its renewals, to name it in the account's sign-ins. */
+  deviceName?: () => string
+  /** The system's keychain for the vault keys, sign-ins and WebDAV passwords; without one they stay in the settings. */
   secrets?: SecretStore | null
   clock?: () => number
   /** The sync targets of plug-ins. */
@@ -141,22 +208,57 @@ export interface SyncDeps {
   fetch?: typeof fetch
 }
 
+type Transport = FileTransport | ServerTransport
+
+/** What is open towards a sync server. */
+interface ServerSide {
+  client: ServerClient
+  codec: EncryptedCodec
+  user: string
+  /** The short code of the user's own key. */
+  fingerprint: string | null
+  /** The user's own public key, base64. */
+  publicKey: string | null
+  /** What the server can do beyond its API version (SyncServerInfo.features). */
+  features: string[]
+}
+
+/** One of the two places while the app runs. */
+interface Live {
+  transport: Transport | null
+  server: ServerSide | null
+  unwatch: (() => void) | null
+  syncing: boolean
+  error: string | null
+  failures: number
+  nextAt: number
+  lastAttempt: number
+  /** The target said it may have something new. */
+  poked: boolean
+}
+
+const idle = (): Live => ({ transport: null, server: null, unwatch: null, syncing: false, error: null, failures: 0, nextAt: 0, lastAttempt: 0, poked: false })
+
+const NO_SERVER = 'Decks are shared through a BrainSpace sync server. Set one up in Settings › Sync.'
+
+const SIGNED_IN_PAGE = `<!doctype html><meta charset="utf-8"><title>BrainSpace</title>
+<body style="font: 16px system-ui, sans-serif; display: grid; place-items: center; min-height: 90vh; color-scheme: light dark">
+<p>Signed in. You can close this window and go back to BrainSpace.</p>`
+
 export class SyncController {
   private engine: SyncEngine
   private readonly clock: () => number
   private config: Stored
-  private transport: FileTransport | null = null
-  private unwatch: (() => void) | null = null
+  private readonly live: Record<SyncPlace, Live> = { cloud: idle(), server: idle() }
   private timer: ReturnType<typeof setInterval> | null = null
   private running: Promise<void> | null = null
-  private syncing = false
-  private error: string | null = null
-  private failures = 0
-  private nextAt = 0
-  private lastAttempt = 0
+  /** The places the running sync covers. */
+  private runningPlaces: readonly SyncPlace[] = []
   private lastActive = 0
-  /** The target said it may have something new. */
-  private poked = false
+  /** The sign-in to a server that is under way; a newer one, or cancelling, gives it up. */
+  private signInAttempt: { cancel: () => void; cancelled: boolean } | null = null
+  /** Who signed in to which server, until `connect` uses it. */
+  private signedIn: { url: string; user: string; tokens: Tokens } | null = null
   /** Whether the secrets are kept in the keychain; false also while that is not known yet. */
   private keychain: boolean
   /** The keychain failed in this session: the secrets stay in the settings. */
@@ -170,14 +272,14 @@ export class SyncController {
 
   constructor(private readonly deps: SyncDeps) {
     this.clock = deps.clock ?? Date.now
-    const stored = deps.service.settings()[SYNC_SETTING] as Partial<Stored> | undefined
-    this.config = {
-      device: stored?.device ?? crypto.randomUUID(),
-      target: stored?.target ?? null,
-      vault: stored?.vault ?? null,
-      lastSync: stored?.lastSync ?? null,
-      encrypted: stored?.encrypted,
-      local: stored?.local ?? null
+    const stored = deps.service.settings()[SYNC_SETTING] as (Partial<Stored> & StoredBefore) | undefined
+    this.config = { device: stored?.device ?? crypto.randomUUID(), cloud: stored?.cloud ?? null, server: stored?.server ?? null, hints: stored?.hints ?? {}, othersDocs: stored?.othersDocs ?? stored?.server?.othersDocs ?? [] }
+    // settings from when there was one target only
+    const before = stored?.target
+    if (before) {
+      // the keys.json kept without a keychain, so the sync password still opens the vault while the target is away
+      const local = stored.local?.keys ? { local: { keys: stored.local.keys } } : {}
+      this.config[syncPlaceOf(before)] = { target: before, vault: stored.vault ?? null, tokens: stored.tokens ?? null, lastSync: stored.lastSync ?? null, encrypted: stored.encrypted, ...local }
     }
     this.keychain = stored?.keychain === true && !!deps.secrets
     this.secretsRead = !this.keychain
@@ -187,36 +289,51 @@ export class SyncController {
           this.tell()
         })
       : Promise.resolve()
-    if (!this.keychain) this.persist()
+    if (before || !this.keychain) this.persist()
     this.engine = this.makeEngine()
+    // and what the database knows about that target: it is the place that is set up
+    if (this.engine.targets().includes(LEGACY_SYNC_TARGET)) {
+      const set = this.connected()
+      if (set.length === 1) this.engine.rename(LEGACY_SYNC_TARGET, set[0])
+      else this.engine.drop(LEGACY_SYNC_TARGET)
+    }
   }
 
   private makeEngine(): SyncEngine {
-    return new SyncEngine({ store: this.deps.store, device: this.config.device, media: mediaFiles(this.deps.media), layoutImages, renameLayoutImages, clock: this.clock })
+    const server = this.config.server?.target.kind === 'server' ? this.config.server.target.user : undefined
+    return new SyncEngine({ store: this.deps.store, device: this.config.device, user: server, media: mediaFiles(this.deps.media), layoutImages, renameLayoutImages, clock: this.clock })
   }
 
   /**
-   * Another installation syncs under this device's id, e.g. one made from a copy of this database: this one takes a
-   * new id and sends everything it has again, into its new folder.
+   * Another installation writes to the cloud target under this device's id, e.g. one made from a copy of this
+   * database: this one takes a new id and sends everything it has again, into its new folder.
    */
   private newDevice(): void {
     this.engine.release()
-    const before = this.secretName()
-    this.save({ device: crypto.randomUUID() })
-    if (this.keychain) this.queueKeychain(() => this.deps.secrets!.delete(before))
+    const before = this.config.device
+    this.config = { ...this.config, device: crypto.randomUUID() }
+    this.persist()
+    if (this.keychain) this.queueKeychain(() => Promise.all(SYNC_PLACES.map((place) => this.deps.secrets!.delete(`${before}/${place}`))).then(() => {}))
     this.engine = this.makeEngine()
-    this.engine.retarget()
-    this.open()
+    this.engine.drop('cloud')
+    this.close('cloud')
   }
 
-  private save(change: Partial<Stored>): void {
-    this.config = { ...this.config, ...change }
+  private connected(): SyncPlace[] {
+    return SYNC_PLACES.filter((place) => this.config[place])
+  }
+
+  private save(place: SyncPlace, change: Partial<StoredPlace> | null): void {
+    const current = this.config[place]
+    this.config = { ...this.config, [place]: change && current ? { ...current, ...change } : (change as StoredPlace | null) }
+    if (place === 'server') this.engine.setUser(this.config.server?.target.kind === 'server' ? this.config.server.target.user : null)
     this.persist()
   }
 
   /** Stores a change that leaves the secrets as they are, without touching the keychain or the target. */
-  private remember(change: Pick<Partial<Stored>, 'lastSync'>): void {
-    this.config = { ...this.config, ...change }
+  private remember(place: SyncPlace, change: Pick<Partial<StoredPlace>, 'lastSync'>): void {
+    const current = this.config[place]
+    if (current) this.config = { ...this.config, [place]: { ...current, ...change } }
     this.writeSettings()
   }
 
@@ -224,23 +341,35 @@ export class SyncController {
 
   /**
    * Stores the configuration without its secrets, so a copy of the database file opens nothing. They go to the
-   * keychain; without one, only what the sync password opens is kept (`local`), and the sync is unlocked after a start.
+   * keychain; without one, only what the sync password opens is kept (`local`), and the places are unlocked after a
+   * start.
    */
   private persist(): void {
     this.writeSettings()
     if (this.keychain) this.queueKeychain(() => this.writeSecrets())
-    else if (!hasSecrets(this.config)) return
+    else if (!this.connected().some((place) => hasSecrets(this.config[place]!))) return
     else if (this.deps.secrets && !this.keychainFailed) this.queueKeychain(() => this.moveToKeychain())
     else this.queueKeychain(() => this.sealLocally())
   }
 
   private writeSettings(): void {
-    this.deps.service.setSetting(SYNC_SETTING, { ...withoutSecrets(this.config), keychain: this.keychain })
+    const strip = (place: StoredPlace | null): StoredPlace | null => place && withoutSecrets(place)
+    this.deps.service.setSetting(SYNC_SETTING, { device: this.config.device, cloud: strip(this.config.cloud), server: strip(this.config.server), hints: this.config.hints, keychain: this.keychain, othersDocs: this.config.othersDocs })
+  }
+
+  /**
+   * A seal of the local keys queued behind the ones already running, so a seal that read the keys before another
+   * change (e.g. a new sync password) cannot write them back after the newer seal.
+   */
+  private async sealLocallyQueued(fresh = false): Promise<void> {
+    const seal = this.keychainWrites.then(() => this.sealLocally(fresh))
+    this.keychainWrites = seal.catch(() => {})
+    await seal
   }
 
   private queueKeychain(write: () => Promise<void>): void {
     this.keychainWrites = this.keychainWrites.then(write).catch(() => {
-      // the keychain cannot be used here (e.g. Linux without a Secret Service): the sync is unlocked after each start
+      // the keychain cannot be used here (e.g. Linux without a Secret Service): the places are unlocked after each start
       this.keychainFailed = true
       this.keychain = false
       this.writeSettings()
@@ -249,24 +378,79 @@ export class SyncController {
     })
   }
 
-  /** Keeps the target's keys.json, which the sync password opens after a start; read again from the target when `fresh`. */
+  /**
+   * Keeps what the sync password opens after a start: the target's keys.json (read again when `fresh`), and the
+   * server's sign-in sealed with the vault key.
+   */
   private async sealLocally(fresh = false): Promise<void> {
-    const { target, vault, local } = this.config
-    if (!target || !vault || (local && !fresh)) return
-    const keys = await this.files(target).read('keys.json')
-    if (!keys) return
-    this.config = { ...this.config, local: { keys: new TextDecoder().decode(keys) } }
+    for (const place of SYNC_PLACES) {
+      const stored = this.config[place]
+      if (!stored?.vault) continue
+      const { target, tokens } = stored
+      const keys = !fresh && stored.local ? stored.local.keys : await this.readKeysFile(target, tokens)
+      if (!keys) continue
+      const secrets = await sealWithVault(fromBase64(stored.vault), JSON.stringify({ tokens: this.config[place]?.tokens ?? tokens }))
+      const now = this.config[place]
+      // the place may have been disconnected, or set up with another target, meanwhile: what was read is not its
+      if (now && sameTarget(now.target, target) && now.vault === stored.vault) this.config = { ...this.config, [place]: { ...now, local: { keys, secrets } } }
+    }
     this.writeSettings()
   }
 
-  /** The name of the secrets in the keychain; a sync server's are next to it under `<device>/server`. */
-  private secretName(): string {
-    return `${this.config.device}/cloud`
+  private async readKeysFile(target: SyncTarget, tokens: Tokens | null): Promise<string | null> {
+    if (target.kind !== 'server') {
+      const data = await this.files(target).read('keys.json')
+      return data && new TextDecoder().decode(data)
+    }
+    const data = tokens ? await serverVault(this.client(target.url, tokens)).read() : null
+    return data && new TextDecoder().decode(data)
+  }
+
+  /** What has to be entered before the place can be used: its secrets were not kept, as there is no keychain. */
+  private locked(place: SyncPlace): SyncPlaceStatus['locked'] {
+    const stored = this.config[place]
+    if (!stored || !this.secretsRead) return null
+    const syncPassword = !!stored.encrypted && !stored.vault
+    const webdavPassword = stored.target.kind === 'webdav' && !stored.target.password
+    return syncPassword || webdavPassword ? { syncPassword, webdavPassword } : null
+  }
+
+  /** Opens a place after a start on a device without a keychain, with the sync password (or recovery key) and the WebDAV password where needed. */
+  async unlock(place: SyncPlace, input: { password: string | null; webdavPassword: string | null }): Promise<SyncStatus> {
+    await this.secretsLoaded
+    const stored = this.config[place]
+    if (!stored) throw new Error('This place is not set up.')
+    let { target, vault, tokens } = stored
+    let renewKept = false
+    if (target.kind === 'webdav' && input.webdavPassword) target = { ...target, password: input.webdavPassword }
+    if (stored.encrypted && !vault) {
+      if (!input.password) throw new Error('Enter the sync password or the recovery key.')
+      const { key, fromTarget } = await this.openVault(stored, target, input.password)
+      vault = base64(key)
+      // sealed with the vault key, which a new sync password keeps
+      const opened = stored.local?.secrets ? await openWithVault(key, stored.local.secrets) : null
+      const kept = opened ? (JSON.parse(opened) as { tokens: Tokens | null }) : null
+      tokens ??= kept?.tokens ?? null
+      renewKept = fromTarget
+    }
+    if (target.kind === 'webdav' && !target.password) throw new Error('Enter the WebDAV password.')
+    this.config = { ...this.config, [place]: { ...stored, target, vault, tokens } }
+    this.live[place].error = null
+    this.persist()
+    if (renewKept && !this.keychain) await this.sealLocallyQueued(true)
+    return this.now([place])
+  }
+
+  private secretName(place: SyncPlace): string {
+    return `${this.config.device}/${place}`
   }
 
   private async writeSecrets(): Promise<void> {
-    if (this.config.target) await this.deps.secrets!.set(this.secretName(), JSON.stringify({ ...secretsOf(this.config), tokens: null }))
-    else await this.deps.secrets!.delete(this.secretName())
+    for (const place of SYNC_PLACES) {
+      const stored = this.config[place]
+      if (stored) await this.deps.secrets!.set(this.secretName(place), JSON.stringify(secretsOf(stored)))
+      else await this.deps.secrets!.delete(this.secretName(place))
+    }
   }
 
   private async moveToKeychain(): Promise<void> {
@@ -277,16 +461,19 @@ export class SyncController {
   }
 
   private async loadSecrets(): Promise<void> {
-    if (!this.config.target) return
-    try {
-      const saved = await this.deps.secrets!.get(this.secretName())
-      if (saved) this.config = withSecrets(this.config, JSON.parse(saved) as Secrets)
-    } catch (e) {
-      this.error = `The sync's keys cannot be read from the system's keychain: ${e instanceof Error ? e.message : String(e)}`
+    for (const place of SYNC_PLACES) {
+      const stored = this.config[place]
+      if (!stored) continue
+      try {
+        const saved = await this.deps.secrets!.get(this.secretName(place))
+        if (saved) this.config[place] = withSecrets(stored, JSON.parse(saved) as PlaceSecrets)
+      } catch (e) {
+        this.live[place].error = `The sync's keys cannot be read from the system's keychain: ${e instanceof Error ? e.message : String(e)}`
+      }
     }
   }
 
-  private files(target: SyncTarget): Files {
+  private files(target: Exclude<SyncTarget, { kind: 'server' }>): Files {
     if (target.kind === 'folder') return folderFiles(target.path)
     if (target.kind === 'webdav') return webdavFiles({ ...target, fetch: this.deps.fetch })
     const problem = this.pluginProblem(target)
@@ -307,24 +494,42 @@ export class SyncController {
     return null
   }
 
-  status(): SyncStatus {
-    const { target } = this.config
+  private client(url: string, tokens: Tokens): ServerClient {
+    // renewed tokens are kept at once: the old refresh token no longer works
+    return new ServerClient({ url, tokens, fetch: this.deps.fetch, deviceName: this.deps.deviceName?.(), onTokens: (renewed) => this.config.server && this.save('server', { tokens: renewed }) })
+  }
+
+  /** The place as the engine's target: a deck shared for reading only is not written to the server. */
+  private target(place: SyncPlace): { target: string; canWrite?: (doc: string) => boolean } {
+    const { transport } = this.live[place]
+    return { target: place, canWrite: transport?.canWrite ? (doc) => transport.canWrite!(doc) : undefined }
+  }
+
+  private placeStatus(place: SyncPlace): SyncPlaceStatus {
+    const stored = this.config[place]
+    const live = this.live[place]
+    const target = stored?.target
     return {
       target: !target ? null : this.publicTarget(target),
-      encrypted: !!this.config.vault || !!this.config.encrypted,
-      state: !target ? 'off' : this.syncing ? 'syncing' : this.error ? 'error' : 'idle',
-      lastSync: this.config.lastSync,
-      error: this.error,
-      pending: !!target && this.engine.hasWork(),
-      unreadable: this.transport?.problems.length ?? 0,
+      encrypted: !!stored?.vault || !!stored?.encrypted,
+      state: !target ? 'off' : live.syncing ? 'syncing' : live.error ? 'error' : 'idle',
+      lastSync: stored?.lastSync ?? null,
+      error: live.error,
+      pending: !!target && this.engine.hasWork([this.target(place)]),
+      unreadable: live.transport?.problems.length ?? 0,
+      fingerprint: live.server?.fingerprint ?? null,
       skipped: this.engine.skipped(),
-      locked: this.locked(),
-      asksAfterStart: !!target && (this.config.encrypted || target.kind === 'webdav') && !this.keychain && (this.keychainFailed || !this.deps.secrets)
+      locked: this.locked(place),
+      asksAfterStart: !!stored && (!!stored.encrypted || stored.target.kind === 'webdav') && !this.keychain && (this.keychainFailed || !this.deps.secrets)
     }
   }
 
-  private publicTarget(target: SyncTarget): NonNullable<SyncStatus['target']> {
-    if (target.kind === 'folder') return target
+  status(): SyncStatus {
+    return { cloud: this.placeStatus('cloud'), server: this.placeStatus('server') }
+  }
+
+  private publicTarget(target: SyncTarget): NonNullable<SyncPlaceStatus['target']> {
+    if (target.kind === 'folder' || target.kind === 'server') return target
     if (target.kind === 'webdav') return { kind: 'webdav', url: target.url, user: target.user }
     const described = this.deps.pluginTargets?.describe(target.pluginId, target.targetId)
     return {
@@ -337,47 +542,22 @@ export class SyncController {
     }
   }
 
-  /** What has to be entered before the target can be used: the secrets were not kept, as there is no keychain. */
-  private locked(): SyncStatus['locked'] {
-    const { target } = this.config
-    if (!target || !this.secretsRead) return null
-    const syncPassword = !!this.config.encrypted && !this.config.vault
-    const webdavPassword = target.kind === 'webdav' && !target.password
-    return syncPassword || webdavPassword ? { syncPassword, webdavPassword } : null
-  }
-
-  /** Opens the sync after a start on a device without a keychain, with the sync password (or recovery key) and the WebDAV password where needed. */
-  async unlock(input: { password: string | null; webdavPassword: string | null }): Promise<SyncStatus> {
-    await this.secretsLoaded
-    const { local, encrypted } = this.config
-    let target = this.config.target
-    if (!target) throw new Error('Sync is not set up.')
-    if (target.kind === 'webdav' && input.webdavPassword) target = { ...target, password: input.webdavPassword }
-    let vault = this.config.vault
-    let kept = local
-    if (encrypted && !vault) {
-      if (!input.password) throw new Error('Enter the sync password or the recovery key.')
-      const opened = await this.openVault(target, local, input.password)
-      vault = base64(opened.key)
-      if (opened.fromTarget) kept = null
-    }
-    if (target.kind === 'webdav' && !target.password) throw new Error('Enter the WebDAV password.')
-    this.config = { ...this.config, target, vault, local: kept }
-    this.error = null
-    this.persist()
-    return this.now()
-  }
-
   /**
    * The vault key from the keys.json kept here, else from the target's: the sync password may have been changed on
-   * another device, and then only the target's opens with the new one.
+   * another device, and then only the target's opens with the new one. A sync server is reached only with the tokens
+   * this device has.
    */
-  private async openVault(target: SyncTarget, local: Stored['local'], password: string): Promise<{ key: Uint8Array; fromTarget: boolean }> {
-    if (!local) return { key: await unlockVault(this.files(target), password), fromTarget: true }
+  private async openVault(stored: StoredPlace, target: SyncTarget, password: string): Promise<{ key: Uint8Array; fromTarget: boolean }> {
+    const onTarget = target.kind === 'server' ? stored.tokens && serverVault(this.client(target.url, stored.tokens)) : this.files(target)
+    if (!stored.local) {
+      if (!onTarget) throw new Error('This device is signed out of the sync server. Disconnect and sign in again.')
+      return { key: await unlockVault(onTarget, password), fromTarget: true }
+    }
     try {
-      return { key: await unlockVault(keysOnly(local.keys), password), fromTarget: false }
+      return { key: await unlockVault(keysOnly(stored.local.keys), password), fromTarget: false }
     } catch (e) {
-      const key = await unlockVault(this.files(target), password).catch(() => {
+      if (!onTarget) throw e
+      const key = await unlockVault(onTarget, password).catch(() => {
         throw e
       })
       return { key, fromTarget: true }
@@ -392,6 +572,7 @@ export class SyncController {
 
   /** What is at the place: BrainSpace data, encrypted or not, or nothing yet. */
   async inspect(target: SyncTarget): Promise<SyncInspect> {
+    if (target.kind === 'server') throw new Error('Sign in to the sync server first.')
     if (target.kind === 'plugin') {
       const format = await readFormat(this.files(target))
       return { target, exists: !!format, encrypted: format?.encryption === 'aes-256-gcm' }
@@ -412,35 +593,146 @@ export class SyncController {
     return { target: empty ? target : inner, exists: false, encrypted: false }
   }
 
-  /** Sets the target up (a new one gets its format, and its keys when a password is given) and syncs for the first time. */
+  // --- signing in to a sync server ---
+
+  /** What the server at the address is and how one signs in there. */
+  async serverInfo(address: string): Promise<SyncServerInfo> {
+    return serverInfo(address, this.deps.fetch)
+  }
+
+  /**
+   * Signs in to a sync server: shows its sign-in page (in a window of the app, or in the browser) and waits for
+   * the server to send the window back to this computer with a code. Then tells whether the account has synced
+   * data already, which `connect` opens with the sync password.
+   */
+  async signIn(address: string, how: 'window' | 'browser'): Promise<SyncInspect> {
+    this.signInAttempt?.cancel()
+    const attempt = { cancel: () => void (attempt.cancelled = true), cancelled: false }
+    this.signInAttempt = attempt
+    const given = (): void => {
+      if (attempt.cancelled || this.signInAttempt !== attempt) throw new Error('Signing in was cancelled.')
+    }
+    const { url } = await this.serverInfo(address)
+    // the server sends the window back to this listener: only this computer can reach its address
+    let answered: (code: string) => void = () => {}
+    let state = ''
+    const listener: Server = createServer((request, response) => {
+      const at = new URL(request.url ?? '/', 'http://127.0.0.1')
+      const code = at.searchParams.get('code')
+      if (at.pathname !== '/callback' || !code || at.searchParams.get('state') !== state) {
+        response.writeHead(400).end('This is not the answer BrainSpace is waiting for.')
+        return
+      }
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(SIGNED_IN_PAGE)
+      answered(code)
+    })
+    let close: (() => void) | undefined
+    try {
+      await new Promise<void>((resolve, reject) => {
+        listener.once('error', reject)
+        listener.listen(0, '127.0.0.1', resolve)
+      })
+      const flow = await startSignIn(url, `http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`, this.deps.fetch, this.deps.deviceName?.(), this.config.hints?.[url])
+      state = flow.state
+      given()
+      const code = await new Promise<string>((resolve, reject) => {
+        answered = resolve
+        const timeout = setTimeout(() => reject(new Error('Signing in took too long. Try again.')), SIGN_IN_MS)
+        attempt.cancel = () => {
+          attempt.cancelled = true
+          clearTimeout(timeout)
+          reject(new Error('Signing in was cancelled.'))
+        }
+        if (how === 'window' && this.deps.openLogin) close = this.deps.openLogin(flow.page, () => attempt.cancel())
+        else if (this.deps.openExternal) this.deps.openExternal(flow.page)
+        else reject(new Error('This device cannot show the sign-in page.'))
+      })
+      // given up, or replaced by a newer sign-in, while the code is exchanged: its result is not used
+      attempt.cancel = () => void (attempt.cancelled = true)
+      const tokens = await flow.finish(code)
+      given()
+      const client = this.client(url, tokens)
+      const me = await account(client)
+      const exists = (await serverVault(client).read()) !== null
+      given()
+      // the account's email, to name it when signing in to this server again
+      if (me.email) {
+        this.config.hints = { ...this.config.hints, [url]: me.email }
+        this.writeSettings()
+      }
+      this.signedIn = { url, user: me.name, tokens }
+      return { target: { kind: 'server', url, user: me.name }, exists, encrypted: true }
+    } finally {
+      if (this.signInAttempt === attempt) this.signInAttempt = null
+      close?.()
+      listener.close()
+    }
+  }
+
+  /** Gives up a sign-in that is under way. */
+  stopSignIn(): void {
+    this.signInAttempt?.cancel()
+  }
+
+  // --- connecting ---
+
+  /**
+   * Sets a place up (a new target gets its format, and its keys when a password is given) and syncs with it for the
+   * first time. The other place, when it is set up, stays as it is.
+   */
   async connect(input: SyncConnect): Promise<SyncConnected> {
     await this.secretsLoaded
-    if (this.config.target) throw new Error('Sync is already set up. Stop syncing first.')
-    const { target } = input.target.kind === 'folder' ? { target: input.target } : await this.inspect(input.target)
-    if (target.kind === 'folder') mkdirSync(target.path, { recursive: true })
-    const files = this.files(target)
-    const format = await readFormat(files)
+    const place = syncPlaceOf(input.target)
+    if (this.config[place]) throw new Error(place === 'server' ? 'A sync server is already set up. Disconnect it first.' : 'Sync is already set up. Disconnect first.')
     let vault: Uint8Array | null = null
     let recovery: string | null = null
-    const unencrypted = format ? format.encryption === 'none' : !input.password
-    // format.json is not authenticated: a target that says it is not encrypted is used only when the user agreed
-    if (unencrypted && !input.unencrypted) throw new Error('This sync target is not encrypted. Confirm that your data may be synced without encryption.')
-    if (format?.encryption === 'aes-256-gcm') {
-      if (!input.password) throw new Error('This sync target is encrypted: enter its sync password or recovery key.')
-      vault = await unlockVault(files, input.password)
-    } else if (!format && input.password) checkNewPassword(input.password)
-    await this.backUpBeforeFirstSync()
-    if (!format) {
-      if (input.password) {
-        vault = await this.newVault(files, input.password)
+    let target: SyncTarget
+    let tokens: Tokens | null = null
+    if (input.target.kind === 'server') {
+      const signedIn = this.signedIn
+      if (!signedIn || signedIn.url !== input.target.url) throw new Error('Sign in to the sync server first.')
+      const old = tooOld((await serverInfo(signedIn.url, this.deps.fetch)).features)
+      if (old) throw old
+      if (!input.password) throw new Error('Enter the sync password: everything on the server is encrypted with it.')
+      const store = serverVault(this.client(signedIn.url, signedIn.tokens))
+      const exists = !!(await store.read())
+      if (exists) vault = await unlockVault(store, input.password)
+      else checkNewPassword(input.password)
+      await this.backUpBeforeFirstSync()
+      if (!exists) {
+        vault = await createVault(store, input.password, undefined, { keyPair: true })
         recovery = recoveryKey(vault)
       }
-      await writeFormat(files, vault ? 'aes-256-gcm' : 'none')
+      target = { kind: 'server', url: signedIn.url, user: signedIn.user }
+      tokens = signedIn.tokens
+    } else {
+      target = input.target.kind === 'folder' ? input.target : (await this.inspect(input.target)).target
+      if (target.kind === 'folder') mkdirSync(target.path, { recursive: true })
+      const files = this.files(target as Exclude<SyncTarget, { kind: 'server' }>)
+      const format = await readFormat(files)
+      const unencrypted = format ? format.encryption === 'none' : !input.password
+      // format.json is not authenticated: a target that says it is not encrypted is used only when the user agreed
+      if (unencrypted && !input.unencrypted) throw new Error('This sync target is not encrypted. Confirm that your data may be synced without encryption.')
+      if (format?.encryption === 'aes-256-gcm') {
+        if (!input.password) throw new Error('This sync target is encrypted: enter its sync password or recovery key.')
+        vault = await unlockVault(files, input.password)
+      } else if (!format && input.password) checkNewPassword(input.password)
+      await this.backUpBeforeFirstSync()
+      if (!format) {
+        if (input.password) {
+          vault = await this.newVault(files, input.password)
+          recovery = recoveryKey(vault)
+        }
+        await writeFormat(files, vault ? 'aes-256-gcm' : 'none')
+      }
     }
-    if (this.engine.started()) this.engine.retarget()
-    this.save({ target, vault: vault ? base64(vault) : null, encrypted: !!vault, lastSync: null, local: null })
-    this.open()
-    await this.now()
+    // nothing is known about the target: it is read from the start and gets everything that is here
+    this.engine.drop(place)
+    this.close(place)
+    this.live[place] = idle()
+    this.save(place, { target, vault: vault ? base64(vault) : null, tokens, lastSync: null, encrypted: !!vault })
+    if (place === 'server') this.signedIn = null
+    await this.now([place])
     return { status: this.status(), recoveryKey: recovery }
   }
 
@@ -466,145 +758,697 @@ export class SyncController {
     }
   }
 
-  /** Builds the transport for the configured target and watches the target. */
-  private open(): void {
-    this.close()
-    const { target, vault } = this.config
-    if (!target) return
-    if (this.locked()) return
-    const files = this.files(target)
-    this.transport = new FileTransport(files, this.config.device, vault ? new EncryptedCodec(files, new Uint8Array(Buffer.from(vault, 'base64'))) : plainCodec)
-    this.unwatch = this.transport.watch(() => {
-      this.poked = true
+  /** Builds the transport for the place's target, once, and listens to the target. */
+  private async open(place: SyncPlace): Promise<Transport | null> {
+    await this.secretsLoaded
+    const live = this.live[place]
+    if (live.transport) return live.transport
+    const stored = this.config[place]
+    if (!stored) return null
+    const { target, vault, tokens } = stored
+    if (this.locked(place)) throw new Error(`Unlock ${place === 'server' ? 'the sync server' : 'the sync'} in Settings › Sync first.`)
+    if (target.kind === 'server') {
+      if (!tokens || !vault) throw new Error('This device is signed out of the sync server. Disconnect and sign in again.')
+      const client = this.client(target.url, tokens)
+      const key = fromBase64(vault)
+      const pair = await readKeyPair(serverVault(client), key)
+      const codec = new EncryptedCodec(serverKeys(client, target.user), key, pair)
+      const { features } = await serverInfo(target.url, this.deps.fetch)
+      const old = tooOld(features)
+      if (old) throw old
+      live.server = { client, codec, user: target.user, fingerprint: pair ? await fingerprint(pair.publicKey) : null, publicKey: pair?.publicKey ?? null, features }
+      const transport = new ServerTransport(client, codec)
+      // a document whose rekey after a removal is not finished is not written to until the rekey is done
+      const roles = transport.canWrite.bind(transport)
+      transport.canWrite = (doc) => roles(doc) && !this.pendingRekeys()[doc]
+      live.transport = transport
+    } else {
+      const files = this.files(target)
+      const format = await readFormat(files)
+      // a target of an older BrainSpace is raised to this format at once, so a device of that older version refuses
+      // it (when it reads format.json) instead of silently skipping the author envelopes this one writes
+      if (format) await upgradeFormat(files, format)
+      const transport = new FileTransport(files, this.config.device, vault ? new EncryptedCodec(files, fromBase64(vault)) : plainCodec)
+      // other people's decks stay off storage that the cloud provider can read
+      if (!vault) transport.canWrite = (doc) => !this.config.othersDocs?.includes(doc)
+      live.transport = transport
+    }
+    live.unwatch = live.transport.watch((kind, data) => {
+      // presence says who edits what right now, not that a document changed: it does not start a sync
+      if (kind === 'doc' || kind === 'invitations') live.poked = true
+      if (kind === 'presence' && data) this.receivedPresence(data)
     })
+    return live.transport
   }
 
-  private close(): void {
-    this.unwatch?.()
-    this.unwatch = null
-    this.transport = null
-  }
-
-  /** Syncs now, or waits for the sync that is running; errors show in the status. */
-  now(): Promise<SyncStatus> {
-    this.running ??= this.run().finally(() => {
-      this.running = null
-      this.tell()
-    })
-    return this.running.then(() => this.status())
-  }
-
-  private async run(): Promise<void> {
-    await this.secretsLoaded
-    if (!this.transport) {
-      try {
-        this.open()
-      } catch (e) {
-        this.fail(e)
-        return
-      }
-    }
-    if (!this.transport) return
-    const target = this.config.target
-    this.poked = false
-    this.lastAttempt = this.clock()
-    this.syncing = true
-    this.tell()
-    try {
-      if (target?.kind === 'plugin') {
-        const problem = this.pluginProblem(target)
-        if (problem) throw new Error(problem)
-      }
-      const result = await this.syncOnce()
-      this.error = null
-      this.failures = 0
-      this.nextAt = 0
-      this.remember({ lastSync: this.clock() })
-      if (result.changed || result.pulled || result.pushed) this.lastActive = this.clock()
-      if (result.changed) this.deps.changed()
-    } catch (e) {
-      this.fail(e)
-    } finally {
-      this.syncing = false
-    }
-  }
-
-  private fail(e: unknown): void {
-    this.error = e instanceof Error ? e.message : String(e)
-    // wait longer after each failure, e.g. while offline
-    this.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** this.failures++)
-  }
-
-  private async syncOnce(): Promise<SyncResult> {
-    try {
-      return await this.engine.sync(this.transport!)
-    } catch (e) {
-      if (!(e instanceof DeviceIdTaken)) throw e
-      this.newDevice()
-      return this.engine.sync(this.transport!)
-    }
-  }
-
-  async changePassword(password: string): Promise<SyncStatus> {
-    await this.secretsLoaded
-    const { target, vault } = this.config
-    if (!target || !vault) throw new Error('This sync target is not encrypted.')
-    checkNewPassword(password)
-    await changePassword(this.files(target), new Uint8Array(Buffer.from(vault, 'base64')), password)
-    if (!this.keychain) await this.sealLocally(true)
-    return this.status()
-  }
-
-  /** Ends the sync on this device. The data here and the target's files stay. */
-  async disconnect(): Promise<SyncStatus> {
-    await this.secretsLoaded
-    await this.running
-    this.close()
-    this.engine.forget()
-    this.error = null
-    this.failures = 0
-    this.save({ target: null, vault: null, encrypted: false, lastSync: null, local: null })
-    return this.tell()
-  }
-
-  /** Starts syncing in the background when a target is set up. */
-  start(): void {
-    this.timer = setInterval(() => this.tick(), TICK_MS)
-    if (this.config.target) void this.now()
+  private close(place: SyncPlace): void {
+    const live = this.live[place]
+    live.unwatch?.()
+    live.unwatch = null
+    live.transport = null
+    live.server = null
   }
 
   /**
-   * Writes what changed here into the sync's documents now, whether or not the target can be reached: a change
+   * Syncs now (with the given places, else with every one set up), or waits for the sync that is running when it
+   * covers them; a place it does not cover is synced after it. Errors show in the status.
+   */
+  now(places?: readonly SyncPlace[]): Promise<SyncStatus> {
+    const wanted = places ?? this.connected()
+    if (this.running && !wanted.every((place) => this.runningPlaces.includes(place))) return this.running.then(() => this.now(wanted))
+    if (!this.running) {
+      this.runningPlaces = wanted
+      this.running = this.run(wanted).finally(() => {
+        this.running = null
+        this.tell()
+      })
+    }
+    return this.running.then(() => this.status())
+  }
+
+  /** One place after the other: the engine talks to one target at a time. A place that fails does not stop the other. */
+  private async run(places: readonly SyncPlace[]): Promise<void> {
+    let changed = false
+    // a rekey that did not finish is retried before anything is written to the document
+    if (places.includes('server')) await this.retryPendingRekeys()
+    for (const place of places) changed = (await this.syncWith(place)) || changed
+    // what a later place brought goes to the earlier ones at once
+    for (const place of places) {
+      if (this.config[place] && !this.live[place].error && this.engine.hasWork([this.target(place)])) changed = (await this.syncWith(place)) || changed
+    }
+    if (changed) this.deps.changed()
+  }
+
+  /** Syncs with one place; whether the database changed. An error shows in the place's status. */
+  private async syncWith(place: SyncPlace): Promise<boolean> {
+    await this.secretsLoaded
+    const stored = this.config[place]
+    if (!stored || this.locked(place)) return false
+    const live = this.live[place]
+    live.poked = false
+    live.lastAttempt = this.clock()
+    live.syncing = true
+    this.tell()
+    try {
+      if (stored.target.kind === 'plugin') {
+        const problem = this.pluginProblem(stored.target)
+        if (problem) throw new Error(problem)
+      }
+      const result = await this.syncOnce(place)
+      live.error = null
+      live.failures = 0
+      live.nextAt = 0
+      this.remember(place, { lastSync: this.clock() })
+      if (result.changed || result.pulled || result.pushed) this.lastActive = this.clock()
+      return result.changed
+    } catch (e) {
+      live.error = e instanceof Error ? e.message : String(e)
+      // wait longer after each failure, e.g. while offline
+      live.nextAt = this.clock() + Math.min(INTERVAL_MS, RETRY_MS * 2 ** live.failures++)
+      return false
+    } finally {
+      live.syncing = false
+      // also when the sync failed after the server listed the documents: shared decks may be in the database already
+      if (live.transport instanceof ServerTransport && live.transport.listed) this.rememberShared(live.transport)
+    }
+  }
+
+  /** Adds the decks shared with this user to the ones kept out of unencrypted cloud storage; drops those the user owns now. */
+  private rememberShared(transport: ServerTransport): void {
+    const owned = new Set(transport.ownDocs())
+    const next = [...new Set([...(this.config.othersDocs ?? []), ...transport.othersDocs()])].filter((doc) => !owned.has(doc)).sort()
+    if (JSON.stringify(next) === JSON.stringify(this.config.othersDocs ?? [])) return
+    this.config = { ...this.config, othersDocs: next }
+    this.writeSettings()
+  }
+
+  private async syncOnce(place: SyncPlace): Promise<SyncResult> {
+    try {
+      return await this.engine.sync((await this.open(place))!, place)
+    } catch (e) {
+      if (!(e instanceof DeviceIdTaken)) throw e
+      this.newDevice()
+      return this.engine.sync((await this.open(place))!, place)
+    }
+  }
+
+  async changePassword(place: SyncPlace, password: string): Promise<SyncStatus> {
+    await this.secretsLoaded
+    const stored = this.config[place]
+    if (!stored?.vault) throw new Error('This sync target is not encrypted.')
+    checkNewPassword(password)
+    if (stored.target.kind === 'server') {
+      await this.open(place)
+      await changePassword(serverVault(this.live[place].server!.client), fromBase64(stored.vault), password)
+    } else await changePassword(this.files(stored.target), fromBase64(stored.vault), password)
+    if (!this.keychain) await this.sealLocallyQueued(true)
+    return this.status()
+  }
+
+  /** Ends the sync with a place on this device. The data here and on the target stays, and so does the other place. */
+  async disconnect(place: SyncPlace): Promise<SyncStatus> {
+    await this.secretsLoaded
+    await this.running
+    const stored = this.config[place]
+    if (stored?.target.kind === 'server' && stored.tokens) await this.client(stored.target.url, stored.tokens).signOut()
+    this.close(place)
+    this.live[place] = idle()
+    this.save(place, null)
+    if (this.connected().length) this.engine.drop(place)
+    else this.engine.forget()
+    return this.tell()
+  }
+
+  // --- sharing decks (sync servers only) ---
+
+  private async sharing(deckId: number): Promise<{ side: ServerSide; doc: string } | string> {
+    if (!this.config.server) return NO_SERVER
+    const doc = this.engine.deckDoc(deckId)
+    if (!doc) return 'This deck is inside another deck and is shared only with it. Share that deck instead.'
+    await this.open('server')
+    const side = this.live.server.server!
+    if (!side.features.includes('share')) return 'This sync server cannot share decks yet. Ask whoever runs it to update it.'
+    return { side, doc }
+  }
+
+  /** Who the deck is shared with, and whether this user can share it. */
+  async shareInfo(deckId: number): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    const me = this.config.server?.target.kind === 'server' ? this.config.server.target.user : ''
+    if (typeof found === 'string') return { available: false, reason: found, me, role: null, members: [], meFingerprintWords: null, pendingRemovals: [] }
+    const pendingRemovals = Object.entries(this.pendingRekeys()).filter(([doc]) => doc === found.doc).map(([, name]) => name)
+    let list = await members(found.side.client, found.doc)
+    if (!list.length) {
+      // a deck the server has not got yet
+      await this.now(['server'])
+      list = await members(found.side.client, found.doc)
+    }
+    const role = list.find((m) => m.name === me)?.role ?? null
+    if (!role) return { available: false, reason: this.live.server.error ?? 'This deck has not reached the sync server yet.', me, role, members: [], meFingerprintWords: null, pendingRemovals }
+    const verified = await this.verifiedUsers(found.side)
+    const pins = this.config.server?.pins ?? {}
+    const enriched = await Promise.all(list.map(async (member) => {
+      const pin = pins[member.name]
+      const record = await this.validVerified(found.side, member.name, verified[member.name])
+      const shown = pin ?? (member.name === me ? null : await this.serverKey(found.side, member.name))
+      return {
+        ...member,
+        fingerprintWords: shown ? await fingerprintWords(shown) : null,
+        fingerprint: shown ? await fingerprint(shown) : null,
+        verified: !!record,
+        // the key shown is the pinned one, or the one the server gives now when there is no pin: either way it must match the verified record
+        keyChanged: !!record && !!shown && shown !== record.publicKey
+      }
+    }))
+    return { available: true, reason: null, me, role, members: enriched, meFingerprintWords: found.side.publicKey ? await fingerprintWords(found.side.publicKey) : null, pendingRemovals }
+  }
+
+  /** Looks another user up before sharing with them. */
+  async sharePerson(name: string): Promise<SyncPerson> {
+    const side = await this.serverSide()
+    if (name.trim().toLowerCase() === side.user) throw new Error('That is you.')
+    const person = await lookUp(side.client, name)
+    const pinned = this.config.server?.pins?.[person.name]
+    const record = await this.validVerified(side, person.name, (await this.verifiedUsers(side))[person.name])
+    const changed = !!record && (person.publicKey !== record.publicKey || (person.keyVersion ?? 0) !== record.keyVersion)
+    return {
+      name: person.name,
+      fingerprint: person.fingerprint,
+      fingerprintWords: await fingerprintWords(person.publicKey),
+      previous: pinned && pinned !== person.publicKey ? await fingerprint(pinned) : null,
+      previousWords: pinned && pinned !== person.publicKey ? await fingerprintWords(pinned) : null,
+      verified: !!record,
+      changed
+    }
+  }
+
+  /** The members this user marked as verified, kept in the vault on the server, encrypted with the vault key. */
+  private async verifiedUsers(side: ServerSide): Promise<Record<string, VerifiedUser>> {
+    const vault = this.config.server?.vault
+    if (!vault) return {}
+    try {
+      return await readVerified(serverVault(side.client), fromBase64(vault))
+    } catch {
+      return {}
+    }
+  }
+
+  /** The record when its signature still matches this user's key, null otherwise. */
+  private async validVerified(side: ServerSide, name: string, record: VerifiedUser | undefined): Promise<VerifiedUser | null> {
+    if (!record || !side.publicKey) return null
+    return (await verifySignature(side.publicKey, verifiedMessage(name, record.publicKey, record.keyVersion), record.signature)) ? record : null
+  }
+
+  /** A member's key as the server gives it now, for a member this device has no pin for; null when it gives none. */
+  private async serverKey(side: ServerSide, name: string): Promise<string | null> {
+    return lookUp(side.client, name).then((user) => user.publicKey, () => null)
+  }
+
+  /**
+   * Marks a member of the deck as verified (only the owner): their key, signed with the owner's key, in the vault.
+   * `shown` is the code of the key the owner compared; a server that gives another key now is refused, and so is a
+   * key that differs from the one this device pinned for them.
+   */
+  async verifyMember(deckId: number, name: string, verified: boolean, shown: string | null): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    const { side } = found
+    const list = await members(side.client, found.doc)
+    if (list.find((m) => m.name === side.user)?.role !== 'owner') throw new Error('Only the owner of a deck can mark a member as verified.')
+    const vault = this.config.server?.vault
+    if (!vault) throw new Error('Unlock the sync server in Settings › Sync first.')
+    const where = serverVault(side.client)
+    const key = fromBase64(vault)
+    if (verified) {
+      const person = await lookUp(side.client, name)
+      if (!shown || person.fingerprint !== shown) throw new Error(`The sync server now gives another key for ${person.name} than the one shown. Open the dialog again and compare the words with them.`)
+      await this.samePin(person.name, person.publicKey)
+      const keyVersion = person.keyVersion ?? 0
+      const record: VerifiedUser = { publicKey: person.publicKey, keyVersion, signature: await signWithKeyPair(where, key, verifiedMessage(person.name, person.publicKey, keyVersion)) }
+      await writeVerified(where, key, (records) => ({ ...records, [person.name]: record }))
+    } else {
+      await writeVerified(where, key, (records) => {
+        const next = { ...records }
+        delete next[name]
+        return next
+      })
+    }
+    return this.shareInfo(deckId)
+  }
+
+  /** The open connection to the sync server. */
+  private async serverSide(): Promise<ServerSide> {
+    if (!this.config.server) throw new Error(NO_SERVER)
+    await this.open('server')
+    const side = this.live.server.server
+    if (!side) throw new Error(this.live.server.error ?? NO_SERVER)
+    return side
+  }
+
+  /** The account's sign-ins on the sync server, the most recently used first. */
+  async serverSessions(): Promise<SyncSession[]> {
+    return sessions((await this.serverSide()).client)
+  }
+
+  /** Ends one sign-in of the account, e.g. of a lost device; returns the rest. */
+  async endServerSession(id: string): Promise<SyncSession[]> {
+    const side = await this.serverSide()
+    await endSession(side.client, id)
+    return sessions(side.client)
+  }
+
+  /**
+   * Signs the account out on the server on every device, this one too, and ends the sync with it here. When the
+   * server does not confirm it, this device stays connected and the error says so: the other sign-ins still work.
+   */
+  async signOutEverywhere(): Promise<SyncStatus> {
+    // the keychain read may still be running: until it is done, a sign-in can look absent while it is only sealed
+    await this.secretsLoaded
+    const stored = this.config.server
+    if (stored?.target.kind === 'server') {
+      if (!stored.tokens) throw new Error('Unlock the sync server in Settings › Sync first: its sign-in is needed to sign out on every device.')
+      try {
+        await logoutAll(this.client(stored.target.url, stored.tokens))
+      } catch (e) {
+        throw new Error(`The sync server did not sign out the other devices, so their sign-ins still work. Try again. (${e instanceof Error ? e.message : String(e)})`, { cause: e })
+      }
+    }
+    return this.disconnect('server')
+  }
+
+  // --- the account's ways to sign in on the server ---
+
+  /** How the account signs in: whether it has a password, and the linked provider identities. */
+  async serverIdentities(): Promise<SyncIdentities> {
+    const { password, identities: linked } = await identities((await this.serverSide()).client)
+    return { password, identities: linked.map(({ id, provider, name }) => ({ id, provider, name })) }
+  }
+
+  /** Opens the server's link that ties an identity at `provider` to this account, in the browser like the sign-in. */
+  async serverLinkIdentity(provider: string): Promise<string> {
+    const url = await linkIdentity((await this.serverSide()).client, provider)
+    this.openLink(url)
+    return url
+  }
+
+  /** Opens the server's link that unlinks the identity; its 409 (the last way to sign in) is said. */
+  async serverUnlinkIdentity(id: string): Promise<string> {
+    const url = await unlinkIdentity((await this.serverSide()).client, id)
+    this.openLink(url)
+    return url
+  }
+
+  /** Changes the account's password on the server; the other sign-ins end. */
+  async serverChangePassword(current: string, password: string): Promise<void> {
+    checkNewPassword(password)
+    await changeAccountPassword((await this.serverSide()).client, current, password)
+  }
+
+  /** Opens the server's link that sets a first password for the account. */
+  async serverPasswordLink(): Promise<string> {
+    const url = await passwordLink((await this.serverSide()).client)
+    this.openLink(url)
+    return url
+  }
+
+  /** What the account's own decks hold on the server, the total and the quota. */
+  async serverStorage(): Promise<SyncStorage> {
+    return storage((await this.serverSide()).client)
+  }
+
+  /** Opens a link of the server's account pages in the system's browser, or in a window of the app. */
+  private openLink(url: string): void {
+    if (this.deps.openExternal) this.deps.openExternal(url)
+    else this.deps.openLogin?.(url, () => {})
+  }
+
+  // --- invitations and blocking (feature `collab`) ---
+
+  /** The decks offered to this account, oldest first, with the deck's name opened when the inviting app sent it along. */
+  async serverInvitations(): Promise<SyncInvitation[]> {
+    return this.openInvitations(await this.serverSide())
+  }
+
+  private async openInvitations(side: ServerSide): Promise<SyncInvitation[]> {
+    return Promise.all(
+      (await invitations(side.client)).map(async ({ doc, deckName, ...rest }) => ({
+        ...rest,
+        doc,
+        deckName: deckName ? await side.codec.openName(doc, fromBase64(deckName)) : null
+      }))
+    )
+  }
+
+  /** Accepts an invitation; the deck comes with the next sync. */
+  async acceptServerInvitation(owner: string, doc: string): Promise<SyncInvitation[]> {
+    const side = await this.serverSide()
+    await acceptInvitation(side.client, owner, doc)
+    await this.now(['server'])
+    return this.openInvitations(side)
+  }
+
+  /** Declines an invitation. */
+  async declineServerInvitation(owner: string, doc: string): Promise<SyncInvitation[]> {
+    const side = await this.serverSide()
+    await declineInvitation(side.client, owner, doc)
+    return this.openInvitations(side)
+  }
+
+  /** Blocks a user on the server: to them, this account then answers like a name without one. */
+  async blockServerUser(name: string): Promise<string[]> {
+    const side = await this.serverSide()
+    await blockUser(side.client, name)
+    return blockedUsers(side.client)
+  }
+
+  /** Lifts a block. */
+  async unblockServerUser(name: string): Promise<string[]> {
+    const side = await this.serverSide()
+    await unblockUser(side.client, name)
+    return blockedUsers(side.client)
+  }
+
+  /** The names this account blocked on the server. */
+  async serverBlocked(): Promise<string[]> {
+    return blockedUsers((await this.serverSide()).client)
+  }
+
+  private pin(name: string, publicKey: string): void {
+    const pins = this.config.server?.pins ?? {}
+    if (pins[name] !== publicKey) this.save('server', { pins: { ...pins, [name]: publicKey } })
+  }
+
+  /** A key that differs from the one this device knew is refused: the server may have swapped it. */
+  private readonly samePin = (name: string, publicKey: string): Promise<void> => {
+    const pinned = this.config.server?.pins?.[name]
+    if (pinned && pinned !== publicKey) {
+      return Promise.reject(new Error(`The sync server now gives another key for ${name} than when you shared with them. Share with them again after comparing the code with them.`))
+    }
+    if (!pinned) this.pin(name, publicKey)
+    return Promise.resolve()
+  }
+
+  /** Shares a deck with the user whose key has the code `confirmed`, the one the user was shown and compared. With `invite`, they are invited first and get nothing until they accept. */
+  async share(deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite = false): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    // what is here goes to the server first, so the other user gets all of it
+    await this.now(['server'])
+    // the deck's name goes with the invitation, wrapped for the one invited
+    const deckName = this.deps.store.listDecks().find((d) => d.id === deckId)?.name
+    await share(found.side.client, found.side.codec, found.doc, name, role, async (user, publicKey) => {
+      if ((await fingerprint(publicKey)) !== confirmed) throw new Error(`The sync server gave another key for ${user} than the one shown. Look them up again.`)
+      this.pin(user, publicKey)
+    }, invite, deckName)
+    return this.shareInfo(deckId)
+  }
+
+  /** Removals whose rekey is not finished, by document id, naming the removed member. */
+  private pendingRekeys(): Record<string, string> {
+    return this.config.server?.rekeyPending ?? {}
+  }
+
+  /** The documents whose rekey is running now, so a sync it starts does not retry it again. */
+  private readonly rekeying = new Set<string>()
+
+  /** Remembers a rekey as pending, or clears it when it is done; kept in the settings, so it survives a crash. */
+  private setRekeyPending(doc: string, name: string | null): void {
+    const server = this.config.server
+    if (!server) return
+    const rekeyPending = { ...server.rekeyPending }
+    if (name) rekeyPending[doc] = name
+    else delete rekeyPending[doc]
+    this.config = { ...this.config, server: { ...server, rekeyPending } }
+    this.writeSettings()
+  }
+
+  /**
+   * Removes a member for good: the document gets a new key, every remaining member gets a wrapped copy of it, and the
+   * document's updates are replaced by a snapshot under the new key. With `pushFirst`, what changed here is synced
+   * first (not from inside a sync that is already running, which would wait for itself).
+   */
+  private async rekeyDoc(doc: string, name: string, pushFirst: boolean): Promise<void> {
+    this.rekeying.add(doc)
+    try {
+      const side = await this.serverSide()
+      await unshare(side.client, side.codec, side.user, doc, name, this.samePin)
+      // everything again under the new key, in place of what the removed user could read
+      if (pushFirst) await this.now(['server'])
+      else {
+        // the retry may run before the first pull: read what the server holds, so the snapshot replaces all of it
+        this.note()
+        const transport = await this.open('server')
+        if (transport) {
+          const result = await this.engine.sync(transport, 'server')
+          // as in syncWith: a deck shared with this user may have arrived, and stays out of unencrypted storage
+          if (transport instanceof ServerTransport && transport.listed) this.rememberShared(transport)
+          // the window is told now, so a change the retry read is not lost when the snapshot below fails
+          if (result.changed) this.deps.changed()
+        }
+      }
+      const state = this.engine.state(doc)
+      const { transport } = this.live.server
+      // a snapshot would discard an update this device received but could not apply; the rekey stays pending until it applies
+      if (this.engine.hasUnread(doc)) throw new Error('The document has an update that was not applied yet, so its old updates are still there.')
+      if (state && transport instanceof ServerTransport && !(await transport.snapshot(doc, state))) {
+        throw new Error('The document was not read from the sync server yet, so its old updates are still there.')
+      }
+      // a server that can delete media (feature `media-delete`) also gets the images uploaded before the removal
+      // re-uploaded under the new key, and their blobs under the old key's ids deleted; the rekey stays pending
+      // until that is done too
+      if (transport instanceof ServerTransport && side.features.includes('media-delete')) {
+        for (const hash of await this.engine.rekeyMedia(transport, 'server', doc)) {
+          for (const id of await side.codec.oldImageIds(doc, hash)) await transport.deleteMedia(doc, id)
+        }
+      }
+    } finally {
+      this.rekeying.delete(doc)
+    }
+  }
+
+  /** Retries the rekeys that did not finish, before anything is written to those documents. */
+  private async retryPendingRekeys(docs?: string[]): Promise<void> {
+    const pending = this.pendingRekeys()
+    for (const doc of Object.keys(pending)) {
+      if ((docs && !docs.includes(doc)) || this.rekeying.has(doc)) continue
+      try {
+        await this.rekeyDoc(doc, pending[doc], false)
+        this.setRekeyPending(doc, null)
+      } catch (e) {
+        // it stays pending and is retried on the next start and sync
+        this.live.server.error = e instanceof Error ? e.message : String(e)
+      }
+    }
+  }
+
+  /** Finishes a removal whose rekey did not complete, e.g. after a crash; the share dialog offers this. */
+  async retryRekey(deckId: number): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    await this.retryPendingRekeys([found.doc])
+    return this.shareInfo(deckId)
+  }
+
+  /** Ends sharing with a user; naming oneself leaves a deck someone else shared. */
+  async unshare(deckId: number, name: string): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    const { side, doc } = found
+    if (name === side.user) {
+      await side.client.json('DELETE', `/docs/${doc}/members/${encodeURIComponent(name)}`, undefined, [404])
+      await this.now(['server'])
+      return { available: false, reason: 'You left this deck. What you have of it stays on this device as your own copy.', me: side.user, role: null, members: [], meFingerprintWords: null, pendingRemovals: [] }
+    }
+    // remembered until the new key, its copies and the snapshot under it are all uploaded: a crash after the member
+    // is removed leaves the rekey to be retried on the next start and sync, before the document is written to
+    this.setRekeyPending(doc, name)
+    await this.rekeyDoc(doc, name, true)
+    this.setRekeyPending(doc, null)
+    return this.shareInfo(deckId)
+  }
+
+  /** Offers the deck to a member with write; they become its owner when they accept, under Settings › Sync server › Invitations. */
+  async offerOwnership(deckId: number, name: string): Promise<SyncShare> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    const list = await members(found.side.client, found.doc)
+    if (list.find((m) => m.name === found.side.user)?.role !== 'owner') throw new Error('Only the owner of a deck can give it away.')
+    const deckName = this.deps.store.listDecks().find((d) => d.id === deckId)?.name
+    await offerOwnership(found.side.client, found.doc, name, deckName, this.samePin)
+    return this.shareInfo(deckId)
+  }
+
+  /** Deletes one update of the deck on the server (the owner only), e.g. one that does not apply for a member. */
+  async deleteUpdate(deckId: number, seq: number): Promise<void> {
+    const found = await this.sharing(deckId)
+    if (typeof found === 'string') throw new Error(found)
+    const { transport } = this.live.server
+    if (!(transport instanceof ServerTransport) || !transport.deleteUpdate) throw new Error('Only a sync server deletes single updates.')
+    await transport.deleteUpdate(found.doc, seq)
+    await this.now(['server'])
+  }
+
+  // --- presence: who edits what right now (feature `presence`) ---
+
+  /** How often presence is sent per document; the server allows 120 a minute per document. */
+  private static readonly PRESENCE_EVERY_MS = 10_000
+  /** When presence was last sent, and until when the server refused it (429), by document. */
+  private readonly presenceSent = new Map<string, number>()
+  private readonly presenceRefused = new Map<string, number>()
+
+  /**
+   * Tells the deck's other members that this user is editing the card now. Only ever called from the editor, never
+   * while studying: learning stays private. Throttled, and a refusal (429) is waited out.
+   */
+  async sendPresence(cardId: number): Promise<void> {
+    const uid = this.deps.store.cardUid(cardId)
+    if (!uid) return
+    const doc = this.engine.docOfCard(uid)
+    const live = this.live.server
+    if (!doc || !live.server || !live.server.features.includes('presence') || !(live.transport instanceof ServerTransport)) return
+    const now = Date.now()
+    if (now < (this.presenceRefused.get(doc) ?? 0) || now - (this.presenceSent.get(doc) ?? 0) < SyncController.PRESENCE_EVERY_MS) return
+    try {
+      await live.transport.sendPresence(doc, new TextEncoder().encode(JSON.stringify({ card: uid })))
+      this.presenceSent.set(doc, now)
+    } catch (e) {
+      if (e instanceof PresenceLimited) this.presenceRefused.set(doc, now + e.retryAfter * 1000)
+    }
+  }
+
+  /** A presence event from the server, opened by the transport: told to the window as card and deck ids. */
+  private receivedPresence(data: string): void {
+    try {
+      const parsed = JSON.parse(data) as { doc: string; from: string; card?: string | null }
+      const deckUid = parsed.doc.startsWith('d-') ? parsed.doc.slice(2) : null
+      this.deps.onPresence?.({
+        cardId: parsed.card ? this.deps.store.cardIdByUid(parsed.card) : null,
+        deckId: deckUid ? this.deps.store.deckIdByUid(deckUid) : null,
+        from: parsed.from
+      })
+    } catch {
+      // not a presence event this device can use
+    }
+  }
+
+  // --- the versions of a card in a shared deck ---
+
+  /** The versions of a card that the sync recorded, oldest first; empty when it is in no synced deck. */
+  cardVersions(cardId: number): SyncCardVersion[] {
+    const uid = this.deps.store.cardUid(cardId)
+    if (!uid) throw new Error('There is no such card.')
+    return this.engine.versionsOf(uid)
+  }
+
+  /** When offline changes of two authors to the card were merged, who they were; null otherwise. */
+  cardConflict(cardId: number): string | null {
+    const uid = this.deps.store.cardUid(cardId)
+    if (!uid) throw new Error('There is no such card.')
+    return this.engine.conflictOf(uid)
+  }
+
+  /** Restores an old version of a card; the restored content is a new change by this device. */
+  restoreCardVersion(cardId: number, wanted: SyncCardVersion): void {
+    const uid = this.deps.store.cardUid(cardId)
+    const card = this.deps.store.getCard(cardId)
+    if (!uid || !card) throw new Error('There is no such card.')
+    // the version as the user saw it in the history: its position moves when the history changes, its content does not
+    const version = this.engine.versionsOf(uid).find((v) => v.by === wanted.by && v.at === wanted.at && v.front === wanted.front && v.back === wanted.back && v.tags === wanted.tags && v.variants === wanted.variants)
+    if (!version) throw new Error('That version is not in the card’s history any more.')
+    this.deps.service.updateCard(cardId, { deckId: card.deckId, front: version.front, back: version.back, tags: version.tags, variants: version.variants ? (JSON.parse(version.variants) as never) : [] })
+    this.engine.flush()
+  }
+
+  // --- in the background ---
+
+  /** Starts syncing in the background when a place is set up. */
+  start(): void {
+    this.timer = setInterval(() => this.tick(), TICK_MS)
+    if (this.connected().length) void this.retryPendingRekeys().then(() => this.now())
+  }
+
+  /**
+   * Writes what changed here into the sync's documents now, whether or not a target can be reached: a change
    * counts from when it was made, not from when it is sent.
    */
   note(): void {
-    if (!this.config.target) return
+    const connected = this.connected()
+    if (!connected.length) return
     try {
       if (this.engine.flush()) this.lastActive = this.clock()
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e)
+      for (const place of connected) this.live[place].error = e instanceof Error ? e.message : String(e)
     }
   }
 
   private tick(): void {
     this.note()
-    if (!this.transport || this.running) return
+    const connected = this.connected()
+    if (!connected.length || this.running) return
     const now = this.clock()
-    // while the target cannot be reached, changes wait: the documents need not stay in memory for that
-    if (now - this.lastActive > RELEASE_MS && (this.error !== null || !this.engine.hasWork())) this.engine.release()
-    // a server is asked less often than a folder on this computer
-    if (now < this.nextAt || now - this.lastAttempt < (this.config.target?.kind === 'folder' ? 0 : WEBDAV_GAP_MS)) return
-    const interval = this.config.target?.kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
-    if (this.poked || now - this.lastAttempt >= interval || this.engine.hasWork()) void this.now()
+    // while no target can be reached, changes wait: the documents need not stay in memory for that
+    const stuck = connected.every((place) => this.live[place].error !== null)
+    if (now - this.lastActive > RELEASE_MS && (stuck || !this.engine.hasWork(connected.map((place) => this.target(place))))) this.engine.release()
+    const due = connected.filter((place) => {
+      const live = this.live[place]
+      const { kind } = this.config[place]!.target
+      // a server is asked less often than a folder on this computer
+      if (now < live.nextAt || now - live.lastAttempt < SERVER_GAP_MS[kind]) return false
+      const interval = kind === 'folder' ? FOLDER_INTERVAL_MS : INTERVAL_MS
+      if (this.locked(place)) return false
+      return live.poked || now - live.lastAttempt >= interval || this.engine.hasWork([this.target(place)])
+    })
+    if (due.length) void this.now(due)
   }
 
   /** Stops the background sync; waits for a running one to end. */
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.signInAttempt?.cancel()
     await this.running
     this.note()
-    this.close()
+    for (const place of SYNC_PLACES) this.close(place)
     await this.keychainWrites
   }
 }

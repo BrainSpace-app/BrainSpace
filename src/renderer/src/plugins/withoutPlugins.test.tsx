@@ -138,6 +138,7 @@ const dashboard = (
     onForgetDeck={vi.fn()}
     onPrintDeck={vi.fn()}
     onShareDeck={vi.fn()}
+    onExportDeck={vi.fn()}
     reload={() => Promise.resolve()}
     notify={vi.fn()}
   />

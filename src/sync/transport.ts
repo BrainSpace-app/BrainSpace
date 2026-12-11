@@ -6,6 +6,11 @@ export interface Pulled {
   updates: Uint8Array[]
   /** Where to continue the next time; the transport's own format. */
   cursor: string | null
+  /**
+   * The target had the document and no longer has it for this user: a deck someone shared and took back, or one the
+   * user left. What is here of it is then the user's own copy.
+   */
+  gone?: boolean
   /** Where each update came from, to name one that cannot be used. */
   sources?: string[]
 }
@@ -16,15 +21,24 @@ export interface SyncTransport {
   /** What the target got for the document since `cursor` (null: everything). */
   pull(doc: string, cursor: string | null): Promise<Pulled>
   push(doc: string, update: Uint8Array): Promise<void>
+  /** Whether the user may change the document; false for one that is shared with them for reading only. */
+  canWrite?(doc: string): boolean
   /** Whether the target would like the document's whole state, to replace many small updates. */
   wantsSnapshot?(doc: string): boolean
-  snapshot?(doc: string, state: Uint8Array): Promise<void>
+  /** Replaces the target's updates of the document by `state`; whether it was stored (false: read the document first). */
+  snapshot?(doc: string, state: Uint8Array): Promise<boolean>
   /** For each image of the document, by the SHA-256 of its content, whether the target has it. */
   hasMedia(doc: string, hashes: readonly string[]): Promise<boolean[]>
   getMedia(doc: string, hash: string): Promise<Uint8Array | null>
   putMedia(doc: string, hash: string, data: Uint8Array): Promise<void>
-  /** Calls `onChange` when the target may have something new; returns how to stop. */
-  watch?(onChange: () => void): () => void
+  /** Deletes one image of the document by its id; an image that is not there counts as deleted (the owner, on a sync server). */
+  deleteMedia?(doc: string, id: string): Promise<void>
+  /** Calls `onEvent` with the event's kind (`doc` when the target may have something new; `presence` carries data); returns how to stop. */
+  watch?(onEvent: (kind: string, data?: string) => void): () => void
+  /** Tells the document's other members something about the caller, encrypted (a sync server's presence). */
+  sendPresence?(doc: string, data: Uint8Array): Promise<void>
+  /** Deletes one update of the document, e.g. one that does not apply for a member (the owner, on a sync server). */
+  deleteUpdate?(doc: string, seq: number): Promise<void>
 }
 
 /** The image files on this device, by name (the app's MediaStore). */

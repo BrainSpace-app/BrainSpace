@@ -29,6 +29,7 @@ export function DeckPage({
   onForgetDeck,
   onPrintDeck,
   onShareDeck,
+  onExportDeck,
   reload,
   notify
 }: {
@@ -42,7 +43,10 @@ export function DeckPage({
   onDeleteDeck: (deck: DeckInfo) => void
   onForgetDeck: (deck: DeckInfo) => void
   onPrintDeck: (deck: DeckInfo) => void
+  /** Shares the deck with people through the sync server. */
   onShareDeck: (deck: DeckInfo) => void
+  /** Opens the dialog to save the deck as a deck file, to share it. */
+  onExportDeck: (deck: DeckInfo) => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -63,6 +67,7 @@ export function DeckPage({
     ...pluginFormats.exports,
     ...pluginDeckMenu(deck),
     ['Card graph', () => onGraph(deck.id)],
+    ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
     ['Print as PDF…', () => onPrintDeck(deck)],
     ['Forget & relearn…', () => onForgetDeck(deck)],
     ['Delete deck…', () => onDeleteDeck(deck), true]
@@ -93,7 +98,7 @@ export function DeckPage({
               <NetworkIcon size={15} /> Graph
             </button>
           )}
-          <button className="with-icon" onClick={() => onShareDeck(deck)} title="Save the deck as a file to send to someone or to another device">
+          <button className="with-icon" onClick={() => onShareDeck(deck)} title="Share the deck with other people through a BrainSpace sync server: they get every change">
             <ShareIcon size={18} /> Share
           </button>
           <RowMenu items={menu} />

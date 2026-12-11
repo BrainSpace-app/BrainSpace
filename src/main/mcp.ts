@@ -7,9 +7,10 @@ import type { AddressInfo } from 'node:net'
 import { basename, extname } from 'node:path'
 import { z } from 'zod'
 import type { CardRecord, DeckInfo, ExternalChange } from '../shared/api'
-import { MCP_TOOLS, type McpConfig, type McpStatus, type McpToolName } from '../shared/mcpTools'
+import { MCP_SETTING, MCP_TOOLS, type McpConfig, type McpStatus, type McpToolName } from '../shared/mcpTools'
 import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
+import { downloadImage } from './imageDownload'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
 import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, normalizeVariant, plainText, readCardTypeSettings, type Variant } from '../shared/cardTypes'
@@ -23,7 +24,6 @@ import type { Service } from './service'
 // user has switched it on in Settings, and every request needs the token shown there.
 
 export const DEFAULT_MCP: McpConfig = { enabled: false, port: 3917, token: '' }
-const SETTING = 'mcp'
 const PATH = '/mcp'
 
 export const newToken = (): string => randomBytes(24).toString('base64url')
@@ -482,11 +482,10 @@ export function registerTools(
       let name = file_name
       let bytes: Uint8Array
       if (url) {
-        const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
-        if (!res.ok) throw new Error(`Could not download the image: ${res.status} ${res.statusText}`)
-        bytes = new Uint8Array(await res.arrayBuffer())
-        const type = res.headers.get('content-type')?.match(/^image\/([a-z+]+)/)?.[1]?.replace('svg+xml', 'svg').replace('jpeg', 'jpg')
-        name ??= basename(new URL(url).pathname) || 'image'
+        const download = await downloadImage(url)
+        bytes = download.bytes
+        const type = /^image\/([a-z+]+)/.exec(download.type)?.[1]?.replace('svg+xml', 'svg').replace('jpeg', 'jpg')
+        name ??= basename(download.url.pathname) || 'image'
         if (!extname(name) && type) name += `.${type}`
       } else if (path) {
         if (!IMAGE_EXTENSIONS.includes(extname(path).slice(1).toLowerCase()) && !isHeic(path))
@@ -839,7 +838,7 @@ export class McpController {
   ) {}
 
   config(): McpConfig {
-    const stored = this.service.settings()[SETTING] as Partial<McpConfig> | undefined
+    const stored = this.service.settings()[MCP_SETTING] as Partial<McpConfig> | undefined
     return { ...DEFAULT_MCP, ...stored }
   }
 
@@ -853,7 +852,7 @@ export class McpController {
     const next = { ...this.config(), ...change }
     if (!Number.isInteger(next.port) || next.port < 1024 || next.port > 65535) throw new Error('Choose a port from 1024 to 65535')
     if (next.enabled && !next.token) next.token = newToken()
-    this.service.setSetting(SETTING, next)
+    this.service.setSetting(MCP_SETTING, next)
     await this.stop()
     if (next.enabled) await this.start()
     return this.status()
