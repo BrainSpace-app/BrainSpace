@@ -1,5 +1,6 @@
 import { GraduationCap, X } from 'lucide-react'
 import { useState } from 'react'
+import { labelDayButton } from 'react-day-picker'
 import { agenda, blockEnd, fromLocalDate, nextExam, plannedMinutes, toLocalDate, type CalendarEvent, type LocalDate } from '../../../shared/calendar'
 import { newId } from '../../../shared/spaces'
 import styles from '../css/SpaceCalendar.module.css'
@@ -36,6 +37,12 @@ function Countdown({ events, today }: { events: CalendarEvent[]; today: LocalDat
 }
 
 const titleOf = (event: CalendarEvent): string => event.title || (event.kind === 'exam' ? 'Exam' : 'Study')
+
+function describeDay(events: CalendarEvent[]): string {
+  const exams = events.filter((e) => e.kind === 'exam').map((e) => `, exam: ${titleOf(e)}`)
+  const blocks = events.length - exams.length
+  return exams.join('') + (blocks ? `, ${plural(blocks, 'study block')}` : '')
+}
 
 function minutesText(minutes: number): string {
   const hours = Math.floor(minutes / 60)
@@ -113,6 +120,10 @@ export function SpaceCalendar({ events, onChange }: { events: CalendarEvent[]; o
         onSelect={(date) => setSelected(toLocalDate(date))}
         modifiers={{ exam: daysOf(events, 'exam'), study: daysOf(events, 'block') }}
         modifiersClassNames={{ exam: styles.examDay, study: styles.studyDay }}
+        labels={{
+          labelDayButton: (date, modifiers, options, dateLib) =>
+            labelDayButton(date, modifiers, options, dateLib) + describeDay(agenda(events, toLocalDate(date)))
+        }}
         className={styles.month}
       />
       <section className={styles.agenda} aria-label="Plan of the day">
