@@ -4,7 +4,7 @@ import { useSpaceIconName, useSpaceIconSet } from '../spaceIcons'
 /** An icon by its name in Lucide, or the icon of every space while it loads or when there is none by that name. */
 export function NamedIcon({ name, ...props }: { name: string | undefined } & LucideProps) {
   const set = useSpaceIconSet(name !== undefined)
-  const Icon = (name && set?.[name]) || SquareDashedMousePointer
+  const Icon = (name && set?.byAnyName[name]) || SquareDashedMousePointer
   return <Icon {...props} />
 }
 
