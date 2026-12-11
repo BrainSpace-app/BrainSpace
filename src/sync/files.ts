@@ -222,7 +222,7 @@ export class FileTransport implements SyncTransport {
    * The newest snapshot of a device's folder to read. One that does not open may be a copy under a higher number, and
    * an older one still holds all. Once the device writes blobs sealed with their place, an older blob can only be a
    * copy (#200): a snapshot sealed with its place wins, and an older one counts only while the reader has read none of
-   * the device's new blobs and no update below its number is a new one.
+   * the device's new blobs and no update up to its number is a new one.
    */
   private async newestSnapshot(doc: string, dir: string, names: string[], seen: Cursor[string], written?: Set<number>): Promise<{ seq: number; data: Uint8Array } | null> {
     const seqs = names.map((n) => Number(SNAPSHOT.exec(n)?.[1] ?? 0)).filter((n) => n > seen.s).sort((a, b) => b - a)
@@ -241,9 +241,9 @@ export class FileTransport implements SyncTransport {
     return older
   }
 
-  /** Whether the newest update of the folder below `seq` is sealed with its place. */
+  /** Whether the newest update up to `seq`, which a snapshot `seq` stands for, is sealed with its place. */
   private async placedBelow(dir: string, names: string[], seq: number): Promise<boolean> {
-    const below = Math.max(0, ...names.map((n) => Number(SEQ.exec(n)?.[1] ?? 0)).filter((n) => n < seq))
+    const below = Math.max(0, ...names.map((n) => Number(SEQ.exec(n)?.[1] ?? 0)).filter((n) => n <= seq))
     if (!below || !this.codec.placed) return false
     const blob = await this.files.read(`${dir}/${pad(below)}.yupd`)
     return blob !== null && this.codec.placed(blob)
