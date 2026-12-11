@@ -11,13 +11,15 @@ export interface StudyReminder {
 
 export const DEFAULT_REMINDER: StudyReminder = { enabled: false, time: '18:00' }
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
+export function isTime(value: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+}
 
 export function readReminder(stored: unknown): StudyReminder {
   const { enabled, time } = (stored ?? {}) as Partial<StudyReminder>
   return {
     enabled: typeof enabled === 'boolean' ? enabled : DEFAULT_REMINDER.enabled,
-    time: typeof time === 'string' && TIME.test(time) ? time : DEFAULT_REMINDER.time
+    time: typeof time === 'string' && isTime(time) ? time : DEFAULT_REMINDER.time
   }
 }
 
