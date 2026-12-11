@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { z } from 'zod'
 import type { ExternalChange } from '../../shared/api'
 import { readSpaces } from '../../shared/spaces'
 import { Store } from '../db'
@@ -28,7 +29,10 @@ beforeEach(() => {
   reported = []
   trashed = []
   registerSpaceTools(
-    { registerTool: ((name: string, _config: unknown, handler: Handler) => void (tools[name] = handler)) as never },
+    {
+      registerTool: ((name: string, config: { inputSchema?: z.ZodRawShape }, handler: Handler) =>
+        void (tools[name] = (args) => handler(config.inputSchema ? z.object(config.inputSchema).parse(args) : args))) as never
+    },
     service,
     { notes: () => notes, trash: (path) => !!trashed.push(path) },
     (change) => reported.push(change)
