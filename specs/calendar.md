@@ -19,7 +19,7 @@ subject, with the countdown to its next exam.
   - **Study block:** a start time and a length (25, 45, 60, 90 or 120 minutes). It can be ticked off.
   - **Other:** an optional time and length. It repeats weekly or does not repeat, like a lecture.
 - [ ] An event can belong to a space (the subject) or to none. Events of a space take the space's color.
-- [ ] **Calendar** in the sidebar, under **All Spaces**, opens the calendar page. It shows a month (the shadcn
+- [ ] **Calendar** in the sidebar, above **Spaces**, opens the calendar page. It shows a month (the shadcn
       `Calendar`) with a marker per kind on the days that have events, and the plan of the selected day: its events
       by time, each with its kind, time range, title, room and space. A filter shows the events of one space or all.
 - [ ] On the calendar page you add, edit and delete events. Deleting one day of a repeating event asks whether to

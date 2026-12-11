@@ -519,17 +519,17 @@ export function Sidebar({
             </span>
             <span className="tree-name">Card graph</span>
           </button>
-          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
-            <span className="tree-icon">
-              <SquareDashedMousePointer size={16} />
-            </span>
-            <span className="tree-name">Spaces</span>
-          </button>
           <button className={`tree-row home ${calendarOpen ? 'active' : ''}`} onClick={onCalendar}>
             <span className="tree-icon">
               <CalendarDays size={16} />
             </span>
             <span className="tree-name">Calendar</span>
+          </button>
+          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+            <span className="tree-icon">
+              <SquareDashedMousePointer size={16} />
+            </span>
+            <span className="tree-name">Spaces</span>
           </button>
           {favoriteSpaces.length > 0 && (
             <div role="group" aria-label="Favorites">

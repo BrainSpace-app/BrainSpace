@@ -149,9 +149,10 @@ it('finds spaces apart from folders, and opens them', async () => {
   expect(onOpenFolder).toHaveBeenCalledWith('Spanish/Verbs')
 })
 
-it('shows Spaces and the favorite spaces at the top', () => {
+it('shows the calendar, Spaces and the favorite spaces at the top', () => {
   const onOpenFolder = vi.fn()
   const onSpaces = vi.fn()
+  const onCalendar = vi.fn()
   act(() =>
     root.render(
       <Sidebar
@@ -184,14 +185,17 @@ it('shows Spaces and the favorite spaces at the top', () => {
         searchRequest={0}
         favoriteSpaces={['Languages/Spanish']}
         onSpaces={onSpaces}
+        onCalendar={onCalendar}
       />
     )
   )
   const rows = [...host.querySelectorAll<HTMLButtonElement>('button.tree-row')]
-  expect(rows.map((r) => r.textContent?.trim()).slice(0, 3)).toEqual(['All decks000', 'Card graph', 'Spaces'])
+  expect(rows.map((r) => r.textContent?.trim()).slice(0, 4)).toEqual(['All decks000', 'Card graph', 'Calendar', 'Spaces'])
   act(() => rows[2].click())
-  expect(onSpaces).toHaveBeenCalled()
+  expect(onCalendar).toHaveBeenCalled()
   act(() => rows[3].click())
+  expect(onSpaces).toHaveBeenCalled()
+  act(() => rows[4].click())
   expect(onOpenFolder).toHaveBeenCalledWith('Languages/Spanish')
 })
 
