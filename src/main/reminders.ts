@@ -26,3 +26,8 @@ export function remindIfDue({ settings, setSetting, decks, notify, now = () => n
   const text = reminderText(dueSummary(decks()))
   if (text) notify(text)
 }
+
+/** What the Settings' test button shows: the reminder as it would be now, even with nothing due. */
+export function sampleReminder(decks: readonly DeckInfo[]): ReminderText {
+  return reminderText(dueSummary(decks)) ?? { title: 'Nothing is due right now', body: 'BrainSpace will remind you here when cards are due.' }
+}

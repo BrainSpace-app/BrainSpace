@@ -38,6 +38,7 @@ import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
 import { maximizedWatcher, windowHandlers } from './windowControls'
+import { remindIfDue } from './reminders'
 
 // The main process (Electrobun, running in Bun): opens the database, serves the card images and the plug-ins' files, and
 // connects the window to the service through RPC.
@@ -338,6 +339,24 @@ handlers['window:action'] = (action: WindowAction) => {
 void plugins.start()
 // a plug-in whose files change (a rebuild while developing it) is loaded again, without uninstalling it
 plugins.watch()
+
+const remind = (): void => {
+  try {
+    remindIfDue({
+      settings: () => service.settings(),
+      setSetting: (key, value) => service.setSetting(key, value),
+      decks: () => service.decks(),
+      notify: (text) => void Utils.showNotification(text)
+    })
+  } catch (error) {
+    console.error('study reminder failed', error)
+  }
+}
+if (!smokeTest) {
+  remind()
+  setInterval(remind, 60_000)
+}
+Utils.onNotificationClick(() => win?.activate())
 
 if (mcp.config().enabled) await mcp.start()
 if (!smokeTest) sync.start()
