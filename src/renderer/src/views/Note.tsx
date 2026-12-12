@@ -60,7 +60,12 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
 
   const write = async (leaving: boolean): Promise<void> => {
     const value = latest.current
-    if (value === null || value === saved.current) return
+    if (value === null) return
+    if (value === saved.current) {
+      failed.current = false
+      setSaving('saved')
+      return
+    }
     const save = nextSave()
     try {
       await window.api.writeNote(path, value)

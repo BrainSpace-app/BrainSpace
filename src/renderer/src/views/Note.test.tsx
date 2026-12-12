@@ -211,6 +211,17 @@ it('stops a move of the open note when its typing cannot be saved', async () => 
   expect(onDisk).toBe('first typed')
 })
 
+it('lets the open note be moved again once its unsaved typing is undone after a failed save', async () => {
+  await showNote()
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  writeNote.mockRejectedValue(new Error('The folder is read-only.'))
+  act(() => view.dispatch({ changes: { from: 5, insert: ' typed' } }))
+  await expect(saveOpenNote()).rejects.toThrow('could not be saved')
+  act(() => view.dispatch({ changes: { from: 5, to: 11 } }))
+  await expect(saveOpenNote()).resolves.toBeUndefined()
+  expect(onDisk).toBe('first')
+})
+
 it('saves one text after another, so an older one never lands after a newer one', async () => {
   await showNote()
   const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
