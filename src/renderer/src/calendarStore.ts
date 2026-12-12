@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { CALENDAR_SETTING, readCalendarEvents, withoutDay, type CalendarEvent, type LocalDate } from '../../shared/calendar'
 import { useSetting } from './settings'
 import { pushUndo } from './undo'
@@ -43,4 +43,18 @@ export function useCalendar(notify: Notify) {
     [replace, notify]
   )
   return { events, save, remove }
+}
+
+export function useCalendarNow(): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const refresh = (): void => setNow(new Date())
+    const timer = window.setInterval(refresh, 60_000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
+  return now
 }

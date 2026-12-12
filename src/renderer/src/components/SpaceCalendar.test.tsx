@@ -60,6 +60,51 @@ describe('SpaceCalendar', () => {
     expect(rows()).toEqual([])
   })
 
+  it('jumps to upcoming subject events and keeps the month in sync across day changes', async () => {
+    await render([exam('Statistics', '2026-12-15', 'Uni/Stats'), exam('Analysis', '2027-01-01', 'Uni/Math')])
+    const upcoming = host.querySelector('[aria-label="Coming up"]')!
+    expect(upcoming.textContent).not.toContain('Statistics')
+    click(upcoming.querySelector('button')!)
+    expect(rows()).toEqual(['Analysis'])
+    expect(dayOfMonth(1).getAttribute('data-selected-single')).toBe('true')
+    click(host.querySelector('[aria-label="Previous day"]')!)
+    expect(dayOfMonth(31).getAttribute('data-selected-single')).toBe('true')
+    click(host.querySelector('[aria-label="Next day"]')!)
+    expect(rows()).toEqual(['Analysis'])
+    click(button('Today'))
+    expect(dayOfMonth(11).getAttribute('data-selected-single')).toBe('true')
+  })
+
+  it('selects the exact day when clicking into a neighboring month', async () => {
+    await render([exam('Analysis', '2027-01-03', 'Uni/Math')])
+    click([...host.querySelectorAll('td[data-outside] button')].find((b) => b.firstChild?.textContent === '3')!)
+    expect(rows()).toEqual(['Analysis'])
+    expect(dayOfMonth(3).getAttribute('data-selected-single')).toBe('true')
+  })
+
+  it('opens an overdue assignment and clears the alert when it is done', async () => {
+    await render([{ id: 'd', kind: 'deadline', title: 'Essay', date: '2026-11-30', time: '18:00', done: false, space: 'Uni/Math' }])
+    click(button('1 overdue'))
+    click(document.querySelector('[aria-label="Overdue deadlines"] button')!)
+    expect(rows()).toEqual(['due 18:00 · Essay'])
+    expect(dayOfMonth(30).getAttribute('data-selected-single')).toBe('true')
+    click(host.querySelector('[aria-label="Deadline done"]')!)
+    expect(host.textContent).not.toContain('overdue')
+  })
+
+  it('plans study in this space around another subject’s lecture', async () => {
+    await render([
+      exam('Analysis', '2026-12-23', 'Uni/Math'),
+      { id: 'l', kind: 'lecture', title: 'Lab', date: '2026-12-11', time: '10:00', minutes: 60, repeat: null, room: '', space: 'Uni/Stats' }
+    ])
+    click(dayOfMonth(18))
+    click(button('Plan study'))
+    click(button('Today11:00–11:45'))
+    click(button('Add', document.querySelector('[role="dialog"]')!))
+    expect(saved[2]).toMatchObject({ kind: 'block', title: 'Study for Analysis', date: '2026-12-11', time: '11:00', minutes: 45, space: 'Uni/Math' })
+    expect(rows()).toEqual(['11:00–11:45 · Study for Analysis'])
+  })
+
   it('adds an exam on the chosen day to its space, and shows it and its countdown', async () => {
     await render([])
     expect(next()).toBe('No exam ahead')

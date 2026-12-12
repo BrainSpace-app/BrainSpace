@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { labelDayButton, type DayButtonProps } from 'react-day-picker'
 import { addDays, agenda, EVENT_KINDS, fromLocalDate, occurrences, toLocalDate, type CalendarEvent, type LocalDate } from '../../../shared/calendar'
 import { describeDay } from '../calendarText'
@@ -28,7 +27,7 @@ const monthStart = (date: LocalDate): Date => {
 
 /** A month to pick a day in, with a marker for each kind of event on the days that have some. */
 export function CalendarMonth({ events, selected, onSelect }: { events: CalendarEvent[]; selected: LocalDate; onSelect: (date: LocalDate) => void }) {
-  const [month, setMonth] = useState(() => monthStart(selected))
+  const month = monthStart(selected)
   // the weeks shown reach into the months around it
   const shown = occurrences(events, addDays(toLocalDate(month), -7), addDays(toLocalDate(month), 45))
   const modifiers = Object.fromEntries(EVENT_KINDS.map((kind) => [kind, shown.filter((o) => o.event.kind === kind).map((o) => fromLocalDate(o.date))]))
@@ -38,7 +37,7 @@ export function CalendarMonth({ events, selected, onSelect }: { events: Calendar
       required
       weekStartsOn={1}
       month={month}
-      onMonthChange={setMonth}
+      onMonthChange={(date) => onSelect(toLocalDate(date))}
       selected={fromLocalDate(selected)}
       onSelect={(date) => onSelect(toLocalDate(date))}
       modifiers={modifiers}
