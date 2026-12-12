@@ -19,6 +19,7 @@ import {
 import { FieldInput } from '../components/FieldInput.lazy'
 import { ImageBlock } from '../components/ImageBlock'
 import { DashboardNotes } from '../components/DashboardNotes'
+import { CalendarToday } from '../components/CalendarToday'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { SpaceTiles } from '../components/SpaceTiles'
 import { Heatmap } from '../components/Heatmap'
@@ -50,6 +51,7 @@ export function Dashboard({
   favoriteSpaces = [],
   onOpenSpace = () => {},
   onFavorite = () => {},
+  onOpenCalendar = () => {},
   reload,
   notify
 }: {
@@ -71,6 +73,7 @@ export function Dashboard({
   favoriteSpaces?: readonly string[]
   onOpenSpace?: (path: string) => void
   onFavorite?: (path: string, favorite: boolean) => void
+  onOpenCalendar?: () => void
   reload: () => Promise<void>
   notify: Notify
 }) {
@@ -180,6 +183,7 @@ export function Dashboard({
           </div>
         )
     },
+    calendar: { body: <CalendarToday notify={notify} onOpen={onOpenCalendar} /> },
     today: {
       body: (
         <>

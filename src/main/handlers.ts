@@ -1,3 +1,4 @@
+import { APPLE_CALENDAR_SETTING } from '../shared/appleCalendar'
 import { Updater, Utils } from 'electrobun/main'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -216,14 +217,14 @@ export function createHandlers(
   handle('settings:get', () => {
     const settings = service.settings()
     delete settings[SYNC_SETTING]
+    delete settings[APPLE_CALENDAR_SETTING]
     return settings
   })
   handle('mcp:status', () => mcp.status())
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
   handle('settings:set', (key: string, value: unknown) => {
-    // the sync's settings hold its secrets and are only changed through the sync channels
-    if (key === SYNC_SETTING) throw new Error('This setting cannot be changed from the window')
+    if (key === SYNC_SETTING || key === APPLE_CALENDAR_SETTING) throw new Error('This setting cannot be changed from the window')
     service.setSetting(key, value)
   })
 

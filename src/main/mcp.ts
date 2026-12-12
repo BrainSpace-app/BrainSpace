@@ -15,6 +15,7 @@ import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
 import { CARD_TYPE_SETTING, VARIANT_GUIDE, cardTypesStatus, normalizeVariant, plainText, readCardTypeSettings, type Variant } from '../shared/cardTypes'
 import { NO_PLUGIN_TOOLS, registerPluginTools, type PluginTools } from './pluginTools'
+import { registerCalendarTools } from './mcpCalendar'
 import { registerSpaceTools, type NotesAccess } from './mcpSpaces'
 import { registerDataTools, type DataAccess } from './mcpData'
 import type { Service } from './service'
@@ -146,6 +147,7 @@ function buildServer(service: Service, media: MediaStore, changed: (change: Exte
   const server = new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) })
   registerTools(server, service, media, changed, { addImage })
   if (notes) registerSpaceTools(server, service, notes, changed, { readFiles: addImage })
+  registerCalendarTools(server, service, changed)
   registerDataTools(server, service, media, data, changed, { files: addImage })
   registerPluginTools(server, plugins, new Set(MCP_TOOLS.map((t) => t.name)))
   registerResourcesAndPrompts(server, service)

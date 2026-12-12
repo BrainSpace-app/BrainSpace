@@ -1,0 +1,44 @@
+.list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 1.2rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  & input { flex: 1; min-width: 0; color: var(--text); }
+}
+
+.days {
+  overflow-y: auto;
+  padding: 0 1.2rem 1.5rem;
+}
+
+.day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--border);
+  & header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--muted);
+  }
+  & header button:first-child { padding-left: 0; font-weight: 600; }
+  & [aria-current='date'] { color: var(--accent); }
+  & li { padding-left: 0.25rem; }
+}
+
+.empty {
+  padding: 2rem 0;
+  text-align: center;
+  color: var(--muted);
+}

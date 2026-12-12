@@ -141,6 +141,12 @@ describe('the new modules', () => {
     expect(space.groups[0].modules.map((m) => [m.kind, m.w])).toEqual([['bookmarks', 4]])
   })
 
+  it('reads a calendar back at half the width, without events of its own', () => {
+    const stored = { ...newModule({ kind: 'calendar' }), events: [{ id: 'e', kind: 'exam', title: 'Old', date: '2027-01-20', time: null }] }
+    const space = readSpaces({ A: { color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'G', collapsed: false, modules: [stored] }] } }).A
+    expect(space.groups[0].modules).toEqual([{ id: stored.id, kind: 'calendar', w: 2, collapsed: false }])
+  })
+
   it('finds the decks of a group: its deck modules and what is below its folder modules, each once', () => {
     const decks = [deck(1, 'A', 'Spanish'), deck(2, 'B', 'Spanish/Week 1'), deck(3, 'C', null)]
     const nodes = contentTree(decks, notes)

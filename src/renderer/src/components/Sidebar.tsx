@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, HouseIcon, NetworkIcon, Presentation, SearchIcon, SettingsIcon, SquareDashedMousePointer, Star } from 'lucide-react'
+import { CalendarDays, CircleHelpIcon, FileTextIcon, Folder as FolderIcon, HouseIcon, NetworkIcon, Presentation, SearchIcon, SettingsIcon, SquareDashedMousePointer, Star } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { isWithin, noteName, parentPath, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
@@ -76,6 +76,8 @@ export function Sidebar({
   onCreateSpace,
   spacesOpen = false,
   onSpaces = () => {},
+  calendarOpen = false,
+  onCalendar = () => {},
   onNoteMoved,
   onImported,
   settingsOpen,
@@ -135,6 +137,9 @@ export function Sidebar({
   /** Whether the page of all spaces is open. */
   spacesOpen?: boolean
   onSpaces?: () => void
+  /** Whether the calendar is open. */
+  calendarOpen?: boolean
+  onCalendar?: () => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
   onNoteMoved: (from: string, to: string | null) => void
   /** Something was imported into a folder (dropped on a row, or from its menu). */
@@ -513,6 +518,12 @@ export function Sidebar({
               <NetworkIcon size={16} />
             </span>
             <span className="tree-name">Card graph</span>
+          </button>
+          <button className={`tree-row home ${calendarOpen ? 'active' : ''}`} onClick={onCalendar}>
+            <span className="tree-icon">
+              <CalendarDays size={16} />
+            </span>
+            <span className="tree-name">Calendar</span>
           </button>
           <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
             <span className="tree-icon">

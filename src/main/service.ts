@@ -22,6 +22,7 @@ import type {
   ImportResult,
   StudySession
 } from '../shared/api'
+import { CALENDAR_SETTING } from '../shared/calendar'
 import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type ImportRow } from '../shared/csv'
 import { findFolder } from '../shared/folders'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
@@ -160,6 +161,7 @@ export class Service {
   private readonly undoStack = new Map<number, Snapshot>()
   private lastToken = 0
   private fitting = false
+  onCalendarChange?: () => void
   /** The plug-in card types (`pluginTypeKey`) that may be asked now; set by the app from the running plug-ins. */
   offeredCardTypes: () => ReadonlySet<string> = () => new Set()
 
@@ -1167,6 +1169,7 @@ export class Service {
   setSetting(key: string, value: unknown): void {
     if (!/^[a-z][a-zA-Z]*$/.test(key)) throw new Error(`invalid setting ${key}`)
     this.store.setSetting(key, value)
+    if (key === CALENDAR_SETTING) this.onCalendarChange?.()
   }
 
   // --- import / export ---

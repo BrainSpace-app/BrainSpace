@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { CalendarClock, Database, Palette, Plug, Puzzle, RefreshCw, SquareDashedMousePointer, X } from 'lucide-react'
+import { CalendarDays, CalendarClock, Database, Palette, Plug, Puzzle, RefreshCw, SquareDashedMousePointer, X } from 'lucide-react'
 import type { DeckInfo, VersionInfo } from '../../../shared/api'
 import { DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appearance'
 import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DeckSelect } from '../components/DeckSelect'
+import { isMac } from '../platform'
+import { AppleCalendarSettings } from '../components/AppleCalendarSettings'
 import { McpSettings } from '../components/McpSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
 import { SyncSettings } from '../components/SyncSettings'
@@ -26,12 +28,13 @@ import { PluginSettingsSections } from '../plugins/slots'
 import type { Notify } from '../util'
 import { Plugins } from './Plugins'
 
-export type SettingsSectionId = 'appearance' | 'study' | 'spaces' | 'sync' | 'integrations' | 'plugins' | 'data'
+export type SettingsSectionId = 'appearance' | 'study' | 'spaces' | 'calendar' | 'sync' | 'integrations' | 'plugins' | 'data'
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'study', label: 'Study defaults', icon: CalendarClock },
   { id: 'spaces', label: 'Spaces', icon: SquareDashedMousePointer },
+  ...(isMac ? [{ id: 'calendar', label: 'Calendar', icon: CalendarDays } as const] : []),
   { id: 'sync', label: 'Sync', icon: RefreshCw },
   { id: 'integrations', label: 'Integrations', icon: Plug },
   { id: 'plugins', label: 'Plug-ins', icon: Puzzle },
@@ -42,6 +45,7 @@ const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: 'Theme and interface preferences.',
   study: 'Shared study preferences. Configure daily limits and retention in each deck’s settings.',
   spaces: 'What every folder’s space starts with, how things move in a space, and how to take a change back.',
+  calendar: 'Manage Apple Calendar on this Mac.',
   sync: 'Keep your collection the same on all your devices, and share decks through a sync server.',
   integrations: 'Connect external AI assistants to your collection.',
   plugins: 'Plug-ins add features to BrainSpace. Each one is checked every time it loads, and one that crashes or breaks the app is turned off.',
@@ -88,6 +92,7 @@ export function Settings({
     appearance: null,
     study: null,
     spaces: null,
+    calendar: null,
     sync: null,
     integrations: null,
     plugins: null,
@@ -284,6 +289,8 @@ export function Settings({
                 <CardTypeSettings />
               </>
             )}
+
+            {isMac && section === 'calendar' && <AppleCalendarSettings />}
 
             {section === 'sync' && <SyncSettings notify={notify} />}
 

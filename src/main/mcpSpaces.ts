@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { DeckInfo, ExternalChange } from '../shared/api'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
 import { isWithin, movedPath } from '../shared/notes'
+import { CALENDAR_SETTING, leaveSpace, readCalendarEvents, relocateCalendar } from '../shared/calendar'
 import {
   DEFAULT_SPACE_DEFAULTS,
   SPACE_COLORS,
@@ -73,6 +74,7 @@ const moduleKind = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('forget') }).describe('A button that makes the cards of the decks of its group new again, after asking the user'),
   z.object({ kind: z.literal('heatmap') }).describe('The activity of the last weeks'),
   z.object({ kind: z.literal('bookmarks') }).describe('The bookmarked cards of the decks of the space, to go through and edit'),
+  z.object({ kind: z.literal('calendar') }).describe("The space's part of the calendar (its lectures, exams, deadlines, study blocks); its events are set with the calendar tools"),
   z.object({ kind: z.literal('plugin'), plugin_id: z.string(), block_id: z.string() })
 ])
 type ModuleInput = z.infer<typeof moduleKind>
@@ -96,7 +98,7 @@ export function registerSpaceTools(
     return space
   }
   /** What a change of spaces puts back when it is undone: the spaces and the favorites as they are now. */
-  const undoPoint = (): number => service.rememberSettings([SPACES, FAVORITES])
+  const undoPoint = (): number => service.rememberSettings([SPACES, FAVORITES, CALENDAR_SETTING])
   const edit = (path: string, summary: string, change: (space: Space) => Space, undoToken = undoPoint()): ReturnType<typeof describeSpace> => {
     const next = change(spaceAt(path))
     saveSpaces({ ...spaces(), [path]: next })
@@ -265,6 +267,7 @@ export function registerSpaceTools(
       const { [p]: _gone, ...rest } = spaces()
       saveSpaces(rest)
       service.setSetting(FAVORITES, favorites().filter((f) => f !== p))
+      service.setSetting(CALENDAR_SETTING, leaveSpace(readCalendarEvents(service.settings()[CALENDAR_SETTING]), p))
       changed({ summary: `"${p}" is a folder again`, undoToken })
       return text({ path: p, deleted: true })
     }
@@ -330,7 +333,7 @@ export function registerSpaceTools(
     'add_space_module',
     {
       description:
-        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity, the bookmarked cards or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module. Returns the new module_id and the space.',
+        'Put a module in a space: a deck, folder, note or file of it, a text, an image (add_image first), a to-do list, the statistics, the activity, the bookmarked cards, a calendar or a plug-in block. Into a group by id, or into a new group with group_title; at the end, or before another module. Returns the new module_id and the space.',
       inputSchema: {
         path,
         module: moduleKind,
@@ -445,6 +448,7 @@ export function registerSpaceTools(
   const relocate = (from: string, to: string | null): void => {
     service.relocateDeckFolders(from, to)
     saveSpaces(relocateSpaces(spaces(), from, to))
+    service.setSetting(CALENDAR_SETTING, relocateCalendar(readCalendarEvents(service.settings()[CALENDAR_SETTING]), from, to))
     const moved = favorites().flatMap((f) => (!isWithin(f, from) ? [f] : to === null ? [] : [movedPath(f, from, to)]))
     service.setSetting(FAVORITES, moved)
   }

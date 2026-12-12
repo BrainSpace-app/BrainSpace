@@ -29,6 +29,7 @@ import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
 import { parsePluginMenuAction, pluginMenu } from './pluginMenu'
 import type { MenuSpace } from '../shared/menuSpaces'
+import { appleCalendarHandlers } from './appleCalendarHandlers'
 import { Service } from './service'
 import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
@@ -237,6 +238,7 @@ const runMigration = async (): Promise<void> => {
 const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
   ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
+  ...appleCalendarHandlers(service),
   ...notesHandlers(service, notesFolder, { media, importAnki }),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)

@@ -44,6 +44,7 @@ import { removeCopies, removeMadeDeck, removeMadeFolder, removeMadeNote } from '
 import { isMac } from '../platform'
 import { OpenWithMenu } from './OpenWithMenu'
 import { BookmarkedCards } from './BookmarkedCards'
+import { SpaceCalendar } from './SpaceCalendar'
 import { DeckCards, DeckToggle, useOpenDecks } from './DeckCards'
 import { FileIcon } from './FileIcon'
 import { SpaceIcon } from './SpaceIcon'
@@ -1223,6 +1224,8 @@ export function SpaceView({
         return 'Activity'
       case 'bookmarks':
         return 'Bookmarked cards'
+      case 'calendar':
+        return 'Calendar'
       case 'plugin':
         return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in block'
     }
@@ -1401,6 +1404,8 @@ export function SpaceView({
           </Button>
         )
       }
+      case 'calendar':
+        return <SpaceCalendar space={folder} notify={notify} />
       case 'bookmarks':
         return <BookmarkedCards decks={allDecks.map((d) => d.id)} allDecks={decks} version={version} notify={notify} onChanged={onCardsChanged} />
       case 'heatmap':
