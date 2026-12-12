@@ -14,3 +14,33 @@
 }
 .exam svg { color: var(--learning); }
 .deadline svg { color: var(--hard); }
+
+.overdue {
+  color: var(--again);
+  background: color-mix(in srgb, var(--again) 10%, transparent);
+}
+
+.list {
+  max-height: min(22rem, var(--radix-popover-content-available-height));
+  overflow-y: auto;
+  padding: 0.4rem;
+  font-size: 0.875rem;
+  & strong {
+    display: block;
+    padding: 0.5rem;
+  }
+}
+
+.entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  width: 100%;
+  height: auto;
+  padding: 0.5rem;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  & small { color: var(--muted); }
+}

@@ -36,7 +36,17 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
 /** Full-page calendar with Month, Week and Day views, subject filter, countdown bar and direct event interactions. */
 export function CalendarPage({ spaces, notify }: { spaces: Record<string, Space>; notify: Notify }) {
   const { events: all, save, remove } = useCalendar(notify)
-  const today = toLocalDate(new Date())
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const refresh = (): void => setNow(new Date())
+    const timer = window.setInterval(refresh, 60_000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
+  const today = toLocalDate(now)
   const [view, setView] = useState<CalendarView>('month')
   const [anchor, setAnchor] = useState<LocalDate>(today)
   const [filter, setFilter] = useState(ALL)
@@ -129,7 +139,7 @@ export function CalendarPage({ spaces, notify }: { spaces: Record<string, Space>
       </header>
 
       <div className={styles.statusBar}>
-        <CalendarNext events={events} today={today} />
+        <CalendarNext events={events} today={today} now={now} onOpenDay={openDay} />
         <div className={styles.legend} aria-hidden="true">
           {EVENT_KINDS.map((kind) => (
             <span key={kind} className={styles.legendItem}>
