@@ -1,6 +1,7 @@
 import { ArrowRight, Timer } from 'lucide-react'
 import { useState } from 'react'
-import { endTime, fromLocalDate, toLocalDate, type CalendarEvent, type EventOf } from '../../../shared/calendar'
+import { addDays, endTime, fromLocalDate, toLocalDate, type CalendarEvent, type EventOf } from '../../../shared/calendar'
+import { useAppleEvents } from '../appleCalendar'
 import { timeToMinutes } from '../calendarLayout'
 import { titleOf } from '../calendarText'
 import styles from '../css/StudyPlanner.module.css'
@@ -34,8 +35,12 @@ export function StudyPlanner({ events, visible, now, onPlan }: Props) {
     )
     .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''))
   const exam = exams.find((e) => e.id === examId) ?? exams[0]
+  const horizon = addDays(today, 90)
+  const until = exam && exam.date < horizon ? exam.date : horizon
+  const apple = useAppleEvents(today, until, open && !!exam)
   if (!exam) return null
-  const slots = open ? studySlots(events, exam, new Date(), minutes) : []
+  const ready = open && !apple.loading && !apple.error
+  const slots = ready ? studySlots([...events, ...apple.events], exam, new Date(), minutes, until) : []
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -56,7 +61,9 @@ export function StudyPlanner({ events, visible, now, onPlan }: Props) {
           {[25, 45, 60, 90].map((n) => <ToggleGroupItem key={n} value={String(n)}>{n} min</ToggleGroupItem>)}
         </ToggleGroup>
         <div className={styles.times} aria-live="polite">
-          {slots.length === 0 && <p>No free slot of this length before the exam.</p>}
+          {apple.loading && <p>Checking Apple Calendar…</p>}
+          {apple.error && <p>Couldn’t check your schedule. Check Apple Calendar in Settings.</p>}
+          {ready && slots.length === 0 && <p>No free slot of this length {until < exam.date ? 'in the next 90 days' : 'before the exam'}.</p>}
           {slots.map(({ date, time }) => (
             <Button key={date} variant="outline" className={styles.slot} onClick={() => {
               setOpen(false)

@@ -33,3 +33,16 @@
 .block svg { color: var(--accent); }
 
 .open { justify-self: start; }
+
+.source {
+  max-width: 40%;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list li:has([aria-checked='true']) .text {
+  color: var(--muted);
+  text-decoration: line-through;
+}

@@ -35,7 +35,7 @@ To find unfinished work past its due time, open **overdue** at the top and choos
 ## Plan study time
 
 When you have an upcoming exam, select **Plan study**. Choose the exam and a session length.
-The calendar suggests the first free time on up to three days before the exam, between 08:00 and 20:00.
+The calendar suggests the first free time on up to three days before the exam within the next 90 days, between 08:00 and 20:00.
 It checks all subjects, even when you filter the calendar. Untimed appointments reserve the day.
 Deadlines leave the time free.
 
@@ -47,13 +47,35 @@ In **Week**, the top bar shows how much of the selected week’s planned study t
 An event can belong to a space, your subject: choose it under **Subject** when you add the event. The plan names the
 subject in its color, and **All subjects** at the top shows only one subject's events when you pick it.
 
-A space's own **Calendar** module shows its part of the calendar, with the countdown to its next exam; what you add
-there belongs to that space. When you rename or move the space's folder, its events go along. When you delete the
+In a space’s **Calendar**, choose a day or use the arrows beside **Today**. On an empty day, **Coming up** links
+to the next three events within 90 days. **Plan study** uses that subject’s exams. Everything you add here
+belongs to that space. When you rename or move the space's folder, its events go along. When you delete the
 space or make it a folder again, its events stay in the calendar without a subject.
 
 ## On the start page
 
-**Calendar** on the start page lists what is planned today in every subject and the next exam. **Open the
+**Calendar** on the start page lists what is planned today in every subject and the next exam. Tick off a deadline or study block directly in the list. **Open the
 calendar** opens the whole calendar. In **Edit dashboard** you can move, resize or hide it like the other sections.
 
 The calendar is kept on this device, like your spaces: it does not [sync](help:sync) yet.
+
+## Apple Calendar on macOS
+
+Open **Settings → Calendar** or use the calendar settings button beside **Add**. Choose **Connect Apple Calendar**
+and allow full calendar access. If you declined, open **System Settings → Privacy & Security → Calendars**,
+allow access and try again.
+
+Connecting publishes all BrainSpace events to a separate calendar called **BrainSpace** in the default calendar
+account. That account may share the events with your other devices. Make changes in BrainSpace. Edits to those
+events in Apple Calendar can be overwritten the next time BrainSpace updates them. A check mark in the title
+means you completed the deadline or study block. **Update now** retries an update.
+
+Under **Show from Apple Calendar**, turn on the calendars you want to see. Their events appear in their own
+colors under **All subjects** and on the start page. Open an event to see which calendar it belongs to.
+Edit it in Apple Calendar. BrainSpace checks for changes when you open the calendar and every three minutes
+while it is open. It includes these events when finding free study time, even in a subject’s space.
+The selections stay on this Mac. BrainSpace does not save these events in your collection.
+
+Choose **Disconnect** to stop updates in both directions. **Keep calendar** leaves a copy in Apple Calendar.
+**Remove calendar** deletes the dedicated calendar from its account, including its events. Your original plan
+stays in BrainSpace.

@@ -1,6 +1,7 @@
-import { Plus } from 'lucide-react'
+import { CalendarDays, Plus } from 'lucide-react'
 import { useState, type DragEvent } from 'react'
 import { fromLocalDate, occurrences, type CalendarEvent, type LocalDate, type Occurrence } from '../../../shared/calendar'
+import { appleSource, appleStyle } from '../appleCalendar'
 import { monthGridDays, moveEvent } from '../calendarLayout'
 import { KINDS, titleOf } from '../calendarText'
 import styles from '../css/CalendarMonthGrid.module.css'
@@ -31,6 +32,7 @@ function EventPill({
   onDragStart: (occurrence: Occurrence) => void
 }) {
   const { event } = occurrence
+  const source = appleSource(event)
   const done = (event.kind === 'deadline' || event.kind === 'block') && event.done
   const Icon = KINDS[event.kind].icon
   const time = event.kind === 'deadline' ? null : event.time
@@ -38,7 +40,9 @@ function EventPill({
     <CalendarEventPopover occurrence={occurrence} space={space} onSave={onSave} onEdit={onEdit} onRemove={onRemove}>
       <button
         type="button"
-        draggable
+        draggable={!source}
+        style={appleStyle(event)}
+        title={source && `Apple Calendar · ${source.name}`}
         data-event-id={event.id}
         className={`${styles.pill} ${styles[event.kind]} ${spaceClass(space)} ${done ? styles.done : ''}`}
         onClick={(e) => e.stopPropagation()}
@@ -48,7 +52,8 @@ function EventPill({
           onDragStart(occurrence)
         }}
       >
-        {time ? <span className={styles.pillTime}>{time}</span> : <Icon size={12} className={styles.pillIcon} aria-hidden="true" />}
+        {source && <CalendarDays size={12} aria-label="Apple Calendar" />}
+        {time ? <span className={styles.pillTime}>{time}</span> : !source && <Icon size={12} className={styles.pillIcon} aria-hidden="true" />}
         <span className={styles.pillTitle}>{titleOf(event)}</span>
       </button>
     </CalendarEventPopover>

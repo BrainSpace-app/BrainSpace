@@ -1,3 +1,5 @@
+import { CalendarDays } from 'lucide-react'
+import { appleSource, appleStyle } from '../appleCalendar'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   endTime,
@@ -270,12 +272,15 @@ export function CalendarTimeGrid({
                   const { event } = occurrence
                   const space = spaceOf(event)
                   const done = event.kind === 'deadline' && event.done
-                  const Icon = KINDS[event.kind].icon
+                  const source = appleSource(event)
+                  const Icon = source ? CalendarDays : KINDS[event.kind].icon
                   return (
                     <CalendarEventPopover key={`${event.id}:${occurrence.date}`} occurrence={occurrence} space={space} onSave={onSave} onEdit={onEdit} onRemove={onRemove}>
                       <button
                         type="button"
                         data-event-id={event.id}
+                        style={appleStyle(event)}
+                        title={source && `Apple Calendar · ${source.name}`}
                         className={`${styles.allDayChip} ${kindClass(event.kind)} ${spaceClass(space)} ${done ? styles.done : ''}`}
                         onClick={(e) => e.stopPropagation()}
                       >
@@ -345,6 +350,7 @@ export function CalendarTimeGrid({
                   {placed.map((item) => {
                     const { occurrence } = item
                     const { event } = occurrence
+                    const source = appleSource(event)
                     const isMoving = activeMove?.occurrence.event.id === event.id && activeMove.occurrence.date === occurrence.date
                     if (isMoving) return null
                     const isResizing = activeResize?.occurrence.event.id === event.id && activeResize.occurrence.date === occurrence.date
@@ -365,7 +371,9 @@ export function CalendarTimeGrid({
                           type="button"
                           data-event-id={event.id}
                           className={`${styles.block} ${kindClass(event.kind)} ${spaceClass(space)} ${done ? styles.done : ''} ${isResizing ? styles.dragging : ''}`}
+                          title={source && `Apple Calendar · ${source.name}`}
                           style={{
+                            ...appleStyle(event),
                             top: minuteTop(startMin) + 1,
                             height,
                             left: `calc(${leftPct}% + 2px)`,
@@ -373,14 +381,16 @@ export function CalendarTimeGrid({
                           }}
                           onPointerDown={(e) => {
                             e.stopPropagation()
-                            startMove(occurrence, startMin, e)
+                            if (!source) startMove(occurrence, startMin, e)
                           }}
                           onClick={(e) => {
                             e.stopPropagation()
                             if (suppressClickRef.current) e.preventDefault()
                           }}
                         >
-                          <span className={styles.blockTitle}>{titleOf(event)}</span>
+                          <span className={styles.blockTitle}>
+                            {source && <CalendarDays size={12} aria-label="Apple Calendar" />} {titleOf(event)}
+                          </span>
                           {height >= 36 && (
                             <span className={styles.blockMeta}>
                               {rangeText}
@@ -388,7 +398,7 @@ export function CalendarTimeGrid({
                             </span>
                           )}
                           {space && height >= 56 && <span className={styles.blockSpace}>{space.name}</span>}
-                          {canResize(event) && (
+                          {!source && canResize(event) && (
                             <span
                               className={styles.resizeHandle}
                               aria-hidden="true"

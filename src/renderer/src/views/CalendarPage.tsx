@@ -1,10 +1,12 @@
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { CalendarCog, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { EVENT_KINDS, toLocalDate, type CalendarEvent, type LocalDate, type LocalTime } from '../../../shared/calendar'
 import { noteName } from '../../../shared/notes'
 import type { Space } from '../../../shared/spaces'
-import { periodLabel, shiftPeriod, weekDays, type CalendarView } from '../calendarLayout'
-import { useCalendar } from '../calendarStore'
+import { isMac } from '../platform'
+import { useAppleEvents } from '../appleCalendar'
+import { monthGridDays, periodLabel, shiftPeriod, weekDays, type CalendarView } from '../calendarLayout'
+import { useCalendar, useCalendarNow } from '../calendarStore'
 import { KINDS, minutesText } from '../calendarText'
 import type { SpaceTag } from '../components/CalendarAgenda'
 import { CalendarEventDialog } from '../components/CalendarEventDialog'
@@ -37,18 +39,9 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
 }
 
 /** Full-page calendar with Month, Week and Day views, subject filter, countdown bar and direct event interactions. */
-export function CalendarPage({ spaces, notify }: { spaces: Record<string, Space>; notify: Notify }) {
+export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<string, Space>; notify: Notify; onSettings?: () => void }) {
   const { events: all, save, remove } = useCalendar(notify)
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const refresh = (): void => setNow(new Date())
-    const timer = window.setInterval(refresh, 60_000)
-    window.addEventListener('focus', refresh)
-    return () => {
-      window.clearInterval(timer)
-      window.removeEventListener('focus', refresh)
-    }
-  }, [])
+  const now = useCalendarNow()
   const today = toLocalDate(now)
   const [view, setView] = useState<CalendarView>('month')
   const [anchor, setAnchor] = useState<LocalDate>(today)
@@ -58,7 +51,9 @@ export function CalendarPage({ spaces, notify }: { spaces: Record<string, Space>
   const options = Object.keys(spaces)
     .sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true, sensitivity: 'base' }))
     .map((path) => ({ path, name: nameOf(path) }))
-  const events = filter === ALL ? all : all.filter((e) => e.space === filter)
+  const days = view === 'month' ? monthGridDays(anchor) : view === 'week' ? weekDays(anchor) : [anchor]
+  const apple = useAppleEvents(days[0], days[days.length - 1], filter === ALL)
+  const events = filter === ALL ? [...all, ...apple.events] : all.filter((e) => e.space === filter)
   const spaceOf = (event: CalendarEvent): SpaceTag | null =>
     event.space && filter === ALL ? { name: nameOf(event.space), color: spaces[event.space]?.color ?? 'plain' } : null
 
@@ -91,7 +86,6 @@ export function CalendarPage({ spaces, notify }: { spaces: Record<string, Space>
     setDraft({ event: null, date, time, minutes })
   }
 
-  const days = view === 'week' ? weekDays(anchor) : [anchor]
   let planned = 0
   let completed = 0
   for (const event of events) {
@@ -144,6 +138,11 @@ export function CalendarPage({ spaces, notify }: { spaces: Record<string, Space>
             </Select>
           )}
 
+          {isMac && onSettings && (
+            <Button variant="outline" size="icon-sm" aria-label="Apple Calendar settings" title="Apple Calendar settings" onClick={onSettings}>
+              <CalendarCog />
+            </Button>
+          )}
           <Button size="sm" onClick={() => setDraft({ event: null, date: anchor })}>
             <Plus /> Add
           </Button>
@@ -152,6 +151,7 @@ export function CalendarPage({ spaces, notify }: { spaces: Record<string, Space>
 
       <div className={styles.statusBar}>
         <div className={styles.summary}>
+          {apple.error && <Button variant="outline" size="xs" title={apple.error} onClick={onSettings}>Check Apple Calendar</Button>}
           <CalendarNext events={events} today={today} now={now} onOpenDay={openDay} />
           <StudyPlanner events={all} visible={events} now={now} onPlan={({ title, ...slot }) => setDraft({ event: null, studyTitle: title, ...slot })} />
         </div>

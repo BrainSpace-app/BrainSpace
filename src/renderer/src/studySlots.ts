@@ -5,12 +5,12 @@ const OPEN = 8 * 60
 const CLOSE = 20 * 60
 const quarterHour = (minute: number): number => Math.ceil(minute / 15) * 15
 
-export function studySlots(events: CalendarEvent[], exam: EventOf<'exam'>, now: Date, minutes: number) {
+export function studySlots(events: CalendarEvent[], exam: EventOf<'exam'>, now: Date, minutes: number, until = exam.date) {
   const slots: { date: LocalDate; time: LocalTime }[] = []
   if (!isMinutes(minutes)) return slots
   const today = toLocalDate(now)
   const currentMinute = now.getHours() * 60 + now.getMinutes() + (now.getSeconds() || now.getMilliseconds() ? 1 : 0)
-  for (let date = today; date <= exam.date && slots.length < 3; date = addDays(date, 1)) {
+  for (let date = today; date <= until && slots.length < 3; date = addDays(date, 1)) {
     const limit = date === exam.date ? Math.min(CLOSE, timeToMinutes(exam.time ?? '00:00')) : CLOSE
     let start = date === today ? Math.max(OPEN, quarterHour(currentMinute)) : OPEN
     for (const occurrence of occurrences(events, addDays(date, -1), date)) {

@@ -1,6 +1,7 @@
 import { Clock, MapPin, Pencil, Repeat, Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { fromLocalDate, repeats, type CalendarEvent, type LocalDate, type Occurrence } from '../../../shared/calendar'
+import { appleSource } from '../appleCalendar'
 import { KINDS, timeText, titleOf } from '../calendarText'
 import styles from '../css/CalendarEventPopover.module.css'
 import type { SpaceTag } from './CalendarAgenda'
@@ -33,6 +34,7 @@ export function CalendarEventPopover({
   const [open, setOpen] = useState(false)
   const [confirmSeries, setConfirmSeries] = useState(false)
   const { event, date } = occurrence
+  const source = appleSource(event)
   const { name } = KINDS[event.kind]
   const done = (event.kind === 'deadline' || event.kind === 'block') && event.done
   const when = timeText(event)
@@ -64,24 +66,28 @@ export function CalendarEventPopover({
       >
         <div className={styles.top}>
           <span className={styles.kind}>
-            <span className={styles.dot} aria-hidden="true" />
-            {name}
+            <span className={styles.dot} style={{ backgroundColor: source?.color }} aria-hidden="true" />
+            {source ? 'Apple Calendar · Read only' : name}
           </span>
           <div className={styles.actions}>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={`Edit “${titleOf(event)}”`}
-              onClick={() => {
-                setOpen(false)
-                onEdit(event)
-              }}
-            >
-              <Pencil />
-            </Button>
-            <Button variant="ghost" size="icon-xs" aria-label={`Remove “${titleOf(event)}”`} onClick={handleRemove}>
-              <Trash2 />
-            </Button>
+            {!source && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Edit “${titleOf(event)}”`}
+                  onClick={() => {
+                    setOpen(false)
+                    onEdit(event)
+                  }}
+                >
+                  <Pencil />
+                </Button>
+                <Button variant="ghost" size="icon-xs" aria-label={`Remove “${titleOf(event)}”`} onClick={handleRemove}>
+                  <Trash2 />
+                </Button>
+              </>
+            )}
             <Button variant="ghost" size="icon-xs" aria-label="Close" onClick={() => setOpen(false)}>
               <X />
             </Button>
@@ -109,6 +115,7 @@ export function CalendarEventPopover({
             </li>
           )}
         </ul>
+        {source && <span>{source.name} · Edit in Apple Calendar</span>}
         {space && (
           <div>
             <span className={`${styles.space} ${styles[`color-${space.color}`] ?? ''}`}>{space.name}</span>

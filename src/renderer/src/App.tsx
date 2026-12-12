@@ -747,7 +747,7 @@ export function App() {
       />
     )
   } else if (route.page === 'calendar') {
-    content = <CalendarPage spaces={spaces} notify={notify} />
+    content = <CalendarPage spaces={spaces} notify={notify} onSettings={() => openSettings('calendar')} />
   } else if (route.page === 'spaces') {
     content = <SpacesPage spaces={Object.keys(spaces)} decks={decks} favorites={favorites} onOpen={openFolder} onFavorite={favorite} />
   } else if (route.page === 'folder') {
