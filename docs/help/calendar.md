@@ -3,25 +3,31 @@
 The calendar holds your semester: lectures, exams, deadlines, study blocks and other appointments, for every subject
 in one place. Open it with **Calendar** in the sidebar.
 
-## Days and events
+## Views and events
 
-The month shows a mark on each day that has something planned: blue for a lecture, a red bar for an exam, orange for
-a deadline, the accent color for a study block and grey for anything else. Click a day to see its plan on the right,
-by time. **Add** adds an event to the selected day.
+Switch between **Month**, **Week** and **Day** at the top, or press `M`, `W` or `D`. Use the arrows (or `←`/`→`) to
+move across periods, and **Today** (`T`) to jump back.
+
+- **Month view** shows events directly inside each day cell, with a color stripe per kind (blue for a lecture, red for
+  an exam, orange for a deadline, the accent color for a study block and grey for anything else). Click a day number to
+  open that day, click empty space in a day to add an event, or drag an event onto another day to move it.
+- **Week and Day views** show a 24-hour time grid with all-day events and deadlines pinned in the strip at the top.
+  Click or drag across a time slot to create an event for that exact time, drag an event block to reschedule it, or
+  drag its bottom edge to resize its length.
 
 - **Lecture:** a start time, a length and a room. Tick **Every week** and set the **Last week** (the end of the
   semester), and it shows on that weekday every week until then.
-- **Exam:** a time and a room, both optional. The top of the page counts the days to the next exam.
-- **Deadline:** due at a time, 23:59 unless you set one. Tick it off when it is handed in. The top of the page names
+- **Exam:** a time and a room, both optional. The bar at the top counts the days to the next exam.
+- **Deadline:** due at a time, 23:59 unless you set one. Tick it off when it is handed in. The bar at the top names
   the next deadline that is not ticked off.
-- **Study block:** a start time and a length of 25 minutes to 3 hours, to time-box your studying. Tick it off when it
-  is done. The day's plan adds up the time of its blocks.
+- **Study block:** a start time and a length of 15 minutes to 3 hours, to time-box your studying. Tick it off when it
+  is done. The day view adds up the time of its blocks.
 - **Other:** office hours, group meetings or anything else, with an optional time and room; it can repeat weekly like
   a lecture.
 
-Click the pencil on an event to change it. The × deletes it; on a weekly event, choose **Only this day** (a lecture
-that is cancelled once) or **Every week**. Undo ([[⌘Z]]) takes back a change, and a deleted event comes back from its
-message too.
+Click any event to open its details card: tick off deadlines or study blocks right there, click the pencil to edit it,
+or click the trash icon to delete it. On a weekly event, choose **Only this day** (a lecture that is cancelled once) or
+**Every week**. Undo ([[⌘Z]]) takes back any change or move, and a deleted event comes back from its message too.
 
 ## Subjects
 

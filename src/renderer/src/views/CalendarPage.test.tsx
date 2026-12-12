@@ -36,10 +36,9 @@ const type = (input: HTMLInputElement, value: string): void =>
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
-const dayOfMonth = (n: number): Element => [...host.querySelectorAll('td:not([data-outside]) button')].find((b) => b.firstChild?.textContent === String(n))!
+const dayCell = (iso: string): Element => host.querySelector(`[role="gridcell"][data-date="${iso}"]`)!
 const button = (text: string, within: ParentNode = document): Element => [...within.querySelectorAll('button')].find((b) => b.textContent.trim() === text)!
-const hasLecture = (n: number): boolean => dayOfMonth(n).getAttribute('aria-label')!.includes(', lecture: Analysis')
-const rows = (): string[] => [...host.querySelectorAll('[aria-label="Plan of the day"] li')].map((li) => li.textContent)
+const cellHas = (iso: string, title: string): boolean => dayCell(iso).textContent.includes(title)
 
 beforeEach(() => {
   clearUndo()
@@ -58,52 +57,111 @@ afterEach(() => {
 })
 
 describe('CalendarPage', () => {
-  it('adds a weekly lecture that shows on every week until its last one', async () => {
+  it('adds a weekly lecture on a day cell and shows it every week until its last one', async () => {
     await render([])
-    click(dayOfMonth(14))
-    click(button('Add'))
+    click(dayCell('2026-12-14'))
     const dialog = document.querySelector('[role="dialog"]')!
     type(dialog.querySelector<HTMLInputElement>('input:not([type])')!, 'Analysis')
-    const [, lastWeek] = dialog.querySelectorAll<HTMLInputElement>('input[type="date"]')
-    type(lastWeek, '2027-01-04')
+    click(dialog.querySelector('[aria-label="Last week"]')!)
+    const popover = document.querySelector('[data-slot="popover-content"]')!
+    click(popover.querySelector('[aria-label="Go to the Previous Month"]')!)
+    click(popover.querySelector('[aria-label="Go to the Previous Month"]')!)
+    const jan4 = [...popover.querySelectorAll('td:not([data-outside]) button')].find((b) => b.textContent.trim() === '4')!
+    click(jan4)
     click(button('Add', dialog))
-    expect(saved).toMatchObject([{ kind: 'lecture', title: 'Analysis', date: '2026-12-14', time: '10:00', minutes: 90, repeat: { until: '2027-01-04', skipped: [] }, space: null }])
-    expect([7, 14, 21, 28].map(hasLecture)).toEqual([false, true, true, true])
-    expect(rows()).toEqual(['10:00–11:30 · Analysis'])
-    click(host.querySelector('[aria-label="Go to the Next Month"]')!)
-    expect([4, 11].map(hasLecture)).toEqual([true, false])
+    expect(saved).toMatchObject([
+      { kind: 'lecture', title: 'Analysis', date: '2026-12-14', time: '10:00', minutes: 90, repeat: { until: '2027-01-04', skipped: [] }, space: null }
+    ])
+    expect(['2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28'].map((d) => cellHas(d, 'Analysis'))).toEqual([false, true, true, true])
+    click(host.querySelector('[aria-label="Next month"]')!)
+    expect(['2027-01-04', '2027-01-11'].map((d) => cellHas(d, 'Analysis'))).toEqual([true, false])
   })
 
-  it('names the subject of an event, and counts down to the next exam and deadline of all of them', async () => {
+  it('shows exam and deadline countdowns, opens event details in a popover and ticks off deadlines', async () => {
     await render([
       { id: 'e', kind: 'exam', title: 'Algebra', date: '2026-12-18', time: '09:00', room: 'Audimax', space: 'Uni/Math' },
       { id: 'd', kind: 'deadline', title: 'Essay', date: '2026-12-11', time: '18:00', done: false, space: null }
     ])
-    expect(host.querySelector('.dash-title')!.textContent).toContain('Algebra in 7 days')
-    expect(host.querySelector('.dash-title')!.textContent).toContain('Essay due today')
-    expect(rows()).toEqual(['due 18:00 · Essay'])
-    click(dayOfMonth(18))
-    expect(rows()).toEqual(['09:00 · Algebra · AudimaxMath'])
+    expect(host.textContent).toContain('Algebra in 7 days')
+    expect(host.textContent).toContain('Essay due today')
+
+    click(dayCell('2026-12-18').querySelector('[data-event-id="e"]')!)
+    const examCard = document.querySelector('[data-slot="popover-content"]')!
+    expect(examCard.textContent).toContain('Algebra')
+    expect(examCard.textContent).toContain('Audimax')
+    expect(examCard.textContent).toContain('Math')
+    click(examCard.querySelector('[aria-label="Close"]')!)
+
+    click(dayCell('2026-12-11').querySelector('[data-event-id="d"]')!)
+    const deadlineCard = document.querySelector('[data-slot="popover-content"]')!
+    click(deadlineCard.querySelector('[aria-label="Deadline done"]')!)
+    expect(saved.find((e) => e.id === 'd')).toMatchObject({ done: true })
+  })
+
+  it('switches between Month, Week and Day views and jumps to a day when clicking its number', async () => {
+    await render([
+      { id: 'l', kind: 'lecture', title: 'Analysis', date: '2026-12-11', time: '10:00', minutes: 90, room: 'H1', repeat: null, space: 'Uni/Math' },
+      { id: 'd', kind: 'deadline', title: 'Sheet 5', date: '2026-12-11', time: '23:59', done: false, space: null }
+    ])
+    click(button('Week', host))
+    expect(host.querySelector('[aria-label="Week calendar"]')).not.toBeNull()
+    expect(host.querySelector('[data-allday="2026-12-11"]')?.textContent).toContain('Sheet 5')
+    expect(host.querySelector('[data-event-id="l"]')?.textContent).toContain('Analysis')
+
+    click(button('Month', host))
+    click(dayCell('2026-12-11').querySelector('button')!)
+    expect(host.querySelector('[aria-label="Day calendar"]')).not.toBeNull()
+    expect(host.querySelector('[data-event-id="l"]')?.textContent).toContain('Analysis')
+
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w' })))
+    expect(host.querySelector('[aria-label="Week calendar"]')).not.toBeNull()
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' })))
+    expect(host.querySelector('[aria-label="Month calendar"]')).not.toBeNull()
+  })
+
+  it('asks whether to remove only one day or every week of a repeating event', async () => {
+    await render([
+      {
+        id: 'l',
+        kind: 'lecture',
+        title: 'Analysis',
+        date: '2026-12-14',
+        time: '10:00',
+        minutes: 90,
+        room: 'H1',
+        repeat: { until: '2026-12-28', skipped: [] },
+        space: null
+      }
+    ])
+    click(dayCell('2026-12-21').querySelector('[data-event-id="l"]')!)
+    click(document.querySelector('[aria-label="Remove “Analysis”"]')!)
+    click(button('Only this day'))
+    expect(['2026-12-14', '2026-12-21', '2026-12-28'].map((d) => cellHas(d, 'Analysis'))).toEqual([true, false, true])
   })
 
   it('undoes an added, a changed and a deleted event', async () => {
     const exam: CalendarEvent = { id: 'e', kind: 'exam', title: 'Algebra', date: '2026-12-11', time: null, room: '', space: null }
     await render([exam])
-    click(host.querySelector('[aria-label="Remove “Algebra”"]')!)
+
+    click(dayCell('2026-12-11').querySelector('[data-event-id="e"]')!)
+    click(document.querySelector('[aria-label="Remove “Algebra”"]')!)
     expect(saved).toEqual([])
     expect(notify).toHaveBeenCalledWith('Deleted “Algebra”', 'ok', expect.any(Function))
     await act(async () => {
       await notify.mock.calls[0][2]?.()
     })
     expect(saved).toEqual([exam])
-    click(host.querySelector('[aria-label="Edit “Algebra”"]')!)
+
+    click(dayCell('2026-12-11').querySelector('[data-event-id="e"]')!)
+    click(document.querySelector('[aria-label="Edit “Algebra”"]')!)
     const dialog = document.querySelector('[role="dialog"]')!
     type(dialog.querySelector<HTMLInputElement>('input:not([type])')!, 'Linear Algebra')
     click(button('Save', dialog))
     expect(saved).toMatchObject([{ id: 'e', title: 'Linear Algebra' }])
     await act(async () => void (await runUndo()))
     expect(saved).toEqual([exam])
-    click(button('Add'))
+
+    click(button('Add', host))
     type(document.querySelector<HTMLInputElement>('[role="dialog"] input:not([type])')!, 'Analysis')
     click(button('Add', document.querySelector('[role="dialog"]')!))
     expect(saved).toHaveLength(2)

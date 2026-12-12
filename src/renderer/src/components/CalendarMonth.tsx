@@ -36,6 +36,7 @@ export function CalendarMonth({ events, selected, onSelect }: { events: Calendar
     <Calendar
       mode="single"
       required
+      weekStartsOn={1}
       month={month}
       onMonthChange={setMonth}
       selected={fromLocalDate(selected)}

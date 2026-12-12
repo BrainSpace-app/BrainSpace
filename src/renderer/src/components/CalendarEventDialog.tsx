@@ -1,16 +1,19 @@
+import { CalendarIcon, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { addDays, DEADLINE_TIME, EVENT_KINDS, repeats, type CalendarEvent, type EventKind, type LocalDate } from '../../../shared/calendar'
+import { addDays, DEADLINE_TIME, EVENT_KINDS, fromLocalDate, repeats, toLocalDate, type CalendarEvent, type EventKind, type LocalDate, type LocalTime } from '../../../shared/calendar'
 import { newId } from '../../../shared/spaces'
 import { KINDS, minutesText } from '../calendarText'
 import styles from '../css/CalendarEventDialog.module.css'
 import { Button } from './shadcn/button'
+import { Calendar } from './shadcn/calendar'
 import { Checkbox } from './shadcn/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './shadcn/dialog'
 import { Input } from './shadcn/input'
+import { Popover, PopoverContent, PopoverTrigger } from './shadcn/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './shadcn/select'
 import { ToggleGroup, ToggleGroupItem } from './shadcn/toggle-group'
 
-const DURATIONS = [25, 45, 60, 90, 120, 180]
+const DURATIONS = [15, 25, 30, 45, 60, 90, 120, 180]
 const DEFAULT_MINUTES: Record<EventKind, number> = { lecture: 90, exam: 60, deadline: 60, block: 45, other: 60 }
 const SEMESTER_WEEKS = 14
 const NO_SPACE = '-'
@@ -35,8 +38,88 @@ interface Form {
 const STARTS: Partial<Record<EventKind, string>> = { lecture: '10:00', block: '09:00', deadline: DEADLINE_TIME }
 const hasStart = (kind: EventKind): boolean => kind === 'lecture' || kind === 'block'
 
-function formOf(event: CalendarEvent | null, date: LocalDate, space: string | null): Form {
-  if (!event) return { kind: 'lecture', title: '', date, time: '10:00', minutes: 90, room: '', weekly: true, until: addDays(date, SEMESTER_WEEKS * 7), space }
+const HINTS: Record<EventKind, string> = {
+  lecture: 'Lectures can repeat every week until the end of the semester.',
+  exam: 'The calendar counts down the days to your next exam.',
+  deadline: 'Tick it off once it is handed in.',
+  block: 'Time set aside to study; tick it off once it is done.',
+  other: 'Appointments can repeat every week, with or without a time.'
+}
+
+const formatButtonDate = (date: LocalDate): string =>
+  fromLocalDate(date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+
+function DatePickerButton({
+  value,
+  label,
+  earliest,
+  onChange
+}: {
+  value: LocalDate
+  label: string
+  earliest?: LocalDate
+  onChange: (date: LocalDate) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const selected = value ? fromLocalDate(value) : undefined
+  const [month, setMonth] = useState<Date>(() => selected ?? new Date())
+  const nowYear = new Date().getFullYear()
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next && selected) setMonth(selected)
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" aria-label={label} className={styles.dateButton}>
+          <CalendarIcon size={14} aria-hidden="true" />
+          <span>{value ? formatButtonDate(value) : 'Pick a date'}</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className={styles.datePopover} align="start">
+        <Calendar
+          mode="single"
+          weekStartsOn={1}
+          captionLayout="dropdown"
+          startMonth={new Date(nowYear - 3, 0)}
+          endMonth={new Date(nowYear + 5, 11)}
+          month={month}
+          onMonthChange={setMonth}
+          selected={selected}
+          disabled={earliest ? { before: fromLocalDate(earliest) } : undefined}
+          onSelect={(picked) => {
+            if (!picked) return
+            onChange(toLocalDate(picked))
+            setOpen(false)
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function formOf(
+  event: CalendarEvent | null,
+  date: LocalDate,
+  space: string | null,
+  initialTime?: LocalTime | null,
+  initialMinutes?: number | null
+): Form {
+  if (!event) {
+    return {
+      kind: 'lecture',
+      title: '',
+      date,
+      time: initialTime ?? '10:00',
+      minutes: initialMinutes ?? 90,
+      room: '',
+      weekly: initialTime === undefined || initialTime === null,
+      until: addDays(date, SEMESTER_WEEKS * 7),
+      space
+    }
+  }
   return {
     kind: event.kind,
     title: event.title,
@@ -78,32 +161,52 @@ export function eventOf(form: Form, before: CalendarEvent | null): CalendarEvent
 export function CalendarEventDialog({
   event,
   date,
+  initialTime,
+  initialMinutes,
   space,
   spaces,
   onSave,
+  onRemove,
   onClose
 }: {
   /** The event to change; null to add one. */
   event: CalendarEvent | null
   /** The day a new event starts on. */
   date: LocalDate
+  /** Optional start time when created from a time slot. */
+  initialTime?: LocalTime | null
+  /** Optional duration in minutes when created by dragging a time range. */
+  initialMinutes?: number | null
   /** The space a new event belongs to. */
   space: string | null
   /** The spaces to choose from; none to keep the event's space as it is. */
   spaces: SpaceOption[]
   onSave: (event: CalendarEvent) => void
+  onRemove?: (event: CalendarEvent) => void
   onClose: () => void
 }) {
-  const [form, setForm] = useState(() => formOf(event, date, space))
+  const [form, setForm] = useState(() => formOf(event, date, space, initialTime, initialMinutes))
   const [problem, setProblem] = useState<string | null>(null)
-  const set = (patch: Partial<Form>): void => setForm((now) => ({ ...now, ...patch }))
+  const set = (patch: Partial<Form>): void =>
+    setForm((now) => {
+      const next = { ...now, ...patch }
+      if (patch.date && next.until < patch.date) next.until = addDays(patch.date, SEMESTER_WEEKS * 7)
+      return next
+    })
   const switchTo = (kind: EventKind): void =>
     setForm((now) => ({
       ...now,
       kind,
-      time: hasStart(kind) && hasStart(now.kind) ? now.time : (STARTS[kind] ?? ''),
-      minutes: DEFAULT_MINUTES[kind],
-      weekly: kind === 'lecture'
+      time:
+        kind === 'deadline'
+          ? DEADLINE_TIME
+          : initialTime
+            ? now.time || initialTime
+            : hasStart(kind) && hasStart(now.kind)
+              ? now.time
+              : (STARTS[kind] ?? ''),
+      minutes: initialMinutes ?? DEFAULT_MINUTES[kind],
+      weekly: kind === 'lecture' && !initialTime
     }))
   const save = (): void => {
     const made = eventOf(form, event)
@@ -115,6 +218,7 @@ export function CalendarEventDialog({
   const timed = hasStart(kind) || (kind === 'other' && form.time !== '')
   const canRepeat = kind === 'lecture' || kind === 'other'
   const hasRoom = kind === 'lecture' || kind === 'exam' || kind === 'other'
+  const durations = DURATIONS.includes(form.minutes) ? DURATIONS : [...DURATIONS, form.minutes].sort((a, b) => a - b)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className={styles.dialog}>
@@ -126,8 +230,8 @@ export function CalendarEventDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>{event ? 'Change the event' : 'Add to the calendar'}</DialogTitle>
-            <DialogDescription>Lectures and other appointments can repeat every week until the end of the semester.</DialogDescription>
+            <DialogTitle>{event ? 'Edit event' : 'New event'}</DialogTitle>
+            <DialogDescription>{HINTS[kind]}</DialogDescription>
           </DialogHeader>
           <div className={styles.fields}>
             <ToggleGroup type="single" value={kind} onValueChange={(value) => value && switchTo(value as EventKind)} aria-label="Kind of event">
@@ -141,11 +245,11 @@ export function CalendarEventDialog({
               <span>Title</span>
               <Input value={form.title} autoFocus placeholder={kind === 'block' ? 'What to study' : KINDS[kind].name} onChange={(e) => set({ title: e.target.value })} />
             </label>
-            <div className={styles.row}>
-              <label className={styles.field}>
+            <div className={styles.when}>
+              <div className={styles.field}>
                 <span>{canRepeat && form.weekly ? 'First day' : 'Day'}</span>
-                <Input type="date" value={form.date} required onChange={(e) => set({ date: e.target.value })} />
-              </label>
+                <DatePickerButton value={form.date} label={canRepeat && form.weekly ? 'First day' : 'Day'} onChange={(picked) => set({ date: picked })} />
+              </div>
               <label className={styles.field}>
                 <span>{kind === 'deadline' ? 'Due' : kind === 'exam' || kind === 'other' ? 'Time (optional)' : 'Starts'}</span>
                 <Input type="time" value={form.time} required={hasStart(kind)} onChange={(e) => set({ time: e.target.value })} />
@@ -158,7 +262,7 @@ export function CalendarEventDialog({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {DURATIONS.map((d) => (
+                      {durations.map((d) => (
                         <SelectItem key={d} value={String(d)}>
                           {minutesText(d)}
                         </SelectItem>
@@ -181,10 +285,10 @@ export function CalendarEventDialog({
                   <span>Every week</span>
                 </label>
                 {form.weekly && (
-                  <label className={styles.field}>
+                  <div className={styles.field}>
                     <span>Last week</span>
-                    <Input type="date" value={form.until} required onChange={(e) => set({ until: e.target.value })} />
-                  </label>
+                    <DatePickerButton value={form.until} label="Last week" earliest={form.date} onChange={(picked) => set({ until: picked })} />
+                  </div>
                 )}
               </div>
             )}
@@ -212,11 +316,25 @@ export function CalendarEventDialog({
               </p>
             )}
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit">{event ? 'Save' : 'Add'}</Button>
+          <DialogFooter className={event && onRemove ? styles.footerSplit : undefined}>
+            {event && onRemove && (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => {
+                  onRemove(event)
+                  onClose()
+                }}
+              >
+                <Trash2 size={14} /> Delete
+              </Button>
+            )}
+            <div className={styles.footerActions}>
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit">{event ? 'Save' : 'Add'}</Button>
+            </div>
           </DialogFooter>
         </form>
       </DialogContent>

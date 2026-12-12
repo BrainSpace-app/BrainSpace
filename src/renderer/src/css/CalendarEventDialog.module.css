@@ -1,5 +1,13 @@
 .dialog { --dialog-width: min(34rem, calc(100vw - 3.2rem)); }
 
+/* the fields change with the kind of event: hang the dialog from a fixed top so the kinds stay put */
+.dialog[role='dialog'] {
+  --dialog-top: max(1.6rem, calc(50vh - 16rem));
+  top: var(--dialog-top);
+  max-height: calc(100vh - var(--dialog-top) - 1.6rem);
+  transform: translateX(-50%);
+}
+
 .form {
   display: flex;
   flex-direction: column;
@@ -9,10 +17,15 @@
 
 .fields {
   display: grid;
+  align-content: start;
   gap: 0.8rem;
+  /* as tall as a lecture's fields, the most any kind shows, so the dialog keeps its size when the kind changes */
+  min-height: 26.1rem;
   padding: 0 1.6rem;
   overflow-y: auto;
+  @media (max-height: 40rem) { min-height: 0; }
   & > [data-slot='toggle-group'] { justify-self: start; }
+  & :is(.dateButton, [data-slot='select-trigger']) { height: 2.6667rem; }
 }
 
 .row {
@@ -20,6 +33,14 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.6rem;
+}
+
+.when {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 0.6rem;
+  & [data-slot='select-trigger'] { width: 100%; }
 }
 
 .field {
@@ -34,7 +55,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.25rem;
+  min-height: 2.6667rem;
   cursor: pointer;
 }
 
@@ -42,4 +63,26 @@
   margin: 0;
   color: var(--again);
   font-size: 0.875rem;
+}
+
+.dateButton {
+  justify-content: flex-start;
+  width: 100%;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.datePopover {
+  width: auto;
+  padding: 0;
+}
+
+.footerSplit {
+  justify-content: space-between;
+}
+
+.footerActions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
 }
