@@ -238,7 +238,7 @@ export class FileTransport implements SyncTransport {
         seen.p = 1
         return { seq, data }
       }
-      if (data && !older && !seen.p && !(await this.placedBelow(dir, names, seq))) older = { seq, data }
+      if (data && !seen.p && !(await this.placedBelow(dir, names, seq))) older ??= { seq, data }
       else this.problems.push(`${dir}/${name}`)
     }
     return older
