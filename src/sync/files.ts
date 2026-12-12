@@ -18,8 +18,11 @@ import { isSyncId } from '../shared/syncId'
 export const FORMAT = 'brainspace-sync'
 /** The version this BrainSpace writes; `compatible` is the oldest version that can read a target. */
 export const FORMAT_VERSION = 3
-/** The oldest version that can read what this one writes; a reader that knows less refuses the target. */
-export const COMPATIBLE_VERSION = 3
+/**
+ * The oldest version that can read what this one writes; a reader that knows less refuses the target. Version 3 only
+ * changed encrypted blobs, so an unencrypted target stays readable by version 2.
+ */
+export const compatibleVersion = (encryption: Format['encryption']): number => (encryption === 'none' ? 2 : 3)
 
 export interface WriteOptions {
   /** Replace the file when it exists; without this, writing a file that exists throws FileExists. */
@@ -132,7 +135,7 @@ export async function readFormat(files: Files): Promise<Format | null> {
 }
 
 export async function writeFormat(files: Files, encryption: Format['encryption']): Promise<void> {
-  const format: Format = { format: FORMAT, version: FORMAT_VERSION, compatible: COMPATIBLE_VERSION, encryption }
+  const format: Format = { format: FORMAT, version: FORMAT_VERSION, compatible: compatibleVersion(encryption), encryption }
   await files.write('format.json', text.encode(JSON.stringify(format, null, 2)), { replace: true })
 }
 

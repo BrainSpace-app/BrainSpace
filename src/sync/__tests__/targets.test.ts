@@ -91,7 +91,7 @@ describe('a folder', () => {
     for (const path of paths.filter((p) => p.endsWith('.yupd'))) expect(path).toMatch(/^docs\/[^/]+\/[ab]\/\d{12}\.yupd$/)
     expect(paths.some((p) => /^docs\/d-[^/]+\/media\/[0-9a-f]{64}$/.test(p))).toBe(true)
     expect(paths.some((p) => p.includes('.tmp-'))).toBe(false)
-    expect(await readFormat(files)).toMatchObject({ encryption: 'none', version: 3, compatible: 3 })
+    expect(await readFormat(files)).toMatchObject({ encryption: 'none', version: 3, compatible: 2 })
   })
 
   it('skips a file that has not arrived completely and reads it later', async () => {
@@ -270,10 +270,23 @@ describe('a folder', () => {
     const old = await readFormat(files)
     expect(old).toMatchObject({ version: 1, compatible: 1, encryption: 'none' })
     await upgradeFormat(files, old!)
-    expect(await readFormat(files)).toMatchObject({ version: 3, compatible: 3, encryption: 'none' })
+    expect(await readFormat(files)).toMatchObject({ version: 3, compatible: 2, encryption: 'none' })
     // a target already at this version is left as it is
     await upgradeFormat(files, (await readFormat(files))!)
-    expect(await readFormat(files)).toMatchObject({ version: 3, compatible: 3 })
+    expect(await readFormat(files)).toMatchObject({ version: 3, compatible: 2 })
+  })
+
+  it('keeps an unencrypted target readable by format 2, and an encrypted one not', async () => {
+    const plain = folderFiles(join(dir, 'plain'))
+    await writeFormat(plain, 'none')
+    expect(await readFormat(plain)).toEqual({ format: 'brainspace-sync', version: 3, compatible: 2, encryption: 'none' })
+    const encrypted = folderFiles(join(dir, 'encrypted'))
+    await encrypted.write('format.json', new TextEncoder().encode(JSON.stringify({ format: 'brainspace-sync', version: 2, compatible: 2, encryption: 'aes-256-gcm' })))
+    await upgradeFormat(encrypted, (await readFormat(encrypted))!)
+    expect(await readFormat(encrypted)).toEqual({ format: 'brainspace-sync', version: 3, compatible: 3, encryption: 'aes-256-gcm' })
+    await plain.write('format.json', new TextEncoder().encode(JSON.stringify({ format: 'brainspace-sync', version: 2, compatible: 2, encryption: 'none' })), { replace: true })
+    await upgradeFormat(plain, (await readFormat(plain))!)
+    expect(await readFormat(plain)).toEqual({ format: 'brainspace-sync', version: 3, compatible: 2, encryption: 'none' })
   })
 })
 
