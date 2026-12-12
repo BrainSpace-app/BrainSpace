@@ -4,9 +4,10 @@ A sync target is a set of files in a folder (kept in sync by a cloud client) or 
 changes only through these files. The code is in `src/sync/`: `files.ts` (the layout), `crypto.ts` (encryption),
 `folder.ts` and `webdav.ts` (where the files are), `engine.ts` (what the files mean).
 
-This document describes **format version 2**. Version 1 (v0.3.0–v0.3.2) is still read: a target made by it is rewritten to
-version 2 on the first sync of a newer app (see `format.json` below). The lowest reader version is the one that knows
-format 2 — this app; a BrainSpace that knows only version 1 refuses a version 2 target when it reads its `format.json`.
+This document describes **format version 3**. Versions 1 (v0.3.0–v0.3.2) and 2 are still read: a target made by them is
+rewritten to version 3 on the first sync of a newer app (see `format.json` below). An encrypted target then needs a
+reader that knows format 3 — this app; an unencrypted one can still be used by a BrainSpace that knows format 2. A
+BrainSpace that knows less refuses the target when it reads its `format.json`.
 
 ## Layout
 
@@ -31,27 +32,28 @@ not arrived yet), and is finished with its sync password. Temporary files older 
 Drive leaves a hidden `.<name>.icloud` for a file it moved off a Mac: it counts as the file, which is read once
 iCloud has brought it back.
 
-A device with 50 updates of a document writes a snapshot and removes its own updates the snapshot covers, and its
-older snapshots. Readers remember per device the last update and the last snapshot they read. A file that cannot be
-read (still arriving, damaged, changed) is skipped together with that device's later updates and tried again on the
-next sync. The same goes for an update that is not there yet while a later one is: a device's updates are numbered
-without gaps and read in that order, so none is left out when a cloud client delivers them out of order. A newer
-snapshot of that device covers the gap.
+A device with 50 updates of a document writes a snapshot and removes its own updates up to the snapshot's number, and
+its snapshots below it. Files with a higher number stay, such as one of its own that has not arrived completely.
+Readers remember per device the last update and the last snapshot they read. A file that cannot be read (still
+arriving, damaged, changed) is skipped together with that device's later updates and tried again on the next sync.
+The same goes for an update that is not there yet while a later one is: a device's updates are numbered without gaps
+and read in that order, so none is left out when a cloud client delivers them out of order. A newer snapshot of that
+device covers the gap.
 
 ## `format.json`
 
 ```json
-{ "format": "brainspace-sync", "version": 2, "compatible": 2, "encryption": "aes-256-gcm" }
+{ "format": "brainspace-sync", "version": 3, "compatible": 3, "encryption": "aes-256-gcm" }
 ```
 
-- `version`: the format version the target was created with. A target made with version 1 is rewritten to version 2
-  (`compatible: 2`) on the first sync of an app that knows version 2.
-- `compatible`: the oldest format version that can use the target. A BrainSpace older than that refuses it and asks
-  to be updated ("This sync folder was made by a newer BrainSpace. Update BrainSpace to use it.") — that is how
-  `readFormat` in `src/sync/files.ts` decides. A v0.3.x device reads `format.json` when it connects to a target or is
-  asked about one, so with `compatible: 2` it refuses a target this app has written to. A v0.3.x device that is
-  already connected does not read `format.json` again while it syncs, so it keeps syncing and sets the new updates
-  aside — the version bump protects devices that (re)connect, not ones that never look at `format.json` again.
+- `version`: the format version that last wrote the target. A target made with version 1 or 2 is rewritten to
+  version 3 on the first sync of an app that knows version 3.
+- `compatible`: the oldest format version that can use the target: 3 on an encrypted target, 2 on an unencrypted one.
+  A BrainSpace older than that refuses it and asks to be updated ("This sync folder was made by a newer BrainSpace.
+  Update BrainSpace to use it.") — that is how `readFormat` in `src/sync/files.ts` decides. An older device reads
+  `format.json` when it connects to a target or is asked about one, so it refuses a target whose `compatible` is above
+  its version. A device that is already connected does not read `format.json` again while it syncs, so it keeps
+  syncing — the version bump protects devices that (re)connect, not ones that never look at `format.json` again.
 - `encryption`: `none` or `aes-256-gcm`.
 
 What version 2 adds over version 1: updates carry a `BSU1` author envelope (below) on **every** target, folder and
@@ -59,12 +61,20 @@ WebDAV included — in version 1 only a sync server had them. A version 1 reader
 the update, sets it aside, and still advances its cursor, so it would silently miss the edits in it. That is why a
 version 2 target says `compatible: 2`: a version 1 device that reads `format.json` refuses the target instead.
 
-**Upgrading a shared target.** Before the first upgraded device syncs to a target that v0.3.x devices also use, stop
+What version 3 adds over version 2: on encrypted targets, updates and snapshots in a device's folder are `BSE2` blobs,
+bound to their place (below). A version 2 reader cannot open them: it counts them as files that cannot be read and
+waits for them, so it misses every later edit of that device. That is why an encrypted version 3 target says
+`compatible: 3`. Unencrypted blobs did not change, so an unencrypted target stays at `compatible: 2`.
+
+**Upgrading a shared target.** Before the first upgraded device syncs to a target that older devices also use, stop
 sync on those devices (or disconnect the target there): a device that is already connected does not read `format.json`
-again while it syncs, so it would keep syncing, set the `BSU1` updates aside and miss the edits in them — reconnecting
-does not help, because the refusal happens only when `format.json` is read. If an old device stays connected anyway,
-the gap is covered once a device with 50 updates of a document has written a snapshot (old readers read snapshots as
-they are); until then the edits it set aside stay missing on that device.
+again while it syncs, so it would keep syncing and miss edits — reconnecting does not help, because the refusal
+happens only when `format.json` is read. A v0.3.x device sets the `BSU1` updates aside and misses the edits in them.
+On an encrypted target, a version 2 device cannot open the new `BSE2` updates and snapshots at all, and no snapshot
+covers that gap: it has to be updated before it syncs with the target again. On an unencrypted target, a version 2
+device keeps working, and the gap of a v0.3.x device that stays connected is covered once a device with 50 updates of
+a document has written a snapshot (old readers read unencrypted snapshots as they are); until then the edits it set
+aside stay missing on that device.
 
 ## Documents
 
@@ -135,12 +145,18 @@ file is recognised. Images are stored as they are, under the SHA-256 of their co
   `BSE1` blob of it can only be a copy, so `BSE1` blobs a device wrote before format 3 are read only where nothing
   shows that the device has moved on:
   - A reader takes the device's newest snapshot that opens, and a `BSE2` snapshot over any `BSE1` one. A `BSE1`
-    snapshot is not taken when the newest update up to its number is `BSE2`.
+    snapshot is not taken when the newest update up to its number is `BSE2`, or once the reader has read a `BSE2`
+    blob of that device; it then counts as a file that cannot be read. A `BSE1` snapshot that could be taken but lies
+    below the one taken does not.
   - A reader does not read `BSE1` updates of a device after it has read a `BSE2` blob of that device.
   - A device counts its own files from the newest `BSE2` file that opens where it is. Without one, it counts from the
     newest `BSE1` file; a `BSE2` file that does not open never counts. So a copy under a huge number does not use up
     its numbers. A file in the place of one it writes next is never written over, as it may be one of its own that
     has not arrived completely: the device goes on under a new id, as when another installation uses its id.
+  - A device that writes a snapshot may find one under that name already, when an earlier snapshot stopped before
+    its updates were removed. It removes its updates for that file only when a reader would take it: it opens where
+    it is, and it is `BSE2`, or the newest update up to its number, if there is one, is `BSE1`. Otherwise it removes
+    nothing and goes on under a new id.
 - **Image names**: HMAC-SHA-256 of the content's SHA-256 (hex text) under the document key, in hex.
 
 Not hidden from whoever can read the target: the number of documents (top-level decks) and devices, the sizes of
