@@ -143,8 +143,10 @@ export function layoutTimedEvents(dayOccurrences: Occurrence[]): PlacedEvent[] {
 export const canResize = (event: CalendarEvent): boolean =>
   event.kind === 'lecture' || event.kind === 'block' || (event.kind === 'other' && event.time !== null)
 
-export function moveEvent(event: CalendarEvent, date: LocalDate, time?: LocalTime): CalendarEvent {
-  const delta = daysBetween(event.date, date)
+export function moveEvent(occurrence: Occurrence, target: LocalDate, time?: LocalTime): CalendarEvent {
+  const { event } = occurrence
+  const delta = daysBetween(occurrence.date, target)
+  const date = addDays(event.date, delta)
   const repeat = repeats(event)
     ? {
         until: addDays(event.repeat.until, delta),

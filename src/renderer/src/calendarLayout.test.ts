@@ -95,7 +95,9 @@ describe('moving and resizing events', () => {
       repeat: { until: '2027-01-04', skipped: ['2026-12-28'] },
       space: null
     }
-    expect(moveEvent(series, '2026-12-16', '11:30')).toEqual({
+    const second = occ(series, '2026-12-21')
+    expect(moveEvent(second, second.date)).toEqual(series)
+    expect(moveEvent(second, '2026-12-23', '11:30')).toEqual({
       ...series,
       date: '2026-12-16',
       time: '11:30',

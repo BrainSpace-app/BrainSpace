@@ -1,7 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
-  addDays,
-  daysBetween,
   endTime,
   fromLocalDate,
   MAX_MINUTES,
@@ -189,9 +187,7 @@ export function CalendarTimeGrid({
         suppressClickRef.current = false
       }, 0)
       if (latest.targetDate === occurrence.date && latest.startMin === startMin) return
-      const deltaDays = daysBetween(occurrence.date, latest.targetDate)
-      const nextDate = addDays(occurrence.event.date, deltaDays)
-      onSave(moveEvent(occurrence.event, nextDate, minutesToTime(latest.startMin)))
+      onSave(moveEvent(occurrence, latest.targetDate, minutesToTime(latest.startMin)))
     }
 
     window.addEventListener('pointermove', onMove)

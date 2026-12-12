@@ -28,7 +28,7 @@ function EventPill({
   onSave: (event: CalendarEvent) => void
   onEdit: (event: CalendarEvent) => void
   onRemove: (event: CalendarEvent, onlyDay?: LocalDate) => void
-  onDragStart: (event: CalendarEvent) => void
+  onDragStart: (occurrence: Occurrence) => void
 }) {
   const { event } = occurrence
   const done = (event.kind === 'deadline' || event.kind === 'block') && event.done
@@ -45,7 +45,7 @@ function EventPill({
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = 'move'
           e.dataTransfer.setData('text/plain', event.id)
-          onDragStart(event)
+          onDragStart(occurrence)
         }}
       >
         {time ? <span className={styles.pillTime}>{time}</span> : <Icon size={12} className={styles.pillIcon} aria-hidden="true" />}
@@ -77,7 +77,7 @@ export function CalendarMonthGrid({
   onCreate: (date: LocalDate) => void
   onOpenDay: (date: LocalDate) => void
 }) {
-  const [dragging, setDragging] = useState<CalendarEvent | null>(null)
+  const [dragging, setDragging] = useState<Occurrence | null>(null)
   const [dropDay, setDropDay] = useState<LocalDate | null>(null)
 
   const days = monthGridDays(anchor)
@@ -93,19 +93,19 @@ export function CalendarMonthGrid({
 
   const weekdayLabels = days.slice(0, 7).map((d) => fromLocalDate(d).toLocaleDateString(undefined, { weekday: 'short' }))
 
-  const handleDrop = (target: LocalDate, e: DragEvent): void => {
-    e.preventDefault()
+  const endDrag = (): void => {
     setDropDay(null)
-    if (!dragging || dragging.date === target) {
-      setDragging(null)
-      return
-    }
-    onSave(moveEvent(dragging, target))
     setDragging(null)
   }
 
+  const handleDrop = (target: LocalDate, e: DragEvent): void => {
+    e.preventDefault()
+    endDrag()
+    if (dragging && dragging.date !== target) onSave(moveEvent(dragging, target))
+  }
+
   return (
-    <div className={styles.month} role="grid" aria-label="Month calendar">
+    <div className={styles.month} role="grid" aria-label="Month calendar" onDragEnd={endDrag}>
       <div className={styles.weekdays} role="row">
         {weekdayLabels.map((label, idx) => (
           <div key={label} role="columnheader" className={`${styles.weekday} ${idx >= 5 ? styles.weekendHead : ''}`}>
