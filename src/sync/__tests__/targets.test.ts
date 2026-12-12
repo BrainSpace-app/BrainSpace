@@ -416,6 +416,31 @@ describe('blobs copied to another place on an encrypted target (#200)', () => {
     expect(readdirSync(join(root, `docs/${doc}/a`)).sort()).toEqual(['000000000002.yupd', '000000000003.yupd', '000000000004.yupd', 'snapshot-000000000001.ysnap', 'snapshot-000000000004.ysnap'])
   })
 
+  it('does not compact onto an older snapshot copied above its sealed updates', async () => {
+    const { root, files, vault, transport, copy } = await setUp()
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000001.ysnap`), await new EncryptedCodec(files, vault).seal(doc, 'snapshot', bytes(1, 1)))
+    const a = transport('a')
+    await a.push(doc, bytes(2))
+    await a.push(doc, bytes(3))
+    copy('snapshot-000000000001.ysnap', 'snapshot-000000000003.ysnap')
+    await expect(transport('a').snapshot(doc, bytes(9, 9))).rejects.toThrow(DeviceIdTaken)
+    expect(readdirSync(join(root, `docs/${doc}/a`)).sort()).toEqual(['000000000002.yupd', '000000000003.yupd', 'snapshot-000000000001.ysnap', 'snapshot-000000000003.ysnap'])
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(1, 1), bytes(2), bytes(3)])
+  })
+
+  it('finishes a compaction an older BrainSpace began', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = new EncryptedCodec(files, vault)
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/000000000001.yupd`), await legacy.seal(doc, 'update', bytes(1)))
+    writeFileSync(join(root, `docs/${doc}/a/000000000002.yupd`), await legacy.seal(doc, 'update', bytes(2)))
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000002.ysnap`), await legacy.seal(doc, 'snapshot', bytes(2, 2)))
+    expect(await transport('a').snapshot(doc, bytes(9, 9))).toBe(true)
+    expect(readdirSync(join(root, `docs/${doc}/a`))).toEqual(['snapshot-000000000002.ysnap'])
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(2, 2)])
+  })
+
   it('keeps counting its own files from the last one that opens where it is', async () => {
     const { root, transport, copy } = await setUp()
     const a = transport('a')

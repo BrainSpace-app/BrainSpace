@@ -297,12 +297,12 @@ export class FileTransport implements SyncTransport {
   }
 
   /**
-   * A file of this device's folder that is sealed with its place but does not open there. It may be a copy, or one of
-   * its own files that has not arrived completely, so it is never written over.
+   * Whether a snapshot of this device's folder is one a reader would take. One that is not may be a copy, or one of
+   * its own files that has not arrived completely, so its updates are not removed for it.
    */
-  private async opensNot(doc: string, dir: string, name: string): Promise<boolean> {
-    const { data, placed } = await this.read(doc, kindOf(name), dir, name)
-    return placed && !data
+  private async readable(doc: string, dir: string, names: string[], seq: number): Promise<boolean> {
+    const { data, placed } = await this.read(doc, 'snapshot', dir, `snapshot-${pad(seq)}.ysnap`)
+    return !!data && (placed || !(await this.placedBelow(dir, names, seq)))
   }
 
   /** Writes a file of this device's folder, which must not exist yet. */
@@ -336,12 +336,13 @@ export class FileTransport implements SyncTransport {
   async snapshot(doc: string, state: Uint8Array): Promise<boolean> {
     const mine = await this.mine(doc)
     const dir = `docs/${doc}/${this.device}`
-    const before = (await this.files.list(dir)).filter((n) => SNAPSHOT.test(n))
+    const names = await this.files.list(dir)
+    const before = names.filter((n) => SNAPSHOT.test(n))
     const name = `snapshot-${pad(mine.last)}.ysnap`
     // there already when an earlier snapshot was written but its updates were not all removed; the updates are only
     // removed when it is that snapshot
     if (!before.includes(name)) await this.writeOwn(doc, dir, name, await this.codec.seal(doc, 'snapshot', state, placeOf(dir, name)))
-    else if (await this.opensNot(doc, dir, name)) throw new DeviceIdTaken(this.device)
+    else if (!(await this.readable(doc, dir, names, mine.last))) throw new DeviceIdTaken(this.device)
     this.written.set(doc, (this.written.get(doc) ?? new Set()).add(mine.last))
     for (const seq of [...mine.updates]) {
       await this.files.remove(`${dir}/${pad(seq)}.yupd`)
