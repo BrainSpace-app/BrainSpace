@@ -31,7 +31,7 @@
   display: grid;
   flex: 1;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: repeat(var(--weeks, 5), minmax(6.2rem, 1fr));
+  grid-template-rows: repeat(var(--weeks, 5), minmax(6.2rem, auto));
   min-height: 0;
   overflow-y: auto;
 }
@@ -198,6 +198,8 @@
 }
 
 .moreList {
+  max-height: min(24rem, 55vh);
+  overflow: auto;
   display: grid;
   gap: 0.25rem;
 }

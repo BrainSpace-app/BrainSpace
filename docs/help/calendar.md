@@ -5,9 +5,11 @@ in one place. Open it with **Calendar** in the sidebar.
 
 ## Views and events
 
-Switch between **Month**, **Week** and **Day** at the top, or press `M`, `W` or `D`. Use the arrows (or `←`/`→`) to
+Switch between **Month**, **Week**, **Day** and **Agenda** at the top, or press `M`, `W`, `D` or `A`. Use the arrows (or `←`/`→`) to
 move across periods, and **Today** (`T`) to jump back.
 
+- **Agenda** lists the month by day. Search by title, event type, room, subject or Apple calendar name.
+  The search stays active when you change months. Click a date to open the day or **+** to add an event there.
 - **Month view** shows events directly inside each day cell, with a color stripe per kind (blue for a lecture, red for
   an exam, orange for a deadline, the accent color for a study block and grey for anything else). Click a day number to
   open that day, click empty space in a day to add an event, or drag an event onto another day to move it.

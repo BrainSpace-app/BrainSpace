@@ -1,5 +1,6 @@
-import { Pencil, X } from 'lucide-react'
+import { CalendarDays, Pencil, X } from 'lucide-react'
 import { repeats, type CalendarEvent, type Occurrence } from '../../../shared/calendar'
+import { appleSource } from '../appleCalendar'
 import { KINDS, timeText, titleOf } from '../calendarText'
 import styles from '../css/CalendarAgenda.module.css'
 import { Button } from './shadcn/button'
@@ -58,6 +59,7 @@ export function CalendarAgenda({
         const { event } = occurrence
         const { icon: Icon, name } = KINDS[event.kind]
         const done = (event.kind === 'deadline' || event.kind === 'block') && event.done
+        const source = appleSource(event)
         const space = spaceOf(event)
         const when = timeText(event)
         const room = 'room' in event && event.room
@@ -77,7 +79,7 @@ export function CalendarAgenda({
               </label>
             ) : (
               <span className={styles.event}>
-                <Icon size={16} aria-label={name} />
+                {source ? <CalendarDays size={16} aria-label="Apple Calendar" style={{ color: source.color }} /> : <Icon size={16} aria-label={name} />}
                 {text}
               </span>
             )}
@@ -86,10 +88,16 @@ export function CalendarAgenda({
                 {space.name}
               </span>
             )}
-            <Button variant="ghost" size="icon-xs" aria-label={`Edit “${titleOf(event)}”`} onClick={() => onEdit(event)}>
-              <Pencil />
-            </Button>
-            <RemoveButton occurrence={occurrence} onRemove={onRemove} />
+            {source ? (
+              <span className={styles.space} title={`Apple Calendar · ${source.name} · Read only`}>Apple · {source.name}</span>
+            ) : (
+              <>
+                <Button variant="ghost" size="icon-xs" aria-label={`Edit “${titleOf(event)}”`} onClick={() => onEdit(event)}>
+                  <Pencil />
+                </Button>
+                <RemoveButton occurrence={occurrence} onRemove={onRemove} />
+              </>
+            )}
           </li>
         )
       })}

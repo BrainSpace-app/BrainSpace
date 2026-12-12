@@ -86,6 +86,24 @@ describe('CalendarPage', () => {
     expect(saved).toHaveLength(1)
   })
 
+  it('searches each month by room, respects skipped weeks and completes work from the agenda', async () => {
+    await render([
+      { id: 'l', kind: 'lecture', title: 'Math', date: '2026-12-14', time: '10:00', minutes: 60, repeat: { until: '2027-01-04', skipped: ['2026-12-21'] }, room: 'Hall B', space: null },
+      { id: 'd', kind: 'deadline', title: 'Essay', date: '2026-12-11', time: '18:00', done: false, space: null }
+    ])
+    click(button('Agenda', host))
+    const list = host.querySelector('[aria-label="Monthly agenda"]')!
+    click(list.querySelector('[aria-label="Deadline done"]')!)
+    expect(saved[1]).toMatchObject({ done: true })
+    type(list.querySelector('input')!, 'hall b')
+    expect(list.textContent).not.toContain('Essay')
+    expect(list.querySelectorAll('li')).toHaveLength(2)
+    click(host.querySelector('[aria-label="Next month"]')!)
+    expect(list.querySelectorAll('li')).toHaveLength(1)
+    click(list.querySelector('header button')!)
+    expect(host.querySelector('[aria-label="Day calendar"]')?.textContent).toContain('Math')
+  })
+
   it('adds a weekly lecture on a day cell and shows it every week until its last one', async () => {
     await render([])
     click(dayCell('2026-12-14'))

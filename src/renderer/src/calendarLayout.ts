@@ -11,7 +11,7 @@ import {
   type Occurrence
 } from '../../shared/calendar'
 
-export type CalendarView = 'month' | 'week' | 'day'
+export type CalendarView = 'month' | 'week' | 'day' | 'agenda'
 
 export interface PlacedEvent {
   occurrence: Occurrence
@@ -57,14 +57,14 @@ export function addMonths(date: LocalDate, delta: number): LocalDate {
 }
 
 export function shiftPeriod(date: LocalDate, view: CalendarView, delta: number): LocalDate {
-  if (view === 'month') return addMonths(date, delta)
+  if (view === 'month' || view === 'agenda') return addMonths(date, delta)
   if (view === 'week') return addDays(date, delta * 7)
   return addDays(date, delta)
 }
 
 export function periodLabel(date: LocalDate, view: CalendarView): string {
   const d = fromLocalDate(date)
-  if (view === 'month') return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  if (view === 'month' || view === 'agenda') return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
   if (view === 'day') return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
   const days = weekDays(date)
   const first = fromLocalDate(days[0])

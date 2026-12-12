@@ -92,6 +92,9 @@
 }
 
 .allDayRow {
+  max-height: 25vh;
+  overflow-y: auto;
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: 3.8rem minmax(0, 1fr);
   border-bottom: 1px solid var(--border);

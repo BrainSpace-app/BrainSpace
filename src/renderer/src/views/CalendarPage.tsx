@@ -10,6 +10,7 @@ import { useCalendar, useCalendarNow } from '../calendarStore'
 import { KINDS, minutesText } from '../calendarText'
 import type { SpaceTag } from '../components/CalendarAgenda'
 import { CalendarEventDialog } from '../components/CalendarEventDialog'
+import { CalendarList } from '../components/CalendarList'
 import { CalendarMonthGrid } from '../components/CalendarMonthGrid'
 import { CalendarNext } from '../components/CalendarNext'
 import { CalendarTimeGrid } from '../components/CalendarTimeGrid'
@@ -38,7 +39,6 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)
 }
 
-/** Full-page calendar with Month, Week and Day views, subject filter, countdown bar and direct event interactions. */
 export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<string, Space>; notify: Notify; onSettings?: () => void }) {
   const { events: all, save, remove } = useCalendar(notify)
   const now = useCalendarNow()
@@ -51,7 +51,7 @@ export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<st
   const options = Object.keys(spaces)
     .sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true, sensitivity: 'base' }))
     .map((path) => ({ path, name: nameOf(path) }))
-  const days = view === 'month' ? monthGridDays(anchor) : view === 'week' ? weekDays(anchor) : [anchor]
+  const days = view === 'day' ? [anchor] : view === 'week' ? weekDays(anchor) : monthGridDays(anchor)
   const apple = useAppleEvents(days[0], days[days.length - 1], filter === ALL)
   const events = filter === ALL ? [...all, ...apple.events] : all.filter((e) => e.space === filter)
   const spaceOf = (event: CalendarEvent): SpaceTag | null =>
@@ -65,6 +65,7 @@ export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<st
       if (key === 't') setAnchor(today)
       else if (key === 'm') setView('month')
       else if (key === 'w') setView('week')
+      else if (key === 'a') setView('agenda')
       else if (key === 'd') setView('day')
       else if (key === 'n' || key === 'c') {
         e.preventDefault()
@@ -94,8 +95,11 @@ export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<st
     if (event.done) completed += event.minutes
   }
 
-  const prevLabel = `Previous ${view}`
-  const nextLabel = `Next ${view}`
+  const period = view === 'agenda' ? 'month' : view
+  const actions = {
+    today, events, spaceOf, onSave: save, onRemove: remove, onCreate: createAt,
+    onEdit: (event: CalendarEvent) => setDraft({ event, date: event.date })
+  }
 
   return (
     <div className={styles.page}>
@@ -105,10 +109,10 @@ export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<st
             Today
           </Button>
           <ButtonGroup>
-            <Button variant="outline" size="icon-sm" aria-label={prevLabel} onClick={() => setAnchor((now) => shiftPeriod(now, view, -1))}>
+            <Button variant="outline" size="icon-sm" aria-label={`Previous ${period}`} onClick={() => setAnchor((now) => shiftPeriod(now, view, -1))}>
               <ChevronLeft />
             </Button>
-            <Button variant="outline" size="icon-sm" aria-label={nextLabel} onClick={() => setAnchor((now) => shiftPeriod(now, view, 1))}>
+            <Button variant="outline" size="icon-sm" aria-label={`Next ${period}`} onClick={() => setAnchor((now) => shiftPeriod(now, view, 1))}>
               <ChevronRight />
             </Button>
           </ButtonGroup>
@@ -120,6 +124,7 @@ export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<st
             <ToggleGroupItem value="month">Month</ToggleGroupItem>
             <ToggleGroupItem value="week">Week</ToggleGroupItem>
             <ToggleGroupItem value="day">Day</ToggleGroupItem>
+            <ToggleGroupItem value="agenda">Agenda</ToggleGroupItem>
           </ToggleGroup>
 
           {options.length > 0 && (
@@ -171,30 +176,12 @@ export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<st
         )}
       </div>
 
-      {view === 'month' ? (
-        <CalendarMonthGrid
-          anchor={anchor}
-          today={today}
-          events={events}
-          spaceOf={spaceOf}
-          onSave={save}
-          onEdit={(event) => setDraft({ event, date: event.date })}
-          onRemove={remove}
-          onCreate={(date) => createAt(date)}
-          onOpenDay={openDay}
-        />
+      {view === 'agenda' ? (
+        <CalendarList {...actions} anchor={anchor} onOpenDay={openDay} />
+      ) : view === 'month' ? (
+        <CalendarMonthGrid {...actions} anchor={anchor} onOpenDay={openDay} />
       ) : (
-        <CalendarTimeGrid
-          days={days}
-          today={today}
-          events={events}
-          spaceOf={spaceOf}
-          onSave={save}
-          onEdit={(event) => setDraft({ event, date: event.date })}
-          onRemove={remove}
-          onCreate={createAt}
-          onOpenDay={view === 'week' ? openDay : undefined}
-        />
+        <CalendarTimeGrid {...actions} days={days} onOpenDay={view === 'week' ? openDay : undefined} />
       )}
 
       {draft && (
