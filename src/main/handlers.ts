@@ -30,6 +30,7 @@ import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } fr
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
 import { sampleReminder } from './reminders'
+import { confirmationText, readReminder } from '../shared/reminders'
 
 /** Anki's packages: a deck package, and a whole collection (the same zip with all decks). */
 const ANKI_EXTENSIONS = ['apkg', 'colpkg']
@@ -189,6 +190,7 @@ export function createHandlers(
     return current ? checkForUpdateIfOn(current, service) : null
   })
 
+  handle('reminders:confirm', (time: string) => void Utils.showNotification(confirmationText(readReminder({ time }).time)))
   handle('reminders:test', () => void Utils.showNotification(sampleReminder(service.decks())))
   handle('app:event', (name: string, payload: unknown) => windowEvent(hooks, name, payload))
   handle('app:info', async (): Promise<VersionInfo> => {

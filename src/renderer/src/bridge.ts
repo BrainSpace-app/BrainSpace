@@ -53,6 +53,7 @@ export const api: BrainSpaceApi = {
   openExternal: call('app:openExternal'),
   checkForUpdate: call('app:checkForUpdate'),
   testReminder: call('reminders:test'),
+  confirmReminder: call('reminders:confirm'),
   appEvent: call('app:event'),
   appInfo: call('app:info'),
 

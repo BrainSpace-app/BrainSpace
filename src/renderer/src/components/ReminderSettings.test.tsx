@@ -27,7 +27,8 @@ async function render(stored: Record<string, unknown>): Promise<void> {
   api = {
     settings: vi.fn(() => Promise.resolve(stored)),
     setSetting: vi.fn(() => Promise.resolve()),
-    testReminder: vi.fn(() => Promise.resolve())
+    testReminder: vi.fn(() => Promise.resolve()),
+    confirmReminder: vi.fn(() => Promise.resolve())
   }
   ;(window as unknown as { api: unknown }).api = api
   await loadSettings()
@@ -54,6 +55,7 @@ describe('ReminderSettings', () => {
     await flush()
     expect(api.setSetting).toHaveBeenCalledWith(REMINDER_SETTING, { enabled: true, time: '18:00' })
     expect(timeInput()?.value).toBe('18:00')
+    expect(api.confirmReminder).toHaveBeenCalledWith('18:00')
   })
 
   it('saves a new time, and ignores a time being typed', async () => {

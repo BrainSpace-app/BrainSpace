@@ -11,11 +11,15 @@ import { SettingRow, SettingsSection, SettingsSwitch } from './SettingsFields'
 export function ReminderSettings({ notify }: { notify: Notify }) {
   const [reminder, setReminder] = useSetting(REMINDER_SETTING, readReminder)
   const run = useRun(notify)
+  const switchOn = (enabled: boolean): void => {
+    setReminder({ ...reminder, enabled })
+    if (enabled) void run(() => window.api.confirmReminder(reminder.time))
+  }
   return (
     <SettingsSection title="Reminders">
       <SettingRow label="Daily reminder"
         description="A system notification when cards are due, once a day while BrainSpace is open. If BrainSpace opens later, it reminds you then.">
-        <SettingsSwitch checked={reminder.enabled} onCheckedChange={(enabled) => setReminder({ ...reminder, enabled })} />
+        <SettingsSwitch checked={reminder.enabled} onCheckedChange={switchOn} />
       </SettingRow>
       {reminder.enabled && (
         <>

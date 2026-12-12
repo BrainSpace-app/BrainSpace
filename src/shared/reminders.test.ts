@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_REMINDER, localDay, readReminder, reminderDue, reminderText } from './reminders'
+import { confirmationText, DEFAULT_REMINDER, localDay, readReminder, reminderDue, reminderText } from './reminders'
 
 const on = { enabled: true, time: '18:30' }
 const at = (hours: number, minutes: number): Date => new Date(2026, 11, 11, hours, minutes)
@@ -26,6 +26,12 @@ describe('reminderDue', () => {
 
   it('is never due while switched off', () => {
     expect(reminderDue({ ...on, enabled: false }, null, at(20, 0))).toBe(false)
+  })
+})
+
+describe('confirmationText', () => {
+  it('names the chosen time', () => {
+    expect(confirmationText('07:30').body).toContain('07:30')
   })
 })
 

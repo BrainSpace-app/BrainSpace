@@ -290,7 +290,8 @@ change back.
 ## Study reminders
 
 BrainSpace can tell you when cards are waiting. Turn on **Daily reminder** in **Settings › Study
-defaults › Reminders** and choose a time. From that time on, once a day, a system notification says how
+defaults › Reminders** and choose a time. Switching it on shows a first notification right away; on macOS,
+that is when the system asks whether BrainSpace may send notifications. Choose **Allow**. From that time on, once a day, a system notification says how
 many cards are due (learning and review cards, not new ones) and in how many decks. Nothing shows when
 nothing is due. On macOS, clicking the notification brings BrainSpace to the front.
 
