@@ -344,11 +344,11 @@ export class FileTransport implements SyncTransport {
     if (!before.includes(name)) await this.writeOwn(doc, dir, name, await this.codec.seal(doc, 'snapshot', state, placeOf(dir, name)))
     else if (!(await this.readable(doc, dir, names, mine.last))) throw new DeviceIdTaken(this.device)
     this.written.set(doc, (this.written.get(doc) ?? new Set()).add(mine.last))
-    for (const seq of [...mine.updates]) {
+    for (const seq of [...mine.updates].filter((n) => n <= mine.last)) {
       await this.files.remove(`${dir}/${pad(seq)}.yupd`)
       mine.updates.delete(seq)
     }
-    for (const old of before) if (old !== name) await this.files.remove(`${dir}/${old}`)
+    for (const old of before) if (Number(SNAPSHOT.exec(old)?.[1]) < mine.last) await this.files.remove(`${dir}/${old}`)
     return true
   }
 

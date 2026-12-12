@@ -441,6 +441,20 @@ describe('blobs copied to another place on an encrypted target (#200)', () => {
     expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(2, 2)])
   })
 
+  it('keeps an own update above its snapshot that has not arrived completely', async () => {
+    const { root, transport } = await setUp()
+    const a = transport('a')
+    for (const n of [1, 2, 3]) await a.push(doc, bytes(n))
+    await transport('a').push(doc, bytes(4))
+    const fourth = join(root, `docs/${doc}/a/000000000004.yupd`)
+    const whole = readFileSync(fourth)
+    writeFileSync(fourth, whole.subarray(0, whole.length - 5))
+    await transport('a').snapshot(doc, bytes(7, 7))
+    expect(readdirSync(join(root, `docs/${doc}/a`)).sort()).toEqual(['000000000004.yupd', 'snapshot-000000000003.ysnap'])
+    writeFileSync(fourth, whole)
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(7, 7), bytes(4)])
+  })
+
   it('keeps counting its own files from the last one that opens where it is', async () => {
     const { root, transport, copy } = await setUp()
     const a = transport('a')
