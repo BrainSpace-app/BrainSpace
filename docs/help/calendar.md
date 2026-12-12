@@ -29,6 +29,19 @@ Click any event to open its details card: tick off deadlines or study blocks rig
 or click the trash icon to delete it. On a weekly event, choose **Only this day** (a lecture that is cancelled once) or
 **Every week**. Undo ([[⌘Z]]) takes back any change or move, and a deleted event comes back from its message too.
 
+Dragging a weekly event moves the whole series by the same number of days, including skipped weeks.
+To find unfinished work past its due time, open **overdue** at the top and choose a deadline to see its day.
+
+## Plan study time
+
+When you have an upcoming exam, select **Plan study**. Choose the exam and a session length.
+The calendar suggests the first free time on up to three days before the exam, between 08:00 and 20:00.
+It checks all subjects, even when you filter the calendar. Untimed appointments reserve the day.
+Deadlines leave the time free.
+
+Choose a time to review the study block. It uses the exam’s subject. Edit any details and click **Add** to save.
+In **Week**, the top bar shows how much of the selected week’s planned study time you’ve ticked off.
+
 ## Subjects
 
 An event can belong to a space, your subject: choose it under **Subject** when you add the event. The plan names the

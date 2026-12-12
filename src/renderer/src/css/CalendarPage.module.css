@@ -88,3 +88,23 @@
   .title { font-size: 1.05rem; }
   .legend { display: none; }
 }
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+}
+
+@media (max-width: 1000px) {
+  .toolbar { flex-wrap: wrap; }
+  .navGroup { flex-basis: 100%; }
+  .controls { flex-wrap: wrap; flex-shrink: 1; }
+  .legend { display: none; }
+}
+
+.progress {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  & strong { color: var(--text); }
+}

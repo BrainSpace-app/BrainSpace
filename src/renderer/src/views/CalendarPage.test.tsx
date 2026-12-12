@@ -57,6 +57,35 @@ afterEach(() => {
 })
 
 describe('CalendarPage', () => {
+  it('reviews a free study slot, saves it under the exam subject and undoes it', async () => {
+    await render([
+      { id: 'e', kind: 'exam', title: 'Algebra', date: '2026-12-18', time: '09:00', room: '', space: 'Uni/Math' },
+      { id: 'l', kind: 'lecture', title: 'Lab', date: '2026-12-11', time: '10:00', minutes: 60, repeat: null, room: '', space: null }
+    ])
+    click(button('Plan study'))
+    click(button('60 min'))
+    click(button('Today11:00–12:00'))
+    expect(saved).toHaveLength(2)
+    click(button('Add', document.querySelector('[role="dialog"]')!))
+    expect(saved[2]).toMatchObject({
+      kind: 'block', title: 'Study for Algebra', date: '2026-12-11', time: '11:00', minutes: 60, space: 'Uni/Math', done: false
+    })
+    click(button('Week', host))
+    expect(host.textContent).toContain('Study this week · 0 min of 1 h done')
+    await act(async () => void (await runUndo()))
+    expect(host.textContent).not.toContain('Study this week')
+    expect(saved).toHaveLength(2)
+  })
+
+  it('offers a shorter session when the exam is less than 45 minutes away', async () => {
+    await render([{ id: 'e', kind: 'exam', title: 'Algebra', date: '2026-12-11', time: '10:30', room: '', space: null }])
+    click(button('Plan study'))
+    expect(document.body.textContent).toContain('No free slot')
+    click(button('25 min'))
+    expect(document.body.textContent).toContain('10:00–10:25')
+    expect(saved).toHaveLength(1)
+  })
+
   it('adds a weekly lecture on a day cell and shows it every week until its last one', async () => {
     await render([])
     click(dayCell('2026-12-14'))
