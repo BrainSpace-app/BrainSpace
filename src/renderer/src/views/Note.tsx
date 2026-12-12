@@ -5,7 +5,7 @@ import { MarkdownEditor } from '../components/MarkdownEditor'
 import { noteFileUrl } from '../../../shared/api'
 import { allNotes, linkedNote, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
-import { notesChanged, setOpenNote } from '../noteSession'
+import { keepUnsaved, nextSave, noteKey, notesChanged, savedNote, setOpenNote, takeUnsaved } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
@@ -51,30 +51,64 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   latest.current = text
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
-  const save = async (quiet = false): Promise<void> => {
-    clearTimeout(timer.current)
+  const writing = useRef<Promise<void>>(Promise.resolve())
+  const failed = useRef(false)
+
+  /** The notes folder, so typing kept after a failed save stays with this folder's note. */
+  const folder = useRef('')
+  const key = (): string => noteKey(folder.current, path)
+
+  const write = async (leaving: boolean): Promise<void> => {
     const value = latest.current
-    if (value === null || value === saved.current) return
+    if (value === null) return
+    if (value === saved.current) {
+      failed.current = false
+      setSaving('saved')
+      return
+    }
+    const save = nextSave()
     try {
       await window.api.writeNote(path, value)
+      savedNote(key(), save)
+      failed.current = false
       saved.current = value
       lookAtDates()
       if (latest.current === value) setSaving('saved')
     } catch (e) {
+      failed.current = true
       setSaving('failed')
-      if (!quiet) notify(errorMessage(e), 'error')
+      if (!leaving) return notify(errorMessage(e), 'error')
+      keepUnsaved(key(), value, save)
+      notify(`“${noteName(path.split('/').at(-1)!)}” could not be saved: ${errorMessage(e)} Your changes come back when you open it again.`, 'error')
     }
   }
 
-  const load = async (): Promise<void> => {
-    const value = await window.api.readNote(path)
+  /** Saves one after another, so an older text never lands after a newer one. */
+  const save = (leaving = false): Promise<void> => {
+    clearTimeout(timer.current)
+    writing.current = writing.current.then(() => write(leaving))
+    return writing.current
+  }
+
+  const load = async (shown: () => boolean): Promise<void> => {
+    const [value, notesFolder] = await Promise.all([window.api.readNote(path), window.api.notesFolder().catch(() => '')])
+    // left before it loaded: kept typing stays kept for the next time
+    if (!shown()) return
+    folder.current = notesFolder
     saved.current = value
-    setText(value)
+    const kept = takeUnsaved(key())
+    if (kept !== null && kept !== value) {
+      latest.current = kept
+      setText(kept)
+      setSaving('unsaved')
+      void save()
+    } else setText(value)
     lookAtDates()
   }
 
   useEffect(() => {
-    load().catch((e) => notify(errorMessage(e), 'error'))
+    let shown = true
+    load(() => shown).catch((e) => notify(errorMessage(e), 'error'))
     const look = (): void => {
       void window.api.noteTree().then((tree) => setNotes(allNotes(tree)), () => {})
       void window.api.pdfList('').then((list) => setPdfPaths(list.map((p) => p.path)), () => {})
@@ -91,11 +125,17 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
       lookAtDates()
     }
     const onFocus = (): void => { void reread(); look() }
-    const onHide = (): void => void save(true)
+    const onHide = (): void => void save()
     window.addEventListener('focus', onFocus)
     window.addEventListener('pagehide', onHide)
-    const close = setOpenNote({ save: () => save(true), reread: async () => { await reread(); look() } })
+    // a note that cannot be saved stops a move or rename, which would leave its typing at the old path
+    const saveOrThrow = async (): Promise<void> => {
+      await save()
+      if (failed.current) throw new Error(`“${noteName(path.split('/').at(-1)!)}” could not be saved, so nothing was changed.`)
+    }
+    const close = setOpenNote({ save: saveOrThrow, reread: async () => { await reread(); look() } })
     return () => {
+      shown = false
       close()
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('pagehide', onHide)
@@ -112,6 +152,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
 
   /** A link to a note that is not there yet makes it, beside this note unless the link names a folder. */
   const openLink = async (link: string): Promise<void> => {
+    await save()
     const note = linkedNote(notes, link)
     if (note) return onOpenNote(note.path)
     const target = noteName(link.trim())
@@ -152,7 +193,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     const next = title.trim()
     if (!next || next === name) return setTitle(name)
     try {
-      await save(true)
+      await save()
       const to = await window.api.renameNote(path, next)
       notesChanged()
       if (to !== path) onRenamed(path, to)

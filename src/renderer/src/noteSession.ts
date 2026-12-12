@@ -1,3 +1,5 @@
+import { isWithin, movedPath } from '../../shared/notes'
+
 /**
  * The notes that are open (one in each pane of the split view), for the sidebar: renaming or moving notes rewrites
  * the links in other notes' files, so their typing is saved first and their text read again afterwards.
@@ -17,6 +19,48 @@ export function setOpenNote(note: OpenNote): () => void {
 
 export const saveOpenNote = async (): Promise<void> => void (await Promise.all([...open].map((note) => note.save())))
 export const rereadOpenNote = async (): Promise<void> => void (await Promise.all([...open].map((note) => note.reread())))
+
+/**
+ * Typing that could not be saved when its note was left (#207), shown again when the note opens. Keyed by the notes
+ * folder and the note's path, as another notes folder can have a note of the same name. Each save has a number, so a
+ * failed save never brings back text older than one that was saved since, by this or another view of the note.
+ */
+const unsaved = new Map<string, { text: string; save: number }>()
+const lastSaved = new Map<string, number>()
+let saves = 0
+
+export const noteKey = (folder: string, path: string): string => `${folder}\n${path}`
+export const nextSave = (): number => ++saves
+
+export function savedNote(key: string, save: number): void {
+  if (save > (lastSaved.get(key) ?? 0)) lastSaved.set(key, save)
+  const kept = unsaved.get(key)
+  if (kept && kept.save < save) unsaved.delete(key)
+}
+
+export function keepUnsaved(key: string, text: string, save: number): void {
+  const kept = unsaved.get(key)
+  if (save > (lastSaved.get(key) ?? 0) && save > (kept?.save ?? 0)) unsaved.set(key, { text, save })
+}
+
+export function takeUnsaved(key: string): string | null {
+  const kept = unsaved.get(key)
+  unsaved.delete(key)
+  return kept?.text ?? null
+}
+
+/** A note or folder of the notes folder `folder` was renamed or moved: typing kept for the notes in it goes with them. */
+export function notesMoved(folder: string, from: string, to: string): void {
+  rekey(unsaved, folder, from, to)
+  rekey(lastSaved, folder, from, to)
+}
+
+function rekey<T>(map: Map<string, T>, folder: string, from: string, to: string): void {
+  const inFolder = noteKey(folder, '')
+  const moved = [...map].filter(([key]) => key.startsWith(inFolder) && isWithin(key.slice(inFolder.length), from))
+  for (const [key] of moved) map.delete(key)
+  for (const [key, value] of moved) map.set(noteKey(folder, movedPath(key.slice(inFolder.length), from, to)), value)
+}
 
 const CHANGED = 'brainspace:notes-changed'
 

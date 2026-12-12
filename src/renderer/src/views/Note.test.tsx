@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import { ignoreSelectionChange } from '../components/codeMirrorTesting'
-import { notesChangedElsewhere } from '../noteSession'
+import { notesChangedElsewhere, saveOpenNote } from '../noteSession'
 import { setPluginInfos } from '../plugins/info'
 import { registrationsFor, registry } from '../plugins/registry'
 import { Note } from './Note'
@@ -37,6 +37,7 @@ beforeEach(() => {
     pdfList: () => Promise.resolve([]),
     noteDates: () => Promise.resolve({ created: null, modified: 0 }),
     writeNote,
+    notesFolder: () => Promise.resolve('/Notes'),
     pluginUiReport: () => Promise.resolve(),
     openExternal: () => Promise.resolve()
   } as unknown as BrainSpaceApi
@@ -97,4 +98,145 @@ it('keeps what the user typed when a plug-in changes the file under unsaved typi
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('says so when a note cannot be saved on leaving it, and shows the typing again when it opens', async () => {
+  const notify = vi.fn()
+  const show = () =>
+    act(() => {
+      root.render(<Note path="A.md" name="A" notify={notify} onOpenNote={() => {}} />)
+      return Promise.resolve()
+    })
+  await show()
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => view.dispatch({ changes: { from: 5, insert: ' typed' } }))
+  await act(async () => {
+    root.render(<></>)
+    await Promise.resolve()
+  })
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining('could not be saved: The folder is read-only.'), 'error'))
+  expect(onDisk).toBe('first')
+
+  await show()
+  await vi.waitFor(() => expect(onDisk).toBe('first typed'))
+  expect(EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.state.doc.toString()).toBe('first typed')
+})
+
+const showNote = (notify = vi.fn()) =>
+  act(() => {
+    root.render(<Note path="A.md" name="A" notify={notify} onOpenNote={() => {}} />)
+    return Promise.resolve()
+  })
+const leave = () =>
+  act(async () => {
+    root.render(<></>)
+    await Promise.resolve()
+  })
+const editorText = (): string => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.state.doc.toString()
+
+it('brings kept typing back only to the note of the same notes folder', async () => {
+  const notify = vi.fn()
+  await showNote(notify)
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' kept' } }))
+  await leave()
+  await vi.waitFor(() => expect(notify).toHaveBeenCalled())
+
+  window.api.notesFolder = () => Promise.resolve('/Other notes')
+  await showNote()
+  expect(editorText()).toBe('first')
+  await leave()
+  expect(onDisk).toBe('first')
+
+  window.api.notesFolder = () => Promise.resolve('/Notes')
+  await showNote()
+  await vi.waitFor(() => expect(onDisk).toBe('first kept'))
+})
+
+it('does not bring back typing from a failed save once newer text was saved', async () => {
+  const notify = vi.fn()
+  await showNote(notify)
+  let fail!: () => void
+  writeNote.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = () => reject(new Error('Disk full.')))))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' old' } }))
+  await leave()
+
+  await showNote()
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' newer' } }))
+  await leave()
+  await vi.waitFor(() => expect(onDisk).toBe('first newer'))
+  await act(async () => {
+    fail()
+    await Promise.resolve()
+  })
+
+  await showNote()
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  })
+  expect(editorText()).toBe('first newer')
+  expect(onDisk).toBe('first newer')
+})
+
+it('keeps kept typing for the next time when the note is left before it has loaded', async () => {
+  const notify = vi.fn()
+  await showNote(notify)
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' kept' } }))
+  await leave()
+  await vi.waitFor(() => expect(notify).toHaveBeenCalled())
+
+  let read!: () => void
+  window.api.readNote = () => new Promise<string>((resolve) => (read = () => resolve(onDisk)))
+  await showNote()
+  await leave()
+  await act(async () => {
+    read()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+  expect(onDisk).toBe('first')
+
+  window.api.readNote = () => Promise.resolve(onDisk)
+  await showNote()
+  await vi.waitFor(() => expect(onDisk).toBe('first kept'))
+})
+
+it('stops a move of the open note when its typing cannot be saved', async () => {
+  await showNote()
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' typed' } }))
+  await expect(saveOpenNote()).rejects.toThrow('could not be saved')
+  await expect(saveOpenNote()).resolves.toBeUndefined()
+  expect(onDisk).toBe('first typed')
+})
+
+it('lets the open note be moved again once its unsaved typing is undone after a failed save', async () => {
+  await showNote()
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  writeNote.mockRejectedValue(new Error('The folder is read-only.'))
+  act(() => view.dispatch({ changes: { from: 5, insert: ' typed' } }))
+  await expect(saveOpenNote()).rejects.toThrow('could not be saved')
+  act(() => view.dispatch({ changes: { from: 5, to: 11 } }))
+  await expect(saveOpenNote()).resolves.toBeUndefined()
+  expect(onDisk).toBe('first')
+})
+
+it('saves one text after another, so an older one never lands after a newer one', async () => {
+  await showNote()
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  let finish!: () => void
+  writeNote.mockImplementationOnce((_path, text) => new Promise<void>((resolve) => (finish = () => {
+    onDisk = text
+    resolve()
+  })))
+  act(() => view.dispatch({ changes: { from: 5, insert: ' one' } }))
+  const first = saveOpenNote()
+  act(() => view.dispatch({ changes: { from: 9, insert: ' two' } }))
+  const second = saveOpenNote()
+  await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+  expect(writeNote).toHaveBeenCalledOnce()
+  finish()
+  await act(() => Promise.all([first, second]).then(() => {}))
+  expect(onDisk).toBe('first one two')
 })
