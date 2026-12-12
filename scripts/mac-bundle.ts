@@ -1,6 +1,6 @@
 // Runs after `electrobun build` built the app, and again after it wrapped it for release (see
-// electrobun.config.ts). On macOS it adds what Electrobun's Info.plist does not have: the About window's subtitle
-// and credits (resources/Credits.html).
+// electrobun.config.ts). On macOS it adds what Electrobun's Info.plist does not have (the About window's subtitle
+// and credits, resources/Credits.html), then signs the bundle.
 import { copyFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -16,4 +16,10 @@ if (process.platform === 'darwin' && bundle) {
   set('LSApplicationCategoryType', 'public.app-category.education')
   set('NSHumanReadableCopyright', 'Learn anything, a little every day.')
   copyFileSync(join(import.meta.dirname, '..', 'resources/Credits.html'), join(bundle, 'Contents/Resources/Credits.html'))
+
+  // Electrobun leaves the launcher ad-hoc signed without its Info.plist, and the bun inside it signed as Oven's
+  // `bun`: macOS then refuses notifications (UNErrorDomain 1) without asking. Signed as one bundle under the app's
+  // identifier, it asks once and remembers the answer.
+  const identifier = execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', plist], { encoding: 'utf8' }).trim()
+  execFileSync('codesign', ['--force', '--deep', '--sign', '-', '--identifier', identifier, bundle])
 }
