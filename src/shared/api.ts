@@ -1,3 +1,4 @@
+import type { AppleRequest, AppleResult } from './appleCalendar'
 import type { Heatmap, Stats } from '../main/stats'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
@@ -509,6 +510,8 @@ export interface BrainSpaceApi {
   setFsrsFitEnabled(enabled: boolean): Promise<FsrsFitStatus>
   /** Forgets the fit: the default parameters are used until the next fit. */
   resetFsrsFit(): Promise<FsrsFitStatus>
+
+  appleCalendar(request: AppleRequest): Promise<AppleResult>
 
   /** App-wide settings stored in the database, e.g. `appearance` and `dashboard`. */
   settings(): Promise<Record<string, unknown>>

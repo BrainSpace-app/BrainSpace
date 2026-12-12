@@ -99,6 +99,7 @@ export const api: BrainSpaceApi = {
   cardStrengths: call('cards:strengths'),
   recentAnswers: call('cards:recent'),
   settings: call('settings:get'),
+  appleCalendar: call('appleCalendar:request'),
   setSetting: call('settings:set'),
 
   importApkg: call('data:importApkg'),
