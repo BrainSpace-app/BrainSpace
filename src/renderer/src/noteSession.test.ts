@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { keepUnsaved, nextSave, notesChangedElsewhere, onNotesChanged, onNotesMaybeChanged, rereadOpenNote, saveOpenNote, setOpenNote, takeUnsaved } from './noteSession'
+import { keepUnsaved, nextSave, noteKey, notesChangedElsewhere, notesMoved, onNotesChanged, onNotesMaybeChanged, rereadOpenNote, saveOpenNote, savedNote, setOpenNote, takeUnsaved } from './noteSession'
 
 let close = (): void => {}
 afterEach(() => close())
@@ -53,4 +53,31 @@ it('keeps the newer of two failed saves, whichever fails last', () => {
   keepUnsaved('folder\nA.md', 'newer', newer)
   keepUnsaved('folder\nA.md', 'older', older)
   expect(takeUnsaved('folder\nA.md')).toBe('newer')
+})
+
+it('keeps typing kept after a failed save with its note when the note is renamed', () => {
+  keepUnsaved(noteKey('/Notes', 'Biology/A.md'), 'typed', nextSave())
+  notesMoved('/Notes', 'Biology/A.md', 'Biology/B.md')
+  expect(takeUnsaved(noteKey('/Notes', 'Biology/A.md'))).toBeNull()
+  expect(takeUnsaved(noteKey('/Notes', 'Biology/B.md'))).toBe('typed')
+})
+
+it('keeps kept typing with every note below a moved folder, and leaves other notes and notes folders alone', () => {
+  keepUnsaved(noteKey('/Notes', 'Biology/A.md'), 'a', nextSave())
+  keepUnsaved(noteKey('/Notes', 'Biology/Cells/B.md'), 'b', nextSave())
+  keepUnsaved(noteKey('/Notes', 'Biology 2/C.md'), 'c', nextSave())
+  keepUnsaved(noteKey('/Other notes', 'Biology/A.md'), 'other', nextSave())
+  notesMoved('/Notes', 'Biology', 'Courses/Bio')
+  expect(takeUnsaved(noteKey('/Notes', 'Courses/Bio/A.md'))).toBe('a')
+  expect(takeUnsaved(noteKey('/Notes', 'Courses/Bio/Cells/B.md'))).toBe('b')
+  expect(takeUnsaved(noteKey('/Notes', 'Biology 2/C.md'))).toBe('c')
+  expect(takeUnsaved(noteKey('/Other notes', 'Biology/A.md'))).toBe('other')
+})
+
+it('does not keep typing from a failed save older than what was saved before the note moved', () => {
+  const older = nextSave()
+  savedNote(noteKey('/Notes', 'Old.md'), nextSave())
+  notesMoved('/Notes', 'Old.md', 'New.md')
+  keepUnsaved(noteKey('/Notes', 'New.md'), 'older', older)
+  expect(takeUnsaved(noteKey('/Notes', 'New.md'))).toBeNull()
 })

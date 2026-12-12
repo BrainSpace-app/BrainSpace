@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ImportedIntoFolder } from '../../shared/spaceFile'
 import type { Space } from '../../shared/spaces'
 import { App } from './App'
+import { keepUnsaved, nextSave, noteKey, takeUnsaved } from './noteSession'
 import type { Sidebar } from './components/Sidebar'
 import { loadSettings } from './settings'
 
@@ -42,7 +43,8 @@ beforeEach(async () => {
     },
     decks: () => Promise.resolve([]),
     undoChange,
-    deleteNote
+    deleteNote,
+    notesFolder: () => Promise.resolve('/Notes')
   }
   // the rest of the app's calls: subscriptions give their unsubscribe function, requests give nothing
   window.api = new Proxy(known, {
@@ -80,4 +82,16 @@ it('takes an imported space back with one undo and the folder, also from what th
   expect(deleteNote).toHaveBeenCalledExactlyOnceWith('Course')
   expect([...sidebar.spaceFolders!]).toEqual(['Old'])
   expect(Object.keys(stored.spaces as object)).toEqual(['Old'])
+})
+
+it('keeps typing kept after a failed save with its note when a folder it is in is renamed', async () => {
+  keepUnsaved(noteKey('/Notes', 'Biology/A.md'), 'typed', nextSave())
+  await act(() => Promise.resolve(sidebar.onNoteMoved('Biology', 'Bio')))
+  expect(takeUnsaved(noteKey('/Notes', 'Bio/A.md'))).toBe('typed')
+})
+
+it('leaves kept typing alone when its note is moved to the Trash', async () => {
+  keepUnsaved(noteKey('/Notes', 'Trashed.md'), 'typed', nextSave())
+  await act(() => Promise.resolve(sidebar.onNoteMoved('Trashed.md', null)))
+  expect(takeUnsaved(noteKey('/Notes', 'Trashed.md'))).toBe('typed')
 })

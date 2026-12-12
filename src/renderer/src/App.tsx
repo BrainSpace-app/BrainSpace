@@ -3,7 +3,7 @@ import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResul
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
 import { GraduationCapIcon, HouseIcon, NetworkIcon, SquareDashedMousePointer } from 'lucide-react'
-import { notesChanged } from './noteSession'
+import { notesChanged, notesMoved } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
 import { generateSpace, readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../../shared/spaces'
@@ -536,6 +536,7 @@ export function App() {
     movePdfStudyPrefs(from, to)
     followMove(from, to)
     setSplit((now) => now && splitAfterMove(now, from, to))
+    if (to !== null) void window.api.notesFolder().then((folder) => notesMoved(folder, from, to), () => {})
   }
   const followMove = (from: string, to: string | null): void =>
     setHistory(({ stack, at }) => ({

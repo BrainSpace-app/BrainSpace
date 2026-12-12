@@ -1,3 +1,5 @@
+import { isWithin, movedPath } from '../../shared/notes'
+
 /**
  * The notes that are open (one in each pane of the split view), for the sidebar: renaming or moving notes rewrites
  * the links in other notes' files, so their typing is saved first and their text read again afterwards.
@@ -45,6 +47,19 @@ export function takeUnsaved(key: string): string | null {
   const kept = unsaved.get(key)
   unsaved.delete(key)
   return kept?.text ?? null
+}
+
+/** A note or folder of the notes folder `folder` was renamed or moved: typing kept for the notes in it goes with them. */
+export function notesMoved(folder: string, from: string, to: string): void {
+  rekey(unsaved, folder, from, to)
+  rekey(lastSaved, folder, from, to)
+}
+
+function rekey<T>(map: Map<string, T>, folder: string, from: string, to: string): void {
+  const inFolder = noteKey(folder, '')
+  const moved = [...map].filter(([key]) => key.startsWith(inFolder) && isWithin(key.slice(inFolder.length), from))
+  for (const [key] of moved) map.delete(key)
+  for (const [key, value] of moved) map.set(noteKey(folder, movedPath(key.slice(inFolder.length), from, to)), value)
 }
 
 const CHANGED = 'brainspace:notes-changed'
