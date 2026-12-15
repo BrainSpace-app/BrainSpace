@@ -46,6 +46,71 @@
   window.addEventListener('resize', onScroll, { passive: true })
   updateScroll()
 
+  const deck = document.querySelector('.deck')
+  if (deck) {
+    const german = root.lang === 'de'
+    const cards = german ? [
+      ['saturn', 'Welcher Planet hat die auffälligsten Ringe?', 'Saturn', 'Seine Ringe bestehen vor allem aus Eis.'],
+      ['mars', 'Warum ist der Mars rot?', 'Eisenoxid', 'Rost im feinen Staub färbt die Oberfläche rot.'],
+      ['neptune', 'Welcher Planet ist am weitesten von der Sonne entfernt?', 'Neptun', 'Ein Umlauf um die Sonne dauert dort etwa 165 Erdenjahre.']
+    ] : [
+      ['saturn', 'Which planet has the most prominent rings?', 'Saturn', 'Its rings are made mostly of ice.'],
+      ['mars', 'What gives Mars its red color?', 'Iron oxide', 'Rust in the fine surface dust gives Mars its color.'],
+      ['neptune', 'Which planet is farthest from the Sun?', 'Neptune', 'One orbit takes about 165 Earth years.']
+    ]
+    const study = deck.querySelector('.study')
+    const prompt = study.querySelector('.prompt')
+    const action = study.querySelector('.action')
+    let index = 0
+    let revealed = false
+    function showCard() {
+      const [planet, question, answer, detail] = cards[index]
+      study.dataset.planet = planet
+      study.querySelector('.count').textContent = `0${index + 1} / 0${cards.length}`
+      prompt.textContent = revealed ? answer : question
+      if (revealed) {
+        const explanation = document.createElement('small')
+        explanation.textContent = detail
+        prompt.append(explanation)
+      }
+      action.textContent = revealed
+        ? (german ? 'Nächste Karte →' : 'Next card →')
+        : (german ? 'Antwort zeigen' : 'Show answer')
+      study.classList.toggle('answered', revealed)
+    }
+    study.addEventListener('click', () => {
+      if (revealed) index = (index + 1) % cards.length
+      revealed = !revealed
+      showCard()
+    })
+    showCard()
+    deck.hidden = false
+  }
+
+  const tour = document.querySelector('.tour')
+  if (tour) {
+    const panels = [...tour.querySelectorAll('.hero-shot, .feature')]
+    const controls = document.createElement('div')
+    controls.className = 'tour-controls'
+    const buttons = panels.map((panel, index) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = panel.querySelector('.kicker')?.textContent || (root.lang === 'de' ? 'Übersicht' : 'Overview')
+      button.addEventListener('click', () => selectPanel(index))
+      controls.append(button)
+      return button
+    })
+    function selectPanel(selected) {
+      panels.forEach((panel, index) => {
+        panel.hidden = index !== selected
+        buttons[index].setAttribute('aria-pressed', String(index === selected))
+      })
+    }
+    panels[0].before(controls)
+    selectPanel(0)
+    tour.classList.add('interactive')
+  }
+
   // Scroll-triggered reveals
   const revealTargets = []
   function markReveal(elements, mode, staggerMs = 0) {
@@ -60,11 +125,6 @@
   }
 
   markReveal(document.querySelectorAll('.tour > h2, .tour > p, .functions > h2, .yours > header, .cta > *, .stage-head, .stage-head + p'), 'fade', 60)
-  document.querySelectorAll('.feature').forEach((row) => {
-    const children = [...row.children]
-    if (children[0]) markReveal([children[0]], children[0].tagName === 'IMG' ? 'zoom' : 'left')
-    if (children[1]) markReveal([children[1]], children[1].tagName === 'IMG' ? 'zoom' : 'right', 90)
-  })
   markReveal(document.querySelectorAll('.ai h2, .ai h2 + p, .ai .note'), 'fade', 70)
   markReveal(document.querySelectorAll('.ticks li'), 'left', 75)
   markReveal(document.querySelectorAll('.about > div:first-child'), 'left')

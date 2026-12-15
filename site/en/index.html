@@ -36,26 +36,33 @@
 <section class="sky">
   <div class="stars" aria-hidden="true"><svg style="--x:8%;--y:14%;--s:14px"><use href="#spark"/></svg><svg style="--x:46%;--y:8%;--s:10px"><use href="#spark"/></svg><svg class="gold" style="--x:88%;--y:12%;--s:18px"><use href="#spark"/></svg><svg style="--x:4%;--y:58%;--s:9px"><use href="#spark"/></svg><svg style="--x:93%;--y:52%;--s:11px"><use href="#spark"/></svg><i style="--x:22%;--y:6%;--s:3px"></i><i style="--x:66%;--y:18%;--s:2px"></i><i style="--x:78%;--y:4%;--s:3px"></i><i style="--x:14%;--y:36%;--s:2px"></i><i style="--x:97%;--y:30%;--s:2px"></i><i style="--x:2%;--y:80%;--s:3px"></i></div>
   <div class="w hero">
-    <p>Flashcards, Spaces, notes &amp; PDFs for your studies</p>
-    <h1>BrainSpace</h1>
-    <div class="split">
-      <p class="claim">Still cramming, or already understanding?</p>
-      <div>
-        <p>BrainSpace brings together everything your semester needs: FSRS-6 flashcards with seven card types, modular Spaces for every subject, linked Markdown notes, a built-in PDF viewer, and a visual card graph – stored locally with optional end-to-end encrypted sync.</p>
-        <div class="row">
+    <div class="intro">
+      <p class="eyebrow"><svg class="spark" aria-hidden="true"><use href="#spark"/></svg>Free &amp; open source</p>
+      <h1>Learn it.<br><em>Keep it.</em></h1>
+      <p class="summary">Turn your notes and PDFs into flashcards. BrainSpace brings each card back when you’re about to forget it.</p>
+      <div class="row">
           <a class="btn solid" href="#laden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download</a>
           <a class="btn" href="#tour">Take the tour</a>
         </div>
-      </div>
+      <p class="platforms">macOS · Windows · Linux</p>
     </div>
-    <dl class="facts"><div><dt>Price</dt><dd>Free</dd></div><div><dt>Systems</dt><dd>macOS, Windows, Linux</dd></div><div><dt>License</dt><dd>Open source, AGPL-3.0</dd></div><div><dt>Data</dt><dd>Local, with optional E2E-encrypted sync</dd></div></dl>
+    <div class="deck" hidden>
+      <div class="orbit" aria-hidden="true"></div>
+      <button class="study" type="button">
+        <span class="study-meta"><span>Astronomy</span><span class="count"></span></span>
+        <span class="planet" aria-hidden="true"></span>
+        <span class="prompt" aria-live="polite" aria-atomic="true"></span>
+        <span class="action"></span>
+      </button>
+    </div>
   </div>
-  <div class="w hero-shot"><img class="shot" src="../screenshots/home.webp" width="1280" height="800" alt="The BrainSpace home screen in dark mode with favorite Spaces, recently studied decks and sidebar navigation"></div>
+  <div class="w"><dl class="facts"><div><dt>Price</dt><dd>Free</dd></div><div><dt>Systems</dt><dd>macOS, Windows, Linux</dd></div><div><dt>License</dt><dd>Open source, AGPL-3.0</dd></div><div><dt>Data</dt><dd>Local, with optional E2E-encrypted sync</dd></div></dl></div>
 </section>
 
 <section id="tour" class="w tour">
   <h2 class="title">A look inside</h2>
   <p>This is BrainSpace in the middle of a semester.</p>
+  <div class="hero-shot"><img loading="lazy" class="shot" src="../screenshots/home.webp" width="1280" height="800" alt="The BrainSpace home screen in dark mode with favorite Spaces, recently studied decks and sidebar navigation"></div>
   <div class="split feature">
     <div><p class="kicker">Spaces &amp; dashboards</p><h3>Still digging, or already finding?</h3><p>Exam dates on a scrap of paper, lecture slides buried in Downloads, notes somewhere else? Turn any subject folder into a Space – bringing decks, Markdown notes, PDFs, to-do lists, and statistics together in modular groups right next to today’s cards.</p></div>
     <img class="shot" src="../screenshots/ideas.webp" width="1280" height="800" alt="The Semester 3 Space in dark mode with statistics, an exam prep to-do list and an exam plan note" loading="lazy">
