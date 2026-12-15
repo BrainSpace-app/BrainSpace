@@ -50,52 +50,77 @@
   if (deck) {
     const german = root.lang === 'de'
     const cards = german ? [
-      ['saturn', 'Welcher Planet hat die auffälligsten Ringe?', 'Saturn', 'Seine Ringe bestehen vor allem aus Eis.'],
+      ['saturn', 'Woraus bestehen die Ringe des Saturn hauptsächlich?', 'Aus Wassereis', 'Die Eisstücke reichen von winzigen Körnern bis zu großen Brocken.'],
       ['mars', 'Warum ist der Mars rot?', 'Eisenoxid', 'Rost im feinen Staub färbt die Oberfläche rot.'],
-      ['neptune', 'Welcher Planet ist am weitesten von der Sonne entfernt?', 'Neptun', 'Ein Umlauf um die Sonne dauert dort etwa 165 Erdenjahre.']
+      ['neptune', 'Wie lange dauert ein Jahr auf dem Neptun?', 'Etwa 165 Erdenjahre', 'So lange braucht Neptun für einen Umlauf um die Sonne.']
     ] : [
-      ['saturn', 'Which planet has the most prominent rings?', 'Saturn', 'Its rings are made mostly of ice.'],
+      ['saturn', 'What are Saturn’s rings mostly made of?', 'Water ice', 'The pieces range from tiny grains to huge chunks.'],
       ['mars', 'What gives Mars its red color?', 'Iron oxide', 'Rust in the fine surface dust gives Mars its color.'],
-      ['neptune', 'Which planet is farthest from the Sun?', 'Neptune', 'One orbit takes about 165 Earth years.']
+      ['neptune', 'How long is a year on Neptune?', 'About 165 Earth years', 'That’s how long Neptune takes to orbit the Sun.']
     ]
     const study = deck.querySelector('.study')
     const prompt = study.querySelector('.prompt')
     const action = study.querySelector('.action')
-    let index = 0
-    let revealed = false
-    function showCard() {
-      const [planet, question, answer, detail] = cards[index]
+    const again = study.querySelector('.again')
+    const count = study.querySelector('.count')
+    let queue = [...cards]
+
+    function showQuestion() {
+      const [planet, question] = queue[0]
       study.dataset.planet = planet
-      study.querySelector('.count').textContent = `0${index + 1} / 0${cards.length}`
-      prompt.textContent = revealed ? answer : question
-      if (revealed) {
+      count.textContent = german ? `${queue.length} offen` : `${queue.length} left`
+      prompt.textContent = question
+      action.textContent = german ? 'Antwort zeigen' : 'Show answer'
+      again.hidden = true
+      study.classList.remove('answered', 'complete')
+    }
+
+    function rate(repeat) {
+      const current = queue.shift()
+      if (repeat) queue.push(current)
+      if (queue.length) {
+        showQuestion()
+      } else {
+        study.classList.add('complete')
+        count.textContent = `${cards.length} / ${cards.length}`
+        prompt.textContent = german ? 'Alle Karten geschafft!' : 'Deck complete!'
+        again.hidden = true
+        action.textContent = german ? 'Von vorne' : 'Start over'
+      }
+      action.focus({ preventScroll: true })
+    }
+
+    again.addEventListener('click', () => rate(true))
+    action.addEventListener('click', () => {
+      if (!queue.length) {
+        queue = [...cards]
+        showQuestion()
+      } else if (!again.hidden) {
+        rate(false)
+      } else {
+        const [, , answer, detail] = queue[0]
         const explanation = document.createElement('small')
         explanation.textContent = detail
-        prompt.append(explanation)
+        prompt.replaceChildren(answer, explanation)
+        again.hidden = false
+        action.textContent = german ? 'Gewusst' : 'Got it'
+        study.classList.add('answered')
       }
-      action.textContent = revealed
-        ? (german ? 'Nächste Karte →' : 'Next card →')
-        : (german ? 'Antwort zeigen' : 'Show answer')
-      study.classList.toggle('answered', revealed)
-    }
-    study.addEventListener('click', () => {
-      if (revealed) index = (index + 1) % cards.length
-      revealed = !revealed
-      showCard()
     })
-    showCard()
+    showQuestion()
     deck.hidden = false
   }
 
+
   const tour = document.querySelector('.tour')
   if (tour) {
-    const panels = [...tour.querySelectorAll('.hero-shot, .feature')]
+    const panels = [...tour.querySelectorAll('.feature')]
     const controls = document.createElement('div')
     controls.className = 'tour-controls'
     const buttons = panels.map((panel, index) => {
       const button = document.createElement('button')
       button.type = 'button'
-      button.textContent = panel.querySelector('.kicker')?.textContent || (root.lang === 'de' ? 'Übersicht' : 'Overview')
+      button.textContent = panel.querySelector('strong').textContent
       button.addEventListener('click', () => selectPanel(index))
       controls.append(button)
       return button
@@ -124,19 +149,12 @@
     })
   }
 
-  markReveal(document.querySelectorAll('.tour > h2, .tour > p, .functions > h2, .yours > header, .cta > *, .stage-head, .stage-head + p'), 'fade', 60)
-  markReveal(document.querySelectorAll('.ai h2, .ai h2 + p, .ai .note'), 'fade', 70)
-  markReveal(document.querySelectorAll('.ticks li'), 'left', 75)
+  markReveal(document.querySelectorAll('.questions > h2, .cta > *, .stage-head, .stage-head + p'), 'fade', 60)
   markReveal(document.querySelectorAll('.about > div:first-child'), 'left')
   markReveal(document.querySelectorAll('.about > div + div'), 'right', 90)
-  markReveal(document.querySelectorAll('.yours > .shot'), 'zoom')
   document.querySelectorAll('.grid').forEach((grid) => {
     markReveal([...grid.children], 'fade', 55)
   })
-  document.querySelectorAll('.yours .small').forEach((row) => {
-    markReveal([...row.children], 'fade', 70)
-  })
-
   if (reducedMotion || !('IntersectionObserver' in window)) {
     revealTargets.forEach((el) => el.classList.add('is-visible'))
   } else {
@@ -188,20 +206,12 @@
     ripple.addEventListener('animationend', () => ripple.remove(), { once: true })
   })
 
-  // Cursor spotlight and tactile click pulse on grid cards
   document.querySelectorAll('.grid > div').forEach((card) => {
     card.addEventListener('pointermove', (event) => {
       const rect = card.getBoundingClientRect()
       card.style.setProperty('--mx', `${event.clientX - rect.left}px`)
       card.style.setProperty('--my', `${event.clientY - rect.top}px`)
     })
-    card.addEventListener('click', (event) => {
-      if (event.target.closest('a')) return
-      card.classList.remove('is-clicked')
-      void card.offsetWidth
-      card.classList.add('is-clicked')
-    })
-    card.addEventListener('animationend', () => card.classList.remove('is-clicked'))
   })
 
   // Roadmap legend pills scroll smoothly to their stage and highlight it
