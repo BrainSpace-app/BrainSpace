@@ -1,4 +1,4 @@
-/* global window, document, IntersectionObserver, requestAnimationFrame, matchMedia */
+/* global CSS, window, document, IntersectionObserver, requestAnimationFrame, matchMedia */
 (() => {
   const root = document.documentElement
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -9,6 +9,7 @@
   progressBar.setAttribute('aria-hidden', 'true')
   document.body.prepend(progressBar)
 
+  const nativeProgress = CSS.supports('animation-timeline: scroll(root block)')
   const header = document.querySelector('.topbar')
   const starLayers = [...document.querySelectorAll('.sky .stars')]
 
@@ -16,9 +17,11 @@
   function updateScroll() {
     ticking = false
     const scrollY = window.scrollY
-    const maxScroll = root.scrollHeight - window.innerHeight
-    const progress = maxScroll > 0 ? Math.min(1, Math.max(0, scrollY / maxScroll)) : 0
-    root.style.setProperty('--scroll-progress', progress.toFixed(4))
+    if (!nativeProgress) {
+      const maxScroll = root.scrollHeight - window.innerHeight
+      const progress = maxScroll > 0 ? Math.min(1, Math.max(0, scrollY / maxScroll)) : 0
+      progressBar.style.transform = `scaleX(${progress})`
+    }
 
     if (header) {
       header.classList.toggle('is-scrolled', scrollY > 18)

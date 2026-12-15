@@ -38,10 +38,20 @@ em { font-style: italic; color: var(--moon); text-shadow: 0 0 28px color-mix(in 
   z-index: 60;
   pointer-events: none;
   transform-origin: 0 50%;
-  transform: scaleX(var(--scroll-progress, 0));
+  transform: scaleX(0);
   background: linear-gradient(90deg, color-mix(in srgb, var(--moon) 40%, transparent), var(--moon) 70%, var(--moon-hover));
   box-shadow: 0 0 12px color-mix(in srgb, var(--moon) 60%, transparent);
   will-change: transform;
+}
+
+@supports (animation-timeline: scroll()) {
+  .scroll-progress {
+    animation: reading-progress linear both;
+    animation-timeline: scroll(root block);
+  }
+  @keyframes reading-progress {
+    to { transform: scaleX(1); }
+  }
 }
 
 /* screenshots */
@@ -293,10 +303,30 @@ em { font-style: italic; color: var(--moon); text-shadow: 0 0 28px color-mix(in 
 }
 .sky > .w { position: relative; }
 
+@media (prefers-reduced-motion: no-preference) {
+  .sky:first-of-type .stars::before {
+    content: '';
+    position: absolute;
+    top: 24px;
+    right: 4%;
+    width: clamp(72px, 12vw, 160px);
+    height: 2px;
+    border-radius: 100%;
+    background: linear-gradient(90deg, var(--cream), var(--moon), transparent);
+    opacity: 0;
+    animation: shooting-star 1.15s ease-out 0.35s;
+  }
+  @keyframes shooting-star {
+    from { transform: rotate(-24deg) translateX(100%) scaleX(0.2); }
+    25% { opacity: 0.9; }
+    55% { transform: rotate(-24deg) translateX(-45%) scaleX(1); }
+    to { transform: rotate(-24deg) translateX(-120%) scaleX(0.1); opacity: 0; }
+  }
+}
+
 /* hero entrance choreography */
 @keyframes hero-rise {
-  from { opacity: 0; transform: translateY(24px); filter: blur(4px); }
-  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+  from { opacity: 0; transform: translateY(18px); }
 }
 .hero { padding-top: 96px; padding-bottom: 64px; }
 .hero > p:first-child {
@@ -364,7 +394,10 @@ em { font-style: italic; color: var(--moon); text-shadow: 0 0 28px color-mix(in 
 .facts dd { color: var(--cream); }
 .hero-shot {
   padding-bottom: 104px;
-  animation: hero-rise 0.95s var(--ease-out) 0.42s both;
+  animation: preview-in 0.85s var(--ease-out) 0.2s backwards;
+}
+@keyframes preview-in {
+  from { opacity: 0; transform: perspective(1200px) translateY(32px) rotateX(5deg) scale(0.96); }
 }
 .hero-shot .shot { border-radius: 14px; }
 
@@ -372,19 +405,16 @@ em { font-style: italic; color: var(--moon); text-shadow: 0 0 28px color-mix(in 
 html.js [data-reveal] {
   opacity: 0;
   transform: translateY(28px);
-  filter: blur(3px);
-  transition: opacity 0.78s var(--ease-out), transform 0.88s var(--ease-out), filter 0.78s var(--ease-out);
+  transition: opacity 0.45s var(--ease-out), transform 0.6s var(--ease-out);
   transition-delay: var(--delay, 0ms);
-  will-change: opacity, transform;
 }
 html.js [data-reveal="left"] { transform: translateX(-28px); }
 html.js [data-reveal="right"] { transform: translateX(28px); }
 html.js [data-reveal="zoom"] { transform: translateY(28px) scale(0.95); }
-html.js [data-reveal="fade"] { transform: translateY(14px); filter: none; }
+html.js [data-reveal="fade"] { transform: translateY(14px); }
 html.js [data-reveal].is-visible {
   opacity: 1;
   transform: none;
-  filter: none;
 }
 
 /* sections */
@@ -722,7 +752,9 @@ html.js [data-reveal].is-visible {
   html { scroll-behavior: auto; }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
+    transition-delay: 0s !important;
     transition-duration: 0.01ms !important;
   }
   html.js [data-reveal] {
