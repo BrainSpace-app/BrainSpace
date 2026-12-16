@@ -75,3 +75,13 @@
   .dialog { overflow-y: auto; }
   .tiles { flex-shrink: 0; }
 }
+
+.selection {
+  display: flex;
+  gap: .4rem;
+  padding: .2rem 1.6rem .8rem;
+  overflow-x: auto;
+  flex: none;
+}
+.selection button { max-width: 16rem; background: var(--accent-soft); color: var(--accent); }
+.selection span { overflow: hidden; text-overflow: ellipsis; }

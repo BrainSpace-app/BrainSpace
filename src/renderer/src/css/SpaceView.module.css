@@ -695,3 +695,26 @@
   .editGroup .module :global(.drop-before)::before { inset: -.65rem 0 auto; width: auto; height: .25rem; }
   .editGroup .module :global(.drop-after)::before { inset: auto 0 -.65rem; width: auto; height: .25rem; }
 }
+
+.starter {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: .55rem;
+  padding: clamp(1.5rem, 4vw, 3rem) 1rem;
+  border: 1px dashed var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+
+.starter h2, .starter p { margin: 0; }
+.starter h2 { font-size: 1.35rem; }
+.starter p { color: var(--muted); font-size: .9rem; }
+.starter div {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+  margin-top: .75rem;
+}
+.starter button { border-radius: 2rem; }

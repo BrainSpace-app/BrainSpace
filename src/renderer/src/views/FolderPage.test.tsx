@@ -902,8 +902,10 @@ it('keeps widget selections across search and categories and adds them in one un
   await settle()
   const widget = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith(label))
   act(() => button('Insights').click())
+  act(() => widget('Progress')!.click())
   act(() => widget('Statistics')!.click())
   act(() => button('Notes & files').click())
+  act(() => button('Deselect Progress').click())
   const search = document.querySelector<HTMLInputElement>('[aria-label="Search widgets"]')!
   act(() => {
     Reflect.set(Object.getPrototypeOf(search) as object, 'value', 'to-do', search)
@@ -914,10 +916,35 @@ it('keeps widget selections across search and categories and adds them in one un
   expect(space.get()?.groups[0].modules).toHaveLength(0)
   act(() => button('Add 2 widgets').click())
   await settle()
-  expect(space.get()?.groups[0].modules.map((m) => m.kind)).toEqual(expect.arrayContaining(['todo', 'stats']))
+  expect(space.get()?.groups[0].modules.map((m) => m.kind)).toEqual(['stats', 'todo'])
   act(() => button('Undo').click())
   await settle()
   expect(space.get()?.groups[0].modules).toHaveLength(0)
+})
+
+it('lets a new space take its first deck without editing the layout', async () => {
+  const moveDeckToFolder = vi.fn().mockResolvedValue(undefined)
+  Object.assign(window.api, {
+    noteTree: () => Promise.resolve([{ kind: 'folder', name: 'Spanish', path: 'Spanish', children: [] }]),
+    noteFiles: () => Promise.resolve([]),
+    createDeck: () => Promise.resolve({ id: 8 }),
+    moveDeckToFolder
+  })
+  const space = await withSpace({ color: 'plain', pattern: 'none', groups: [
+    { id: 'g', title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }
+  ] }, [])
+  expect(host.textContent).not.toContain('Add widget')
+  act(() => button('New deck').click())
+  await settle()
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Name of the new deck"]')!
+  act(() => {
+    Reflect.set(Object.getPrototypeOf(input) as object, 'value', 'Tenses', input)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  act(() => input.form!.requestSubmit())
+  await settle()
+  expect(moveDeckToFolder).toHaveBeenCalledWith(8, 'Spanish')
+  expect(space.get()?.groups[0].modules[1]).toMatchObject({ kind: 'deck', deckId: 8 })
 })
 
 it('only offers Add widget while editing the layout', async () => {

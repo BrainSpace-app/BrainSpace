@@ -761,7 +761,8 @@ export function SpaceView({
       (made) => (made ? `Made the ${kind} “${name.trim()}”` : null),
       async (also) => {
         try {
-          await makeThing(kind, name.trim(), inFolder, also)
+          const made = await makeThing(kind, name.trim(), inFolder, also)
+          if (inFolder === folder) add(made)
           setCreating(null)
           return true
         } catch (e) {
@@ -1474,7 +1475,7 @@ export function SpaceView({
         const started = list.reduce((n, d) => n + d.total - d.progress.new, 0)
         return m.kind === 'study' ? (
           <Button disabled={due === 0} onClick={() => onStudyAll(list.map((d) => d.id))} title={`Study the cards due in the decks of ${group.title || 'this group'}`}>
-            <GraduationCap /> Study{due > 0 ? ` (${due})` : ''}
+            <GraduationCap /> {due ? `Study (${due})` : list.length ? 'Nothing due' : 'No decks in this group'}
           </Button>
         ) : (
           <Button variant="outline" disabled={started === 0} onClick={() => setForgetting({ decks: list, what: group.title || 'this group' })} title={`Make all cards of the decks of ${group.title || 'this group'} new again`}>
@@ -1502,6 +1503,23 @@ export function SpaceView({
     }
   }
 
+  const empty = !editing && !nodes.length && read?.length === 0 && groups.every((g) => g.modules.every((m) => m.kind === 'stats'))
+  const starter = empty && (
+    <section className={styles.starter}>
+      <h2>Add your first study material</h2>
+      <p>Drop files here or choose what to add.</p>
+      <div>
+        <Button onClick={(event) => {
+          const box = event.currentTarget.getBoundingClientRect()
+          setCreatingState({ folder, kind: 'deck', name: '', x: box.left, y: box.bottom })
+        }}>
+          <Layers /> New deck
+        </Button>
+        <Button variant="outline" onClick={() => void newNote()}><FileText /> New note</Button>
+        <Button variant="outline" onClick={() => void addFiles()}><Paperclip /> Add files</Button>
+      </div>
+    </section>
+  )
   const toolbar = (
     <div className={editing ? styles.editToolbar : styles.toolbar}>
       {editing && <Button size="sm" variant="outline" onClick={() => openAdd()}><LayoutGrid /> Add widget</Button>}
@@ -1613,9 +1631,11 @@ export function SpaceView({
           </div>
         </div>
         <div className={styles.actions} role="toolbar" aria-label={`Space of ${name}`}>
-          <Button disabled={due === 0} onClick={() => onStudyAll(allDecks.map((d) => d.id))} title="Study the cards due in all decks of this space">
-            <Play /> Study {plural(due, 'card')}
-          </Button>
+          {allDecks.length > 0 && (
+            <Button disabled={!due} onClick={() => onStudyAll(allDecks.map((d) => d.id))}>
+              {due ? <><Play /> Study {plural(due, 'card')}</> : <><Check /> All caught up</>}
+            </Button>
+          )}
           {allDecks.length > 0 && (
             <Button variant="outline" onClick={onLimits}>
               <SlidersHorizontal /> Daily limits
@@ -1623,10 +1643,11 @@ export function SpaceView({
           )}
         </div>
       </header>
-      {(editing || groups.length === 0) && toolbar}
-      {groups.length === 0 && <p className={styles.empty}>Choose {editing ? '“Add widget”' : '“Edit layout”'} to get started.</p>}
+      {(empty || editing || groups.length === 0) && toolbar}
+      {starter}
+      {!empty && groups.every((g) => !g.modules.some(present)) && <p className={styles.empty}>Choose {editing ? '“Add widget”' : '“Edit layout”'} to get started.</p>}
 
-      {groups.map((group, index) => {
+      {!empty && groups.map((group, index) => {
         const stored = group.id !== UNSORTED
         const modules = group.modules.filter(present)
         const list = stored && !editing && index > 0 && modules.length > 0 && (

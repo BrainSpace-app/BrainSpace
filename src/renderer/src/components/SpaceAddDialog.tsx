@@ -95,10 +95,16 @@ export function SpaceAddDialog({
   const [name, setName] = useState('')
   const elements = [...BUILT_IN.modules, ...fromSpace, ...plugins, ...BUILT_IN.material]
   const current = groups.flatMap((g) => g.modules)
-  const widgets = elements.flatMap(({ key, add }) => selected.includes(key) && typeof add !== 'string' ? [add] : [])
+  const selection = selected.flatMap((key) => {
+    const element = elements.find((item) => item.key === key)
+    if (!element || typeof element.add === 'string') return []
+    return [{ key, title: element.title, add: element.add }]
+  })
+  const toggle = (key: string) => setSelected((keys) => keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key])
+  const search = query.trim().toLowerCase()
   const visible = elements.filter((element) =>
     (category === 'All widgets' || categoryOf(element) === category) &&
-    `${element.title} ${element.description}`.toLowerCase().includes(query.trim().toLowerCase())
+    `${element.title} ${element.description}`.toLowerCase().includes(search)
   )
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
@@ -148,6 +154,15 @@ export function SpaceAddDialog({
                 ))}
               </nav>
             </div>
+            {selection.length > 0 && (
+              <div role="group" aria-label="Selected widgets" className={styles.selection}>
+                {selection.map(({ key, title }) => (
+                  <Button key={key} variant="outline" size="xs" aria-label={`Deselect ${title}`} onClick={() => toggle(key)}>
+                    <span>{title}</span> <X />
+                  </Button>
+                ))}
+              </div>
+            )}
             <div className={styles.tiles}>
               {!visible.length && <p className="muted">No matching widgets.</p>}
               {visible.map((element) => {
@@ -163,13 +178,13 @@ export function SpaceAddDialog({
                     variant="outline"
                     className={styles.tile}
                     aria-pressed={create ? undefined : chosen}
-                    disabled={create && widgets.length > 0}
+                    disabled={create && selection.length > 0}
                     onClick={() => {
                       if (add === 'folder' || add === 'deck') {
                         setNaming(add)
                         setName('')
                       } else if (typeof add === 'string') onCreate(add, '')
-                      else setSelected(chosen ? selected.filter((item) => item !== key) : [...selected, key])
+                      else toggle(key)
                     }}
                   >
                     <span className={styles.icon}><element.icon /></span>
@@ -178,17 +193,19 @@ export function SpaceAddDialog({
                       <small>{categoryOf(element)}</small>
                     </span>
                     <span className={styles.pill}>
-                      {chosen ? <><Check /> Selected</> : existing ? 'On dashboard' : <><Plus /> {create ? 'Create' : 'Add'}</>}
+                      {chosen ? <><Check /> Selected</> : <><Plus /> {existing ? 'Add another' : create ? 'Create' : 'Add'}</>}
                     </span>
-                    <span className={styles.description}>{element.description}</span>
+                    <span className={styles.description}>
+                      {create && selection.length ? 'Add or deselect the selected widgets first.' : element.description}
+                    </span>
                   </Button>
                 )
               })}
             </div>
             <footer className={styles.footer}>
-              <span className="muted small" aria-live="polite">{plural(widgets.length, 'widget')} selected · {current.length + widgets.length} total on dashboard</span>
+              <span className="muted small" aria-live="polite">{plural(selection.length, 'widget')} selected</span>
               <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
-              <Button disabled={!widgets.length} onClick={() => onAdd(widgets)}><Plus /> Add {widgets.length ? plural(widgets.length, 'widget') : 'widgets'}</Button>
+              <Button disabled={!selection.length} onClick={() => onAdd(selection.map((item) => item.add))}><Plus /> Add {selection.length ? plural(selection.length, 'widget') : 'widgets'}</Button>
             </footer>
           </>
         )}
