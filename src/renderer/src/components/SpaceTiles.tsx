@@ -1,8 +1,9 @@
 import { ArrowRight, Star } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { contentTree, countContent, findFolderNode, folderStats } from '../../../shared/folders'
-import { noteName, type NoteEntry } from '../../../shared/notes'
+import { contentTree, countContent, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
+import { isAttachmentPath } from '../dragItem'
+import { noteName } from '../../../shared/notes'
 import { onNotesChanged } from '../noteSession'
 import { plural } from '../util'
 import styles from '../css/SpaceTiles.module.css'
@@ -12,15 +13,27 @@ import { Button } from './shadcn/button'
 import { Card, CardFooter, CardHeader, CardTitle } from './shadcn/card'
 import { SpaceIcon } from './SpaceIcon'
 
-/** The notes folder's tree, read again when notes change. */
-export function useNoteTree(): NoteEntry[] | null {
-  const [notes, setNotes] = useState<NoteEntry[] | null>(null)
-  const reload = useCallback(() => void window.api.noteTree().then(setNotes, () => setNotes([])), [])
+function useSpaceContents(decks: DeckInfo[]) {
+  const [contents, setContents] = useState<ContentNode[] | null>(null)
   useEffect(() => {
-    reload()
-    return onNotesChanged(reload)
-  }, [reload])
-  return notes
+    let request = 0
+    const reload = async () => {
+      const current = ++request
+      const [notes, pdfs, files] = await Promise.all([
+        window.api.noteTree().catch(() => []),
+        window.api.pdfList('').catch(() => []),
+        window.api.noteFiles('').catch(() => [])
+      ])
+      if (current === request) setContents(contentTree(decks, notes, pdfs, files.filter((file) => !isAttachmentPath(file.path))))
+    }
+    void reload()
+    const off = onNotesChanged(() => void reload())
+    return () => {
+      request++
+      off()
+    }
+  }, [decks])
+  return contents
 }
 
 /** Spaces as tiles: name, what is in them, today's counts, and a star to keep one among the favorites. */
@@ -40,12 +53,11 @@ export function SpaceTiles({
   onFavorite: (path: string, favorite: boolean) => void
 }) {
   const rooms = useFolderRooms()
-  const notes = useNoteTree()
-  const tree = notes ? contentTree(decks, notes) : []
+  const tree = useSpaceContents(decks)
   return (
     <div className={styles.tiles}>
       {paths.map((path) => {
-        const folder = findFolderNode(tree, path)
+        const folder = findFolderNode(tree ?? [], path)
         const counts = folder ? countContent(folder.children) : null
         const queues = folder && folderStats(folder.children, rooms).counts
         const due = queues && queues.new + queues.learning + queues.review
@@ -80,7 +92,7 @@ export function SpaceTiles({
                 <Star />
               </Button>
             </CardHeader>
-            <p>{summary || (notes ? 'Empty' : 'Loading…')}</p>
+            <p>{summary || (tree ? 'Empty' : 'Loading…')}</p>
             <CardFooter className={styles.footer}>
               {due !== undefined && (
                 <span className={due ? styles.due : styles.clear}>{due ? `${due} due` : 'All caught up'}</span>

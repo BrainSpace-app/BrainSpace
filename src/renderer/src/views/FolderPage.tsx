@@ -12,7 +12,6 @@ import { FolderLimitsDialog } from '../components/FolderLimitsDialog'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { useFolderRooms } from '../folderRooms'
 import { SpaceView } from '../components/SpaceView'
-import { NamedIcon } from '../components/SpaceIcon'
 import { Button } from '../components/shadcn/button'
 import { generateSpace, type Space, type SpaceDefaults } from '../../../shared/spaces'
 import { DEFAULT_UNDO_SHORTCUT } from '../../../shared/shortcuts'
@@ -176,45 +175,45 @@ export function FolderPage({
   const due = dueIn(cappedCounts(below, rooms))
   return (
     <div className="page wide">
-      <header className="dash-header">
-        <div className="dash-title">
-          <h1>
-            {showSpace ? <NamedIcon name={space.icon} size={28} /> : <Folder size={28} />} {name}
-          </h1>
-          <p className={`muted ${styles.summary}`}>{summary.length ? summary.join(' · ') : 'Empty'}</p>
-        </div>
-        <div className="row-actions">
-          {counts.decks > 0 && (
-            <Button variant="outline" onClick={() => setEditingLimits(true)} title="How many new cards and reviews all the decks in here may have each day">
-              <SlidersHorizontal /> Daily limits
-            </Button>
-          )}
-          {!showSpace && due > 0 && (
-            <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
-              <GraduationCapIcon size={18} /> Study ({due})
-            </Button>
-          )}
-          {!showSpace && (
-            <>
-              <Button variant="outline" onClick={importHere} title="Import a deck file, a space file (.bsspace) or an Anki package into this folder">
-                <Import /> Import
+      {(!showSpace || !spaceDefaults) && (
+        <header className="dash-header">
+          <div className="dash-title">
+            <h1>
+              <Folder size={28} /> {name}
+            </h1>
+            <p className={`muted ${styles.summary}`}>{summary.length ? summary.join(' · ') : 'Empty'}</p>
+          </div>
+          <div className="row-actions">
+            {counts.decks > 0 && (
+              <Button variant="outline" onClick={() => setEditingLimits(true)} title="How many new cards and reviews all the decks in here may have each day">
+                <SlidersHorizontal /> Daily limits
               </Button>
-              <Button variant="outline" onClick={exportHere} title="Save this folder, with its decks, notes and files, as a .bsspace file">
-                <Upload /> Export
+            )}
+            {due > 0 && (
+              <Button onClick={() => onStudyAll(below.map((d) => d.id))} title="Study the due and new cards of all decks in this folder together">
+                <GraduationCapIcon size={18} /> Study ({due})
               </Button>
-            </>
-          )}
-          {!showSpace && spaceDefaults && (
-            <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
-              <Sparkles /> Make it a space
+            )}
+            <Button variant="outline" onClick={importHere} title="Import a deck file, a space file (.bsspace) or an Anki package into this folder">
+              <Import /> Import
             </Button>
-          )}
-        </div>
-      </header>
+            <Button variant="outline" onClick={exportHere} title="Save this folder, with its decks, notes and files, as a .bsspace file">
+              <Upload /> Export
+            </Button>
+            {spaceDefaults && (
+              <Button onClick={() => onSpace(generateSpace(folder.children, spaceDefaults))} title="Make this folder a space: a page that collects and sorts its learning material">
+                <Sparkles /> Make it a space
+              </Button>
+            )}
+          </div>
+        </header>
+      )}
       {editingLimits && <FolderLimitsDialog path={path} name={name} notify={notify} onClose={() => setEditingLimits(false)} onSaved={loadLimits} />}
       {showSpace && spaceDefaults && (
         <SpaceView
           folder={path}
+          summary={summary.join(' · ') || 'Empty'}
+          onLimits={() => setEditingLimits(true)}
           name={name}
           nodes={folder.children}
           decks={decks}

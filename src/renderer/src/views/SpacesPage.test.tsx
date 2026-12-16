@@ -18,7 +18,11 @@ let host: HTMLElement
 
 beforeEach(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  ;(window as unknown as { api: object }).api = { noteTree: () => Promise.resolve(notes) }
+  ;(window as unknown as { api: object }).api = {
+    noteTree: () => Promise.resolve(notes),
+    pdfList: () => Promise.resolve([{ path: 'Art/Guide.pdf', name: 'Guide.pdf' }]),
+    noteFiles: () => Promise.resolve([{ path: 'Art/Text.txt', name: 'Text.txt' }, { path: 'Art/attachments/photo.png', name: 'photo.png' }])
+  }
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -39,7 +43,7 @@ it('lists the spaces with the favorites first, opens one and stars one', async (
   })
   const links = [...host.querySelectorAll<HTMLButtonElement>('[aria-label^="Open space "]')]
   expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Open space Spanish', 'Open space Art'])
-  expect(host.textContent).toContain('1 note')
+  expect(host.textContent).toContain('1 note · 1 PDF · 1 file')
   act(() => links[0].click())
   expect(onOpen).toHaveBeenCalledWith('Spanish')
   act(() => host.querySelector<HTMLButtonElement>('[aria-label="Add Art to the favorites"]')!.click())

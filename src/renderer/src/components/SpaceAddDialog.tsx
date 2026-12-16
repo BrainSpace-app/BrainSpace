@@ -1,6 +1,7 @@
-import { BarChart3, Bookmark, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hash, Image, Layers, ListTodo, Paperclip, Puzzle, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { BarChart3, Bookmark, CalendarDays, FileText, Folder, GraduationCap, Gauge, Hash, Image, Layers, ListTodo, Paperclip, Check, LayoutGrid, Plus, Search, RotateCcw, Type, X, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
 import type { SpaceGroup, SpaceModuleKind } from '../../../shared/spaces'
+import { plural } from '../util'
 import styles from '../css/SpaceAddDialog.module.css'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
@@ -17,15 +18,6 @@ export interface SpaceElement {
   add: SpaceModuleKind | 'note' | 'files' | 'folder' | 'deck'
 }
 
-const CATEGORIES = [
-  { id: 'material', label: 'Learning material', icon: Paperclip },
-  { id: 'folder', label: 'From this space', icon: Folder },
-  { id: 'modules', label: 'Modules', icon: Layers },
-  { id: 'plugins', label: 'Plug-ins', icon: Puzzle }
-] as const
-type Category = (typeof CATEGORIES)[number]['id']
-
-/** The modules every space can have, by category. */
 export const BUILT_IN: Record<'material' | 'modules', SpaceElement[]> = {
   material: [
     { key: 'files', icon: Paperclip, title: 'Slides and files', description: 'Lecture slides, PDFs, sheets: copied into the space’s folder.', add: 'files' },
@@ -48,128 +40,158 @@ export const BUILT_IN: Record<'material' | 'modules', SpaceElement[]> = {
   ]
 }
 
-/**
- * The overlay for adding to a space, like the settings: categories on the left, the elements as tiles on the right,
- * and the group they go into on top.
- */
+const categories = ['All widgets', 'Study & cards', 'Notes & files', 'Insights', 'From this space', 'Plug-ins'] as const
+type Category = (typeof categories)[number]
+
+function categoryOf(element: SpaceElement): Category {
+  const { add } = element
+  if (typeof add === 'string') return add === 'deck' ? 'Study & cards' : 'Notes & files'
+  switch (add.kind) {
+    case 'study':
+    case 'forget':
+    case 'bookmarks':
+      return 'Study & cards'
+    case 'text':
+    case 'image':
+    case 'todo':
+      return 'Notes & files'
+    case 'plugin':
+      return 'Plug-ins'
+    case 'deck':
+    case 'folder':
+    case 'note':
+    case 'file':
+      return 'From this space'
+    default:
+      return 'Insights'
+  }
+}
+
 export function SpaceAddDialog({
-  open,
+  spaceName,
   groups,
   group,
   fromSpace,
   plugins,
   onGroup,
+  onCreate,
   onAdd,
   onClose
 }: {
-  open: boolean
+  spaceName: string
   groups: SpaceGroup[]
-  /** The group new elements go into. */
   group: string
-  /** The decks, folders, notes and files of the space that are in no group yet. */
   fromSpace: SpaceElement[]
   plugins: SpaceElement[]
   onGroup: (group: string) => void
-  /** `name`: what a new folder or deck is called. */
-  onAdd: (element: SpaceElement, name?: string) => void
+  onCreate: (kind: 'note' | 'files' | 'folder' | 'deck', name: string) => void
+  onAdd: (widgets: SpaceModuleKind[]) => void
   onClose: () => void
 }) {
-  const [category, setCategory] = useState<Category>('material')
-  /** A folder or deck being named before it is made. */
-  const [naming, setNaming] = useState<SpaceElement | null>(null)
+  const [category, setCategory] = useState<Category>('All widgets')
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
+  const [naming, setNaming] = useState<'deck' | 'folder' | null>(null)
   const [name, setName] = useState('')
-  const elements: Record<Category, SpaceElement[]> = { ...BUILT_IN, folder: fromSpace, plugins }
-  const empty: Record<Category, ReactNode> = {
-    material: null,
-    modules: null,
-    folder: 'Everything in this space’s folder is in a group already.',
-    plugins: 'No plug-in adds blocks. Plug-ins are managed in Settings › Plug-ins.'
-  }
+  const elements = [...BUILT_IN.modules, ...fromSpace, ...plugins, ...BUILT_IN.material]
+  const current = groups.flatMap((g) => g.modules)
+  const widgets = elements.flatMap(({ key, add }) => selected.includes(key) && typeof add !== 'string' ? [add] : [])
+  const visible = elements.filter((element) =>
+    (category === 'All widgets' || categoryOf(element) === category) &&
+    `${element.title} ${element.description}`.toLowerCase().includes(query.trim().toLowerCase())
+  )
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent className={styles.dialog}>
         <header className={styles.header}>
+          <span className={styles.icon}><LayoutGrid /></span>
           <div>
-            <DialogTitle className={styles.title}>Add to the space</DialogTitle>
-            <DialogDescription className="muted small">Choose what to add. It goes into the group below; drag it elsewhere in the edit mode.</DialogDescription>
+            <DialogTitle className={styles.title}>Add widget to {spaceName}</DialogTitle>
+            <DialogDescription className="muted small">Choose cards, statistics or learning materials for your space.</DialogDescription>
           </div>
           <DialogClose asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Close">
-              <X />
-            </Button>
+            <Button variant="outline" size="icon-sm" aria-label="Close"><X /></Button>
           </DialogClose>
         </header>
-        <div className={styles.layout}>
-          <nav className={styles.nav} aria-label="Kinds">
-            {CATEGORIES.map(({ id, label, icon: Icon }) => (
-              <Button key={id} variant="ghost" className={category === id ? styles.active : styles.navItem} aria-pressed={category === id} onClick={() => setCategory(id)}>
-                <Icon /> {label}
-                {elements[id].length > 0 && id !== 'material' && id !== 'modules' && <span className={styles.count}>{elements[id].length}</span>}
-              </Button>
-            ))}
-          </nav>
-          <div className={styles.body}>
-            {groups.length > 0 && (
-              <label className={styles.target}>
-                <span className="muted small">Add to the group</span>
+        {naming ? (
+          <form
+            className={styles.controls}
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (name.trim()) onCreate(naming, name.trim())
+            }}
+          >
+            <Input autoFocus value={name} placeholder={`Name of the ${naming}`} aria-label={`New ${naming}`} onChange={(e) => setName(e.target.value)} />
+            <Button type="submit" disabled={!name.trim()}>Create</Button>
+            <Button type="button" variant="ghost" onClick={() => setNaming(null)}>Cancel</Button>
+          </form>
+        ) : (
+          <>
+            <div className={styles.controls}>
+              <label className={styles.search}>
+                <Search size={16} />
+                <Input type="search" value={query} placeholder="Search widgets…" aria-label="Search widgets" onChange={(event) => setQuery(event.target.value)} />
+              </label>
+              {groups.length > 1 && (
                 <Select value={group} onValueChange={onGroup}>
-                  <SelectTrigger className={styles.select}>
-                    <SelectValue />
-                  </SelectTrigger>
+                  <SelectTrigger aria-label="Add to group" className={styles.select}><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {groups.map((g) => (
-                      <SelectItem key={g.id} value={g.id}>
-                        {g.title || 'Untitled group'}
-                      </SelectItem>
-                    ))}
+                    {groups.map((g) => <SelectItem key={g.id} value={g.id}>{g.title || 'Untitled group'}</SelectItem>)}
                   </SelectContent>
                 </Select>
-              </label>
-            )}
-            {naming && (
-              <form
-                className={styles.naming}
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (!name.trim()) return
-                  onAdd(naming, name.trim())
-                  setNaming(null)
-                }}
-              >
-                <Input autoFocus value={name} placeholder={naming.add === 'deck' ? 'Name of the deck' : 'Name of the folder'} aria-label={naming.title} onChange={(e) => setName(e.target.value)} />
-                <Button type="submit" disabled={!name.trim()}>
-                  Create
-                </Button>
-                <Button type="button" variant="ghost" onClick={() => setNaming(null)}>
-                  Cancel
-                </Button>
-              </form>
-            )}
-            {elements[category].length === 0 ? (
-              <p className="muted">{empty[category]}</p>
-            ) : (
-              <div className={styles.tiles}>
-                {elements[category].map((element) => (
-                  <Button
-                    key={element.key}
-                    variant="outline"
-                    className={styles.tile}
-                    onClick={() => {
-                      if (element.add === 'folder' || element.add === 'deck') {
-                        setNaming(element)
-                        setName('')
-                      } else onAdd(element)
-                    }}
-                  >
-                    <element.icon className={styles.tileIcon} />
-                    <span className={styles.tileTitle}>{element.title}</span>
-                    <span className={styles.tileText}>{element.description}</span>
+              )}
+              <nav className={styles.nav} aria-label="Categories">
+                {categories.map((label) => (label === 'All widgets' || elements.some((el) => categoryOf(el) === label)) && (
+                  <Button key={label} size="sm" variant={label === category ? 'default' : 'outline'} aria-pressed={label === category} onClick={() => setCategory(label)}>
+                    {label}
                   </Button>
                 ))}
-              </div>
-            )}
-          </div>
-        </div>
+              </nav>
+            </div>
+            <div className={styles.tiles}>
+              {!visible.length && <p className="muted">No matching widgets.</p>}
+              {visible.map((element) => {
+                const { key, add } = element
+                const chosen = selected.includes(key)
+                const create = typeof add === 'string'
+                const existing = !create && categoryOf(element) !== 'From this space' && current.some((m) =>
+                  m.kind === add.kind && (m.kind !== 'plugin' || (add.kind === 'plugin' && add.pluginId === m.pluginId && add.blockId === m.blockId))
+                )
+                return (
+                  <Button
+                    key={key}
+                    variant="outline"
+                    className={styles.tile}
+                    aria-pressed={create ? undefined : chosen}
+                    disabled={create && widgets.length > 0}
+                    onClick={() => {
+                      if (add === 'folder' || add === 'deck') {
+                        setNaming(add)
+                        setName('')
+                      } else if (typeof add === 'string') onCreate(add, '')
+                      else setSelected(chosen ? selected.filter((item) => item !== key) : [...selected, key])
+                    }}
+                  >
+                    <span className={styles.icon}><element.icon /></span>
+                    <span className={styles.label}>
+                      <strong>{element.title}</strong>
+                      <small>{categoryOf(element)}</small>
+                    </span>
+                    <span className={styles.pill}>
+                      {chosen ? <><Check /> Selected</> : existing ? 'On dashboard' : <><Plus /> {create ? 'Create' : 'Add'}</>}
+                    </span>
+                    <span className={styles.description}>{element.description}</span>
+                  </Button>
+                )
+              })}
+            </div>
+            <footer className={styles.footer}>
+              <span className="muted small" aria-live="polite">{plural(widgets.length, 'widget')} selected · {current.length + widgets.length} total on dashboard</span>
+              <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
+              <Button disabled={!widgets.length} onClick={() => onAdd(widgets)}><Plus /> Add {widgets.length ? plural(widgets.length, 'widget') : 'widgets'}</Button>
+            </footer>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   )

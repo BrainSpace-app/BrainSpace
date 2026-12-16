@@ -470,3 +470,41 @@
 .lifted {
   opacity: 0.4;
 }
+
+.hero, .identity, .actions, .heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+.hero { justify-content: space-between; gap: 1.2rem; }
+.hero h1, .hero p { margin: 0; overflow-wrap: anywhere; }
+.hero h1 { font-size: 2rem; letter-spacing: -0.035em; }
+.hero p { margin-top: 0.3rem; }
+.identity { gap: 1.1rem; }
+.badge {
+  display: grid;
+  place-items: center;
+  width: 3.75rem;
+  height: 3.75rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 1rem;
+}
+.hero button, .toolbar button, .count { border-radius: 2rem; }
+.actions button { height: 2.67rem; padding-inline: 1.2rem; }
+.actions > button:first-child svg { fill: currentColor; }
+.count {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+.toolbar { gap: 0.2rem; color: var(--muted); justify-content: flex-end; }
+.groupName { overflow-wrap: anywhere; }
+
+.module :global(.tile-title .small) {
+  min-height: 2.6em;
+  line-height: 1.3;
+}
+.module :global(.tile-head) { align-items: flex-start; }
