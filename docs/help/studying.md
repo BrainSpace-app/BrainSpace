@@ -39,8 +39,8 @@ this off in the [deck options](help:studying#deck-options).
   don't have to wait for it.
 
 If the next learning card is further away, you see **Waiting for the next card** with the time left.
-Stay on that screen and the card appears by itself when it is due. When everything is done, you see
-**All done for today**.
+Stay on that screen and the card appears by itself when it is due. When everything is done, a summary shows the cards you studied, the time it took, how many you
+remembered and how your answers were spread over Again, Hard, Good and Easy.
 
 A new study day starts at 4 in the morning, not at midnight. Cards due "tomorrow" become due then.
 
@@ -168,7 +168,7 @@ subfolders and spaces inside it, in the same way as the limits of a parent deck 
 - New cards you study also use up the reviews limit.
 - A folder inside another one can have its own limits too. They cut its own decks, and the outer ones cut all.
 - The limits apply only when you study the folder itself, or a group of a space. Studying one deck on its own, from
-  its page, or **All decks** follows only each deck's own options, so the folder's limit can be exceeded that way.
+  its page, or **Home** follows only each deck's own options, so the folder's limit can be exceeded that way.
 - A folder's day starts at 4 am, whatever hour a deck's own day starts at.
 
 The numbers on the folder's page, its Study buttons and in the sidebar are the ones studying the folder gives, with the limits

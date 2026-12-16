@@ -52,7 +52,7 @@ starred ones at the top of the sidebar and on the start page.
 ## Finding spaces
 
 The sidebar's search lists matching spaces under their own heading, before the folders. On macOS and Windows the
-**Spaces** menu in the menu bar lists them all: the favorites first, then the spaces at the top level, then one submenu
+**Spaces** menu in the menu bar lists them all: the starred spaces first, then the spaces at the top level, then one submenu
 for each folder that holds spaces, by the folders' paths.
 
 ## Undo
