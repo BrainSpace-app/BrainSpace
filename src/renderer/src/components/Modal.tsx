@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import styles from '../css/Modal.module.css'
 import { Alert, AlertDescription } from './shadcn/alert'
@@ -30,6 +30,7 @@ export function Modal({
   notice?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // with a modal opened from a modal, Escape closes only the top one
@@ -47,16 +48,27 @@ export function Modal({
       element?.removeEventListener('focusin', stopFocus)
     }
   }, [onClose])
+  // after the effect above, so the first focus inside the dialog does not reach the document either
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (!dialog.current?.contains(document.activeElement)) (focusables(dialog.current)[0] ?? dialog.current)?.focus()
+    return () => {
+      if (opener?.isConnected) opener.focus()
+    }
+  }, [])
 
   return createPortal(
     // React events bubble out of portals: keep keys (e.g. ⌘ + Enter) from reaching a form behind the modal
     <div
       ref={ref}
       className="backdrop"
-      onKeyDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        trapTab(e, dialog.current)
+      }}
       onMouseDown={(e) => e.target === e.currentTarget && !keepOpen && onClose()}
     >
-      <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-label={title}>
+      <div ref={dialog} className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <div className="modal-head">
           <h2>{title}</h2>
           {actions && <div className="modal-actions">{actions}</div>}
@@ -68,6 +80,28 @@ export function Modal({
     </div>,
     document.body
   )
+}
+
+const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
+
+function focusables(root: HTMLElement | null): HTMLElement[] {
+  return root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.closest('[hidden], [inert]')) : []
+}
+
+/** Keeps Tab and Shift+Tab inside the dialog, as a modal dialog must. */
+function trapTab(e: ReactKeyboardEvent, root: HTMLElement | null): void {
+  if (e.key !== 'Tab') return
+  const all = focusables(root)
+  if (all.length === 0) return
+  const first = all[0]
+  const last = all[all.length - 1]
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault()
+    last.focus()
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault()
+    first.focus()
+  }
 }
 
 /** A destructive button that asks for a second click. */

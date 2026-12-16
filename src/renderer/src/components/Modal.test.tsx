@@ -129,3 +129,26 @@ it('keeps its focus events from the document, where a dialog of the UI kit traps
   expect(atDocument).not.toHaveBeenCalled()
   document.removeEventListener('focusin', atDocument)
 })
+
+it('moves the focus into the dialog, keeps Tab inside it, and gives the focus back when it closes', () => {
+  const opener = document.createElement('button')
+  document.body.append(opener)
+  opener.focus()
+  act(() =>
+    root.render(
+      <Modal title="Rename" onClose={() => {}} footer={<button>Save</button>}>
+        <input aria-label="Name" />
+      </Modal>
+    )
+  )
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Name"]')!
+  const save = button('Save')
+  expect(document.activeElement).toBe(input)
+  save.focus()
+  act(() => {
+    save.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+  })
+  expect(document.activeElement).toBe(input)
+  act(() => root.render(<></>))
+  expect(document.activeElement).toBe(opener)
+})
