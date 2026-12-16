@@ -24,6 +24,8 @@
   --good: #15803d;
   --easy: #2563eb;
   --on-rating: #ffffff;
+  --press-shade: #00000038;
+  --gloss: #ffffff4d;
   --shadow: 0 1px 2px #1118270f, 0 4px 14px #11182712;
   --radius: 0.9333rem;
   --space-plain: var(--bg);

@@ -80,7 +80,7 @@ it('opens the card being studied in the editor from the Edit button or the E key
   const dialog = () => document.querySelector('[role="dialog"], .backdrop')
   expect(dialog()).toBeNull()
 
-  const edit = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Edit')!
+  const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit card"]')!
   act(() => edit.click())
   await settle()
   expect(dialog()?.textContent).toContain('Edit card')
@@ -111,8 +111,7 @@ it('bookmarks the card being studied from the button or the M key, and keeps the
   })
   act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
   await settle()
-  const bookmarkButton = () => [...host.querySelectorAll('button')].find((b) => /^Bookmark(ed)?$/.test(b.textContent?.trim() ?? ''))!
-  expect(bookmarkButton().textContent).toContain('Bookmark')
+  const bookmarkButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="Bookmark"]')!
   expect(bookmarkButton().getAttribute('aria-pressed')).toBe('false')
 
   act(() => {

@@ -506,8 +506,8 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .study-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.8rem; }
 .study-header .counts { margin-top: 0.6667rem; }
 .study-header .row-actions { justify-content: flex-end; }
-.progress { height: 0.4rem; background: var(--surface-2); border-radius: 66.6rem; overflow: hidden; }
-.progress > div { height: 100%; background: var(--accent); border-radius: 66.6rem; transition: width 0.3s ease; }
+.progress { height: 0.75rem; background: var(--surface-2); border-radius: 66.6rem; overflow: hidden; }
+.progress > div { height: 100%; background: var(--good); border-radius: 66.6rem; transition: width 0.45s cubic-bezier(0.16, 1, 0.3, 1); box-shadow: inset 0 0.2rem 0 var(--gloss); }
 .flashcard {
   background: var(--surface); border: 1px solid var(--border); border-radius: 1.3333rem;
   padding: 2rem 2.6667rem 2.5333rem; min-height: 17.3333rem; display: grid; align-content: center; gap: 0.9333rem; min-width: 0;
@@ -526,20 +526,20 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 }
 /* one line each: label, interval, key */
 .answer {
-  display: inline-flex; align-items: center; gap: 0.45rem; min-width: 7rem; justify-content: center;
-  padding: 0.4rem 0.8rem; font-size: 0.9rem; border: 0.1rem solid; background: var(--surface);
+  display: inline-flex; align-items: center; gap: 0.5rem; min-width: 8rem; min-height: 3.2rem; justify-content: center;
+  padding: 0.55rem 1rem 0.7rem; font-size: 1rem; border: 0; border-radius: 0.9rem; color: var(--on-rating);
+  box-shadow: inset 0 -0.2rem 0 var(--press-shade);
+  transition: transform 0.08s, box-shadow 0.08s, filter 0.12s;
 }
-.answer small { opacity: 0.75; font-variant-numeric: tabular-nums; font-size: 0.8rem; }
-.answer span { font-weight: 650; order: -1; }
-.answer kbd { margin: 0; font-size: 0.7rem; }
-.answer.r1 { color: var(--again); border-color: var(--again); }
-.answer.r2 { color: var(--hard); border-color: var(--hard); }
-.answer.r3 { color: var(--good); border-color: var(--good); }
-.answer.r4 { color: var(--easy); border-color: var(--easy); }
-.answer.r1:hover:not(:disabled) { background: color-mix(in srgb, var(--again) 14%, transparent); }
-.answer.r2:hover:not(:disabled) { background: color-mix(in srgb, var(--hard) 14%, transparent); }
-.answer.r3:hover:not(:disabled) { background: color-mix(in srgb, var(--good) 14%, transparent); }
-.answer.r4:hover:not(:disabled) { background: color-mix(in srgb, var(--easy) 14%, transparent); }
+.answer small { opacity: 0.85; font-variant-numeric: tabular-nums; font-size: 0.82rem; }
+.answer span { font-weight: 750; order: -1; }
+.answer kbd { margin: 0; font-size: 0.75rem; color: inherit; background: var(--press-shade); border-color: transparent; }
+.answer.r1 { background: var(--again); }
+.answer.r2 { background: var(--hard); }
+.answer.r3 { background: var(--good); }
+.answer.r4 { background: var(--easy); }
+.answer:hover:not(:disabled) { filter: brightness(1.06); }
+.answer:active:not(:disabled) { transform: translateY(0.15rem); box-shadow: none; }
 /* a narrow study page: the actions go under the counts, the four answers in two even rows */
 @container (max-width: 34rem) {
   .study-header { flex-direction: column; }

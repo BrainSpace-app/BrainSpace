@@ -1,6 +1,6 @@
 import { CardContent } from '../components/CardContent'
 import { CardEditor } from '../components/Cards'
-import { Bookmark, CheckIcon, ClockIcon } from 'lucide-react'
+import { Bookmark, BookmarkCheck, EyeOff, Pencil, Undo2 } from 'lucide-react'
 import { BookmarkMark } from '../components/Bookmark'
 import bookmarkStyles from '../css/Bookmarks.module.css'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
@@ -8,6 +8,9 @@ import type { CardRecord, DeckInfo, StudySession } from '../../../shared/api'
 import type { Rating } from '../../../shared/scheduler'
 import { CountChips } from '../components/CountChips'
 import { StudyTimer } from '../components/StudyTimer'
+import { SessionSummary } from '../components/SessionSummary'
+import { HintButton } from '../components/HintButton'
+import { Button } from '../components/shadcn/button'
 import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
@@ -19,7 +22,7 @@ import { usePluginProvides } from '../plugins/info'
 import { PluginQuestion, cardTypeOf } from '../plugins/PluginQuestion'
 import { useContributions } from '../plugins/registry'
 import { reportPartError } from '../plugins/report'
-import { errorMessage, formatIn, tellPlugins, type Notify } from '../util'
+import { errorMessage, tellPlugins, type Notify } from '../util'
 import { inActivePane } from '../splitView'
 import { noteName } from '../../../shared/notes'
 
@@ -80,6 +83,9 @@ export function Study({
   const busy = useRef(false)
   /** Answers given in this session, for the progress bar. */
   const answered = useRef(0)
+  /** The ratings given in this session, latest last, for the summary at the end. */
+  const ratings = useRef<Rating[]>([])
+  const startedAt = useRef(Date.now())
 
   // a list of decks is the same scope while it lists the same decks
   const scope = JSON.stringify(deckId)
@@ -223,6 +229,7 @@ export function Study({
         )
       done.current.push({ kind: 'answer' })
       answered.current++
+      ratings.current.push(rating)
     })
   }
   const undo = (): void => {
@@ -236,7 +243,10 @@ export function Study({
           // already undone from the toast: take back what came before
         }
       }
-      if (await window.api.undo()) answered.current = Math.max(answered.current - 1, 0)
+      if (await window.api.undo()) {
+        answered.current = Math.max(answered.current - 1, 0)
+        ratings.current.pop()
+      }
       else notify('Nothing to undo')
     })
   }
@@ -359,36 +369,41 @@ export function Study({
             </p>
           )}
         </div>
-        <div className="row-actions">
+        <div className="row-actions study-actions">
           <StudyTimer />
-          <button onClick={undo} title="Undo last answer (Z)">Undo</button>
+          <HintButton variant="ghost" size="icon" label="Undo last answer" hint="Undo last answer (Z)" onClick={undo}>
+            <Undo2 />
+          </HintButton>
           {item && (
-            <button onClick={suspend} title="Take this card out of studying (its progress is kept); Undo (Z) or the deck's card list brings it back">
-              Suspend
-            </button>
-          )}
-          {item && (
-            <button
-              onClick={toggleBookmark}
-              className={`with-icon ${item.bookmarked ? bookmarkStyles.on : ''}`}
+            <HintButton
+              variant="ghost"
+              size="icon"
+              label="Bookmark"
+              hint={item.bookmarked ? 'Remove the bookmark (M)' : 'Bookmark this card to find it again (M)'}
+              className={item.bookmarked ? bookmarkStyles.on : ''}
               aria-pressed={item.bookmarked}
-              title={item.bookmarked ? 'Remove the bookmark from this card (M)' : 'Bookmark this card to find it again (M)'}
+              onClick={toggleBookmark}
             >
-              <Bookmark /> {item.bookmarked ? 'Bookmarked' : 'Bookmark'}
-            </button>
+              {item.bookmarked ? <BookmarkCheck /> : <Bookmark />}
+            </HintButton>
           )}
           {item && (
-            <button onClick={edit} title="Edit this card (E)">
-              Edit
-            </button>
+            <HintButton variant="ghost" size="icon" label="Suspend card" hint="Take this card out of studying; Undo (Z) brings it back" onClick={suspend}>
+              <EyeOff />
+            </HintButton>
           )}
-          <button onClick={onDone} title="Stop studying and go back to the deck (Esc)">
+          {item && (
+            <HintButton variant="ghost" size="icon" label="Edit card" hint="Edit this card (E)" onClick={edit}>
+              <Pencil />
+            </HintButton>
+          )}
+          <Button variant="outline" onClick={onDone} title="Stop studying (Esc)">
             End
-          </button>
+          </Button>
         </div>
       </header>
 
-      <div className="progress" role="progressbar" aria-valuenow={Math.round(progress * 100)}>
+      <div className="progress" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
         <div style={{ width: `${progress * 100}%` }} />
       </div>
 
@@ -481,20 +496,13 @@ export function Study({
           )}
         </>
       ) : (
-        <div className="panel done">
-          <div className="done-icon">
-            {session.nextLearningAt ? <ClockIcon size={28} /> : <CheckIcon size={28} />}
-          </div>
-          <h2>{session.nextLearningAt ? 'Waiting for the next card' : 'All done for today'}</h2>
-          {session.nextLearningAt ? (
-            <p className="muted">Next card is due in {formatIn(session.nextLearningAt - Date.now())}.</p>
-          ) : (
-            <p className="muted">Nothing left to study in this deck. Come back tomorrow.</p>
-          )}
-          <button className="primary" onClick={onDone}>
-            Back to deck
-          </button>
-        </div>
+        <SessionSummary
+          ratings={ratings.current}
+          elapsedMs={Date.now() - startedAt.current}
+          nextLearningAt={session.nextLearningAt}
+          scope={`“${deckName}”`}
+          onDone={onDone}
+        />
       )}
       {editing && (
         <CardEditor
