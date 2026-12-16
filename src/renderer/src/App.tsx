@@ -501,6 +501,10 @@ export function App() {
   const openPdf = (path: string, pageNumber?: number, annotationId?: string | null): void =>
     go({ page: 'pdf', path, ...(pageNumber ? { pageNumber } : {}), ...(annotationId ? { annotationId } : {}) })
   const openFolder = (path: string): void => go({ page: 'folder', path })
+  const createSpace = (path: string): void => {
+    setSpaces((now) => ({ ...now, [path]: generateSpace([], spaceDefaults) }))
+    openFolder(path)
+  }
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
 
@@ -738,7 +742,22 @@ export function App() {
       />
     )
   } else if (route.page === 'spaces') {
-    content = <SpacesPage spaces={Object.keys(spaces)} decks={decks} favorites={favorites} onOpen={openFolder} onFavorite={favorite} />
+    content = (
+      <SpacesPage
+        spaces={spaces}
+        decks={decks}
+        favorites={shownFavorites}
+        onOpen={openFolder}
+        onFavorite={favorite}
+        onCreate={(name) =>
+          run(async () => {
+            const path = await window.api.createNoteFolder('', name)
+            notesChanged()
+            createSpace(path)
+          })
+        }
+      />
+    )
   } else if (route.page === 'folder') {
     content = (
       <FolderPage
@@ -825,10 +844,7 @@ export function App() {
           onStudyDeck={(id) => go({ page: 'study', id })}
           onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
           onGraphFolder={(path, ids) => go({ page: 'graphFolder', path, ids })}
-          onCreateSpace={(path) => {
-            setSpaces((now) => ({ ...now, [path]: generateSpace([], spaceDefaults) }))
-            openFolder(path)
-          }}
+          onCreateSpace={createSpace}
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
           onNoteMoved={noteMoved}

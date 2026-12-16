@@ -3,12 +3,15 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { NoteEntry } from '../../../shared/notes'
+import { DEFAULT_SPACE_DEFAULTS, generateSpace } from '../../../shared/spaces'
 import { SpacesPage } from './SpacesPage'
 
 const notes: NoteEntry[] = [
   { kind: 'folder', path: 'Art', name: 'Art', children: [{ kind: 'note', path: 'Art/Colors.md', name: 'Colors' }] },
   { kind: 'folder', path: 'Spanish', name: 'Spanish', children: [] }
 ]
+
+const space = generateSpace([], DEFAULT_SPACE_DEFAULTS)
 
 let root: Root
 let host: HTMLElement
@@ -29,18 +32,55 @@ afterEach(() => {
 it('lists the spaces with the favorites first, opens one and stars one', async () => {
   const onOpen = vi.fn()
   const onFavorite = vi.fn()
-  act(() => root.render(<SpacesPage spaces={['Art', 'Spanish']} decks={[]} favorites={['Spanish']} onOpen={onOpen} onFavorite={onFavorite} />))
+  act(() => root.render(<SpacesPage spaces={{ Art: space, Spanish: space }} onCreate={vi.fn()} decks={[]} favorites={['Spanish']} onOpen={onOpen} onFavorite={onFavorite} />))
   await act(async () => {
     await Promise.resolve()
     await Promise.resolve()
   })
-  const titles = [...host.querySelectorAll('[role="button"]')].map((t) => t.textContent)
-  expect(titles[0]).toContain('Spanish')
-  expect(titles[1]).toContain('Art')
-  expect(titles[1]).toContain('1 note')
-  act(() => host.querySelector<HTMLElement>('[role="button"]')!.click())
+  const links = [...host.querySelectorAll<HTMLButtonElement>('[aria-label^="Open space "]')]
+  expect(links.map((link) => link.getAttribute('aria-label'))).toEqual(['Open space Spanish', 'Open space Art'])
+  expect(host.textContent).toContain('1 note')
+  act(() => links[0].click())
   expect(onOpen).toHaveBeenCalledWith('Spanish')
   act(() => host.querySelector<HTMLButtonElement>('[aria-label="Add Art to the favorites"]')!.click())
   expect(onFavorite).toHaveBeenCalledWith('Art', true)
   expect(onOpen).toHaveBeenCalledTimes(1)
+})
+
+it('combines the starred and folder filters with a search', async () => {
+  const spaces = { 'Areas/Art': space, 'Areas/Spanish': space, 'Projects/Art': space }
+  await act(async () => {
+    root.render(
+      <SpacesPage spaces={spaces} decks={[]} favorites={['Projects/Art']} onOpen={vi.fn()} onFavorite={vi.fn()} onCreate={vi.fn()} />
+    )
+    await Promise.resolve()
+  })
+  const filter = (text: string) => act(() => [...host.querySelectorAll('button')].find((button) => button.textContent === text)!.click())
+  const results = () => [...host.querySelectorAll('[aria-label^="Open space "]')].map((link) => link.getAttribute('aria-label'))
+  filter('Areas')
+  expect(results()).toEqual(['Open space Areas/Art', 'Open space Areas/Spanish'])
+  const input = host.querySelector('input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'ART')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(results()).toEqual(['Open space Areas/Art'])
+  filter('Starred (1)')
+  expect(results()).toEqual(['Open space Projects/Art'])
+})
+
+it('creates a first space by name', async () => {
+  const onCreate = vi.fn().mockResolvedValue(undefined)
+  act(() => root.render(<SpacesPage spaces={{}} decks={[]} favorites={[]} onOpen={vi.fn()} onFavorite={vi.fn()} onCreate={onCreate} />))
+  act(() => host.querySelector('button')!.click())
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Space name"]')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, ' Music ')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => {
+    input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await Promise.resolve()
+  })
+  expect(onCreate).toHaveBeenCalledWith('Music')
 })
