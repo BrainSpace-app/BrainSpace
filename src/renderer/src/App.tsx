@@ -70,7 +70,7 @@ const Note = lazy(() => import('./views/Note').then((m) => ({ default: m.Note })
 /** What the main area shows. A null deck id stands for "All decks". */
 type Route =
   | { page: 'deck'; id: number | null }
-  | { page: 'study'; id: number }
+  | { page: 'study'; id: number | null }
   /** The decks of a folder or a space, studied together. */
   | { page: 'studyFolder'; path: string; ids: number[] }
   /** The card graph of a space's decks. */
@@ -710,13 +710,13 @@ export function App() {
     )
   } else if (route.page === 'study') {
     const deck = deckOf(route.id)
-    content = deck && (
+    content = (route.id === null || deck) && (
       <Study
-        key={deck.id}
-        deckId={deck.id}
-        deckName={deck.name}
+        key={route.id ?? 'all'}
+        deckId={deck?.id ?? decks.filter((d) => d.parentId === null).map((d) => d.id)}
+        deckName={deck?.name ?? 'All decks'}
         decks={decks}
-        onDone={() => open(deck.id)}
+        onDone={() => open(route.id)}
         onChanged={() => void reload()}
         notify={notify}
       />

@@ -1,10 +1,11 @@
-import { useState, type DragEvent, type ReactNode } from 'react'
+import { useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import type { Appearance } from '../appearance'
 import { CardList } from '../components/Cards'
 import { BookmarkFilter } from '../components/Bookmark'
 import { Chart, ProgressBar, Tile, knownShare } from '../components/Charts'
-import { CountChips } from '../components/CountChips'
+import { Button } from '../components/shadcn/button'
+import styles from '../css/Dashboard.module.css'
 import { CardContent } from '../components/CardContent'
 import {
   COLUMNS,
@@ -22,7 +23,7 @@ import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { SpaceTiles } from '../components/SpaceTiles'
 import { Heatmap } from '../components/Heatmap'
-import { NetworkIcon, PencilIcon, PlusIcon } from 'lucide-react'
+import { ArrowRight, BadgePlus, CircleCheck, PencilIcon, Play, PlusIcon, RefreshCw } from 'lucide-react'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { IconButton } from '../components/ui'
 import { exportCsv, importApkg } from '../data'
@@ -58,7 +59,7 @@ export function Dashboard({
   version: number
   layout: Appearance['subdecks']
   onOpen: (id: number | null) => void
-  onStudy: (id: number) => void
+  onStudy: (id: number | null) => void
   /** Opens the card graph of a deck, or of all decks. */
   onGraph: (id: number | null) => void
   onAdd: (deckId: number | null) => void
@@ -137,7 +138,7 @@ export function Dashboard({
 
   // --- numbers summed over the top-level decks ---
 
-  const { counts, progress, total } = totals(decks)
+  const { counts, progress, total, due } = totals(decks)
 
 
   const pageItems: MenuItem[] = [
@@ -151,11 +152,19 @@ export function Dashboard({
   const menu: MenuItem[] = [['Edit dashboard', () => setEditing(true)], ...pageItems]
 
   const recentDecks = (recent ?? []).map((id) => decks.find((d) => d.id === id)).filter((d): d is DeckInfo => !!d)
+  const recentSpace = favoriteSpaces.find((path) =>
+    recentDecks.some((deck) => deck.folderPath === path || deck.folderPath?.startsWith(path + '/'))
+  )
   const content: Record<SectionId, { extra?: ReactNode; body: ReactNode }> = {
     favorites: {
       body: <SpaceTiles paths={favoriteSpaces} decks={decks} favorites={favoriteSpaces} onOpen={onOpenSpace} onFavorite={onFavorite} />
     },
     recent: {
+      extra: recentSpace && (
+        <Button variant="link" onClick={() => onOpenSpace(recentSpace)}>
+          Open {recentSpace.split('/').at(-1)} space <ArrowRight />
+        </Button>
+      ),
       body:
         recentDecks.length === 0 ? (
           <p className="muted empty-small">The decks you study show up here, to get back to them quickly.</p>
@@ -166,7 +175,7 @@ export function Dashboard({
                 key={d.id}
                 deck={d}
                 decks={decks}
-                showParents
+                recent
                 onOpen={onOpen}
                 onStudy={onStudy}
                 onContextMenu={(e) =>
@@ -181,14 +190,26 @@ export function Dashboard({
         )
     },
     today: {
+      extra: stats && (
+        <span className={styles.retention}>
+          {stats.reviewsToday} answered today
+          {stats.retention != null && ` · ${Math.round(stats.retention * 100)}% remembered (30d)`}
+        </span>
+      ),
       body: (
-        <>
-          <CountChips counts={counts} />
-          <p className="muted small section-note">
-            {stats ? `${stats.reviewsToday} answered today` : ''}
-            {stats?.retention != null && ` · ${Math.round(stats.retention * 100)}% remembered (30 days)`}
-          </p>
-        </>
+        <div className={styles.queue}>
+          {([
+            ['new', 'New cards', BadgePlus],
+            ['learning', 'Learning', RefreshCw],
+            ['review', 'Due today', CircleCheck]
+          ] as const).map(([key, label, Icon]) => (
+            <div className={styles.metric} key={key} style={{ '--tone': `var(--${key})` } as CSSProperties}>
+              <span>{label}</span>
+              <strong>{counts[key]}</strong>
+              <Icon size={20} />
+            </div>
+          ))}
+        </div>
       )
     },
     progress: {
@@ -328,26 +349,24 @@ export function Dashboard({
   return (
     <div className="dashboard">
       <div className="page wide">
-        <header className="dash-header">
-          <div className="dash-title">
+        <header className={styles.header}>
+          <div className={styles.title}>
             <h1>
               All decks
             </h1>
             <span className="muted">
               {children.length > 0 && `${plural(children.length, 'deck')} · `}
-              {plural(total, 'card')}
+              {plural(total, 'card')} · {due} ready to study
             </span>
           </div>
           <div className="row-actions dash-actions">
-            <button className="with-icon primary" onClick={() => onAdd(null)} disabled={decks.length === 0}>
-              <PlusIcon size={18} /> Add cards
-            </button>
+            <Button className={styles.action} onClick={() => onStudy(null)} disabled={!due}>
+              <Play fill="currentColor" /> Study {plural(due, 'card')}
+            </Button>
+            <Button variant="outline" className={styles.action} onClick={() => onAdd(null)} disabled={!decks.length}>
+              <PlusIcon /> Add cards
+            </Button>
             <PluginDeckActions deck={null} notify={notify} />
-            {total > 1 && (
-              <button className="with-icon" onClick={() => onGraph(null)} title="See which cards are alike, grouped into topics">
-                <NetworkIcon size={15} /> Graph
-              </button>
-            )}
             <IconButton icon={<PencilIcon size={18} />} title="Edit the dashboard: arrange blocks, add text and images" className={editing ? 'active' : ''} onClick={() => setEditing(!editing)} />
             <RowMenu items={menu} />
           </div>

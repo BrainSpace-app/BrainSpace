@@ -1,4 +1,5 @@
-import { ChevronRightIcon } from 'lucide-react'
+import { CalendarDays, ChevronRightIcon } from 'lucide-react'
+import styles from '../css/Dashboard.module.css'
 import type { DragEvent, ReactNode } from 'react'
 
 // --- the start page's layout: blocks on a grid of four columns, in order, each one to four columns wide ---
@@ -31,10 +32,10 @@ export interface Block {
 const section = (id: SectionId, w: number, collapsed = false): Block => ({ id, kind: id, w, collapsed, hidden: false })
 
 export const DEFAULT_LAYOUT: Block[] = [
-  section('favorites', 4),
+  section('today', 4),
   section('recent', 4),
-  section('today', 2),
-  section('progress', 2),
+  section('favorites', 4),
+  section('progress', 4),
   section('subdecks', 4),
   section('notes', 4),
   section('heatmap', 4),
@@ -140,6 +141,7 @@ export function DashboardBlock({
     <section
       className={[
         'dash-section',
+        block.kind === 'recent' ? styles.recent : '',
         `w${block.w}`,
         bare ? 'bare' : '',
         headless || bare ? 'headless' : '',
@@ -191,6 +193,7 @@ export function DashboardBlock({
               <span className={`chevron ${collapsed ? '' : 'open'}`}>
                 <ChevronRightIcon size={18} />
               </span>
+              {block.kind === 'today' && <CalendarDays className={styles.calendar} size={16} />}
               <h2>{title}</h2>
             </button>
             <div className="section-extra">{!collapsed && extra}</div>
