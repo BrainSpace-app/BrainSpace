@@ -148,6 +148,65 @@ export function DashboardBlock({
   children: ReactNode
 }) {
   const collapsed = foldable && block.collapsed
+  const grip = onDragStart && (
+      <span
+        className="block-grip"
+        draggable
+        title="Drag to move"
+        aria-hidden
+        onDragStart={(e) => {
+          e.stopPropagation()
+          e.dataTransfer.effectAllowed = 'move'
+          e.dataTransfer.setData(WIDGET_DRAG, block.id)
+          const box = e.currentTarget.closest('section')
+          if (box) e.dataTransfer.setDragImage(box, 20, 20)
+          onDragStart()
+        }}
+        onDragEnd={(e) => {
+          e.stopPropagation()
+          onDragEnd?.()
+        }}
+      >
+        <GripVertical size={16} />
+      </span>
+  )
+  const options = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label={`Options for ${title}`} draggable={false}>
+          <Ellipsis />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {menu ?? (
+          <>
+            <DropdownMenuLabel>Width</DropdownMenuLabel>
+            {WIDTHS.map(([w, label]) => (
+              <DropdownMenuItem key={w} onSelect={() => onChange({ w })}>
+                {label} {block.w === w && <Check />}
+              </DropdownMenuItem>
+            ))}
+            {onMove && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => onMove(-1)}><ArrowUp /> Move earlier</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onMove(1)}><ArrowDown /> Move later</DropdownMenuItem>
+              </>
+            )}
+            {items && <><DropdownMenuSeparator />{items}</>}
+            {onRemove && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+                  <Trash2 /> {isSection(block.kind) ? 'Hide' : 'Delete'}
+                </DropdownMenuItem>
+              </>
+            )}
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
   return (
     <section
       className={[
@@ -163,65 +222,7 @@ export function DashboardBlock({
       aria-label={headless || bare ? title : undefined}
       {...dropProps}
     >
-      <div className="block-controls">
-        {onDragStart && (
-          <span
-            className="block-grip"
-            draggable
-            title="Drag to move"
-            aria-hidden
-            onDragStart={(e) => {
-              e.stopPropagation()
-              e.dataTransfer.effectAllowed = 'move'
-              e.dataTransfer.setData(WIDGET_DRAG, block.id)
-              const box = e.currentTarget.closest('section')
-              if (box) e.dataTransfer.setDragImage(box, 20, 20)
-              onDragStart()
-            }}
-            onDragEnd={(e) => {
-              e.stopPropagation()
-              onDragEnd?.()
-            }}
-          >
-            <GripVertical size={16} />
-          </span>
-        )}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={`Options for ${title}`} draggable={false}>
-              <Ellipsis />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {menu ?? (
-              <>
-                <DropdownMenuLabel>Width</DropdownMenuLabel>
-                {WIDTHS.map(([w, label]) => (
-                  <DropdownMenuItem key={w} onSelect={() => onChange({ w })}>
-                    {label} {block.w === w && <Check />}
-                  </DropdownMenuItem>
-                ))}
-                {onMove && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => onMove(-1)}><ArrowUp /> Move earlier</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => onMove(1)}><ArrowDown /> Move later</DropdownMenuItem>
-                  </>
-                )}
-                {items && <><DropdownMenuSeparator />{items}</>}
-                {onRemove && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onSelect={onRemove}>
-                      <Trash2 /> {isSection(block.kind) ? 'Hide' : 'Delete'}
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      {(headless || bare) && <div className="block-controls">{grip}{options}</div>}
       {!headless && !bare && (
         <div className="section-head">
           {foldable ? (
@@ -241,6 +242,7 @@ export function DashboardBlock({
             <h2 className="section-title">{title}</h2>
           )}
           <div className="section-extra">{!collapsed && extra}</div>
+          <div className="block-options">{grip}{options}</div>
         </div>
       )}
       {!collapsed && <div className="section-body">{children}</div>}
