@@ -320,6 +320,10 @@
   outline: none;
 }
 
+.file:focus-visible {
+  box-shadow: inset 0 0 0 0.1333rem var(--accent);
+}
+
 .fileIcon {
   width: 3rem;
   height: 3rem;

@@ -48,7 +48,7 @@
 .tileFooter { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .tileText { display: grid; gap: 0.25rem; min-width: 0; }
 .tileText strong { font-size: 0.92rem; font-weight: 600; }
-.tileText > span { color: var(--muted); font-size: 0.73rem; line-height: 1.4; white-space: normal; }
+.tileText > span { color: var(--muted); font-size: 0.75rem; line-height: 1.4; white-space: normal; }
 .selection { display: grid; place-items: center; flex-shrink: 0; width: 20px; height: 20px; border: 1px solid var(--border); border-radius: 50%; }
 .tile[data-state='on'] .selection { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .hint { display: flex; align-items: center; gap: 0.5rem; }

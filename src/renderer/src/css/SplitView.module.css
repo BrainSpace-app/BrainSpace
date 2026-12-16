@@ -66,6 +66,10 @@
   outline: none;
 }
 
+.divider:focus-visible .grip {
+  background: var(--accent);
+}
+
 .grip {
   width: 4px;
   height: 2.25rem;
