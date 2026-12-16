@@ -248,7 +248,10 @@ it('makes the folder a space with its decks, folders and notes in groups', async
 
 it('adds a to-do list in the edit mode, ticks it off and folds a group', async () => {
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
+  const addButtons = () => [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('Add widget') || b.getAttribute('aria-label') === 'Add to Week 1')
+  expect(addButtons()).toEqual([])
   act(() => button('Edit layout').click())
+  expect(addButtons()).toHaveLength(2)
   act(() => button('Add to Week 1').click())
   await settle()
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('To-do list'))!.click())
@@ -780,6 +783,25 @@ describe('dropping into a space where the pointer is', () => {
     act(() => button('Undo').click())
     await settle()
     expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['b', 'a'])
+  })
+
+  it('sorts something new in the space into a group by dragging it in the edit mode', async () => {
+    const initial = twoTexts()
+    const space = await withSpace(initial)
+    act(() => button('Edit layout').click())
+    const transfer = { types: [], setData: vi.fn(), setDragImage: vi.fn() }
+    const [a, b] = [host.querySelector('[data-module="a"]')!, host.querySelector('[data-module="b"]')!]
+    placed(a, 0)
+    placed(b, 200)
+    Object.assign(a.parentElement!, { getBoundingClientRect: () => ({ width: 300 }) })
+    const handle = host.querySelector('[data-module^="unsorted:"] [draggable="true"]')!
+    act(() => { handle.dispatchEvent(Object.assign(new Event('dragstart', { bubbles: true }), { dataTransfer: transfer })) })
+    await dropAt(a.parentElement!, 150, transfer)
+    const modules = space.get()!.groups[0].modules
+    expect(modules.map((m) => m.id).filter((id) => id === 'a' || id === 'b')).toEqual(['a', 'b'])
+    expect(modules).toHaveLength(3)
+    expect(modules[1].id).not.toMatch(/^unsorted/)
+    expect(modules[1].kind).toBe('deck')
   })
 
   it('puts a dropped file in between the modules it lands between', async () => {

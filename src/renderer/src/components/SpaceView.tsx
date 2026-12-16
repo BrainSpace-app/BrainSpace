@@ -979,8 +979,11 @@ export function SpaceView({
 
   const moveWidget = (id: string, place: Placement): void => {
     const current = known.current
-    const next = moveModule(current, id, place)
-    if (next === current || !changesLayout(current, next)) return
+    const fromLoose = loose.find((m) => m.id === id)
+    const kept = fromLoose && { ...fromLoose, id: newId(), collapsed: false }
+    const start = kept ? { ...current, groups: current.groups.map((g) => (g.id === place.group ? { ...g, modules: [...g.modules, kept] } : g)) } : current
+    const next = moveModule(start, kept?.id ?? id, place)
+    if (!kept && (next === current || !changesLayout(current, next))) return
     change({ ...next, groups: next.groups.map((g) => g.id === place.group && g.collapsed ? { ...g, collapsed: false } : g) })
   }
 
@@ -1731,6 +1734,23 @@ export function SpaceView({
                 {modules.map((m) => {
                   // a folder keeps its own fold, in its heading
                   const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.kind === 'folder' && stored ? false : m.collapsed, hidden: false }
+                  const sortInto = !stored && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="outline" size="xs" draggable={false}>
+                          Sort into…
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {space.groups.map((g) => (
+                          <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>
+                            {g.title || 'Untitled group'}
+                          </DropdownMenuItem>
+                        ))}
+                        <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )
                   return (
                     <div
                       key={m.id}
@@ -1750,27 +1770,11 @@ export function SpaceView({
                         extra={
                           m.kind === 'stats' ? (
                             <span className="muted small">{counts.new} new · {counts.learning} learning · {counts.review} due</span>
-                          ) : !stored && (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="outline" size="xs">
-                                  Sort into…
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                {space.groups.map((g) => (
-                                  <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>
-                                    {g.title || 'Untitled group'}
-                                  </DropdownMenuItem>
-                                ))}
-                                <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )
+                          ) : sortInto
                         }
                         headless={stored && (m.kind === 'text' || m.kind === 'folder')}
                         bare={stored && (m.kind === 'image' || m.kind === 'deck' || m.kind === 'file' || m.kind === 'study' || m.kind === 'forget')}
-                        editing={editing && stored}
+                        editing={editing}
                         dragging={dragged === m.id}
                         drop={
                           drop?.after === m.id ? 'after' : drop?.before === m.id ? 'before'
@@ -1788,7 +1792,7 @@ export function SpaceView({
                         onRemove={() => removeModule(m.id)}
                         onDragStart={() => setDragged(m.id)}
                         onDragEnd={endDrag}
-                        editControls={editing && stored ? widgetMenu(m, group, modules) : undefined}
+                        editControls={editing ? (stored ? widgetMenu(m, group, modules) : sortInto) : undefined}
                       >
                         {body(m, group)}
                       </DashboardBlock>

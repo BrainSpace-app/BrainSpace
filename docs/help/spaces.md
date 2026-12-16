@@ -35,7 +35,7 @@ starred ones at the top of the sidebar and on the start page.
   group; name a group in its heading, move it up or down with the arrows, or delete it. Choose **Done** when the
   layout is right. Click a group's arrow, or a widget's, to fold it.
 - **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with
-  **Sort into…**.
+  **Sort into…**, or in **Edit layout** by dragging it into a group.
 
 ## Files and folders
 
