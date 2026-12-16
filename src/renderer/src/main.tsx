@@ -15,8 +15,6 @@ window.api = api
 if (navigator.userAgent.includes('Mac')) document.documentElement.dataset.mac = ''
 // Linux draws the window with WebKitGTK, which scrolls slowly under blur and large shadows (see styles.css)
 else if (navigator.userAgent.includes('Linux')) document.documentElement.dataset.linux = ''
-import '@fontsource-variable/outfit'
-import '@fontsource-variable/plus-jakarta-sans'
 import './styles.css'
 import './css/shadcnBase.module.css'
 
