@@ -497,7 +497,7 @@
   border-radius: 1rem;
 }
 .hero button, .toolbar button, .count { border-radius: 2rem; }
-.actions button { height: 2.67rem; padding-inline: 1.2rem; }
+.actions > button { height: 2.67rem; padding-inline: 1.2rem; }
 .actions > button:first-child svg { fill: currentColor; }
 .count {
   padding: 0.25rem 0.6rem;
