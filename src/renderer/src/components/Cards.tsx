@@ -1,6 +1,6 @@
 import tagStyles from '../css/TagInput.module.css'
 import styles from '../css/Cards.module.css'
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { TagChip, TagInput, TagList } from './TagInput'
 import { parseTags } from '../tags'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
@@ -54,7 +54,7 @@ export function CardList({
   onTag: (tag: string) => void
   notify: Notify
   /** Shown when no card is listed, in place of the usual message. */
-  empty?: string
+  empty?: ReactNode
 }) {
   const [cards, setCards] = useState<CardRecord[]>([])
   /** Until the first search answers, an empty list says nothing. */

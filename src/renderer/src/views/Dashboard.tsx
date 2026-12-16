@@ -24,6 +24,7 @@ import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { SpaceTiles } from '../components/SpaceTiles'
 import { Heatmap } from '../components/Heatmap'
 import { ArrowRight, BadgePlus, CircleCheck, PencilIcon, Play, PlusIcon, RefreshCw } from 'lucide-react'
+import { Welcome } from '../components/Welcome'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { exportCsv, importApkg } from '../data'
 import { dueOf, totals } from '../decks'
@@ -414,6 +415,10 @@ export function Dashboard({
               Done
             </button>
           </div>
+        )}
+
+        {decks.length === 0 && !editing && (
+          <Welcome onNewDeck={() => setAddingSub(true)} onImportAnki={() => run(() => importApkg(notify, reload))} onImportFile={onImportDeckFile} />
         )}
 
         <div className={`dash-grid ${editing ? 'editing' : ''}`}>
