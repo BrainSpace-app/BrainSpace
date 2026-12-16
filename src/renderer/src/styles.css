@@ -920,30 +920,32 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 .editor-input mark { background: none; color: inherit; }
 
 /* dashboard blocks: text and images placed freely, and the edit mode */
-.dash-section.bare:not(.editing) { background: none; border: 0; box-shadow: none; }
-.dash-section.bare:not(.editing) > .section-body { padding: 0; }
+.dash-section.bare { background: none; border: 0; box-shadow: none; }
+.dash-section.bare > .section-body { padding: 0; }
 .block-text .face { font-size: 1rem; text-align: left; letter-spacing: 0; }
 .block-text .face ul, .block-text .face ol { margin-inline: 0; }
 .block-image img { display: block; width: 100%; object-fit: cover; border-radius: var(--radius); }
 .block-image { display: grid; gap: 0.6rem; }
 .block-image-empty { width: 100%; border: 1px dashed var(--border); background: var(--surface-2); color: var(--muted); border-radius: var(--radius); }
-.edit-bar {
-  display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.7rem 0.9rem; border-radius: var(--radius);
-  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+/* each block's handle and menu, shown while the pointer or the focus is on it */
+.block-controls {
+  position: absolute; top: 0.55rem; right: 0.55rem; z-index: 3; display: flex; align-items: center; gap: 0.1rem;
+  padding: 0.1rem; border-radius: 0.6rem; background: var(--surface); box-shadow: var(--shadow);
+  opacity: 0; pointer-events: none; transition: opacity 0.12s;
 }
-.edit-bar .spacer { flex: 1; }
-.dash-grid.editing .dash-section { outline: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0.2rem; }
-.block-edit-bar {
-  display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.6rem 0.5rem 0.4rem; cursor: grab;
-  border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0; background: var(--surface-2);
+.dash-section:hover > .block-controls, .dash-section:focus-within > .block-controls, .block-controls:has([data-state='open']) { opacity: 1; pointer-events: auto; }
+.block-grip { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; color: var(--muted); cursor: grab; border-radius: 0.4rem; }
+.block-grip:hover { background: var(--surface-2); color: var(--text); }
+.block-grip:active { cursor: grabbing; }
+.dash-section:not(.headless) > .section-head { padding-right: 5rem; }
+.block-done { justify-self: start; }
+.add-block {
+  grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 0.4rem; padding: 0.7rem;
+  border: 1px dashed var(--border); border-radius: var(--radius); background: none; color: var(--muted); font-weight: 600;
 }
-.block-edit-bar:active { cursor: grabbing; }
-.block-edit-bar .drag-handle { opacity: 0.7; }
-.block-edit-bar .spacer { flex: 1; }
-.dash-grid.editing .section-body { padding-top: var(--pad); }
+.add-block:hover, .add-block[data-state='open'] { color: var(--text); border-color: var(--muted); background: var(--surface-2); }
+@media (hover: none) { .block-controls { opacity: 1; pointer-events: auto; } }
 .segmented.small button { padding: 0.15rem 0.5rem; font-size: 0.78rem; }
-.block-remove { border: 0; background: none; color: var(--muted); font-size: 1.1rem; line-height: 1; padding: 0.2rem 0.45rem; }
-.block-remove:hover:not(:disabled) { color: var(--again); background: none; }
 .dash-actions .icon-button.active { color: var(--accent); border-color: var(--accent); }
 @container (max-width: 44rem) {
   .dash-section.w1, .dash-section.w3 { grid-column: span 2; }
@@ -951,7 +953,7 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 @container (max-width: 40rem) {
   .dash-section.w1, .dash-section.w2, .dash-section.w3 { grid-column: span 4; }
 }
-.dash-section.headless:not(.editing):not(.bare) > .section-body { padding: var(--pad); }
+.dash-section.headless:not(.bare) > .section-body { padding: var(--pad); }
 .block-text .face { font-size: 1.05rem; line-height: 1.55; }
 
 /* on macOS the window's buttons sit in the sidebar's top left corner; elsewhere the window has its own title bar */

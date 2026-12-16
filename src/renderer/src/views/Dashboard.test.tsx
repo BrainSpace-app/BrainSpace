@@ -127,3 +127,39 @@ describe('plug-in blocks among the statistics of a space or folder', () => {
     expect(seen).toHaveBeenLastCalledWith(null, [3, 4], 12)
   })
 })
+
+describe('arranging the layout without an edit mode', () => {
+  const openMenu = async (trigger: Element): Promise<void> => {
+    act(() => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  }
+  const menuItem = (text: string): HTMLElement =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === text)!
+  const sectionTitles = (): string[] => [...host.querySelectorAll('.section-toggle')].map((b) => b.textContent ?? '')
+
+  it('hides a section from its menu and brings it back from Add a block', async () => {
+    await show()
+    expect(host.textContent).not.toContain('Edit layout')
+    expect(sectionTitles()).toContain('Statistics')
+
+    await openMenu(host.querySelector('[aria-label="Options for Statistics"]')!)
+    act(() => menuItem('Hide').click())
+    expect(sectionTitles()).not.toContain('Statistics')
+
+    await openMenu([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Add a block'))!)
+    act(() => menuItem('Statistics').click())
+    expect(sectionTitles()).toContain('Statistics')
+  })
+
+  it('opens a new text block for writing, with a Done button to finish', async () => {
+    await show()
+    await openMenu([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Add a block'))!)
+    act(() => menuItem('Text').click())
+    const done = (): HTMLButtonElement | undefined => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Done')
+    expect(done()).toBeDefined()
+    act(() => done()!.click())
+    expect(done()).toBeUndefined()
+  })
+})

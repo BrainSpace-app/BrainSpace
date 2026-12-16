@@ -156,10 +156,6 @@
   gap: 0.25rem;
 }
 
-.toolsOnly {
-  justify-content: flex-end;
-}
-
 .folderName {
   display: flex;
   flex: 1;
@@ -587,117 +583,47 @@
 
 .hero p { font-size: .9333rem; }
 
-.editToolbar {
-  position: sticky;
-  top: .5rem;
-  z-index: 4;
+.group[data-target] .grid {
+  border-radius: var(--radius);
+  outline: 2px dashed var(--accent);
+  outline-offset: .4rem;
+}
+
+.groupTools {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: .4rem;
-  padding: .6rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  opacity: 0;
+  transition: opacity .12s;
 }
 
-.editToolbar > button:first-child {
-  margin-right: auto;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: transparent;
+.groupHead:hover .groupTools,
+.groupHead:focus-within .groupTools,
+.groupTools:has([data-state='open']) {
+  opacity: 1;
 }
 
-.editGroup {
-  padding: 1rem;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 44%, transparent);
-}
-
-.editGroup[data-target] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.editGroup .groupHead {
-  gap: .4rem;
-}
-
-.editGroup .groupTitle {
-  min-width: 7rem;
-  flex: 1;
-  font-family: var(--display-font);
-  font-size: 1.05rem;
-  font-weight: 600;
-}
-
-.editGroup .groupHead > .spacer {
-  flex: 1 1 0;
-}
-
-.editGroup :global(.block-edit-bar) {
-  padding: .45rem .6rem;
-  user-select: none;
-  gap: .4rem;
-}
-
-.editGroup :global(.block-edit-bar) b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: .9rem;
-}
-
-.editGroup :global(.block-edit-bar) svg,
-.editGroup :global(.block-edit-bar) button {
-  flex: none;
-  color: var(--muted);
-}
-
-.editGroup :global(.block-edit-bar):hover {
-  background: var(--accent-soft);
-}
-
-.editGroup :global(.section-body) {
-  padding: .9rem;
-  overflow-wrap: anywhere;
-}
-
-.editGroup :global(.deck-tile) {
-  box-shadow: none;
-  border: none;
-}
-
-.editGroup [data-kind='deck'] :global(.tile-title) b {
-  display: none;
-}
-
-.editGroup :global(.tile-body) {
-  padding: 0;
-}
-
-.editGroup :global(.dash-section.dragging) {
+.module :global(.dash-section.dragging) {
   opacity: .4;
-  border: 1px dashed var(--accent);
 }
 
-.editGroup .module :global(.drop-before)::before,
-.editGroup .module :global(.drop-after)::before {
+.module :global(.drop-before)::before,
+.module :global(.drop-after)::before {
   z-index: 2;
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 @container (max-width: 52rem) {
-  .editGroup .w3 :global(.drop-before)::before { inset: -.65rem 0 auto; width: auto; height: .25rem; }
-  .editGroup .w3 :global(.drop-after)::before { inset: auto 0 -.65rem; width: auto; height: .25rem; }
+  .w3 :global(.drop-before)::before { inset: -.65rem 0 auto; width: auto; height: .25rem; }
+  .w3 :global(.drop-after)::before { inset: auto 0 -.65rem; width: auto; height: .25rem; }
 }
 
 @container (max-width: 32rem) {
-  .editGroup .module :global(.drop-before)::before { inset: -.65rem 0 auto; width: auto; height: .25rem; }
-  .editGroup .module :global(.drop-after)::before { inset: auto 0 -.65rem; width: auto; height: .25rem; }
+  .module :global(.drop-before)::before { inset: -.65rem 0 auto; width: auto; height: .25rem; }
+  .module :global(.drop-after)::before { inset: auto 0 -.65rem; width: auto; height: .25rem; }
+}
+
+@media (hover: none) {
+  .groupTools { opacity: 1; }
 }
 
 .starter {

@@ -246,11 +246,9 @@ it('makes the folder a space with its decks, folders and notes in groups', async
   expect(host.textContent).toContain('Grammar')
 })
 
-it('adds a to-do list in the edit mode, ticks it off and folds a group', async () => {
+it('adds a to-do list, ticks it off and folds a group', async () => {
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
   const addButtons = () => [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('Add widget') || b.getAttribute('aria-label') === 'Add to Week 1')
-  expect(addButtons()).toEqual([])
-  act(() => button('Edit layout').click())
   expect(addButtons()).toHaveLength(2)
   act(() => button('Add to Week 1').click())
   await settle()
@@ -270,7 +268,6 @@ it('adds a to-do list in the edit mode, ticks it off and folds a group', async (
   expect(space.get()!.groups[0].modules[0]).toMatchObject({ items: [{ text: 'Read chapter 1', done: false }] })
   act(() => host.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click())
   expect(space.get()!.groups[0].modules[0]).toMatchObject({ items: [{ done: true }] })
-  act(() => button('Done').click())
   act(() => button('Collapse Week 1').click())
   expect(space.get()!.groups[0].collapsed).toBe(true)
 })
@@ -287,7 +284,7 @@ it('shows what is in the folder but in no group, to sort it in', async () => {
   expect(space.get()!.groups[0].modules.map((m) => m.kind)).toEqual(['deck'])
 })
 
-it('folds what is new in the space and a group in the edit mode, but not single widgets', async () => {
+it('folds what is new in the space and a group, but not single widgets', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
   const slides = (): Element | undefined => [...host.querySelectorAll('section')].find((s) => s.textContent?.includes('Slides 1.pdf'))
   expect(host.querySelector('.section-toggle')).toBeNull()
@@ -296,7 +293,6 @@ it('folds what is new in the space and a group in the edit mode, but not single 
   act(() => button('Expand New in this space').click())
   expect(slides()).toBeDefined()
 
-  act(() => button('Edit layout').click())
   act(() => button('Collapse Week 1').click())
   expect(button('Expand Week 1')).toBeDefined()
 })
@@ -304,7 +300,6 @@ it('folds what is new in the space and a group in the edit mode, but not single 
 it('shows the files of the folder to sort in, and copies new slides into the folder', async () => {
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Slides', collapsed: false, modules: [] }] })
   expect(host.textContent).toContain('Slides 1.pdf')
-  act(() => button('Edit layout').click())
   act(() => button('Add widget').click())
   await settle()
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Slides and files'))!.click())
@@ -359,7 +354,6 @@ it('makes a new folder from Add, and a new deck inside a folder module', async (
   const moveDeckToFolder = vi.fn(() => Promise.resolve())
   Object.assign((window as unknown as { api: object }).api, { createNoteFolder, createDeck, moveDeckToFolder })
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] })
-  act(() => button('Edit layout').click())
   act(() => button('Add widget').click())
   await settle()
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('New folder'))!.click())
@@ -758,8 +752,7 @@ describe('dropping into a space where the pointer is', () => {
     const initial = twoTexts()
     initial.groups.push({ id: 'empty', title: 'Review', collapsed: false, modules: [] })
     const space = await withSpace(initial)
-    act(() => button('Edit layout').click())
-    const transfer = { types: [], setData: vi.fn(), setDragImage: vi.fn() }
+      const transfer = { types: [], setData: vi.fn(), setDragImage: vi.fn() }
     const start = () => {
       const handle = host.querySelector('[data-module="b"] [draggable="true"]')!
       const event = Object.assign(new Event('dragstart', { bubbles: true }), { dataTransfer: transfer })
@@ -781,11 +774,10 @@ describe('dropping into a space where the pointer is', () => {
     expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['b', 'a'])
   })
 
-  it('sorts something new in the space into a group by dragging it in the edit mode', async () => {
+  it('sorts something new in the space into a group by dragging it', async () => {
     const initial = twoTexts()
     const space = await withSpace(initial)
-    act(() => button('Edit layout').click())
-    const transfer = { types: [], setData: vi.fn(), setDragImage: vi.fn() }
+      const transfer = { types: [], setData: vi.fn(), setDragImage: vi.fn() }
     const [a, b] = [host.querySelector('[data-module="a"]')!, host.querySelector('[data-module="b"]')!]
     placed(a, 0)
     placed(b, 200)
@@ -821,7 +813,7 @@ describe('dropping into a space where the pointer is', () => {
     await vi.waitFor(() => expect(saveNoteFile).toHaveBeenCalled())
     expect(host.querySelector('[role="status"]')?.textContent).toContain('Copying “Week 3.pdf” into the space')
     expect(host.querySelector('[role="progressbar"]')).not.toBeNull()
-    act(() => button('Edit layout').click())
+    act(() => { host.querySelector('[data-group="g"] h2')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) })
     const heading = host.querySelector<HTMLInputElement>('input[aria-label="Group heading"]')!
     act(() => {
       Reflect.set(Object.getPrototypeOf(heading) as object, 'value', 'Week 3', heading)
@@ -915,7 +907,6 @@ it('gives a space an icon from Lucide in its settings, found by a word, and take
 
 it('keeps widget selections across search and categories and adds them in one undo step', async () => {
   const space = await withSpace({ color: 'plain', pattern: 'none', groups: [{ id: 'g', title: 'Overview', collapsed: false, modules: [] }] })
-  act(() => button('Edit layout').click())
   act(() => button('Add widget').click())
   await settle()
   const widget = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith(label))
@@ -951,7 +942,6 @@ it('lets a new space take its first deck without editing the layout', async () =
   const space = await withSpace({ color: 'plain', pattern: 'none', groups: [
     { id: 'g', title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }
   ] }, [])
-  expect(host.textContent).not.toContain('Add widget')
   act(() => button('New deck').click())
   await settle()
   const input = document.querySelector<HTMLInputElement>('[aria-label="Name of the new deck"]')!
@@ -965,16 +955,15 @@ it('lets a new space take its first deck without editing the layout', async () =
   expect(space.get()?.groups[0].modules[1]).toMatchObject({ kind: 'deck', deckId: 8 })
 })
 
-it('only offers Add widget while editing the layout', async () => {
+it('adds a widget without a separate edit mode', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
-  act(() => button('Edit layout').click())
   act(() => button('Add widget').click())
   await settle()
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Text'))!.click())
   act(() => button('Add 1 widget').click())
   await settle()
-  act(() => button('Done').click())
-  expect(host.textContent).not.toContain('Add widget')
+  expect(host.querySelector('[data-kind="text"]')).not.toBeNull()
+  expect(host.textContent).not.toContain('Edit layout')
 })
 
 it('moves a note module into a folder row it is dragged onto, and makes a new folder from two modules', async () => {
@@ -1103,12 +1092,12 @@ describe('undo', () => {
   it('takes back changes of the layout one by one, the newest first, typing in one heading as one', async () => {
     const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
     expect(undoButton().disabled).toBe(true)
-    act(() => button('Edit layout').click())
-    act(() => button('Add to Week 1').click())
+      act(() => button('Add to Week 1').click())
     await settle()
     act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Statistics'))!.click())
     act(() => button('Add 1 widget').click())
     await settle()
+    act(() => { host.querySelector('[data-group="g"] h2')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) })
     const heading = host.querySelector<HTMLInputElement>('input[aria-label="Group heading"]')!
     for (const title of ['Week 1!', 'Week 1!!']) {
       act(() => {
@@ -1141,8 +1130,7 @@ describe('undo', () => {
 
   it('unfolds a folded group when something is added to it', async () => {
     const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: true, modules: [] }] })
-    act(() => button('Edit layout').click())
-    act(() => button('Add widget').click())
+      act(() => button('Add widget').click())
     await settle()
     act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Statistics'))!.click())
     act(() => button('Add 1 widget').click())
@@ -1219,8 +1207,7 @@ describe('undo', () => {
       deleteDeck
     })
     const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Decks', collapsed: false, modules: [] }] })
-    act(() => button('Edit layout').click())
-    const makeDeck = async (): Promise<void> => {
+      const makeDeck = async (): Promise<void> => {
       act(() => button('Add widget').click())
       await settle()
       act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('New deck'))!.click())

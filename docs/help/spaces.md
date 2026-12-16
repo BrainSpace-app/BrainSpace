@@ -16,7 +16,7 @@ starred ones at the top of the sidebar and on the start page.
 
 ## Groups and widgets
 
-- **Adding:** in **Edit layout**, **Add widget** opens the things a space can hold, by category and with a search:
+- **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:
   widgets such as texts, pictures, to-do lists, statistics and plug-in blocks, what is in the folder but in no group
   yet, and **Create** for slides and files, a new note, folder or deck. Choose the group to add to, select several
   widgets, remove any selection with **×**, and add the rest in the order you picked them. A widget that is already in the space says
@@ -29,13 +29,14 @@ starred ones at the top of the sidebar and on the start page.
 - **Bookmarked cards:** add **Bookmarked cards** to see every card you bookmarked in the decks of the space. Open a
   card to step to the next and the previous one, search them, and remove a bookmark from the list, the card's menu or
   the preview: the card then leaves the widget.
-- **Arranging:** choose **Edit layout**, then drag a widget to another place or group: it lands where the pointer
-  is, and an empty group says **Drop a widget here**. A widget's menu, the button with its width, sets the width
-  (25 % to 100 %), moves it earlier, later or to another group, and removes it from the space. **+ Group** adds a
-  group; name a group in its heading, move it up or down with the arrows, or delete it. Choose **Done** when the
-  layout is right. Click a group's arrow to fold it. Widgets themselves don't fold.
+- **Arranging:** point at a widget to show its handle and its **⋯** menu. Drag the handle to move the widget to
+  another place or group: it lands where the pointer is. The **⋯** menu sets the width (25 % to 100 %), moves it
+  earlier, later or to another group, and removes it from the space; for a text, a picture or a to-do list it also
+  lets you change what it shows. **New group** in the space's **⋯** menu adds a group. Point at a group's heading
+  for its **+** and **⋯**: rename it (or double-click its name), move it up or down, or delete it. Click a group's
+  arrow to fold it. Widgets themselves don't fold.
 - **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with
-  **Sort into…**, or in **Edit layout** by dragging it into a group.
+  **Sort into…**, or by dragging it into a group by its handle.
 
 ## Files and folders
 

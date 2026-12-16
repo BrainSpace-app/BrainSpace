@@ -23,7 +23,8 @@ import { DashboardNotes } from '../components/DashboardNotes'
 import { DeckTile, NewDeckTile } from '../components/DeckTiles'
 import { SpaceTiles } from '../components/SpaceTiles'
 import { Heatmap } from '../components/Heatmap'
-import { ArrowRight, BadgePlus, CircleCheck, PencilIcon, Play, PlusIcon, RefreshCw } from 'lucide-react'
+import { ArrowRight, BadgePlus, CheckIcon, CircleCheck, ImageIcon, PencilIcon, Play, PlusIcon, RefreshCw, RotateCcwIcon, TypeIcon } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/shadcn/dropdown-menu'
 import { Welcome } from '../components/Welcome'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
 import { exportCsv, importApkg } from '../data'
@@ -33,7 +34,6 @@ import { useSetting } from '../settings'
 import { plural, type Notify } from '../util'
 import { usePluginFormatItems } from '../plugins/formats'
 import { PluginDashboardBlocks, PluginDeckActions, PluginStatsBlocks } from '../plugins/slots'
-import { HelpLink } from '../components/HelpLink'
 
 /** The start page: all decks, the favorite spaces, recent decks, notes and statistics, arranged as one likes. */
 export function Dashboard({
@@ -83,7 +83,8 @@ export function Dashboard({
   const [cardCount, setCardCount] = useState({ count: 0, more: false })
   const [defaultBlocks, setDefaultBlocks] = useSetting('dashboard', readLayout)
   const blocks = defaultBlocks
-  const [editing, setEditing] = useState(false)
+  /** The text or image block whose content is being changed. */
+  const [editingBlock, setEditingBlock] = useState<string | null>(null)
   const [dragged, setDragged] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
 
@@ -101,11 +102,14 @@ export function Dashboard({
     setBlocks((all) => (isSection(block.kind) ? all.map((b) => (b.id === block.id ? { ...b, hidden: true } : b)) : all.filter((b) => b.id !== block.id)))
   const add = (block: Block): void => setBlocks((all) => [...all.filter((b) => b.id !== block.id), { ...block, hidden: false, collapsed: false }])
   /** A new text or image block goes first, where it is seen; drag it from there. */
-  const addNew = (kind: 'text' | 'image'): void =>
+  const addNew = (kind: 'text' | 'image'): void => {
+    const id = `${kind}-${Date.now().toString(36)}`
     setBlocks((all) => [
-      { id: `${kind}-${Date.now().toString(36)}`, kind, w: kind === 'image' ? 2 : COLUMNS, collapsed: false, hidden: false, ...(kind === 'text' ? { html: '' } : { size: 'medium' as const }) },
+      { id, kind, w: kind === 'image' ? 2 : COLUMNS, collapsed: false, hidden: false, ...(kind === 'text' ? { html: '' } : { size: 'medium' as const }) },
       ...all
     ])
+    setEditingBlock(id)
+  }
   const resetLayout = (): void => {
     const before = blocks
     setDefaultBlocks(DEFAULT_LAYOUT)
@@ -119,6 +123,11 @@ export function Dashboard({
       return [...rest.slice(0, at), moving, ...rest.slice(at)]
     })
   const visible = blocks.filter((b) => !b.hidden)
+  const moveBy = (id: string, by: -1 | 1): void => {
+    const at = visible.findIndex((b) => b.id === id)
+    const target = visible[at + by]
+    if (target) move(id, target.id, by > 0)
+  }
   const offBoard = blocks.filter((b) => b.hidden)
   const openSubdeckForm = (): void => {
     change('subdecks', { hidden: false, collapsed: false })
@@ -381,52 +390,21 @@ export function Dashboard({
               <PlusIcon /> Add cards
             </Button>
             <PluginDeckActions deck={null} notify={notify} />
-            <Button variant="outline" className={styles.action} aria-pressed={editing} onClick={() => setEditing(!editing)}>
-              <PencilIcon /> Edit layout
-            </Button>
             <RowMenu items={menu} />
           </div>
         </header>
 
-        {editing && (
-          <div className="edit-bar">
-            <span>
-              <b>Editing the layout</b>
-              <span className="muted">
-                {' '}
-                · drag blocks by their bar, set their width
-              </span>
-              <HelpLink to="decks#edit-mode" label="About the edit mode" />
-            </span>
-            <span className="spacer" />
-            <button className="with-icon" onClick={() => addNew('text')}>
-              <PlusIcon size={18} /> Text
-            </button>
-            <button className="with-icon" onClick={() => addNew('image')}>
-              <PlusIcon size={18} /> Image
-            </button>
-            {offBoard.length > 0 && (
-              <RowMenu label={<span className="with-icon"><PlusIcon size={18} /> Section</span>} items={offBoard.map((b): MenuItem => [titleOf(b), () => add(b)])} />
-            )}
-            <button onClick={resetLayout} title="Back to the original layout">
-              Reset
-            </button>
-            <button className="primary" onClick={() => setEditing(false)}>
-              Done
-            </button>
-          </div>
-        )}
 
-        {decks.length === 0 && !editing && (
+        {decks.length === 0 && (
           <Welcome onNewDeck={() => setAddingSub(true)} onImportAnki={() => run(() => importApkg(notify, reload))} onImportFile={onImportDeckFile} />
         )}
 
-        <div className={`dash-grid ${editing ? 'editing' : ''}`}>
+        <div className="dash-grid">
           {visible.map((b) => {
             const section = isSection(b.kind) ? content[b.kind] : null
-            // an empty description is left out, except while editing
             // the favorites show once a space is starred
-            if (b.kind === 'favorites' && favoriteSpaces.length === 0 && !editing) return null
+            if (b.kind === 'favorites' && favoriteSpaces.length === 0) return null
+            const changing = editingBlock === b.id
             return (
               <DashboardBlock
                 key={b.id}
@@ -435,11 +413,18 @@ export function Dashboard({
                 extra={section?.extra}
                 headless={b.kind === 'text'}
                 bare={b.kind === 'image'}
-                editing={editing}
                 dragging={dragged === b.id}
                 drop={drop?.id === b.id ? (drop.after ? 'after' : 'before') : null}
                 onChange={(patch) => change(b.id, patch)}
                 onRemove={() => remove(b)}
+                onMove={(by) => moveBy(b.id, by)}
+                items={
+                  !isSection(b.kind) && !changing && (
+                    <DropdownMenuItem onSelect={() => setEditingBlock(b.id)}>
+                      <PencilIcon /> {b.kind === 'text' ? 'Edit text' : 'Change image'}
+                    </DropdownMenuItem>
+                  )
+                }
                 onDragStart={() => setDragged(b.id)}
                 onDragEnd={() => {
                   setDragged(null)
@@ -449,21 +434,52 @@ export function Dashboard({
               >
                 {section ? (
                   section.body
-                ) : b.kind === 'text' ? (
-                  editing ? (
-                    <FieldInput label="Text" value={b.html ?? ''} onChange={(html) => change(b.id, { html })} notify={notify} />
-                  ) : (
-                    <div className="block-text">
-                      <CardContent content={b.html ?? ''} side="back" />
-                    </div>
-                  )
                 ) : (
-                  <ImageBlock image={b.image ?? null} size={b.size ?? 'medium'} editing={editing} notify={notify} onChange={(patch) => change(b.id, patch)} />
+                  <>
+                    {b.kind === 'text' ? (
+                      changing ? (
+                        <FieldInput label="Text" value={b.html ?? ''} onChange={(html) => change(b.id, { html })} notify={notify} />
+                      ) : (
+                        <div className="block-text">
+                          <CardContent content={b.html ?? ''} side="back" />
+                        </div>
+                      )
+                    ) : (
+                      <ImageBlock image={b.image ?? null} size={b.size ?? 'medium'} editing={changing} notify={notify} onChange={(patch) => change(b.id, patch)} />
+                    )}
+                    {changing && (
+                      <Button size="sm" className="block-done" onClick={() => setEditingBlock(null)}>
+                        <CheckIcon /> Done
+                      </Button>
+                    )}
+                  </>
                 )}
               </DashboardBlock>
             )
           })}
-          {!editing && <PluginDashboardBlocks deck={null} version={version} />}
+          <PluginDashboardBlocks deck={null} version={version} />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="add-block">
+                <PlusIcon size={16} /> Add a block
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onSelect={() => addNew('text')}><TypeIcon /> Text</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => addNew('image')}><ImageIcon /> Image</DropdownMenuItem>
+              {offBoard.length > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Sections</DropdownMenuLabel>
+                  {offBoard.map((b) => (
+                    <DropdownMenuItem key={b.id} onSelect={() => add(b)}>{titleOf(b)}</DropdownMenuItem>
+                  ))}
+                </>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={resetLayout}><RotateCcwIcon /> Reset layout</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
         {context.menu}
       </div>

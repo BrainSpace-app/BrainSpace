@@ -359,7 +359,10 @@ export function SpaceView({
   onOpenPdf?: (path: string) => void
   onOpenFolder: (path: string) => void
 }) {
-  const [editing, setEditing] = useState(false)
+  /** The widget whose content (text, picture, list title) is being changed. */
+  const [editingModule, setEditingModule] = useState<string | null>(null)
+  /** The group whose heading is being renamed. */
+  const [renaming, setRenaming] = useState<string | null>(null)
   const [settings, setSettings] = useState(false)
   /** The decks asked about making new again, with what they are called; null when nothing is asked. */
   const [forgetting, setForgetting] = useState<{ decks: DeckInfo[]; what: string } | null>(null)
@@ -1008,42 +1011,44 @@ export function SpaceView({
     }
   })
 
+  const editable = (m: SpaceModule): boolean => m.kind === 'text' || m.kind === 'image' || m.kind === 'todo'
   const widgetMenu = (m: SpaceModule, group: SpaceGroup, modules: SpaceModule[]) => {
     const index = modules.indexOf(m)
     const previous = modules[index - 1]
     const next = modules[index + 1]
     return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button size="sm" variant="ghost" aria-label={`Layout of ${titleOf(m)}`} draggable={false}>
-            {m.w * 25}% <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuLabel>Widget width</DropdownMenuLabel>
-          {[1, 2, 3, 4].map((w) => (
-            <DropdownMenuItem key={w} onSelect={() => changeModule(m.id, { w })}>
-              {w * 25}% {w === m.w && <Check />}
+      <>
+        {editable(m) && editingModule !== m.id && (
+          <>
+            <DropdownMenuItem onSelect={() => setEditingModule(m.id)}>
+              <Pencil /> {m.kind === 'text' ? 'Edit text' : m.kind === 'image' ? 'Change picture' : 'Rename list'}
             </DropdownMenuItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={!previous} onSelect={() => moveWidget(m.id, { group: group.id, before: previous.id })}>
-            <ArrowUp /> Move earlier
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuLabel>Width</DropdownMenuLabel>
+        {[1, 2, 3, 4].map((w) => (
+          <DropdownMenuItem key={w} onSelect={() => changeModule(m.id, { w })}>
+            {w * 25}% {w === m.w && <Check />}
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={!next} onSelect={() => moveWidget(m.id, { group: group.id, after: next.id })}>
-            <ArrowDown /> Move later
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={!previous} onSelect={() => moveWidget(m.id, { group: group.id, before: previous.id })}>
+          <ArrowUp /> Move earlier
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!next} onSelect={() => moveWidget(m.id, { group: group.id, after: next.id })}>
+          <ArrowDown /> Move later
+        </DropdownMenuItem>
+        {space.groups.filter((g) => g.id !== group.id).map((g) => (
+          <DropdownMenuItem key={g.id} onSelect={() => moveWidget(m.id, { group: g.id })}>
+            Move to {g.title || 'Untitled group'}
           </DropdownMenuItem>
-          {space.groups.filter((g) => g.id !== group.id).map((g) => (
-            <DropdownMenuItem key={g.id} onSelect={() => moveWidget(m.id, { group: g.id })}>
-              Move to {g.title || 'Untitled group'}
-            </DropdownMenuItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) })}>
-            <Trash2 /> Remove widget
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={() => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) })}>
+          <Trash2 /> Remove widget
+        </DropdownMenuItem>
+      </>
     )
   }
 
@@ -1353,15 +1358,11 @@ export function SpaceView({
             }}
           >
             {!isLoose(m) && (
-              <div className={`${styles.folderTitle} ${editing ? styles.toolsOnly : ''}`}>
-                {!editing && (
-                  <>
-                    <button type="button" className={styles.folderName} title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
-                      {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />}
-                      <span>{inner.entry.name}</span>
-                    </button>
-                  </>
-                )}
+              <div className={styles.folderTitle}>
+                <button type="button" className={styles.folderName} title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
+                  {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />}
+                  <span>{inner.entry.name}</span>
+                </button>
                 <span className={styles.folderActions}>
                   {studyButton(inner, 'icon-sm')}
                   <DropdownMenu>
@@ -1433,7 +1434,7 @@ export function SpaceView({
           </div>
         )
       case 'text':
-        return editing ? (
+        return editingModule === m.id ? (
           <FieldInput label="Text" value={m.html} onChange={(html) => changeModule(m.id, { html })} notify={notify} />
         ) : (
           <div className="block-text">
@@ -1441,9 +1442,9 @@ export function SpaceView({
           </div>
         )
       case 'image':
-        return <ImageBlock image={m.image} size={m.size} editing={editing} notify={notify} onChange={(patch) => changeModule(m.id, patch)} />
+        return <ImageBlock image={m.image} size={m.size} editing={editingModule === m.id} notify={notify} onChange={(patch) => changeModule(m.id, patch)} />
       case 'todo':
-        return <TodoList module={m} editing={editing} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
+        return <TodoList module={m} editing={editingModule === m.id} playful={defaults.playful} onChange={(patch) => changeModule(m.id, patch)} />
       case 'stats':
         return (
           <>
@@ -1492,7 +1493,7 @@ export function SpaceView({
     }
   }
 
-  const empty = !editing && !nodes.length && read?.length === 0 && groups.every((g) => g.modules.every((m) => m.kind === 'stats'))
+  const empty = !nodes.length && read?.length === 0 && groups.every((g) => g.modules.every((m) => m.kind === 'stats'))
   const starter = empty && (
     <section className={styles.starter}>
       <h2>Add your first study material</h2>
@@ -1510,13 +1511,8 @@ export function SpaceView({
     </section>
   )
   const toolbar = (
-    <div className={editing ? styles.editToolbar : styles.toolbar}>
-      {editing && <Button size="sm" variant="outline" onClick={() => openAdd()}><LayoutGrid /> Add widget</Button>}
-      {editing && (
-        <Button size="sm" variant="ghost" onClick={() => setGroups((all) => [...all, newGroup('New group')])}>
-          <Plus /> Group
-        </Button>
-      )}
+    <div className={styles.toolbar}>
+      <Button size="sm" variant="outline" onClick={() => openAdd()}><LayoutGrid /> Add widget</Button>
       <Button
         size="sm"
         variant="ghost"
@@ -1533,6 +1529,7 @@ export function SpaceView({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => setSettings(true)}><Settings2 /> Space settings</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setGroups((all) => [...all, newGroup('New group')])}><Plus /> New group</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => importInto(folder)}><Import /> Import</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => exportFolder(folder)}><Upload /> Export</DropdownMenuItem>
           {cards > 1 && (
@@ -1540,15 +1537,6 @@ export function SpaceView({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {editing ? (
-        <Button size="sm" onClick={() => { endDrag(); setEditing(false) }}>
-          <Check /> Done
-        </Button>
-      ) : (
-        <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-          <Pencil /> Edit layout
-        </Button>
-      )}
     </div>
   )
 
@@ -1557,7 +1545,7 @@ export function SpaceView({
       className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
       data-takes-drops
       onContextMenu={(e) => {
-        if (editing || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
+        if ((e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return
         notePoint(e)
         context.show(e, newMenu(folder))
       }}
@@ -1630,17 +1618,17 @@ export function SpaceView({
               <SlidersHorizontal /> Daily limits
             </Button>
           )}
-          {!empty && !editing && groups.length > 0 && toolbar}
+          {!empty && groups.length > 0 && toolbar}
         </div>
       </header>
-      {(empty || editing || groups.length === 0) && toolbar}
+      {(empty || groups.length === 0) && toolbar}
       {starter}
-      {!empty && groups.every((g) => !g.modules.some(present)) && <p className={styles.empty}>Choose {editing ? '“Add widget”' : '“Edit layout”'} to get started.</p>}
+      {!empty && groups.every((g) => !g.modules.some(present)) && <p className={styles.empty}>Choose “Add widget” to get started.</p>}
 
       {!empty && groups.map((group, index) => {
         const stored = group.id !== UNSORTED
         const modules = group.modules.filter(present)
-        const list = stored && !editing && index > 0 && modules.length > 0 && (
+        const list = stored && index > 0 && modules.length > 0 && (
           modules.every((m) => m.kind === 'deck' && m.w === 1) ||
           modules.every((m) => (m.kind === 'note' && m.w === 2) || (m.kind === 'file' && m.w === 1))
         )
@@ -1649,10 +1637,10 @@ export function SpaceView({
             key={group.id}
             open={!group.collapsed}
             onOpenChange={(open) => (stored ? changeGroup(group.id, { collapsed: !open }) : foldLoose(looseGroupKey, !open))}
-            className={`${styles.group} ${list ? styles.list : ''} ${editing && stored ? styles.editGroup : ''}`}
+            className={`${styles.group} ${list ? styles.list : ''}`}
             data-group={group.id}
             data-target={drop?.group === group.id || undefined}
-            {...(editing && stored ? groupDropProps(group.id) : {})}
+            {...(stored ? groupDropProps(group.id) : {})}
           >
             <div
               className={styles.groupHead}
@@ -1660,7 +1648,8 @@ export function SpaceView({
                 if (!stored) return
                 notePoint(e)
                 context.show(e, [
-                  ...(editing ? [['Add to this group…', () => openAdd(group.id)] as MenuItem] : []),
+                  ['Add to this group…', () => openAdd(group.id)],
+                  ['Rename', () => setRenaming(group.id)],
                   [`Delete the group “${group.title || 'Untitled group'}”…`, () => setTrashing({ kind: 'group', id: group.id, title: group.title || 'Untitled group' }), true]
                 ])
               }}
@@ -1670,8 +1659,11 @@ export function SpaceView({
                   <ChevronRight className={group.collapsed ? '' : styles.open} />
                 </Button>
               </CollapsibleTrigger>
-              {editing && stored ? (
+              {renaming === group.id ? (
                 <Input
+                  autoFocus
+                  onBlur={() => setRenaming(null)}
+                  onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && setRenaming(null)}
                   className={styles.groupTitle}
                   placeholder="Group name"
                   value={group.title}
@@ -1681,42 +1673,37 @@ export function SpaceView({
                   onDrop={(e) => e.preventDefault()}
                 />
               ) : (
-                <h2 className={styles.groupName}>{group.title || 'Untitled group'}</h2>
+                <h2 className={styles.groupName} onDoubleClick={() => stored && setRenaming(group.id)}>{group.title || 'Untitled group'}</h2>
               )}
               <span className={styles.count}>{plural(modules.length, list && modules[0].kind === 'deck' ? 'deck' : 'item')}</span>
               <span className={styles.spacer} />
-              {editing && stored && (
-                <>
+              {stored && (
+                <span className={styles.groupTools}>
                   <Button variant="ghost" size="icon-sm" title="Add widget to this group" aria-label={`Add to ${group.title}`} onClick={() => openAdd(group.id)}>
                     <Plus />
                   </Button>
-                  <Button variant="ghost" size="icon-sm" aria-label={`Move ${group.title} up`} disabled={index === 0} onClick={() => moveGroup(group.id, -1)}>
-                    <ArrowUp />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Move ${group.title} down`}
-                    disabled={index === space.groups.length - 1}
-                    onClick={() => moveGroup(group.id, 1)}
-                  >
-                    <ArrowDown />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Delete the group ${group.title}`}
-                    title="Delete group"
-                    onClick={() => setTrashing({ kind: 'group', id: group.id, title: group.title })}
-                  >
-                    <Trash2 />
-                  </Button>
-                </>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Options for the group ${group.title}`}>
+                        <Ellipsis />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => setRenaming(group.id)}><Pencil /> Rename</DropdownMenuItem>
+                      <DropdownMenuItem disabled={index === 0} onSelect={() => moveGroup(group.id, -1)}><ArrowUp /> Move up</DropdownMenuItem>
+                      <DropdownMenuItem disabled={index === space.groups.length - 1} onSelect={() => moveGroup(group.id, 1)}><ArrowDown /> Move down</DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem variant="destructive" onSelect={() => setTrashing({ kind: 'group', id: group.id, title: group.title })}>
+                        <Trash2 /> Delete group
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </span>
               )}
             </div>
             <CollapsibleContent>
               <div className={`dash-grid ${styles.grid}`}>
-                {modules.length === 0 && editing && <p className={styles.dropHere}>Drop a widget here</p>}
+                {modules.length === 0 && stored && <p className={styles.dropHere}>Empty group. Drag a widget here, or add one with +.</p>}
                 {modules.map((m) => {
                   const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: false, hidden: false }
                   const sortInto = !stored && (
@@ -1741,10 +1728,9 @@ export function SpaceView({
                       key={m.id}
                       data-module={m.id}
                       data-kind={m.kind}
-                      {...(editing ? {} : moduleMoves(m))}
-                      className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : '', editing ? '' : moduleMoves(m).className].join(' ')}
+                      {...moduleMoves(m)}
+                      className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : '', moduleMoves(m).className].join(' ')}
                       onContextMenu={(e) => {
-                        if (editing) return
                         notePoint(e)
                         context.show(e, stored ? moduleMenu(m) : moduleMenu(m).filter(([label]) => !label.startsWith('Remove')))
                       }}
@@ -1759,7 +1745,6 @@ export function SpaceView({
                         }
                         headless={stored && (m.kind === 'text' || m.kind === 'folder')}
                         bare={stored && (m.kind === 'image' || m.kind === 'deck' || m.kind === 'file' || m.kind === 'study' || m.kind === 'forget')}
-                        editing={editing}
                         dragging={dragged === m.id}
                         drop={
                           drop?.after === m.id ? 'after' : drop?.before === m.id ? 'before'
@@ -1771,12 +1756,26 @@ export function SpaceView({
                         }
                         foldable={false}
                         onChange={(patch) => stored && changeModule(m.id, patch as Partial<SpaceModule>)}
-                        onRemove={() => removeModule(m.id)}
                         onDragStart={() => setDragged(m.id)}
                         onDragEnd={endDrag}
-                        editControls={editing ? (stored ? widgetMenu(m, group, modules) : sortInto) : undefined}
+                        menu={
+                          stored ? widgetMenu(m, group, modules) : (
+                            <>
+                              <DropdownMenuLabel>Sort into</DropdownMenuLabel>
+                              {space.groups.map((g) => (
+                                <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>{g.title || 'Untitled group'}</DropdownMenuItem>
+                              ))}
+                              <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
+                            </>
+                          )
+                        }
                       >
                         {body(m, group)}
+                        {editingModule === m.id && (
+                          <Button size="sm" className="block-done" onClick={() => setEditingModule(null)}>
+                            <Check /> Done
+                          </Button>
+                        )}
                       </DashboardBlock>
                     </div>
                   )
