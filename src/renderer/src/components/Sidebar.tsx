@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, House, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid } from 'lucide-react'
+import { SyncIndicator } from './SyncIndicator'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { isWithin, noteName, parentPath, foldersIn, type NoteFolder, type NoteMatch } from '../../../shared/notes'
@@ -684,6 +685,7 @@ export function Sidebar({
           </span>
           <span className="tree-name">Help</span>
         </button>
+        <SyncIndicator onOpen={onSettings} />
       </div>
     </aside>
   )
