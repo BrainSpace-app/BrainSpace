@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
-import { GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid } from 'lucide-react'
+import { GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XIcon } from 'lucide-react'
 import { notesChanged } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
@@ -93,6 +93,24 @@ interface Toast {
   message: string
   kind: 'ok' | 'error'
   undo?: Undoable
+}
+
+function ToastMessage({ toast, onUndo, onDismiss }: { toast: Toast; onUndo: (undo: Undoable) => void; onDismiss?: () => void }) {
+  return (
+    <div className={`toast ${toast.kind} ${styles.toast}`}>
+      {toast.message}
+      {toast.undo && (
+        <button className="toast-undo" onClick={() => onUndo(toast.undo!)}>
+          Undo
+        </button>
+      )}
+      {onDismiss && (
+        <button className="toast-undo" aria-label="Dismiss" onClick={onDismiss}>
+          <XIcon size={14} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  )
 }
 
 const readShortcut = (stored: unknown): string => (typeof stored === 'string' && stored ? stored : DEFAULT_UNDO_SHORTCUT)
@@ -217,12 +235,19 @@ export function App() {
     const id = ++toastId.current
     const entry = undo && pushUndo({ label: message, undo })
     setToast({ id, message, kind, undo: entry })
+    // an error stays until it is dismissed or another message replaces it
+    if (kind === 'error' && !undo) return
     // leave time to reach the Undo button; the shortcut can undo it as long
     setTimeout(() => {
       setToast((t) => (t?.id === id ? null : t))
       if (entry) dropUndo(entry)
     }, undo ? 7000 : 3500)
   }, [])
+
+  const undoToast = (undo: Undoable): void => {
+    setToast(null)
+    runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
+  }
 
   const reload = useCallback(async () => {
     setDecks(await window.api.decks())
@@ -1021,23 +1046,13 @@ export function App() {
         <ImportProgressOverlay />
         <SubdeckMigrationOverlay />
 
-        {toast && (
-          <div className={`toast ${toast.kind} ${styles.toast}`} role="status">
-            {toast.message}
-            {toast.undo && (
-              <button
-                className="toast-undo"
-                onClick={() => {
-                  const undo = toast.undo
-                  setToast(null)
-                  runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
-                }}
-              >
-                Undo
-              </button>
-            )}
-          </div>
-        )}
+        {/* both regions stay mounted, so screen readers announce what appears in them */}
+        <div role="status" aria-live="polite">
+          {toast?.kind === 'ok' && <ToastMessage toast={toast} onUndo={undoToast} />}
+        </div>
+        <div role="alert" aria-live="assertive">
+          {toast?.kind === 'error' && <ToastMessage toast={toast} onUndo={undoToast} onDismiss={() => setToast(null)} />}
+        </div>
       </div>
       </PluginHostProvider>
       </SpaceIconsContext.Provider>
