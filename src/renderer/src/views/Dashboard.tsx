@@ -50,6 +50,7 @@ export function Dashboard({
   onOpenNote,
   favoriteSpaces = [],
   onOpenSpace = () => {},
+  onStudySpace,
   onFavorite = () => {},
   reload,
   notify
@@ -70,6 +71,7 @@ export function Dashboard({
   onOpenNote: (path: string) => void
   /** The favorite spaces, shown at the top of All decks. */
   favoriteSpaces?: readonly string[]
+  onStudySpace: (path: string, ids: number[]) => void
   onOpenSpace?: (path: string) => void
   onFavorite?: (path: string, favorite: boolean) => void
   reload: () => Promise<void>
@@ -157,7 +159,7 @@ export function Dashboard({
   )
   const content: Record<SectionId, { extra?: ReactNode; body: ReactNode }> = {
     favorites: {
-      body: <SpaceTiles paths={favoriteSpaces} decks={decks} favorites={favoriteSpaces} onOpen={onOpenSpace} onFavorite={onFavorite} />
+      body: <SpaceTiles paths={favoriteSpaces} decks={decks} favorites={favoriteSpaces} onOpen={onOpenSpace} onStudy={onStudySpace} onFavorite={onFavorite} />
     },
     recent: {
       extra: recentSpace && (

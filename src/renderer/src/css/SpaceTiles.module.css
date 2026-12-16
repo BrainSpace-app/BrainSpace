@@ -111,3 +111,7 @@
   inset: 0;
   border-radius: 1.0667rem;
 }
+
+.due { position: relative; z-index: 1; padding-inline: .8rem; }
+.due:hover { background: var(--accent); color: var(--accent-text); }
+.due svg { fill: currentColor; }

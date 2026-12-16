@@ -1,13 +1,14 @@
-import { ArrowRight, Star } from 'lucide-react'
+import { ArrowRight, Play, Star } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { DeckInfo } from '../../../shared/api'
-import { contentTree, countContent, findFolderNode, folderStats, type ContentNode } from '../../../shared/folders'
+import { contentTree, countContent, decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { isAttachmentPath } from '../dragItem'
 import { noteName } from '../../../shared/notes'
 import { onNotesChanged } from '../noteSession'
 import { plural } from '../util'
 import styles from '../css/SpaceTiles.module.css'
 import type { Space } from '../../../shared/spaces'
+import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { useFolderRooms } from '../folderRooms'
 import { Button } from './shadcn/button'
 import { Card, CardFooter, CardHeader, CardTitle } from './shadcn/card'
@@ -43,12 +44,14 @@ export function SpaceTiles({
   decks,
   favorites,
   onOpen,
+  onStudy,
   onFavorite
 }: {
   paths: readonly string[]
   spaces?: Record<string, Space>
   decks: DeckInfo[]
   favorites: readonly string[]
+  onStudy: (path: string, ids: number[]) => void
   onOpen: (path: string) => void
   onFavorite: (path: string, favorite: boolean) => void
 }) {
@@ -59,12 +62,13 @@ export function SpaceTiles({
       {paths.map((path) => {
         const folder = findFolderNode(tree ?? [], path)
         const counts = folder ? countContent(folder.children) : null
-        const queues = folder && folderStats(folder.children, rooms).counts
-        const due = queues && queues.new + queues.learning + queues.review
+        const inside = folder ? decksBelow(folder.children) : []
+        const due = dueIn(cappedCounts(inside, rooms))
         const favorite = favorites.includes(path)
         const parts = path.split('/')
         const name = noteName(parts.pop() ?? path)
-        const widgets = spaces?.[path].groups.reduce((sum, group) => sum + group.modules.length, 0)
+        const widgets = spaces?.[path].groups.flatMap((group) => group.modules)
+          .filter((m) => !('path' in m) && m.kind !== 'deck').length
         const summary = [
           counts?.decks && plural(counts.decks, 'deck'),
           counts?.notes && plural(counts.notes, 'note'),
@@ -94,9 +98,12 @@ export function SpaceTiles({
             </CardHeader>
             <p>{summary || (tree ? 'Empty' : 'Loading…')}</p>
             <CardFooter className={styles.footer}>
-              {due !== undefined && (
-                <span className={due ? styles.due : styles.clear}>{due ? `${due} due` : 'All caught up'}</span>
-              )}
+              {due > 0 ? (
+                <Button size="sm" variant="ghost" className={styles.due} aria-label={`Study ${name}, ${due} due`}
+                  onClick={() => onStudy(path, inside.map((deck) => deck.id))}>
+                  <Play /> Study {due}
+                </Button>
+              ) : inside.length > 0 && <span className={styles.clear}>All caught up</span>}
               <Button variant="link" className={styles.open} aria-label={`Open space ${path}`} onClick={() => onOpen(path)}>
                 Open space <ArrowRight />
               </Button>

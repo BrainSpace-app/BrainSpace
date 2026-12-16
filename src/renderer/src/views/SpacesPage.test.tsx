@@ -36,7 +36,7 @@ afterEach(() => {
 it('lists the spaces with the favorites first, opens one and stars one', async () => {
   const onOpen = vi.fn()
   const onFavorite = vi.fn()
-  act(() => root.render(<SpacesPage spaces={{ Art: space, Spanish: space }} onCreate={vi.fn()} decks={[]} favorites={['Spanish']} onOpen={onOpen} onFavorite={onFavorite} />))
+  act(() => root.render(<SpacesPage onStudy={vi.fn()} spaces={{ Art: space, Spanish: space }} onCreate={vi.fn()} decks={[]} favorites={['Spanish']} onOpen={onOpen} onFavorite={onFavorite} />))
   await act(async () => {
     await Promise.resolve()
     await Promise.resolve()
@@ -55,7 +55,7 @@ it('combines the starred and folder filters with a search', async () => {
   const spaces = { 'Areas/Art': space, 'Areas/Spanish': space, 'Projects/Art': space }
   await act(async () => {
     root.render(
-      <SpacesPage spaces={spaces} decks={[]} favorites={['Projects/Art']} onOpen={vi.fn()} onFavorite={vi.fn()} onCreate={vi.fn()} />
+      <SpacesPage onStudy={vi.fn()} spaces={spaces} decks={[]} favorites={['Projects/Art']} onOpen={vi.fn()} onFavorite={vi.fn()} onCreate={vi.fn()} />
     )
     await Promise.resolve()
   })
@@ -75,7 +75,7 @@ it('combines the starred and folder filters with a search', async () => {
 
 it('creates a first space by name', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined)
-  act(() => root.render(<SpacesPage spaces={{}} decks={[]} favorites={[]} onOpen={vi.fn()} onFavorite={vi.fn()} onCreate={onCreate} />))
+  act(() => root.render(<SpacesPage onStudy={vi.fn()} spaces={{}} decks={[]} favorites={[]} onOpen={vi.fn()} onFavorite={vi.fn()} onCreate={onCreate} />))
   act(() => host.querySelector('button')!.click())
   const input = document.querySelector<HTMLInputElement>('[aria-label="Space name"]')!
   act(() => {

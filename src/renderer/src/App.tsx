@@ -696,6 +696,7 @@ export function App() {
         onOpenNote={openNote}
         favoriteSpaces={shownFavorites}
         onOpenSpace={openFolder}
+        onStudySpace={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onFavorite={favorite}
         reload={reload}
         notify={notify}
@@ -749,6 +750,7 @@ export function App() {
         favorites={shownFavorites}
         onOpen={openFolder}
         onFavorite={favorite}
+        onStudy={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onCreate={(name) =>
           run(async () => {
             const path = await window.api.createNoteFolder('', name)

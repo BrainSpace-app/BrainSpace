@@ -14,6 +14,7 @@ export function SpacesPage({
   decks,
   favorites,
   onOpen,
+  onStudy,
   onFavorite,
   onCreate
 }: {
@@ -22,6 +23,7 @@ export function SpacesPage({
   favorites: readonly string[]
   onOpen: (path: string) => void
   onFavorite: (path: string, favorite: boolean) => void
+  onStudy: (path: string, ids: number[]) => void
   onCreate: (name: string) => Promise<void>
 }) {
   const [filter, setFilter] = useState('all')
@@ -93,7 +95,7 @@ export function SpacesPage({
             </label>
           </div>
           {visible.length ? (
-            <SpaceTiles paths={visible} spaces={spaces} decks={decks} favorites={favorites} onOpen={onOpen} onFavorite={onFavorite} />
+            <SpaceTiles paths={visible} spaces={spaces} decks={decks} favorites={favorites} onOpen={onOpen} onStudy={onStudy} onFavorite={onFavorite} />
           ) : (
             <p role="status" className="muted">No spaces match these filters.</p>
           )}

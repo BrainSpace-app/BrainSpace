@@ -40,7 +40,7 @@ afterEach(() => {
 const show = async (): Promise<void> => {
   act(() => {
     root.render(
-      <Dashboard decks={[]} version={0} layout="grid" onOpen={vi.fn()} onStudy={vi.fn()} onGraph={vi.fn()} onAdd={vi.fn()} onDeleteDeck={vi.fn()} onForgetDeck={vi.fn()} onImportDeckFile={vi.fn()} onOpenNote={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />
+      <Dashboard decks={[]} version={0} layout="grid" onOpen={vi.fn()} onStudy={vi.fn()} onStudySpace={vi.fn()} onGraph={vi.fn()} onAdd={vi.fn()} onDeleteDeck={vi.fn()} onForgetDeck={vi.fn()} onImportDeckFile={vi.fn()} onOpenNote={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />
     )
   })
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
