@@ -95,20 +95,18 @@
   min-height: 2rem;
 }
 
-/* fine rows: a module takes as many as its height needs (rowSpan.ts), and the next ones go under a short one */
-.grid.grid {
-  grid-auto-rows: 4px;
-  row-gap: 0;
-  align-items: start;
+.space .grid {
+  grid-auto-flow: row;
+  gap: 1rem;
 }
 
 .module {
   display: grid;
   min-width: 0;
-  padding-bottom: var(--gap);
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.module > section {
+.space .module > section {
   grid-column: auto;
 }
 
@@ -128,7 +126,9 @@
 
 .dropHere {
   grid-column: span 4;
-  grid-row: span 20;
+  min-height: 5rem;
+  display: grid;
+  place-items: center;
   margin: 0;
   padding: 1.2rem;
   border: 2px dashed var(--border);
@@ -582,3 +582,116 @@
 }
 
 .hero p { font-size: .9333rem; }
+
+.editToolbar {
+  position: sticky;
+  top: .5rem;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+  padding: .6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.editToolbar > button:first-child {
+  margin-right: auto;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+
+.editGroup {
+  padding: 1rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 44%, transparent);
+}
+
+.editGroup[data-target] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.editGroup .groupHead {
+  gap: .4rem;
+}
+
+.editGroup .groupTitle {
+  min-width: 7rem;
+  flex: 1;
+  font-family: var(--display-font);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.editGroup .groupHead > .spacer {
+  flex: 1 1 0;
+}
+
+.editGroup :global(.block-edit-bar) {
+  padding: .45rem .6rem;
+  user-select: none;
+  gap: .4rem;
+}
+
+.editGroup :global(.block-edit-bar) b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .9rem;
+}
+
+.editGroup :global(.block-edit-bar) svg,
+.editGroup :global(.block-edit-bar) button {
+  flex: none;
+  color: var(--muted);
+}
+
+.editGroup :global(.block-edit-bar):hover {
+  background: var(--accent-soft);
+}
+
+.editGroup :global(.section-body) {
+  padding: .9rem;
+  overflow-wrap: anywhere;
+}
+
+.editGroup :global(.deck-tile) {
+  box-shadow: none;
+  border: none;
+}
+
+.editGroup [data-kind='deck'] :global(.tile-title) b {
+  display: none;
+}
+
+.editGroup :global(.tile-body) {
+  padding: 0;
+}
+
+.editGroup :global(.dash-section.dragging) {
+  opacity: .4;
+  border: 1px dashed var(--accent);
+}
+
+.editGroup .module :global(.drop-before)::before,
+.editGroup .module :global(.drop-after)::before {
+  z-index: 2;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+@container (max-width: 52rem) {
+  .editGroup .w3 :global(.drop-before)::before { inset: -.65rem 0 auto; width: auto; height: .25rem; }
+  .editGroup .w3 :global(.drop-after)::before { inset: auto 0 -.65rem; width: auto; height: .25rem; }
+}
+
+@container (max-width: 32rem) {
+  .editGroup .module :global(.drop-before)::before { inset: -.65rem 0 auto; width: auto; height: .25rem; }
+  .editGroup .module :global(.drop-after)::before { inset: auto 0 -.65rem; width: auto; height: .25rem; }
+}

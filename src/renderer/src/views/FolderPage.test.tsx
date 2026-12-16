@@ -305,6 +305,7 @@ it('folds what is new in the space, the group and each of its modules, and a gro
 it('shows the files of the folder to sort in, and copies new slides into the folder', async () => {
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Slides', collapsed: false, modules: [] }] })
   expect(host.textContent).toContain('Slides 1.pdf')
+  act(() => button('Edit layout').click())
   act(() => button('Add widget').click())
   await settle()
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Slides and files'))!.click())
@@ -359,6 +360,7 @@ it('makes a new folder from Add, and a new deck inside a folder module', async (
   const moveDeckToFolder = vi.fn(() => Promise.resolve())
   Object.assign((window as unknown as { api: object }).api, { createNoteFolder, createDeck, moveDeckToFolder })
   const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'f', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }] })
+  act(() => button('Edit layout').click())
   act(() => button('Add widget').click())
   await settle()
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('New folder'))!.click())
@@ -753,6 +755,33 @@ describe('dropping into a space where the pointer is', () => {
     ]
   })
 
+  it('moves a widget through a gap and into an empty group without losing the drop on drag cleanup', async () => {
+    const initial = twoTexts()
+    initial.groups.push({ id: 'empty', title: 'Review', collapsed: false, modules: [] })
+    const space = await withSpace(initial)
+    act(() => button('Edit layout').click())
+    const transfer = { types: [], setData: vi.fn(), setDragImage: vi.fn() }
+    const start = () => {
+      const handle = host.querySelector('[data-module="b"] [draggable="true"]')!
+      const event = Object.assign(new Event('dragstart', { bubbles: true }), { dataTransfer: transfer })
+      act(() => { handle.dispatchEvent(event) })
+    }
+    const a = host.querySelector('[data-module="a"]')!
+    const b = host.querySelector('[data-module="b"]')!
+    placed(a, 20)
+    placed(b, 150)
+    Object.assign(a.parentElement!, { getBoundingClientRect: () => ({ width: 300 }) })
+    start()
+    await dropAt(a.parentElement!, 5, transfer)
+    expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['b', 'a'])
+    start()
+    await dropAt(host.querySelector('[data-group="empty"] p')!, 40, transfer)
+    expect(space.get()!.groups.map((g) => g.modules.map((m) => m.id))).toEqual([['a'], ['b']])
+    act(() => button('Undo').click())
+    await settle()
+    expect(space.get()!.groups[0].modules.map((m) => m.id)).toEqual(['b', 'a'])
+  })
+
   it('puts a dropped file in between the modules it lands between', async () => {
     Object.assign((window as unknown as { api: object }).api, { saveNoteFile: (_f: string, name: string) => Promise.resolve(`Spanish/${name}`) })
     const space = await withSpace(twoTexts())
@@ -868,6 +897,7 @@ it('gives a space an icon from Lucide in its settings, found by a word, and take
 
 it('keeps widget selections across search and categories and adds them in one undo step', async () => {
   const space = await withSpace({ color: 'plain', pattern: 'none', groups: [{ id: 'g', title: 'Overview', collapsed: false, modules: [] }] })
+  act(() => button('Edit layout').click())
   act(() => button('Add widget').click())
   await settle()
   const widget = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith(label))
@@ -890,14 +920,16 @@ it('keeps widget selections across search and categories and adds them in one un
   expect(space.get()?.groups[0].modules).toHaveLength(0)
 })
 
-it('goes into the edit mode when something is added', async () => {
+it('only offers Add widget while editing the layout', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Things', collapsed: false, modules: [] }] })
+  act(() => button('Edit layout').click())
   act(() => button('Add widget').click())
   await settle()
   act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Text'))!.click())
   act(() => button('Add 1 widget').click())
   await settle()
-  expect(button('Done')).toBeDefined()
+  act(() => button('Done').click())
+  expect(host.textContent).not.toContain('Add widget')
 })
 
 it('moves a note module into a folder row it is dragged onto, and makes a new folder from two modules', async () => {
@@ -1064,6 +1096,7 @@ describe('undo', () => {
 
   it('unfolds a folded group when something is added to it', async () => {
     const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: true, modules: [] }] })
+    act(() => button('Edit layout').click())
     act(() => button('Add widget').click())
     await settle()
     act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.startsWith('Statistics'))!.click())
@@ -1141,6 +1174,7 @@ describe('undo', () => {
       deleteDeck
     })
     const space = await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Decks', collapsed: false, modules: [] }] })
+    act(() => button('Edit layout').click())
     const makeDeck = async (): Promise<void> => {
       act(() => button('Add widget').click())
       await settle()

@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronRightIcon } from 'lucide-react'
+import { CalendarDays, ChevronRightIcon, GripVertical } from 'lucide-react'
 import styles from '../css/Dashboard.module.css'
 import type { DragEvent, ReactNode } from 'react'
 
@@ -115,6 +115,7 @@ export function DashboardBlock({
   onDragStart,
   onDragEnd,
   dropProps,
+  editControls,
   headless,
   bare,
   children
@@ -129,7 +130,8 @@ export function DashboardBlock({
   onRemove: () => void
   onDragStart: () => void
   onDragEnd: () => void
-  dropProps: { onDragOver: (e: DragEvent<HTMLElement>) => void; onDrop: (e: DragEvent) => void }
+  editControls?: ReactNode
+  dropProps?: { onDragOver: (e: DragEvent<HTMLElement>) => void; onDrop: (e: DragEvent) => void }
   /** No heading outside the edit mode: a text block (on a card) or, with `bare`, an image (without one). */
   headless?: boolean
   /** Without the card around it, outside the edit mode. */
@@ -159,26 +161,30 @@ export function DashboardBlock({
           title="Drag to move"
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = 'move'
-            e.dataTransfer.setData('text/plain', title)
+            e.dataTransfer.setData('application/x-brainspace-widget', block.id)
             const box = e.currentTarget.closest('section')
-            if (box) e.dataTransfer.setDragImage(box, 20, 20)
+            if (box) e.dataTransfer.setDragImage(editControls ? e.currentTarget : box, 20, 20)
             onDragStart()
           }}
           onDragEnd={onDragEnd}
         >
-          <span className="drag-handle">⠿</span>
+          <GripVertical className="drag-handle" size={16} />
           <b>{title}</b>
           <span className="spacer" />
-          <div className="segmented small" role="radiogroup" aria-label="Width">
-            {WIDTHS.map(([w, label]) => (
-              <button key={w} role="radio" aria-checked={block.w === w} className={block.w === w ? 'on' : ''} onClick={() => onChange({ w })}>
-                {label}
+          {editControls ?? (
+            <>
+              <div className="segmented small" role="radiogroup" aria-label="Width">
+                {WIDTHS.map(([w, label]) => (
+                  <button key={w} role="radio" aria-checked={block.w === w} className={block.w === w ? 'on' : ''} onClick={() => onChange({ w })}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button className="block-remove" title={isSection(block.kind) ? 'Take off the dashboard (add it back with “Add”)' : 'Delete this block'} onClick={onRemove}>
+                ×
               </button>
-            ))}
-          </div>
-          <button className="block-remove" title={isSection(block.kind) ? 'Take off the dashboard (add it back with “Add”)' : 'Delete this block'} onClick={onRemove}>
-            ×
-          </button>
+            </>
+          )}
         </div>
       ) : (
         !headless &&
