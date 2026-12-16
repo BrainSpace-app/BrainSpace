@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { findTheme, themeVariables, type PluginThemeGroup } from '../../shared/pluginThemes'
 import { applyThemeVariables, usePluginThemes } from './plugins/themes'
+import { selectedTheme } from './themes'
 import { useSetting } from './settings'
 
 /** How the app looks. Stored in the database with the other settings. */
@@ -90,10 +91,13 @@ export function apply(a: Appearance, themes: readonly PluginThemeGroup[] = [], s
   if (a.background) root.style.setProperty('--tint', a.background)
   else root.style.removeProperty('--tint')
   root.toggleAttribute('data-tinted', a.background !== null)
-  if (a.accent) root.style.setProperty('--accent', a.accent)
+  const mode = a.theme === 'system' ? systemScheme : a.theme
+  const preset = selectedTheme(a)
+  const accent = preset && a.accent ? preset[mode] : a.accent
+  if (accent) root.style.setProperty('--accent', accent)
   else root.style.removeProperty('--accent')
-  root.toggleAttribute('data-custom-accent', a.accent !== null)
-  applyThemeVariables(root, themeVariables(findTheme(themes, a.pluginTheme), a.theme === 'system' ? systemScheme : a.theme))
+  root.toggleAttribute('data-custom-accent', !preset && a.accent !== null)
+  applyThemeVariables(root, themeVariables(findTheme(themes, a.pluginTheme), mode))
 }
 
 const DARK_QUERY = '(prefers-color-scheme: dark)'

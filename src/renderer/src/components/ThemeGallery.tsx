@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { Check, Monitor, Moon, Sun } from 'lucide-react'
+import { Check, Monitor } from 'lucide-react'
 import { ACCENTS, BACKGROUNDS, type Appearance } from '../appearance'
 import { pluginThemeKey } from '../../../shared/pluginThemes'
 import { usePluginThemes } from '../plugins/themes'
@@ -35,10 +35,10 @@ export function ThemeGallery({ appearance, onChange }: {
         }}>
         {THEMES.map((theme) => (
           <ToggleGroupItem key={theme.name} value={theme.name} className={styles.tile} aria-label={theme.name}
-            style={{ '--preview-color': theme.preview } as CSSProperties}>
+            style={{ '--preview-tint': theme.background ?? 'transparent', '--preview-light': theme.light, '--preview-dark': theme.dark } as CSSProperties}>
             <span className={styles.previews} aria-hidden="true">
-              <span className={styles.variant}><span className={styles.lightOrb} /><span><Sun size={11} />Light</span></span>
-              <span className={styles.variant}><span className={styles.darkOrb} /><span><Moon size={11} />Dark</span></span>
+              <span className={styles.light} />
+              <span className={styles.dark} />
             </span>
             <span className={styles.tileFooter}>
               <span className={styles.tileText}><strong>{theme.name}</strong><span>{theme.description}</span></span>

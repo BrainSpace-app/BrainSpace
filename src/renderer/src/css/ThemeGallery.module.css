@@ -6,7 +6,7 @@
 .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; padding: 0; background: none; border: 0; }
 .tile {
   display: flex; flex-direction: column; justify-content: space-between; align-items: stretch;
-  gap: 1.2rem; min-width: 0; min-height: 172px; padding: 1.2rem 1rem 1rem;
+  gap: .7rem; min-width: 0; padding: .8rem;
   border: 1px solid var(--border); border-radius: 0.85rem;
   background: var(--surface); color: var(--text); text-align: left;
   transition: border-color 120ms, background 120ms;
@@ -14,12 +14,37 @@
 .tile:hover { border-color: var(--muted); background: var(--surface-2); }
 .tile[data-state='on'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); }
 .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-.previews { display: flex; align-items: center; justify-content: center; gap: 1.3rem; }
-.variant { display: grid; justify-items: center; gap: 0.6rem; }
-.variant > span:last-child { display: flex; align-items: center; gap: 0.3rem; font-size: 0.7rem; color: var(--muted); }
-.lightOrb, .darkOrb { display: block; width: 60px; height: 60px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent), var(--shadow); }
-.lightOrb { background: radial-gradient(ellipse at 65% 25%, var(--preview-color), transparent 68%), var(--light-bg); }
-.darkOrb { background: radial-gradient(ellipse at 30% 85%, var(--preview-color), transparent 72%), var(--dark-surface); }
+.previews {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-radius: .55rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.light { --canvas: var(--light-bg); --ink: var(--dark-bg); --action: var(--preview-light); }
+.dark { --canvas: var(--dark-bg); --ink: var(--light-surface); --action: var(--preview-dark); }
+.light, .dark {
+  display: grid;
+  justify-items: start;
+  gap: .9rem;
+  padding: .85rem;
+  background: color-mix(in srgb, var(--preview-tint) 11%, var(--canvas));
+}
+.light::before, .dark::before {
+  content: '';
+  width: 75%;
+  height: .27rem;
+  border-radius: 1rem;
+  background: var(--ink);
+  box-shadow: 0 .45rem color-mix(in srgb, var(--ink) 32%, transparent);
+}
+.light::after, .dark::after {
+  content: '';
+  width: 55%;
+  height: .65rem;
+  border-radius: 1rem;
+  background: var(--action);
+}
 .tileFooter { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .tileText { display: grid; gap: 0.25rem; min-width: 0; }
 .tileText strong { font-size: 0.92rem; font-weight: 600; }
