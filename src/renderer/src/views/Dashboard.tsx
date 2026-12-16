@@ -348,7 +348,7 @@ export function Dashboard({
 
   return (
     <div className="dashboard">
-      <div className="page wide">
+      <div className={`page ${styles.overview}`}>
         <header className={styles.header}>
           <div className={styles.title}>
             <h1>

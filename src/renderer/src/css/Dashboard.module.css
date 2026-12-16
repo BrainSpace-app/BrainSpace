@@ -1,7 +1,7 @@
 .header {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 1rem;
 }
@@ -103,10 +103,27 @@ section.recent {
   padding-inline: 0;
 }
 
-.recent :global(.section-toggle) h2 {
-  font-size: 1.333rem;
-}
-
 .recent :global(.deck-tiles:not(.list)) {
   grid-template-columns: repeat(auto-fill, minmax(min(max(17rem, 30%), 100%), 1fr));
+}
+
+.overview:global(.page) {
+  max-width: 76.8rem;
+  padding: clamp(1rem, 3vw, 2.1333rem);
+}
+
+.overview :global(.dash-section) {
+  box-shadow: none;
+}
+
+.header :global(.row-actions) {
+  flex-wrap: wrap;
+}
+
+.overview :global(.section-toggle) h2 {
+  font-size: 1.0667rem;
+}
+
+.overview .recent :global(.section-toggle) h2 {
+  font-size: 1.333rem;
 }

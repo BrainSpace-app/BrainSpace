@@ -1,5 +1,6 @@
 .dialog {
-  --dialog-width: min(52rem, 94vw);
+  --dialog-width: min(51.2rem, 94vw);
+  max-height: min(90vh, 47rem);
 }
 
 .header, .footer, .controls, .nav {
@@ -10,7 +11,7 @@
 }
 
 .header, .footer, .controls {
-  padding: 1.3rem 1.6rem;
+  padding: 1.0667rem 1.6rem;
 }
 
 .header { border-bottom: 1px solid var(--border); }
@@ -28,7 +29,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
   overflow-y: auto;
   padding: 0.3rem 1.6rem 1.6rem;
-  gap: 1rem;
+  gap: .8rem;
 }
 .tile.tile {
   display: grid;

@@ -1557,12 +1557,17 @@ export function SpaceView({
 
       {groups.map((group, index) => {
         const stored = group.id !== UNSORTED
+        const modules = group.modules.filter(present)
+        const list = stored && !editing && index > 0 && modules.length > 0 && (
+          modules.every((m) => m.kind === 'deck' && m.w === 1) ||
+          modules.every((m) => (m.kind === 'note' && m.w === 2) || (m.kind === 'file' && m.w === 1))
+        )
         return (
           <Collapsible
             key={group.id}
             open={!group.collapsed}
             onOpenChange={(open) => (stored ? changeGroup(group.id, { collapsed: !open }) : foldLoose(looseGroupKey, !open))}
-            className={styles.group}
+            className={list ? `${styles.group} ${styles.list}` : styles.group}
             data-group={group.id}
           >
             <div
@@ -1593,7 +1598,7 @@ export function SpaceView({
               ) : (
                 <h2 className={styles.groupName}>{group.title || 'Untitled group'}</h2>
               )}
-              <span className={styles.count}>{plural(group.modules.filter(present).length, 'widget')}</span>
+              <span className={styles.count}>{plural(modules.length, list ? (modules[0].kind === 'deck' ? 'deck' : 'item') : 'widget')}</span>
               <span className={styles.spacer} />
               {index === 0 && toolbar}
               {editing && stored && (
@@ -1628,13 +1633,13 @@ export function SpaceView({
             <CollapsibleContent>
               <div className={`dash-grid ${editing ? 'editing' : ''} ${styles.grid}`} {...(editing && stored ? groupDropProps(group.id) : {})}>
                 {group.modules.length === 0 && editing && <p className={styles.dropHere}>Drag modules here, or add one with +.</p>}
-                {group.modules.filter(present).map((m) => {
+                {modules.map((m) => {
                   // a folder keeps its own fold, in its heading
                   const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.kind === 'folder' && stored ? false : m.collapsed, hidden: false }
                   return (
                     <div
                       key={m.id}
-                      ref={fitRows}
+                      ref={list ? undefined : fitRows}
                       data-module={m.id}
                       {...(editing ? {} : moduleMoves(m))}
                       className={[styles.module, styles[`w${m.w}`], fresh === m.id ? styles.fresh : '', editing ? '' : moduleMoves(m).className].join(' ')}
@@ -1679,7 +1684,7 @@ export function SpaceView({
                               : 'before'
                             : filesAt?.group === group.id && filesAt.before === m.id
                               ? 'before'
-                              : filesAt?.group === group.id && !filesAt.before && m.id === group.modules.filter(present).at(-1)?.id
+                              : filesAt?.group === group.id && !filesAt.before && m.id === modules.at(-1)?.id
                                 ? 'after'
                                 : null
                         }

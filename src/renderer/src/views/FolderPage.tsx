@@ -20,6 +20,7 @@ import { PluginStatsBlocks } from '../plugins/slots'
 import { plural, type Notify } from '../util'
 import { onNotesMaybeChanged, unlessSame } from '../noteSession'
 import styles from '../css/FolderPage.module.css'
+import dashboard from '../css/Dashboard.module.css'
 
 /** "10 new and 50 reviews a day", for the limits that are set; empty without any. */
 const limitSummary = (limits: FolderOptions | null): string => {
@@ -174,7 +175,7 @@ export function FolderPage({
   const below = decksBelow(folder.children)
   const due = dueIn(cappedCounts(below, rooms))
   return (
-    <div className="page wide">
+    <div className={showSpace ? `page ${dashboard.overview}` : 'page wide'}>
       {(!showSpace || !spaceDefaults) && (
         <header className="dash-header">
           <div className="dash-title">
