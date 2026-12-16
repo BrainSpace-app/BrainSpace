@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, Layers, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid, Brain } from 'lucide-react'
+import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, Layers, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { isWithin, noteName, parentPath, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
@@ -29,6 +29,7 @@ import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { CreateButtons } from './CreateButtons'
 import { useFolderRooms } from '../folderRooms'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
+import { Logo } from './Icons'
 import { SpaceIcon } from './SpaceIcon'
 import styles from '../css/Sidebar.module.css'
 import { DeckIcon } from './ui'
@@ -321,7 +322,7 @@ export function Sidebar({
     <aside className={`app-sidebar ${styles.sidebar}`}>
       {resizer}
       <div className="brand">
-        <span className={styles.mark}><Brain size={21} /></span>
+        <Logo />
         BrainSpace
       </div>
 
