@@ -45,7 +45,8 @@ export const BACKGROUNDS: [label: string, color: string | null][] = [
 ]
 
 export const ACCENTS: [label: string, color: string | null][] = [
-  ['Indigo', null],
+  ['Tangerine', null],
+  ['Indigo', '#5b5bf0'],
   ['Blue', '#2f7cf6'],
   ['Teal', '#0d9488'],
   ['Green', '#16a34a'],
