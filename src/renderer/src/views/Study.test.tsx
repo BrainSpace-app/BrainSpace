@@ -182,3 +182,28 @@ it.each([
   await settle()
   expect(answer).toHaveBeenCalledWith(1, 1, expect.any(Number))
 })
+
+it('takes a quick second press of the space bar after the answer shows as a double press, not as Good', async () => {
+  const answer = vi.fn(() => Promise.resolve({ leech: false, suspended: false }))
+  Object.assign((window as unknown as { api: object }).api, { answer, appEvent: () => Promise.resolve() })
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  const space = () =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
+    })
+
+  space()
+  expect(host.textContent).toContain('to be')
+  now.mockReturnValue(1100)
+  space()
+  await settle()
+  expect(answer).not.toHaveBeenCalled()
+
+  now.mockReturnValue(2000)
+  space()
+  await settle()
+  expect(answer).toHaveBeenCalledTimes(1)
+  now.mockRestore()
+})

@@ -26,6 +26,8 @@ import { noteName } from '../../../shared/notes'
 // loaded with the first card that is asked as one of its other types
 const StudyQuestion = lazy(() => import('../components/StudyQuestion').then((m) => ({ default: m.StudyQuestion })))
 
+const RATE_AFTER_REVEAL_MS = 400
+
 const BUTTONS: { rating: Rating; label: string }[] = [
   { rating: 1, label: 'Again' },
   { rating: 2, label: 'Hard' },
@@ -202,6 +204,10 @@ export function Study({
   }
   // answer time, from showing the question to answering
   const shownAt = useRef(Date.now())
+  const revealedAt = useRef(0)
+  useEffect(() => {
+    if (revealed) revealedAt.current = performance.now()
+  }, [revealed])
   useEffect(() => {
     shownAt.current = Date.now()
   }, [item?.card.id])
@@ -285,6 +291,9 @@ export function Study({
     window.api.getCard(item.card.id).then(setEditing, (e) => notify(errorMessage(e), 'error'))
   }
 
+  // a second press of the reveal key that follows too fast is a double press, not a rating
+  const justRevealed = (): boolean => performance.now() - revealedAt.current < RATE_AFTER_REVEAL_MS
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -314,7 +323,7 @@ export function Study({
         if (shown) checkRef.current?.()
         else if (!pluginType) setRevealed(true)
       } else if (revealed && ['1', '2', '3', '4'].includes(e.key)) answer(Number(e.key) as Rating)
-      else if (revealed && (e.key === ' ' || e.key === 'Enter')) answer(suggested ?? 3)
+      else if (revealed && (e.key === ' ' || e.key === 'Enter') && !e.repeat && !justRevealed()) answer(suggested ?? 3)
     }
     // before the page's own handlers, so that a row that was clicked does not also act on the space bar
     window.addEventListener('keydown', onKey, true)
