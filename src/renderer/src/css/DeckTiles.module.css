@@ -80,3 +80,5 @@
   padding: 0;
   border: none;
 }
+/* the name covers the tile, so its own hover look would light up wherever the pointer is on the tile */
+.tile .open:hover { background: none; }
