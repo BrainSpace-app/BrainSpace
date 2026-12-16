@@ -628,7 +628,7 @@ export function App() {
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
-    crumbs.push({ label: 'All decks', icon: <HouseIcon size={18} />, onClick: last >= 0 ? () => open(null) : undefined })
+    crumbs.push({ label: 'Home', icon: <HouseIcon size={18} />, onClick: last >= 0 ? () => open(null) : undefined })
     // where the deck is filed: its folders and spaces
     if (deck?.folderPath) crumbs.push(...folderCrumbs(deck.folderPath.split('/'), true))
     path.forEach((d, i) =>
