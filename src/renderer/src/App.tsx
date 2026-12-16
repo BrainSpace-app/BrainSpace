@@ -1047,10 +1047,10 @@ export function App() {
         <SubdeckMigrationOverlay />
 
         {/* both regions stay mounted, so screen readers announce what appears in them */}
-        <div role="status" aria-live="polite">
+        <div className="toast-region" role="status" aria-live="polite">
           {toast?.kind === 'ok' && <ToastMessage toast={toast} onUndo={undoToast} />}
         </div>
-        <div role="alert" aria-live="assertive">
+        <div className="toast-region" role="alert" aria-live="assertive">
           {toast?.kind === 'error' && <ToastMessage toast={toast} onUndo={undoToast} onDismiss={() => setToast(null)} />}
         </div>
       </div>
