@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, HouseIcon, NetworkIcon, Presentation, SearchIcon, SettingsIcon, SquareDashedMousePointer, Star } from 'lucide-react'
+import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, Layers, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid, Brain } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { isWithin, noteName, parentPath, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
@@ -27,8 +27,8 @@ import { errorMessage, previewText, type Notify } from '../util'
 import { ContentTree } from './ContentTree'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { CreateButtons } from './CreateButtons'
-import { QueueCounts } from './CountChips'
-import { Logo } from './Icons'
+import { useFolderRooms } from '../folderRooms'
+import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { SpaceIcon } from './SpaceIcon'
 import styles from '../css/Sidebar.module.css'
 import { DeckIcon } from './ui'
@@ -315,12 +315,13 @@ export function Sidebar({
   const spaceResults = matching.filter((f) => spaceFolders?.has(f.path))
   const folderResults = matching.filter((f) => !spaceFolders?.has(f.path))
   const all = totals(decks)
+  const rooms = useFolderRooms()
 
   return (
-    <aside className="app-sidebar">
+    <aside className={`app-sidebar ${styles.sidebar}`}>
       {resizer}
       <div className="brand">
-        <Logo />
+        <span className={styles.mark}><Brain size={21} /></span>
         BrainSpace
       </div>
 
@@ -329,7 +330,8 @@ export function Sidebar({
         <input
           ref={searchInput}
           type="search"
-          placeholder="Search decks, spaces, folders, cards & notes"
+          aria-label="Search decks, spaces, folders, cards & notes"
+          placeholder="Search…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -503,10 +505,17 @@ export function Sidebar({
             }}
           >
             <span className="tree-icon">
-              <HouseIcon size={18} />
+              <Layers size={18} />
             </span>
             <span className="tree-name">All decks</span>
-            <QueueCounts counts={all.counts} />
+            <span className={styles.count}>{all.due}</span>
+          </button>
+          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
+            <span className="tree-icon">
+              <LayoutGrid size={16} />
+            </span>
+            <span className="tree-name">All spaces</span>
+            <span className={styles.count}>{spaceFolders?.size ?? 0}</span>
           </button>
           <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
             <span className="tree-icon">
@@ -514,14 +523,8 @@ export function Sidebar({
             </span>
             <span className="tree-name">Card graph</span>
           </button>
-          <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
-            <span className="tree-icon">
-              <SquareDashedMousePointer size={16} />
-            </span>
-            <span className="tree-name">Spaces</span>
-          </button>
           {favoriteSpaces.length > 0 && (
-            <div role="group" aria-label="Favorites">
+            <div role="group" aria-label="Starred spaces" className={styles.starred}>
               <div
                 className={`tree-label ${favHeaderDrop ? styles.favoritesHeaderDrop : ''}`}
                 onDragOver={(e) => {
@@ -552,9 +555,11 @@ export function Sidebar({
                   }
                 }}
               >
-                <Star size={12} /> Favorites
+                Starred spaces
               </div>
               {favoriteSpaces.map((path) => {
+                const inside = decks.filter((d) => d.parentId === null && d.folderPath && isWithin(d.folderPath, path))
+                const due = dueIn(cappedCounts(inside, rooms))
                 const dropState = favDrop?.path === path ? favDrop.kind : null
                 return (
                   <button
@@ -611,6 +616,7 @@ export function Sidebar({
                       <SpaceIcon path={path} size={16} />
                     </span>
                     <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
+                    {due > 0 && <span className={styles.count}>{due}</span>}
                   </button>
                 )
               })}
@@ -668,7 +674,7 @@ export function Sidebar({
         />
       )}
 
-      <div className="sidebar-foot">
+      <div className={styles.footer}>
         <button className={`tree-row ${settingsOpen ? 'active' : ''}`} onClick={onSettings}>
           <span className="tree-icon">
             <SettingsIcon size={18} />

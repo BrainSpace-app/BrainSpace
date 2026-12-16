@@ -19,20 +19,30 @@ afterEach(() => {
   host.remove()
 })
 
-it('has one button for a deck, a note and a folder', () => {
+async function choose(name: string) {
+  const button = host.querySelector('button')!
+  act(() => {
+    button.focus()
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+  act(() => items.find((item) => item.textContent?.trim() === name)!.click())
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+}
+
+it('offers a deck, a note and a folder', async () => {
   const [onDeck, onNote, onFolder] = [vi.fn(), vi.fn(), vi.fn()]
   act(() => root.render(<CreateButtons onDeck={onDeck} onNote={onNote} onFolder={onFolder} />))
-  const click = (name: string): void => act(() => host.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!.click())
-  click('New deck')
-  click('New note')
-  click('New note')
-  click('New folder')
+  await choose('New deck')
+  await choose('New note')
+  await choose('New note')
+  await choose('New folder')
   expect([onDeck, onNote, onFolder].map((f) => f.mock.calls.length)).toEqual([1, 2, 1])
 })
 
-it('has a button for a new space when spaces can be made', () => {
+it('offers a new space when spaces can be made', async () => {
   const onSpace = vi.fn()
   act(() => root.render(<CreateButtons onDeck={vi.fn()} onNote={vi.fn()} onFolder={vi.fn()} onSpace={onSpace} />))
-  act(() => host.querySelector<HTMLButtonElement>('[aria-label="New space"]')!.click())
+  await choose('New space')
   expect(onSpace).toHaveBeenCalledTimes(1)
 })

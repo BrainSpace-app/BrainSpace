@@ -1,0 +1,16 @@
+.header:global(.topbar) {
+  height: 3.7333rem;
+  gap: 1.0667rem;
+  padding-inline: 1.6rem;
+  background: var(--bg);
+}
+
+.header :global(.topbar-nav) {
+  gap: .5333rem;
+}
+
+.header :global(.topbar-nav) .toggle {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .6667rem;
+}
