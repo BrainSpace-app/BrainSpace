@@ -86,5 +86,33 @@ it('creates a first space by name', async () => {
     input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await Promise.resolve()
   })
-  expect(onCreate).toHaveBeenCalledWith('Music')
+  expect(onCreate).toHaveBeenCalledWith('', 'Music')
+})
+
+it('creates a space in the filtered folder and keeps the dialog open after an error', async () => {
+  const onCreate = vi.fn().mockRejectedValueOnce(new Error('A folder of that name exists')).mockResolvedValue(undefined)
+  await act(async () => {
+    root.render(<SpacesPage onStudy={vi.fn()} spaces={{ 'Areas/Art': space }} decks={[]} favorites={[]} onOpen={vi.fn()} onFavorite={vi.fn()} onCreate={onCreate} />)
+    await Promise.resolve()
+  })
+  const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!
+  act(() => button('Areas').click())
+  act(() => button('New space').click())
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Space name"]')!
+  const submit = async () => {
+    await act(async () => {
+      input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      await Promise.resolve()
+    })
+  }
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Music')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await submit()
+  expect(onCreate).toHaveBeenLastCalledWith('Areas', 'Music')
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('A folder of that name exists')
+  await submit()
+  expect(onCreate).toHaveBeenCalledTimes(2)
+  expect(document.querySelector('[aria-label="Space name"]')).toBeNull()
 })

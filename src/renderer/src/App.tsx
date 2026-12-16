@@ -751,13 +751,11 @@ export function App() {
         onOpen={openFolder}
         onFavorite={favorite}
         onStudy={(path, ids) => go({ page: 'studyFolder', path, ids })}
-        onCreate={(name) =>
-          run(async () => {
-            const path = await window.api.createNoteFolder('', name)
-            notesChanged()
-            createSpace(path)
-          })
-        }
+        onCreate={async (parent, name) => {
+          const path = await window.api.createNoteFolder(parent, name)
+          notesChanged()
+          createSpace(path)
+        }}
       />
     )
   } else if (route.page === 'folder') {

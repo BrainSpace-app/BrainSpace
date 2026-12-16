@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'rea
 import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, Layers, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
-import { isWithin, noteName, parentPath, type NoteEntry, type NoteFolder, type NoteMatch } from '../../../shared/notes'
+import { isWithin, noteName, parentPath, foldersIn, type NoteFolder, type NoteMatch } from '../../../shared/notes'
 import type { PdfMatch } from '../../../shared/pdfs'
 import type { OpenPane } from '../splitView'
 import { displayPath, totals } from '../decks'
@@ -38,9 +38,6 @@ const FOLDER_RESULTS = 8
 const CARD_RESULTS = 12
 const NOTE_RESULTS = 8
 const PDF_RESULTS = 8
-
-const foldersIn = (entries: readonly NoteEntry[]): NoteFolder[] =>
-  entries.flatMap((entry) => (entry.kind === 'folder' ? [entry, ...foldersIn(entry.children)] : []))
 
 /** The sidebar: search, unified tree of decks, folders and notes, and settings. */
 export function Sidebar({

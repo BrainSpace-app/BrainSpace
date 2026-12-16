@@ -95,3 +95,9 @@
   font-size: 0.8667rem;
   border-radius: 0.8rem;
 }
+
+.location { display: grid; gap: .45rem; min-width: 0; font-size: .875rem; }
+.location button { width: 100%; min-width: 0; }
+.location button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.error { margin: 0; color: var(--again); overflow-wrap: anywhere; }
+.noMatches { display: flex; flex-wrap: wrap; align-items: center; color: var(--muted); }
