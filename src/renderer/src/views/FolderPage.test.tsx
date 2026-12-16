@@ -1302,7 +1302,7 @@ describe('stat and action modules', () => {
     await withSpace(group([{ id: 't', kind: 'tiles', w: 4 }, { id: 'c', kind: 'counts', w: 2 }, { id: 'p', kind: 'progress', w: 4 }]))
     expect(host.querySelector('[data-module="t"]')?.textContent).toContain('Due today')
     expect(host.querySelector('[data-module="c"]')?.textContent).toContain('New')
-    expect(host.querySelector('[data-module="p"]')?.textContent).toContain('Mature')
+    expect(host.querySelector('[data-module="p"]')?.textContent).toContain('Well known')
   })
 
   it('studies the decks of its group from a button in the group', async () => {

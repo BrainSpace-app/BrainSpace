@@ -225,7 +225,7 @@ export function Study({
       const { leech, suspended } = await window.api.answer(item.card.id, rating, Date.now() - shownAt.current)
       if (leech)
         notify(
-          `Leech: this card keeps being forgotten, so it got the tag “leech”${suspended ? ' and was suspended' : ''}. Consider rewriting it.`
+          `This card keeps slipping away, so it got the tag “leech”${suspended ? ' and was suspended' : ''}. Rewriting it often helps.`
         )
       done.current.push({ kind: 'answer' })
       answered.current++

@@ -285,7 +285,7 @@ export function Dashboard({
         <>
           <div className="tiles">
             <Tile label="Cards" value={stats.total} />
-            <Tile label="Mature" value={stats.mature} tone="review" hint="interval of 21 days or more" />
+            <Tile label="Well known" value={stats.mature} tone="review" hint="Mature cards: the next review is 21 days or more away" />
             <Tile label="Suspended" value={stats.suspended} />
             <Tile
               label="Retention (30 days)"
