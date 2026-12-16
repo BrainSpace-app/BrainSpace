@@ -26,7 +26,7 @@ export function CreateButtons({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" className={styles.trigger}>
-          <Plus /> {onSpace ? 'New deck or space' : 'Create'}
+          <Plus /> New…
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, Layers, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid } from 'lucide-react'
+import { CircleHelpIcon, FileTextIcon, Folder as FolderIcon, House, NetworkIcon, Presentation, SearchIcon, SettingsIcon, LayoutGrid } from 'lucide-react'
 import type { CardRecord, DeckInfo } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { isWithin, noteName, parentPath, foldersIn, type NoteFolder, type NoteMatch } from '../../../shared/notes'
@@ -503,9 +503,9 @@ export function Sidebar({
             }}
           >
             <span className="tree-icon">
-              <Layers size={18} />
+              <House size={17} />
             </span>
-            <span className="tree-name">All decks</span>
+            <span className="tree-name">Home</span>
             <span className={styles.count}>{all.due}</span>
           </button>
           <button className={`tree-row home ${spacesOpen ? 'active' : ''}`} onClick={onSpaces}>
@@ -513,7 +513,6 @@ export function Sidebar({
               <LayoutGrid size={16} />
             </span>
             <span className="tree-name">All spaces</span>
-            <span className={styles.count}>{spaceFolders?.size ?? 0}</span>
           </button>
           <button className={`tree-row ${graphOpen ? 'active' : ''}`} onClick={onGraph} title="All cards as a graph: similar cards together, in topics">
             <span className="tree-icon">
@@ -549,7 +548,7 @@ export function Sidebar({
                     e.preventDefault()
                     e.stopPropagation()
                     onFavoriteSpace(carried.path, true)
-                    notify(`Pinned “${noteName(carried.path.split('/').at(-1)!)}” to Favorites`)
+                    notify(`Starred “${noteName(carried.path.split('/').at(-1)!)}”`)
                   }
                 }}
               >

@@ -37,7 +37,7 @@ function useSpaceContents(decks: DeckInfo[]) {
   return contents
 }
 
-/** Spaces as tiles: name, what is in them, today's counts, and a star to keep one among the favorites. */
+/** Spaces as tiles: name, what is in them, today's counts, and a star to keep one among the starred spaces. */
 export function SpaceTiles({
   paths,
   spaces,
@@ -88,7 +88,7 @@ export function SpaceTiles({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={favorite ? `Remove ${name} from the favorites` : `Add ${name} to the favorites`}
+                aria-label={favorite ? `Unstar ${name}` : `Star ${name}`}
                 aria-pressed={favorite}
                 className={styles.star}
                 onClick={() => onFavorite(path, !favorite)}

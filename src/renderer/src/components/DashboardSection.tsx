@@ -29,22 +29,23 @@ export interface Block {
   size?: 'small' | 'medium' | 'large'
 }
 
-const section = (id: SectionId, w: number, collapsed = false): Block => ({ id, kind: id, w, collapsed, hidden: false })
+const section = (id: SectionId, w: number, { collapsed = false, hidden = false } = {}): Block => ({ id, kind: id, w, collapsed, hidden })
 
+// a short start page by default: what to study and where to go; the rest can be added in Edit layout
 export const DEFAULT_LAYOUT: Block[] = [
   section('today', 4),
-  section('recent', 4),
   section('favorites', 4),
-  section('progress', 4),
+  section('recent', 4),
   section('subdecks', 4),
-  section('notes', 4),
-  section('heatmap', 4),
-  section('stats', 4, true),
-  section('cards', 4)
+  section('progress', 4, { hidden: true }),
+  section('notes', 4, { hidden: true }),
+  section('heatmap', 4, { hidden: true }),
+  section('stats', 4, { collapsed: true, hidden: true }),
+  section('cards', 4, { hidden: true })
 ]
 
 const TITLES: Record<SectionId, string> = {
-  favorites: 'Favorite spaces',
+  favorites: 'Starred spaces',
   recent: 'Recently studied',
   today: 'Today',
   progress: 'Progress',

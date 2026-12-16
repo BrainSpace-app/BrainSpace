@@ -189,7 +189,7 @@ it('shows Spaces and the favorite spaces at the top', () => {
     )
   )
   const rows = [...host.querySelectorAll<HTMLButtonElement>('button.tree-row')]
-  expect(rows.map((r) => r.textContent?.trim()).slice(0, 3)).toEqual(['All decks0', 'All spaces1', 'Card graph'])
+  expect(rows.map((r) => r.textContent?.trim()).slice(0, 3)).toEqual(['Home0', 'All spaces', 'Card graph'])
   act(() => rows[1].click())
   expect(onSpaces).toHaveBeenCalled()
   act(() => rows[3].click())

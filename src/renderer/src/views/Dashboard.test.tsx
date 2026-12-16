@@ -7,6 +7,7 @@ import { setPluginInfos } from '../plugins/info'
 import { registrationsFor, registry } from '../plugins/registry'
 import { PluginStatsBlocks } from '../plugins/slots'
 import { Dashboard } from './Dashboard'
+import { loadSettings } from '../settings'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -23,6 +24,8 @@ beforeEach(() => {
   const api = {
     stats: () => Promise.resolve(stats),
     heatmap: () => Promise.resolve(heatmap),
+    // the statistics are off the start page by default; these tests put them on it
+    settings: () => Promise.resolve({ dashboard: [{ id: 'stats', kind: 'stats', w: 4, collapsed: false, hidden: false }] }),
     pluginUiReport: () => Promise.resolve()
   }
   window.api = new Proxy(api, { get: (target, key: string) => (key in target ? target[key as keyof typeof target] : key.startsWith('on') ? () => () => {} : () => Promise.resolve([])) }) as unknown as BrainSpaceApi
@@ -38,6 +41,7 @@ afterEach(() => {
 })
 
 const show = async (): Promise<void> => {
+  await loadSettings()
   act(() => {
     root.render(
       <Dashboard decks={[]} version={0} layout="grid" onOpen={vi.fn()} onStudy={vi.fn()} onStudySpace={vi.fn()} onGraph={vi.fn()} onAdd={vi.fn()} onDeleteDeck={vi.fn()} onForgetDeck={vi.fn()} onImportDeckFile={vi.fn()} onOpenNote={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />

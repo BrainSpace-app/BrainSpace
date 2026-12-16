@@ -25,7 +25,6 @@ import { SpaceTiles } from '../components/SpaceTiles'
 import { Heatmap } from '../components/Heatmap'
 import { ArrowRight, BadgePlus, CircleCheck, PencilIcon, Play, PlusIcon, RefreshCw } from 'lucide-react'
 import { RowMenu, useContextMenu, type MenuItem } from '../components/RowMenu'
-import { IconButton } from '../components/ui'
 import { exportCsv, importApkg } from '../data'
 import { dueOf, totals } from '../decks'
 import { useLoad, useRun } from '../hooks'
@@ -106,7 +105,11 @@ export function Dashboard({
       { id: `${kind}-${Date.now().toString(36)}`, kind, w: kind === 'image' ? 2 : COLUMNS, collapsed: false, hidden: false, ...(kind === 'text' ? { html: '' } : { size: 'medium' as const }) },
       ...all
     ])
-  const resetLayout = (): void => setDefaultBlocks(DEFAULT_LAYOUT)
+  const resetLayout = (): void => {
+    const before = blocks
+    setDefaultBlocks(DEFAULT_LAYOUT)
+    notify('Layout reset', 'ok', () => Promise.resolve(setDefaultBlocks(before)))
+  }
   const move = (id: string, target: string, after: boolean): void =>
     setBlocks((all) => {
       const moving = all.find((b) => b.id === id)!
@@ -151,8 +154,14 @@ export function Dashboard({
         ...pluginFormats.exports,
         ['Card graph', () => onGraph(null)]
   ]
-  const menu: MenuItem[] = [['Edit dashboard', () => setEditing(true)], ...pageItems]
+  const menu: MenuItem[] = pageItems
 
+  const deckMenu = (d: DeckInfo): MenuItem[] => [
+    ['Open', () => onOpen(d.id)],
+    ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem] : []),
+    ['Forget & relearn…', () => onForgetDeck(d)],
+    ['Delete…', () => onDeleteDeck(d), true]
+  ]
   const recentDecks = (recent ?? []).map((id) => decks.find((d) => d.id === id)).filter((d): d is DeckInfo => !!d)
   const recentSpace = favoriteSpaces.find((path) =>
     recentDecks.some((deck) => deck.folderPath === path || deck.folderPath?.startsWith(path + '/'))
@@ -234,9 +243,12 @@ export function Dashboard({
       body: (
         <>
           {children.length === 0 && !addingSub && (
-            <p className="muted empty-small">
-              No decks yet. Create one, e.g. for a subject or a semester.
-            </p>
+            <div className="empty-small">
+              <p className="muted">No decks yet. Create one for a subject or a semester, or import one from Anki.</p>
+              <Button onClick={() => setAddingSub(true)}>
+                <PlusIcon /> New deck
+              </Button>
+            </div>
           )}
           <div className={`deck-tiles ${layout}`}>
             {children.map((d) => (
@@ -246,14 +258,8 @@ export function Dashboard({
                 decks={decks}
                 onOpen={onOpen}
                 onStudy={onStudy}
-                onContextMenu={(e) =>
-                  context.show(e, [
-                    ['Open', () => onOpen(d.id)],
-                    ...(dueOf(d) > 0 ? [['Study', () => onStudy(d.id)] as MenuItem] : []),
-                    ['Forget & relearn…', () => onForgetDeck(d)],
-                    ['Delete…', () => onDeleteDeck(d), true]
-                  ])
-                }
+                menu={deckMenu(d)}
+                onContextMenu={(e) => context.show(e, deckMenu(d))}
               />
             ))}
             {addingSub && (
@@ -328,6 +334,7 @@ export function Dashboard({
           <input
             type="search"
             placeholder="Filter front, back or tags"
+            aria-label="Filter cards"
             value={cardQuery}
             onChange={(e) => setCardQuery(e.target.value)}
           />
@@ -353,23 +360,29 @@ export function Dashboard({
       <div className={`page ${styles.overview}`}>
         <header className={styles.header}>
           <div className={styles.title}>
-            <h1>
-              All decks
-            </h1>
+            <h1>Home</h1>
             <span className="muted">
               {children.length > 0 && `${plural(children.length, 'deck')} · `}
-              {plural(total, 'card')} · {due} ready to study
+              {plural(total, 'card')} · {due} due today
             </span>
           </div>
           <div className="row-actions dash-actions">
             <Button className={styles.action} onClick={() => onStudy(null)} disabled={!due}>
               <Play fill="currentColor" /> Study {plural(due, 'card')}
             </Button>
-            <Button variant="outline" className={styles.action} onClick={() => onAdd(null)} disabled={!decks.length}>
+            <Button
+              variant="outline"
+              className={styles.action}
+              onClick={() => onAdd(null)}
+              disabled={!decks.length}
+              title={decks.length ? undefined : 'Create a deck first'}
+            >
               <PlusIcon /> Add cards
             </Button>
             <PluginDeckActions deck={null} notify={notify} />
-            <IconButton icon={<PencilIcon size={18} />} title="Edit the dashboard: arrange blocks, add text and images" className={editing ? 'active' : ''} onClick={() => setEditing(!editing)} />
+            <Button variant="outline" className={styles.action} aria-pressed={editing} onClick={() => setEditing(!editing)}>
+              <PencilIcon /> Edit layout
+            </Button>
             <RowMenu items={menu} />
           </div>
         </header>
@@ -377,7 +390,7 @@ export function Dashboard({
         {editing && (
           <div className="edit-bar">
             <span>
-              <b>Editing the dashboard</b>
+              <b>Editing the layout</b>
               <span className="muted">
                 {' '}
                 · drag blocks by their bar, set their width

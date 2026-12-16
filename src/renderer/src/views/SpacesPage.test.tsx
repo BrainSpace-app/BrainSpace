@@ -46,7 +46,7 @@ it('lists the spaces with the favorites first, opens one and stars one', async (
   expect(host.textContent).toContain('1 note · 1 PDF · 1 file')
   act(() => links[0].click())
   expect(onOpen).toHaveBeenCalledWith('Spanish')
-  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Add Art to the favorites"]')!.click())
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Star Art"]')!.click())
   expect(onFavorite).toHaveBeenCalledWith('Art', true)
   expect(onOpen).toHaveBeenCalledTimes(1)
 })
