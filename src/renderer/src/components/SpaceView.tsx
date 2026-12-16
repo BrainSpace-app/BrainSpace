@@ -1624,7 +1624,7 @@ export function SpaceView({
                 variant="outline"
                 aria-pressed={favorite}
                 className={favorite ? styles.starred : ''}
-                title={favorite ? 'Remove from the favorites' : 'Keep at the top of the sidebar and the start page'}
+                title={favorite ? 'Unstar this space' : 'Keep at the top of the sidebar and on Home'}
                 onClick={() => onFavorite(!favorite)}
               >
                 <Star /> {favorite ? 'Starred' : 'Star'}
@@ -1644,6 +1644,7 @@ export function SpaceView({
               <SlidersHorizontal /> Daily limits
             </Button>
           )}
+          {!empty && !editing && groups.length > 0 && toolbar}
         </div>
       </header>
       {(empty || editing || groups.length === 0) && toolbar}
@@ -1696,9 +1697,8 @@ export function SpaceView({
               ) : (
                 <h2 className={styles.groupName}>{group.title || 'Untitled group'}</h2>
               )}
-              <span className={styles.count}>{plural(modules.length, list ? (modules[0].kind === 'deck' ? 'deck' : 'item') : 'widget')}</span>
+              <span className={styles.count}>{plural(modules.length, list && modules[0].kind === 'deck' ? 'deck' : 'item')}</span>
               <span className={styles.spacer} />
-              {!editing && index === 0 && toolbar}
               {editing && stored && (
                 <>
                   <Button variant="ghost" size="icon-sm" title="Add widget to this group" aria-label={`Add to ${group.title}`} onClick={() => openAdd(group.id)}>
