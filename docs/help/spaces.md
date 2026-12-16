@@ -33,7 +33,7 @@ starred ones at the top of the sidebar and on the start page.
   is, and an empty group says **Drop a widget here**. A widget's menu, the button with its width, sets the width
   (25 % to 100 %), moves it earlier, later or to another group, and removes it from the space. **+ Group** adds a
   group; name a group in its heading, move it up or down with the arrows, or delete it. Choose **Done** when the
-  layout is right. Click a group's arrow, or a widget's, to fold it.
+  layout is right. Click a group's arrow to fold it. Widgets themselves don't fold.
 - **New in this space:** what is in the folder but in no group shows at the end, to be sorted in with
   **Sort into…**, or in **Edit layout** by dragging it into a group.
 

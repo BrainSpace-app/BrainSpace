@@ -101,7 +101,7 @@ const WIDTHS: [w: number, label: string][] = [
 ]
 
 /**
- * A block on the dashboard. Its title folds it. In the edit mode it shows a handle to drag it elsewhere, its
+ * A block on the dashboard. Its title folds it, unless it is not `foldable`. In the edit mode it shows a handle to drag it elsewhere, its
  * width, and a button to take it off.
  */
 export function DashboardBlock({
@@ -119,6 +119,7 @@ export function DashboardBlock({
   editControls,
   headless,
   bare,
+  foldable = true,
   children
 }: {
   block: Block
@@ -137,9 +138,10 @@ export function DashboardBlock({
   headless?: boolean
   /** Without the card around it, outside the edit mode. */
   bare?: boolean
+  foldable?: boolean
   children: ReactNode
 }) {
-  const collapsed = block.collapsed && !editing
+  const collapsed = foldable && block.collapsed && !editing
   return (
     <section
       className={[
@@ -191,6 +193,7 @@ export function DashboardBlock({
         !headless &&
         !bare && (
           <div className="section-head">
+            {foldable ? (
             <button
               className="section-toggle"
               aria-expanded={!collapsed}
@@ -203,6 +206,9 @@ export function DashboardBlock({
               {block.kind === 'today' && <CalendarDays className={styles.calendar} size={16} />}
               <h2>{title}</h2>
             </button>
+            ) : (
+              <h2 className="section-title">{title}</h2>
+            )}
             <div className="section-extra">{!collapsed && extra}</div>
           </div>
         )

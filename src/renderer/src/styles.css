@@ -301,7 +301,8 @@ div.empty-small { display: grid; justify-items: center; gap: 0.8rem; }
 .drag-handle:active { cursor: grabbing; }
 .section-toggle { flex-shrink: 1; min-width: 0; display: flex; align-items: center; gap: 0.4rem; padding: 0.2667rem 0.4rem; border: 0; background: none; border-radius: 0.4667rem; }
 .section-toggle:hover:not(:disabled) { background: var(--surface-2); }
-.section-toggle h2 { margin: 0; font-size: 1.02rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section-toggle h2, h2.section-title { margin: 0; font-size: 1.02rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+h2.section-title { padding-inline: 0.4rem; }
 .section-toggle .chevron { flex-shrink: 0; width: 1.0667rem; height: 1.0667rem; }
 .section-extra { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.4rem 0.6667rem; min-width: 0; }
 .section-extra > * { white-space: nowrap; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

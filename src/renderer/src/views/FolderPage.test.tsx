@@ -287,18 +287,14 @@ it('shows what is in the folder but in no group, to sort it in', async () => {
   expect(space.get()!.groups[0].modules.map((m) => m.kind)).toEqual(['deck'])
 })
 
-it('folds what is new in the space, the group and each of its modules, and a group in the edit mode', async () => {
+it('folds what is new in the space and a group in the edit mode, but not single widgets', async () => {
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
   const slides = (): Element | undefined => [...host.querySelectorAll('section')].find((s) => s.textContent?.includes('Slides 1.pdf'))
-  const nouns = (): HTMLButtonElement => [...host.querySelectorAll<HTMLButtonElement>('.section-toggle')].find((b) => b.textContent === 'Nouns')!
-  act(() => nouns().click())
-  expect(nouns().getAttribute('aria-expanded')).toBe('false')
+  expect(host.querySelector('.section-toggle')).toBeNull()
   act(() => button('Collapse New in this space').click())
   expect(slides()).toBeUndefined()
   act(() => button('Expand New in this space').click())
   expect(slides()).toBeDefined()
-  expect(nouns().getAttribute('aria-expanded')).toBe('false')
-  act(() => nouns().click())
 
   act(() => button('Edit layout').click())
   act(() => button('Collapse Week 1').click())
@@ -1276,22 +1272,6 @@ it('studies the decks of a folder module from a small button at its top', async 
   )
   act(() => button('Study Week 1 (4)').click())
   expect(onStudyFolder).toHaveBeenCalledWith('Spanish/Week 1', [3])
-})
-
-it('closes a folder module from its heading and opens it again, remembering it in the space', async () => {
-  const space = await withSpace({
-    color: 'sky',
-    pattern: 'dots',
-    groups: [{ id: 'g', title: 'Weeks', collapsed: false, modules: [{ id: 'w', kind: 'folder', path: 'Spanish/Week 1', w: 2, collapsed: false }] }]
-  })
-  const module = (): string => host.querySelector('[data-module="w"]')?.textContent ?? ''
-  expect(module()).toContain('Verbs')
-  act(() => button('Close Week 1').click())
-  expect(module()).not.toContain('Verbs')
-  expect(module()).toContain('Week 1')
-  expect(space.get()!.groups[0].modules[0].collapsed).toBe(true)
-  act(() => button('Open Week 1').click())
-  expect(module()).toContain('Verbs')
 })
 
 describe('stat and action modules', () => {

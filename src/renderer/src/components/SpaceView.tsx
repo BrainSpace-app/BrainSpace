@@ -412,7 +412,7 @@ export function SpaceView({
     if (m.kind === 'file') return read === null || files.includes(m.path)
     return true
   }
-  /** What is folded in the unsorted group: the group by its space's folder, its modules by what they show. */
+  /** The spaces whose unsorted group is folded, by their folder. */
   const [foldedLoose, setFoldedLoose] = useSetting('spaceFoldedLoose', readStrings)
   const folded = new Set(foldedLoose)
   const foldLoose = (key: string, fold: boolean): void => setFoldedLoose((now) => [...now.filter((k) => k !== key), ...(fold ? [key] : [])])
@@ -421,8 +421,7 @@ export function SpaceView({
     .filter((kind) => !('path' in kind) || !isLeaving(kind.path))
     .map((kind) => ({
     ...newModule(kind),
-    id: `${UNSORTED}:${looseKey(kind)}`,
-    collapsed: folded.has(looseKey(kind))
+    id: `${UNSORTED}:${looseKey(kind)}`
   }))
   const groups: SpaceGroup[] = [
     ...space.groups,
@@ -1313,10 +1312,7 @@ export function SpaceView({
     }
   }
 
-  /** Opens or closes a folder module: its stored fold, or that of a module the space does not keep yet. */
   const isLoose = (m: SpaceModule): boolean => m.id.startsWith(`${UNSORTED}:`)
-  const foldModule = (m: SpaceModule, collapsed: boolean): void =>
-    isLoose(m) ? foldLoose(m.id.slice(UNSORTED.length + 1), collapsed) : changeModule(m.id, { collapsed })
 
   const body = (m: SpaceModule, group: SpaceGroup): ReactNode => {
     switch (m.kind) {
@@ -1360,16 +1356,6 @@ export function SpaceView({
               <div className={`${styles.folderTitle} ${editing ? styles.toolsOnly : ''}`}>
                 {!editing && (
                   <>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-expanded={!m.collapsed}
-                      aria-label={m.collapsed ? `Open ${inner.entry.name}` : `Close ${inner.entry.name}`}
-                      title={m.collapsed ? 'Open the folder here' : 'Close the folder'}
-                      onClick={() => foldModule(m, !m.collapsed)}
-                    >
-                      <ChevronRight className={m.collapsed ? '' : styles.open} />
-                    </Button>
                     <button type="button" className={styles.folderName} title={`Open the page of ${inner.entry.name}`} onClick={() => onOpenFolder(here)}>
                       {spaceFolders?.has(here) ? <SpaceIcon path={here} /> : <Folder />}
                       <span>{inner.entry.name}</span>
@@ -1410,7 +1396,7 @@ export function SpaceView({
                 </span>
               </div>
             )}
-            {(editing || isLoose(m) || !m.collapsed) && <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>}
+            <ul className={styles.folderDecks}>{folderList(inner.children, m.path)}</ul>
           </div>
         )
       }
@@ -1732,8 +1718,7 @@ export function SpaceView({
               <div className={`dash-grid ${styles.grid}`}>
                 {modules.length === 0 && editing && <p className={styles.dropHere}>Drop a widget here</p>}
                 {modules.map((m) => {
-                  // a folder keeps its own fold, in its heading
-                  const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: m.kind === 'folder' && stored ? false : m.collapsed, hidden: false }
+                  const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: false, hidden: false }
                   const sortInto = !stored && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -1784,11 +1769,8 @@ export function SpaceView({
                                 ? 'after'
                                 : null
                         }
-                        onChange={(patch) =>
-                          stored
-                            ? changeModule(m.id, patch as Partial<SpaceModule>)
-                            : patch.collapsed !== undefined && foldLoose(m.id.slice(UNSORTED.length + 1), patch.collapsed)
-                        }
+                        foldable={false}
+                        onChange={(patch) => stored && changeModule(m.id, patch as Partial<SpaceModule>)}
                         onRemove={() => removeModule(m.id)}
                         onDragStart={() => setDragged(m.id)}
                         onDragEnd={endDrag}
