@@ -12,16 +12,16 @@ function graph(topics: number, size: (topic: number) => number, groupSize = 0, l
   const card = (topic: number, i: number): number => topic * 1000 + i + 1
   for (let t = 0; t < topics; t++) {
     for (let i = 0; i < size(t); i++) {
-      nodes.push({ id: card(t, i), deckId: 1, label: `card ${t}/${i}`, topic: t })
-      if (i > 0) edges.push({ source: card(t, i - 1), target: card(t, i), similarity: 0.6 })
+      nodes.push({ kind: 'card', key: `card:${card(t, i)}`, id: card(t, i), deckId: 1, label: `card ${t}/${i}`, topic: t })
+      if (i > 0) edges.push({ source: `card:${card(t, i - 1)}`, target: `card:${card(t, i)}`, similarity: 0.6 })
     }
   }
   const groupOf = (t: number): number | null => (groupSize && Math.floor(t / groupSize) * groupSize + groupSize <= topics ? Math.floor(t / groupSize) : null)
   for (let t = 0; t + 1 < topics; t++) {
     const [a, b] = [groupOf(t), groupOf(t + 1)]
-    if (a !== null && (a === b || (b !== null && a % bridge === 0))) edges.push({ source: card(t, 0), target: card(t + 1, 0), similarity: 0.3 })
+    if (a !== null && (a === b || (b !== null && a % bridge === 0))) edges.push({ source: `card:${card(t, 0)}`, target: `card:${card(t + 1, 0)}`, similarity: 0.3 })
   }
-  for (let i = 0; i < loose; i++) nodes.push({ id: 9_000_000 + i, deckId: 1, label: 'alone', topic: null })
+  for (let i = 0; i < loose; i++) nodes.push({ kind: 'card', key: `card:${9_000_000 + i}`, id: 9_000_000 + i, deckId: 1, label: 'alone', topic: null })
   const groups = [...new Set(Array.from({ length: topics }, (_, t) => groupOf(t)).filter((g): g is number => g !== null))]
   return {
     nodes,
@@ -78,10 +78,10 @@ describe('brainLayout', () => {
 
   it('makes a disc per topic as large as in the map, a lobe per group and per topic in none, and the cerebellum of the loose cards', () => {
     expect(layout.discs.size).toBe(41)
-    for (const disc of layout.discs.values()) expect(disc.r).toBe(topicRadius(disc.cards.length))
+    for (const disc of layout.discs.values()) expect(disc.r).toBe(topicRadius(disc.nodes.length))
     expect(layout.lobes).toHaveLength(10)
     expect(layout.lobes.every((lobe) => lobe.topics.length === 4)).toBe(true)
-    expect(layout.discs.get(LOOSE)!.cards).toHaveLength(12)
+    expect(layout.discs.get(LOOSE)!.nodes).toHaveLength(12)
     expect(layout.groups.size).toBe(10)
     check(layout)
   })

@@ -35,7 +35,7 @@ import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
 import { duplicatePairsAsync, similarCards } from './similar'
 import { allocateFolderLimits, folderRooms, type FolderAnswers, type FolderRoom } from '../shared/folderLimits'
 import { PATH_SEPARATOR, Store, byDeckName, kindOf, lapsesOf, type CardsSnapshot, type DeckRow, type DeckSnapshot, type StoredCard } from './db'
-import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphOptions } from './cardGraph'
+import { buildCardGraph, buildCardGraphAsync, type Embeddings, type GraphCard, type GraphDocument, type GraphOptions } from './cardGraph'
 import { isViewId, keepTopicIds, memoryKey } from './graphMemory'
 import { cardStrength } from './strength'
 import { applyImport, packDeck, type DeckFile, type ImportUndo } from './deckFile'
@@ -1096,7 +1096,7 @@ export class Service {
    * The graph of these cards, by their words or by embeddings from a plug-in. It pauses now and then, so the main
    * process keeps answering the window while thousands of cards are compared.
    */
-  buildGraph(cards: readonly GraphCard[], options: Partial<GraphOptions> = {}, embeddings?: Embeddings, signal?: AbortSignal): Promise<CardGraph> {
+  buildGraph(cards: readonly GraphDocument[], options: Partial<GraphOptions> = {}, embeddings?: Embeddings, signal?: AbortSignal): Promise<CardGraph> {
     return buildCardGraphAsync(cards, options, embeddings, undefined, true, signal)
   }
 
@@ -1104,19 +1104,21 @@ export class Service {
    * The graph as the window shows it: its topics keep the ids (and so the colors) they had the last time this graph
    * (deck and method) was shown, with where they lay then in each view.
    */
-  rememberGraph(deckId: GraphScope, graph: CardGraph & { method: string; notice: string | null }): CardGraphResult {
-    const key = memoryKey(deckId, graph.method)
+  rememberGraph(deckId: GraphScope, graph: CardGraph & { method: string; notice: string | null }, folder?: string): CardGraphResult {
+    const noteScope = graph.nodes.some((node) => node.kind === 'note') ? folder : undefined
+    const key = memoryKey(deckId, graph.method, noteScope)
     // decks deleted since are forgotten here (not when deleting: that can be undone)
     this.store.pruneGraphMemory()
-    const kept = keepTopicIds(graph, this.store.graphMemory(key))
+    const previous = this.store.graphMemory(key) ?? (noteScope === undefined ? null : this.store.graphMemory(memoryKey(deckId, graph.method)))
+    const kept = keepTopicIds(graph, previous)
     this.store.setGraphMemory(key, kept.memory)
-    return { ...kept.graph, positions: kept.memory.positions }
+    return { ...kept.graph, noteScope, positions: kept.memory.positions }
   }
 
   /** Remembers where the window laid out the topics in one of its views, for the next time this graph is shown in it. */
-  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions): void {
+  saveGraphPositions(deckId: GraphScope, method: string, view: string, positions: GraphPositions, noteScope?: string): void {
     if (!isViewId(view)) return
-    const key = memoryKey(deckId, method)
+    const key = memoryKey(deckId, method, noteScope)
     const memory = this.store.graphMemory(key)
     if (memory) this.store.setGraphMemory(key, { ...memory, positions: { ...memory.positions, [view]: positions } })
   }

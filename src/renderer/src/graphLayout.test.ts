@@ -9,15 +9,15 @@ function graph(topics: number, size: number, between: [number, number, number][]
   const card = (topic: number, i: number): number => topic * 100 + i + 1
   for (let t = 0; t < topics; t++) {
     for (let i = 0; i < size; i++) {
-      nodes.push({ id: card(t, i), deckId: 1, label: `card ${t}/${i}`, topic: t })
-      if (i > 0) edges.push({ source: card(t, i - 1), target: card(t, i), similarity: 0.6 })
+      nodes.push({ kind: 'card', key: `card:${card(t, i)}`, id: card(t, i), deckId: 1, label: `card ${t}/${i}`, topic: t })
+      if (i > 0) edges.push({ source: `card:${card(t, i - 1)}`, target: `card:${card(t, i)}`, similarity: 0.6 })
     }
   }
   // links between topics: [topic a, topic b, how many]
   for (const [a, b, count] of between) {
-    for (let i = 0; i < count; i++) edges.push({ source: card(a, i % size), target: card(b, i % size), similarity: 0.3 })
+    for (let i = 0; i < count; i++) edges.push({ source: `card:${card(a, i % size)}`, target: `card:${card(b, i % size)}`, similarity: 0.3 })
   }
-  for (let i = 0; i < loose; i++) nodes.push({ id: 90_000 + i, deckId: 1, label: 'alone', topic: null })
+  for (let i = 0; i < loose; i++) nodes.push({ kind: 'card', key: `card:${90_000 + i}`, id: 90_000 + i, deckId: 1, label: 'alone', topic: null })
   return { nodes, edges, topics: Array.from({ length: topics }, (_, id) => ({ id, words: [`topic${id}`], size, group: null })), groups: [] }
 }
 
@@ -37,9 +37,9 @@ describe('layoutGraph', () => {
 
   it('makes one disc per topic and one for the cards without a topic, sized by their cards', () => {
     expect(layout.discs.size).toBe(13)
-    expect(layout.discs.get(0)!.cards).toHaveLength(6)
+    expect(layout.discs.get(0)!.nodes).toHaveLength(6)
     expect(layout.discs.get(0)!.r).toBe(topicRadius(6))
-    expect(layout.discs.get(LOOSE)!.cards).toHaveLength(5)
+    expect(layout.discs.get(LOOSE)!.nodes).toHaveLength(5)
   })
 
   it('lays the discs out without overlaps', () => {
@@ -131,7 +131,7 @@ describe('layoutCards', () => {
     for (const key of [0, LOOSE]) {
       const disc = layout.discs.get(key)!
       const places = layoutCards(disc, layout.inner.get(key) ?? [])
-      expect([...places.keys()].sort((a, b) => a - b)).toEqual(disc.cards)
+      expect([...places.keys()]).toEqual(disc.nodes)
       for (const p of places.values()) expect(Math.hypot(p.x, p.y)).toBeLessThanOrEqual(disc.r - CARD_RADIUS)
     }
   })
@@ -139,8 +139,8 @@ describe('layoutCards', () => {
   it('places linked cards nearer each other than cards far apart in the chain', () => {
     const disc = layout.discs.get(0)!
     const places = layoutCards(disc, layout.inner.get(0)!)
-    const distance = (a: number, b: number): number => Math.hypot(places.get(a)!.x - places.get(b)!.x, places.get(a)!.y - places.get(b)!.y)
-    expect(distance(disc.cards[0], disc.cards[1])).toBeLessThan(distance(disc.cards[0], disc.cards[20]))
+    const distance = (a: string, b: string): number => Math.hypot(places.get(a)!.x - places.get(b)!.x, places.get(a)!.y - places.get(b)!.y)
+    expect(distance(disc.nodes[0], disc.nodes[1])).toBeLessThan(distance(disc.nodes[0], disc.nodes[20]))
   })
 })
 

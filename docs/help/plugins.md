@@ -142,6 +142,9 @@ If BrainSpace was closed while a plug-in was still loading, that plug-in is turn
   pauses with a message and the data stays; it goes on when the plug-in is on again.
 - **Graph views:** with a plug-in that offers views of the card graph, the graph page gets a switch between **Graph** and
   the plug-in's views, also on the card graph of a folder or a space. If a view fails, **Graph** shows the usual graph again.
+  Views receive visible notes with `kind: 'note'`, `path`, and `name`. Cards have `id` and `deckId`. Treat a missing
+  `kind` as `'card'` for older graphs. Match each edge's `source` and `target` to node keys such as `card:12` and
+  `note:Bio/Cells.md`. The built-in comparison method is `tfidf`.
 - **Statistics:** a plug-in can add blocks after the usual charts in the **Statistics** section of the start page, in the
   **Statistics** module of a space and below the statistics of a folder. In a space they show the numbers of its decks.
 - **Blocks in a space:** a plug-in can also offer a block that you add to a group of a space with **Add** in **Edit space**. It

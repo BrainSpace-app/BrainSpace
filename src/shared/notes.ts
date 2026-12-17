@@ -64,6 +64,9 @@ export interface NoteMatch {
 /** A `[[link]]`: the note, then an optional `#heading` and `|shown text`. */
 const WIKI_LINK = /\[\[([^[\]|#\n]+)((?:#[^[\]|\n]*)?(?:\|[^[\]\n]*)?)\]\]/g
 
+export const wikiLinkText = (text: string): string =>
+  text.replace(WIKI_LINK, (_, target: string, rest: string) => rest.includes('|') ? rest.slice(rest.indexOf('|') + 1) : target)
+
 export const linkTargets = (text: string): string[] => [...text.matchAll(WIKI_LINK)].map((match) => match[1].trim())
 
 /** The note a `[[link]]` means: the one at that path in the notes folder, or else one by that name. */
