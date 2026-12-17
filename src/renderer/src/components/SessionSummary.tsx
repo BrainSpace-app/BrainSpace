@@ -60,7 +60,7 @@ export function SessionSummary({
         <>
           <dl className={styles.stats}>
             <div>
-              <dt>Cards</dt>
+              <dt>Answers</dt>
               <dd>{answered}</dd>
             </div>
             <div>
