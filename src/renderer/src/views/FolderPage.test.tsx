@@ -1590,3 +1590,20 @@ it('shows the only group of an empty space when it is not the one a new space st
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'own', title: 'Plan', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] }, [])
   expect(host.querySelector('[data-group="own"]')).not.toBeNull()
 })
+
+it('keeps a group of an empty space while its heading is renamed to that of the starting group', async () => {
+  Object.assign((window as unknown as { api: object }).api, {
+    noteTree: () => Promise.resolve([{ kind: 'folder', name: 'Spanish', path: 'Spanish', children: [] }]),
+    noteFiles: () => Promise.resolve([])
+  })
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'own', title: 'Plan', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] }, [])
+  act(() => {
+    host.querySelector('[data-group="own"] h2')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  })
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Group heading"]')!
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', 'Overview', input)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(host.querySelector<HTMLInputElement>('input[aria-label="Group heading"]')?.value).toBe('Overview')
+})
