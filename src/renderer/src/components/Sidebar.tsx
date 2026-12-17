@@ -49,6 +49,7 @@ export function Sidebar({
   onGraph,
   graphOpen,
   onSettings,
+  onSyncSettings,
   onHelp,
   onDeleteDeck,
   onForgetDeck,
@@ -95,6 +96,7 @@ export function Sidebar({
   onGraph: () => void
   graphOpen: boolean
   onSettings: () => void
+  onSyncSettings: () => void
   onHelp: () => void
   /** Asks to delete a deck, with its subdecks and cards. */
   onDeleteDeck: (deck: DeckInfo) => void
@@ -685,7 +687,7 @@ export function Sidebar({
           </span>
           <span className="tree-name">Help</span>
         </button>
-        <SyncIndicator onOpen={onSettings} />
+        <SyncIndicator onOpen={onSyncSettings} />
       </div>
     </aside>
   )

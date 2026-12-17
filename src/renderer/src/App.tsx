@@ -847,6 +847,7 @@ export function App() {
           onGraph={() => go({ page: 'graph', id: null })}
           graphOpen={route.page === 'graph' && route.id === null}
           onSettings={() => openSettings()}
+          onSyncSettings={() => openSettings('sync')}
           onDeleteDeck={askDelete}
           onForgetDeck={askForget}
           onPrintDeck={setPrinting}
