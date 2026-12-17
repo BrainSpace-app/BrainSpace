@@ -4,6 +4,13 @@ import styles from '../css/Modal.module.css'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Button } from './shadcn/button'
 
+/** What opened each open dialog: a dialog that replaces it (Delete in the deck options) gives the focus back there. */
+const openers = new WeakMap<Element, HTMLElement | null>()
+
+function focusedElement(): HTMLElement | null {
+  return document.activeElement instanceof HTMLElement ? document.activeElement : null
+}
+
 export function Modal({
   title,
   onClose,
@@ -31,8 +38,13 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDivElement>(null)
-  // read while rendering: an autoFocus child takes the focus before the effects run
-  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
+  // read while rendering: an autoFocus child takes the focus before the effects run, and a dialog this one
+  // replaces is still there
+  const [returnTo] = useState(() => {
+    const opener = focusedElement()
+    const around = opener?.closest('[role="dialog"]')
+    return [opener, around ? (openers.get(around) ?? null) : null]
+  })
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // with a modal opened from a modal, Escape closes only the top one
@@ -52,11 +64,11 @@ export function Modal({
   }, [onClose])
   // after the effect above, so the first focus inside the dialog does not reach the document either
   useEffect(() => {
-    if (!dialog.current?.contains(document.activeElement)) (focusables(dialog.current)[0] ?? dialog.current)?.focus()
-    return () => {
-      if (opener?.isConnected) opener.focus()
-    }
-  }, [opener])
+    const element = dialog.current
+    if (element) openers.set(element, returnTo[0])
+    if (!element?.contains(document.activeElement)) (focusables(element)[0] ?? element)?.focus()
+    return () => returnTo.find((el) => el?.isConnected)?.focus()
+  }, [returnTo])
 
   return createPortal(
     // React events bubble out of portals: keep keys (e.g. ⌘ + Enter) from reaching a form behind the modal
@@ -131,20 +143,30 @@ export function useDiscardQuestion(
   what = 'your changes'
 ): { close: (then?: () => void) => void; question: ReactNode } {
   const [pending, setPending] = useState<(() => void) | null>(null)
+  /** Where the focus was when the question came; its own button takes the focus, and goes with it. */
+  const askedFrom = useRef<HTMLElement | null>(null)
+  const asking = pending !== null && dirty
+  useEffect(() => {
+    if (asking) return
+    const from = askedFrom.current
+    askedFrom.current = null
+    if (from?.isConnected && (document.activeElement === null || document.activeElement === document.body)) from.focus()
+  }, [asking])
   // the input was undone meanwhile: nothing is asked any more, and a later close asks anew
   useEffect(() => {
     if (!dirty) setPending(null)
   }, [dirty])
   const close = (then: () => void = onClose): void => {
-    if (!dirty) then()
-    else setPending((now) => (now === then ? null : then))
+    if (!dirty) return then()
+    if (!asking) askedFrom.current = focusedElement()
+    setPending((now) => (now === then ? null : then))
   }
   const discard = (): void => {
     const then = pending
     setPending(null)
     then?.()
   }
-  const question = pending && dirty && (
+  const question = asking && (
     <Alert variant="destructive" className={styles.question}>
       <AlertDescription className={styles.questionBody}>
         <span className={styles.questionText}>Discard {what}?</span>

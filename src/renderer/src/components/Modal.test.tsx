@@ -167,3 +167,53 @@ it('gives the focus back to what opened it, also when a button in it takes the f
   act(() => root.render(null))
   expect(document.activeElement).toBe(opener)
 })
+
+it('gives the focus back to what opened a dialog that was replaced by the one closing', () => {
+  function Options() {
+    const [shown, setShown] = useState<'options' | 'delete' | null>(null)
+    return (
+      <>
+        <button onClick={() => setShown('options')}>Options…</button>
+        {shown === 'options' && (
+          <Modal title="Options" onClose={() => setShown(null)}>
+            <button onClick={() => setShown('delete')}>Delete deck…</button>
+          </Modal>
+        )}
+        {shown === 'delete' && (
+          <Modal title="Delete?" onClose={() => setShown(null)}>
+            <button>Delete</button>
+          </Modal>
+        )}
+      </>
+    )
+  }
+  act(() => root.render(<Options />))
+  const opener = button('Options…')
+  opener.focus()
+  act(() => opener.click())
+  const remove = button('Delete deck…')
+  remove.focus()
+  act(() => remove.click())
+  expect(document.activeElement).toBe(button('Delete'))
+
+  escape()
+  expect(document.querySelector('.backdrop')).toBeNull()
+  expect(document.activeElement).toBe(opener)
+})
+
+it('gives the focus back to the form when the discard question goes', () => {
+  act(() => root.render(<Form onClose={vi.fn()} />))
+  type('ciao')
+  const input = document.querySelector('input')!
+  input.focus()
+
+  escape()
+  expect(document.activeElement).toBe(button('Keep editing'))
+  act(() => button('Keep editing').click())
+  expect(document.activeElement).toBe(input)
+
+  escape()
+  escape()
+  expect(button('Keep editing')).toBeUndefined()
+  expect(document.activeElement).toBe(input)
+})
