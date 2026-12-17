@@ -122,7 +122,8 @@ export function Dashboard({
       const at = rest.findIndex((b) => b.id === target) + (after ? 1 : 0)
       return [...rest.slice(0, at), moving, ...rest.slice(at)]
     })
-  const visible = blocks.filter((b) => !b.hidden)
+  // the favorites show once a space is starred
+  const visible = blocks.filter((b) => !b.hidden && (b.kind !== 'favorites' || favoriteSpaces.length > 0))
   const moveBy = (id: string, by: -1 | 1): void => {
     const at = visible.findIndex((b) => b.id === id)
     const target = visible[at + by]
@@ -402,8 +403,6 @@ export function Dashboard({
         <div className="dash-grid">
           {visible.map((b) => {
             const section = isSection(b.kind) ? content[b.kind] : null
-            // the favorites show once a space is starred
-            if (b.kind === 'favorites' && favoriteSpaces.length === 0) return null
             const changing = editingBlock === b.id
             return (
               <DashboardBlock
