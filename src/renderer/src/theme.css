@@ -16,6 +16,8 @@
   --border-base: #e5e7eb;
   --accent: #b84215;
   --accent-text: #ffffff;
+  /* away from the text on it, so that hovering never costs contrast */
+  --accent-hover: brightness(0.92);
   --new: #1f5fe0;
   --learning: #7c3aed;
   --review: #14773a;
@@ -78,6 +80,7 @@
     --border-base: #2a2f3a;
     --accent: #ff7a45;
     --accent-text: #171821;
+    --accent-hover: brightness(1.08);
     --new: #60a5fa;
     --learning: #a78bfa;
     --review: #4ade80;
@@ -106,6 +109,7 @@
   --border-base: #2a2f3a;
   --accent: #ff7a45;
   --accent-text: #171821;
+  --accent-hover: brightness(1.08);
   --new: #60a5fa;
   --learning: #a78bfa;
   --review: #4ade80;
@@ -125,9 +129,9 @@
   --highlight: #fbbf2440;
 }
 /* after the dark theme, which uses dark text on its light accent */
-html:root[data-custom-accent] { --accent-text: #ffffff; }
-html:root[data-custom-accent='dark-text'] { --accent-text: #171821; }
-html:root[data-custom-accent='black-text'] { --accent-text: #000000; }
+html:root[data-custom-accent] { --accent-text: #ffffff; --accent-hover: brightness(0.92); }
+html:root[data-custom-accent='dark-text'] { --accent-text: #171821; --accent-hover: brightness(1.08); }
+html:root[data-custom-accent='black-text'] { --accent-text: #000000; --accent-hover: brightness(1.08); }
 
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
@@ -158,7 +162,7 @@ button:where(:not([data-slot])):hover:not(:disabled), a.button:hover { backgroun
 button:where(:not([data-slot])):active:not(:disabled), a.button:active { transform: translateY(1px); }
 button:where(:not([data-slot])):disabled { opacity: 0.45; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+button.primary:hover:not(:disabled) { filter: var(--accent-hover); background: var(--accent); }
 button.danger { color: var(--again); border-color: color-mix(in srgb, var(--again) 55%, var(--border)); }
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--again) 12%, transparent); }
 button.link { border: 0; background: none; padding: 0; text-align: left; }
