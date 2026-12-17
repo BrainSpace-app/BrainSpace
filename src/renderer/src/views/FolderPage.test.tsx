@@ -3,7 +3,7 @@ import { FILE_MANAGER_TITLE } from '../openWith'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SPACE_DEFAULTS, type Space } from '../../../shared/spaces'
+import { DEFAULT_SPACE_DEFAULTS, STARTER_GROUP_ID, type Space } from '../../../shared/spaces'
 import type { DeckInfo } from '../../../shared/api'
 import type { NoteEntry } from '../../../shared/notes'
 import { registrationsFor, registry } from '../plugins/registry'
@@ -1509,14 +1509,14 @@ it('shows a new group in a space that has no study material yet', async () => {
     noteFiles: () => Promise.resolve([])
   })
   await withSpace(
-    { color: 'sky', pattern: 'dots', groups: [{ id: 'o', title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] },
+    { color: 'sky', pattern: 'dots', groups: [{ id: STARTER_GROUP_ID, title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] },
     []
   )
   expect(host.textContent).toContain('Add your first study material')
-  expect(host.querySelector('[data-group="o"]')).toBeNull()
+  expect(host.querySelector('[data-group="overview"]')).toBeNull()
   await spaceAction('New group')
   expect(host.textContent).toContain('New group')
-  expect(host.querySelector('[data-group="o"]')).not.toBeNull()
+  expect(host.querySelector('[data-group="overview"]')).not.toBeNull()
 })
 
 it('keeps the focus in the heading when a group is renamed from its menu', async () => {
@@ -1606,4 +1606,13 @@ it('keeps a group of an empty space while its heading is renamed to that of the 
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   expect(host.querySelector<HTMLInputElement>('input[aria-label="Group heading"]')?.value).toBe('Overview')
+})
+
+it('shows a statistics group named Overview that the learner made, also after the space is opened again', async () => {
+  Object.assign((window as unknown as { api: object }).api, {
+    noteTree: () => Promise.resolve([{ kind: 'folder', name: 'Spanish', path: 'Spanish', children: [] }]),
+    noteFiles: () => Promise.resolve([])
+  })
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'own', title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] }, [])
+  expect(host.querySelector('[data-group="own"]')).not.toBeNull()
 })

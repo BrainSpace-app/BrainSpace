@@ -57,6 +57,7 @@ import { useContextMenu, type MenuItem } from './RowMenu'
 import {
   moveModule,
   newGroup,
+  onlyStarterGroup,
   newId,
   newModule,
   SPACE_COLORS,
@@ -1496,11 +1497,7 @@ export function SpaceView({
   }
 
   const empty = !nodes.length && read?.length === 0 && groups.every((g) => g.modules.every((m) => m.kind === 'stats'))
-  // A new space has its statistics only, which wait under the starter; what the learner adds shows at once. Once
-  // shown, the groups stay: a heading typed on the way to another name can look like the starting one.
-  const changed = useRef(false)
-  changed.current ||= groups.length > 1 || groups[0]?.title !== 'Overview' || groups[0].modules.length !== 1
-  const showGroups = !empty || changed.current
+  const showGroups = !empty || !onlyStarterGroup(groups)
   const starter = empty && (
     <section className={styles.starter}>
       <h2>Add your first study material</h2>
