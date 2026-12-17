@@ -58,12 +58,16 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
   const folder = useRef('')
   const key = (): string => noteKey(folder.current, path)
 
+  /** A failed save writes in place and can stop midway, leaving the file neither the old text nor the new. */
+  const fileMayDiffer = async (value: string): Promise<boolean> =>
+    failed.current && (await window.api.readNote(path).catch(() => null)) !== value
+
   const write = async (leaving: boolean): Promise<void> => {
     const value = latest.current
     if (value === null) return
-    if (value === saved.current) {
+    if (value === saved.current && !(await fileMayDiffer(value))) {
       failed.current = false
-      setSaving('saved')
+      if (latest.current === value) setSaving('saved')
       return
     }
     const save = nextSave()

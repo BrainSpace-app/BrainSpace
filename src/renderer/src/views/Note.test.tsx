@@ -220,6 +220,22 @@ it('lets the open note be moved again once its unsaved typing is undone after a 
   act(() => view.dispatch({ changes: { from: 5, to: 11 } }))
   await expect(saveOpenNote()).resolves.toBeUndefined()
   expect(onDisk).toBe('first')
+  expect(writeNote).toHaveBeenCalledOnce()
+})
+
+it('writes the note again when a failed save damaged the file and the typing is undone', async () => {
+  await showNote()
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  writeNote.mockImplementationOnce(() => {
+    onDisk = 'fir'
+    return Promise.reject(new Error('Disk full.'))
+  })
+  act(() => view.dispatch({ changes: { from: 5, insert: ' typed' } }))
+  await expect(saveOpenNote()).rejects.toThrow('could not be saved')
+  act(() => view.dispatch({ changes: { from: 5, to: 11 } }))
+  await expect(saveOpenNote()).resolves.toBeUndefined()
+  expect(writeNote).toHaveBeenLastCalledWith('A.md', 'first')
+  expect(onDisk).toBe('first')
 })
 
 it('saves one text after another, so an older one never lands after a newer one', async () => {
