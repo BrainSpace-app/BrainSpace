@@ -248,6 +248,7 @@ export function PdfViewer({
     (patch: Partial<PdfStudyPref>) => setStudyPrefs((prev) => patchStudyPref(prev, path, patch)),
     [path, setStudyPrefs]
   )
+  const selectSplitNote = useCallback((notePath: string | null) => updatePref({ notePath }), [updatePref])
 
   const hostRef = useRef<HTMLDivElement>(null)
   const pdf = usePdfDocumentViewer({
@@ -983,7 +984,7 @@ export function PdfViewer({
               ref={splitNoteRef}
               pdfPath={path}
               notePath={pref.notePath ?? null}
-              onSelectNote={(notePath) => updatePref({ notePath })}
+              onSelectNote={selectSplitNote}
               onOpenFullNote={onOpenNote}
               onClose={() => setShowSplitNote(false)}
               notify={notify}

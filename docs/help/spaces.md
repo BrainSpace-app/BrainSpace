@@ -9,6 +9,8 @@ Open a folder from the sidebar and choose **Make it a space**. The space starts 
 its decks, its folders and its notes. **All Spaces** in the sidebar ([[⇧⌘J]]) lists every space, and a space you
 mark as a favorite stays at the top of the sidebar and on the start page.
 
+To rename a space, right-click it in the sidebar and choose **Rename…**. The folder gets the new name too.
+
 ## Groups and modules
 
 - **Adding:** **Add** opens the things a space can hold: slides and files, a new note, folder or deck, what is in

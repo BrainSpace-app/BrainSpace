@@ -4,7 +4,7 @@ import { noteFileUrl } from '../../../shared/api'
 import { allNotes, isWithin, linkedNote, noteName, parentPath, resolveNotePath, wordCount, type NoteFile } from '../../../shared/notes'
 import { pdfName, pdfSnippetMarkdown } from '../../../shared/pdfs'
 import { safeHref } from '../markdown'
-import { notesChanged } from '../noteSession'
+import { notesChanged, setOpenNote } from '../noteSession'
 import { errorMessage, type Notify } from '../util'
 import { MarkdownEditor } from './MarkdownEditor'
 import type { PdfSnippetPayload } from './PdfReferenceDialogs'
@@ -41,6 +41,7 @@ export const PdfSplitNote = forwardRef<
   const [text, setText] = useState<string | null>(null)
   const [saving, setSaving] = useState<'saved' | 'saving' | 'failed'>('saved')
   const saved = useRef('')
+  const saves = useRef(0)
   const latest = useRef<string | null>(null)
   latest.current = text
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -71,6 +72,7 @@ export const PdfSplitNote = forwardRef<
       if (!targetPath || value === null || value === saved.current) return
       try {
         await window.api.writeNote(targetPath, value)
+        saves.current++
         saved.current = value
         if (latest.current === value) setSaving('saved')
       } catch (e) {
@@ -81,6 +83,13 @@ export const PdfSplitNote = forwardRef<
     [notePath, notify]
   )
 
+  // the viewer passes new callbacks on each render: the note must load again only when its path changes (#202)
+  const selectNote = useRef(onSelectNote)
+  selectNote.current = onSelectNote
+  const saveNow = useRef(save)
+  saveNow.current = save
+  const writing = useRef<Promise<void>>(Promise.resolve())
+
   useEffect(() => {
     if (!notePath) {
       setText(null)
@@ -89,8 +98,8 @@ export const PdfSplitNote = forwardRef<
     }
     let live = true
     setText(null)
-    window.api
-      .readNote(notePath)
+    writing.current
+      .then(() => window.api.readNote(notePath))
       .then((value) => {
         if (!live) return
         saved.current = value
@@ -99,13 +108,29 @@ export const PdfSplitNote = forwardRef<
       })
       .catch(() => {
         if (!live) return
-        onSelectNote(null)
+        selectNote.current(null)
       })
+    // the file may change elsewhere (a plug-in, another editor): read it again unless there is unsaved typing
+    const reread = async (): Promise<void> => {
+      await writing.current
+      if (!live || latest.current !== saved.current) return
+      // a save that ends while reading leaves the same text in both, so the text read may be older
+      const before = saves.current
+      const value = await window.api.readNote(notePath).catch(() => null)
+      if (!live || value === null || latest.current !== saved.current || saves.current !== before) return
+      saved.current = value
+      setText(value)
+    }
+    const onFocus = (): void => void reread()
+    window.addEventListener('focus', onFocus)
+    const close = setOpenNote({ save: () => saveNow.current(notePath, true), reread })
     return () => {
       live = false
-      void save(notePath, true)
+      close()
+      window.removeEventListener('focus', onFocus)
+      writing.current = saveNow.current(notePath, true)
     }
-  }, [notePath, onSelectNote, save])
+  }, [notePath])
 
   const createNoteForPdf = async (): Promise<string | null> => {
     const base = `${pdfName(pdfPath.split('/').at(-1) ?? pdfPath)} Notes`

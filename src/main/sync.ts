@@ -888,7 +888,8 @@ export class SyncController {
     } catch (e) {
       if (!(e instanceof DeviceIdTaken)) throw e
       this.newDevice()
-      return this.engine.sync((await this.open(place))!, place)
+      // the first sync may have written what it pulled into the database before the id was found taken
+      return { ...(await this.engine.sync((await this.open(place))!, place)), changed: true }
     }
   }
 

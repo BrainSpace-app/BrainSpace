@@ -32,6 +32,7 @@ import type { MenuSpace } from '../shared/menuSpaces'
 import { Service } from './service'
 import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
+import { quitAfterShutdown } from './shutdown'
 import { SYNC_TARGET_POINT } from './pluginSync'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
@@ -342,14 +343,14 @@ plugins.watch()
 if (mcp.config().enabled) await mcp.start()
 if (!smokeTest) sync.start()
 
-Electrobun.events.on('before-quit', () => {
+const shutDown = async (): Promise<void> => {
   if (devQuitFile) writeFileSync(devQuitFile, '')
-  void sync.stop()
   plugins.stop()
   graphMethods.stop()
-  void mcp.stop()
-  void internalMcp.stop()
-  void mediaServer.close()
   stopWatchingOutside()
+  await Promise.allSettled([sync.stop(), mcp.stop(), internalMcp.stop(), mediaServer.close()])
+}
+Electrobun.events.on('before-quit', quitAfterShutdown(shutDown, () => {
   store.close()
-})
+  Utils.quit(Number(process.exitCode ?? 0))
+}))

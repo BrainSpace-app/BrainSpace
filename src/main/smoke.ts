@@ -49,7 +49,9 @@ function finish(): void {
   console.log(`[smoke] ${errors.length ? 'FAILED' : 'OK'}`)
   if (databasePath)
     writeFileSync(join(dirname(databasePath), 'smoke-result.json'), JSON.stringify({ ok: !errors.length, errors }, null, 2))
-  process.exit(errors.length ? 1 : 0)
+  // the quit is held for the shutdown in index.ts, which quits again with this code
+  process.exitCode = errors.length ? 1 : 0
+  process.exit(process.exitCode)
 }
 
 // Fails on main-process errors and on a stuck start. Here at the top level, because index.ts imports this module

@@ -95,6 +95,7 @@ export function SendToNoteDialog({
   const submit = (e?: FormEvent): void => {
     e?.preventDefault()
     void run(async () => {
+      await saveOpenNote()
       let targetPath = selectedPath
       if (mode === 'new') {
         const trimmed = newName.trim()
@@ -104,7 +105,6 @@ export function SendToNoteDialog({
       }
       if (!targetPath) throw new Error('Choose a note')
 
-      await saveOpenNote()
       const existing = await window.api.readNote(targetPath)
       const image = includeImage && payload.image ? await window.api.saveNoteImage(targetPath, 'image/png', payload.image.base64) : null
       const block = pdfSnippetMarkdown({ path: payload.pdfPath, page: payload.page, annotationId: payload.annotationId, image, quote: includeText ? payload.quote : '', comment: extraNote })

@@ -91,7 +91,7 @@ describe('a folder', () => {
     for (const path of paths.filter((p) => p.endsWith('.yupd'))) expect(path).toMatch(/^docs\/[^/]+\/[ab]\/\d{12}\.yupd$/)
     expect(paths.some((p) => /^docs\/d-[^/]+\/media\/[0-9a-f]{64}$/.test(p))).toBe(true)
     expect(paths.some((p) => p.includes('.tmp-'))).toBe(false)
-    expect(await readFormat(files)).toMatchObject({ encryption: 'none', version: 2, compatible: 2 })
+    expect(await readFormat(files)).toMatchObject({ encryption: 'none', version: 3, compatible: 2 })
   })
 
   it('skips a file that has not arrived completely and reads it later', async () => {
@@ -254,26 +254,238 @@ describe('a folder', () => {
     await expect(readFormat(files)).rejects.toThrow(/not a BrainSpace sync folder/)
   })
 
-  it('writes format 2, which a reader that knows only format 1 refuses', async () => {
+  it('writes format 3, which a reader that knows only format 2 refuses', async () => {
     const files = folderFiles(join(dir, 'cloud'))
     await writeFormat(files, 'aes-256-gcm')
     const written = JSON.parse(new TextDecoder().decode((await files.read('format.json'))!)) as { format: string; version: number; compatible: number; encryption: string }
-    expect(written).toEqual({ format: 'brainspace-sync', version: 2, compatible: 2, encryption: 'aes-256-gcm' })
-    // the rule of a BrainSpace that knows only format 1 (v0.3.x and older): compatible above its own refuses the target
-    expect(written.compatible > 1).toBe(true)
-    expect(await readFormat(files)).toMatchObject({ version: 2, compatible: 2, encryption: 'aes-256-gcm' })
+    expect(written).toEqual({ format: 'brainspace-sync', version: 3, compatible: 3, encryption: 'aes-256-gcm' })
+    // the rule of an older BrainSpace: compatible above its own refuses the target
+    expect(written.compatible > 2).toBe(true)
+    expect(await readFormat(files)).toMatchObject({ version: 3, compatible: 3, encryption: 'aes-256-gcm' })
   })
 
-  it('reads a format 1 target and upgrades it to format 2 on the first sync', async () => {
+  it('reads a format 1 target and upgrades it to format 3 on the first sync', async () => {
     const files = folderFiles(join(dir, 'cloud'))
     await files.write('format.json', new TextEncoder().encode(JSON.stringify({ format: 'brainspace-sync', version: 1, compatible: 1, encryption: 'none' })))
     const old = await readFormat(files)
     expect(old).toMatchObject({ version: 1, compatible: 1, encryption: 'none' })
     await upgradeFormat(files, old!)
-    expect(await readFormat(files)).toMatchObject({ version: 2, compatible: 2, encryption: 'none' })
+    expect(await readFormat(files)).toMatchObject({ version: 3, compatible: 2, encryption: 'none' })
     // a target already at this version is left as it is
     await upgradeFormat(files, (await readFormat(files))!)
-    expect(await readFormat(files)).toMatchObject({ version: 2, compatible: 2 })
+    expect(await readFormat(files)).toMatchObject({ version: 3, compatible: 2 })
+  })
+
+  it('keeps an unencrypted target readable by format 2, and an encrypted one not', async () => {
+    const plain = folderFiles(join(dir, 'plain'))
+    await writeFormat(plain, 'none')
+    expect(await readFormat(plain)).toEqual({ format: 'brainspace-sync', version: 3, compatible: 2, encryption: 'none' })
+    const encrypted = folderFiles(join(dir, 'encrypted'))
+    await encrypted.write('format.json', new TextEncoder().encode(JSON.stringify({ format: 'brainspace-sync', version: 2, compatible: 2, encryption: 'aes-256-gcm' })))
+    await upgradeFormat(encrypted, (await readFormat(encrypted))!)
+    expect(await readFormat(encrypted)).toEqual({ format: 'brainspace-sync', version: 3, compatible: 3, encryption: 'aes-256-gcm' })
+    await plain.write('format.json', new TextEncoder().encode(JSON.stringify({ format: 'brainspace-sync', version: 2, compatible: 2, encryption: 'none' })), { replace: true })
+    await upgradeFormat(plain, (await readFormat(plain))!)
+    expect(await readFormat(plain)).toEqual({ format: 'brainspace-sync', version: 3, compatible: 2, encryption: 'none' })
+  })
+})
+
+describe('blobs copied to another place on an encrypted target (#200)', () => {
+  const doc = 'd-x'
+  const bytes = (...values: number[]) => new Uint8Array(values)
+  const setUp = async () => {
+    const root = join(dir, 'cloud')
+    const files = folderFiles(root)
+    const vault = await createVault(files, 'correct horse', COST)
+    const transport = (name: string) => new FileTransport(files, name, new EncryptedCodec(files, vault))
+    const copy = (from: string, to: string) => writeFileSync(join(root, `docs/${doc}/a/${to}`), readFileSync(join(root, `docs/${doc}/a/${from}`)))
+    return { root, files, vault, transport, copy }
+  }
+
+  it('does not let a snapshot copied under a huge number stop the sync of its device', async () => {
+    const { transport, copy } = await setUp()
+    const a = transport('a')
+    await a.push(doc, bytes(1))
+    await a.snapshot(doc, bytes(1, 1))
+    copy('snapshot-000000000001.ysnap', 'snapshot-999999999999.ysnap')
+
+    const b = transport('b')
+    const first = await b.pull(doc, null)
+    expect(first.updates).toEqual([bytes(1, 1)])
+    expect(b.problems).toContain(`docs/${doc}/a/snapshot-999999999999.ysnap`)
+
+    const again = transport('a')
+    await again.push(doc, bytes(2))
+    const next = await b.pull(doc, first.cursor)
+    expect(next.updates).toEqual([bytes(2)])
+    expect(next.sources).toEqual([`docs/${doc}/a/000000000002.yupd`])
+  })
+
+  it('reads blobs from before format 3 until the device writes ones sealed with their place', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = new EncryptedCodec(files, vault)
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/000000000001.yupd`), await legacy.seal(doc, 'update', bytes(1)))
+    const b = transport('b')
+    const first = await b.pull(doc, null)
+    expect(first.updates).toEqual([bytes(1)])
+
+    await transport('a').push(doc, bytes(2))
+    // an old blob of the device copied under the next numbers, once it writes the new ones
+    writeFileSync(join(root, `docs/${doc}/a/000000000003.yupd`), readFileSync(join(root, `docs/${doc}/a/000000000001.yupd`)))
+    const next = await b.pull(doc, first.cursor)
+    expect(next.updates).toEqual([bytes(2)])
+    expect(b.problems).toContain(`docs/${doc}/a/000000000003.yupd`)
+  })
+
+  it('takes the snapshot sealed with its place over an older one copied under a higher number', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = await new EncryptedCodec(files, vault).seal(doc, 'snapshot', bytes(1, 1))
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000001.ysnap`), legacy)
+    const a = transport('a')
+    await a.push(doc, bytes(2))
+    await a.snapshot(doc, bytes(2, 2))
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000999.ysnap`), legacy)
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(2, 2)])
+  })
+
+  it('does not count an older snapshot below the one it takes as a problem', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = new EncryptedCodec(files, vault)
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000001.ysnap`), await legacy.seal(doc, 'snapshot', bytes(1, 1)))
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000002.ysnap`), await legacy.seal(doc, 'snapshot', bytes(2, 2)))
+    const b = transport('b')
+    expect((await b.pull(doc, null)).updates).toEqual([bytes(2, 2)])
+    expect(b.problems).toEqual([])
+  })
+
+  it('does not take an older snapshot copied above updates sealed with their place', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = await new EncryptedCodec(files, vault).seal(doc, 'snapshot', bytes(1, 1))
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000001.ysnap`), legacy)
+    await transport('a').push(doc, bytes(2))
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000999.ysnap`), legacy)
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(1, 1), bytes(2)])
+  })
+
+  it('does not let a copied old snapshot skip a sealed update with its number', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = await new EncryptedCodec(files, vault).seal(doc, 'snapshot', bytes(1, 1))
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000001.ysnap`), legacy)
+    const a = transport('a')
+    await a.push(doc, bytes(2))
+    await a.push(doc, bytes(3))
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000002.ysnap`), legacy)
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(1, 1), bytes(2), bytes(3)])
+  })
+
+  it('does not take an old snapshot copied under a higher number once it has read a sealed one', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = await new EncryptedCodec(files, vault).seal(doc, 'snapshot', bytes(1, 1))
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000001.ysnap`), legacy)
+    const a = transport('a')
+    await a.push(doc, bytes(2))
+    await a.snapshot(doc, bytes(2, 2))
+    const b = transport('b')
+    const first = await b.pull(doc, null)
+    expect(first.updates).toEqual([bytes(2, 2)])
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-999999999999.ysnap`), legacy)
+    expect((await b.pull(doc, first.cursor)).updates).toEqual([])
+  })
+
+  it('does not count a copy that does not open where it is, and does not write over one in its way', async () => {
+    const { root, files, vault, transport } = await setUp()
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/000000000001.yupd`), await new EncryptedCodec(files, vault).seal(doc, 'update', bytes(1)))
+    await transport('b').push(doc, bytes(9))
+    const fromB = readFileSync(join(root, `docs/${doc}/b/000000000001.yupd`))
+    writeFileSync(join(root, `docs/${doc}/a/999999999999.yupd`), fromB)
+    await transport('a').push(doc, bytes(2))
+    writeFileSync(join(root, `docs/${doc}/a/000000000003.yupd`), fromB)
+    await expect(transport('a').push(doc, bytes(3))).rejects.toThrow(DeviceIdTaken)
+    expect(readFileSync(join(root, `docs/${doc}/a/000000000003.yupd`))).toEqual(fromB)
+    const pulled = await transport('c').pull(doc, null)
+    expect((pulled.sources ?? []).filter((source) => source.includes('/a/'))).toEqual([1, 2].map((n) => `docs/${doc}/a/${String(n).padStart(12, '0')}.yupd`))
+  })
+
+  it('keeps an own update that has not arrived completely', async () => {
+    const { root, transport } = await setUp()
+    const a = transport('a')
+    await a.push(doc, bytes(1))
+    await a.push(doc, bytes(2))
+    const second = join(root, `docs/${doc}/a/000000000002.yupd`)
+    const whole = readFileSync(second)
+    writeFileSync(second, whole.subarray(0, whole.length - 5))
+    await expect(transport('a').push(doc, bytes(3))).rejects.toThrow(DeviceIdTaken)
+    writeFileSync(second, whole)
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(1), bytes(2)])
+  })
+
+  it('does not remove its updates for a snapshot in their place that does not open there', async () => {
+    const { root, transport, copy } = await setUp()
+    const a = transport('a')
+    await a.push(doc, bytes(1))
+    await a.snapshot(doc, bytes(1, 1))
+    await a.push(doc, bytes(2))
+    await a.push(doc, bytes(3))
+    copy('snapshot-000000000001.ysnap', 'snapshot-000000000004.ysnap')
+    const again = transport('a')
+    await again.push(doc, bytes(4))
+    await expect(again.snapshot(doc, bytes(4, 4))).rejects.toThrow(DeviceIdTaken)
+    expect(readdirSync(join(root, `docs/${doc}/a`)).sort()).toEqual(['000000000002.yupd', '000000000003.yupd', '000000000004.yupd', 'snapshot-000000000001.ysnap', 'snapshot-000000000004.ysnap'])
+  })
+
+  it('does not compact onto an older snapshot copied above its sealed updates', async () => {
+    const { root, files, vault, transport, copy } = await setUp()
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000001.ysnap`), await new EncryptedCodec(files, vault).seal(doc, 'snapshot', bytes(1, 1)))
+    const a = transport('a')
+    await a.push(doc, bytes(2))
+    await a.push(doc, bytes(3))
+    copy('snapshot-000000000001.ysnap', 'snapshot-000000000003.ysnap')
+    await expect(transport('a').snapshot(doc, bytes(9, 9))).rejects.toThrow(DeviceIdTaken)
+    expect(readdirSync(join(root, `docs/${doc}/a`)).sort()).toEqual(['000000000002.yupd', '000000000003.yupd', 'snapshot-000000000001.ysnap', 'snapshot-000000000003.ysnap'])
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(1, 1), bytes(2), bytes(3)])
+  })
+
+  it('finishes a compaction an older BrainSpace began', async () => {
+    const { root, files, vault, transport } = await setUp()
+    const legacy = new EncryptedCodec(files, vault)
+    mkdirSync(join(root, `docs/${doc}/a`), { recursive: true })
+    writeFileSync(join(root, `docs/${doc}/a/000000000001.yupd`), await legacy.seal(doc, 'update', bytes(1)))
+    writeFileSync(join(root, `docs/${doc}/a/000000000002.yupd`), await legacy.seal(doc, 'update', bytes(2)))
+    writeFileSync(join(root, `docs/${doc}/a/snapshot-000000000002.ysnap`), await legacy.seal(doc, 'snapshot', bytes(2, 2)))
+    expect(await transport('a').snapshot(doc, bytes(9, 9))).toBe(true)
+    expect(readdirSync(join(root, `docs/${doc}/a`))).toEqual(['snapshot-000000000002.ysnap'])
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(2, 2)])
+  })
+
+  it('keeps an own update above its snapshot that has not arrived completely', async () => {
+    const { root, transport } = await setUp()
+    const a = transport('a')
+    for (const n of [1, 2, 3]) await a.push(doc, bytes(n))
+    await transport('a').push(doc, bytes(4))
+    const fourth = join(root, `docs/${doc}/a/000000000004.yupd`)
+    const whole = readFileSync(fourth)
+    writeFileSync(fourth, whole.subarray(0, whole.length - 5))
+    await transport('a').snapshot(doc, bytes(7, 7))
+    expect(readdirSync(join(root, `docs/${doc}/a`)).sort()).toEqual(['000000000004.yupd', 'snapshot-000000000003.ysnap'])
+    writeFileSync(fourth, whole)
+    expect((await transport('b').pull(doc, null)).updates).toEqual([bytes(7, 7), bytes(4)])
+  })
+
+  it('keeps counting its own files from the last one that opens where it is', async () => {
+    const { root, transport, copy } = await setUp()
+    const a = transport('a')
+    await a.push(doc, bytes(1))
+    copy('000000000001.yupd', '999999999999.yupd')
+    await transport('a').push(doc, bytes(2))
+    expect(readdirSync(join(root, `docs/${doc}/a`)).sort()).toEqual(['000000000001.yupd', '000000000002.yupd', '999999999999.yupd'])
   })
 })
 
