@@ -1581,3 +1581,12 @@ it('does not bring back a space that became a folder while a new deck was being 
   await settle()
   expect(space).toBeNull()
 })
+
+it('shows the only group of an empty space when it is not the one a new space starts with', async () => {
+  Object.assign((window as unknown as { api: object }).api, {
+    noteTree: () => Promise.resolve([{ kind: 'folder', name: 'Spanish', path: 'Spanish', children: [] }]),
+    noteFiles: () => Promise.resolve([])
+  })
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'own', title: 'Plan', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] }, [])
+  expect(host.querySelector('[data-group="own"]')).not.toBeNull()
+})
