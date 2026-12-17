@@ -445,6 +445,7 @@
   font-size: 0.85rem;
 }
 .findInput:focus { outline: none; box-shadow: none; }
+.findInput:focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 .findInput::-webkit-search-cancel-button { display: none; }
 
 .findMeta {
@@ -511,6 +512,7 @@
   font-size: 0.85rem;
 }
 .quickNoteInput:focus { outline: none; box-shadow: none; }
+.quickNoteInput:focus-visible { outline: 0.1333rem solid var(--accent); outline-offset: 0.1333rem; }
 
 .inspector {
   width: 20rem;
