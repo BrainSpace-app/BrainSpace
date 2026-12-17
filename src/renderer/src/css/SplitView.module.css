@@ -182,6 +182,7 @@
 
 @media (prefers-reduced-transparency: reduce) {
   .dropZone::before {
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg));
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
