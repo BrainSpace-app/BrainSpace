@@ -25,7 +25,13 @@ export const rereadOpenNote = async (): Promise<void> => void (await Promise.all
  * folder and the note's path, as another notes folder can have a note of the same name. Each save has a number, so a
  * failed save never brings back text older than one that was saved since, by this or another view of the note.
  */
-const unsaved = new Map<string, { text: string; save: number }>()
+export interface KeptTyping {
+  text: string
+  /** The note's text the typing was made on, to tell whether the file changed since. */
+  base: string
+}
+
+const unsaved = new Map<string, KeptTyping & { save: number }>()
 const lastSaved = new Map<string, number>()
 let saves = 0
 
@@ -38,20 +44,37 @@ export function savedNote(key: string, save: number): void {
   if (kept && kept.save < save) unsaved.delete(key)
 }
 
-export function keepUnsaved(key: string, text: string, save: number): void {
+export function keepUnsaved(key: string, typing: KeptTyping, save: number): void {
   const kept = unsaved.get(key)
-  if (save > (lastSaved.get(key) ?? 0) && save > (kept?.save ?? 0)) unsaved.set(key, { text, save })
+  if (save > (lastSaved.get(key) ?? 0) && save > (kept?.save ?? 0)) unsaved.set(key, { ...typing, save })
 }
 
-export function takeUnsaved(key: string): string | null {
+export function takeUnsaved(key: string): KeptTyping | null {
   const kept = unsaved.get(key)
   unsaved.delete(key)
-  return kept?.text ?? null
+  return kept ? { text: kept.text, base: kept.base } : null
+}
+
+/**
+ * Kept typing whose note changed since, which could not be saved as a note of its own either. It never goes over the
+ * note, so it is kept apart from the numbered saves, which would drop it once the note saves again.
+ */
+const setAside = new Map<string, KeptTyping[]>()
+
+export function keepSetAside(key: string, typing: KeptTyping): void {
+  setAside.set(key, [...(setAside.get(key) ?? []), typing])
+}
+
+export function takeSetAside(key: string): KeptTyping[] {
+  const waiting = setAside.get(key) ?? []
+  setAside.delete(key)
+  return waiting
 }
 
 /** A note or folder of the notes folder `folder` was renamed or moved: typing kept for the notes in it goes with them. */
 export function notesMoved(folder: string, from: string, to: string): void {
   rekey(unsaved, folder, from, to)
+  rekey(setAside, folder, from, to)
   rekey(lastSaved, folder, from, to)
 }
 

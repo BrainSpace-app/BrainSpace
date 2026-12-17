@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MarkdownEditor } from '../components/MarkdownEditor'
 import { noteFileUrl } from '../../../shared/api'
-import { allNotes, linkedNote, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
+import { allNotes, linkedNote, NOTE_EXTENSION, noteDate, noteName, parentPath, resolveNotePath, wordCount, type NoteBacklink, type NoteDates, type NoteFile } from '../../../shared/notes'
 import { safeHref } from '../markdown'
-import { keepUnsaved, nextSave, noteKey, notesChanged, savedNote, setOpenNote, takeUnsaved } from '../noteSession'
+import { keepSetAside, keepUnsaved, nextSave, noteKey, notesChanged, savedNote, setOpenNote, takeSetAside, takeUnsaved, type KeptTyping } from '../noteSession'
 import { PluginNoteTools } from '../plugins/NoteTools'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/Note.module.css'
@@ -22,6 +22,15 @@ const base64 = (file: File): Promise<string> =>
     reader.onerror = () => reject(reader.error ?? new Error('The image could not be read'))
     reader.readAsDataURL(file)
   })
+
+/** `<name> (not saved)`, or `<name> (not saved 2)`, … when that is taken in `folder` or by a note just `made`. */
+async function unsavedNoteName(folder: string, name: string, made: string[]): Promise<string> {
+  const taken = new Set([...allNotes(await window.api.noteTree()).map((note) => note.path), ...made].map((path) => path.toLowerCase()))
+  for (let n = 1; ; n++) {
+    const next = `${name} (not saved${n > 1 ? ` ${n}` : ''})`
+    if (!taken.has(`${folder ? `${folder}/` : ''}${next}${NOTE_EXTENSION}`.toLowerCase())) return next
+  }
+}
 
 export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = () => {} }: {
   path: string
@@ -82,7 +91,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
       failed.current = true
       setSaving('failed')
       if (!leaving) return notify(errorMessage(e), 'error')
-      keepUnsaved(key(), value, save)
+      keepUnsaved(key(), { text: value, base: saved.current }, save)
       notify(`“${noteName(path.split('/').at(-1)!)}” could not be saved: ${errorMessage(e)} Your changes come back when you open it again.`, 'error')
     }
   }
@@ -94,6 +103,24 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     return writing.current
   }
 
+  /** Kept typing whose note changed since it was made (another editor, a sync, links rewritten by a move) must not overwrite it. */
+  const keepAside = async (waiting: KeptTyping[]): Promise<void> => {
+    const noteTitle = noteName(path.split('/').at(-1)!)
+    const made: string[] = []
+    for (const kept of waiting) {
+      try {
+        const created = await window.api.createNote(parentPath(path), await unsavedNoteName(parentPath(path), noteTitle, made))
+        made.push(created)
+        notesChanged()
+        await window.api.writeNote(created, kept.text)
+        notify(`“${noteTitle}” changed elsewhere, so your unsaved typing is in “${noteName(created.split('/').at(-1)!)}”.`)
+      } catch (e) {
+        keepSetAside(key(), kept)
+        notify(`“${noteTitle}” changed elsewhere, and your unsaved typing could not be saved as a note of its own: ${errorMessage(e)} It is tried again when you open the note again.`, 'error')
+      }
+    }
+  }
+
   const load = async (shown: () => boolean): Promise<void> => {
     const [value, notesFolder] = await Promise.all([window.api.readNote(path), window.api.notesFolder().catch(() => '')])
     // left before it loaded: kept typing stays kept for the next time
@@ -101,12 +128,18 @@ export function Note({ path, name, line = null, notify, onOpenNote, onRenamed = 
     folder.current = notesFolder
     saved.current = value
     const kept = takeUnsaved(key())
-    if (kept !== null && kept !== value) {
-      latest.current = kept
-      setText(kept)
+    const waiting = takeSetAside(key())
+    if (kept === null || kept.text === value) setText(value)
+    else if (kept.base === value) {
+      latest.current = kept.text
+      setText(kept.text)
       setSaving('unsaved')
       void save()
-    } else setText(value)
+    } else {
+      setText(value)
+      waiting.push(kept)
+    }
+    if (waiting.length) void keepAside(waiting)
     lookAtDates()
   }
 

@@ -85,13 +85,13 @@ it('takes an imported space back with one undo and the folder, also from what th
 })
 
 it('keeps typing kept after a failed save with its note when a folder it is in is renamed', async () => {
-  keepUnsaved(noteKey('/Notes', 'Biology/A.md'), 'typed', nextSave())
+  keepUnsaved(noteKey('/Notes', 'Biology/A.md'), { text: 'typed', base: 'before' }, nextSave())
   await act(() => Promise.resolve(sidebar.onNoteMoved('Biology', 'Bio')))
-  expect(takeUnsaved(noteKey('/Notes', 'Bio/A.md'))).toBe('typed')
+  expect(takeUnsaved(noteKey('/Notes', 'Bio/A.md'))).toEqual({ text: 'typed', base: 'before' })
 })
 
 it('leaves kept typing alone when its note is moved to the Trash', async () => {
-  keepUnsaved(noteKey('/Notes', 'Trashed.md'), 'typed', nextSave())
+  keepUnsaved(noteKey('/Notes', 'Trashed.md'), { text: 'typed', base: 'before' }, nextSave())
   await act(() => Promise.resolve(sidebar.onNoteMoved('Trashed.md', null)))
-  expect(takeUnsaved(noteKey('/Notes', 'Trashed.md'))).toBe('typed')
+  expect(takeUnsaved(noteKey('/Notes', 'Trashed.md'))).toEqual({ text: 'typed', base: 'before' })
 })

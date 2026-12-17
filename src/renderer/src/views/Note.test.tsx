@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import { ignoreSelectionChange } from '../components/codeMirrorTesting'
-import { notesChangedElsewhere, saveOpenNote } from '../noteSession'
+import { notesChangedElsewhere, onNotesChanged, saveOpenNote } from '../noteSession'
 import { setPluginInfos } from '../plugins/info'
 import { registrationsFor, registry } from '../plugins/registry'
 import { Note } from './Note'
@@ -26,8 +26,8 @@ beforeEach(() => {
   document.body.append(host)
   root = createRoot(host)
   onDisk = 'first'
-  writeNote = vi.fn((_path, text) => {
-    onDisk = text
+  writeNote = vi.fn((path, text) => {
+    if (path === 'A.md') onDisk = text
     return Promise.resolve()
   })
   window.api = {
@@ -200,6 +200,105 @@ it('keeps kept typing for the next time when the note is left before it has load
   window.api.readNote = () => Promise.resolve(onDisk)
   await showNote()
   await vi.waitFor(() => expect(onDisk).toBe('first kept'))
+})
+
+const keepTyping = async (): Promise<void> => {
+  const notify = vi.fn()
+  await showNote(notify)
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 5, insert: ' kept' } }))
+  await leave()
+  await vi.waitFor(() => expect(notify).toHaveBeenCalled())
+  writeNote.mockClear()
+}
+const makesNotes = () => vi.fn((folder: string, name: string) => Promise.resolve(folder ? `${folder}/${name}.md` : `${name}.md`))
+
+it('saves kept typing as a note of its own when the note changed since, and shows the note as it is', async () => {
+  await keepTyping()
+  onDisk = 'changed elsewhere'
+  const createNote = makesNotes()
+  window.api.createNote = createNote
+  const listed = vi.fn()
+  const stop = onNotesChanged(listed)
+  const notify = vi.fn()
+  await showNote(notify)
+  await vi.waitFor(() => expect(writeNote).toHaveBeenCalledWith('A (not saved).md', 'first kept'))
+  stop()
+  expect(createNote).toHaveBeenCalledWith('', 'A (not saved)')
+  expect(writeNote).not.toHaveBeenCalledWith('A.md', expect.anything())
+  expect(onDisk).toBe('changed elsewhere')
+  expect(editorText()).toBe('changed elsewhere')
+  expect(listed).toHaveBeenCalled()
+  expect(notify).toHaveBeenCalledWith('“A” changed elsewhere, so your unsaved typing is in “A (not saved)”.')
+})
+
+it('numbers the note for kept typing when one of that name is there', async () => {
+  await keepTyping()
+  onDisk = 'changed elsewhere'
+  const createNote = makesNotes()
+  window.api.createNote = createNote
+  window.api.noteTree = () => Promise.resolve([{ kind: 'note', path: 'A (not saved).md', name: 'A (not saved)' }])
+  await showNote()
+  await vi.waitFor(() => expect(writeNote).toHaveBeenCalledWith('A (not saved 2).md', 'first kept'))
+  expect(createNote).toHaveBeenCalledWith('', 'A (not saved 2)')
+})
+
+it('keeps the kept typing for the next time when its own note cannot be made either', async () => {
+  await keepTyping()
+  onDisk = 'changed elsewhere'
+  window.api.createNote = vi.fn(() => Promise.reject(new Error('The folder is read-only.')))
+  const notify = vi.fn()
+  await showNote(notify)
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining('The folder is read-only.'), 'error'))
+  expect(editorText()).toBe('changed elsewhere')
+  await leave()
+
+  const createNote = makesNotes()
+  window.api.createNote = createNote
+  await showNote()
+  await vi.waitFor(() => expect(writeNote).toHaveBeenCalledWith('A (not saved).md', 'first kept'))
+  expect(onDisk).toBe('changed elsewhere')
+})
+
+it('keeps set-aside typing when the note is typed in and saved before it opens again', async () => {
+  await keepTyping()
+  onDisk = 'changed elsewhere'
+  window.api.createNote = vi.fn(() => Promise.reject(new Error('Disk full.')))
+  const notify = vi.fn()
+  await showNote(notify)
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining('Disk full.'), 'error'))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 17, insert: ' more' } }))
+  await expect(saveOpenNote()).resolves.toBeUndefined()
+  expect(onDisk).toBe('changed elsewhere more')
+  await leave()
+
+  window.api.createNote = makesNotes()
+  await showNote()
+  await vi.waitFor(() => expect(writeNote).toHaveBeenCalledWith('A (not saved).md', 'first kept'))
+  expect(onDisk).toBe('changed elsewhere more')
+})
+
+it('gives each piece of set-aside typing a note of its own', async () => {
+  await keepTyping()
+  onDisk = 'changed elsewhere'
+  window.api.createNote = vi.fn(() => Promise.reject(new Error('Disk full.')))
+  const notify = vi.fn()
+  await showNote(notify)
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining('Disk full.'), 'error'))
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 17, insert: ' again' } }))
+  await leave()
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining('could not be saved: The folder is read-only.'), 'error'))
+
+  onDisk = 'changed twice'
+  const createNote = makesNotes()
+  window.api.createNote = createNote
+  await showNote()
+  await vi.waitFor(() => expect(createNote).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect(writeNote).toHaveBeenCalledWith('A (not saved 2).md', expect.anything()))
+  expect(createNote.mock.calls.map(([, name]) => name)).toEqual(['A (not saved)', 'A (not saved 2)'])
+  expect(writeNote.mock.calls.filter(([path]) => path !== 'A.md').map(([, text]) => text).sort()).toEqual(['changed elsewhere again', 'first kept'])
+  expect(onDisk).toBe('changed twice')
 })
 
 it('stops a move of the open note when its typing cannot be saved', async () => {
