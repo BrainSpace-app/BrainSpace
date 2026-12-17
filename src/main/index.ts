@@ -110,7 +110,7 @@ const mediaServer = await startMediaServer(
   (name, into, body) => importFromStream({ name, into, body, service, media, notes: currentNotes(service, notesFolder), importAnki })
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
-const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id))
+const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
 // embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
 setTimeout(() => graphMethods.prune(service), 10_000)
 

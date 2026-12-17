@@ -723,7 +723,7 @@ export function App() {
       />
     )
   } else if (route.page === 'graphFolder') {
-    content = <CardGraph onOpenNote={openNote} key={route.path} deckId={route.ids} decks={decks} onEditCard={setEditingCard} onAnswered={() => void reload()} notify={notify} />
+    content = <CardGraph folder={route.path} onOpenNote={openNote} key={route.path} deckId={route.ids} decks={decks} onEditCard={setEditingCard} onAnswered={() => void reload()} notify={notify} />
   } else if (route.page === 'studyFolder') {
     const { path, ids } = route
     content = (

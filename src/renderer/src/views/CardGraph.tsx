@@ -5,6 +5,7 @@ import { BrainLoader } from '../components/BrainLoader'
 import { CardStudy, type StudyMode } from '../components/CardStudy'
 import { IgnoredWordsDialog } from '../components/IgnoredWordsDialog'
 import { Modal } from '../components/Modal'
+import { Switch } from '../components/shadcn/switch'
 import { ToggleGroup, ToggleGroupItem } from '../components/shadcn/toggle-group'
 import { DialogButtons, IconButton, Segmented } from '../components/ui'
 import styles from '../css/CardGraph.module.css'
@@ -55,6 +56,7 @@ const frozenGraph = (graph: CardGraphResult): PluginGraphData =>
 
 export function CardGraph({
   deckId,
+  folder,
   onOpenNote,
   decks,
   onEditCard,
@@ -62,6 +64,7 @@ export function CardGraph({
   notify
 }: {
   deckId: GraphScope
+  folder?: string
   onOpenNote: (path: string) => void
   decks: DeckInfo[]
   onEditCard: (card: CardRecord) => void
@@ -77,15 +80,16 @@ export function CardGraph({
   )
   // words to leave out, e.g. course names (kept across openings)
   const [ignoredWords, setIgnoredWords] = useSetting('graphIgnoredWords', readWords)
+  const [showNotes, setShowNotes] = useSetting('graphNotes', (stored) => stored !== false)
   const [editingWords, setEditingWords] = useState(false)
   const ignoredKey = ignoredWords.join('\n')
   // a list of decks is the same graph while it lists the same decks
   const scopeKey = JSON.stringify(deckId)
   const scopeIds = useMemo(() => (deckId === null ? null : typeof deckId === 'number' ? [deckId] : [...deckId]), [scopeKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const graph = useLoad(
-    () => window.api.cardGraph(JSON.parse(scopeKey) as GraphScope, method, { topicSize, ignoredWords }),
+    () => window.api.cardGraph(JSON.parse(scopeKey) as GraphScope, method, { topicSize, ignoredWords, showNotes, folder }),
     // the words by their content, not the array
-    [scopeKey, method, topicSize, ignoredKey],
+    [scopeKey, method, topicSize, ignoredKey, showNotes, folder],
     notify
   )
   // again after each graph: making one may have downloaded a model, so that method no longer asks
@@ -139,7 +143,13 @@ export function CardGraph({
       </div>
     )
   }
-  if (graph.nodes.length === 0) return <div className={styles.empty}>No cards yet</div>
+  const notesToggle = typeof deckId !== 'number' && (
+    <label className={styles.bundle}>
+      <Switch checked={showNotes} onCheckedChange={setShowNotes} />
+      Show notes
+    </label>
+  )
+  if (!graph.nodes.length) return <div className={styles.empty}><div>No cards yet{notesToggle}</div></div>
 
   const topicNotes = new Map<number, number>()
   let notes = 0
@@ -306,6 +316,7 @@ export function CardGraph({
             onChange={setTopicSize}
           />
         </div>
+        {notesToggle}
         {view.bundling && (
           <label className={styles.bundle} title="Draw the links between two topics together, as one strand through both topics' middles">
             <input type="checkbox" checked={bundled} onChange={(e) => setBundled(e.target.checked)} />

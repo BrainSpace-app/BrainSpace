@@ -108,6 +108,18 @@ describe('graph notes', () => {
     expect(onOpenNote).toHaveBeenCalledWith(note.path)
     expect(api.getCard).not.toHaveBeenCalled()
   })
+
+  it('shows notes by default and lets an empty graph turn them back on', async () => {
+    api.cardGraph.mockResolvedValue({ ...graphResult, nodes: [], topics: [], edges: [] })
+    await show()
+    expect(api.cardGraph).toHaveBeenCalledWith(null, 'tfidf', expect.objectContaining({ showNotes: true }))
+    const toggle = () => host.querySelector('[role="switch"]')!
+    await act(() => Promise.resolve((toggle() as HTMLElement).click()))
+    expect(api.setSetting).toHaveBeenCalledWith('graphNotes', false)
+    expect(api.cardGraph).toHaveBeenLastCalledWith(null, 'tfidf', expect.objectContaining({ showNotes: false }))
+    await act(() => Promise.resolve((toggle() as HTMLElement).click()))
+    expect(api.setSetting).toHaveBeenLastCalledWith('graphNotes', true)
+  })
 })
 
 describe('graph views of plug-ins', () => {
