@@ -180,6 +180,13 @@
   font-weight: 600;
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .dropZone::before {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 /* WebKitGTK redraws a blur on every frame (styles.css) */
 :global(:root[data-linux]) .dropZone::before {
   backdrop-filter: none;

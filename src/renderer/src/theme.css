@@ -177,3 +177,21 @@ input[type='checkbox'] { accent-color: var(--accent); }
 /* surfaces */
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.3333rem; box-shadow: var(--shadow); }
 .panel p { margin: 0 0 0.8rem; }
+
+/* the system's "increase contrast" setting: stronger secondary text and edges */
+@media (prefers-contrast: more) {
+  :root, :root[data-theme='light'] {
+    --muted: #4b5563;
+    --border-base: #7b828f;
+  }
+  :root[data-theme='dark'] {
+    --muted: #d1d5db;
+    --border-base: #737b8c;
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --muted: #d1d5db;
+    --border-base: #737b8c;
+  }
+}

@@ -696,6 +696,10 @@ table.cards tr.selected td { background: var(--accent-soft); }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+@media (prefers-reduced-transparency: reduce) {
+  .topbar { backdrop-filter: none; background: var(--bg); }
+  .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }
+}
 
 .form-grid input { min-width: 0; width: 100%; }
 .counts { flex-shrink: 0; }
