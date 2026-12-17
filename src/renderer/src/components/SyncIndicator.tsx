@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncIndicator.module.css'
 
-type State = 'syncing' | 'failed' | 'locked' | 'waiting' | 'synced'
+type State = 'syncing' | 'failed' | 'locked' | 'waiting' | 'partial' | 'synced'
 
 export function syncState(status: SyncStatus): State | null {
   const places: SyncPlaceStatus[] = [status.cloud, status.server].filter((p) => p.target)
@@ -11,7 +11,8 @@ export function syncState(status: SyncStatus): State | null {
   if (places.some((p) => p.state === 'syncing')) return 'syncing'
   if (places.some((p) => p.state === 'error')) return 'failed'
   if (places.some((p) => p.locked)) return 'locked'
-  if (places.some((p) => p.pending || p.lastSync === null)) return 'waiting'
+  if (places.some((p) => p.pending || p.lastSync === null || p.unreadable > 0)) return 'waiting'
+  if (places.some((p) => p.skipped.length > 0)) return 'partial'
   return 'synced'
 }
 
@@ -20,6 +21,7 @@ const LOOK: Record<State, { text: string; Icon: typeof RefreshCw }> = {
   failed: { text: 'Sync failed', Icon: CloudAlert },
   locked: { text: 'Sync locked', Icon: Lock },
   waiting: { text: 'Waiting to sync', Icon: CloudUpload },
+  partial: { text: 'Partly synced', Icon: CloudAlert },
   synced: { text: 'Synced', Icon: CloudCheck }
 }
 
