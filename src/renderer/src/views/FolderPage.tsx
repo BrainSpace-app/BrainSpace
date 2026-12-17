@@ -223,7 +223,8 @@ export function FolderPage({
           version={version}
           notify={notify}
           spaceFolders={spaceFolders}
-          onChange={onSpace}
+          // a change that arrives late does not bring back a space that is a folder again
+          onChange={(next) => onReviseSpace(() => next)}
           onRevise={onReviseSpace}
           undoShortcut={undoShortcut}
           onDelete={onDeleteSpace}

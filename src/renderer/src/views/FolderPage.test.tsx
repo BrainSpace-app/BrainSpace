@@ -1530,3 +1530,54 @@ it('keeps the focus in the heading when a group is renamed from its menu', async
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Group heading')
 })
+
+it('does not bring back a space that became a folder while a new deck was being made', async () => {
+  let made = (): void => {}
+  Object.assign((window as unknown as { api: object }).api, {
+    noteTree: () => Promise.resolve([{ kind: 'folder', name: 'Spanish', path: 'Spanish', children: [] }]),
+    noteFiles: () => Promise.resolve([]),
+    createDeck: () => new Promise<{ id: number }>((resolve) => (made = () => resolve({ id: 8 }))),
+    moveDeckToFolder: () => Promise.resolve()
+  })
+  let space: Space | null = { color: 'plain', pattern: 'none', groups: [] }
+  const render = (): void =>
+    act(() =>
+      root.render(
+        <FolderPage
+          decks={[]}
+          path="Spanish"
+          onOpenDeck={vi.fn()}
+          onOpenNote={vi.fn()}
+          onOpenFolder={vi.fn()}
+          space={space}
+          spaceDefaults={DEFAULT_SPACE_DEFAULTS}
+          onSpace={(next) => {
+            space = next
+            render()
+          }}
+          onReviseSpace={(update) => {
+            if (!space) return
+            space = update(space)
+            render()
+          }}
+        />
+      )
+    )
+  render()
+  await settle()
+  act(() => button('New deck').click())
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Name of the new deck"]')!
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', 'Verbs', input)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  act(() => input.form!.requestSubmit())
+  space = null
+  render()
+  await act(async () => {
+    made()
+    await Promise.resolve()
+  })
+  await settle()
+  expect(space).toBeNull()
+})
