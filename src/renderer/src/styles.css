@@ -540,10 +540,10 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .answer small { font-variant-numeric: tabular-nums; font-size: 0.82rem; }
 .answer span { font-weight: 750; order: -1; }
 .answer kbd { margin: 0; font-size: 0.75rem; opacity: 1; border-color: transparent; }
-.answer.r1 { background: var(--again); }
-.answer.r2 { background: var(--hard); }
-.answer.r3 { background: var(--good); }
-.answer.r4 { background: var(--easy); }
+.answer.r1, .answer.r1:hover:not(:disabled) { background: var(--again); }
+.answer.r2, .answer.r2:hover:not(:disabled) { background: var(--hard); }
+.answer.r3, .answer.r3:hover:not(:disabled) { background: var(--good); }
+.answer.r4, .answer.r4:hover:not(:disabled) { background: var(--easy); }
 .answer:hover:not(:disabled) { filter: brightness(1.06); }
 .answer:active:not(:disabled) { transform: translateY(0.15rem); box-shadow: none; }
 /* a narrow study page: the actions go under the counts, the four answers in two even rows */
