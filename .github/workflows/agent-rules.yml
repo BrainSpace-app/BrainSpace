@@ -1,0 +1,21 @@
+name: Agent rules
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    name: Agent rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-agent-rules.mjs --base "$BASE"
