@@ -56,16 +56,16 @@ export function FolderStats({
   /** Asks to make all these cards new again. */
   onForget?: () => void
 }) {
-  const { stats } = numbersOf(nodes, useFolderRooms())
+  const { stats, due } = numbersOf(nodes, useFolderRooms())
   return (
     <section className={bare ? styles.bareStats : styles.stats} aria-label="Statistics">
       {!bare && <h2>Statistics</h2>}
       <StatTiles nodes={nodes} />
-      <StatCounts nodes={nodes} celebrate={celebrate} />
+      {(!bare || (celebrate && stats.cards > 0 && due === 0)) && <StatCounts nodes={nodes} celebrate={celebrate} />}
       <StatBar nodes={nodes} />
       {onForget && stats.cards > stats.progress.new && (
         <div>
-          <Button variant="outline" size="sm" onClick={onForget} title="Make all cards of these decks new again">
+          <Button className={styles.forget} variant="outline" size="sm" onClick={onForget} title="Make all cards of these decks new again">
             <RotateCcw /> Forget & relearn…
           </Button>
         </div>

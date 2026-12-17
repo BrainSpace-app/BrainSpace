@@ -129,3 +129,91 @@ it('keeps its focus events from the document, where a dialog of the UI kit traps
   expect(atDocument).not.toHaveBeenCalled()
   document.removeEventListener('focusin', atDocument)
 })
+
+it('moves the focus into the dialog, keeps Tab inside it, and gives the focus back when it closes', () => {
+  const opener = document.createElement('button')
+  document.body.append(opener)
+  opener.focus()
+  act(() =>
+    root.render(
+      <Modal title="Rename" onClose={() => {}} footer={<button>Save</button>}>
+        <input aria-label="Name" />
+      </Modal>
+    )
+  )
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Name"]')!
+  const save = button('Save')
+  expect(document.activeElement).toBe(input)
+  save.focus()
+  act(() => {
+    save.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+  })
+  expect(document.activeElement).toBe(input)
+  act(() => root.render(<></>))
+  expect(document.activeElement).toBe(opener)
+})
+
+it('gives the focus back to what opened it, also when a button in it takes the focus at once', () => {
+  const opener = document.body.appendChild(document.createElement('button'))
+  opener.focus()
+  act(() => {
+    root.render(
+      <Modal title="Delete" onClose={vi.fn()}>
+        <button autoFocus>Cancel</button>
+      </Modal>
+    )
+  })
+  expect(document.activeElement?.textContent).toBe('Cancel')
+  act(() => root.render(null))
+  expect(document.activeElement).toBe(opener)
+})
+
+it('gives the focus back to what opened a dialog that was replaced by the one closing', () => {
+  function Options() {
+    const [shown, setShown] = useState<'options' | 'delete' | null>(null)
+    return (
+      <>
+        <button onClick={() => setShown('options')}>Options…</button>
+        {shown === 'options' && (
+          <Modal title="Options" onClose={() => setShown(null)}>
+            <button onClick={() => setShown('delete')}>Delete deck…</button>
+          </Modal>
+        )}
+        {shown === 'delete' && (
+          <Modal title="Delete?" onClose={() => setShown(null)}>
+            <button>Delete</button>
+          </Modal>
+        )}
+      </>
+    )
+  }
+  act(() => root.render(<Options />))
+  const opener = button('Options…')
+  opener.focus()
+  act(() => opener.click())
+  const remove = button('Delete deck…')
+  remove.focus()
+  act(() => remove.click())
+  expect(document.activeElement).toBe(button('Delete'))
+
+  escape()
+  expect(document.querySelector('.backdrop')).toBeNull()
+  expect(document.activeElement).toBe(opener)
+})
+
+it('gives the focus back to the form when the discard question goes', () => {
+  act(() => root.render(<Form onClose={vi.fn()} />))
+  type('ciao')
+  const input = document.querySelector('input')!
+  input.focus()
+
+  escape()
+  expect(document.activeElement).toBe(button('Keep editing'))
+  act(() => button('Keep editing').click())
+  expect(document.activeElement).toBe(input)
+
+  escape()
+  escape()
+  expect(button('Keep editing')).toBeUndefined()
+  expect(document.activeElement).toBe(input)
+})

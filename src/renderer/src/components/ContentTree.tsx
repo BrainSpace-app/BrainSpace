@@ -1,4 +1,4 @@
-import { ChevronRight, FileText, Folder, GraduationCap, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
+import { ChevronRight, FileText, Folder, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
@@ -28,7 +28,6 @@ import { useSetting } from '../settings'
 import { copyDroppedFiles } from '../sidebarDrop'
 import { plural, type Notify } from '../util'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
-import { QueueCounts, QueueCountsHeader } from './CountChips'
 import { FileIcon } from './FileIcon'
 import { useContextMenu, type MenuItem } from './RowMenu'
 import { Button } from './shadcn/button'
@@ -145,11 +144,8 @@ export function ContentTree({
   notify: Notify
   /** Bumped by the menu's New Deck… */
   newDeckRequest: number
-  /** Bumped by the sidebar's New note button. */
   newNoteRequest?: number
-  /** Bumped by the sidebar's New folder button. */
   newFolderRequest?: number
-  /** Bumped by the sidebar's New space button. */
   newSpaceRequest?: number
   /** Makes a new folder a space. */
   onCreateSpace?: (path: string) => void
@@ -179,12 +175,13 @@ export function ContentTree({
     const decks = node.kind === 'deck' ? [node.deck] : decksBelow(node.children)
     const due = node.kind === 'deck' ? dueIn(node.deck.counts) : dueIn(cappedCounts(decks, rooms))
     const study = node.kind === 'deck' ? onStudyDeck && (() => onStudyDeck(node.deck.id)) : onStudyFolder && (() => onStudyFolder(node.entry.path, decks.map((d) => d.id)))
-    if (!due || !study) return null
+    if (!due && node.kind === 'folder') return null
+    if (!due || !study) return <span className={styles.due}>{due}</span>
     const label = `Study ${node.kind === 'deck' ? node.deck.name : node.entry.name} (${due})`
     return (
       <Button
         variant="ghost"
-        size="icon-xs"
+        size="xs"
         className={styles.study}
         aria-label={label}
         title={label}
@@ -193,7 +190,7 @@ export function ContentTree({
           study()
         }}
       >
-        <GraduationCap />
+        {due}
       </Button>
     )
   }
@@ -737,9 +734,7 @@ export function ContentTree({
     >
       <div className={`${styles.label} ${dropFolder === '' ? styles.dropTop : ''}`} {...dropProps('top', true)}>
         <span>Contents</span>
-        <span className={styles.labelActions}>
-          <QueueCountsHeader />
-        </span>
+        <span>Due</span>
       </div>
       {copying && (
         <div className={styles.copyWrap}>
@@ -898,7 +893,6 @@ export function ContentTree({
                   </button>
                 )}
                 {studyButton(node)}
-                {node.kind === 'deck' && <QueueCounts counts={node.deck.counts} />}
               </div>
               {node.kind === 'deck' && open && newForm((e) => e.kind === 'deck' && e.parentId === node.deck.id, depth + 1)}
               {node.kind === 'folder' && open && newForm((e) => e.folder === node.entry.path, depth + 1)}

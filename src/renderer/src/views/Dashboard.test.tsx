@@ -7,6 +7,7 @@ import { setPluginInfos } from '../plugins/info'
 import { registrationsFor, registry } from '../plugins/registry'
 import { PluginStatsBlocks } from '../plugins/slots'
 import { Dashboard } from './Dashboard'
+import { loadSettings } from '../settings'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -23,6 +24,8 @@ beforeEach(() => {
   const api = {
     stats: () => Promise.resolve(stats),
     heatmap: () => Promise.resolve(heatmap),
+    // the statistics are off the start page by default; these tests put them on it
+    settings: () => Promise.resolve({ dashboard: [{ id: 'stats', kind: 'stats', w: 4, collapsed: false, hidden: false }] }),
     pluginUiReport: () => Promise.resolve()
   }
   window.api = new Proxy(api, { get: (target, key: string) => (key in target ? target[key as keyof typeof target] : key.startsWith('on') ? () => () => {} : () => Promise.resolve([])) }) as unknown as BrainSpaceApi
@@ -38,9 +41,10 @@ afterEach(() => {
 })
 
 const show = async (): Promise<void> => {
+  await loadSettings()
   act(() => {
     root.render(
-      <Dashboard decks={[]} version={0} layout="grid" onOpen={vi.fn()} onStudy={vi.fn()} onGraph={vi.fn()} onAdd={vi.fn()} onDeleteDeck={vi.fn()} onForgetDeck={vi.fn()} onImportDeckFile={vi.fn()} onOpenNote={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />
+      <Dashboard decks={[]} version={0} layout="grid" onOpen={vi.fn()} onStudy={vi.fn()} onStudySpace={vi.fn()} onGraph={vi.fn()} onAdd={vi.fn()} onDeleteDeck={vi.fn()} onForgetDeck={vi.fn()} onImportDeckFile={vi.fn()} onOpenNote={vi.fn()} reload={() => Promise.resolve()} notify={vi.fn()} />
     )
   })
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
@@ -121,5 +125,41 @@ describe('plug-in blocks among the statistics of a space or folder', () => {
     await show()
     expect(asked).toHaveBeenCalledWith([3, 4])
     expect(seen).toHaveBeenLastCalledWith(null, [3, 4], 12)
+  })
+})
+
+describe('arranging the layout without an edit mode', () => {
+  const openMenu = async (trigger: Element): Promise<void> => {
+    act(() => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  }
+  const menuItem = (text: string): HTMLElement =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.trim() === text)!
+  const sectionTitles = (): string[] => [...host.querySelectorAll('.section-toggle')].map((b) => b.textContent ?? '')
+
+  it('hides a section from its menu and brings it back from Add a block', async () => {
+    await show()
+    expect(host.textContent).not.toContain('Edit layout')
+    expect(sectionTitles()).toContain('Statistics')
+
+    await openMenu(host.querySelector('[aria-label="Options for Statistics"]')!)
+    act(() => menuItem('Hide').click())
+    expect(sectionTitles()).not.toContain('Statistics')
+
+    await openMenu([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Add a block'))!)
+    act(() => menuItem('Statistics').click())
+    expect(sectionTitles()).toContain('Statistics')
+  })
+
+  it('opens a new text block for writing, with a Done button to finish', async () => {
+    await show()
+    await openMenu([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Add a block'))!)
+    act(() => menuItem('Text').click())
+    const done = (): HTMLButtonElement | undefined => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Done')
+    expect(done()).toBeDefined()
+    act(() => done()!.click())
+    expect(done()).toBeUndefined()
   })
 })

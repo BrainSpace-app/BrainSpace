@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
-import { GraduationCapIcon, HouseIcon, NetworkIcon, SquareDashedMousePointer } from 'lucide-react'
+import { GraduationCapIcon, HouseIcon, NetworkIcon, LayoutGrid, XIcon } from 'lucide-react'
 import { notesChanged, notesMoved } from './noteSession'
 import { Button } from './components/shadcn/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/shadcn/dialog'
@@ -70,7 +70,7 @@ const Note = lazy(() => import('./views/Note').then((m) => ({ default: m.Note })
 /** What the main area shows. A null deck id stands for "All decks". */
 type Route =
   | { page: 'deck'; id: number | null }
-  | { page: 'study'; id: number }
+  | { page: 'study'; id: number | null }
   /** The decks of a folder or a space, studied together. */
   | { page: 'studyFolder'; path: string; ids: number[] }
   /** The card graph of a space's decks. */
@@ -93,6 +93,24 @@ interface Toast {
   message: string
   kind: 'ok' | 'error'
   undo?: Undoable
+}
+
+function ToastMessage({ toast, onUndo, onDismiss }: { toast: Toast; onUndo: (undo: Undoable) => void; onDismiss?: () => void }) {
+  return (
+    <div className={`toast ${toast.kind} ${styles.toast}`}>
+      {toast.message}
+      {toast.undo && (
+        <button className="toast-undo" onClick={() => onUndo(toast.undo!)}>
+          Undo
+        </button>
+      )}
+      {onDismiss && (
+        <button className="toast-undo" aria-label="Dismiss" onClick={onDismiss}>
+          <XIcon size={14} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  )
 }
 
 const readShortcut = (stored: unknown): string => (typeof stored === 'string' && stored ? stored : DEFAULT_UNDO_SHORTCUT)
@@ -217,12 +235,19 @@ export function App() {
     const id = ++toastId.current
     const entry = undo && pushUndo({ label: message, undo })
     setToast({ id, message, kind, undo: entry })
+    // an error stays until it is dismissed or another message replaces it
+    if (kind === 'error' && !undo) return
     // leave time to reach the Undo button; the shortcut can undo it as long
     setTimeout(() => {
       setToast((t) => (t?.id === id ? null : t))
       if (entry) dropUndo(entry)
     }, undo ? 7000 : 3500)
   }, [])
+
+  const undoToast = (undo: Undoable): void => {
+    setToast(null)
+    runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
+  }
 
   const reload = useCallback(async () => {
     setDecks(await window.api.decks())
@@ -396,7 +421,7 @@ export function App() {
         showSidebar()
         setSearchRequest((n) => n + 1)
       },
-      study: () => (current === null ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
+      study: () => (current === null && route.page !== 'deck' ? notify('Open a deck to study first') : go({ page: 'study', id: current })),
       help: () => openHelp('getting-started')
     }
     // a favorite space, from the Spaces menu
@@ -501,6 +526,10 @@ export function App() {
   const openPdf = (path: string, pageNumber?: number, annotationId?: string | null): void =>
     go({ page: 'pdf', path, ...(pageNumber ? { pageNumber } : {}), ...(annotationId ? { annotationId } : {}) })
   const openFolder = (path: string): void => go({ page: 'folder', path })
+  const createSpace = (path: string): void => {
+    setSpaces((now) => ({ ...now, [path]: generateSpace([], spaceDefaults) }))
+    openFolder(path)
+  }
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
 
@@ -587,7 +616,7 @@ export function App() {
     })
   const crumbs: Crumb[] = []
   if (route.page === 'plugin') crumbs.push({ label: pluginPage?.title ?? 'Plug-in', icon: pluginPage?.icon })
-  else if (route.page === 'spaces') crumbs.push({ label: 'Spaces', icon: <SquareDashedMousePointer size={16} /> })
+  else if (route.page === 'spaces') crumbs.push({ label: 'All spaces', icon: <LayoutGrid size={16} /> })
   else if (route.page === 'note' || route.page === 'pdf' || route.page === 'folder' || route.page === 'studyFolder' || route.page === 'graphFolder') {
     const parts = route.path.split('/')
     crumbs.push(...folderCrumbs(route.page === 'note' || route.page === 'pdf' ? parts.slice(0, -1) : parts, route.page !== 'folder'))
@@ -600,7 +629,7 @@ export function App() {
     const path: DeckInfo[] = []
     for (let d = deck; d; d = deckOf(d.parentId)) path.unshift(d)
     const last = route.page === 'deck' ? path.length - 1 : path.length
-    crumbs.push({ label: 'All decks', icon: <HouseIcon size={18} />, onClick: last >= 0 ? () => open(null) : undefined })
+    crumbs.push({ label: 'Home', icon: <HouseIcon size={18} />, onClick: last >= 0 ? () => open(null) : undefined })
     // where the deck is filed: its folders and spaces
     if (deck?.folderPath) crumbs.push(...folderCrumbs(deck.folderPath.split('/'), true))
     path.forEach((d, i) =>
@@ -693,6 +722,7 @@ export function App() {
         onOpenNote={openNote}
         favoriteSpaces={shownFavorites}
         onOpenSpace={openFolder}
+        onStudySpace={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onFavorite={favorite}
         reload={reload}
         notify={notify}
@@ -711,13 +741,13 @@ export function App() {
     )
   } else if (route.page === 'study') {
     const deck = deckOf(route.id)
-    content = deck && (
+    content = (route.id === null || deck) && (
       <Study
-        key={deck.id}
-        deckId={deck.id}
-        deckName={deck.name}
+        key={route.id ?? 'all'}
+        deckId={deck?.id ?? decks.filter((d) => d.parentId === null).map((d) => d.id)}
+        deckName={deck?.name ?? 'All decks'}
         decks={decks}
-        onDone={() => open(deck.id)}
+        onDone={() => open(route.id)}
         onChanged={() => void reload()}
         notify={notify}
       />
@@ -739,7 +769,21 @@ export function App() {
       />
     )
   } else if (route.page === 'spaces') {
-    content = <SpacesPage spaces={Object.keys(spaces)} decks={decks} favorites={favorites} onOpen={openFolder} onFavorite={favorite} />
+    content = (
+      <SpacesPage
+        spaces={spaces}
+        decks={decks}
+        favorites={shownFavorites}
+        onOpen={openFolder}
+        onFavorite={favorite}
+        onStudy={(path, ids) => go({ page: 'studyFolder', path, ids })}
+        onCreate={async (parent, name) => {
+          const path = await window.api.createNoteFolder(parent, name)
+          notesChanged()
+          createSpace(path)
+        }}
+      />
+    )
   } else if (route.page === 'folder') {
     content = (
       <FolderPage
@@ -804,6 +848,7 @@ export function App() {
           onGraph={() => go({ page: 'graph', id: null })}
           graphOpen={route.page === 'graph' && route.id === null}
           onSettings={() => openSettings()}
+          onSyncSettings={() => openSettings('sync')}
           onDeleteDeck={askDelete}
           onForgetDeck={askForget}
           onPrintDeck={setPrinting}
@@ -826,10 +871,7 @@ export function App() {
           onStudyDeck={(id) => go({ page: 'study', id })}
           onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
           onGraphFolder={(path, ids) => go({ page: 'graphFolder', path, ids })}
-          onCreateSpace={(path) => {
-            setSpaces((now) => ({ ...now, [path]: generateSpace([], spaceDefaults) }))
-            openFolder(path)
-          }}
+          onCreateSpace={createSpace}
           spacesOpen={route.page === 'spaces'}
           onSpaces={() => go({ page: 'spaces' })}
           onNoteMoved={noteMoved}
@@ -1006,23 +1048,13 @@ export function App() {
         <ImportProgressOverlay />
         <SubdeckMigrationOverlay />
 
-        {toast && (
-          <div className={`toast ${toast.kind} ${styles.toast}`} role="status">
-            {toast.message}
-            {toast.undo && (
-              <button
-                className="toast-undo"
-                onClick={() => {
-                  const undo = toast.undo
-                  setToast(null)
-                  runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
-                }}
-              >
-                Undo
-              </button>
-            )}
-          </div>
-        )}
+        {/* both regions stay mounted, so screen readers announce what appears in them */}
+        <div className="toast-region" role="status" aria-live="polite">
+          {toast?.kind === 'ok' && <ToastMessage toast={toast} onUndo={undoToast} />}
+        </div>
+        <div className="toast-region" role="alert" aria-live="assertive">
+          {toast?.kind === 'error' && <ToastMessage toast={toast} onUndo={undoToast} onDismiss={() => setToast(null)} />}
+        </div>
       </div>
       </PluginHostProvider>
       </SpaceIconsContext.Provider>

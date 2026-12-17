@@ -10,18 +10,19 @@ export function formatElapsed(ms: number): string {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`
 }
 
-export function StudyTimer() {
-  const [startedAt] = useState(Date.now)
-  const [now, setNow] = useState(startedAt)
+/** The time studied, from `startedAt`; it stands still at `stoppedAt`, while the session's summary shows. */
+export function StudyTimer({ startedAt, stoppedAt }: { startedAt: number; stoppedAt: number | null }) {
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
+    if (stoppedAt !== null) return
     const tick = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(tick)
-  }, [])
+  }, [stoppedAt])
   const label = 'Time studied in this session'
   return (
     <span className={styles.timer} role="timer" title={label} aria-label={label}>
       <Timer size={14} aria-hidden="true" />
-      {formatElapsed(now - startedAt)}
+      {formatElapsed((stoppedAt ?? now) - startedAt)}
     </span>
   )
 }

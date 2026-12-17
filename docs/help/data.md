@@ -10,8 +10,8 @@ You can import decks you exported from Anki as an `.apkg` file, or your whole An
 file. Start the import in one of these places:
 
 - **File › Import Anki Package…** or [[⇧⌘I]]
-- The **⋯** menu on the **All decks** page
-- **Import deck file** in the sidebar or at the bottom of **All decks** ([[⌘O]]), which takes deck files and
+- The **⋯** menu on the **Home** page
+- **File › Import Deck File…** ([[⌘O]]) or **Open a deck file** on a new library's **Home**, which takes deck files and
   Anki packages alike
 - **Settings › Your data › Import Anki package (.apkg, .colpkg)**
 
@@ -106,9 +106,8 @@ You can add your name, which is optional, and choose **Include my learning progr
 
 Start the import in one of these places:
 
-- **Import deck file** at the bottom of the sidebar
 - **File › Import Deck File…** or [[⌘O]]
-- The **⋯** menu on the **All decks** page
+- The **⋯** menu on the **Home** page
 - **Settings › Your data › Import deck file (.bsdeck)**
 - On macOS, double-click the file
 
@@ -151,8 +150,7 @@ A space file, a deck file or an Anki package can go into any folder:
 - In a space, or on a folder's page, click **Import**.
 - In the sidebar, right-click a folder and choose **Import deck file, space or Anki package…**, or right-click a
   space and choose **Import into this space…**.
-- **Import deck file** at the bottom of the sidebar, or a double-click on macOS, imports a space file at the top
-  level.
+- **File › Import Deck File…**, or a double-click on macOS, imports a space file at the top level.
 
 A space file always makes a new folder named after it. If the name is taken, a number is added.
 

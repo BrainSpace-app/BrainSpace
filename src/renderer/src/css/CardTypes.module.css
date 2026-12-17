@@ -78,15 +78,15 @@
 .addLabel { margin-right: 0.2667rem; color: var(--muted); font-size: 0.82rem; font-weight: 600; }
 .aiButton {
   display: flex; align-items: center; gap: 0.9333rem; width: 100%; padding: 1rem 1.2rem; border-radius: 1rem; text-align: left;
-  color: var(--accent-text); border: 0; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #b86bff));
+  color: var(--accent-text); border: 0; background: var(--accent);
   box-shadow: 0 0.4rem 1.2rem color-mix(in srgb, var(--accent) 30%, transparent);
 }
-.aiButton:hover:not(:disabled) { filter: brightness(1.07); background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #b86bff)); }
+.aiButton:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 92%, var(--accent-hover-mix)); }
 .aiButton:disabled { box-shadow: none; }
-.aiIcon { display: grid; place-items: center; flex: none; width: 2.6667rem; height: 2.6667rem; border-radius: 0.8rem; background: #ffffff2e; }
+.aiIcon { display: grid; place-items: center; flex: none; width: 2.6667rem; height: 2.6667rem; border-radius: 0.8rem; background: var(--gloss); }
 .aiText { display: grid; gap: 0.1333rem; }
 .aiText b { font-size: 1rem; }
-.aiText span { font-size: 0.82rem; opacity: 0.85; font-weight: 500; }
+.aiText span { font-size: 0.82rem; font-weight: 500; }
 .formSuggested { border-style: dashed; }
 .formRemove { margin-right: auto; width: 2.2rem; height: 2.2rem; color: var(--muted); border-color: transparent; background: none; }
 .formActions button { display: inline-flex; align-items: center; gap: 0.3333rem; }
@@ -103,7 +103,7 @@
 .addItem { justify-self: start; display: inline-flex; align-items: center; gap: 0.3333rem; padding: 0.2667rem 0.6667rem; font-size: 0.82rem; color: var(--muted); border-style: dashed; }
 .tick {
   display: grid; place-items: center; flex: none; width: 1.3333rem; height: 1.3333rem; padding: 0; border-radius: 0.3333rem;
-  border: 0.1333rem solid color-mix(in srgb, var(--muted) 60%, var(--border)); background: none; color: #fff;
+  border: 0.1333rem solid color-mix(in srgb, var(--muted) 60%, var(--border)); background: none; color: var(--on-rating);
 }
 .tick.ticked, .tick.ticked:hover:not(:disabled) { background: var(--good); border-color: var(--good); }
 .item input.rightText { border-color: color-mix(in srgb, var(--good) 55%, var(--border)); }
