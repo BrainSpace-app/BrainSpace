@@ -524,6 +524,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 /* line breaks in a field count, runs of spaces (e.g. text copied from a PDF) do not; code keeps its own (.face pre) */
 .face { margin: 0; font-size: 1.3rem; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; letter-spacing: -0.01em; }
 
+/* global, not a CSS module: plug-ins draw the same rating buttons with these classes (plugins/dialog) */
 .answer-buttons { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; }
 /* while studying, the buttons stay at the bottom of the window, over the end of a long card */
 .study .answer-buttons {
