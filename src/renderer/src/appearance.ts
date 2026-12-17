@@ -79,6 +79,19 @@ export function readAppearance(stored: unknown): Appearance {
   return a
 }
 
+/** Whether the theme's dark ink (#171821) reads better than white on the colour, by WCAG contrast. */
+export function readsBetterInDarkText(colour: string): boolean {
+  const luminance = (hex: string): number => {
+    const [r, g, b] = [1, 3, 5].map((at) => {
+      const v = parseInt(hex.slice(at, at + 2), 16) / 255
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const own = luminance(colour) + 0.05
+  return own / (luminance('#171821') + 0.05) > 1.05 / own
+}
+
 export function apply(a: Appearance, themes: readonly PluginThemeGroup[] = [], systemScheme: 'light' | 'dark' = 'light'): void {
   const root = document.documentElement
   applyThemeVariables(root, {})
@@ -96,7 +109,8 @@ export function apply(a: Appearance, themes: readonly PluginThemeGroup[] = [], s
   const accent = preset && a.accent ? preset[mode] : a.accent
   if (accent) root.style.setProperty('--accent', accent)
   else root.style.removeProperty('--accent')
-  root.toggleAttribute('data-custom-accent', !preset && a.accent !== null)
+  if (preset || a.accent === null) root.removeAttribute('data-custom-accent')
+  else root.setAttribute('data-custom-accent', readsBetterInDarkText(a.accent) ? 'dark-text' : '')
   applyThemeVariables(root, themeVariables(findTheme(themes, a.pluginTheme), mode))
 }
 
