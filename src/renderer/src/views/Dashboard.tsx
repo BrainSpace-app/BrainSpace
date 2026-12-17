@@ -396,7 +396,7 @@ export function Dashboard({
 
 
         {decks.length === 0 && (
-          <Welcome onNewDeck={() => setAddingSub(true)} onImportAnki={() => run(() => importApkg(notify, reload))} onImportFile={onImportDeckFile} />
+          <Welcome onNewDeck={openSubdeckForm} onImportAnki={() => run(() => importApkg(notify, reload))} onImportFile={onImportDeckFile} />
         )}
 
         <div className="dash-grid">
