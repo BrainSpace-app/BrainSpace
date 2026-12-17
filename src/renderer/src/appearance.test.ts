@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest'
-import { readsBetterInDarkText } from './appearance'
+import { textOnAccent } from './appearance'
 
-it('puts dark text on a light custom accent and white on a dark one', () => {
-  expect(readsBetterInDarkText('#ffd60a')).toBe(true)
-  expect(readsBetterInDarkText('#ff7a45')).toBe(true)
-  expect(readsBetterInDarkText('#b84215')).toBe(false)
-  expect(readsBetterInDarkText('#374151')).toBe(false)
+it('puts the text on a custom accent that reads best, black where neither white nor the dark ink is enough', () => {
+  expect(textOnAccent('#ffd60a')).toBe('dark-text')
+  expect(textOnAccent('#b84215')).toBe('')
+  expect(textOnAccent('#374151')).toBe('')
+  expect(textOnAccent('#2f7cf6')).toBe('black-text')
+  expect(textOnAccent('#808080')).toBe('black-text')
 })
