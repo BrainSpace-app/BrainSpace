@@ -11,6 +11,7 @@ export const THEME_VARIABLES = {
   '--border-base': 'color',
   '--accent': 'color',
   '--accent-text': 'color',
+  '--accent-hover-mix': 'color',
   '--new': 'color',
   '--learning': 'color',
   '--review': 'color',
