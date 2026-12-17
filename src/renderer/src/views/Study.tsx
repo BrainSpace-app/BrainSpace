@@ -85,10 +85,14 @@ export function Study({
   const answered = useRef(0)
   /** The ratings given in this session, latest last, for the summary at the end. */
   const ratings = useRef<Rating[]>([])
-  const startedAt = useRef(Date.now())
-  /** Ended by hand with End or Esc: the summary shows, also while cards are left. */
-  const [ended, setEnded] = useState(false)
-  const end = (): void => (answered.current > 0 ? setEnded(true) : onDone())
+  const [startedAt] = useState(Date.now)
+  /** When the session was ended by hand with End or Esc: the summary shows, also while cards are left. */
+  const [endedAt, setEndedAt] = useState<number | null>(null)
+  /** When the session ran out of cards; a learning card that comes due takes it back. */
+  const [emptyAt, setEmptyAt] = useState<number | null>(null)
+  const ended = endedAt !== null
+  const stoppedAt = endedAt ?? emptyAt
+  const end = (): void => (answered.current > 0 ? setEndedAt(Date.now()) : onDone())
 
   // a list of decks is the same scope while it lists the same decks
   const scope = JSON.stringify(deckId)
@@ -101,7 +105,9 @@ export function Study({
   }, [scope])
 
   const load = useCallback(async () => {
-    setSession(await window.api.study(JSON.parse(scope) as number | number[], folder))
+    const next = await window.api.study(JSON.parse(scope) as number | number[], folder)
+    setSession(next)
+    setEmptyAt((at) => (next.item ? null : (at ?? Date.now())))
     // a new attempt, also when the same card comes again the same way: its question starts empty
     setAttempt((n) => n + 1)
     setRevealed(false)
@@ -374,7 +380,7 @@ export function Study({
           )}
         </div>
         <div className="row-actions study-actions">
-          <StudyTimer />
+          <StudyTimer startedAt={startedAt} stoppedAt={stoppedAt} />
           {!ended && (
             <HintButton variant="ghost" size="icon" label="Undo last answer" hint="Undo last answer (Z)" onClick={undo}>
               <Undo2 />
@@ -506,7 +512,7 @@ export function Study({
       ) : (
         <SessionSummary
           ratings={ratings.current}
-          elapsedMs={Date.now() - startedAt.current}
+          elapsedMs={(stoppedAt ?? startedAt) - startedAt}
           nextLearningAt={ended ? null : session.nextLearningAt}
           scope={`“${deckName}”`}
           onDone={onDone}

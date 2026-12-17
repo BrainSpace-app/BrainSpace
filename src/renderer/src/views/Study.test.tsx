@@ -259,3 +259,18 @@ it('leaves at once when a session is ended before any answer', async () => {
   expect(onDone).toHaveBeenCalledTimes(1)
   expect(host.textContent).not.toContain('Session complete')
 })
+
+it('stops the time of the session when its summary shows, in the summary and the header alike', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(0)
+  await answerOneCard(vi.fn())
+
+  clock.mockReturnValue(65_000)
+  act(() => buttonLabelled('End')!.click())
+  clock.mockReturnValue(200_000)
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={vi.fn()} onChanged={vi.fn()} notify={vi.fn()} />))
+
+  const summaryTime = [...host.querySelectorAll('dt')].find((dt) => dt.textContent === 'Time')?.nextElementSibling
+  expect(summaryTime?.textContent).toBe('1:05')
+  expect(host.querySelector('[role="timer"]')?.textContent).toBe('1:05')
+  clock.mockRestore()
+})
