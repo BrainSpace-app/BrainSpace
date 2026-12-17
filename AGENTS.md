@@ -24,3 +24,15 @@ its description:
 - Commit often: make a commit after each small, working step (typecheck and tests passing) instead of one large commit at the end. Each commit should hold one logical change.
 - Never put yourself in a commit message or pull request. Do not add attribution lines such as `Co-Authored-By: Claude …` or `🤖 Generated with …`, and do not use the 🤖 emoji in commits or pull requests.
 - Commit messages and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), for example `fix(scheduler): keep the due date`. Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
+
+## Rules and what enforces them
+
+| Rule | Enforced by |
+| --- | --- |
+| Typecheck, lint and tests pass | CI (`ci.yml`) |
+| No new comments, except tool directives | `node scripts/check-agent-rules.mjs` (CI: Agent rules) |
+| No attribution in commits or pull requests | `.claude/settings.json` (`"attribution": false`) |
+| Pull request titles follow Conventional Commits | CI: PR title |
+| Text in `theme.css` reaches 4.5:1 in both themes, and a plug-in theme can set both colors of a text pair | `src/main/__tests__/themeContrast.test.ts`: add a new text or surface color to its `TEXT_PAIRS` |
+
+When an agent is corrected for a rule that nothing here enforces, add a check for it in the same change.
