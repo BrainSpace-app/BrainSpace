@@ -96,13 +96,17 @@ export function Study({
 
   // a list of decks is the same scope while it lists the same decks
   const scope = JSON.stringify(deckId)
+  // the session goes on when its list of decks changes (a deck added to the space): it ends when the view goes
+  const studied = useRef(deckId)
+  studied.current = deckId
   useEffect(() => {
     const count = answered
-    const ids = JSON.parse(scope) as number | number[]
+    const decks = studied
     return () => {
-      if (count.current > 0) tellPlugins('study.ended', { deckId: typeof ids === 'number' ? ids : null, deckIds: typeof ids === 'number' ? [ids] : ids, answered: count.current })
+      const ids = decks.current
+      if (count.current > 0) tellPlugins('study.ended', { deckId: typeof ids === 'number' ? ids : null, deckIds: typeof ids === 'number' ? [ids] : [...ids], answered: count.current })
     }
-  }, [scope])
+  }, [])
 
   const load = useCallback(async () => {
     const next = await window.api.study(JSON.parse(scope) as number | number[], folder)

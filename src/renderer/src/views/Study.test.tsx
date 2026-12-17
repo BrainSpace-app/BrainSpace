@@ -274,3 +274,18 @@ it('stops the time of the session when its summary shows, in the summary and the
   expect(host.querySelector('[role="timer"]')?.textContent).toBe('1:05')
   clock.mockRestore()
 })
+
+it('tells plug-ins once that the session ended, with its latest decks, also when the decks changed meanwhile', async () => {
+  const onDone = vi.fn()
+  await answerOneCard(onDone)
+  const appEvent = vi.fn(() => Promise.resolve())
+  Object.assign((window as unknown as { api: object }).api, { appEvent })
+
+  act(() => root.render(<Study deckId={[1, 2]} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  expect(appEvent).not.toHaveBeenCalled()
+
+  act(() => root.render(<></>))
+  expect(appEvent).toHaveBeenCalledTimes(1)
+  expect(appEvent).toHaveBeenCalledWith('study.ended', { deckId: null, deckIds: [1, 2], answered: 1 })
+})
