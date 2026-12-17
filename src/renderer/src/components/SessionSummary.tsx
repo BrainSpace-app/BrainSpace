@@ -54,7 +54,7 @@ export function SessionSummary({
           ? `The next card in ${scope} is due in ${formatIn(nextLearningAt - Date.now())}.`
           : answered > 0
             ? cheer(share)
-            : `Every card in ${scope} is up to date. Come back tomorrow for the next review.`}
+            : `No cards in ${scope} are available to study right now.`}
       </p>
       {answered > 0 && (
         <>

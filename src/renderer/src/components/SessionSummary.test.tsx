@@ -21,6 +21,6 @@ it('ends a session with what was done, and an empty one with why there is nothin
 
   act(() => root.render(<SessionSummary ratings={[]} elapsedMs={0} nextLearningAt={null} scope="“Verbs”" onDone={vi.fn()} />))
   expect(host.textContent).toContain('Nothing to study right now')
-  expect(host.textContent).toContain('Every card in “Verbs” is up to date')
+  expect(host.textContent).toContain('No cards in “Verbs” are available to study right now')
   act(() => root.unmount())
 })
