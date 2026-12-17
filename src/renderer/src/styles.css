@@ -537,9 +537,9 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
   box-shadow: inset 0 -0.2rem 0 var(--press-shade);
   transition: transform 0.08s, box-shadow 0.08s, filter 0.12s;
 }
-.answer small { opacity: 0.85; font-variant-numeric: tabular-nums; font-size: 0.82rem; }
+.answer small { font-variant-numeric: tabular-nums; font-size: 0.82rem; }
 .answer span { font-weight: 750; order: -1; }
-.answer kbd { margin: 0; font-size: 0.75rem; color: inherit; background: var(--press-shade); border-color: transparent; }
+.answer kbd { margin: 0; font-size: 0.75rem; opacity: 1; }
 .answer.r1 { background: var(--again); }
 .answer.r2 { background: var(--hard); }
 .answer.r3 { background: var(--good); }
