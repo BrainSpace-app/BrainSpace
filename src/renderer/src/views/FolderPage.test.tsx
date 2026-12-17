@@ -1502,3 +1502,19 @@ describe('daily limits of a folder', () => {
     expect(setFolderOptions).toHaveBeenCalledWith('Spanish', { newPerDay: null, reviewsPerDay: 40 })
   })
 })
+
+it('shows a new group in a space that has no study material yet', async () => {
+  Object.assign((window as unknown as { api: object }).api, {
+    noteTree: () => Promise.resolve([{ kind: 'folder', name: 'Spanish', path: 'Spanish', children: [] }]),
+    noteFiles: () => Promise.resolve([])
+  })
+  await withSpace(
+    { color: 'sky', pattern: 'dots', groups: [{ id: 'o', title: 'Overview', collapsed: false, modules: [{ id: 's', kind: 'stats', w: 4, collapsed: false }] }] },
+    []
+  )
+  expect(host.textContent).toContain('Add your first study material')
+  expect(host.querySelector('[data-group="o"]')).toBeNull()
+  await spaceAction('New group')
+  expect(host.textContent).toContain('New group')
+  expect(host.querySelector('[data-group="o"]')).not.toBeNull()
+})

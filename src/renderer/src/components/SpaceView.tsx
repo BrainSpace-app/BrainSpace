@@ -1494,6 +1494,8 @@ export function SpaceView({
   }
 
   const empty = !nodes.length && read?.length === 0 && groups.every((g) => g.modules.every((m) => m.kind === 'stats'))
+  /** A new space has its statistics only, which wait under the starter; what the learner adds shows at once. */
+  const showGroups = !empty || groups.length > 1 || (groups[0]?.modules.length ?? 1) !== 1
   const starter = empty && (
     <section className={styles.starter}>
       <h2>Add your first study material</h2>
@@ -1625,7 +1627,7 @@ export function SpaceView({
       {starter}
       {!empty && groups.every((g) => !g.modules.some(present)) && <p className={styles.empty}>Choose “Add widget” to get started.</p>}
 
-      {!empty && groups.map((group, index) => {
+      {showGroups && groups.map((group, index) => {
         const stored = group.id !== UNSORTED
         const modules = group.modules.filter(present)
         const list = stored && index > 0 && modules.length > 0 && (
