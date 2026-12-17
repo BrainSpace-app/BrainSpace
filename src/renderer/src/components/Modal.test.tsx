@@ -152,3 +152,18 @@ it('moves the focus into the dialog, keeps Tab inside it, and gives the focus ba
   act(() => root.render(<></>))
   expect(document.activeElement).toBe(opener)
 })
+
+it('gives the focus back to what opened it, also when a button in it takes the focus at once', () => {
+  const opener = document.body.appendChild(document.createElement('button'))
+  opener.focus()
+  act(() => {
+    root.render(
+      <Modal title="Delete" onClose={vi.fn()}>
+        <button autoFocus>Cancel</button>
+      </Modal>
+    )
+  })
+  expect(document.activeElement?.textContent).toBe('Cancel')
+  act(() => root.render(null))
+  expect(document.activeElement).toBe(opener)
+})

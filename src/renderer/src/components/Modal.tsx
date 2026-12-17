@@ -31,6 +31,8 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDivElement>(null)
+  // read while rendering: an autoFocus child takes the focus before the effects run
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // with a modal opened from a modal, Escape closes only the top one
@@ -50,12 +52,11 @@ export function Modal({
   }, [onClose])
   // after the effect above, so the first focus inside the dialog does not reach the document either
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (!dialog.current?.contains(document.activeElement)) (focusables(dialog.current)[0] ?? dialog.current)?.focus()
     return () => {
       if (opener?.isConnected) opener.focus()
     }
-  }, [])
+  }, [opener])
 
   return createPortal(
     // React events bubble out of portals: keep keys (e.g. ⌘ + Enter) from reaching a form behind the modal
