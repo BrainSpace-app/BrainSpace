@@ -539,7 +539,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 }
 .answer small { font-variant-numeric: tabular-nums; font-size: 0.82rem; }
 .answer span { font-weight: 750; order: -1; }
-.answer kbd { margin: 0; font-size: 0.75rem; opacity: 1; }
+.answer kbd { margin: 0; font-size: 0.75rem; opacity: 1; border-color: transparent; }
 .answer.r1 { background: var(--again); }
 .answer.r2 { background: var(--hard); }
 .answer.r3 { background: var(--good); }
