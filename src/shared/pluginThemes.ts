@@ -18,6 +18,7 @@ export const THEME_VARIABLES = {
   '--hard': 'color',
   '--good': 'color',
   '--easy': 'color',
+  '--on-rating': 'color',
   '--radius': 'length'
 } as const satisfies Record<string, 'color' | 'length'>
 
