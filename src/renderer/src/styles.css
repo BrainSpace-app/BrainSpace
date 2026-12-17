@@ -580,6 +580,8 @@ table.cards tr:hover .row-buttons, .row-buttons:focus-within { opacity: 1; }
 .row-buttons .icon-button:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
 .row-buttons .icon-button[title='Delete']:hover:not(:disabled) { color: var(--again); }
 table.cards tr.selected td { background: var(--accent-soft); }
+/* the cells carry the tint already: twice would take the text under 4.5:1 */
+table.cards tbody tr.selected:hover { background: transparent; }
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5333rem; padding: 0.5333rem 0.6667rem 0.5333rem 0.9333rem; background: var(--accent-soft); border-bottom: 1px solid var(--border); }
 .bulk-bar button { padding: 0.3333rem 0.7333rem; background: var(--surface); white-space: nowrap; }
 .bulk-bar b { white-space: nowrap; }
