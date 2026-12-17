@@ -40,6 +40,7 @@ const PAN_STEP = 60
 type GestureEvent = MouseEvent & { scale: number }
 
 export interface StageHost {
+  onOpenNote(path: string): void
   onOpenCard(id: number): void
   /** The tooltip element: the stage fills, moves and hides it. */
   tip: HTMLElement
@@ -403,6 +404,7 @@ export function createStage(canvas: HTMLCanvasElement, host: StageHost): Stage {
       wake()
     }
     if (found?.kind === 'card') host.onOpenCard(found.id)
+    else if (found?.kind === 'note') host.onOpenNote(found.path)
     else if (found) {
       const target = scene.target(found)
       if (target) glide(target)

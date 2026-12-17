@@ -42,6 +42,22 @@ describe('embeddingText', () => {
 })
 
 describe('embedCards', () => {
+  it('shares note vectors across paths, invalidates edits and prunes only with the full set of notes', async () => {
+    const embedder = counting()
+    const first = { name: 'Cells', path: 'Cells.md', text: 'mitosis', links: [], hash: 'original' }
+    const moved = { ...first, name: 'Division', path: 'Bio/Division.md' }
+    const result = await embedCards([first, moved], 'm', embedder, cache)
+    expect([...result.keys()]).toEqual(['note:Cells.md', 'note:Bio/Division.md'])
+    expect(cache.prune([], ['m'])).toBe(0)
+    await embedCards([moved], 'm', embedder, cache)
+    await embedCards([{ ...moved, text: 'meiosis', hash: 'edited' }], 'm', embedder, cache)
+    expect(embedder.asked).toEqual([['mitosis'], ['meiosis']])
+    expect(cache.prune([], ['m'], ['edited'])).toBe(1)
+    expect(cache.count()).toBe(1)
+    cache.forget('m')
+    expect(cache.count()).toBe(0)
+  })
+
   it('embeds in batches with progress, normalized, and skips cards without text', async () => {
     const cards = [...Array.from({ length: 70 }, (_, i) => card(i + 1, `card ${i}`)), card(99, '<img src="x.png">', '')]
     const embedder = counting()
@@ -50,8 +66,8 @@ describe('embedCards', () => {
     expect(embedder.asked.map((batch) => batch.length)).toEqual([64, 6])
     expect(progress).toEqual(['0/70', '64/70', '70/70'])
     expect(result.size).toBe(70)
-    expect(result.has(99)).toBe(false)
-    const v = result.get(1)!
+    expect(result.has('card:99')).toBe(false)
+    const v = result.get('card:1')!
     expect(Math.hypot(...v)).toBeCloseTo(1, 5)
   })
 
@@ -63,9 +79,9 @@ describe('embedCards', () => {
     const result = await embedCards([card(1, 'one'), card(2, 'two, edited')], 'm', again, cache, ({ done, total }) => progress.push(`${done}/${total}`))
     expect(again.asked).toEqual([['two, edited\nback']])
     expect(progress).toEqual(['1/2', '2/2'])
-    expect([...result.keys()].sort()).toEqual([1, 2])
+    expect([...result.keys()].sort()).toEqual(['card:1', 'card:2'])
     // the kept vector comes back as it was stored
-    expect([...result.get(1)!]).toEqual([...(await embedCards([card(1, 'one')], 'm', counting(), cache)).get(1)!])
+    expect([...result.get('card:1')!]).toEqual([...(await embedCards([card(1, 'one')], 'm', counting(), cache)).get('card:1')!])
   })
 
   it('keeps embeddings per method, and forgets a method', async () => {

@@ -210,7 +210,7 @@ export function registerDataTools(
           topic: t.id,
           words: t.words,
           cards: t.size,
-          examples: graph.nodes.filter((n) => n.topic === t.id).slice(0, per).map((n) => ({ card_id: n.id, front: n.label }))
+          examples: graph.nodes.flatMap((n) => n.kind === 'card' && n.topic === t.id ? [{ card_id: n.id, front: n.label }] : []).slice(0, per)
         })),
         loose_cards: graph.nodes.filter((n) => n.topic === null).length
       })

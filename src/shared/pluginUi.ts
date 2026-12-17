@@ -188,11 +188,12 @@ export interface PluginStatsBlock {
 
 /** What a graph view is given: the page's own graph data as a deep-frozen copy (read-only; a write throws in strict mode). */
 export interface PluginGraphData {
+  /** Notes have kind 'note', path and name. Treat a missing kind as 'card'. Edges refer to node keys. */
   nodes: readonly Readonly<CardGraphNode>[]
   edges: readonly Readonly<CardGraphEdge>[]
   topics: readonly Readonly<CardGraphTopic>[]
   groups: readonly Readonly<CardGraphGroup>[]
-  /** The id of the method that made the graph (`words` or a plug-in's). */
+  /** The id of the method that made the graph (`tfidf` or a plug-in's). */
   method: string
 }
 

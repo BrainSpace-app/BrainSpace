@@ -78,7 +78,7 @@ describe('GraphMethods', () => {
     const graph = await methods.graph(service, null, 'fake-embeddings/fake', (p) => progress.push(p))
     expect(graph.method).toBe('fake-embeddings/fake')
     expect(graph.notice).toBeNull()
-    expect(graph.edges.map((e) => [e.source, e.target])).toContainEqual([a.id, b.id])
+    expect(graph.edges.map((e) => [e.source, e.target])).toContainEqual([`card:${a.id}`, `card:${b.id}`])
     expect(progress.filter((p) => p.phase === 'model').map((p) => p.done)).toEqual([0, 1, 2, 3])
     expect(progress.filter((p) => p.phase === 'cards').at(-1)).toEqual({ phase: 'cards', done: 3, total: 3 })
     expect((await methods.list())[1].ready).toBe(true)

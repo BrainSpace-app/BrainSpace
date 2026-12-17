@@ -6,8 +6,8 @@ import { keepTopicIds, memoryKey, readMemory } from '../graphMemory'
 function graph(topics: number[][], loose: number[] = [], groups: (number | null)[] = []): CardGraph {
   return {
     nodes: [
-      ...topics.flatMap((cards, topic) => cards.map((id) => ({ id, deckId: 1, label: `card ${id}`, topic }))),
-      ...loose.map((id) => ({ id, deckId: 1, label: `card ${id}`, topic: null }))
+      ...topics.flatMap((cards, topic) => cards.map((id) => ({ kind: 'card' as const, key: `card:${id}`, id, deckId: 1, label: `card ${id}`, topic }))),
+      ...loose.map((id) => ({ kind: 'card' as const, key: `card:${id}`, id, deckId: 1, label: `card ${id}`, topic: null }))
     ],
     edges: [],
     topics: topics.map((cards, id) => ({ id, words: [`t${id}`], size: cards.length, group: groups[id] ?? null })),
@@ -16,13 +16,25 @@ function graph(topics: number[][], loose: number[] = [], groups: (number | null)
 }
 
 /** Each card's topic in the renamed graph. */
-const topicsOf = (g: CardGraph): Record<number, number | null> => Object.fromEntries(g.nodes.map((n) => [n.id, n.topic]))
+const topicsOf = (g: CardGraph): Record<number, number | null> => Object.fromEntries(g.nodes.filter((n) => n.kind === 'card').map((n) => [n.id, n.topic]))
 
 describe('keepTopicIds', () => {
   it('keeps the ids the first time, and remembers each card\'s topic', () => {
     const first = keepTopicIds(graph([[1, 2, 3], [4, 5]], [6]), null)
     expect(first.graph.topics.map((t) => t.id)).toEqual([0, 1])
-    expect(first.memory).toEqual({ topics: { 1: 0, 2: 0, 3: 0, 4: 1, 5: 1 }, next: 2, positions: {} })
+    expect(first.memory).toEqual({ topics: { 'card:1': 0, 'card:2': 0, 'card:3': 0, 'card:4': 1, 'card:5': 1 }, next: 2, positions: {} })
+  })
+
+  it('matches edited notes by path and moved notes by text', () => {
+    const notes = (path: string, hash: string): CardGraph => ({
+      ...graph([[1]]),
+      nodes: [{ kind: 'note', key: `note:${path}`, path, name: path, label: path, hash, topic: 0 }]
+    })
+    const first = keepTopicIds(notes('a.md', 'original'), { topics: {}, next: 7, positions: {} })
+    const edited = keepTopicIds(notes('a.md', 'edited'), readMemory(first.memory))
+    expect(edited.memory.topics['note:a.md']).toBe(7)
+    const moved = keepTopicIds(notes('Bio/b.md', 'edited'), readMemory(edited.memory))
+    expect(moved.graph.nodes[0].topic).toBe(7)
   })
 
   it('gives a topic of mostly the same cards its old id, though it is now numbered otherwise', () => {
@@ -79,14 +91,14 @@ describe('keepTopicIds', () => {
 
 describe('readMemory', () => {
   it('reads what is stored now as it is', () => {
-    const memory = { topics: { 1: 0 }, next: 1, positions: { map: { 0: [5, 5] }, brain: {} } }
+    const memory = { topics: { 'card:1': 0 }, next: 1, positions: { map: { 0: [5, 5] }, brain: {} } }
     expect(readMemory(memory)).toEqual(memory)
     expect(readMemory({ topics: {}, next: 0, positions: {} })).toEqual({ topics: {}, next: 0, positions: {} })
   })
 
   it('reads the places an earlier version stored as the map\'s', () => {
     expect(readMemory({ topics: { 1: 0 }, next: 1, positions: { 0: [5, 5], 3: [1, 2] } })).toEqual({
-      topics: { 1: 0 },
+      topics: { 'card:1': 0 },
       next: 1,
       positions: { map: { 0: [5, 5], 3: [1, 2] } }
     })
