@@ -1526,6 +1526,7 @@ it('keeps the focus in the heading when a group is renamed from its menu', async
   })
   await settle()
   act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === 'Rename')!.click())
-  await settle()
+  // the menu closes, and moves the focus, on a timer
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Group heading')
 })
