@@ -1518,3 +1518,14 @@ it('shows a new group in a space that has no study material yet', async () => {
   expect(host.textContent).toContain('New group')
   expect(host.querySelector('[data-group="o"]')).not.toBeNull()
 })
+
+it('keeps the focus in the heading when a group is renamed from its menu', async () => {
+  await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Week 1', collapsed: false, modules: [] }] })
+  act(() => {
+    button('Options for the group Week 1').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  })
+  await settle()
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === 'Rename')!.click())
+  await settle()
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Group heading')
+})

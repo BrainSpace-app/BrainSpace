@@ -363,6 +363,8 @@ export function SpaceView({
   const [editingModule, setEditingModule] = useState<string | null>(null)
   /** The group whose heading is being renamed. */
   const [renaming, setRenaming] = useState<string | null>(null)
+  /** Renaming waits for the menu to close, which would else take the focus from the heading again. */
+  const renameAfterMenu = useRef<string | null>(null)
   const [settings, setSettings] = useState(false)
   /** The decks asked about making new again, with what they are called; null when nothing is asked. */
   const [forgetting, setForgetting] = useState<{ decks: DeckInfo[]; what: string } | null>(null)
@@ -1690,8 +1692,16 @@ export function SpaceView({
                         <Ellipsis />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onSelect={() => setRenaming(group.id)}><Pencil /> Rename</DropdownMenuItem>
+                    <DropdownMenuContent
+                      align="end"
+                      onCloseAutoFocus={(e) => {
+                        if (renameAfterMenu.current !== group.id) return
+                        e.preventDefault()
+                        renameAfterMenu.current = null
+                        setRenaming(group.id)
+                      }}
+                    >
+                      <DropdownMenuItem onSelect={() => (renameAfterMenu.current = group.id)}><Pencil /> Rename</DropdownMenuItem>
                       <DropdownMenuItem disabled={index === 0} onSelect={() => moveGroup(group.id, -1)}><ArrowUp /> Move up</DropdownMenuItem>
                       <DropdownMenuItem disabled={index === space.groups.length - 1} onSelect={() => moveGroup(group.id, 1)}><ArrowDown /> Move down</DropdownMenuItem>
                       <DropdownMenuSeparator />
