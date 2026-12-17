@@ -86,6 +86,9 @@ export function Study({
   /** The ratings given in this session, latest last, for the summary at the end. */
   const ratings = useRef<Rating[]>([])
   const startedAt = useRef(Date.now())
+  /** Ended by hand with End or Esc: the summary shows, also while cards are left. */
+  const [ended, setEnded] = useState(false)
+  const end = (): void => (answered.current > 0 ? setEnded(true) : onDone())
 
   // a list of decks is the same scope while it lists the same decks
   const scope = JSON.stringify(deckId)
@@ -114,7 +117,7 @@ export function Study({
   }, [load, notify])
 
   // a learning card becomes due within minutes: check again while waiting
-  const waiting = session !== null && session.item === null && session.nextLearningAt !== null
+  const waiting = !ended && session !== null && session.item === null && session.nextLearningAt !== null
   useEffect(() => {
     if (!waiting) return
     const timer = setInterval(() => load(), 5_000)
@@ -138,7 +141,7 @@ export function Study({
     [load, notify, onChanged]
   )
 
-  const item = session?.item ?? null
+  const item = ended ? null : (session?.item ?? null)
   // reversed is studied like the basic card, front and back swapped; the other types are questions to answer
   const reversed = item?.presentation.type === 'reversed'
   const shown =
@@ -316,7 +319,8 @@ export function Study({
       // a dialog over the study keeps its keys
       if (document.querySelector('.backdrop')) return
       if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof HTMLElement && e.target.matches(':focus-visible') && e.target.closest('button, [role="treeitem"], a')) return
-      if (e.key === 'Escape') return onDone()
+      if (e.key === 'Escape') return ended ? onDone() : end()
+      if (ended) return
       if (e.key === 'z' || e.key === 'u') return undo()
       if (!item) return
       if (e.key === 'e') return edit()
@@ -371,9 +375,11 @@ export function Study({
         </div>
         <div className="row-actions study-actions">
           <StudyTimer />
-          <HintButton variant="ghost" size="icon" label="Undo last answer" hint="Undo last answer (Z)" onClick={undo}>
-            <Undo2 />
-          </HintButton>
+          {!ended && (
+            <HintButton variant="ghost" size="icon" label="Undo last answer" hint="Undo last answer (Z)" onClick={undo}>
+              <Undo2 />
+            </HintButton>
+          )}
           {item && (
             <HintButton
               variant="ghost"
@@ -397,9 +403,11 @@ export function Study({
               <Pencil />
             </HintButton>
           )}
-          <Button variant="outline" onClick={onDone} title="Stop studying (Esc)">
-            End
-          </Button>
+          {!ended && (
+            <Button variant="outline" onClick={end} title="Stop studying (Esc)">
+              End
+            </Button>
+          )}
         </div>
       </header>
 
@@ -499,7 +507,7 @@ export function Study({
         <SessionSummary
           ratings={ratings.current}
           elapsedMs={Date.now() - startedAt.current}
-          nextLearningAt={session.nextLearningAt}
+          nextLearningAt={ended ? null : session.nextLearningAt}
           scope={`“${deckName}”`}
           onDone={onDone}
         />

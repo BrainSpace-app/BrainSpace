@@ -206,3 +206,56 @@ it('takes a quick second press of the space bar after the answer shows as a doub
   expect(answer).toHaveBeenCalledTimes(1)
   now.mockRestore()
 })
+
+const buttonLabelled = (label: string): HTMLButtonElement | undefined =>
+  [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)
+
+async function answerOneCard(onDone: () => void): Promise<void> {
+  Object.assign((window as unknown as { api: object }).api, {
+    answer: vi.fn(() => Promise.resolve({ leech: false, suspended: false })),
+    appEvent: () => Promise.resolve()
+  })
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  act(() => buttonLabelled('Show answer space')!.click())
+  act(() => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Good'))!.click())
+  await settle()
+}
+
+it('shows the summary when a session with answers is ended with End, and leaves with its Done', async () => {
+  const onDone = vi.fn()
+  await answerOneCard(onDone)
+
+  act(() => buttonLabelled('End')!.click())
+  expect(host.textContent).toContain('Session complete')
+  expect(host.querySelector('.flashcard')).toBeNull()
+  expect(onDone).not.toHaveBeenCalled()
+
+  act(() => buttonLabelled('Done')!.click())
+  expect(onDone).toHaveBeenCalledTimes(1)
+})
+
+it('shows the summary on Esc after an answer, and leaves on a second Esc', async () => {
+  const onDone = vi.fn()
+  await answerOneCard(onDone)
+  const escape = () =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+
+  escape()
+  expect(host.textContent).toContain('Session complete')
+  expect(onDone).not.toHaveBeenCalled()
+  escape()
+  expect(onDone).toHaveBeenCalledTimes(1)
+})
+
+it('leaves at once when a session is ended before any answer', async () => {
+  const onDone = vi.fn()
+  act(() => root.render(<Study deckId={1} deckName="Verbs" decks={[]} onDone={onDone} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+
+  act(() => buttonLabelled('End')!.click())
+  expect(onDone).toHaveBeenCalledTimes(1)
+  expect(host.textContent).not.toContain('Session complete')
+})
