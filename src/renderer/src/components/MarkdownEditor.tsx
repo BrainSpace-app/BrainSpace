@@ -166,6 +166,8 @@ const noteLinks = (names: () => string[], pdfs: () => string[]) => (cx: Completi
   }
 }
 
+const MAX_PENDING = 50
+
 export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, noteNames = [], pdfPaths = [], onOpenNote = () => {}, imageSrc = safeHref, onImage, line, onEditor }: {
   text: string
   onChange: (text: string) => void
@@ -188,6 +190,8 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
   const view = useRef<EditorView | null>(null)
   const latest = useRef({ text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, imageSrc, onImage, onEditor })
   latest.current = { text, onChange, onBlur, onSave, noteNames, pdfPaths, onOpenNote, imageSrc, onImage, onEditor }
+  // the texts sent but not yet back as `text`: a render can bring an older one of them while typing goes on (#207)
+  const pending = useRef<string[]>([])
 
   const addImages = (editor: EditorView, files: File[], at: number): boolean => {
     const keep = latest.current.onImage
@@ -299,7 +303,8 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               const value = update.state.doc.toString()
-              latest.current.text = value
+              pending.current.push(value)
+              if (pending.current.length > MAX_PENDING) pending.current.shift()
               latest.current.onChange(value)
             }
             if (update.focusChanged && !update.view.hasFocus) latest.current.onBlur()
@@ -319,7 +324,11 @@ export function MarkdownEditor({ text, onChange, onBlur, onSave = () => {}, note
   // the note was read again from disk: show what it holds now
   useEffect(() => {
     const editor = view.current
-    if (!editor || editor.state.doc.toString() === text) return
+    if (!editor) return
+    const sent = pending.current.indexOf(text)
+    if (sent >= 0) return void pending.current.splice(0, sent + 1)
+    pending.current = []
+    if (editor.state.doc.toString() === text) return
     const anchor = Math.min(editor.state.selection.main.anchor, text.length)
     editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text }, selection: { anchor }, annotations: Transaction.addToHistory.of(false) })
   }, [text])

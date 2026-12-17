@@ -14,6 +14,8 @@ each for its decks, its folders, its notes and its PDFs. A space with nothing in
 Choose **Study** on a tile to start reviewing its due cards. Filter spaces by **Starred**, by the folder they are in, or by name. Click a tile's star to keep the space among the
 starred ones at the top of the sidebar and on the start page.
 
+To rename a space, right-click it in the sidebar and choose **Rename…**. The folder gets the new name too.
+
 ## Groups and widgets
 
 - **Adding:** **Add widget** at the top of the space opens the things a space can hold, by category and with a search:
