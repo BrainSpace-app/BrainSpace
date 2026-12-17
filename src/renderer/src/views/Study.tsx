@@ -212,8 +212,8 @@ export function Study({
   const shownAt = useRef(Date.now())
   const revealedAt = useRef(0)
   useEffect(() => {
-    if (revealed) revealedAt.current = performance.now()
-  }, [revealed])
+    if (revealed && !judging) revealedAt.current = performance.now()
+  }, [revealed, judging])
   useEffect(() => {
     shownAt.current = Date.now()
   }, [item?.card.id])
