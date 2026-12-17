@@ -1,21 +1,25 @@
-import { CloudAlert, CloudCheck, RefreshCw } from 'lucide-react'
+import { CloudAlert, CloudCheck, CloudUpload, Lock, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { SyncPlaceStatus, SyncStatus } from '../../../shared/sync'
 import styles from '../css/SyncIndicator.module.css'
 
-type State = 'syncing' | 'failed' | 'synced'
+type State = 'syncing' | 'failed' | 'locked' | 'waiting' | 'synced'
 
 export function syncState(status: SyncStatus): State | null {
   const places: SyncPlaceStatus[] = [status.cloud, status.server].filter((p) => p.target)
   if (places.length === 0) return null
   if (places.some((p) => p.state === 'syncing')) return 'syncing'
   if (places.some((p) => p.state === 'error')) return 'failed'
+  if (places.some((p) => p.locked)) return 'locked'
+  if (places.some((p) => p.pending || p.lastSync === null)) return 'waiting'
   return 'synced'
 }
 
 const LOOK: Record<State, { text: string; Icon: typeof RefreshCw }> = {
   syncing: { text: 'Syncing…', Icon: RefreshCw },
   failed: { text: 'Sync failed', Icon: CloudAlert },
+  locked: { text: 'Sync locked', Icon: Lock },
+  waiting: { text: 'Waiting to sync', Icon: CloudUpload },
   synced: { text: 'Synced', Icon: CloudCheck }
 }
 

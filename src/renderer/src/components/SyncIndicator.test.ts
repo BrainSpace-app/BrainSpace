@@ -3,7 +3,7 @@ import type { SyncPlaceStatus } from '../../../shared/sync'
 import { syncState } from './SyncIndicator'
 
 const place = (patch: Partial<SyncPlaceStatus>): SyncPlaceStatus =>
-  ({ target: null, encrypted: true, state: 'off', lastSync: null, error: null, pending: false, ...patch }) as SyncPlaceStatus
+  ({ target: null, encrypted: true, state: 'off', lastSync: 1, error: null, pending: false, locked: null, ...patch }) as SyncPlaceStatus
 const folder = { kind: 'folder', path: '/x' } as const
 
 it('says nothing while sync is not set up, and a failure beats being up to date', () => {
@@ -11,4 +11,11 @@ it('says nothing while sync is not set up, and a failure beats being up to date'
   expect(syncState({ cloud: place({ target: folder, state: 'idle' }), server: place({}) })).toBe('synced')
   expect(syncState({ cloud: place({ target: folder, state: 'error' }), server: place({ target: folder, state: 'idle' }) })).toBe('failed')
   expect(syncState({ cloud: place({ target: folder, state: 'error' }), server: place({ target: folder, state: 'syncing' }) })).toBe('syncing')
+})
+
+it('does not say synced for a place that is locked, has changes waiting or never synced', () => {
+  const state = (patch: Partial<SyncPlaceStatus>) => syncState({ cloud: place({ target: folder, state: 'idle', ...patch }), server: place({}) })
+  expect(state({ locked: { syncPassword: true, webdavPassword: false } })).toBe('locked')
+  expect(state({ pending: true })).toBe('waiting')
+  expect(state({ lastSync: null })).toBe('waiting')
 })
