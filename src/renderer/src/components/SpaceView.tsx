@@ -28,7 +28,7 @@ import {
   PartyPopper,
   X
 } from 'lucide-react'
-import { memo, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { mediaUrl, noteFileUrl, type DeckInfo } from '../../../shared/api'
 import { isPdfPath } from '../../../shared/pdfs'
 import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
@@ -374,8 +374,8 @@ export function SpaceView({
   const [trashing, setTrashing] = useState<{ path: string; kind: 'note' | 'file' | 'folder' } | { kind: 'module' | 'group'; id: string; title: string } | null>(null)
   const openDecks = useOpenDecks()
   const rooms = useFolderRooms()
-  const allDecks = decksBelow(nodes)
-  const counts = cappedCounts(allDecks, rooms)
+  const allDecks = useMemo(() => decksBelow(nodes), [nodes])
+  const counts = useMemo(() => cappedCounts(allDecks, rooms), [allDecks, rooms])
   const due = dueIn(counts)
   const cards = allDecks.reduce((n, d) => n + d.total, 0)
   const [dragged, setDragged] = useState<string | null>(null)
