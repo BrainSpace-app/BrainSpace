@@ -4,6 +4,8 @@
 // Wheel, touchpad and keyboard scrolls start it, so the window scrolls for them itself and WebKit's threaded scrolling
 // stays idle.
 
+import { prefersReducedMotion } from './motion'
+
 export type Axis = 'x' | 'y'
 export type Scroll = (el: Element, axis: Axis, delta: number) => void
 
@@ -168,7 +170,7 @@ export function scroller(view: Window): Scroll {
     const axes = running.get(el) ?? {}
     const from = el[prop(axis)]
     const goal = Math.max(0, Math.min(max, (axes[axis]?.goal ?? from) + delta))
-    if (Math.abs(delta) < ANIMATE_FROM) {
+    if (Math.abs(delta) < ANIMATE_FROM || prefersReducedMotion(view)) {
       delete axes[axis]
       el[prop(axis)] = goal
       return

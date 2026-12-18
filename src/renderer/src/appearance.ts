@@ -20,6 +20,8 @@ export interface Appearance {
   /** Dashboard content: centered column or the full window width. */
   width: 'centered' | 'full'
   subdecks: 'grid' | 'list'
+  /** 'reduce' turns off animations and transitions; 'system' leaves them to the system's Reduce motion. */
+  motion: 'system' | 'reduce'
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -32,7 +34,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   sidebarHidden: false,
   density: 'comfortable',
   width: 'centered',
-  subdecks: 'grid'
+  subdecks: 'grid',
+  motion: 'system'
 }
 
 export const BACKGROUNDS: [label: string, color: string | null][] = [
@@ -102,6 +105,7 @@ export function apply(a: Appearance, themes: readonly PluginThemeGroup[] = [], s
   root.dataset.density = a.density
   root.dataset.sidebar = a.sidebarSide
   root.dataset.width = a.width
+  root.dataset.motion = a.motion
   root.style.setProperty('--sidebar-w', `${a.sidebarWidth}px`)
   root.toggleAttribute('data-sidebar-hidden', a.sidebarHidden)
   if (a.background) root.style.setProperty('--tint', a.background)

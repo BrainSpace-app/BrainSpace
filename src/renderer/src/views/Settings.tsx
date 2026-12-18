@@ -246,6 +246,16 @@ export function Settings({
                       onChange={(density) => onChange({ density })}
                     />
                   </Row>
+                  <Row label="Animations" description="Turn off animations and transitions, or follow the system’s Reduce motion.">
+                    <SettingsSelect
+                      value={appearance.motion}
+                      options={[
+                        ['system', 'Like the system'],
+                        ['reduce', 'Off']
+                      ]}
+                      onChange={(motion) => onChange({ motion })}
+                    />
+                  </Row>
                 </SettingsSection>
               </>
             )}

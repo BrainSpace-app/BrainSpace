@@ -697,8 +697,11 @@ table.cards tbody tr.selected:hover { background: transparent; }
   .charts { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  * { animation: none !important; transition: none !important; }
+  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] ::before,
+:root[data-motion='reduce'] ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 @media (prefers-reduced-transparency: reduce) {
   .topbar { backdrop-filter: none; background: var(--bg); }
   .has-cover .dash-header { backdrop-filter: none; background: var(--surface); }
