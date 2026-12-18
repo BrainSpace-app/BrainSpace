@@ -1,5 +1,18 @@
 import { EllipsisIcon } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import {
+  cloneElement,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+  type SyntheticEvent
+} from 'react'
+import { useMountOnDemand } from '../hooks'
 import { createPortal } from 'react-dom'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './shadcn/dropdown-menu'
 
@@ -49,20 +62,48 @@ function MenuList({ items, onPick }: { items: MenuItem[]; onPick: () => void }) 
 /**
  * A button (by default "⋯") with a small dropdown of actions: the shadcn dropdown, which keeps the menu next to the
  * button and in view (not under the sidebar, #76), opens it upwards or scrolls it when there is no room, and works
- * with the keyboard.
+ * with the keyboard. The dropdown mounts once the button is hovered, focused or pressed.
  */
 export function RowMenu({ items, label }: { items: MenuItem[]; label?: ReactNode }) {
-  const trigger = useRef<HTMLButtonElement>(null)
+  const onDemand = useMountOnDemand<HTMLButtonElement>()
+  const { mounted, trigger } = onDemand
   // the page beside the sidebar, wherever the sidebar is
   const [page, setPage] = useState<Element | null>(null)
+  const mount = (e: SyntheticEvent<HTMLElement>, replay?: Event): void => {
+    setPage(e.currentTarget.closest('main'))
+    onDemand.mount(e, replay)
+  }
+  const button = (
+    <button ref={trigger} className={label ? '' : 'icon-button'} title="More" aria-haspopup="menu">
+      {label ?? <EllipsisIcon size={18} />}
+    </button>
+  )
+  if (!mounted)
+    return (
+      <div className="row-menu">
+        {cloneElement(button, {
+          'aria-expanded': false,
+          onPointerEnter: mount,
+          onFocus: mount,
+          onPointerDown: (e: PointerEvent<HTMLElement>) => {
+            if (e.button !== 0 || e.ctrlKey) return
+            e.preventDefault()
+            mount(e, new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: e.pointerType }))
+          },
+          onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
+            if (!['Enter', ' ', 'ArrowDown'].includes(e.key)) return
+            e.preventDefault()
+            mount(e, new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: e.key }))
+          }
+        })}
+      </div>
+    )
   return (
     <div className="row-menu">
-      <DropdownMenu onOpenChange={(open) => open && setPage(trigger.current?.closest('main') ?? null)}>
+      <DropdownMenu>
         {/* without shadcn's data-slot: the shadcn base resets the look of such buttons, and this one keeps the app's */}
         <DropdownMenuTrigger asChild data-slot={undefined}>
-          <button ref={trigger} className={label ? '' : 'icon-button'} title="More">
-            {label ?? <EllipsisIcon size={18} />}
-          </button>
+          {button}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" collisionBoundary={page} collisionPadding={8}>
           {items.map(([text, action, danger]) => (

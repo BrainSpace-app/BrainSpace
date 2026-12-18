@@ -40,6 +40,27 @@ it('opens from the keyboard with the first item focused, and an item runs its ac
   expect(items()).toEqual([])
 })
 
+it('mounts the dropdown only once the button is hovered, and keeps the button usable as a menu button meanwhile', () => {
+  act(() => root.render(<RowMenu items={[['Open', vi.fn()]]} />))
+  const button = host.querySelector('button')!
+  expect(button.getAttribute('aria-haspopup')).toBe('menu')
+  expect(button.getAttribute('aria-expanded')).toBe('false')
+  expect(button.dataset.state).toBeUndefined()
+  act(() => {
+    button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+  })
+  expect(host.querySelector('button')!.dataset.state).toBe('closed')
+  expect(items()).toEqual([])
+})
+
+it('opens on a press that comes before the dropdown is mounted', () => {
+  act(() => root.render(<RowMenu items={[['Open', vi.fn()]]} />))
+  act(() => {
+    host.querySelector('button')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }))
+  })
+  expect(items().map((item) => item.textContent)).toEqual(['Open'])
+})
+
 function ContextMenuButton({ items }: { items: MenuItem[] }) {
   const context = useContextMenu()
   return (
