@@ -363,19 +363,6 @@ h2.section-title { padding-inline: 0.4rem; }
 
 /* menus */
 .row-menu { position: relative; }
-.menu {
-  position: absolute; right: 0; top: calc(100% + 0.2667rem); z-index: 10; min-width: 13.3333rem; display: grid; padding: 0.3333rem;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 0.6667rem; box-shadow: var(--shadow), 0 0.5333rem 1.6rem #0002;
-}
-.menu button { border: 0; background: none; text-align: left; padding: 0.4667rem 0.6667rem; border-radius: 0.4rem; font-weight: 500; }
-.menu button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
-.menu button.danger-item { color: var(--again); }
-.menu button.danger-item:hover:not(:disabled) { background: color-mix(in srgb, var(--again) 12%, transparent); color: var(--again); }
-.context-menu {
-  position: fixed; right: auto; left: 0; top: 0; z-index: 30; animation: fade-in 0.08s ease-out;
-  max-width: min(26rem, calc(100vw - 16px)); max-height: min(28rem, calc(100vh - 16px)); overflow-y: auto; overscroll-behavior: contain;
-}
-.context-menu button { overflow-wrap: anywhere; }
 button.danger-solid { background: var(--again); border-color: var(--again); color: var(--on-rating); font-weight: 600; }
 button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background: var(--again); }
 .dialog-text { margin: 0; line-height: 1.5; }
@@ -1034,13 +1021,11 @@ table.cards .col-num { width: 3.4667rem; text-align: right; padding-right: 0.4re
 /* The same for the big shadows set apart from --shadow, and for the fades of whole layers (the window, a dialog's
    backdrop) that repaint everything under them on every frame. */
 :root[data-linux] .modal,
-:root[data-linux] .menu,
 :root[data-linux] .tool-panel,
 :root[data-linux] .toast { box-shadow: var(--shadow); }
 :root[data-linux] .modal-body { will-change: auto; }
 :root[data-linux] .page,
-:root[data-linux] .backdrop,
-:root[data-linux] .context-menu { animation: none; }
+:root[data-linux] .backdrop { animation: none; }
 @media (max-width: 1000px) {
   :root[data-linux] .study-companion { box-shadow: none; border-left: 1px solid var(--border); }
 }

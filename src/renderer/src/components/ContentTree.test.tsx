@@ -295,7 +295,7 @@ describe('ContentTree', () => {
       row('Neuroscience').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
     })
     act(() => {
-      ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Rename…')!.click()
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Rename…')!.click()
     })
     const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
     act(() => typeInto(input, 'Brain'))
@@ -414,7 +414,7 @@ describe('ContentTree', () => {
     const importIntoFolder = vi.fn(() => Promise.resolve(null))
     Object.assign((window as unknown as { api: object }).api, { exportFolder, importIntoFolder })
     await showTree({ spaceFolders: new Set(['Spanish']) })
-    const choose = (label: string): void => act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === label)!.click())
+    const choose = (label: string): void => act(() => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find((b) => b.textContent === label)!.click())
     act(() => void row('Spanish').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })))
     choose('Export space (.bsspace)…')
     expect(exportFolder).toHaveBeenCalledWith('Spanish')
@@ -538,7 +538,7 @@ describe('Note integration with ContentTree', () => {
       row('Synapses').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
     })
     act(() => {
-      ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Rename…')!.click()
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Rename…')!.click()
     })
     const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
     act(() => typeInto(input, 'Junctions'))
@@ -631,7 +631,7 @@ it('renames a PDF from its right-click menu', async () => {
     row('Lecture 1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }))
   })
   act(() => {
-    ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Rename…')!.click()
+    ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Rename…')!.click()
   })
   const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
   expect(input.value).toBe('Lecture 1')
