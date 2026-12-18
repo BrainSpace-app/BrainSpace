@@ -393,11 +393,13 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .share-body p { margin: 0; }
 .share-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
 .deck-file-note { margin: 0.8rem 0 0; padding: 0.5333rem 0.8rem; border-radius: 0.5333rem; background: var(--accent-soft); font-size: 0.88rem; }
-.import-plan { display: grid; gap: 0.6667rem; margin: 1.0667rem 0 0; }
+/* minmax(0, 1fr): a select is as wide as its longest deck name, and would push the plan out of the dialog */
+.import-plan { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6667rem; margin: 1.0667rem 0 0; }
 .import-plan p { margin: 0; line-height: 1.5; }
 .import-plan label.check, .import-section label.check { display: flex; align-items: center; gap: 0.5333rem; font-weight: 500; }
 .import-plan .hint { color: var(--muted); font-weight: 400; }
-.import-where { display: grid; gap: 0.4rem; font-weight: 600; font-size: 0.88rem; }
+.import-where { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; font-weight: 600; font-size: 0.88rem; }
+.import-where select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .import-done { display: flex; gap: 1.0667rem; align-items: flex-start; }
 .import-done-mark { display: grid; place-items: center; flex: none; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); font-weight: 700; font-size: 1.2rem; }
 .import-done-headline { margin: 0.2667rem 0 0.5333rem; font-size: 1.0667rem; font-weight: 600; line-height: 1.4; }
