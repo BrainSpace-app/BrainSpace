@@ -25,12 +25,14 @@ let stopPolling: (() => void) | null = null
 
 const sameOr = <T>(before: T | undefined, after: T): T => (before !== undefined && JSON.stringify(before) === JSON.stringify(after) ? before : after)
 
+const read = <T>(call: () => Promise<T>, otherwise: T): Promise<T> => Promise.resolve().then(call).catch(() => otherwise)
+
 async function load(): Promise<void> {
   const at = generation
   const [notes, pdfs, files] = await Promise.all([
-    window.api.noteTree().catch(() => current?.notes ?? []),
-    window.api.pdfList('').catch(() => []),
-    window.api.noteFiles ? window.api.noteFiles('').catch(() => []) : Promise.resolve([])
+    read(() => window.api.noteTree(), current?.notes ?? []),
+    read(() => window.api.pdfList(''), []),
+    read(() => window.api.noteFiles(''), [])
   ])
   if (at !== generation) return
   const next: NoteContents = {
