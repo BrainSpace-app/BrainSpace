@@ -1,10 +1,9 @@
 import { ArrowRight, Play, Star } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useMemo } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, countContent, decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
-import { isAttachmentPath } from '../dragItem'
 import { noteName } from '../../../shared/notes'
-import { onNotesChanged } from '../noteSession'
+import { useNoteContents } from '../noteContents'
 import { plural } from '../util'
 import styles from '../css/SpaceTiles.module.css'
 import type { Space } from '../../../shared/spaces'
@@ -14,27 +13,9 @@ import { Button } from './shadcn/button'
 import { Card, CardFooter, CardHeader, CardTitle } from './shadcn/card'
 import { SpaceIcon } from './SpaceIcon'
 
-function useSpaceContents(decks: DeckInfo[]) {
-  const [contents, setContents] = useState<ContentNode[] | null>(null)
-  useEffect(() => {
-    let request = 0
-    const reload = async () => {
-      const current = ++request
-      const [notes, pdfs, files] = await Promise.all([
-        window.api.noteTree().catch(() => []),
-        window.api.pdfList('').catch(() => []),
-        window.api.noteFiles('').catch(() => [])
-      ])
-      if (current === request) setContents(contentTree(decks, notes, pdfs, files.filter((file) => !isAttachmentPath(file.path))))
-    }
-    void reload()
-    const off = onNotesChanged(() => void reload())
-    return () => {
-      request++
-      off()
-    }
-  }, [decks])
-  return contents
+function useSpaceContents(decks: DeckInfo[]): ContentNode[] | null {
+  const contents = useNoteContents()
+  return useMemo(() => contents && contentTree(decks, contents.notes, contents.pdfs, contents.files), [decks, contents])
 }
 
 /** Spaces as tiles: name, what is in them, today's counts, and a star to keep one among the starred spaces. */
