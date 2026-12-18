@@ -87,6 +87,7 @@ import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
+import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
@@ -1368,25 +1369,26 @@ export function SpaceView({
                 </button>
                 <span className={styles.folderActions}>
                   {studyButton(inner, 'icon-sm')}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+                  <MenuButton
+                    align="end"
+                    trigger={
                       <Button variant="ghost" size="icon-sm" aria-label={`New in ${inner.entry.name}`} title="New deck, folder or note in it" onPointerDown={notePoint}>
                         <Plus />
                       </Button>
-                    </DropdownMenuTrigger>
-                    {/* the name is asked for in a popover, which keeps the focus */}
-                    <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'deck', name: '' })}>
-                        <Layers /> New deck
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'folder', name: '' })}>
-                        <Folder /> New folder
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'note', name: '' })}>
-                        <FileText /> New note
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                    }
+                    // the name is asked for in a popover, which keeps the focus
+                    onCloseAutoFocus={(e) => e.preventDefault()}
+                  >
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'deck', name: '' })}>
+                      <Layers /> New deck
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'folder', name: '' })}>
+                      <Folder /> New folder
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setCreating({ folder: here, kind: 'note', name: '' })}>
+                      <FileText /> New note
+                    </DropdownMenuItem>
+                  </MenuButton>
                   <OpenWithMenu path={here} folder opener={opener}>
                     <Button
                       variant="ghost"
@@ -1545,6 +1547,7 @@ export function SpaceView({
   )
 
   return (
+    <SharedMenuProvider>
     <div
       className={[styles.space, defaults.playful ? styles.playful : '', dropping ? styles.dropping : ''].join(' ')}
       data-takes-drops
@@ -1686,30 +1689,28 @@ export function SpaceView({
                   <Button variant="ghost" size="icon-sm" title="Add widget to this group" aria-label={`Add to ${group.title}`} onClick={() => openAdd(group.id)}>
                     <Plus />
                   </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+                  <MenuButton
+                    align="end"
+                    trigger={
                       <Button variant="ghost" size="icon-sm" aria-label={`Options for the group ${group.title}`}>
                         <Ellipsis />
                       </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                      onCloseAutoFocus={(e) => {
-                        if (renameAfterMenu.current !== group.id) return
-                        e.preventDefault()
-                        renameAfterMenu.current = null
-                        setRenaming(group.id)
-                      }}
-                    >
-                      <DropdownMenuItem onSelect={() => (renameAfterMenu.current = group.id)}><Pencil /> Rename</DropdownMenuItem>
-                      <DropdownMenuItem disabled={index === 0} onSelect={() => moveGroup(group.id, -1)}><ArrowUp /> Move up</DropdownMenuItem>
-                      <DropdownMenuItem disabled={index === space.groups.length - 1} onSelect={() => moveGroup(group.id, 1)}><ArrowDown /> Move down</DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="destructive" onSelect={() => setTrashing({ kind: 'group', id: group.id, title: group.title })}>
-                        <Trash2 /> Delete group
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                    }
+                    onCloseAutoFocus={(e) => {
+                      if (renameAfterMenu.current !== group.id) return
+                      e.preventDefault()
+                      renameAfterMenu.current = null
+                      setRenaming(group.id)
+                    }}
+                  >
+                    <DropdownMenuItem onSelect={() => (renameAfterMenu.current = group.id)}><Pencil /> Rename</DropdownMenuItem>
+                    <DropdownMenuItem disabled={index === 0} onSelect={() => moveGroup(group.id, -1)}><ArrowUp /> Move up</DropdownMenuItem>
+                    <DropdownMenuItem disabled={index === space.groups.length - 1} onSelect={() => moveGroup(group.id, 1)}><ArrowDown /> Move down</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onSelect={() => setTrashing({ kind: 'group', id: group.id, title: group.title })}>
+                      <Trash2 /> Delete group
+                    </DropdownMenuItem>
+                  </MenuButton>
                 </span>
               )}
             </div>
@@ -1719,21 +1720,21 @@ export function SpaceView({
                 {modules.map((m) => {
                   const block: Block = { id: m.id, kind: 'text', w: m.w, collapsed: false, hidden: false }
                   const sortInto = !stored && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
+                    <MenuButton
+                      align="end"
+                      trigger={
                         <Button variant="outline" size="xs" draggable={false}>
                           Sort into…
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {space.groups.map((g) => (
-                          <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>
-                            {g.title || 'Untitled group'}
-                          </DropdownMenuItem>
-                        ))}
-                        <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                      }
+                    >
+                      {space.groups.map((g) => (
+                        <DropdownMenuItem key={g.id} onSelect={() => keep(m, g.id)}>
+                          {g.title || 'Untitled group'}
+                        </DropdownMenuItem>
+                      ))}
+                      <DropdownMenuItem onSelect={() => keep(m, firstGroup().id)}>{space.groups.length ? 'The first group' : 'A new group'}</DropdownMenuItem>
+                    </MenuButton>
                   )
                   return (
                     <div
@@ -1955,5 +1956,6 @@ export function SpaceView({
         onClose={() => setSettings(false)}
       />
     </div>
+    </SharedMenuProvider>
   )
 }

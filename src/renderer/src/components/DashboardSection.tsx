@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronRightIcon, Ellipsis, GripVertical, Trash2 } from 'lucide-react'
 import { Button } from './shadcn/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './shadcn/dropdown-menu'
+import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from './shadcn/dropdown-menu'
+import { MenuButton } from './SharedMenu'
 import styles from '../css/Dashboard.module.css'
 import type { DragEvent, ReactNode } from 'react'
 
@@ -171,41 +172,41 @@ export function DashboardBlock({
       </span>
   )
   const options = (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <MenuButton
+      align="end"
+      trigger={
         <Button variant="ghost" size="icon-sm" aria-label={`Options for ${title}`} draggable={false}>
           <Ellipsis />
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {menu ?? (
-          <>
-            <DropdownMenuLabel>Width</DropdownMenuLabel>
-            {WIDTHS.map(([w, label]) => (
-              <DropdownMenuItem key={w} onSelect={() => onChange({ w })}>
-                {label} {block.w === w && <Check />}
+      }
+    >
+      {menu ?? (
+        <>
+          <DropdownMenuLabel>Width</DropdownMenuLabel>
+          {WIDTHS.map(([w, label]) => (
+            <DropdownMenuItem key={w} onSelect={() => onChange({ w })}>
+              {label} {block.w === w && <Check />}
+            </DropdownMenuItem>
+          ))}
+          {onMove && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => onMove(-1)}><ArrowUp /> Move earlier</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onMove(1)}><ArrowDown /> Move later</DropdownMenuItem>
+            </>
+          )}
+          {items && <><DropdownMenuSeparator />{items}</>}
+          {onRemove && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+                <Trash2 /> {isSection(block.kind) ? 'Hide' : 'Delete'}
               </DropdownMenuItem>
-            ))}
-            {onMove && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => onMove(-1)}><ArrowUp /> Move earlier</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onMove(1)}><ArrowDown /> Move later</DropdownMenuItem>
-              </>
-            )}
-            {items && <><DropdownMenuSeparator />{items}</>}
-            {onRemove && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onSelect={onRemove}>
-                  <Trash2 /> {isSection(block.kind) ? 'Hide' : 'Delete'}
-                </DropdownMenuItem>
-              </>
-            )}
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            </>
+          )}
+        </>
+      )}
+    </MenuButton>
   )
   return (
     <section
