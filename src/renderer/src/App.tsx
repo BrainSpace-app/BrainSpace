@@ -249,14 +249,16 @@ export function App() {
     runUndo(undo).catch((e) => notify(errorMessage(e), 'error'))
   }
 
+  const loadDecks = useCallback(async () => setDecks(await window.api.decks()), [])
   const reload = useCallback(async () => {
-    setDecks(await window.api.decks())
+    await loadDecks()
     setVersion((v) => v + 1)
-  }, [])
+  }, [loadDecks])
 
+  // without a new version: the pages load their own data when they mount, and would load it all again
   useEffect(() => {
-    reload().catch((e) => notify(errorMessage(e), 'error'))
-  }, [reload, notify])
+    loadDecks().catch((e) => notify(errorMessage(e), 'error'))
+  }, [loadDecks, notify])
 
   useEffect(() => startPluginLoader(), [])
 
