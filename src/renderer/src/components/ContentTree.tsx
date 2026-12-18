@@ -1,6 +1,6 @@
 import { ChevronRight, FileText, Folder, MoreHorizontal, Network, Plus, Presentation } from 'lucide-react'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type { DeckInfo } from '../../../shared/api'
 import { contentTree, decksBelow, type ContentNode, type TreeFile } from '../../../shared/folders'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
@@ -15,7 +15,6 @@ import {
   hasCarried,
   hasExternalFiles,
   hasFavoriteDrag,
-  isAttachmentPath,
   isDragOutside,
   readCarried,
   setActiveCarried,
@@ -23,7 +22,8 @@ import {
   type CarriedItem
 } from '../dragItem'
 import { useRequest, useRun } from '../hooks'
-import { notesChanged, onNotesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
+import { notesChanged, rereadOpenNote, saveOpenNote } from '../noteSession'
+import { reloadNoteContents, useNoteContents } from '../noteContents'
 import { useSetting } from '../settings'
 import { copyDroppedFiles } from '../sidebarDrop'
 import { plural, type Notify } from '../util'
@@ -150,9 +150,7 @@ export function ContentTree({
   /** Makes a new folder a space. */
   onCreateSpace?: (path: string) => void
 }) {
-  const [notes, setNotes] = useState<NoteEntry[]>([])
-  const [pdfs, setPdfs] = useState<PdfFile[]>([])
-  const [otherFiles, setOtherFiles] = useState<{ path: string; name: string }[]>([])
+  const contents = useNoteContents()
   const [openDecks, setOpenDecks] = useSetting('expandedDecks', readDecks)
   const [openFolders, setOpenFolders] = useSetting('expandedNotes', readNotes)
   const [editing, setEditing] = useState<Editing>(null)
@@ -197,27 +195,7 @@ export function ContentTree({
 
   const isSpace = (node: ContentNode): boolean => node.kind === 'folder' && !!spaceFolders?.has(node.entry.path)
 
-  const reloadNotes = useCallback(async () => {
-    const [tree, pdfFiles, files] = await Promise.all([
-      window.api.noteTree(),
-      window.api.pdfList('').catch(() => []),
-      window.api.noteFiles ? window.api.noteFiles('').catch(() => []) : Promise.resolve([])
-    ])
-    setNotes(tree)
-    setPdfs(pdfFiles)
-    setOtherFiles(files.filter((f) => !isAttachmentPath(f.path)))
-  }, [])
-
-  useEffect(() => {
-    reloadNotes().catch(() => setNotes([]))
-    const onFocus = (): void => void reloadNotes().catch(() => {})
-    window.addEventListener('focus', onFocus)
-    const stop = onNotesChanged(onFocus)
-    return () => {
-      stop()
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [reloadNotes])
+  const reloadNotes = reloadNoteContents
 
   const openTopDeckForm = useCallback(() => setEditing({ kind: 'deck', parentId: null }), [])
   useRequest(newDeckRequest, openTopDeckForm)
@@ -285,7 +263,7 @@ export function ContentTree({
     if (folders.some((path) => !openFolders.has(path))) toggleFolders(folders, true)
   }, [activeNote, activePdf, openFolders, toggleFolders])
 
-  const nodes = contentTree(decks, notes, pdfs, otherFiles)
+  const nodes = useMemo(() => (contents ? contentTree(decks, contents.notes, contents.pdfs, contents.files) : contentTree(decks, [])), [decks, contents])
   const rows: Row[] = []
   const flatten = (list: ContentNode[], depth: number, parent: string | null, space: string | null): void => {
     for (const node of list) {
