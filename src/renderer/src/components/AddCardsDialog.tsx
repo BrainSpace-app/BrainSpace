@@ -16,6 +16,7 @@ import { DeckSelect } from './DeckSelect'
 import { FieldInput } from './FieldInput.lazy'
 import { Modal, useDiscardQuestion } from './Modal'
 import { TagInput } from './TagInput'
+import { Switch } from './shadcn/switch'
 
 // loaded when first shown: adding plain cards needs none of it
 const VariantsEditor = lazy(() => import('./VariantsEditor').then((m) => ({ default: m.VariantsEditor })))
@@ -172,8 +173,7 @@ export function AddCardsDialog({
           <label className={`switch ${styles.aiSwitch} ${ai ? styles.aiSwitchOn : ''}`} title="For each card you add, AI adds other card types (multiple choice, cloze, …) with the AI plug-in">
             <SparklesIcon size={15} />
             Automatically add other card types
-            <input type="checkbox" checked={ai} onChange={(e) => changeCardTypes({ autoAi: e.target.checked })} />
-            <span className="switch-track" />
+            <Switch checked={ai} onCheckedChange={(autoAi) => changeCardTypes({ autoAi })} />
           </label>
         )}
       </div>
