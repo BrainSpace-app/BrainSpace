@@ -5,6 +5,7 @@ import { DEFAULT_APPEARANCE, SIDEBAR_PRESETS, type Appearance } from '../appeara
 import { CardTypeSettings } from '../components/CardTypeSettings'
 import { DeckSelect } from '../components/DeckSelect'
 import { McpSettings } from '../components/McpSettings'
+import { ReminderSettings } from '../components/ReminderSettings'
 import { SchedulerSettings } from '../components/SchedulerSettings'
 import { SyncSettings } from '../components/SyncSettings'
 import { SettingRow as Row, SettingsSection, SettingsSelect, SettingsSwitch } from '../components/SettingsFields'
@@ -281,6 +282,7 @@ export function Settings({
             {section === 'study' && (
               <>
                 <SchedulerSettings notify={notify} />
+                <ReminderSettings notify={notify} />
                 <CardTypeSettings />
               </>
             )}

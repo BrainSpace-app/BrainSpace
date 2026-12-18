@@ -58,7 +58,7 @@ export default {
   },
   scripts: {
     preBuild: 'scripts/pre-build.ts',
-    postBuild: 'scripts/info-plist.ts',
-    postWrap: 'scripts/info-plist.ts'
+    postBuild: 'scripts/mac-bundle.ts',
+    postWrap: 'scripts/mac-bundle.ts'
   }
 } satisfies ElectrobunConfig
